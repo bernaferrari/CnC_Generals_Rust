@@ -375,17 +375,22 @@ impl ParticleSystemManager {
 
     /// Create a new template
     pub fn new_template(&mut self, name: AsciiString) -> &mut ParticleSystemTemplate {
-        let template = ParticleSystemTemplate::new(name.clone());
-        self.templates.insert(name.as_str().to_string(), template);
-        self.templates.get_mut(name.as_str()).unwrap()
+        let key = name.as_str().to_string();
+        let template = ParticleSystemTemplate::new(name);
+        match self.templates.entry(key) {
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                entry.insert(template);
+                entry.into_mut()
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => entry.insert(template),
+        }
     }
 
     /// Get or create a template
     pub fn get_or_create_template(&mut self, name: &AsciiString) -> &mut ParticleSystemTemplate {
-        if !self.templates.contains_key(name.as_str()) {
-            self.new_template(name.clone());
-        }
-        self.templates.get_mut(name.as_str()).unwrap()
+        self.templates
+            .entry(name.as_str().to_string())
+            .or_insert_with(|| ParticleSystemTemplate::new(name.clone()))
     }
 
     /// Get all template names

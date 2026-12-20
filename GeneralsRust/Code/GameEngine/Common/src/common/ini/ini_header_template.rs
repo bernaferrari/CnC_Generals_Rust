@@ -82,11 +82,16 @@ impl HeaderTemplateManager {
             point: 0,
             bold: false,
         };
-        if !self.templates.contains_key(&name) {
-            self.template_order.insert(0, name.clone());
+        match self.templates.entry(name) {
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                entry.insert(template);
+                entry.into_mut()
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                self.template_order.insert(0, entry.key().clone());
+                entry.insert(template)
+            }
         }
-        self.templates.insert(name.clone(), template);
-        self.templates.get_mut(&name).unwrap()
     }
 
     /// Add or update a header template

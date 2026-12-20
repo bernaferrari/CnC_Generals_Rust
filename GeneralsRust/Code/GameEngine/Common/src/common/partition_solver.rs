@@ -555,13 +555,9 @@ impl PartitionSolver {
     /// Update object position (efficiently handles cell transitions)
     pub fn update_object_position(&mut self, object_id: ObjectID, new_position: Point2D) -> bool {
         // Get object radius first to avoid borrow conflicts
-        let object_radius = self.objects.get(&object_id).map(|obj| obj.radius);
-
-        if object_radius.is_none() {
+        let Some(object_radius) = self.objects.get(&object_id).map(|obj| obj.radius) else {
             return false;
-        }
-
-        let object_radius = object_radius.unwrap();
+        };
 
         // Update position
         if let Some(object) = self.objects.get_mut(&object_id) {

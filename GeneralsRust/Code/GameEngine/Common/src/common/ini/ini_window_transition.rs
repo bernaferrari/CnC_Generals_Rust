@@ -159,10 +159,15 @@ impl WindowTransitionStore {
     /// Create or get a new transition group by name
     /// If the group already exists, it's replaced (matches C++ getNewGroup behavior)
     pub fn new_group(&mut self, name: String) -> &mut TransitionGroup {
-        self.groups.remove(&name.to_lowercase());
-        let group = TransitionGroup::new(name.clone());
-        self.groups.insert(name.to_lowercase(), group);
-        self.groups.get_mut(&name.to_lowercase()).unwrap()
+        let key = name.to_lowercase();
+        let group = TransitionGroup::new(name);
+        match self.groups.entry(key) {
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                entry.insert(group);
+                entry.into_mut()
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => entry.insert(group),
+        }
     }
 
     /// Find a transition group by name

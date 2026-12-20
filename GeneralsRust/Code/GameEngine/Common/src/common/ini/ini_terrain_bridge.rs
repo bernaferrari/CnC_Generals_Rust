@@ -1122,8 +1122,13 @@ impl TerrainRoads {
             bridge.repair_to_fx_string = default_bridge.repair_to_fx_string.clone();
         }
 
-        self.road_types.insert(name.as_str().to_string(), bridge);
-        self.road_types.get_mut(name.as_str()).unwrap()
+        match self.road_types.entry(name.as_str().to_string()) {
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                entry.insert(bridge);
+                entry.into_mut()
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => entry.insert(bridge),
+        }
     }
 
     /// Create a new road
@@ -1141,8 +1146,13 @@ impl TerrainRoads {
             road.road_width_in_texture = default_road.road_width_in_texture;
         }
 
-        self.road_types.insert(name.as_str().to_string(), road);
-        self.road_types.get_mut(name.as_str()).unwrap()
+        match self.road_types.entry(name.as_str().to_string()) {
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                entry.insert(road);
+                entry.into_mut()
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => entry.insert(road),
+        }
     }
 
     /// Register a fully constructed road/bridge type

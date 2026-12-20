@@ -709,23 +709,14 @@ impl SoundEffectManager {
     fn cull_sounds_in_category(&self, category: SoundCategory, new_priority: AudioPriority) {
         let handles_to_cull: Vec<AudioHandle> = {
             let active_sounds = self.active_sounds.borrow();
-            let mut candidates = Vec::new();
-
-            for (handle, sound) in active_sounds.iter() {
-                if sound.category == category && sound.priority < new_priority {
-                    candidates.push(*handle);
-                }
-            }
+            let mut candidates: Vec<(AudioHandle, AudioPriority, Duration)> = active_sounds
+                .iter()
+                .filter(|(_, sound)| sound.category == category && sound.priority < new_priority)
+                .map(|(handle, sound)| (*handle, sound.priority, sound.age()))
+                .collect();
 
             // Sort by priority (lowest first) and age (oldest first)
-            candidates.sort_by(|&a, &b| {
-                let sound_a = active_sounds.get(&a).unwrap();
-                let sound_b = active_sounds.get(&b).unwrap();
-                sound_a
-                    .priority
-                    .cmp(&sound_b.priority)
-                    .then(sound_b.age().cmp(&sound_a.age()))
-            });
+            candidates.sort_by(|a, b| a.1.cmp(&b.1).then(b.2.cmp(&a.2)));
 
             // Take only what we need to free space
             let max_sounds = category.max_simultaneous();
@@ -734,6 +725,9 @@ impl SoundEffectManager {
             }
 
             candidates
+                .into_iter()
+                .map(|(handle, _, _)| handle)
+                .collect()
         };
 
         for handle in handles_to_cull {

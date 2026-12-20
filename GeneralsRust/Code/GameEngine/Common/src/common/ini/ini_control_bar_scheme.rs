@@ -986,11 +986,16 @@ impl ControlBarSchemeManager {
     pub fn new_control_bar_scheme(&mut self, name: String) -> &mut ControlBarScheme {
         let normalized_name = name.trim().to_lowercase();
         let scheme = ControlBarScheme::new(normalized_name.clone());
-        if !self.schemes.contains_key(&normalized_name) {
-            self.scheme_order.push(normalized_name.clone());
+        match self.schemes.entry(normalized_name) {
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                entry.insert(scheme);
+                entry.into_mut()
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                self.scheme_order.push(entry.key().clone());
+                entry.insert(scheme)
+            }
         }
-        self.schemes.insert(normalized_name.clone(), scheme);
-        self.schemes.get_mut(&normalized_name).unwrap()
     }
 
     /// Remove a control bar scheme

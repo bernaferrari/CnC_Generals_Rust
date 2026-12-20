@@ -326,11 +326,16 @@ impl CommandSetManager {
     /// Create a new command set
     pub fn new_command_set(&mut self, name: String) -> &mut CommandSet {
         let command_set = CommandSet::new(name.clone());
-        if !self.command_sets.contains_key(&name) {
-            self.command_set_order.insert(0, name.clone());
+        match self.command_sets.entry(name) {
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                entry.insert(command_set);
+                entry.into_mut()
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                self.command_set_order.insert(0, entry.key().clone());
+                entry.insert(command_set)
+            }
         }
-        self.command_sets.insert(name.clone(), command_set);
-        self.command_sets.get_mut(&name).unwrap()
     }
 
     /// Create a new command set override.
@@ -346,9 +351,10 @@ impl CommandSetManager {
             .entry(name.clone())
             .or_insert_with(Vec::new);
         overrides.clear();
+        let idx = overrides.len();
         overrides.push(override_set);
 
-        overrides.last_mut().unwrap()
+        &mut overrides[idx]
     }
 
     /// Remove a command set

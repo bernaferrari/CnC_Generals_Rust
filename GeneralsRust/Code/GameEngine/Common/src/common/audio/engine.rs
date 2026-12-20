@@ -420,17 +420,25 @@ impl AudioEngine {
             return Ok(());
         }
 
-        self.running
-            .store(true, std::sync::atomic::Ordering::Relaxed);
-
         // Start audio processing thread
-        let command_receiver = self.command_receiver.take().unwrap();
-        let response_sender = self.response_sender.clone().unwrap();
+        let response_sender = self
+            .response_sender
+            .clone()
+            .ok_or("audio engine response sender missing")?;
+        #[cfg(feature = "audio")]
+        let output_stream_handle = self
+            .output_stream_handle
+            .clone()
+            .ok_or("audio engine output stream handle missing")?;
+        let command_receiver = self
+            .command_receiver
+            .take()
+            .ok_or("audio engine command receiver unavailable")?;
         let shared = Arc::clone(&self.shared);
         let running = Arc::clone(&self.running);
 
-        #[cfg(feature = "audio")]
-        let output_stream_handle = self.output_stream_handle.clone().unwrap();
+        self.running
+            .store(true, std::sync::atomic::Ordering::Relaxed);
 
         let config = self.config.clone();
 

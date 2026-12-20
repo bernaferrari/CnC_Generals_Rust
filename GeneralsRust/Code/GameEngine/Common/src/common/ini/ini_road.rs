@@ -645,8 +645,13 @@ impl TerrainRoadCollection {
         }
         self.road_order.retain(|existing| existing != &name);
         self.road_order.insert(0, name.clone());
-        self.roads.insert(name.clone(), road);
-        self.roads.get_mut(&name).unwrap()
+        match self.roads.entry(name) {
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                entry.insert(road);
+                entry.into_mut()
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => entry.insert(road),
+        }
     }
 
     pub fn find_bridge(&self, name: &str) -> Option<&TerrainRoadType> {
@@ -683,8 +688,13 @@ impl TerrainRoadCollection {
         }
         self.bridge_order.retain(|existing| existing != &name);
         self.bridge_order.insert(0, name.clone());
-        self.bridges.insert(name.clone(), bridge);
-        self.bridges.get_mut(&name).unwrap()
+        match self.bridges.entry(name) {
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                entry.insert(bridge);
+                entry.into_mut()
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => entry.insert(bridge),
+        }
     }
 
     pub fn find_road_or_bridge(&self, name: &str) -> Option<&TerrainRoadType> {

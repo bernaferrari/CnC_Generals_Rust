@@ -57,8 +57,8 @@ impl<T> LList<T> {
         Self { entries: Vec::new(), free: Vec::new(), first: None, last: None,
             len: 0, sort_mode: SortMode::default(), add_to_end_of_group: false }
     }
-    fn entry(&self, index: usize) -> &Entry<T> { self.entries[index].as_ref().unwrap() }
-    fn entry_mut(&mut self, index: usize) -> &mut Entry<T> { self.entries[index].as_mut().unwrap() }
+    fn entry(&self, index: usize) -> &Entry<T> { self.entries[index].as_ref().expect("live list entry") }
+    fn entry_mut(&mut self, index: usize) -> &mut Entry<T> { self.entries[index].as_mut().expect("live list entry") }
 
     fn insert_between(&mut self, prev: Option<usize>, next: Option<usize>, node: Box<LListNode<T>>) -> usize {
         let entry = Entry { node, prev, next };
@@ -76,7 +76,7 @@ impl<T> LList<T> {
     }
 
     fn unlink(&mut self, index: usize) -> Box<LListNode<T>> {
-        let entry = self.entries[index].take().unwrap();
+        let entry = self.entries[index].take().expect("live list entry");
         if let Some(prev) = entry.prev { self.entry_mut(prev).next = entry.next; } else { self.first = entry.next; }
         if let Some(next) = entry.next { self.entry_mut(next).prev = entry.prev; } else { self.last = entry.prev; }
         self.len -= 1;

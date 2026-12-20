@@ -590,7 +590,10 @@ impl MessageStream {
         let msg = GameMessage::new(message_type);
         self.base.append_message(msg);
         // Return a reference to the last message
-        self.base.messages.back_mut().unwrap()
+        self.base
+            .messages
+            .back_mut()
+            .expect("append_message pushed a message")
     }
 
     /// Append a message materialized by a synchronous receiving callback.
@@ -607,7 +610,10 @@ impl MessageStream {
         let msg = GameMessage::new(message_type);
         self.base.insert_message(msg, after_msg)?;
         // Return a reference to the last message (simplified)
-        Ok(self.base.messages.back_mut().unwrap())
+        self.base
+            .messages
+            .back_mut()
+            .ok_or_else(|| "message stream empty after insert_message".into())
     }
 
     /// Propagate messages through all attached translators.

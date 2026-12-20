@@ -28,13 +28,11 @@ pub fn install_prewarmed_rodio_sink(sink: Option<Arc<MixerDeviceSink>>) {
     type Payload = Option<Arc<MixerDeviceSink>>;
     let services = crate::common::common_services::common_services();
     let mut slot = services.system.rodio_stream_slot.lock();
-    if slot.is_none() {
+    let Some(boxed) = slot.as_mut() else {
         *slot = Some(Box::new(Some(sink) as Payload));
         return;
-    }
-    let payload = slot
-        .as_mut()
-        .unwrap()
+    };
+    let payload = boxed
         .downcast_mut::<Payload>()
         .expect("rodio_stream_slot type");
     if payload.is_none() {
@@ -47,12 +45,8 @@ pub(super) fn get_rodio_stream_handle() -> Option<Arc<MixerDeviceSink>> {
     type Payload = Option<Arc<MixerDeviceSink>>;
     let services = crate::common::common_services::common_services();
     let mut slot = services.system.rodio_stream_slot.lock();
-    if slot.is_none() {
-        *slot = Some(Box::new(None as Payload));
-    }
     let payload = slot
-        .as_mut()
-        .unwrap()
+        .get_or_insert_with(|| Box::new(None as Payload))
         .downcast_mut::<Payload>()
         .expect("rodio_stream_slot type");
     if payload.is_none() {
@@ -544,8 +538,12 @@ impl RodioPlaybackHook {
                 && let Some(samples) = lite_cue(name)
             {
                 log::trace!(target: "sprite_lite_audio", "Synthesized {name}");
+                let sample_rate = rodio::SampleRate::new(22050)
+                    .ok_or_else(|| "Invalid sample rate 22050".to_string())?;
                 return Ok(Some(Box::new(rodio::buffer::SamplesBuffer::new(
-                    rodio::ChannelCount::MIN, rodio::SampleRate::new(22050).unwrap(), samples,
+                    rodio::ChannelCount::MIN,
+                    sample_rate,
+                    samples,
                 ))));
             }
             // Omitted speech, ambient loops and music must not open the retail archives.

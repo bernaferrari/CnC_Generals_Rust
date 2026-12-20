@@ -164,8 +164,9 @@ impl MultiplayerSettings {
     /// C++ MultiplayerSettings::newMultiplayerColorDefinition — name is unused;
     /// a default-white definition is inserted at the next index.
     pub fn new_multiplayer_color_definition(&mut self, _name: &str) -> &mut MultiplayerColorDefinition {
+        let index = self.colors.len();
         self.colors.push(MultiplayerColorDefinition::default());
-        self.colors.last_mut().unwrap()
+        &mut self.colors[index]
     }
 
     /// Matches C++ MultiplayerSettings::addColor (append a prepared definition).

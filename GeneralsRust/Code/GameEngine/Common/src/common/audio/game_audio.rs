@@ -1094,16 +1094,19 @@ impl AudioManager {
         if let Some(instance) = instance {
             event.admit_instance(instance);
         }
-        if event.get_audio_event_info().is_none() {
+        let sound_type = if let Some(info) = event.get_audio_event_info() {
+            info.sound_type
+        } else {
             let info = self
                 .find_audio_event_info(event.get_event_name())
                 .ok_or_else(|| {
                     format!("unknown receiving FX sound '{}'", event.get_event_name())
                 })?;
+            let sound_type = info.sound_type;
             event.set_volume(info.volume);
             event.set_audio_event_info(info);
-        }
-        let sound_type = event.get_audio_event_info().unwrap().sound_type;
+            sound_type
+        };
         let enabled = match sound_type {
             AudioType::Music => self.is_on(AudioAffect::Music),
             AudioType::SoundEffect => {

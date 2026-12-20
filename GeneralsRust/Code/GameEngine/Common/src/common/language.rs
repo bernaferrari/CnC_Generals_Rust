@@ -308,7 +308,9 @@ impl Language {
                     }
                 }
             }
-            let ch = result[idx..].chars().next().unwrap();
+            let Some(ch) = result[idx..].chars().next() else {
+                break;
+            };
             formatted.push(ch);
             idx += ch.len_utf8();
         }

@@ -312,10 +312,10 @@ impl ScienceInfo {
     /// Mutable final override (for stacking a new map.ini instance).
     pub fn get_final_override_mut(&mut self) -> &mut ScienceInfo {
         if self.next_override.is_some() {
-            self.next_override
-                .as_mut()
-                .unwrap()
-                .get_final_override_mut()
+            match self.next_override.as_mut() {
+                Some(next) => next.get_final_override_mut(),
+                None => unreachable!("checked next_override.is_some()"),
+            }
         } else {
             self
         }
@@ -1039,7 +1039,9 @@ fn ingest_science_reader(
                 }
 
                 let mut parts = trimmed.split_whitespace();
-                let keyword = parts.next().unwrap();
+                let Some(keyword) = parts.next() else {
+                    continue;
+                };
 
                 if keyword.eq_ignore_ascii_case("Science") {
                     let name = parts.collect::<Vec<_>>().join(" ").trim().to_string();

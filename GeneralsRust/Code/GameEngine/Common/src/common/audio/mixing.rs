@@ -379,10 +379,10 @@ impl AudioEffect for ParametricEqualizer {
 
     fn set_parameter(&mut self, name: &str, value: f32) {
         // Parse parameter name and update band
-        if let Some(caps) = regex::Regex::new(r"band(\d+)_(\w+)")
-            .unwrap()
-            .captures(name)
-        {
+        let Ok(re) = regex::Regex::new(r"band(\d+)_(\w+)") else {
+            return;
+        };
+        if let Some(caps) = re.captures(name) {
             if let (Ok(band_idx), Some(param)) = (caps[1].parse::<usize>(), caps.get(2)) {
                 if band_idx < self.bands.len() {
                     match param.as_str() {

@@ -253,17 +253,22 @@ impl WebBrowser {
 
     /// Create a new URL entry
     pub fn make_new_url(&mut self, tag: AsciiString) -> &mut WebBrowserURL {
-        let url = WebBrowserURL::new(tag.clone());
-        self.urls.insert(tag.as_str().to_string(), url);
-        self.urls.get_mut(tag.as_str()).unwrap()
+        let key = tag.as_str().to_string();
+        let url = WebBrowserURL::new(tag);
+        match self.urls.entry(key) {
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                entry.insert(url);
+                entry.into_mut()
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => entry.insert(url),
+        }
     }
 
     /// Get or create a URL entry
     pub fn get_or_create_url(&mut self, tag: &AsciiString) -> &mut WebBrowserURL {
-        if !self.urls.contains_key(tag.as_str()) {
-            self.make_new_url(tag.clone());
-        }
-        self.urls.get_mut(tag.as_str()).unwrap()
+        self.urls
+            .entry(tag.as_str().to_string())
+            .or_insert_with(|| WebBrowserURL::new(tag.clone()))
     }
 
     /// Open a URL (simulate browser opening)
@@ -509,11 +514,7 @@ impl IniWebpageUrl {
             .ok_or_else(|| WebpageUrlError::BrowserError("Browser not initialized".to_string()))?;
 
         // Find existing URL or create new one
-        let url = if browser.find_url(&tag).is_some() {
-            browser.find_url_mut(&tag).unwrap()
-        } else {
-            browser.make_new_url(tag.clone())
-        };
+        let url = browser.get_or_create_url(&tag);
 
         // In the original C++, this would call:
         // ini->initFromINI(url, url->getFieldParse());

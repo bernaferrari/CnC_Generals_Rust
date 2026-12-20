@@ -977,11 +977,10 @@ fn is_object_shrouded_for_action(
 fn appears_to_contain_friendlies(obj: &Object, other_object: &Object) -> bool {
     // Line 60-70: Check if container has stealth units tricking player
     if other_object.has_contain_module() {
-        let apparent_player =
-            other_object.get_apparent_controlling_player(obj.get_controlling_player_id());
-
-        if apparent_player.is_some() {
-            let relationship = obj.get_team_relationship(apparent_player.unwrap());
+        if let Some(apparent_player) =
+            other_object.get_apparent_controlling_player(obj.get_controlling_player_id())
+        {
+            let relationship = obj.get_team_relationship(apparent_player);
             if relationship != Relationship::Enemies {
                 return true;
             }

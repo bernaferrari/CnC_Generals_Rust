@@ -356,19 +356,27 @@ impl TerrainTypes {
             TerrainType::new(name)
         };
 
-        if !self.terrain_types.contains_key(&key) {
-            self.terrain_order.insert(0, key.clone());
+        match self.terrain_types.entry(key) {
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                entry.insert(terrain_type);
+                entry.into_mut()
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                self.terrain_order.insert(0, entry.key().clone());
+                entry.insert(terrain_type)
+            }
         }
-        self.terrain_types.insert(key.clone(), terrain_type);
-        self.terrain_types.get_mut(&key).unwrap()
     }
 
     /// Get or create a terrain type
     pub fn get_or_create_terrain(&mut self, name: &AsciiString) -> &mut TerrainType {
-        if !self.terrain_types.contains_key(name.as_str()) {
-            self.new_terrain(name.clone());
+        if self.terrain_types.contains_key(name.as_str()) {
+            self.terrain_types
+                .entry(name.as_str().to_string())
+                .or_insert_with(|| TerrainType::new(name.clone()))
+        } else {
+            self.new_terrain(name.clone())
         }
-        self.terrain_types.get_mut(name.as_str()).unwrap()
     }
 
     /// Register a terrain type

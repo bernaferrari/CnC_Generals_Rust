@@ -444,11 +444,16 @@ impl ControlBar {
     /// Create a new command button
     pub fn new_command_button(&mut self, name: String) -> &mut CommandButton {
         let button = CommandButton::new(name.clone());
-        if !self.command_buttons.contains_key(&name) {
-            self.button_order.insert(0, name.clone());
+        match self.command_buttons.entry(name) {
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                entry.insert(button);
+                entry.into_mut()
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                self.button_order.insert(0, entry.key().clone());
+                entry.insert(button)
+            }
         }
-        self.command_buttons.insert(name.clone(), button);
-        self.command_buttons.get_mut(&name).unwrap()
     }
 
     /// Create a new command button override
@@ -464,9 +469,10 @@ impl ControlBar {
             .button_overrides
             .entry(name.clone())
             .or_insert_with(Vec::new);
+        let idx = overrides.len();
         overrides.push(override_button);
 
-        overrides.last_mut().unwrap()
+        &mut overrides[idx]
     }
 
     /// Get all command button names

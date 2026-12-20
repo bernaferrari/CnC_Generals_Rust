@@ -375,7 +375,7 @@ impl PerfTimer {
     pub fn start_timer(&mut self) {
         let current_frame = self.get_current_frame();
         if current_frame >= self.start_frame
-            && (self.end_frame.is_none() || current_frame <= self.end_frame.unwrap())
+            && self.end_frame.is_none_or(|end| current_frame <= end)
         {
             self.start_instant = Some(Instant::now());
         }
@@ -386,7 +386,7 @@ impl PerfTimer {
         let current_frame = self.get_current_frame();
         if let Some(start) = self.start_instant.take() {
             if current_frame >= self.start_frame
-                && (self.end_frame.is_none() || current_frame <= self.end_frame.unwrap())
+                && self.end_frame.is_none_or(|end| current_frame <= end)
             {
                 self.running_time += start.elapsed();
                 self.call_count += 1;

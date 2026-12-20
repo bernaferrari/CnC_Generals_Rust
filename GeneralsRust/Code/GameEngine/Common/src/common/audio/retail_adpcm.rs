@@ -50,7 +50,8 @@ pub struct DecodedImaWave {
 pub fn decode(bytes: Arc<Vec<u8>>) -> Result<DecodedImaWave, String> {
     let declared_frames = wave_chunk(&bytes, b"fact")
         .and_then(|chunk| chunk.get(..4))
-        .map(|raw| u32::from_le_bytes(raw.try_into().unwrap()) as u64);
+        .and_then(|raw| <[u8; 4]>::try_from(raw).ok())
+        .map(|raw| u32::from_le_bytes(raw) as u64);
     let stream =
         MediaSourceStream::new(Box::new(Cursor::new(AudioBytes(bytes))), Default::default());
     let mut hint = Hint::new();
