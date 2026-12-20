@@ -1,0 +1,401 @@
+use super::*;
+
+#[inline]
+fn push_usize_ascii(dst: &mut String, mut value: usize) {
+    let mut digits = [0u8; 20];
+    let mut len = 0usize;
+    loop {
+        digits[len] = b'0' + (value % 10) as u8;
+        value /= 10;
+        len += 1;
+        if value == 0 {
+            break;
+        }
+    }
+    while len > 0 {
+        len -= 1;
+        dst.push(digits[len] as char);
+    }
+}
+
+// Fog snapshots outlive their original scene object. Test the geometry
+// actually being submitted, including the frozen child pose. Never use the
+// current (possibly destroyed or moved) building to place a remembered one.
+pub(super) fn local_bounds(model: &MeshModelClass) -> (Vec3, Vec3) {
+    let mut min = Vec3::splat(f32::INFINITY);
+    let mut max = Vec3::splat(f32::NEG_INFINITY);
+    for v in &model.vertices {
+        let point = Vec3::new(v.x, v.y, v.z);
+        min = min.min(point);
+        max = max.max(point);
+    }
+    ((min + max) * 0.5, (max - min) * 0.5)
+}
+
+pub(super) fn world_sphere(transform: Mat4, (center, half): (Vec3, Vec3)) -> (Vec3, f32) {
+    let extent = transform.x_axis.truncate().abs() * half.x
+        + transform.y_axis.truncate().abs() * half.y
+        + transform.z_axis.truncate().abs() * half.z;
+    (transform.transform_point3(center), extent.length())
+}
+
+pub(super) struct FrameMeshEntry {
+    pub(super) model: Arc<MeshModelClass>,
+    pub(super) is_skinned: bool,
+    pub(super) is_empty: bool,
+    pub(super) has_skin_flag: bool,
+    pub(super) bounds: Option<(Vec3, Vec3)>,
+}
+
+pub(super) fn force_two_sided() -> bool {
+    static FORCE_TWO_SIDED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FORCE_TWO_SIDED.get_or_init(|| {
+        let enabled = std::env::var_os("GENERALS_FORCE_TWO_SIDED").is_some();
+        if enabled {
+            warn!(
+                "GENERALS_FORCE_TWO_SIDED enabled: forcing two-sided pipelines for mesh diagnostics"
+            );
+        }
+        enabled
+    })
+}
+
+pub(super) fn mesh_cache_key(key: &mut String, item: &RenderItem) {
+    key.clear();
+    key.push_str(&item.model_name);
+    key.push_str("::");
+    push_usize_ascii(key, item.mesh_index);
+    key.push_str("::");
+    key.push_str(&item.material_key);
+    if item.field_skin {
+        key.push_str("::field");
+        push_usize_ascii(key, field_model::livery(item.house_color) as usize);
+    }
+}
+
+impl ForwardPass {
+    #[allow(unused_assignments)]
+    pub(in super::super) fn prewarm_textures_blocking<I, S>(
+        &mut self,
+        texture_names: I,
+    ) -> Result<TexturePrewarmStats>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        let mut stats = TexturePrewarmStats::default();
+        let mut unique = HashSet::new();
+        let mut requested: Vec<(String, String)> = Vec::new();
+
+        for texture_name in texture_names {
+            let texture_name = texture_name.as_ref().trim();
+            if !Self::is_valid_texture_name(texture_name) {
+                continue;
+            }
+            let cache_key = texture_name.to_ascii_lowercase();
+            if !unique.insert(cache_key.clone()) {
+                continue;
+            }
+            stats.requested += 1;
+            if self.texture_cache.contains_key(&cache_key) {
+                stats.cache_hits += 1;
+                continue;
+            }
+            requested.push((texture_name.to_string(), cache_key));
+        }
+
+        // Prime all raw payloads while holding the asset manager lock once, matching C++ upfront loads.
+        if let Some(asset_manager_arc) = self.application_assets.as_ref() {
+            let mut asset_manager = asset_manager_arc
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Asset manager mutex poisoned"))?;
+            asset_manager.prime_textures_raw_blocking(requested.iter().map(|(name, _)| name));
+        }
+
+        for (texture_name, cache_key) in requested {
+            if self.texture_cache.contains_key(&cache_key) {
+                stats.cache_hits += 1;
+                continue;
+            }
+
+            if self.is_known_missing_texture(&texture_name) {
+                stats.missing += 1;
+                if let Ok(fallback) = self.ensure_fallback_texture() {
+                    self.texture_cache.insert(cache_key, fallback);
+                }
+                continue;
+            }
+
+            if let Ok(texture) = self.create_texture_from_cached_assets(&texture_name) {
+                self.texture_cache.insert(cache_key, texture);
+                stats.resolved += 1;
+            } else {
+                let _ = self.prime_texture_raw_blocking(&texture_name);
+                if let Ok(texture) = self.create_texture_from_cached_assets(&texture_name) {
+                    self.texture_cache.insert(cache_key, texture);
+                    stats.resolved += 1;
+                } else {
+                    self.queue_texture_stream(&texture_name);
+                }
+            }
+        }
+
+        // Drain queued texture stream before first visible menu frame.
+        for _ in 0..32 {
+            if self.pending_texture_stream.is_empty() {
+                break;
+            }
+
+            let pending_before = self.pending_texture_stream.len();
+            let budget = pending_before.clamp(64, 2048);
+            self.stream_pending_textures(budget);
+            if self.pending_texture_stream.len() >= pending_before {
+                break;
+            }
+        }
+        stats.queued_remaining = self.pending_texture_stream.len();
+        Ok(stats)
+    }
+
+    pub(in super::super) fn prepare_mesh_instance(
+        &mut self,
+        graphics_system: &GraphicsSystem,
+        item: &RenderItem,
+        lighting: Option<&CachedLighting>,
+    ) -> Result<Option<Arc<MeshClass>>> {
+        let Some(model) = self.ensure_mesh_model(graphics_system, item)? else {
+            return Ok(None);
+        };
+        self.prepare_resolved_mesh(graphics_system, item, lighting, model)
+    }
+
+    fn prepare_resolved_mesh(
+        &self,
+        graphics_system: &GraphicsSystem,
+        item: &RenderItem,
+        lighting: Option<&CachedLighting>,
+        mesh_model: Arc<MeshModelClass>,
+    ) -> Result<Option<Arc<MeshClass>>> {
+        use ww3d_renderer_3d::rendering::mesh_system::MeshGeometryClass;
+        let has_skin_flag = mesh_model.get_flag(MeshGeometryClass::SKIN);
+        self.prepare_resolved_mesh_inner(
+            graphics_system,
+            item,
+            lighting,
+            mesh_model,
+            has_skin_flag,
+            None,
+            None,
+            None,
+            force_two_sided(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn prepare_resolved_mesh_inner<'a>(
+        &self,
+        graphics_system: &GraphicsSystem,
+        item: &'a RenderItem,
+        lighting: Option<&CachedLighting>,
+        mesh_model: Arc<MeshModelClass>,
+        has_skin_flag: bool,
+        precomputed_world: Option<Mat4>,
+        palette_cache: Option<&mut FramePaletteCache<'a>>,
+        drawable_light_cache: Option<(
+            &mut game_engine::common::fast_hash::FxHashMap<
+                ([u32; 3], Option<[u32; 3]>),
+                Arc<LightEnvironmentClass>,
+            >,
+            bool,
+        )>,
+        force_two_sided: bool,
+    ) -> Result<Option<Arc<MeshClass>>> {
+        let requires_exact_palette = matches!(
+            &item.bone_palette_source,
+            RenderItemBonePaletteSource::HmodelBindPose { .. }
+                | RenderItemBonePaletteSource::HierarchyBindPose
+        );
+        // MeshClass::Render processes skin geometry only for SKIN meshes.
+        // A rigid HLOD child already carries its animated pivot in mesh_local_transform.
+        let palette = if requires_exact_palette || has_skin_flag {
+            match palette_cache {
+                Some(cache) => cache.resolve(item, |model_key| {
+                    graphics_system
+                        .get_model(model_key)
+                        .map(|model| model.as_ref())
+                }),
+                None => Self::sample_bone_palette_for_item_with_model_resolver(item, |model_key| {
+                    graphics_system
+                        .get_model(model_key)
+                        .map(|model| model.as_ref())
+                }),
+            }
+        } else {
+            None
+        };
+        if requires_exact_palette {
+            let Some(palette) = palette.as_deref() else {
+                // An explicit skin owner is not optional. Rendering it
+                // without the exact source HTree would silently substitute a
+                // parent, whole-file, or renderer identity-pad palette.
+                return Ok(None);
+            };
+            if matches!(
+                &item.bone_palette_source,
+                RenderItemBonePaletteSource::HmodelBindPose { .. }
+            ) && !Self::hmodel_skin_mesh_matches_palette(mesh_model.as_ref(), palette)
+            {
+                return Ok(None);
+            }
+        }
+
+        let mut mesh = MeshClass::new();
+        mesh.set_transform(
+            precomputed_world.unwrap_or_else(|| item.world_matrix * item.mesh_local_transform),
+        );
+        mesh.shadow_length_scale = item.shadow_length_scale;
+        mesh.model = Some(mesh_model);
+        // FOW was captured on the RenderItem during collection. The draw path
+        // must carry that snapshot, not consult GameLogic/FOW again.
+        let is_ghost = item.render_pass == RenderPass::Ghost
+            || item
+                .ghost_render_state
+                .as_ref()
+                .is_some_and(|state| state.lighting_route == GhostLightingRoute::AlwaysFogged);
+        if is_ghost {
+            mesh.set_lighting_environment(self.ghost_lighting_environment.clone());
+            mesh.set_projected_shroud_eligible(false);
+        } else {
+            let frozen_fow = frozen_fow_model_fields(item.fow_visibility);
+            mesh.set_frozen_fow_visibility(FrozenFowVisibility::new(
+                frozen_fow.visibility_alpha,
+                frozen_fow.visibility_falloff,
+                frozen_fow.is_explored,
+            ));
+            mesh.set_projected_shroud_eligible(item.pushes_projected_shroud_pass());
+            mesh.alpha_override = item.fow_visibility.visibility_alpha;
+            mesh.is_hidden = item.fow_visibility.visibility_alpha <= 0.01;
+            if let Some(tint) = item.scene_light_tint {
+                let center = mesh.transform.w_axis.truncate();
+                let env = match drawable_light_cache {
+                    Some((cache, has_dynamic_lights)) => {
+                        let key = (
+                            tint.0.map(f32::to_bits),
+                            has_dynamic_lights.then(|| center.to_array().map(f32::to_bits)),
+                        );
+                        match cache.entry(key) {
+                            std::collections::hash_map::Entry::Occupied(hit) => {
+                                Some(Arc::clone(hit.get()))
+                            }
+                            std::collections::hash_map::Entry::Vacant(slot) => {
+                                let built =
+                                    self.build_drawable_light_environment(tint, center, lighting);
+                                if let Some(env) = &built {
+                                    slot.insert(Arc::clone(env));
+                                }
+                                built
+                            }
+                        }
+                    }
+                    None => self.build_drawable_light_environment(tint, center, lighting),
+                };
+                mesh.set_lighting_environment(env);
+            }
+        }
+        mesh.construction_front = if is_ghost { None } else { item.construction_front };
+        mesh.set_presentation_opacity(item.presentation_opacity);
+        // C++ `dx8renderer.cpp:1854-1886` Material_Override: HLOD ghosts force
+        // LinearOffset to customUVOffset(0,0) for this draw only. The shared
+        // Arc<W3DModel> mapper config is left untouched for live items.
+        let uv_override = if is_ghost
+            && item
+                .ghost_render_state
+                .as_ref()
+                .is_some_and(|state| state.uv_animations_disabled)
+        {
+            Some([0.0, 0.0])
+        } else {
+            item.uv_offset_override.map(|offset| [offset.x, offset.y])
+        };
+        mesh.set_uv_offset_override(uv_override);
+        if force_two_sided {
+            mesh.is_decal_instance = true;
+        }
+
+        if let Some(matrices) = palette {
+            mesh.set_bone_palette(matrices);
+        }
+
+        Ok(Some(Arc::new(mesh)))
+    }
+
+    pub(in super::super) fn ensure_mesh_model(
+        &mut self,
+        graphics_system: &GraphicsSystem,
+        item: &RenderItem,
+    ) -> Result<Option<Arc<MeshModelClass>>> {
+        mesh_cache_key(&mut self.mesh_cache_key, item);
+        if let Some(model) = self.mesh_cache.get(self.mesh_cache_key.as_str()) {
+            return Ok(Some(Arc::clone(model)));
+        }
+
+        let w3d_model = match graphics_system.get_model(&item.model_name) {
+            Some(model) => Arc::clone(model),
+            None => {
+                warn!("No cached W3D model for '{}'", item.model_name);
+                return Ok(None);
+            }
+        };
+
+        let mesh = match w3d_model.meshes.get(item.mesh_index) {
+            Some(mesh) => mesh,
+            None => {
+                warn!(
+                    "Model '{}' missing mesh index {}",
+                    item.model_name, item.mesh_index
+                );
+                return Ok(None);
+            }
+        };
+
+        let cache_key = self.mesh_cache_key.clone();
+        if item.field_skin && let Some(Replacement { mesh: skin, palette }) =
+            self.field_models.replacement(mesh, item.house_color, w3d_model.hierarchy_for_sampled_hlod_or_legacy())
+        {
+            let Some(pixels) = palette else {
+                let model = Arc::new(self.build_mesh_model(&cache_key, &skin, &item.material)?);
+                self.mesh_cache.insert(cache_key, model.clone());
+                return Ok(Some(model));
+            };
+            let label = format!("field-{:08x}.rgba", crc32fast::hash(&pixels));
+            let mut texture = TextureClass::with_format(
+                &label, (pixels.len() / 4) as u32, 1, TextureFormat::Rgba8Unorm,
+            );
+            if texture.replace_pixels(pixels).is_ok() {
+                self.texture_cache.insert(label.to_ascii_lowercase(), Arc::new(texture));
+                let mut mat = item.material.clone();
+                // Only the band is dyed. The source ZHC approximation tints every texel.
+                mat.diffuse_color = Vec3::ONE;
+                mat.specular_color = Vec3::splat(0.08);
+                mat.emissive_color = Vec3::splat(0.07);
+                mat.texture_name = Some(label.clone());
+                mat.stage0_mapping.texture_name = Some(label.into());
+                if let Ok(model) = self.build_mesh_model(&cache_key, &skin, &mat) {
+                    let model = Arc::new(model);
+                    self.mesh_cache.insert(cache_key, Arc::clone(&model));
+                    log::info!("Loaded field skin for {}", mesh.name);
+                    return Ok(Some(model));
+                }
+            }
+        }
+        if let Some(mesh_model) = w3d_model.ww3d_mesh_models.get(&mesh.name) {
+            let mesh_model = Arc::clone(mesh_model);
+            self.mesh_cache.insert(cache_key, mesh_model.clone());
+            return Ok(Some(mesh_model));
+        }
+
+        let mesh_model = Arc::new(self.build_mesh_model(&cache_key, mesh, &item.material)?);
+        self.mesh_cache.insert(cache_key, mesh_model.clone());
+        Ok(Some(mesh_model))
+    }
+}
