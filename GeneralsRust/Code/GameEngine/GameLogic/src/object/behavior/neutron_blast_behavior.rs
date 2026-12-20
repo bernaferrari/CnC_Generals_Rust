@@ -7,7 +7,7 @@
 //! - Optionally affects airborne targets and allies
 
 use crate::ai::CommandSourceType;
-use crate::common::{Bool, KindOf, ModuleData, ObjectID, PLAYERMASK_ALL, Real, Relationship, UnsignedInt};
+use crate::common::{KindOf, ObjectID, PLAYERMASK_ALL, Relationship, UnsignedInt};
 use crate::damage::DamageInfo;
 use crate::helpers::{TheGameLogic, ThePartitionManager};
 use crate::modules::{
@@ -16,10 +16,8 @@ use crate::modules::{
 };
 use crate::object::DrawableArcExt;
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::draw::TerrainDecalType;
 use crate::object::registry::OBJECT_REGISTRY;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use std::sync::{Arc, RwLock, Weak};
 
 /// Wave 327: host-only path has no dual-world factory objects.
@@ -28,64 +26,7 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-#[derive(Clone, Debug)]
-pub struct NeutronBlastBehaviorModuleData {
-    pub base: BehaviorModuleData,
-    pub blast_radius: Real,
-    pub is_affect_airborne: Bool,
-    pub affect_allies: Bool,
-}
-
-impl Default for NeutronBlastBehaviorModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            blast_radius: 10.0,
-            is_affect_airborne: true,
-            affect_allies: true,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(NeutronBlastBehaviorModuleData, base);
-
-impl NeutronBlastBehaviorModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, NEUTRON_BLAST_BEHAVIOR_FIELDS)
-    }
-}
-
-fn first_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
-
-const NEUTRON_BLAST_BEHAVIOR_FIELDS: &[FieldParse<NeutronBlastBehaviorModuleData>] = &[
-    FieldParse {
-        token: "BlastRadius",
-        parse: |_, data, tokens| {
-            data.blast_radius = INI::parse_real(first_value(tokens)?)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "AffectAirborne",
-        parse: |_, data, tokens| {
-            data.is_affect_airborne = INI::parse_bool(first_value(tokens)?)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "AffectAllies",
-        parse: |_, data, tokens| {
-            data.affect_allies = INI::parse_bool(first_value(tokens)?)?;
-            Ok(())
-        },
-    },
-];
+pub use generals_sim::object::neutron_blast_behavior::NeutronBlastBehaviorModuleData;
 
 pub struct NeutronBlastBehavior {
     object_id: ObjectID,

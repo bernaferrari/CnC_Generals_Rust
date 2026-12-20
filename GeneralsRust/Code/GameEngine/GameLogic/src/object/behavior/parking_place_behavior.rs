@@ -12,13 +12,14 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, RwLock, Weak};
 
-use game_engine::common::ini::{FieldParse, INI, INIError};
+#[cfg(test)]
+use game_engine::common::ini::{INI, INIError};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use glam::EulerRot;
 
 use crate::ai::the_ai;
 use crate::common::{
-    AsciiString, Bool, Coord3D, CoordOrigin, Int, KindOf, LOGICFRAMES_PER_SECOND, ModuleData,
+    AsciiString, Bool, Coord3D, CoordOrigin, Int, KindOf, LOGICFRAMES_PER_SECOND,
     NameKeyGenerator, ObjectID, ObjectStatusMaskType, ObjectStatusTypes, Real, UnsignedInt,
 };
 use crate::helpers::TheGameLogic;
@@ -27,7 +28,6 @@ use crate::modules::{
     ExitInterface as ModuleExitInterface, ProductionRallyBehavior, UPDATE_SLEEP_NONE,
     UpdateModuleInterface, UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::behavior::behavior_module::{
     ObjectTemplate, PPInfo as BehaviorPPInfo,
     ParkingPlaceBehaviorInterface as ParkingPlaceBehaviorInterfaceTrait,
@@ -120,152 +120,9 @@ impl Default for PPInfo {
     }
 }
 
-/// Module data for parking place behavior
-#[derive(Clone, Debug)]
-pub struct ParkingPlaceBehaviorModuleData {
-    pub base: BehaviorModuleData,
-    /// Number of rows of parking spaces
-    pub num_rows: Int,
-    /// Number of columns (runways)
-    pub num_cols: Int,
-    /// Whether runways exist
-    pub has_runways: Bool,
-    /// Approach height for landing
-    pub approach_height: Real,
-    /// Landing deck height offset
-    pub landing_deck_height_offset: Real,
-    /// Whether to park in hangars
-    pub park_in_hangars: Bool,
-    /// Healing amount per second
-    pub heal_amount: Real,
-}
-
-impl Default for ParkingPlaceBehaviorModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            num_rows: 0,
-            num_cols: 0,
-            has_runways: false,
-            approach_height: 0.0,
-            landing_deck_height_offset: 0.0,
-            park_in_hangars: false,
-            heal_amount: 0.0,
-        }
-    }
-}
-
-
-crate::impl_legacy_module_data_via_base!(ParkingPlaceBehaviorModuleData, base);
-
-impl ParkingPlaceBehaviorModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, PARKING_PLACE_BEHAVIOR_FIELDS)
-    }
-}
-
-fn parse_num_rows(
-    _ini: &mut INI,
-    data: &mut ParkingPlaceBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    data.num_rows = INI::parse_int(token)?;
-    Ok(())
-}
-
-fn parse_num_cols(
-    _ini: &mut INI,
-    data: &mut ParkingPlaceBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    data.num_cols = INI::parse_int(token)?;
-    Ok(())
-}
-
-fn parse_approach_height(
-    _ini: &mut INI,
-    data: &mut ParkingPlaceBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    data.approach_height = INI::parse_real(token)?;
-    Ok(())
-}
-
-fn parse_landing_deck_height_offset(
-    _ini: &mut INI,
-    data: &mut ParkingPlaceBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    data.landing_deck_height_offset = INI::parse_real(token)?;
-    Ok(())
-}
-
-fn parse_has_runways(
-    _ini: &mut INI,
-    data: &mut ParkingPlaceBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    data.has_runways = INI::parse_bool(token)?;
-    Ok(())
-}
-
-fn parse_park_in_hangars(
-    _ini: &mut INI,
-    data: &mut ParkingPlaceBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    data.park_in_hangars = INI::parse_bool(token)?;
-    Ok(())
-}
-
-fn parse_heal_amount_per_second(
-    _ini: &mut INI,
-    data: &mut ParkingPlaceBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    data.heal_amount = INI::parse_real(token)?;
-    Ok(())
-}
-
-use super::behavior_module::required_ini_value as required_value;
-
-const PARKING_PLACE_BEHAVIOR_FIELDS: &[FieldParse<ParkingPlaceBehaviorModuleData>] = &[
-    FieldParse {
-        token: "NumRows",
-        parse: parse_num_rows,
-    },
-    FieldParse {
-        token: "NumCols",
-        parse: parse_num_cols,
-    },
-    FieldParse {
-        token: "ApproachHeight",
-        parse: parse_approach_height,
-    },
-    FieldParse {
-        token: "LandingDeckHeightOffset",
-        parse: parse_landing_deck_height_offset,
-    },
-    FieldParse {
-        token: "HasRunways",
-        parse: parse_has_runways,
-    },
-    FieldParse {
-        token: "ParkInHangars",
-        parse: parse_park_in_hangars,
-    },
-    FieldParse {
-        token: "HealAmountPerSecond",
-        parse: parse_heal_amount_per_second,
-    },
-];
+pub use generals_sim::object::parking_place_behavior::ParkingPlaceBehaviorModuleData;
+#[cfg(test)]
+use generals_sim::object::parking_place_behavior::PARKING_PLACE_BEHAVIOR_FIELDS;
 
 /// Parking place behavior module
 /// Matches C++ ParkingPlaceBehavior implementation
@@ -1696,7 +1553,7 @@ mod tests {
 
     fn create_test_data() -> ParkingPlaceBehaviorModuleData {
         ParkingPlaceBehaviorModuleData {
-            base: BehaviorModuleData::default(),
+            module_tag_name_key: 0,
             num_rows: 0,
             num_cols: 0,
             has_runways: false,
@@ -1721,13 +1578,13 @@ mod tests {
         let mut ini = INI::new();
         let mut data = ParkingPlaceBehaviorModuleData::default();
 
-        parse_num_rows(&mut ini, &mut data, &["=", "2"]).unwrap();
-        parse_num_cols(&mut ini, &mut data, &["=", "4"]).unwrap();
-        parse_approach_height(&mut ini, &mut data, &["=", "75.5"]).unwrap();
-        parse_landing_deck_height_offset(&mut ini, &mut data, &["=", "6.25"]).unwrap();
-        parse_has_runways(&mut ini, &mut data, &["=", "yes"]).unwrap();
-        parse_park_in_hangars(&mut ini, &mut data, &["=", "Yes"]).unwrap();
-        parse_heal_amount_per_second(&mut ini, &mut data, &["=", "12.5"]).unwrap();
+        (PARKING_PLACE_BEHAVIOR_FIELDS[0].parse)(&mut ini, &mut data, &["=", "2"]).unwrap();
+        (PARKING_PLACE_BEHAVIOR_FIELDS[1].parse)(&mut ini, &mut data, &["=", "4"]).unwrap();
+        (PARKING_PLACE_BEHAVIOR_FIELDS[2].parse)(&mut ini, &mut data, &["=", "75.5"]).unwrap();
+        (PARKING_PLACE_BEHAVIOR_FIELDS[3].parse)(&mut ini, &mut data, &["=", "6.25"]).unwrap();
+        (PARKING_PLACE_BEHAVIOR_FIELDS[4].parse)(&mut ini, &mut data, &["=", "yes"]).unwrap();
+        (PARKING_PLACE_BEHAVIOR_FIELDS[5].parse)(&mut ini, &mut data, &["=", "Yes"]).unwrap();
+        (PARKING_PLACE_BEHAVIOR_FIELDS[6].parse)(&mut ini, &mut data, &["=", "12.5"]).unwrap();
 
         assert_eq!(data.num_rows, 2);
         assert_eq!(data.num_cols, 4);
@@ -1744,15 +1601,15 @@ mod tests {
         let mut data = ParkingPlaceBehaviorModuleData::default();
 
         assert!(matches!(
-            parse_num_rows(&mut ini, &mut data, &["="]),
+            (PARKING_PLACE_BEHAVIOR_FIELDS[0].parse)(&mut ini, &mut data, &["="]),
             Err(INIError::InvalidData)
         ));
         assert!(matches!(
-            parse_approach_height(&mut ini, &mut data, &["="]),
+            (PARKING_PLACE_BEHAVIOR_FIELDS[2].parse)(&mut ini, &mut data, &["="]),
             Err(INIError::InvalidData)
         ));
         assert!(matches!(
-            parse_has_runways(&mut ini, &mut data, &["="]),
+            (PARKING_PLACE_BEHAVIOR_FIELDS[4].parse)(&mut ini, &mut data, &["="]),
             Err(INIError::InvalidData)
         ));
     }
