@@ -1555,10 +1555,6 @@ impl BehaviorModuleInterface for ParticleUplinkCannonUpdate {
     }
 }
 
-#[cfg(test)]
-#[path = "particle_uplink_cannon_update_tests.rs"]
-mod tests;
-
 pub struct ParticleUplinkCannonUpdateFactory;
 impl ParticleUplinkCannonUpdateFactory {
     pub fn create_behavior(

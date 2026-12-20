@@ -607,7 +607,7 @@ impl GameLogic {
             } => {
                 self.set_owned_object_position_with_effects(id, position, frame, effects);
                 if sticky_follow_tick {
-                    self.sticky_bomb_follow_ticks = self.sticky_bomb_follow_ticks.saturating_add(1);
+                    #[cfg(test)] { self.sticky_bomb_follow_ticks = self.sticky_bomb_follow_ticks.saturating_add(1); }
                 }
             }
             HostResidualMutationOp::ConfigureSpawnedPayload {

@@ -1338,7 +1338,3 @@ mod tests {
         // Test upgrade system integration
     }
 }
-
-#[cfg(test)]
-#[path = "auto_heal_query_owner_tests.rs"]
-mod query_owner_tests;

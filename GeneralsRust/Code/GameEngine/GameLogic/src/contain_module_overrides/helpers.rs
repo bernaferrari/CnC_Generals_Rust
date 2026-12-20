@@ -246,8 +246,21 @@ impl<T: CreateInterface + Send + Sync + 'static> Module for ActiveCreateModule<T
 }
 
 
+#[derive(Debug)]
+struct NoopCreateModule;
+
+impl CreateInterface for NoopCreateModule {
+    fn on_create(&self) {}
+
+    fn on_build_complete(&self) {}
+
+    fn should_do_on_build_complete(&self) -> bool {
+        false
+    }
+}
+
 macro_rules! parsed_create_factories {
-    ($data_factory:ident, $module_factory:ident, $data_ty:ty, $module_ty:ty, $module_name:literal) => {
+    ($data_factory:ident, $module_factory:ident, $data_ty:ty, $module_name:literal) => {
         pub(super) fn $data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
             let mut data = <$data_ty>::default();
             if let Some(ini) = ini {
@@ -264,26 +277,26 @@ macro_rules! parsed_create_factories {
         }
 
         pub(super) fn $module_factory(
-            thing: Arc<dyn ModuleThing>,
+            _thing: Arc<dyn ModuleThing>,
             module_data: ModuleDataHandle,
         ) -> Box<dyn Module> {
             Box::new(ActiveCreateModule::new(
                 $module_name,
-                module_data.clone(),
-                <$module_ty>::new(thing, module_data),
+                module_data,
+                NoopCreateModule,
             ))
         }
     };
 }
 
 macro_rules! empty_create_factories {
-    ($data_factory:ident, $module_factory:ident, $module_ty:ty, $module_name:literal) => {
+    ($data_factory:ident, $module_factory:ident, $module_name:literal) => {
         pub(super) fn $data_factory(_ini: Option<&mut INI>) -> Box<dyn ModuleData> {
             Box::new(CreateModuleData::default())
         }
 
         pub(super) fn $module_factory(
-            thing: Arc<dyn ModuleThing>,
+            _thing: Arc<dyn ModuleThing>,
             module_data: ModuleDataHandle,
         ) -> Box<dyn Module> {
             assert!(module_data.read().as_any().is::<CreateModuleData>(), "{} module data type expected", $module_name);
@@ -291,7 +304,7 @@ macro_rules! empty_create_factories {
             Box::new(ActiveCreateModule::new(
                 $module_name,
                 engine_data,
-                <$module_ty>::new(thing),
+                NoopCreateModule,
             ))
         }
     };
@@ -301,45 +314,38 @@ parsed_create_factories!(
     grant_upgrade_create_data_factory,
     grant_upgrade_create_module_factory,
     GrantUpgradeCreateModuleData,
-    GrantUpgradeCreate,
     "GrantUpgradeCreate"
 );
 parsed_create_factories!(
     lock_weapon_create_data_factory,
     lock_weapon_create_module_factory,
     LockWeaponCreateModuleData,
-    LockWeaponCreate,
     "LockWeaponCreate"
 );
 empty_create_factories!(
     preorder_create_data_factory,
     preorder_create_module_factory,
-    PreorderCreate,
     "PreorderCreate"
 );
 empty_create_factories!(
     special_power_create_data_factory,
     special_power_create_module_factory,
-    SpecialPowerCreate,
     "SpecialPowerCreate"
 );
 empty_create_factories!(
     supply_center_create_data_factory,
     supply_center_create_module_factory,
-    SupplyCenterCreate,
     "SupplyCenterCreate"
 );
 empty_create_factories!(
     supply_warehouse_create_data_factory,
     supply_warehouse_create_module_factory,
-    SupplyWarehouseCreate,
     "SupplyWarehouseCreate"
 );
 parsed_create_factories!(
     veterancy_gain_create_data_factory,
     veterancy_gain_create_module_factory,
     VeterancyGainCreateModuleData,
-    VeterancyGainCreate,
     "VeterancyGainCreate"
 );
 

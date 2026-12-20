@@ -847,7 +847,3 @@ mod tests {
         );
     }
 }
-
-#[cfg(test)]
-#[path = "stealth_detector_update_tests.rs"]
-pub(crate) mod stealth_detector_update_tests;

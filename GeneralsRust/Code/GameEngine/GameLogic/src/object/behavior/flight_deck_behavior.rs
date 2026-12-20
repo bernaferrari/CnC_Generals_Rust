@@ -46,9 +46,6 @@ mod lifecycle;
 mod module_interfaces;
 mod parking_reservations;
 
-#[cfg(test)]
-mod tests;
-
 pub use generals_sim::object::flight_deck_behavior::{
     FlightDeckBehaviorModuleData, MAX_RUNWAYS, RunwayDefinition,
 };

@@ -19,17 +19,9 @@
 pub mod supply_truck_ai;
 pub mod worker_ai;
 
-// Strategic AI modules
-pub mod strategic_decision;
-
 // Re-export commonly used types
 pub use supply_truck_ai::{SupplyTruckAIUpdate, SupplyTruckAIUpdateData};
 pub use worker_ai::WorkerAIUpdate;
-
-pub use strategic_decision::{
-    AttackTiming, ExpansionStrategy, GamePhase, ResourceManagementStrategy, StrategicDecision,
-    StrategicDecisionMaker, StrategicStance,
-};
 
 use crate::ai::AiError;
 use crate::common::{Coord3D, ObjectID, Real, SECONDS_PER_LOGICFRAME_REAL};

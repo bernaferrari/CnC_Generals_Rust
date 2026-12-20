@@ -85,7 +85,7 @@ impl GameLogic {
             pos,
             game_engine::common::system::radar::RadarEventType::Upgrade,
         );
-        self.radar_upgrade_events = self.radar_upgrade_events.saturating_add(1);
+        #[cfg(test)] { self.radar_upgrade_events = self.radar_upgrade_events.saturating_add(1); }
     }
 
     pub fn try_eva_upgrade_complete(&mut self, player_id: u32) {
@@ -94,7 +94,7 @@ impl GameLogic {
         }
         self.eva_announcements
             .request(generals_sim::eva::EvaEvent::UpgradeComplete);
-        self.eva_upgrade_complete = self.eva_upgrade_complete.saturating_add(1);
+        #[cfg(test)] { self.eva_upgrade_complete = self.eva_upgrade_complete.saturating_add(1); }
     }
 
     /// C++ TheEva->setShouldPlay(EVA_GeneralLevelUp) (local player).
@@ -104,7 +104,7 @@ impl GameLogic {
         }
         self.eva_announcements
             .request(generals_sim::eva::EvaEvent::GeneralLevelUp);
-        self.eva_general_level_up = self.eva_general_level_up.saturating_add(1);
+        #[cfg(test)] { self.eva_general_level_up = self.eva_general_level_up.saturating_add(1); }
     }
 
     /// Award skill points and fire GeneralLevelUp EVA on rank change.
@@ -216,7 +216,7 @@ impl GameLogic {
             let drain = self.under_attack_event_history.len() - 64;
             self.under_attack_event_history.drain(0..drain);
         }
-        self.under_attack_events = self.under_attack_events.saturating_add(1);
+        #[cfg(test)] { self.under_attack_events = self.under_attack_events.saturating_add(1); }
 
         let (msg_key, audio) = if is_infantry || is_vehicle {
             if is_harvester {

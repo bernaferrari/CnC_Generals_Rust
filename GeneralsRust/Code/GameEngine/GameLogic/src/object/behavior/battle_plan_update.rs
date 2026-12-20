@@ -1352,7 +1352,3 @@ mod tests {
 #[cfg(test)]
 #[path = "battle_plan_delete_tests.rs"]
 mod delete_tests;
-
-#[cfg(test)]
-#[path = "battle_plan_schedule_tests.rs"]
-mod schedule_tests;

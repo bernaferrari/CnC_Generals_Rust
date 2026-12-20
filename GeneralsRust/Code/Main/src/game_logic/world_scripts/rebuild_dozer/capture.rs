@@ -67,7 +67,7 @@ impl GameLogic {
             self.admit_host_radar_disabled_edges(vehicle_id);
             let _ = self.transfer_script_object_name(infantry_id, vehicle_id);
             self.destroy_object_with_effects(infantry_id, effects)?;
-            self.unmanned_reclaims = self.unmanned_reclaims.saturating_add(1);
+            #[cfg(test)] { self.unmanned_reclaims = self.unmanned_reclaims.saturating_add(1); }
             return Ok(true);
         }
         if !self.can_execute_infantry_unmanned_recrew(infantry_id, vehicle_id) {
@@ -134,7 +134,7 @@ impl GameLogic {
         }
         let _ = self.transfer_script_object_name(infantry_id, vehicle_id);
         self.destroy_object_with_effects(infantry_id, effects)?;
-        self.unmanned_reclaims = self.unmanned_reclaims.saturating_add(1);
+        #[cfg(test)] { self.unmanned_reclaims = self.unmanned_reclaims.saturating_add(1); }
         Ok(true)
     }
 
@@ -229,7 +229,7 @@ impl GameLogic {
                 // cave-in eject must log StopAttack under decision authority.
                 self.clear_target_decision_aware(uid);
                 let _ = self.mark_object_for_destruction_with_effects(uid, Some(new_team), effects);
-                self.capture_tunnel_last_ejects = self.capture_tunnel_last_ejects.saturating_add(1);
+                #[cfg(test)] { self.capture_tunnel_last_ejects = self.capture_tunnel_last_ejects.saturating_add(1); }
             }
         } else if let Some(valid) = outcome.remapped_to {
             let pool = self.tunnel_network.contained_for_player(old_key);
@@ -266,7 +266,7 @@ impl GameLogic {
         }
 
         self.tunnel_network.on_tunnel_created(new_key, tunnel_id);
-        self.capture_tunnel_transfers = self.capture_tunnel_transfers.saturating_add(1);
+        #[cfg(test)] { self.capture_tunnel_transfers = self.capture_tunnel_transfers.saturating_add(1); }
         // C++ Object::onCapture → getAIUpdateInterface()->aiIdle(CMD_FROM_AI)
         // (Object.cpp:4512-4514): the captured entrance's AI decision flips
         // through the decision channel; GameWorld stays last-writer.
@@ -462,7 +462,7 @@ impl GameLogic {
             if let Some(obj) = self.objects.get_mut(&object_id) {
                 obj.set_captured_model_condition(playable);
             }
-            self.capture_tech_model_updates = self.capture_tech_model_updates.saturating_add(1);
+            #[cfg(test)] { self.capture_tech_model_updates = self.capture_tech_model_updates.saturating_add(1); }
         }
 
         // Object.cpp:4531-4538 follows all behavior callbacks.
@@ -616,13 +616,15 @@ impl GameLogic {
         // otherwise orderAllPassengersToExit (walk + ExitDelay).
         // Overlord/Helix infantry use Object.cpp:6187-6191 removeAllContained.
         if walk_exit {
-            let n = occupants.len() as u32;
             if let Some(c) = self.objects.get_mut(&container_id) {
                 c.unit_ai_runtime.update_transport_movement(|movement| {
                     movement.pending_evacuate = true;
                 });
             }
-            self.capture_kick_outs = self.capture_kick_outs.saturating_add(n);
+            #[cfg(test)] {
+                let n = occupants.len() as u32;
+                self.capture_kick_outs = self.capture_kick_outs.saturating_add(n);
+            }
             return;
         }
         for (i, uid) in occupants.into_iter().enumerate() {
@@ -631,7 +633,7 @@ impl GameLogic {
             }) {
                 self.railed_remove_contained_with_effects(container_id, uid, effects)
                     .expect("rail capture removal requires its receiving services");
-                self.capture_kick_outs = self.capture_kick_outs.saturating_add(1);
+                #[cfg(test)] { self.capture_kick_outs = self.capture_kick_outs.saturating_add(1); }
                 continue;
             }
             self.remove_owned_occupant_with_bonus_callback(container_id, uid, effects);
@@ -683,7 +685,7 @@ impl GameLogic {
                 unit.set_status_moving(false);
                 unit.set_status_attacking(false);
             }
-            self.capture_kick_outs = self.capture_kick_outs.saturating_add(1);
+            #[cfg(test)] { self.capture_kick_outs = self.capture_kick_outs.saturating_add(1); }
         }
     }
 }

@@ -1356,7 +1356,7 @@ impl AiWorld for BorrowedAiWorld<'_> {
     }
     fn is_significantly_above_terrain(&self, object: &Object) -> Result<bool, String> {
         Ok(
-            crate::object::die::eject_pilot_die::is_significantly_above_terrain_height(
+            crate::object::die::is_significantly_above_terrain_height(
                 object.get_height_above_terrain(),
                 self.services.gravity,
             ),

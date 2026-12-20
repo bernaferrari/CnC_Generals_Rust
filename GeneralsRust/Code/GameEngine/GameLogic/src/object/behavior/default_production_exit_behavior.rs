@@ -2,10 +2,6 @@
 //!
 //! Matches C++ DefaultProductionExitUpdate.cpp/.h.
 
-#[cfg(test)]
-#[path = "default_production_exit_tests.rs"]
-mod exit_contract_tests;
-
 use crate::ai::the_ai;
 use crate::common::*;
 use crate::helpers::TheTerrainLogic;

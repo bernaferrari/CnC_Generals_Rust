@@ -343,11 +343,6 @@ pub mod group;
 pub mod guard;
 pub mod guard_retaliate;
 
-// AI player systems
-pub mod ai_player; // Base AIPlayer implementation
-
-pub mod skirmish_player; // Skirmish-specific AI
-
 pub use self::group::AIGroup;
 pub use self::group::GuardMode;
 

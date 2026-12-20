@@ -1,5 +1,5 @@
 //! Actual registered parser, CPP parseScience identity, and receiving isolation.
-use crate::object::create::veterancy_gain_create::VeterancyGainCreateModuleData;
+use generals_sim::object::create_module_data::VeterancyGainCreateModuleData;
 use game_engine::common::{
     ini::INI,
     name_key_generator::NameKeyNamespace,

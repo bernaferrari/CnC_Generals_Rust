@@ -266,23 +266,26 @@ use crate::object::contain::{
     RiderChangeContain, RiderChangeContainModuleData, TransportContain, TransportContainModuleData,
     TunnelContain, TunnelContainModuleData,
 };
-use crate::object::create::{
-    CreateModuleData, GrantUpgradeCreate, GrantUpgradeCreateModuleData, LockWeaponCreate,
-    LockWeaponCreateModuleData, PreorderCreate, SpecialPowerCreate, SupplyCenterCreate,
-    SupplyWarehouseCreate, VeterancyGainCreate, VeterancyGainCreateModuleData,
+use game_engine::common::thing::module_data::create_die::{
+    CreateModuleData, LockWeaponCreateModuleData,
+};
+use generals_sim::object::create_module_data::{
+    GrantUpgradeCreateModuleData, VeterancyGainCreateModuleData,
 };
 use crate::object::damage::DamageModuleData;
 use crate::object::damage::bone_fx_damage::{BoneFXDamage, BoneFXDamageModule};
 use crate::object::damage::transition_damage_fx::{
     TransitionDamageFX, TransitionDamageFXModule, TransitionDamageFXModuleData,
 };
-use crate::object::die::{
-    CreateCrateDie, CreateCrateDieModuleData, CreateObjectDie, CreateObjectDieModuleData, CrushDie,
-    CrushDieModuleData, DamDie, DamDieModuleData, DestroyDie, DieModuleData, DieModuleInterface,
-    DieModuleWrapper, EjectPilotDie, EjectPilotDieModuleData, FXListDie, FXListDieModuleData,
-    KeepObjectDie, RebuildHoleExposeDie, RebuildHoleExposeDieModuleData, SpecialPowerCompletionDie,
-    SpecialPowerCompletionDieModuleData, UpgradeDie, UpgradeDieModuleData,
+use crate::object::die::{DieModuleInterface, DieModuleWrapper};
+use generals_sim::object::die_module_data::{
+    CreateCrateDieModuleData, DamDieModuleData, DieModuleData, UpgradeDieModuleData,
 };
+use generals_sim::object::die_name_data::{
+    CreateObjectDieModuleData, CrushDieModuleData, EjectPilotDieModuleData, FXListDieModuleData,
+    SpecialPowerCompletionDieModuleData,
+};
+use generals_sim::object::rebuild_hole_expose_die::RebuildHoleExposeDieModuleData;
 use crate::object::draw::*;
 use crate::object::production::production_update_complete::ProductionUpdateCompleteModule;
 use crate::object::production::{

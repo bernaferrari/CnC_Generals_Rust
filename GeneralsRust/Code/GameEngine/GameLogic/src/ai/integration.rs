@@ -17,9 +17,384 @@ use crate::player::{GameDifficulty, player_list};
 use crate::system::game_logic::get_game_logic;
 use crate::terrain::get_terrain_logic;
 
-use super::ai_player::{AIPlayer, AiPlayerTrait};
-use super::skirmish_player::AISkirmishPlayer;
 use super::{AiError, the_ai};
+
+/// Minimal no-op stub replacing the deleted `ai_player::AIPlayer`.
+#[derive(Debug)]
+pub struct AIPlayer {
+    player_id: u32,
+    difficulty: GameDifficulty,
+    skillset_selector: i32,
+    team_seconds: Real,
+    team_delay: u32,
+    build_delay: u32,
+    structures_to_repair: [Option<ObjectID>; 2],
+    structures_in_queue: i32,
+}
+
+impl AIPlayer {
+    pub fn new(player_id: u32) -> Self {
+        Self {
+            player_id,
+            difficulty: GameDifficulty::Normal,
+            skillset_selector: -1,
+            team_seconds: 0.0,
+            team_delay: 0,
+            build_delay: 0,
+            structures_to_repair: [None; 2],
+            structures_in_queue: 0,
+        }
+    }
+
+    pub fn update(&mut self) -> Result<(), AiError> {
+        Ok(())
+    }
+
+    pub fn new_map(&mut self) {}
+
+    pub fn set_ai_difficulty(&mut self, difficulty: GameDifficulty) {
+        self.difficulty = difficulty;
+    }
+
+    pub fn get_ai_difficulty(&self) -> GameDifficulty {
+        self.difficulty
+    }
+
+    pub fn select_skillset(&mut self, skillset: i32) {
+        self.skillset_selector = skillset;
+    }
+
+    pub fn set_team_delay_seconds(&mut self, delay: Real) {
+        self.team_seconds = delay.max(0.0);
+    }
+
+    pub fn get_build_delay(&self) -> u32 {
+        self.build_delay
+    }
+
+    pub fn get_team_delay(&self) -> u32 {
+        self.team_delay
+    }
+
+    pub fn set_build_delay_frames(&mut self, frames: u32) {
+        self.build_delay = frames;
+    }
+
+    pub fn set_team_delay_frames(&mut self, frames: u32) {
+        self.team_delay = frames;
+    }
+
+    pub fn get_base_center(&self) -> Option<Coord3D> {
+        None
+    }
+
+    pub fn build_ai_base_defense(&mut self, _flank: bool) -> Result<(), AiError> {
+        Ok(())
+    }
+
+    pub fn build_ai_base_defense_structure(
+        &mut self,
+        _structure_name: &str,
+        _flank: bool,
+    ) -> Result<(), AiError> {
+        Ok(())
+    }
+
+    pub fn build_specific_ai_building(&mut self, _building_name: &str) -> Result<(), AiError> {
+        Ok(())
+    }
+
+    pub fn build_specific_ai_team(
+        &mut self,
+        _team_name: &str,
+        _priority_build: bool,
+    ) -> Result<(), AiError> {
+        Ok(())
+    }
+
+    pub fn recruit_specific_ai_team(
+        &mut self,
+        _team_name: &str,
+        _recruit_radius: Real,
+    ) -> Result<(), AiError> {
+        Ok(())
+    }
+
+    pub fn build_by_supplies(
+        &mut self,
+        _minimum_cash: i32,
+        _building_name: &str,
+    ) -> Result<(), AiError> {
+        Ok(())
+    }
+
+    pub fn build_upgrade(&mut self, _upgrade_name: &str) -> Result<(), AiError> {
+        Ok(())
+    }
+
+    pub fn build_specific_building_near_location(
+        &mut self,
+        _building_name: &str,
+        _location: Coord3D,
+    ) -> Result<(), AiError> {
+        Ok(())
+    }
+
+    pub fn build_specific_building_nearest_team(
+        &mut self,
+        _thing_name: &str,
+        _team_name: &str,
+    ) -> Result<(), AiError> {
+        Ok(())
+    }
+
+    pub fn repair_structure(&mut self, structure_id: ObjectID) -> Result<(), AiError> {
+        let count = self.structures_in_queue as usize;
+        if self.structures_to_repair[..count]
+            .iter()
+            .any(|s| *s == Some(structure_id))
+            || count >= self.structures_to_repair.len()
+        {
+            return Ok(());
+        }
+        self.structures_to_repair[count] = Some(structure_id);
+        self.structures_in_queue += 1;
+        Ok(())
+    }
+
+    pub fn on_structure_produced(
+        &mut self,
+        _factory_id: ObjectID,
+        _structure_id: ObjectID,
+    ) -> Result<(), AiError> {
+        self.team_delay = 0;
+        self.build_delay = 0;
+        Ok(())
+    }
+
+    pub fn is_supply_source_safe(&self, _min_supplies: i32) -> bool {
+        true
+    }
+
+    pub fn is_supply_source_attacked(&mut self) -> bool {
+        false
+    }
+
+    pub fn guard_supply_center(
+        &mut self,
+        _team_name: &str,
+        _min_supplies: i32,
+    ) -> Result<(), AiError> {
+        Ok(())
+    }
+
+    pub fn calc_closest_construction_zone_near_base(
+        &self,
+        _template_name: &str,
+    ) -> Result<Option<Coord3D>, AiError> {
+        Ok(None)
+    }
+
+    pub fn calc_closest_construction_zone_location(
+        &self,
+        _template_name: &str,
+        _location: &Coord3D,
+    ) -> Result<Option<Coord3D>, AiError> {
+        Ok(None)
+    }
+
+    pub fn compute_superweapon_target(
+        &self,
+        _power_template: &str,
+        _weapon_radius: Real,
+        _player_index: i32,
+    ) -> Result<Option<Coord3D>, AiError> {
+        Ok(None)
+    }
+
+    pub fn ai_pre_team_destroy(&mut self, _deleted: &Arc<RwLock<crate::team::Team>>) {}
+
+    pub fn capture_continuation(&self) -> generals_sim::ai_player_snapshot::AiPlayerContinuation {
+        generals_sim::ai_player_snapshot::AiPlayerContinuation {
+            player_id: self.player_id,
+            building_teams: Vec::new(),
+            ready_teams: Vec::new(),
+            ready_to_build_team: false,
+            ready_to_build_structure: false,
+            team_timer: 0,
+            structure_timer: 0,
+            build_delay: self.build_delay,
+            team_delay: self.team_delay,
+            team_seconds_bits: self.team_seconds.to_bits(),
+            current_warehouse_id: None,
+            frame_last_building_built: 0,
+            difficulty: self.difficulty as i32,
+            skillset_selector: self.skillset_selector,
+            base_center_bits: [0; 3],
+            base_center_set: false,
+            base_radius_bits: 0.0_f32.to_bits(),
+            structures_to_repair: self.structures_to_repair.to_vec(),
+            repair_dozer: None,
+            structures_in_queue: self.structures_in_queue,
+            dozer_queued_for_repair: false,
+            dozer_is_repairing: false,
+            bridge_timer: 0,
+        }
+    }
+}
+
+/// Minimal no-op stub replacing the deleted `skirmish_player::AISkirmishPlayer`.
+#[derive(Debug)]
+pub struct AISkirmishPlayer {
+    base: AIPlayer,
+}
+
+impl AISkirmishPlayer {
+    pub fn new(player_id: u32) -> Self {
+        Self {
+            base: AIPlayer::new(player_id),
+        }
+    }
+
+    pub fn update(&mut self) {}
+
+    pub fn new_map(&mut self) {}
+
+    pub fn set_ai_difficulty(&mut self, difficulty: GameDifficulty) {
+        self.base.set_ai_difficulty(difficulty);
+    }
+
+    pub fn get_ai_difficulty(&self) -> GameDifficulty {
+        self.base.get_ai_difficulty()
+    }
+
+    pub fn select_skillset(&mut self, skillset: i32) {
+        self.base.select_skillset(skillset);
+    }
+
+    pub fn set_team_delay_seconds(&mut self, delay_seconds: f32) {
+        self.base.set_team_delay_seconds(delay_seconds);
+    }
+
+    pub fn get_base_center(&self) -> Option<Coord3D> {
+        None
+    }
+
+    pub fn build_base_defense(&mut self, _flank: bool) -> Result<(), AiError> {
+        Ok(())
+    }
+
+    pub fn build_base_defense_structure(
+        &mut self,
+        _structure_name: &str,
+        _flank: bool,
+    ) -> Result<(), AiError> {
+        Ok(())
+    }
+
+    pub fn build_specific_building(&mut self, _building_name: &str) -> Result<(), AiError> {
+        Ok(())
+    }
+
+    pub fn build_specific_ai_team_by_name(&mut self, _team_name: &str, _priority_build: bool) {}
+
+    pub fn recruit_specific_ai_team_by_name(&mut self, _team_name: &str, _recruit_radius: f32) {}
+
+    pub fn build_by_supplies(
+        &mut self,
+        _minimum_cash: i32,
+        _building_name: &str,
+    ) -> Result<(), AiError> {
+        Ok(())
+    }
+
+    pub fn build_upgrade(&mut self, _upgrade_name: &str) -> Result<(), AiError> {
+        Ok(())
+    }
+
+    pub fn build_specific_building_near_location(
+        &mut self,
+        _building_name: &str,
+        _location: Coord3D,
+    ) -> Result<(), AiError> {
+        Ok(())
+    }
+
+    pub fn build_specific_building_nearest_team(
+        &mut self,
+        _thing_name: &str,
+        _team_name: &str,
+    ) -> Result<(), AiError> {
+        Ok(())
+    }
+
+    pub fn repair_structure(&mut self, structure_id: ObjectID) -> Result<(), AiError> {
+        self.base.repair_structure(structure_id)
+    }
+
+    pub fn check_bridges(
+        &mut self,
+        _unit: &Arc<RwLock<crate::object::Object>>,
+        _start_waypoint_id: crate::common::WaypointID,
+    ) -> bool {
+        false
+    }
+
+    pub fn on_structure_produced(
+        &mut self,
+        factory_id: ObjectID,
+        structure_id: ObjectID,
+    ) -> Result<(), AiError> {
+        self.base.on_structure_produced(factory_id, structure_id)
+    }
+
+    pub fn is_supply_source_safe(&self, _min_supplies: i32) -> bool {
+        true
+    }
+
+    pub fn is_supply_source_attacked(&mut self) -> bool {
+        false
+    }
+
+    pub fn guard_supply_center(
+        &mut self,
+        _team_name: &str,
+        _min_supplies: i32,
+    ) -> Result<(), AiError> {
+        Ok(())
+    }
+
+    pub fn get_ai_enemy(&mut self) -> Option<Arc<RwLock<crate::player::Player>>> {
+        None
+    }
+
+    pub fn calc_closest_construction_zone_near_base(
+        &self,
+        _template_name: &str,
+    ) -> Result<Option<Coord3D>, AiError> {
+        Ok(None)
+    }
+
+    pub fn calc_closest_construction_zone_location(
+        &self,
+        _template_name: &str,
+        _location: &Coord3D,
+    ) -> Result<Option<Coord3D>, AiError> {
+        Ok(None)
+    }
+
+    pub fn compute_superweapon_target(
+        &mut self,
+        _power: &crate::object::special_power_template::SpecialPowerTemplate,
+        _pos: &mut Coord3D,
+        _player_index: i32,
+        _weapon_radius: f32,
+    ) -> bool {
+        false
+    }
+
+    pub fn ai_pre_team_destroy(&mut self, _deleted: &Arc<RwLock<crate::team::Team>>) {}
+}
 
 /// Wave 285: host-only path has no dual-world factory objects.
 #[inline]

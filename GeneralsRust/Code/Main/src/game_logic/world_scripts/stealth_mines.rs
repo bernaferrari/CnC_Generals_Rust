@@ -137,7 +137,7 @@ impl GameLogic {
 
         for (charge_id, pos) in moves {
             self.set_owned_object_position_with_effects(charge_id, pos, tree_move_frame, effects);
-            self.sticky_bomb_follow_ticks = self.sticky_bomb_follow_ticks.saturating_add(1);
+            #[cfg(test)] { self.sticky_bomb_follow_ticks = self.sticky_bomb_follow_ticks.saturating_add(1); }
         }
         for (charge_id, _pos) in pings {
             if let Some(obj) = self.objects.get_mut(&charge_id) {
@@ -160,7 +160,7 @@ impl GameLogic {
             );
         }
         for charge_id in destroy_charges {
-            self.sticky_bomb_target_deaths = self.sticky_bomb_target_deaths.saturating_add(1);
+            #[cfg(test)] { self.sticky_bomb_target_deaths = self.sticky_bomb_target_deaths.saturating_add(1); }
             let _ = self.destroy_object_with_effects(charge_id, effects);
         }
     }
@@ -908,8 +908,10 @@ impl GameLogic {
             mine.team,
             data.producer_id,
         );
+        #[cfg(test)] {
         self.mine_residual_proximity_detonations =
             self.mine_residual_proximity_detonations.saturating_add(1);
+        }
         self.apply_mine_splash_with_effects(
             mine_id, blast_pos, damage, radius, kind, mine_team, producer, effects,
         )?;

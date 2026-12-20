@@ -698,9 +698,9 @@ impl Object {
     /// Returns true if the object is well above the ground plane. Matches the C++ helper used
     /// by crates to prevent airborne pickups.
     pub fn is_significantly_above_terrain(&self) -> bool {
-        crate::object::die::eject_pilot_die::is_significantly_above_terrain_height(
+        crate::object::die::is_significantly_above_terrain_height(
             self.get_height_above_terrain(),
-            crate::object::die::eject_pilot_die::current_gravity(),
+            crate::object::die::current_gravity(),
         )
     }
 

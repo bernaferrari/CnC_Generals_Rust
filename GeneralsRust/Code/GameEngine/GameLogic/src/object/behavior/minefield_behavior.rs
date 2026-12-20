@@ -264,7 +264,7 @@ impl MinefieldBehavior {
         }
 
         let mut scoot_time = self.module_data.read().scoot_from_starting_point_time;
-        let gravity = crate::object::die::eject_pilot_die::current_gravity();
+        let gravity = crate::object::die::current_gravity();
         if start.z > end_on_ground.z {
             let falling_time = (2.0 * (start.z - end_on_ground.z) / gravity.abs())
                 .sqrt()

@@ -505,6 +505,7 @@ pub struct GameLogic {
     /// Host mine / demo-trap / timed demo-charge residual honesty counters.
     /// Fail-closed: not full MinefieldBehavior / DemoTrapUpdate / StickyBombUpdate.
     pub(super) mine_residual_places: u32,
+    #[cfg(test)]
     pub(super) mine_residual_proximity_detonations: u32,
     #[cfg(test)]
     pub(super) mine_residual_timed_detonations: u32,
@@ -973,6 +974,7 @@ pub struct GameLogic {
     pub(super) last_radar_event: Option<RadarEntry>,
     /// C++ Radar tryUnderAttackEvent throttle residual (frame, xz pos).
     pub(super) under_attack_event_history: Vec<(u32, f32, f32)>,
+    #[cfg(test)]
     /// tryUnderAttackEvent residual honesty fires.
     pub(super) under_attack_events: u32,
     /// EVA BaseUnderAttack residual honesty fires.
@@ -988,8 +990,10 @@ pub struct GameLogic {
     /// EVA InsufficientFunds residual honesty fires.
     pub(super) eva_insufficient_funds: u32,
 
+    #[cfg(test)]
     /// EVA UpgradeComplete residual honesty fires.
     pub(super) eva_upgrade_complete: u32,
+    #[cfg(test)]
     /// EVA GeneralLevelUp residual honesty fires.
     pub(super) eva_general_level_up: u32,
     #[cfg(test)]
@@ -1009,6 +1013,7 @@ pub struct GameLogic {
     #[cfg(test)]
     /// EVA SuperweaponLaunched GPS/Sneak residual honesty fires.
     pub(super) eva_special_launched_misc: u32,
+    #[cfg(test)]
     /// RADAR_EVENT_UPGRADE residual honesty fires.
     pub(super) radar_upgrade_events: u32,
     #[cfg(test)]
@@ -1042,14 +1047,19 @@ pub struct GameLogic {
     #[cfg(test)]
     /// C++ TunnelContain::onSelling last-tunnel eject residual.
     pub(super) sell_tunnel_last_ejects: u32,
+    #[cfg(test)]
     /// C++ ContainModule::onCapture kick residual events.
     pub(super) capture_kick_outs: u32,
+    #[cfg(test)]
     /// C++ TunnelContain::onCapture entrance transfer residual events.
     pub(super) capture_tunnel_transfers: u32,
+    #[cfg(test)]
     /// C++ TunnelContain last-entrance capture eject residual events.
     pub(super) capture_tunnel_last_ejects: u32,
+    #[cfg(test)]
     /// C++ TechBuildingBehavior CAPTURED model residual events.
     pub(super) capture_tech_model_updates: u32,
+    #[cfg(test)]
     /// C++ infantry→unmanned vehicle recrew residual events.
     pub(super) unmanned_reclaims: u32,
     #[cfg(test)]
@@ -1088,8 +1098,10 @@ pub struct GameLogic {
     /// C++ SpecialPowerCompletionDie + PowerPlantUpdate residual log.
     pub(crate) special_power_completion_log:
         crate::game_logic::host_special_power_completion_die::HostSpecialPowerCompletionLog,
+    #[cfg(test)]
     /// C++ StickyBombUpdate follow-position residual ticks.
     pub(crate) sticky_bomb_follow_ticks: u32,
+    #[cfg(test)]
     /// C++ StickyBombUpdate target-dead charge destroy residual.
     pub(crate) sticky_bomb_target_deaths: u32,
     #[cfg(test)]

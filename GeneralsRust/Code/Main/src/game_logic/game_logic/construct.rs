@@ -287,6 +287,7 @@ impl GameLogic {
             troop_crawler: crate::game_logic::host_troop_crawler::HostTroopCrawlerRegistry::new(),
             #[cfg(test)]
             mine_residual_places: 0,
+            #[cfg(test)]
             mine_residual_proximity_detonations: 0,
             #[cfg(test)]
             mine_residual_timed_detonations: 0,
@@ -509,6 +510,7 @@ impl GameLogic {
             radar_notifications: RadarNotifications::new(),
             last_radar_event: None,
             under_attack_event_history: Vec::new(),
+            #[cfg(test)]
             under_attack_events: 0,
             eva_base_under_attack: 0,
             eva_ally_under_attack: 0,
@@ -517,7 +519,9 @@ impl GameLogic {
             eva_low_power_active: false,
             eva_insufficient_funds: 0,
 
+            #[cfg(test)]
             eva_upgrade_complete: 0,
+            #[cfg(test)]
             eva_general_level_up: 0,
             #[cfg(test)]
             eva_superweapon_ready: 0,
@@ -530,6 +534,7 @@ impl GameLogic {
             eva_hero_detected: 0,
             #[cfg(test)]
             eva_special_launched_misc: 0,
+            #[cfg(test)]
             radar_upgrade_events: 0,
             #[cfg(test)]
             structure_complete_events: 0,
@@ -552,10 +557,15 @@ impl GameLogic {
             sell_parked_units_killed: 0,
             #[cfg(test)]
             sell_tunnel_last_ejects: 0,
+            #[cfg(test)]
             capture_kick_outs: 0,
+            #[cfg(test)]
             capture_tunnel_transfers: 0,
+            #[cfg(test)]
             capture_tunnel_last_ejects: 0,
+            #[cfg(test)]
             capture_tech_model_updates: 0,
+            #[cfg(test)]
             unmanned_reclaims: 0,
             #[cfg(test)]
             carbomb_unmanned_detonations: 0,
@@ -580,7 +590,9 @@ impl GameLogic {
             #[cfg(test)]
             structure_minefield_placements: 0,
             special_power_completion_log: crate::game_logic::host_special_power_completion_die::HostSpecialPowerCompletionLog::default(),
+            #[cfg(test)]
             sticky_bomb_follow_ticks: 0,
+            #[cfg(test)]
             sticky_bomb_target_deaths: 0,
             #[cfg(test)]
             rebuild_hole_reconstructs: 0,
@@ -1046,7 +1058,7 @@ impl GameLogic {
         self.listening_outpost.clear();
         self.troop_crawler.clear();
         #[cfg(test)] { self.mine_residual_places = 0; }
-        self.mine_residual_proximity_detonations = 0;
+        #[cfg(test)] { self.mine_residual_proximity_detonations = 0; }
         #[cfg(test)] { self.mine_residual_timed_detonations = 0; }
         self.mine_residual_manual_detonations = 0;
         #[cfg(test)] { self.mine_residual_clears = 0; }
@@ -1186,7 +1198,7 @@ impl GameLogic {
         self.radar_notifications.clear(); // C++ InGameUI::reset/freeMessageResources.
         self.last_radar_event = None;
         self.under_attack_event_history.clear();
-        self.under_attack_events = 0;
+        #[cfg(test)] { self.under_attack_events = 0; }
         self.eva_base_under_attack = 0;
         self.eva_ally_under_attack = 0;
         self.eva_low_power = 0;
@@ -1194,15 +1206,15 @@ impl GameLogic {
         self.eva_low_power_active = false;
         self.eva_insufficient_funds = 0;
 
-        self.eva_upgrade_complete = 0;
-        self.eva_general_level_up = 0;
+        #[cfg(test)] { self.eva_upgrade_complete = 0; }
+        #[cfg(test)] { self.eva_general_level_up = 0; }
         #[cfg(test)] { self.eva_superweapon_ready = 0; }
         #[cfg(test)] { self.eva_superweapon_detected = 0; }
         #[cfg(test)] { self.eva_superweapon_launched = 0; }
         self.eva_beacon_detected = 0;
         #[cfg(test)] { self.eva_hero_detected = 0; }
         #[cfg(test)] { self.eva_special_launched_misc = 0; }
-        self.radar_upgrade_events = 0;
+        #[cfg(test)] { self.radar_upgrade_events = 0; }
         #[cfg(test)] { self.structure_complete_events = 0; }
         #[cfg(test)] { self.unit_ready_events = 0; }
         #[cfg(test)] { self.radar_construction_events = 0; }
@@ -1214,11 +1226,11 @@ impl GameLogic {
         #[cfg(test)] { self.sell_passengers_ejected = 0; }
         #[cfg(test)] { self.sell_parked_units_killed = 0; }
         #[cfg(test)] { self.sell_tunnel_last_ejects = 0; }
-        self.capture_kick_outs = 0;
-        self.capture_tunnel_transfers = 0;
-        self.capture_tunnel_last_ejects = 0;
-        self.capture_tech_model_updates = 0;
-        self.unmanned_reclaims = 0;
+        #[cfg(test)] { self.capture_kick_outs = 0; }
+        #[cfg(test)] { self.capture_tunnel_transfers = 0; }
+        #[cfg(test)] { self.capture_tunnel_last_ejects = 0; }
+        #[cfg(test)] { self.capture_tech_model_updates = 0; }
+        #[cfg(test)] { self.unmanned_reclaims = 0; }
         #[cfg(test)] { self.carbomb_unmanned_detonations = 0; }
         #[cfg(test)] { self.overcharge_exhaustions = 0; }
         #[cfg(test)] { self.dozer_cancel_task_events = 0; }
@@ -1232,8 +1244,8 @@ impl GameLogic {
         #[cfg(test)] { self.structure_minefield_placements = 0; }
         self.special_power_completion_log =
             crate::game_logic::host_special_power_completion_die::HostSpecialPowerCompletionLog::default();
-        self.sticky_bomb_follow_ticks = 0;
-        self.sticky_bomb_target_deaths = 0;
+        #[cfg(test)] { self.sticky_bomb_follow_ticks = 0; }
+        #[cfg(test)] { self.sticky_bomb_target_deaths = 0; }
         #[cfg(test)] { self.rebuild_hole_reconstructs = 0; }
         #[cfg(test)] { self.rebuild_hole_workers = 0; }
         #[cfg(test)] { self.rebuild_hole_heals = 0; }

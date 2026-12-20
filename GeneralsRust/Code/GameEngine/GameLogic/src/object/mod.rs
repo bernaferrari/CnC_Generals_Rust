@@ -19,7 +19,6 @@ pub mod collide;
 pub use armor::{Armor, ArmorTemplate, TheArmorStore};
 pub mod contain;
 pub mod crate_system;
-pub mod create;
 pub mod damage;
 pub mod destroy;
 pub mod die;
@@ -1048,7 +1047,6 @@ pub use crate::waypoint::Waypoint;
 /// Command button for UI interaction.
 pub use crate::command_button::CommandButton;
 
-pub use die::special_power_completion_die::SpecialPowerCompletionDie;
 pub use special_power_template::SpecialPowerTemplate;
 
 /// Subset of model condition flags required by the current port. The original

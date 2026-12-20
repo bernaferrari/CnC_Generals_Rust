@@ -134,7 +134,7 @@ impl PhysicsBehaviorUpdate {
         let mut before_ground_velocity = velocity;
         let mut bounce = None;
         let significantly_above =
-            crate::object::die::eject_pilot_die::is_significantly_above_terrain_height(
+            crate::object::die::is_significantly_above_terrain_height(
                 obj.get_position().z - start_ground,
                 gravity,
             );

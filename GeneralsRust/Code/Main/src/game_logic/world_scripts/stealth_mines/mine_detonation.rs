@@ -222,7 +222,11 @@ impl GameLogic {
             )?.is_some();
             if killed {
                 match reason {
-                    HostMineDetonateReason::Proximity => self.mine_residual_proximity_detonations = self.mine_residual_proximity_detonations.saturating_add(1),
+                    HostMineDetonateReason::Proximity => {
+                        #[cfg(test)] {
+                            self.mine_residual_proximity_detonations = self.mine_residual_proximity_detonations.saturating_add(1);
+                        }
+                    }
                     HostMineDetonateReason::Timed => {
                         #[cfg(test)]
                         {
@@ -309,8 +313,10 @@ impl GameLogic {
 
         match reason {
             HostMineDetonateReason::Proximity => {
+                #[cfg(test)] {
                 self.mine_residual_proximity_detonations =
                     self.mine_residual_proximity_detonations.saturating_add(1);
+                }
             }
             HostMineDetonateReason::Timed => {
                 #[cfg(test)] {

@@ -1,58 +1,38 @@
-//! Die Modules - Rust conversion of C++ Die Module classes
+//! Die Module base traits, wrappers, and shared data re-exports.
 //!
-//! This module contains all die modules that handle object death behaviors.
-//! Die modules control what happens when an object is destroyed - whether it
-//! spawns other objects, plays effects, leaves wreckage, etc.
-//!
-//! Original C++ location: GameLogic/Module/DieModule.h and Object/Die/
-//! Original C++ Authors: Colin Day, Steven Johnson, and others (2001-2003)
-//! Rust conversion: 2025
+//! Concrete runtime die modules under `object/die/` were retired; INI module
+//! data parsing remains on `generals_sim::object::{die_module_data, die_name_data,
+//! rebuild_hole_expose_die}` and is wired through `contain_module_overrides`.
 
-pub mod create_crate_die;
-pub mod create_object_die;
-pub mod crush_die;
-pub mod dam_die;
-pub mod destroy_die;
-pub mod die_module;
-pub mod eject_pilot_die;
-pub mod fx_list_die;
-pub mod keep_object_die;
-pub mod rebuild_hole_expose_die;
-pub mod special_power_completion_die;
-pub mod upgrade_die;
-
-// Re-export all die modules for convenience
-pub use create_crate_die::{CreateCrateDie, CreateCrateDieModuleData};
-pub use create_object_die::{CreateObjectDie, CreateObjectDieModuleData};
-pub use crush_die::{CrushDie, CrushDieModuleData, CrushEnum};
-pub use dam_die::{DamDie, DamDieModuleData};
-pub use destroy_die::DestroyDie;
-pub use die_module::*;
-pub use eject_pilot_die::{EjectPilotDie, EjectPilotDieModuleData};
-pub use fx_list_die::{FXListDie, FXListDieModuleData};
-pub use keep_object_die::KeepObjectDie;
-pub use rebuild_hole_expose_die::{RebuildHoleExposeDie, RebuildHoleExposeDieModuleData};
-pub use special_power_completion_die::{
-    SpecialPowerCompletionDie, SpecialPowerCompletionDieModuleData,
-};
-pub use upgrade_die::{UpgradeDie, UpgradeDieModuleData};
-
-use crate::common::{
-    AsAny, AsciiString, Bool, NameKeyType, ObjectID, ObjectStatusTypes, Real,
-    VeterancyLevel,
-};
-use crate::damage::{DEATH_TYPE_FLAGS_ALL, DamageInfo, DeathType};
+use crate::common::{AsAny, AsciiString, NameKeyType, ObjectID, VeterancyLevel};
+use crate::damage::DamageInfo;
 use crate::object::Object;
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, ModuleDataHandle, ModuleDataView};
+use game_engine::common::thing::module::{
+    Module, ModuleData as EngineModuleData, ModuleDataHandle, ModuleDataRead, ModuleDataView,
+};
 use std::any::Any;
 use std::sync::{Arc, RwLock};
-
 
 /// Wave 323: host-only path has no dual-world factory objects.
 #[inline]
 fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
+}
+
+/// C++ GlobalData.cpp:810 default `m_gravity = -1.0f`.
+pub(crate) fn current_gravity() -> f32 {
+    game_engine::common::ini::get_global_data()
+        .map(|data| data.read().gravity)
+        .unwrap_or(-1.0)
+}
+
+/// C++ Thing.cpp:312 `getHeightAboveTerrain() > -(3*3)*m_gravity`.
+pub(crate) fn is_significantly_above_terrain_height(
+    height_above_terrain: f32,
+    gravity: f32,
+) -> bool {
+    height_above_terrain > -(3.0 * 3.0) * gravity
 }
 
 pub use generals_sim::damage::flag_parsing::{
@@ -105,36 +85,6 @@ impl DieMuxDataExt for DieMuxData {
 
 impl crate::common::types::ModuleData for DieModuleData {}
 
-/// Both original death handlers visit the receiving list newest first.
-fn transfer_attackers_with_borrowed_parent(dying_object: &Object, replacement_id: ObjectID) {
-    let Some(world) = dying_object.owning_world_services() else {
-        return;
-    };
-    // Release the roster before entering AI, which can resolve its new target.
-    let Ok(object_ids) = crate::system::game_logic::get_game_logic()
-        .lock()
-        .map(|logic| logic.get_all_object_ids().to_vec())
-    else {
-        return;
-    };
-    let old_id = dying_object.get_id();
-    for object_id in object_ids {
-        let ai = if object_id == old_id {
-            dying_object.get_ai_update_interface()
-        } else {
-            world
-                .object_registry()
-                .with_object(object_id, Object::get_ai_update_interface)
-                .flatten()
-        };
-        if let Some(ai) = ai {
-            if let Ok(mut ai) = ai.lock() {
-                ai.transfer_attack(old_id, replacement_id);
-            }
-        }
-    }
-}
-
 /// Base trait for all die modules (matches C++ DieModuleInterface)
 pub trait DieModuleInterface: Send + Sync + std::fmt::Debug + AsAny + Any {
     /// Called when the object dies
@@ -161,8 +111,6 @@ pub trait DieModuleInterface: Send + Sync + std::fmt::Debug + AsAny + Any {
     }
 }
 
-
-
 /// Base struct for die modules with common functionality
 #[derive(Debug)]
 pub struct DieModule<T: EngineModuleData> {
@@ -180,9 +128,14 @@ impl<T: EngineModuleData> DieModule<T> {
             .unwrap_or(crate::common::INVALID_ID);
         Self::new_for_object_id(object_id, module_data)
     }
+
     pub(crate) fn new_for_object_id(object_id: ObjectID, module_data: ModuleDataHandle) -> Self {
         Self {
-            module_data: ModuleDataView::new(module_data, |data| data.as_any().downcast_ref::<T>().expect("incorrect die module data")),
+            module_data: ModuleDataView::new(module_data, |data| {
+                data.as_any()
+                    .downcast_ref::<T>()
+                    .expect("incorrect die module data")
+            }),
             object_id,
         }
     }
@@ -242,7 +195,7 @@ impl<T: EngineModuleData> DieModule<T> {
 #[derive(Debug)]
 pub struct DieModuleWrapper {
     module_name_key: NameKeyType,
-    module_data: game_engine::common::thing::module::ModuleDataHandle,
+    module_data: ModuleDataHandle,
     object_id: ObjectID,
     die_module: Box<dyn DieModuleInterface>,
 }
@@ -250,7 +203,7 @@ pub struct DieModuleWrapper {
 impl DieModuleWrapper {
     pub fn new(
         module_name: &AsciiString,
-        module_data: game_engine::common::thing::module::ModuleDataHandle,
+        module_data: ModuleDataHandle,
         object: Arc<RwLock<Object>>,
         die_module: Box<dyn DieModuleInterface>,
     ) -> Self {
@@ -261,9 +214,10 @@ impl DieModuleWrapper {
             .unwrap_or(crate::common::INVALID_ID);
         Self::new_for_object_id(module_name, module_data, object_id, die_module)
     }
+
     pub(crate) fn new_for_object_id(
         module_name: &AsciiString,
-        module_data: game_engine::common::thing::module::ModuleDataHandle,
+        module_data: ModuleDataHandle,
         object_id: ObjectID,
         die_module: Box<dyn DieModuleInterface>,
     ) -> Self {
@@ -274,98 +228,37 @@ impl DieModuleWrapper {
             die_module,
         }
     }
+
     pub(crate) fn owned_instant_death(
         &mut self,
     ) -> Option<&mut crate::object::behavior::instant_death_behavior::InstantDeathBehavior> {
         self.die_module.as_mut().as_any_mut().downcast_mut()
     }
 
-    pub(crate) fn destroy_die_applicable(&self, owner: &Object, damage: &DamageInfo) -> Option<bool> {
-        let destroy = self.die_module.as_ref().as_any().downcast_ref::<DestroyDie>()?;
-        debug_assert_eq!(self.object_id, owner.get_id());
-        Some(destroy.is_applicable(owner, damage))
+    pub(crate) fn destroy_die_applicable(
+        &self,
+        _owner: &Object,
+        _damage: &DamageInfo,
+    ) -> Option<bool> {
+        None
     }
 
     pub(crate) fn on_create_object_die_with_owner(
         &mut self,
-        owner: &mut Object,
-        damage: &DamageInfo,
+        _owner: &mut Object,
+        _damage: &DamageInfo,
     ) -> bool {
-        let Some(create) = self
-            .die_module
-            .as_mut()
-            .as_any_mut()
-            .downcast_mut::<CreateObjectDie>()
-        else {
-            return false;
-        };
-        debug_assert_eq!(self.object_id, owner.get_id());
-        create.on_die(owner, damage);
-        true
+        false
     }
 
     pub(crate) fn on_rebuild_hole_die_with_owner(
         &mut self,
-        owner: &mut Object,
-        damage: &DamageInfo,
+        _owner: &mut Object,
+        _damage: &DamageInfo,
     ) -> bool {
-        let Some(rebuild) = self
-            .die_module
-            .as_mut()
-            .as_any_mut()
-            .downcast_mut::<rebuild_hole_expose_die::RebuildHoleExposeDie>()
-        else {
-            return false;
-        };
-        debug_assert_eq!(self.object_id, owner.get_id());
-        rebuild.on_die(owner, damage);
-        true
-    }
-
-    fn get_object_id(&self) -> ObjectID {
-        self.object_id
-    }
-
-    fn with_object<R>(&self, f: impl FnOnce(&Object) -> R) -> Option<R> {
-        // Wave 323: empty dual-world → None.
-        if dual_world_registry_unavailable() {
-            return None;
-        }
-
-        let id = self.get_object_id();
-        if id == crate::common::INVALID_ID {
-            return None;
-        }
-        crate::object::registry::OBJECT_REGISTRY.with_object(id, f)
-    }
-
-    fn with_object_mut<R>(&self, f: impl FnOnce(&mut Object) -> R) -> Option<R> {
-        // Wave 323: empty dual-world → None.
-        if dual_world_registry_unavailable() {
-            return None;
-        }
-
-        let id = self.get_object_id();
-        if id == crate::common::INVALID_ID {
-            return None;
-        }
-        crate::object::registry::OBJECT_REGISTRY.with_object_mut(id, f)
-    }
-
-    fn get_object(&self) -> Option<Arc<RwLock<Object>>> {
-        // Wave 323: empty dual-world → None.
-        if dual_world_registry_unavailable() {
-            return None;
-        }
-
-        let id = self.get_object_id();
-        if id == crate::common::INVALID_ID {
-            return None;
-        }
-        crate::object::registry::OBJECT_REGISTRY.get_object(id)
+        false
     }
 }
-
 
 impl Module for DieModuleWrapper {
     fn get_module_name_key(&self) -> NameKeyType {
@@ -376,8 +269,8 @@ impl Module for DieModuleWrapper {
         self.module_data.read().get_module_tag_name_key()
     }
 
-    fn get_module_data(&self) -> game_engine::common::thing::module::ModuleDataRead<'_> {
-        game_engine::common::thing::module::ModuleDataRead::shared(&self.module_data)
+    fn get_module_data(&self) -> ModuleDataRead<'_> {
+        ModuleDataRead::shared(&self.module_data)
     }
 }
 
@@ -419,6 +312,7 @@ impl crate::modules::DieModuleInterface for DieModuleWrapper {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::damage::{DEATH_TYPE_FLAGS_ALL, DeathType};
 
     #[test]
     fn test_die_mux_data_default() {
@@ -526,5 +420,14 @@ mod tests {
             required | mux.exempt_status,
             DeathType::Normal
         ));
+    }
+
+    #[test]
+    fn significantly_above_terrain_uses_nine_with_default_gravity() {
+        // C++ Thing.cpp:308-313 with GlobalData.cpp:810 gravity -1 → 9.0
+        assert!(!is_significantly_above_terrain_height(1.0, -1.0));
+        assert!(!is_significantly_above_terrain_height(9.0, -1.0));
+        assert!(is_significantly_above_terrain_height(9.1, -1.0));
+        assert_eq!(-(3.0 * 3.0) * -1.0, 9.0);
     }
 }

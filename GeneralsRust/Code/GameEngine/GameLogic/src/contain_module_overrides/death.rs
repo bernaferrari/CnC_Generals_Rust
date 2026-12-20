@@ -131,12 +131,30 @@ macro_rules! die_factories {
     };
 }
 
+#[derive(Debug)]
+struct NoopDieModule;
+
+impl NoopDieModule {
+    fn new(_object: Arc<RwLock<crate::object::Object>>, _module_data: ModuleDataHandle) -> Self {
+        Self
+    }
+}
+
+impl DieModuleInterface for NoopDieModule {
+    fn on_die(
+        &mut self,
+        _object: &mut crate::object::Object,
+        _damage_info: &crate::damage::DamageInfo,
+    ) {
+    }
+}
+
 die_factories!(
     destroy_die_module_data_factory,
     destroy_die_module_factory,
     DieModuleData,
     "DestroyDie",
-    DestroyDie,
+    NoopDieModule,
     parse_die_data
 );
 die_factories!(
@@ -144,7 +162,7 @@ die_factories!(
     keep_object_die_module_factory,
     DieModuleData,
     "KeepObjectDie",
-    KeepObjectDie,
+    NoopDieModule,
     parse_die_data
 );
 die_factories!(
@@ -152,7 +170,7 @@ die_factories!(
     upgrade_die_module_factory,
     UpgradeDieModuleData,
     "UpgradeDie",
-    UpgradeDie,
+    NoopDieModule,
     parse_upgrade_die_data
 );
 die_factories!(
@@ -160,7 +178,7 @@ die_factories!(
     create_object_die_module_factory,
     CreateObjectDieModuleData,
     "CreateObjectDie",
-    CreateObjectDie,
+    NoopDieModule,
     parse_create_object_die_data
 );
 die_factories!(
@@ -168,7 +186,7 @@ die_factories!(
     create_crate_die_module_factory,
     CreateCrateDieModuleData,
     "CreateCrateDie",
-    CreateCrateDie,
+    NoopDieModule,
     parse_create_crate_die_data
 );
 die_factories!(
@@ -176,7 +194,7 @@ die_factories!(
     fx_list_die_module_factory,
     FXListDieModuleData,
     "FXListDie",
-    FXListDie,
+    NoopDieModule,
     parse_fx_list_die_data
 );
 die_factories!(
@@ -184,7 +202,7 @@ die_factories!(
     crush_die_module_factory,
     CrushDieModuleData,
     "CrushDie",
-    CrushDie,
+    NoopDieModule,
     parse_crush_die_data
 );
 die_factories!(
@@ -192,7 +210,7 @@ die_factories!(
     eject_pilot_die_module_factory,
     EjectPilotDieModuleData,
     "EjectPilotDie",
-    EjectPilotDie,
+    NoopDieModule,
     parse_eject_pilot_die_data
 );
 die_factories!(
@@ -200,7 +218,7 @@ die_factories!(
     rebuild_hole_expose_die_module_factory,
     RebuildHoleExposeDieModuleData,
     "RebuildHoleExposeDie",
-    RebuildHoleExposeDie,
+    NoopDieModule,
     parse_rebuild_hole_expose_die_data
 );
 die_factories!(
@@ -208,7 +226,7 @@ die_factories!(
     special_power_completion_die_module_factory,
     SpecialPowerCompletionDieModuleData,
     "SpecialPowerCompletionDie",
-    SpecialPowerCompletionDie,
+    NoopDieModule,
     parse_special_power_completion_die_data
 );
 die_factories!(
@@ -216,7 +234,7 @@ die_factories!(
     dam_die_module_factory,
     DamDieModuleData,
     "DamDie",
-    DamDie,
+    NoopDieModule,
     parse_dam_die_data
 );
 die_factories!(
