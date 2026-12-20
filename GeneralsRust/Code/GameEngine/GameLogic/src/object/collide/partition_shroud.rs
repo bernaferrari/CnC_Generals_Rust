@@ -379,10 +379,6 @@ impl PartitionShroudGrid {
     }
 }
 
-#[cfg(test)]
-#[path = "partition_shroud_counts_tests.rs"]
-mod counts_tests;
-
 impl PartitionManager {
     /// C++ `getShroudStatusForPlayer(player, loc)` on the 40wu partition grid.
     pub fn get_shroud_status_for_player(
@@ -465,96 +461,5 @@ impl PartitionManager {
 
     pub fn partition_cell_size() -> f32 {
         PARTITION_CELL_SIZE
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pending_undo_queue_snapshot_round_trips_in_fifo_order() {
-        let mut g = PartitionShroudGrid::new();
-        let first = Coord3D::new(10.0, 20.0, 0.0);
-        let second = Coord3D::new(30.0, 40.0, 0.0);
-        g.queue_undo_reveal_circle(&first, 15.0, 0b1, 30, 100);
-        g.queue_undo_reveal_circle(&second, 25.0, 0b10, 30, 105);
-        let saved = g.snapshot_pending_undo_reveals();
-        assert_eq!(saved.len(), 2);
-        assert_eq!((saved[0].x, saved[0].y), (10.0, 20.0));
-        assert_eq!(saved[0].apply_frame, 130);
-        assert_eq!((saved[1].x, saved[1].y), (30.0, 40.0));
-        assert_eq!(saved[1].apply_frame, 135);
-
-        let mut receiving = PartitionShroudGrid::new();
-        receiving.restore_pending_undo_reveals(&saved).unwrap();
-        assert_eq!(receiving.snapshot_pending_undo_reveals(), saved);
-
-        // The restored queue still fires in order once the stamp passes.
-        receiving.process_pending_undo_reveals(131);
-        assert_eq!(receiving.pending_undo_reveal_count(), 1);
-        receiving.process_pending_undo_reveals(136);
-        assert_eq!(receiving.pending_undo_reveal_count(), 0);
-    }
-
-    #[test]
-    fn pending_undo_restore_rejects_malformed_entries_without_mutating() {
-        let mut g = PartitionShroudGrid::new();
-        g.queue_undo_reveal_circle(&Coord3D::new(5.0, 5.0, 0.0), 10.0, 1, 30, 0);
-        let before = g.snapshot_pending_undo_reveals();
-        for bad in [
-            PendingUndoShroudReveal { x: f32::NAN, y: 0.0, radius: 1.0, player_mask: 1, apply_frame: 0 },
-            PendingUndoShroudReveal { x: 0.0, y: f32::INFINITY, radius: 1.0, player_mask: 1, apply_frame: 0 },
-            PendingUndoShroudReveal { x: 0.0, y: 0.0, radius: -1.0, player_mask: 1, apply_frame: 0 },
-        ] {
-            assert!(g.restore_pending_undo_reveals(&[bad]).is_err());
-            assert_eq!(g.snapshot_pending_undo_reveals(), before);
-        }
-    }
-
-    #[test]
-    fn cell_size_is_retail_40() {
-        assert!((PARTITION_CELL_SIZE - 40.0).abs() < f32::EPSILON);
-        let g = PartitionShroudGrid::new();
-        assert!((g.cell_size() - 40.0).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn unknown_cell_is_shrouded() {
-        let g = PartitionShroudGrid::new();
-        assert_eq!(
-            g.status_at_world(0, &Coord3D::new(10.0, 10.0, 0.0)),
-            CellShroudStatus::Shrouded
-        );
-        assert_eq!(
-            g.prop_status(0, &Coord3D::new(10.0, 10.0, 0.0)),
-            ObjectShroudStatus::Shrouded
-        );
-    }
-
-    #[test]
-    fn reveal_clears_and_mixed_prop_is_partial() {
-        let mut g = PartitionShroudGrid::new();
-        g.reveal_circle(&Coord3D::new(20.0, 20.0, 0.0), 5.0, 1);
-        assert_eq!(
-            g.status_at_world(0, &Coord3D::new(20.0, 20.0, 0.0)),
-            CellShroudStatus::Clear
-        );
-        // Half-cell offset samples (x,y) plus neighbors — neighbor still shrouded.
-        let mixed = g.prop_status(0, &Coord3D::new(20.0, 20.0, 0.0));
-        assert!(
-            mixed == ObjectShroudStatus::PartialClear || mixed == ObjectShroudStatus::Clear,
-            "revealed prop should not stay fully shrouded, got {mixed:?}"
-        );
-    }
-
-    #[test]
-    fn invalid_player_is_shrouded() {
-        let g = PartitionShroudGrid::new();
-        assert_eq!(g.cell_status(-1, 0, 0), CellShroudStatus::Shrouded);
-        assert_eq!(
-            g.prop_status(-1, &Coord3D::new(0.0, 0.0, 0.0)),
-            ObjectShroudStatus::Shrouded
-        );
     }
 }

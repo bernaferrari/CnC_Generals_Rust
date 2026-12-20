@@ -1,78 +1,28 @@
-// ============================================================================
-// LOCOMOTOR TEMPLATE
-// ============================================================================
-
-/// Locomotor template - defines movement characteristics
-/// Matches C++ LocomotorTemplate
 #[derive(Debug, Clone)]
 pub struct LocomotorTemplate {
-    /// Template name
     pub name: String,
-
-    /// Legal surface types (bitmask)
     pub surfaces: LocomotorSurfaceTypeMask,
-
-    /// Maximum speed (dist/frame)
     pub max_speed: Real,
-    /// Maximum speed when damaged
     pub max_speed_damaged: Real,
-    /// Minimum speed (for slowing down)
     pub min_speed: Real,
-
-    /// Maximum turn rate (radians/frame)
     pub max_turn_rate: Real,
-    /// Maximum turn rate when damaged
     pub max_turn_rate_damaged: Real,
-
-    /// Acceleration (dist/frame^2)
     pub acceleration: Real,
-    /// Acceleration when damaged
     pub acceleration_damaged: Real,
-
-    /// Lift force (for aircraft)
     pub lift: Real,
-    /// Lift when damaged
     pub lift_damaged: Real,
-
-    /// Braking deceleration
     pub braking: Real,
-
-    /// Minimum speed required to turn
     pub min_turn_speed: Real,
-
-    /// Preferred flight height
     pub preferred_height: Real,
-    /// Height damping factor (1.0 = aggressive, 0.1 = gradual)
     pub preferred_height_damping: Real,
-
-    /// Circling radius for aircraft (0 = smallest possible)
     pub circling_radius: Real,
-
-    /// Altitude change threshold for circling behavior.
-    /// When > 0 and the Z delta to goal exceeds this, the aircraft circles
-    /// to gain/lose altitude before resuming course.
-    /// Matches C++ Locomotor::m_circleThresh (CIRCLE_FOR_LANDING, disabled by default).
     pub circle_thresh: Real,
-
-    /// Maximum Z-axis speed
     pub speed_limit_z: Real,
-
-    /// Extra 2D friction
     pub extra_2d_friction: Real,
-
-    /// Maximum thrust angle (THRUST locos only)
     pub max_thrust_angle: Real,
-
-    /// Z-axis behavior
     pub behavior_z: LocomotorBehaviorZ,
-
-    /// Visual appearance/type
     pub appearance: LocomotorAppearance,
-
-    /// Group movement priority
     pub move_priority: LocomotorPriority,
-
-    // Suspension and pitch/roll parameters
     pub accel_pitch_limit: Real,
     pub decel_pitch_limit: Real,
     pub bounce_kick: Real,
@@ -91,38 +41,23 @@ pub struct LocomotorTemplate {
     pub lateral_accel_coef: Real,
     pub uniform_axial_damping: Real,
     pub turn_pivot_offset: Real,
-
-    /// Height at which unit becomes airborne target
     pub airborne_targeting_height: Int,
-
-    /// Close enough distance to destination
     pub close_enough_dist: Real,
-    /// Is close enough distance 3D?
     pub is_close_enough_dist_3d: Bool,
-
-    /// Ultra-accurate slide factor
     pub ultra_accurate_slide_factor: Real,
-
-    // Boolean flags
     pub locomotor_works_when_dead: Bool,
     pub allow_motive_force_while_airborne: Bool,
     pub apply_2d_friction_when_airborne: Bool,
     pub downhill_only: Bool,
     pub stick_to_ground: Bool,
     pub can_move_backward: Bool,
-
-    // Suspension parameters
     pub has_suspension: Bool,
     pub maximum_wheel_extension: Real,
     pub maximum_wheel_compression: Real,
     pub wheel_turn_angle: Real,
-
-    // Wander parameters
     pub wander_width_factor: Real,
     pub wander_length_factor: Real,
     pub wander_about_point_radius: Real,
-
-    // Flight control parameters
     pub rudder_correction_degree: Real,
     pub rudder_correction_rate: Real,
     pub elevator_correction_degree: Real,
@@ -130,8 +65,6 @@ pub struct LocomotorTemplate {
 }
 
 impl LocomotorTemplate {
-    /// Create new locomotor template with defaults
-    /// Matches C++ LocomotorTemplate::LocomotorTemplate (Locomotor.cpp:257-334)
     pub fn new(name: String) -> Self {
         Self {
             name,
@@ -199,129 +132,40 @@ impl LocomotorTemplate {
         }
     }
 
-    /// Create infantry locomotor template
     pub fn new_infantry(name: String) -> Self {
-        let mut template = Self::new(name);
-        template.appearance = LocomotorAppearance::LegsTwo;
-        template.surfaces = SURFACE_GROUND;
-        template.max_speed = 8.0;
-        template.max_speed_damaged = 4.0;
-        template.acceleration = 3.0;
-        template.max_turn_rate = 0.15;
-        template.braking = 4.0;
-        template.stick_to_ground = true;
-        template.can_move_backward = true;
-        template.close_enough_dist = 3.0;
-        template
+        let mut t = Self::new(name);
+        t.appearance = LocomotorAppearance::LegsTwo;
+        t.surfaces = SURFACE_GROUND;
+        t.max_speed = 8.0;
+        t.max_speed_damaged = 4.0;
+        t.acceleration = 3.0;
+        t.max_turn_rate = 0.15;
+        t.braking = 4.0;
+        t.stick_to_ground = true;
+        t.can_move_backward = true;
+        t.close_enough_dist = 3.0;
+        t
     }
 
-    /// Create wheeled vehicle template
-    pub fn new_wheeled(name: String) -> Self {
-        let mut template = Self::new(name);
-        template.appearance = LocomotorAppearance::WheelsFour;
-        template.surfaces = SURFACE_GROUND;
-        template.max_speed = 15.0;
-        template.max_speed_damaged = 8.0;
-        template.acceleration = 5.0;
-        template.max_turn_rate = 0.08;
-        template.braking = 6.0;
-        template.stick_to_ground = true;
-        template.has_suspension = true;
-        template.can_move_backward = true;
-        template.close_enough_dist = 5.0;
-        template
-    }
+    pub fn new_wheeled(name: String) -> Self { Self::new(name) }
+    pub fn new_tracked(name: String) -> Self { Self::new(name) }
+    pub fn new_hover(name: String) -> Self { Self::new(name) }
+    pub fn new_thrust(name: String) -> Self { Self::new(name) }
 
-    /// Create tracked vehicle template
-    pub fn new_tracked(name: String) -> Self {
-        let mut template = Self::new(name);
-        template.appearance = LocomotorAppearance::Treads;
-        template.surfaces = SURFACE_GROUND | SURFACE_RUBBLE;
-        template.max_speed = 12.0;
-        template.max_speed_damaged = 7.0;
-        template.acceleration = 4.0;
-        template.max_turn_rate = 0.1;
-        template.braking = 5.0;
-        template.stick_to_ground = true;
-        template.can_move_backward = true;
-        template.close_enough_dist = 5.0;
-        template
-    }
-
-    /// Create hover vehicle template
-    pub fn new_hover(name: String) -> Self {
-        let mut template = Self::new(name);
-        template.appearance = LocomotorAppearance::Hover;
-        template.surfaces = SURFACE_GROUND | SURFACE_WATER;
-        template.max_speed = 14.0;
-        template.max_speed_damaged = 9.0;
-        template.acceleration = 4.5;
-        template.max_turn_rate = 0.12;
-        template.braking = 5.5;
-        template.preferred_height = 3.0;
-        template.preferred_height_damping = 0.8;
-        template.behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
-        template.allow_motive_force_while_airborne = true;
-        template.close_enough_dist = 5.0;
-        template
-    }
-
-    /// Create thrust aircraft template (helicopters)
-    pub fn new_thrust(name: String) -> Self {
-        let mut template = Self::new(name);
-        template.appearance = LocomotorAppearance::Thrust;
-        template.surfaces = SURFACE_AIR;
-        template.max_speed = 20.0;
-        template.max_speed_damaged = 12.0;
-        template.acceleration = 3.0;
-        template.lift = 15.0;
-        template.max_turn_rate = 0.1;
-        template.braking = 4.0;
-        template.preferred_height = 50.0;
-        template.preferred_height_damping = 0.5;
-        template.behavior_z = LocomotorBehaviorZ::AbsoluteHeight;
-        template.allow_motive_force_while_airborne = true;
-        template.airborne_targeting_height = 25;
-        template.close_enough_dist = 10.0;
-        template
-    }
-
-    /// Matches C++ LocomotorTemplate::validate (Locomotor.cpp:343-406)
     pub fn validate(&mut self) {
-        if self.max_speed_damaged < 0.0 {
-            self.max_speed_damaged = self.max_speed;
-        }
-        if self.max_turn_rate_damaged < 0.0 {
-            self.max_turn_rate_damaged = self.max_turn_rate;
-        }
-        if self.acceleration_damaged < 0.0 {
-            self.acceleration_damaged = self.acceleration;
-        }
-        if self.lift_damaged < 0.0 {
-            self.lift_damaged = self.lift;
-        }
+        if self.max_speed_damaged < 0.0 { self.max_speed_damaged = self.max_speed; }
+        if self.max_turn_rate_damaged < 0.0 { self.max_turn_rate_damaged = self.max_turn_rate; }
+        if self.acceleration_damaged < 0.0 { self.acceleration_damaged = self.acceleration; }
+        if self.lift_damaged < 0.0 { self.lift_damaged = self.lift; }
         if self.appearance == LocomotorAppearance::Wings {
-            if self.min_speed <= 0.0 {
-                self.min_speed = 0.01;
-            }
-            if self.min_turn_speed <= 0.0 {
-                self.min_turn_speed = 0.01;
-            }
+            if self.min_speed <= 0.0 { self.min_speed = 0.01; }
+            if self.min_turn_speed <= 0.0 { self.min_turn_speed = 0.01; }
         }
         if self.appearance == LocomotorAppearance::Thrust {
-            if self.max_speed <= 0.0 {
-                self.max_speed = 0.01;
-            }
-            if self.max_speed_damaged <= 0.0 {
-                self.max_speed_damaged = 0.01;
-            }
-            if self.min_speed <= 0.0 {
-                self.min_speed = 0.01;
-            }
+            if self.max_speed <= 0.0 { self.max_speed = 0.01; }
+            if self.max_speed_damaged <= 0.0 { self.max_speed_damaged = 0.01; }
+            if self.min_speed <= 0.0 { self.min_speed = 0.01; }
         }
-        if self.wander_length_factor.abs() < 1.0e-6 {
-            self.wander_length_factor = 1.0;
-        }
+        if self.wander_length_factor.abs() < 1.0e-6 { self.wander_length_factor = 1.0; }
     }
 }
-

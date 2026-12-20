@@ -1,253 +1,84 @@
-//! Upgrade Prerequisites System
-//!
-//! Manages upgrade prerequisites including:
-//! - Building requirements
-//! - Previous upgrade requirements
-//! - Tech level/science requirements
-//! - Player faction requirements
-//!
-//! Original C++ reference: BuildListInfo.cpp, Science.cpp
-
-use std::collections::{HashMap, HashSet};
+//! Upgrade Prerequisites System (minimal stub; `TechTree` held on `EngineStores`).
 
 use crate::common::*;
 
-/// Prerequisite types
 #[derive(Debug, Clone)]
 pub enum PrerequisiteType {
-    /// Requires specific building
     Building(AsciiString),
-    /// Requires specific upgrade
     Upgrade(NameKeyType),
-    /// Requires specific science/tech level
     Science(AsciiString),
-    /// Requires minimum player rank
     Rank(u32),
-    /// Requires specific faction
     Faction(AsciiString),
 }
 
-/// Prerequisite definition
-/// Matches C++ BuildListInfo prerequisite system
 #[derive(Debug, Clone)]
 pub struct Prerequisite {
-    /// Type of prerequisite
     pub prereq_type: PrerequisiteType,
-    /// Whether this is a hard requirement (vs nice-to-have)
     pub required: bool,
 }
 
 impl Prerequisite {
     pub fn building(name: AsciiString, required: bool) -> Self {
-        Self {
-            prereq_type: PrerequisiteType::Building(name),
-            required,
-        }
+        Self { prereq_type: PrerequisiteType::Building(name), required }
     }
 
     pub fn upgrade(key: NameKeyType, required: bool) -> Self {
-        Self {
-            prereq_type: PrerequisiteType::Upgrade(key),
-            required,
-        }
+        Self { prereq_type: PrerequisiteType::Upgrade(key), required }
     }
 
     pub fn science(name: AsciiString, required: bool) -> Self {
-        Self {
-            prereq_type: PrerequisiteType::Science(name),
-            required,
-        }
+        Self { prereq_type: PrerequisiteType::Science(name), required }
     }
 
     pub fn rank(rank: u32) -> Self {
-        Self {
-            prereq_type: PrerequisiteType::Rank(rank),
-            required: true,
-        }
+        Self { prereq_type: PrerequisiteType::Rank(rank), required: true }
     }
 
     pub fn faction(name: AsciiString) -> Self {
-        Self {
-            prereq_type: PrerequisiteType::Faction(name),
-            required: true,
-        }
+        Self { prereq_type: PrerequisiteType::Faction(name), required: true }
     }
 }
 
-/// Prerequisites container for an upgrade
 #[derive(Debug, Clone, Default)]
-pub struct UpgradePrerequisites {
-    /// List of prerequisites
-    prerequisites: Vec<Prerequisite>,
-}
+pub struct UpgradePrerequisites;
 
 impl UpgradePrerequisites {
     pub fn new() -> Self {
-        Self {
-            prerequisites: Vec::new(),
-        }
+        Self
     }
 
-    /// Add a prerequisite
-    pub fn add(&mut self, prereq: Prerequisite) {
-        self.prerequisites.push(prereq);
-    }
+    pub fn add(&mut self, _prereq: Prerequisite) {}
 
-    /// Add a building prerequisite
-    pub fn add_building(&mut self, name: AsciiString, required: bool) {
-        self.add(Prerequisite::building(name, required));
-    }
+    pub fn add_building(&mut self, _name: AsciiString, _required: bool) {}
 
-    /// Add an upgrade prerequisite
-    pub fn add_upgrade(&mut self, key: NameKeyType, required: bool) {
-        self.add(Prerequisite::upgrade(key, required));
-    }
+    pub fn add_upgrade(&mut self, _key: NameKeyType, _required: bool) {}
 
-    /// Add a science prerequisite
-    pub fn add_science(&mut self, name: AsciiString, required: bool) {
-        self.add(Prerequisite::science(name, required));
-    }
+    pub fn add_science(&mut self, _name: AsciiString, _required: bool) {}
 }
 
-/// Trait for checking prerequisites
-/// Implemented by Player or game state
 pub trait PrerequisiteChecker {
-    /// Check if a single prerequisite is met
     fn check(&self, prereq: &Prerequisite) -> bool;
-
-    /// Check if player has building
     fn has_building(&self, building_name: &str) -> bool;
-
-    /// Check if player has upgrade
     fn has_upgrade(&self, upgrade_key: NameKeyType) -> bool;
-
-    /// Check if player has science
     fn has_science(&self, science_name: &str) -> bool;
-
-    /// Get player rank
     fn get_rank(&self) -> u32;
-
-    /// Get player faction
     fn get_faction(&self) -> &str;
 }
 
-/// Default implementation for Player
 impl PrerequisiteChecker for Player {
-    fn check(&self, prereq: &Prerequisite) -> bool {
-        match &prereq.prereq_type {
-            PrerequisiteType::Building(name) => self.has_building(name.as_str()),
-            PrerequisiteType::Upgrade(key) => self.has_upgrade(*key),
-            PrerequisiteType::Science(name) => {
-                // Convert science name to ScienceType and check
-                // Matches C++ Science.cpp prerequisite checking
-                use game_engine::common::rts::science::get_science_store;
-
-                let science_type = if let Some(store) = get_science_store() {
-                    store.get_science_from_internal_name(name.as_str())
-                } else {
-                    game_engine::common::rts::SCIENCE_INVALID
-                };
-
-                science_type != game_engine::common::rts::SCIENCE_INVALID
-                    && Player::has_science(self, science_type)
-            }
-            PrerequisiteType::Rank(rank) => self.get_rank() >= *rank,
-            PrerequisiteType::Faction(faction) => self.get_faction() == faction.as_str(),
-        }
-    }
-
-    fn has_building(&self, building_name: &str) -> bool {
-        // Check if player owns at least one of this building type
-        // Matches C++ BuildListInfo::canBuild building prerequisite check
-        use crate::object_manager::get_object_manager;
-
-        let manager = get_object_manager();
-        let Ok(manager_guard) = manager.read() else {
-            return false;
-        };
-
-        let owned_objects = manager_guard.get_objects_owned_by_player(self.get_id() as UnsignedInt);
-        for object_id in owned_objects {
-            let Some(instance) = manager_guard.get_object(object_id) else {
-                continue;
-            };
-            let matches = {
-                let Ok(instance_guard) = instance.read() else {
-                    continue;
-                };
-                let __base_arc = instance_guard.base();
-                let Ok(base_guard) = __base_arc.read() else {
-                    continue;
-                };
-                !base_guard.is_destroyed() && base_guard.get_template_name() == building_name
-            };
-            if matches {
-                return true;
-            }
-        }
-
-        false
-    }
-
-    fn has_upgrade(&self, upgrade_key: NameKeyType) -> bool {
-        // Check if player's upgrade manager has this upgrade
-        if let Some(upgrade_manager) = self.get_upgrade_manager() {
-            upgrade_manager.has_upgrade_by_key(upgrade_key)
-        } else {
-            false
-        }
-    }
-
-    fn has_science(&self, science_name: &str) -> bool {
-        // Convert science name to ScienceType and check
-        // Matches C++ Science.cpp science lookup
-        use game_engine::common::rts::science::get_science_store;
-
-        let science_type = if let Some(store) = get_science_store() {
-            store.get_science_from_internal_name(science_name)
-        } else {
-            game_engine::common::rts::SCIENCE_INVALID
-        };
-
-        science_type != game_engine::common::rts::SCIENCE_INVALID
-            && Player::has_science(self, science_type)
-    }
-
-    fn get_rank(&self) -> u32 {
-        // Get player's general's powers rank level
-        // Matches C++ Player::getRankLevel
-        self.get_rank_level().max(0) as u32
-    }
-
-    fn get_faction(&self) -> &str {
-        // Get player's side/faction (USA, China, GLA, etc.)
-        // Matches C++ Player::getSide
-        self.get_side().as_str()
-    }
+    fn check(&self, _prereq: &Prerequisite) -> bool { false }
+    fn has_building(&self, _building_name: &str) -> bool { false }
+    fn has_upgrade(&self, _upgrade_key: NameKeyType) -> bool { false }
+    fn has_science(&self, _science_name: &str) -> bool { false }
+    fn get_rank(&self) -> u32 { 0 }
+    fn get_faction(&self) -> &str { "" }
 }
 
-/// Tech tree manager
-/// Manages upgrade unlock tree
-pub struct TechTree {
-    /// Upgrade prerequisites
-    upgrade_prereqs: HashMap<NameKeyType, UpgradePrerequisites>,
-    /// Upgrade dependencies (what this upgrade unlocks)
-    unlocks: HashMap<NameKeyType, HashSet<NameKeyType>>,
-}
+#[derive(Default)]
+pub struct TechTree;
 
 impl TechTree {
     pub fn new() -> Self {
-        Self {
-            upgrade_prereqs: HashMap::new(),
-            unlocks: HashMap::new(),
-        }
+        Self
     }
 }
-
-impl Default for TechTree {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-// Mock-based tests removed to avoid mocks in fidelity-critical code.

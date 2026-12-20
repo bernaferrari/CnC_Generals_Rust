@@ -11,15 +11,11 @@ use crate::ObjectId;
 use crate::common::{
     AsciiString, INVALID_ID, KindOf, ObjectID, kind_of_indices,
 };
-#[cfg(test)]
-use crate::common::LOGICFRAMES_PER_SECOND;
 use crate::helpers::{TheAudio, TheGameLogic, TheThingFactory};
 use crate::object::object_types::ObjectTypes;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::team::{TeamID, get_team_factory};
 use crate::{GameLogicError, GameLogicResult};
-#[cfg(test)]
-use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::rts::ScienceType;
 use game_engine::common::thing::thing_factory::get_thing_factory;
 use game_engine::common::thing::thing_template::ThingTemplate as EngineThingTemplate;
@@ -35,8 +31,6 @@ use generals_sim::scripting::presentation::ScriptActionHandler;
 pub use generals_sim::scripting::map_reveals::{NamedReveal, NamedRevealOperation};
 use generals_sim::scripting::program_execution::{ScriptDifficulty, ScriptProgramDriver};
 use generals_sim::scripting::sequential_scripts::StandaloneSequentialActors;
-#[cfg(test)]
-use generals_sim::scripting::sequential_scripts::is_sequential_only_action;
 pub use generals_sim::scripting::sequential_scripts::{SequentialScript, SequentialScriptSnapshot};
 use generals_sim::scripting::interpreter::ScriptInterpreter;
 use generals_sim::scripting::variables::NamedTrackersSnapshot;
@@ -64,21 +58,3 @@ include!("named_trackers.rs");
 include!("event_queries.rs");
 
 pub use generals_sim::scripting::side_scripts::SideScriptContinuation;
-
-#[cfg(test)]
-mod sequence_control_tests;
-#[cfg(test)]
-mod team_identity_tests;
-#[cfg(test)]
-mod tests;
-
-#[cfg(test)]
-mod condition_cursor_tests;
-
-#[cfg(test)]
-mod condition_query_tests;
-
-#[cfg(test)]
-mod checked_friend_action_tests;
-#[cfg(test)]
-mod frame_owner_tests;

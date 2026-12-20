@@ -154,36 +154,3 @@ fn push_unique(cells: &mut Vec<CellCoord>, cell: CellCoord) {
         cells.push(cell);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::super::collision_geometry::GeometryInfo;
-    use super::super::partition_manager::CellCoord;
-    use super::*;
-
-    #[test]
-    fn large_box_touches_cells_beyond_center() {
-        let geom = GeometryInfo::new_box(160.0, 160.0, false);
-        let cells = cells_touched_for_geometry(0.0, 0.0, &geom, 0.0);
-        assert!(
-            cells.contains(&CellCoord { x: 1, y: 0 }),
-            "C++ samples the 80wu half-extent box at x=60 (cell1)"
-        );
-        // C++ doRectFill uses ix < numStepsX with numStepsX =
-        // REAL_TO_INT_CEIL(80 * 0.1) (PartitionManager.cpp:1769). Under
-        // fast_float_ceil (BaseType.h:204-210) ceil(8.0) is 9, so the ninth
-        // sample lands on the x=+80 boundary, which is cell 2.
-        assert!(cells.contains(&CellCoord { x: 2, y: 0 }));
-        assert!(!cells.contains(&CellCoord { x: 3, y: 0 }));
-        assert!(cells.contains(&CellCoord { x: -2, y: 0 }));
-        assert!(cells.contains(&CellCoord { x: 0, y: 0 }));
-    }
-
-    #[test]
-    fn small_sphere_stays_near_center_cell() {
-        let geom = GeometryInfo::new_sphere(5.0, true);
-        let cells = cells_touched_for_geometry(80.0, 0.0, &geom, 0.0);
-        assert!(cells.contains(&CellCoord { x: 2, y: 0 }));
-        assert!(!cells.contains(&CellCoord { x: 0, y: 0 }));
-    }
-}

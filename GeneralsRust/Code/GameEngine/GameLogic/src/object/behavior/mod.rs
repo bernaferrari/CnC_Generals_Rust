@@ -26,12 +26,11 @@ use crate::common::{
 };
 use crate::damage::{BodyDamageType, DamageInfo};
 use crate::modules::{
-    BehaviorModuleInterface, CountermeasuresBehaviorInterface, DamageModuleInterface,
+    CountermeasuresBehaviorInterface, DamageModuleInterface,
     DieModuleInterface, ExitInterface as ModuleExitInterface,
     PhysicsBehavior as PhysicsBehaviorTrait, ProductionRallyBehavior,
     SlowDeathBehaviorInterface as ModuleSlowDeathBehaviorInterface,
-    SpecialPowerCommandOption, SpecialPowerCommandOptions, SpecialPowerUpdateInterface,
-    UpdateModuleInterface, UpdateSleepTime,
+    SpecialPowerCommandOptions, SpecialPowerUpdateInterface,
 };
 use crate::object::Object;
 use crate::object::behavior::behavior_module::{

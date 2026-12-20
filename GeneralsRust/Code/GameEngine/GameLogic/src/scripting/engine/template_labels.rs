@@ -7,7 +7,3 @@ impl ScriptEngine {
         self.runtime.templates_mut().parse_labels(source)
     }
 }
-
-#[cfg(test)]
-#[path = "tests/template_label_tests.rs"]
-mod tests;

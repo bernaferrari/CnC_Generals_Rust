@@ -1,23 +1,12 @@
-/// Immutable receiving definitions for the original name-based Xfer linkage.
 pub type LocomotorTemplateLookup<'a> =
     dyn FnMut(&str) -> Result<Option<Arc<LocomotorTemplate>>, String> + 'a;
 
-// ============================================================================
-// LOCOMOTOR SET
-// ============================================================================
-
-/// Locomotor set for managing multiple locomotors per unit
-/// Matches C++ LocomotorSet.h
 #[derive(Debug, Clone)]
 pub struct LocomotorSet {
     locomotors: HashMap<String, Locomotor>,
     locomotor_order: Vec<String>,
     active_locomotor: Option<String>,
-    /// Bitmask of valid surfaces across all added locomotors
-    /// Matches C++ LocomotorSet::m_validLocomotorSurfaces
     valid_surfaces: LocomotorSurfaceTypeMask,
-    /// Whether this set only allows downhill movement
-    /// Matches C++ LocomotorSet::m_downhillOnly
     downhill_only: bool,
 }
 
@@ -32,37 +21,22 @@ impl LocomotorSet {
         }
     }
 
-    /// Surfaces-only set for `Pathfinder::validMovementTerrain` (C++ takes the Locomotor*).
     pub fn from_surfaces(surfaces: LocomotorSurfaceTypeMask) -> Self {
         let mut set = Self::new();
         set.valid_surfaces = surfaces;
         set
     }
 
-    /// Add a locomotor from a template - matches C++ LocomotorSet::addLocomotor()
     pub fn add_locomotor(&mut self, name: String, locomotor: Locomotor) {
         self.valid_surfaces |= locomotor.get_legal_surfaces();
-        if locomotor.template.downhill_only {
-            self.downhill_only = true;
-        }
-        if self.active_locomotor.is_none() {
-            self.active_locomotor = Some(name.clone());
-        }
-        if !self.locomotors.contains_key(&name) {
-            self.locomotor_order.push(name.clone());
-        }
+        if locomotor.template.downhill_only { self.downhill_only = true; }
+        if self.active_locomotor.is_none() { self.active_locomotor = Some(name.clone()); }
+        if !self.locomotors.contains_key(&name) { self.locomotor_order.push(name.clone()); }
         self.locomotors.insert(name, locomotor);
     }
 
     pub fn find_locomotor(&self, surface_mask: LocomotorSurfaceTypeMask) -> Option<&Locomotor> {
-        for name in &self.locomotor_order {
-            if let Some(loco) = self.locomotors.get(name) {
-                if (loco.get_legal_surfaces() & surface_mask) != 0 {
-                    return Some(loco);
-                }
-            }
-        }
-        None
+        self.locomotor_order.iter().filter_map(|n| self.locomotors.get(n)).find(|l| (l.get_legal_surfaces() & surface_mask) != 0)
     }
 
     pub fn set_active(&mut self, name: &str) -> bool {
@@ -78,85 +52,37 @@ impl LocomotorSet {
         let name = self.active_locomotor.as_ref()?;
         self.locomotors.get_mut(name)
     }
-
     pub fn get_active(&self) -> Option<&Locomotor> {
-        self.active_locomotor
-            .as_ref()
-            .and_then(|name| self.locomotors.get(name))
+        self.active_locomotor.as_ref().and_then(|n| self.locomotors.get(n))
     }
-
-    pub fn get_locomotor(&self, name: &str) -> Option<&Locomotor> {
-        self.locomotors.get(name)
-    }
-
-    pub fn active_name(&self) -> Option<&str> {
-        self.active_locomotor.as_deref()
-    }
-
-    /// Get the valid surface mask across all locomotors
-    /// Matches C++ LocomotorSet::getValidSurfaces()
-    pub fn get_valid_surfaces(&self) -> LocomotorSurfaceTypeMask {
-        self.valid_surfaces
-    }
-
-    /// Check if this set only allows downhill movement
-    /// Matches C++ LocomotorSet::isDownhillOnly()
-    pub fn is_downhill_only(&self) -> bool {
-        self.downhill_only
-    }
-
-    /// Returns the currently active locomotor (or the first entry) matching the C++ default logic.
+    pub fn get_locomotor(&self, name: &str) -> Option<&Locomotor> { self.locomotors.get(name) }
+    pub fn active_name(&self) -> Option<&str> { self.active_locomotor.as_deref() }
+    pub fn get_valid_surfaces(&self) -> LocomotorSurfaceTypeMask { self.valid_surfaces }
+    pub fn is_downhill_only(&self) -> bool { self.downhill_only }
     pub fn get_default_locomotor(&self) -> Option<&Locomotor> {
-        if let Some(active) = self.get_active() {
-            return Some(active);
-        }
-        self.locomotor_order
-            .first()
-            .and_then(|name| self.locomotors.get(name))
+        self.get_active().or_else(|| self.locomotor_order.first().and_then(|n| self.locomotors.get(n)))
     }
-
-    pub fn len(&self) -> usize {
-        self.locomotors.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.locomotors.is_empty()
-    }
+    pub fn len(&self) -> usize { self.locomotors.len() }
+    pub fn is_empty(&self) -> bool { self.locomotors.is_empty() }
 }
 
-// ============================================================================
-// LOCOMOTOR STORE (PER WORLD)
-// ============================================================================
-
-/// The authored Locomotor.ini catalog a world's [`LocomotorStore`] converts
-/// from: that world's own `CommonServices::ini.locomotor_handle()`.
 pub type LocomotorDefinitions = game_engine::common::owned_lock::ProjectedRwLock<
     game_engine::common::ini_stores::WorldIniDefs,
     game_engine::common::ini::ini_locomotor::LocomotorStore,
 >;
 
-/// C++ `TheLocomotorStore` of one GameEngine: live templates converted from
-/// that engine's own Locomotor.ini definitions, never another world's.
 pub struct LocomotorStore {
     templates: RwLock<HashMap<String, Arc<LocomotorTemplate>>>,
     definitions: Option<LocomotorDefinitions>,
 }
 
 impl LocomotorStore {
-    /// A store with no authored definitions (fixtures register templates).
     pub fn new() -> Self {
-        Self {
-            templates: RwLock::new(HashMap::new()),
-            definitions: None,
-        }
+        Self { templates: RwLock::new(HashMap::new()), definitions: None }
     }
 
-    /// A store that converts its templates from `definitions`.
     pub fn with_definitions(definitions: LocomotorDefinitions) -> Self {
-        Self {
-            definitions: Some(definitions),
-            ..Self::new()
-        }
+        Self { definitions: Some(definitions), ..Self::new() }
     }
 
     pub fn register_template(&self, template: LocomotorTemplate) {
@@ -177,30 +103,20 @@ impl LocomotorStore {
             crate::locomotor::ini_bridge::convert_named(&definitions, name)?
         };
         self.register_template(converted);
-        if let Ok(templates) = self.templates.read() {
-            templates.get(name).cloned()
-        } else {
-            None
-        }
+        self.templates.read().ok()?.get(name).cloned()
     }
 
-    /// Register every authored definition of this world (C++ the store is
-    /// filled by its own engine's `INI::load` of Locomotor.ini).
     pub fn sync_from_definitions(&self) {
-        let Some(definitions) = self.definitions.as_ref() else {
-            return;
-        };
+        let Some(definitions) = self.definitions.as_ref() else { return; };
         let definitions = definitions.read();
         crate::locomotor::ini_bridge::sync_common_store_into(&definitions, self);
     }
 
     pub fn create_locomotor(&self, template_name: &str) -> Option<Locomotor> {
-        self.get_template(template_name)
-            .map(|template| Locomotor::new(template))
+        self.get_template(template_name).map(Locomotor::new)
     }
 }
 
-/// A world's locomotor store over its own authored `definitions`.
 pub fn new_locomotor_store(definitions: LocomotorDefinitions) -> Arc<LocomotorStore> {
     Arc::new(LocomotorStore::with_definitions(definitions))
 }

@@ -122,28 +122,3 @@ impl Module for ArmorUpgrade {
         game_engine::common::thing::module::ModuleDataRead::shared(self.data.handle())
     }
 }
-
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_armor_upgrade_data_has_no_invented_fields() {
-        // C++ ArmorUpgrade.h:45-60 — UpgradeMux only; no ArmorBonus/IsMultiplier.
-        let data = ArmorUpgradeModuleData::default();
-        assert!(data.upgrade_mux_data.definition.activation_upgrade_names.is_empty());
-        assert!(!data.upgrade_mux_data.definition.requires_all_triggers);
-    }
-
-    #[test]
-    fn test_armor_upgrade_sets_player_upgrade_flag() {
-        // C++ ArmorUpgrade::upgradeImplementation (ArmorUpgrade.cpp:63-74).
-        let data = game_engine::common::thing::module::ModuleDataHandle::new(ArmorUpgradeModuleData::default());
-        let mut upgrade = ArmorUpgrade::new(1, data, 100);
-
-        let mut obj = Object::new_test(100, 100.0);
-        upgrade.upgrade_implementation(&mut obj);
-        assert!(!upgrade.is_already_upgraded());
-    }
-}

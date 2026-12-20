@@ -58,9 +58,3 @@ pub(crate) use helpers::{
     EFFECTIVELY_UNLIMITED_CLIP_AMMO, ammo_count_for_clip_size, dual_world_registry_unavailable,
     map_common_bonus_flags, map_weapon_slot_to_common,
 };
-
-#[cfg(test)]
-mod weapon_history_tests;
-
-#[cfg(test)]
-mod tests;

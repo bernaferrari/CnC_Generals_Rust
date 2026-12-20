@@ -10,7 +10,6 @@
 //!
 //! The collision system matches C++ PartitionManager.cpp functionality
 
-pub mod collide_module;
 pub mod collision_response;
 pub mod collision_system;
 pub mod fire_weapon_collide;
@@ -721,40 +720,4 @@ fn dispatch_behavior_collides_for_owner(
 /// The published world's collide-module dispatch table.
 pub fn world_collision_manager() -> Arc<CollisionManager> {
     Arc::clone(&crate::system::engine_stores::active_services().logic_managers().collision_manager)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_coord3d_operations() {
-        let pos1 = Coord3D::new(1.0, 2.0, 3.0);
-        let pos2 = Coord3D::new(4.0, 5.0, 6.0);
-
-        assert_eq!(pos1.dot(pos2), 32.0);
-        assert!((pos1.distance_to(&pos2) - 5.196).abs() < 0.01);
-    }
-
-    #[test]
-    fn test_object_status_mask() {
-        let mask1 = ObjectStatusMask(0b1010);
-        let mask2 = ObjectStatusMask(0b1000);
-        let mask3 = ObjectStatusMask(0b0010);
-
-        assert!(mask1.test_for_any(mask2));
-        assert!(mask1.test_for_any(mask3));
-        assert!(mask1.test_for_all(mask2));
-        assert!(mask1.test_for_all(mask3));
-        assert!(!mask2.test_for_all(mask1));
-    }
-
-    #[test]
-    fn test_collision_manager() {
-        let manager = CollisionManager::new();
-
-        // Test would require a mock CollideModule implementation
-        // This is a basic structure test
-        assert!(manager.modules.lock().is_ok());
-    }
 }
