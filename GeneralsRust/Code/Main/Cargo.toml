@@ -8,8 +8,8 @@ rust-version.workspace = true
 workspace = true
 
 [features]
-# Default features for a standard game build
-default = ["game_client", "network"]
+# Default features for a standard non-network game build (network is opt-in)
+default = ["game_client"]
 
 # Core features
 game_client = ["dep:game_client"]
