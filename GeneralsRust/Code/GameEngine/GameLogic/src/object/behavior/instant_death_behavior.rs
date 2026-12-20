@@ -2,100 +2,14 @@
 
 use std::sync::{Arc, RwLock};
 
-use game_engine::common::ini::{FieldParse, INI, INIError};
-
-use crate::common::{GameLogicRandomValue, ModuleData, TheFXListStore, TheObjectCreationListStore};
+use crate::common::{GameLogicRandomValue, TheFXListStore, TheObjectCreationListStore};
 use crate::damage::DamageInfo;
-use crate::effects::{FXList, ObjectCreationList};
+use crate::effects::ObjectCreationList;
 use crate::helpers::{TheGameLogic, TheWeaponStore};
 use crate::object::Object;
-use crate::object::die::{
-    DieModule, DieModuleData, DieModuleInterface, parse_die_mux_death_types,
-    parse_die_mux_exempt_status, parse_die_mux_required_status, parse_die_mux_veterancy_levels,
-};
-use crate::weapon::{WeaponTemplate, with_weapon_store};
-
-#[derive(Debug, Clone)]
-pub struct InstantDeathBehaviorModuleData {
-    pub base: DieModuleData,
-    pub fx: Vec<FXList>,
-    pub ocls: Vec<Option<Arc<ObjectCreationList>>>,
-    pub weapons: Vec<Arc<WeaponTemplate>>,
-}
-
-impl Default for InstantDeathBehaviorModuleData {
-    fn default() -> Self {
-        Self {
-            base: DieModuleData::default(),
-            fx: Vec::new(),
-            ocls: Vec::new(),
-            weapons: Vec::new(),
-        }
-    }
-}
-
-
-crate::impl_legacy_module_data_via_base!(InstantDeathBehaviorModuleData, base);
-
-impl InstantDeathBehaviorModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, INSTANT_DEATH_BEHAVIOR_FIELDS)
-    }
-}
-
-fn parse_fx(
-    _ini: &mut INI,
-    data: &mut InstantDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    for token in tokens {
-        for name in token.split(',').map(str::trim).filter(|t| !t.is_empty()) {
-            if let Some(fx) = TheFXListStore::find_fx_list(name) {
-                data.fx.push(fx);
-            }
-        }
-    }
-    Ok(())
-}
-
-fn parse_ocl(
-    _ini: &mut INI,
-    data: &mut InstantDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    for token in tokens {
-        for name in token.split(',').map(str::trim).filter(|t| !t.is_empty()) {
-            data.ocls
-                .push(TheObjectCreationListStore::find_object_creation_list(name));
-        }
-    }
-    Ok(())
-}
-
-fn parse_weapon(
-    _ini: &mut INI,
-    data: &mut InstantDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    for token in tokens {
-        for name in token.split(',').map(str::trim).filter(|t| !t.is_empty()) {
-            let template = with_weapon_store(|store| store.find_weapon_template(name).cloned())
-                .ok()
-                .flatten();
-            if let Some(weapon) = template {
-                data.weapons.push(weapon);
-            }
-        }
-    }
-    Ok(())
-}
-
-const INSTANT_DEATH_BEHAVIOR_FIELDS: &[FieldParse<InstantDeathBehaviorModuleData>] = crate::object::die::die_mux_field_parse!(
-    base,
-    "FX" => parse_fx,
-    "OCL" => parse_ocl,
-    "Weapon" => parse_weapon,
-);
+use crate::object::die::{DieModule, DieModuleInterface};
+use crate::weapon::with_weapon_store;
+pub use generals_sim::object::instant_death_behavior::InstantDeathBehaviorModuleData;
 
 #[derive(Debug)]
 pub struct InstantDeathBehavior {
@@ -140,29 +54,41 @@ impl DieModuleInterface for InstantDeathBehavior {
         if let Some(ref object_arc) = object_arc {
             if !data.fx.is_empty() {
                 let idx = GameLogicRandomValue(0, data.fx.len() as i32 - 1) as usize;
-                if let Some(fx) = data.fx.get(idx) {
-                    let _ = fx.do_fx_obj(object_arc, None);
+                if let Some(fx_name) = data.fx.get(idx) {
+                    if let Some(fx) = TheFXListStore::find_fx_list(fx_name) {
+                        let _ = fx.do_fx_obj(object_arc, None);
+                    }
                 }
             }
 
             if !data.ocls.is_empty() {
                 let idx = GameLogicRandomValue(0, data.ocls.len() as i32 - 1) as usize;
-                if let Some(Some(ocl)) = data.ocls.get(idx) {
-                    let _ = ObjectCreationList::create(ocl, object_arc, None);
+                if let Some(Some(ocl_name)) = data.ocls.get(idx) {
+                    if let Some(ocl) =
+                        TheObjectCreationListStore::find_object_creation_list(ocl_name)
+                    {
+                        let _ = ObjectCreationList::create(&ocl, object_arc, None);
+                    }
                 }
             }
         }
 
         if !data.weapons.is_empty() {
             let idx = GameLogicRandomValue(0, data.weapons.len() as i32 - 1) as usize;
-            if let Some(weapon) = data.weapons.get(idx) {
-                let position = *object.get_position();
-                if let Some(weapon_store) = TheWeaponStore::get() {
-                    let _ = weapon_store.create_and_fire_temp_weapon_at_pos(
-                        weapon,
-                        object.get_id(),
-                        &position,
-                    );
+            if let Some(weapon_name) = data.weapons.get(idx) {
+                let weapon =
+                    with_weapon_store(|store| store.find_weapon_template(weapon_name).cloned())
+                        .ok()
+                        .flatten();
+                if let Some(weapon) = weapon.as_ref() {
+                    let position = *object.get_position();
+                    if let Some(weapon_store) = TheWeaponStore::get() {
+                        let _ = weapon_store.create_and_fire_temp_weapon_at_pos(
+                            weapon,
+                            object.get_id(),
+                            &position,
+                        );
+                    }
                 }
             }
         }
@@ -177,6 +103,7 @@ mod owned;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use game_engine::common::ini::INI;
     use game_engine::common::random_value::RandomState;
 
     #[test]
@@ -197,10 +124,20 @@ mod tests {
         )
         .unwrap();
 
+        let resolved: Vec<_> = data
+            .ocls
+            .iter()
+            .map(|slot| {
+                slot.as_deref()
+                    .and_then(TheObjectCreationListStore::find_object_creation_list)
+            })
+            .collect();
+
         assert_eq!(data.ocls.len(), 3);
-        assert!(Arc::ptr_eq(data.ocls[0].as_ref().unwrap(), &first));
-        assert!(data.ocls[1].is_none());
-        assert!(Arc::ptr_eq(data.ocls[2].as_ref().unwrap(), &last));
+        assert_eq!(resolved.len(), 3);
+        assert!(Arc::ptr_eq(resolved[0].as_ref().unwrap(), &first));
+        assert!(resolved[1].is_none());
+        assert!(Arc::ptr_eq(resolved[2].as_ref().unwrap(), &last));
 
         // C++ draws over the full vector, including its null pointer slot.
         let mut random = RandomState::default();
@@ -209,10 +146,13 @@ mod tests {
         for _ in 0..100 {
             let index = random.next_int(0, 2) as usize;
             seen[index] = true;
+            let resolved_slot = data.ocls[index]
+                .as_deref()
+                .and_then(TheObjectCreationListStore::find_object_creation_list);
             match index {
-                0 => assert!(Arc::ptr_eq(data.ocls[index].as_ref().unwrap(), &first)),
-                1 => assert!(data.ocls[index].is_none()),
-                2 => assert!(Arc::ptr_eq(data.ocls[index].as_ref().unwrap(), &last)),
+                0 => assert!(Arc::ptr_eq(resolved_slot.as_ref().unwrap(), &first)),
+                1 => assert!(resolved_slot.is_none()),
+                2 => assert!(Arc::ptr_eq(resolved_slot.as_ref().unwrap(), &last)),
                 _ => unreachable!(),
             }
         }

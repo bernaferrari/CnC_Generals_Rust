@@ -66,58 +66,6 @@ pub use generals_sim::object::die_module_data::{
     parse_object_status_mask_tokens,
 };
 
-/// Shared INI field parse entries for `DieMuxData` (`DeathTypes`,
-/// `VeterancyLevels`, `RequiredStatus`, `ExemptStatus`).
-macro_rules! die_mux_field_parse {
-    ($base:ident $(, $token:expr => $parse:expr )* $(,)?) => {
-        &[
-            game_engine::common::ini::FieldParse {
-                token: "DeathTypes",
-                parse: |_ini, data, tokens| {
-                    $crate::object::die::parse_die_mux_death_types(
-                        &mut data.$base.die_mux_data,
-                        tokens,
-                    )
-                },
-            },
-            game_engine::common::ini::FieldParse {
-                token: "VeterancyLevels",
-                parse: |_ini, data, tokens| {
-                    $crate::object::die::parse_die_mux_veterancy_levels(
-                        &mut data.$base.die_mux_data,
-                        tokens,
-                    )
-                },
-            },
-            game_engine::common::ini::FieldParse {
-                token: "RequiredStatus",
-                parse: |_ini, data, tokens| {
-                    $crate::object::die::parse_die_mux_required_status(
-                        &mut data.$base.die_mux_data,
-                        tokens,
-                    )
-                },
-            },
-            game_engine::common::ini::FieldParse {
-                token: "ExemptStatus",
-                parse: |_ini, data, tokens| {
-                    $crate::object::die::parse_die_mux_exempt_status(
-                        &mut data.$base.die_mux_data,
-                        tokens,
-                    )
-                },
-            },
-            $(
-                game_engine::common::ini::FieldParse {
-                    token: $token,
-                    parse: $parse,
-                },
-            )*
-        ]
-    };
-}
-pub(crate) use die_mux_field_parse;
-
 /// Extension methods on [`DieMuxData`] that inspect live `Object` and `DamageInfo` state.
 pub trait DieMuxDataExt {
     /// Check if this die module is applicable given the object and damage info

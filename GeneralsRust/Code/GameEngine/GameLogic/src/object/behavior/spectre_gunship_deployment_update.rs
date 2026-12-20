@@ -2,8 +2,10 @@
 //! Spawns and dispatches the Spectre gunship from the command center.
 
 use crate::command_button::CommandButton;
-use crate::common::science::{SCIENCE_INVALID, ScienceType};
-use crate::common::{AsciiString, Coord3D, DisabledMaskType, ModuleData, ObjectID, ObjectStatusTypes, RadiusDecalTemplate, Real, UnsignedInt};
+use crate::common::science::ScienceType;
+use crate::common::{
+    AsciiString, Coord3D, DisabledMaskType, ObjectID, ObjectStatusTypes, UnsignedInt,
+};
 use crate::helpers::{TheGameLogic, TheTerrainLogic, TheThingFactory};
 use crate::modules::{
     AIUpdateInterfaceExt, BehaviorModuleInterface, SpecialPowerCommandOptions,
@@ -12,174 +14,22 @@ use crate::modules::{
 };
 use crate::object::Object as GameObject;
 use crate::object::SpecialPowerTemplate;
-use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::special_power_module::Waypoint;
-use crate::object::special_power_template::find_or_create_special_power_template;
 use crate::object::update::does_special_power_update_pass_science_test_for_object;
 use crate::object_creation_list::nuggets::INVALID_ANGLE;
-use crate::weapon::WeaponTemplate;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::rts::get_science_store;
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
-use std::sync::{Arc, RwLock, Weak};
+pub use generals_sim::object::spectre_gunship_deployment_update::{
+    GUNSHIP_CREATE_LOC_NAMES, GUNSHIP_CREATE_LOC_TYPES, GunshipCreateLocType,
+    SpectreGunshipDeploymentUpdateModuleData,
+};
+use std::sync::{Arc, RwLock};
 
 /// Wave 359: host-only path has no dual-world factory objects.
 #[inline]
 fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GunshipCreateLocType {
-    CreateAtEdgeNearSource,
-    CreateAtEdgeFarthestFromSource,
-    CreateAtEdgeNearTarget,
-    CreateAtEdgeFarthestFromTarget,
-}
-
-#[derive(Clone, Debug)]
-pub struct SpectreGunshipDeploymentUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub special_power_template: Option<Arc<SpecialPowerTemplate>>,
-    pub extra_required_science: ScienceType,
-    pub howitzer_weapon_template: Option<Arc<WeaponTemplate>>,
-    pub gunship_template_name: AsciiString,
-    pub gattling_template_name: AsciiString,
-    pub attack_area_decal_template: RadiusDecalTemplate,
-    pub targeting_reticle_decal_template: RadiusDecalTemplate,
-    pub orbit_frames: UnsignedInt,
-    pub attack_area_radius: Real,
-    pub targeting_reticle_radius: Real,
-    pub gunship_orbit_radius: Real,
-    pub create_loc: GunshipCreateLocType,
-    pub gattling_strafe_fx_particle_system: AsciiString,
-}
-
-impl Default for SpectreGunshipDeploymentUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            special_power_template: None,
-            extra_required_science: SCIENCE_INVALID,
-            howitzer_weapon_template: None,
-            gunship_template_name: AsciiString::new(),
-            gattling_template_name: AsciiString::new(),
-            attack_area_decal_template: RadiusDecalTemplate::default(),
-            targeting_reticle_decal_template: RadiusDecalTemplate::default(),
-            orbit_frames: 0,
-            attack_area_radius: 200.0,
-            targeting_reticle_radius: 0.0,
-            gunship_orbit_radius: 0.0,
-            create_loc: GunshipCreateLocType::CreateAtEdgeFarthestFromTarget,
-            gattling_strafe_fx_particle_system: AsciiString::new(),
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(SpectreGunshipDeploymentUpdateModuleData, base);
-
-impl SpectreGunshipDeploymentUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, SPECTRE_GUNSHIP_DEPLOYMENT_FIELDS)
-    }
-}
-
-fn parse_ascii_string_field(
-    _ini: &mut INI,
-    target: &mut AsciiString,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    *target = AsciiString::from(required_value(tokens)?);
-    Ok(())
-}
-
-use super::behavior_module::required_ini_value as required_value;
-
-fn parse_special_power_template(
-    _ini: &mut INI,
-    data: &mut SpectreGunshipDeploymentUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let name = AsciiString::from(required_value(tokens)?);
-    data.special_power_template =
-        crate::object::special_power_template::special_power_template_from_ini(_ini, &name);
-    Ok(())
-}
-
-fn parse_attack_area_radius(
-    _ini: &mut INI,
-    data: &mut SpectreGunshipDeploymentUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.attack_area_radius = INI::parse_real(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn parse_required_science(
-    _ini: &mut INI,
-    data: &mut SpectreGunshipDeploymentUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    let science = get_science_store()
-        .map(|store| store.get_science_from_internal_name(token))
-        .unwrap_or(SCIENCE_INVALID);
-    data.extra_required_science = science;
-    Ok(())
-}
-
-fn parse_create_location(
-    _ini: &mut INI,
-    data: &mut SpectreGunshipDeploymentUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let idx = INI::parse_index_list(required_value(tokens)?.trim(), GUNSHIP_CREATE_LOC_NAMES)?;
-    data.create_loc = *GUNSHIP_CREATE_LOC_TYPES
-        .get(idx)
-        .ok_or(INIError::InvalidData)?;
-    Ok(())
-}
-
-const GUNSHIP_CREATE_LOC_NAMES: &[&str] = &[
-    "CREATE_AT_EDGE_NEAR_SOURCE",
-    "CREATE_AT_EDGE_FARTHEST_FROM_SOURCE",
-    "CREATE_AT_EDGE_NEAR_TARGET",
-    "CREATE_AT_EDGE_FARTHEST_FROM_TARGET",
-];
-
-const GUNSHIP_CREATE_LOC_TYPES: &[GunshipCreateLocType] = &[
-    GunshipCreateLocType::CreateAtEdgeNearSource,
-    GunshipCreateLocType::CreateAtEdgeFarthestFromSource,
-    GunshipCreateLocType::CreateAtEdgeNearTarget,
-    GunshipCreateLocType::CreateAtEdgeFarthestFromTarget,
-];
-
-const SPECTRE_GUNSHIP_DEPLOYMENT_FIELDS: &[FieldParse<SpectreGunshipDeploymentUpdateModuleData>] =
-    &[
-        FieldParse {
-            token: "GunshipTemplateName",
-            parse: |ini, data, tokens| {
-                parse_ascii_string_field(ini, &mut data.gunship_template_name, tokens)
-            },
-        },
-        FieldParse {
-            token: "RequiredScience",
-            parse: parse_required_science,
-        },
-        FieldParse {
-            token: "SpecialPowerTemplate",
-            parse: parse_special_power_template,
-        },
-        FieldParse {
-            token: "AttackAreaRadius",
-            parse: parse_attack_area_radius,
-        },
-        FieldParse {
-            token: "CreateLocation",
-            parse: parse_create_location,
-        },
-    ];
 
 pub struct SpectreGunshipDeploymentUpdate {
     object_id: ObjectID,
@@ -226,7 +76,7 @@ impl SpectreGunshipDeploymentUpdate {
         let data = self.module_data.read();
         let data = data.as_any().downcast_ref::<SpectreGunshipDeploymentUpdateModuleData>().expect("SpectreGunshipDeploymentUpdate module data");
         let template = data.special_power_template.as_ref()?;
-        obj.with_special_power_module_mut_by_name(template.get_name(), |module| {
+        obj.with_special_power_module_mut_by_name(template.as_str(), |module| {
             let func = func.take().expect("special power callback already used");
             func(module)
         })
@@ -610,53 +460,5 @@ impl Module for SpectreGunshipDeploymentUpdateModule {
         &mut self,
     ) -> Option<&mut dyn game_engine::common::thing::update_module::UpdateModuleInterface> {
         Some(self.behavior_mut())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn spectre_deployment_fields_use_cpp_ini_token_handling() {
-        let mut data = SpectreGunshipDeploymentUpdateModuleData::default();
-        let mut ini = INI::new();
-
-        parse_ascii_string_field(
-            &mut ini,
-            &mut data.gunship_template_name,
-            &["=", "AmericaJetSpectreGunship"],
-        )
-        .expect("gunship template");
-        parse_attack_area_radius(&mut ini, &mut data, &["=", "333.5f"]).expect("attack radius");
-        parse_create_location(&mut ini, &mut data, &["=", "CREATE_AT_EDGE_NEAR_SOURCE"])
-            .expect("create location");
-
-        assert_eq!(
-            data.gunship_template_name.as_str(),
-            "AmericaJetSpectreGunship"
-        );
-        assert!((data.attack_area_radius - 333.5).abs() < f32::EPSILON);
-        assert_eq!(
-            data.create_loc,
-            GunshipCreateLocType::CreateAtEdgeNearSource
-        );
-    }
-
-    #[test]
-    fn spectre_deployment_rejects_missing_values_and_invalid_create_location_like_cpp() {
-        let mut data = SpectreGunshipDeploymentUpdateModuleData::default();
-        let mut ini = INI::new();
-
-        let err =
-            parse_create_location(&mut ini, &mut data, &["NOT_A_LOCATION"]).expect_err("bad loc");
-        assert!(matches!(err, INIError::InvalidData));
-        assert_eq!(
-            data.create_loc,
-            GunshipCreateLocType::CreateAtEdgeFarthestFromTarget
-        );
-
-        let err = parse_attack_area_radius(&mut ini, &mut data, &["="]).expect_err("missing real");
-        assert!(matches!(err, INIError::InvalidData));
     }
 }

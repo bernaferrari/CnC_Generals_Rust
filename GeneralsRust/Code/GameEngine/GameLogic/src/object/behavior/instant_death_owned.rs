@@ -1,13 +1,11 @@
 //! The same installed InstantDeath callback with an explicit driving owner.
 use super::*;
 use crate::object::die::DieMuxDataExt;
-impl InstantDeathBehaviorModuleData {
-    pub(crate) fn validate_owned_effects(&self) -> Result<(), String> {
-        if !self.fx.is_empty() || !self.ocls.is_empty() || !self.weapons.is_empty() {
-            return Err("InstantDeath authored effects require supplied native services".into());
-        }
-        Ok(())
+fn validate_owned_effects(data: &InstantDeathBehaviorModuleData) -> Result<(), String> {
+    if !data.fx.is_empty() || !data.ocls.is_empty() || !data.weapons.is_empty() {
+        return Err("InstantDeath authored effects require supplied native services".into());
     }
+    Ok(())
 }
 impl InstantDeathBehavior {
     pub(crate) fn new_for_object_id(
@@ -22,7 +20,7 @@ impl InstantDeathBehavior {
         if owner.get_id() != self.base.object_id {
             return Err("InstantDeath owner identity mismatch".into());
         }
-        self.base.module_data.read().validate_owned_effects()
+        validate_owned_effects(&self.base.module_data.read())
     }
     /// Original predicate precedes the cached-AI dead latch. The caller admits
     /// the returned destruction at this point after releasing this module loan.
