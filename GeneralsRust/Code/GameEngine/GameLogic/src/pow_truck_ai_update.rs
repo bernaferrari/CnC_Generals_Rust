@@ -2,7 +2,6 @@
 //!
 //! Ported from GameLogic/Object/Update/AIUpdate/POWTruckAIUpdate.cpp.
 
-use std::any::Any;
 use std::sync::{Arc, RwLock};
 
 use crate::action_manager::TheActionManager;
@@ -14,7 +13,7 @@ use crate::modules::ai_state_runtime::AiStateRuntime;
 use crate::modules::{AIUpdateInterface, POWTruckAIUpdateInterface};
 use crate::object::Object;
 use crate::object::unit::UnitAiStateLoan;
-use game_engine::common::thing::module::{ModuleData, ModuleDataHandle, ModuleDataView, NameKeyType};
+use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 
 /// Wave 354: host-only path has no dual-world factory objects.
 #[inline]
@@ -52,59 +51,9 @@ fn format_gui_add_cash(object: &crate::object::Object, amount: u32) -> String {
 }
 
 #[cfg(feature = "allow_surrender")]
-#[derive(Debug, Clone)]
-pub struct POWTruckAIUpdateData {
-    /// After this long we seek out targets in AUTOMATIC mode.
-    pub bored_time_in_frames: UnsignedInt,
-    /// This close is considered "at the prison" for purposes of waiting.
-    pub hang_around_prison_distance: Real,
-}
-
-#[cfg(feature = "allow_surrender")]
-impl Default for POWTruckAIUpdateData {
-    fn default() -> Self {
-        Self {
-            bored_time_in_frames: 0,
-            hang_around_prison_distance: 0.0,
-        }
-    }
-}
-
-#[cfg(feature = "allow_surrender")]
-#[derive(Debug, Clone)]
-pub struct POWTruckAIUpdateModuleData {
-    module_tag_name_key: NameKeyType,
-    pub base: POWTruckAIUpdateData,
-}
-
-#[cfg(feature = "allow_surrender")]
-impl Default for POWTruckAIUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            base: POWTruckAIUpdateData::default(),
-        }
-    }
-}
-
-#[cfg(feature = "allow_surrender")]
-impl ModuleData for POWTruckAIUpdateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-
-    fn is_ai_module_data(&self) -> bool {
-        true
-    }
-}
+pub use generals_sim::object::ai_subclass_data::{
+    POWTruckAIUpdateData, POWTruckAIUpdateModuleData,
+};
 
 /// Current POW truck task (stored as 4-byte C++ enum in save files: POWTruckAIUpdate.cpp:874).
 #[repr(u32)]

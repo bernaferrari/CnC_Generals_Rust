@@ -10,11 +10,10 @@ use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleep
 use crate::object::Object;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::player::player_list;
-use crate::upgrade::{UpgradeMask, UpgradeMux, UpgradeMuxData};
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use crate::upgrade::{UpgradeMask, UpgradeMux};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{
-    Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, SpyVisionControlInterface,
+    Module, ModuleDataHandle, ModuleDataRead, NameKeyType, SpyVisionControlInterface,
 };
 use log::{debug, warn};
 use std::sync::{Arc, RwLock};
@@ -41,50 +40,7 @@ fn cpp_update_sleep(frames: UnsignedInt) -> UpdateSleepTime {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct SpyVisionUpdateModuleData {
-    module_tag_name_key: NameKeyType,
-    spy_on_kind_of: KindOfMaskType,
-    self_powered: Bool,
-    self_powered_duration: UnsignedInt,
-    self_powered_interval: UnsignedInt,
-    needs_upgrade: Bool,
-    upgrade_mux_data: UpgradeMuxData,
-}
-
-impl Default for SpyVisionUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            spy_on_kind_of: !0u128,
-            self_powered: false,
-            self_powered_duration: 0,
-            self_powered_interval: 0,
-            needs_upgrade: false,
-            upgrade_mux_data: UpgradeMuxData::default(),
-        }
-    }
-}
-
-impl SpyVisionUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, SPY_VISION_UPDATE_FIELDS)
-    }
-}
-
-impl ModuleData for SpyVisionUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+pub use generals_sim::object::misc_update_data::SpyVisionUpdateModuleData;
 
 
 #[derive(Debug)]
@@ -675,161 +631,6 @@ impl SpyVisionControlInterface for SpyVisionUpdate {
         SpyVisionUpdate::set_disabled_until_frame(self, frame);
     }
 }
-
-// INI Parsing
-fn parse_spy_on_kind_of(
-    _ini: &mut INI,
-    data: &mut SpyVisionUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    use crate::common::KindOf;
-
-    fn parse_kind(token: &str) -> Option<KindOf> {
-        let token = token.trim().trim_matches(',');
-        let token = token.strip_prefix("KINDOF_").unwrap_or(token);
-        let token = token.strip_prefix("KINDOF").unwrap_or(token);
-        let upper = token.to_ascii_uppercase();
-
-        match upper.as_str() {
-            "SELECTABLE" => Some(KindOf::Selectable),
-            "UNIT" => Some(KindOf::Unit),
-            "BUILDING" => Some(KindOf::Building),
-            "VEHICLE" => Some(KindOf::Vehicle),
-            "INFANTRY" => Some(KindOf::Infantry),
-            "AIRCRAFT" => Some(KindOf::Aircraft),
-            "DRONE" => Some(KindOf::Drone),
-            "CLIFFJUMPER" | "CLIFF_JUMPER" => Some(KindOf::CliffJumper),
-            "STRUCTURE" => Some(KindOf::Structure),
-            "WEAPON" => Some(KindOf::Weapon),
-            "PROJECTILE" => Some(KindOf::Projectile),
-            "CANSEETHROUGH" | "CAN_SEE_THROUGH" => Some(KindOf::CanSeeThrough),
-            "ALWAYSSELECTABLE" | "ALWAYS_SELECTABLE" => Some(KindOf::AlwaysSelectable),
-            "CRATE" => Some(KindOf::Crate),
-            "RESOURCENODE" | "RESOURCE_NODE" => Some(KindOf::ResourceNode),
-            "TECHBUILDING" | "TECH_BUILDING" => Some(KindOf::TechBuilding),
-            "BRIDGE" => Some(KindOf::Bridge),
-            "BARRIER" => Some(KindOf::Barrier),
-            "CIVILIAN" => Some(KindOf::Civilian),
-            "DESTRUCTIBLE" => Some(KindOf::Destructible),
-            "CANCROSSBRIDGES" | "CAN_CROSS_BRIDGES" => Some(KindOf::CanCrossBridges),
-            "AMPHIBIOUS" => Some(KindOf::Amphibious),
-            "AMPHIBIOUSTRANSPORT" | "AMPHIBIOUS_TRANSPORT" => Some(KindOf::AmphibiousTransport),
-            "CAPTURE" | "CAN_CAPTURE" => Some(KindOf::CanCapture),
-            "SABOTEUR" => Some(KindOf::Saboteur),
-            "HACKER" => Some(KindOf::Hacker),
-            "HERO" => Some(KindOf::Hero),
-            "KEYSTRUCTURE" | "KEY_STRUCTURE" => Some(KindOf::KeyStructure),
-            "COMMANDCENTER" | "COMMAND_CENTER" => Some(KindOf::CommandCenter),
-            "POWERPLANT" | "POWER_PLANT" => Some(KindOf::PowerPlant),
-            "REFINERY" => Some(KindOf::Refinery),
-            "FACTORY" => Some(KindOf::Factory),
-            "DEFENSE" => Some(KindOf::Defense),
-            "SHRUBBERY" => Some(KindOf::Shrubbery),
-            "DOZER" => Some(KindOf::Dozer),
-            "HULK" => Some(KindOf::Hulk),
-            "SALVAGER" => Some(KindOf::Salvager),
-            "WEAPONSALVAGER" | "WEAPON_SALVAGER" => Some(KindOf::WeaponSalvager),
-            "ARMORSALVAGER" | "ARMOR_SALVAGER" => Some(KindOf::ArmorSalvager),
-            "AIRCRAFTCARRIER" | "AIRCRAFT_CARRIER" => Some(KindOf::AircraftCarrier),
-            "FSBARRACKS" | "FS_BARRACKS" => Some(KindOf::FSBarracks),
-            "FSWARFACTORY" | "FS_WARFACTORY" => Some(KindOf::FSWarfactory),
-            "FSAIRFIELD" | "FS_AIRFIELD" => Some(KindOf::FSAirfield),
-            "FSINTERNETCENTER" | "FS_INTERNET_CENTER" => Some(KindOf::FSInternetCenter),
-            "FSPOWER" | "FS_POWER" => Some(KindOf::FSPower),
-            "FSSUPPLYDROPZONE" | "FS_SUPPLY_DROPZONE" => Some(KindOf::FSSupplyDropzone),
-            "FSSUPPLYCENTER" | "FS_SUPPLY_CENTER" => Some(KindOf::FSSupplyCenter),
-            "FSSUPERWEAPON" | "FS_SUPERWEAPON" => Some(KindOf::FSSuperweapon),
-            "FSSTRATEGYCENTER" | "FS_STRATEGY_CENTER" => Some(KindOf::FSStrategyCenter),
-            "COUNTSFORVICTORY" | "COUNTS_FOR_VICTORY" => Some(KindOf::CountsForVictory),
-            "MINE" => Some(KindOf::Mine),
-            "PORTABLE_STRUCTURE" | "PORTABLESTRUCTURE" => Some(KindOf::PortableStructure),
-            _ => None,
-        }
-    }
-
-    let mut mask: KindOfMaskType = 0;
-    for token in tokens.iter().copied().filter(|t| *t != "=") {
-        if token.eq_ignore_ascii_case("SpyOnKindof") {
-            continue;
-        }
-        if token.eq_ignore_ascii_case("ALL") {
-            mask = !0u128;
-            break;
-        }
-        if token.eq_ignore_ascii_case("NONE") {
-            mask = 0;
-            continue;
-        }
-        if let Some(kind) = parse_kind(token) {
-            mask |= kind.cpp_mask();
-        }
-    }
-
-    data.spy_on_kind_of = mask;
-    Ok(())
-}
-
-fn parse_self_powered(
-    _ini: &mut INI,
-    data: &mut SpyVisionUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = tokens
-        .iter()
-        .find(|t| **t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.self_powered = INI::parse_bool(value)?;
-    Ok(())
-}
-
-fn parse_self_powered_duration(
-    _ini: &mut INI,
-    data: &mut SpyVisionUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = tokens
-        .iter()
-        .find(|t| **t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.self_powered_duration = INI::parse_duration_unsigned_int(value)?;
-    Ok(())
-}
-
-fn parse_self_powered_interval(
-    _ini: &mut INI,
-    data: &mut SpyVisionUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = tokens
-        .iter()
-        .find(|t| **t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.self_powered_interval = INI::parse_duration_unsigned_int(value)?;
-    Ok(())
-}
-
-fn parse_needs_upgrade(
-    _ini: &mut INI,
-    data: &mut SpyVisionUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = tokens
-        .iter()
-        .find(|t| **t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.needs_upgrade = INI::parse_bool(value)?;
-    Ok(())
-}
-
-const SPY_VISION_UPDATE_FIELDS: &[FieldParse<SpyVisionUpdateModuleData>] = crate::upgrade::modules::upgrade_mux::upgrade_mux_field_parse!(
-    upgrade_mux_data,
-    trigger_upgrade_names,
-    "SpyOnKindof" => parse_spy_on_kind_of,
-    "SelfPowered" => parse_self_powered,
-    "SelfPoweredDuration" => parse_self_powered_duration,
-    "SelfPoweredInterval" => parse_self_powered_interval,
-    "NeedsUpgrade" => parse_needs_upgrade,
-);
 
 #[cfg(test)]
 mod tests {

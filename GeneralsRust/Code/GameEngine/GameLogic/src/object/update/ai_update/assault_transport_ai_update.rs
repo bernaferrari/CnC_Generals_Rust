@@ -2,7 +2,6 @@
 //!
 //! Ported from GameLogic/Object/Update/AIUpdate/AssaultTransportAIUpdate.cpp.
 
-use std::any::Any;
 use std::sync::Arc;
 
 use crate::ai::object_registry::get_legacy_object;
@@ -10,10 +9,8 @@ use crate::ai::{AiCommandParams, AiCommandType, CommandSourceType};
 use crate::common::{Bool, Coord3D, INVALID_ID, ObjectID, Real, UnsignedInt};
 use crate::helpers::TheGameLogic;
 use crate::modules::{AIUpdateInterface, AIUpdateInterfaceExt, AssaultTransportAIUpdateInterface};
-use crate::object::update::ai_update_interface::AIUpdateModuleData;
 use crate::weapon::NO_MAX_SHOTS_LIMIT;
-use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
+use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType};
 
 /// Wave 369: host-only path has no dual-world factory objects.
 #[inline]
@@ -23,14 +20,6 @@ fn dual_world_registry_unavailable() -> bool {
 
 const MAX_TRANSPORT_SLOTS: usize = 10;
 
-const AUTO_ACQUIRE_ENEMIES_NAMES: &[&str] = &[
-    "YES",
-    "STEALTHED",
-    "NO",
-    "NOTWHILEATTACKING",
-    "ATTACK_BUILDINGS",
-];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AssaultStateType {
     Idle,
@@ -38,163 +27,7 @@ enum AssaultStateType {
     Assaulting,
 }
 
-/// AssaultTransportAIUpdate module data (INI-driven).
-#[derive(Debug, Clone)]
-pub struct AssaultTransportAIUpdateModuleData {
-    module_tag_name_key: NameKeyType,
-    pub base: AIUpdateModuleData,
-    pub members_get_healed_at_life_ratio: Real,
-    pub clear_range_required_to_continue_attack_move: Real,
-}
-
-impl Default for AssaultTransportAIUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            base: AIUpdateModuleData::default(),
-            members_get_healed_at_life_ratio: 0.0,
-            clear_range_required_to_continue_attack_move: 50.0,
-        }
-    }
-}
-
-impl AssaultTransportAIUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            crate::object::update::ai_update_interface::AI_UPDATE_FIELDS,
-            ASSAULT_TRANSPORT_AI_UPDATE_FIELDS,
-        )
-    }
-}
-
-impl ModuleData for AssaultTransportAIUpdateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-
-    fn is_ai_module_data(&self) -> bool {
-        true
-    }
-
-    fn ai_update_data(&self) -> Option<&game_engine::common::thing::ai_update_data::AIUpdateModuleData> {
-        Some(&self.base)
-    }
-
-    fn ai_update_data_mut(&mut self) -> Option<&mut game_engine::common::thing::ai_update_data::AIUpdateModuleData> {
-        Some(&mut self.base)
-    }
-}
-
-
-use crate::object::behavior::behavior_module::required_ini_value as required_value;
-
-fn value_tokens<'a>(tokens: &'a [&'a str]) -> Vec<&'a str> {
-    tokens
-        .iter()
-        .copied()
-        .filter(|token| *token != "=")
-        .collect()
-}
-
-fn parse_auto_acquire_field(
-    _ini: &mut INI,
-    data: &mut AssaultTransportAIUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let values = value_tokens(tokens);
-    let value = INI::parse_bit_string_32(&values, AUTO_ACQUIRE_ENEMIES_NAMES)?;
-    data.base.set_auto_acquire_enemies_when_idle(value);
-    Ok(())
-}
-
-fn parse_duration_field(
-    setter: &mut dyn FnMut(UnsignedInt),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_duration_unsigned_int(token)?);
-    Ok(())
-}
-
-fn parse_bool_field(setter: &mut dyn FnMut(Bool), tokens: &[&str]) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_bool(token)?);
-    Ok(())
-}
-
-fn parse_real_field(setter: &mut dyn FnMut(Real), tokens: &[&str]) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_real(token)?);
-    Ok(())
-}
-
-const ASSAULT_TRANSPORT_AI_UPDATE_FIELDS: &[FieldParse<AssaultTransportAIUpdateModuleData>] = &[
-    FieldParse {
-        token: "AutoAcquireEnemiesWhenIdle",
-        parse: parse_auto_acquire_field,
-    },
-    FieldParse {
-        token: "MoodAttackCheckRate",
-        parse: |_, data, tokens| {
-            parse_duration_field(
-                &mut |value| data.base.set_mood_attack_check_rate(value),
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "SurrenderDuration",
-        parse: |_, data, tokens| {
-            parse_duration_field(
-                &mut |value| data.base.set_surrender_duration_frames(value),
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "ForbidPlayerCommands",
-        parse: |_, data, tokens| {
-            parse_bool_field(
-                &mut |value| data.base.set_forbid_player_commands(value),
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "TurretsLinked",
-        parse: |_, data, tokens| {
-            parse_bool_field(&mut |value| data.base.set_turrets_linked(value), tokens)
-        },
-    },
-    FieldParse {
-        token: "MembersGetHealedAtLifeRatio",
-        parse: |_, data, tokens| {
-            parse_real_field(
-                &mut |value| data.members_get_healed_at_life_ratio = value,
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "ClearRangeRequiredToContinueAttackMove",
-        parse: |_, data, tokens| {
-            parse_real_field(
-                &mut |value| data.clear_range_required_to_continue_attack_move = value,
-                tokens,
-            )
-        },
-    },
-];
+pub use generals_sim::object::ai_subclass_data::AssaultTransportAIUpdateModuleData;
 
 /// Module wrapper for AssaultTransportAIUpdate to align with module system expectations.
 #[derive(Debug)]
@@ -671,58 +504,6 @@ impl AssaultTransportAIUpdateInterface for AssaultTransportAIUpdate {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn assault_transport_fields_accept_ini_equals_token() {
-        let mut ini = INI::new();
-        let mut data = AssaultTransportAIUpdateModuleData::default();
-
-        parse_auto_acquire_field(&mut ini, &mut data, &["=", "YES", "ATTACK_BUILDINGS"]).unwrap();
-        parse_duration_field(
-            &mut |value| data.base.set_mood_attack_check_rate(value),
-            &["=", "2000"],
-        )
-        .unwrap();
-        parse_duration_field(
-            &mut |value| data.base.set_surrender_duration_frames(value),
-            &["=", "3000"],
-        )
-        .unwrap();
-        parse_bool_field(
-            &mut |value| data.base.set_forbid_player_commands(value),
-            &["=", "Yes"],
-        )
-        .unwrap();
-        parse_bool_field(
-            &mut |value| data.base.set_turrets_linked(value),
-            &["=", "Yes"],
-        )
-        .unwrap();
-        parse_real_field(
-            &mut |value| data.members_get_healed_at_life_ratio = value,
-            &["=", "0.6"],
-        )
-        .unwrap();
-        parse_real_field(
-            &mut |value| data.clear_range_required_to_continue_attack_move = value,
-            &["=", "125.0"],
-        )
-        .unwrap();
-
-        assert_eq!(data.base.auto_acquire_enemies_when_idle(), 0b10001);
-        assert_eq!(data.base.mood_attack_check_rate(), 60);
-        assert_eq!(data.base.surrender_duration_frames(), 90);
-        assert!(data.base.forbid_player_commands());
-        assert!(data.base.turrets_linked());
-        assert!((data.members_get_healed_at_life_ratio - 0.6).abs() < f32::EPSILON);
-        assert!((data.clear_range_required_to_continue_attack_move - 125.0).abs() < f32::EPSILON);
-    }
-}
-
 
 #[cfg(test)]
 mod prune_parity_tests {

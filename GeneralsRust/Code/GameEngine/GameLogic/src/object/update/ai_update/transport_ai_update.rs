@@ -2,64 +2,15 @@
 //!
 //! Ported from GameLogic/Object/Update/AIUpdate/TransportAIUpdate.cpp.
 
-use std::any::Any;
 use std::sync::{Arc, Mutex};
 
 use crate::ai::CommandSourceType;
 use crate::common::{DisabledType, KindOf, ObjectID};
 use crate::helpers::TheGameLogic;
 use crate::modules::{AIUpdateInterface, AIUpdateInterfaceExt};
-use crate::object::update::ai_update_interface::AIUpdateModuleData;
-use game_engine::common::ini::{INI, INIError};
-use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
+use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType};
 
-#[derive(Debug, Clone)]
-pub struct TransportAIUpdateModuleData {
-    module_tag_name_key: NameKeyType,
-    pub base: AIUpdateModuleData,
-}
-
-impl Default for TransportAIUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            base: AIUpdateModuleData::default(),
-        }
-    }
-}
-
-impl TransportAIUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        // C++ TransportAIUpdate uses inherited AIUpdateModuleData::buildFieldParse.
-        self.base.parse_from_ini(ini)
-    }
-}
-
-impl ModuleData for TransportAIUpdateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-
-    fn is_ai_module_data(&self) -> bool {
-        true
-    }
-
-    fn ai_update_data(&self) -> Option<&game_engine::common::thing::ai_update_data::AIUpdateModuleData> {
-        Some(&self.base)
-    }
-
-    fn ai_update_data_mut(&mut self) -> Option<&mut game_engine::common::thing::ai_update_data::AIUpdateModuleData> {
-        Some(&mut self.base)
-    }
-}
+pub use generals_sim::object::ai_subclass_data::TransportAIUpdateModuleData;
 
 
 #[derive(Debug)]

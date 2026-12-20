@@ -4,32 +4,7 @@
 
 use crate::prelude::*;
 
-#[derive(Debug, Clone)]
-pub struct HelicopterSlowDeathUpdateModuleData {
-    pub min_flight_time: u32,
-    pub max_flight_time: u32,
-    pub explosion_delay: u32,
-    pub max_thrust_angle: f32,
-    pub min_thrust: f32,
-    pub max_thrust: f32,
-    pub forward_velocity_pitch_factor: f32,
-    pub lateral_velocity_roll_factor: f32,
-}
-
-impl Default for HelicopterSlowDeathUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            min_flight_time: 0,
-            max_flight_time: 0,
-            explosion_delay: 0,
-            max_thrust_angle: 0.5,
-            min_thrust: 0.0,
-            max_thrust: 100.0,
-            forward_velocity_pitch_factor: 0.001,
-            lateral_velocity_roll_factor: 0.002,
-        }
-    }
-}
+pub use generals_sim::object::misc_update_data::HelicopterSlowDeathUpdateModuleData;
 
 #[derive(Debug, Clone)]
 pub struct HelicopterSlowDeathUpdate {

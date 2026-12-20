@@ -2,13 +2,11 @@
 //!
 //! Ported from GameLogic/Object/Update/AIUpdate/HackInternetAIUpdate.cpp.
 
-use std::any::Any;
-
 use crate::ai::states::AIStateMachineDriver;
 use crate::ai::AiCommandParams;
 use crate::common::CommandSourceType;
 use crate::common::{
-    Bool, Color, GameLogicRandomValueReal, Int, ObjectID, Real, UnsignedInt,
+    Color, GameLogicRandomValueReal, Int, ObjectID, Real, UnsignedInt,
     VeterancyLevel,
 };
 use crate::helpers::{
@@ -16,23 +14,13 @@ use crate::helpers::{
 use crate::modules::ai_state_runtime::AiStateRuntime;
 use crate::modules::{AIUpdateInterface, HackInternetAIUpdateInterface};
 use crate::object::unit::UnitAiStateLoan;
-use crate::object::update::ai_update_interface::AIUpdateModuleData;
-use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
+use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType};
 
 /// Wave 358: host-only path has no dual-world factory objects.
 #[inline]
 fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
-
-const AUTO_ACQUIRE_ENEMIES_NAMES: &[&str] = &[
-    "YES",
-    "STEALTHED",
-    "NO",
-    "NOTWHILEATTACKING",
-    "ATTACK_BUILDINGS",
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HackInternetState {
@@ -42,235 +30,7 @@ enum HackInternetState {
     Packing { frames_remaining: UnsignedInt },
 }
 
-/// HackInternetAIUpdate module data (INI-driven).
-#[derive(Debug, Clone)]
-pub struct HackInternetAIUpdateModuleData {
-    module_tag_name_key: NameKeyType,
-    pub base: AIUpdateModuleData,
-    pub unpack_time: UnsignedInt,
-    pub pack_time: UnsignedInt,
-    pub cash_update_delay: UnsignedInt,
-    pub cash_update_delay_fast: UnsignedInt,
-    pub regular_cash_amount: UnsignedInt,
-    pub veteran_cash_amount: UnsignedInt,
-    pub elite_cash_amount: UnsignedInt,
-    pub heroic_cash_amount: UnsignedInt,
-    pub xp_per_cash_update: UnsignedInt,
-    pub pack_unpack_variation_factor: Real,
-}
-
-impl Default for HackInternetAIUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            base: AIUpdateModuleData::default(),
-            unpack_time: 0,
-            pack_time: 0,
-            cash_update_delay: 0,
-            cash_update_delay_fast: 0,
-            regular_cash_amount: 0,
-            veteran_cash_amount: 0,
-            elite_cash_amount: 0,
-            heroic_cash_amount: 0,
-            xp_per_cash_update: 0,
-            pack_unpack_variation_factor: 0.0,
-        }
-    }
-}
-
-impl HackInternetAIUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            crate::object::update::ai_update_interface::AI_UPDATE_FIELDS,
-            HACK_INTERNET_AI_UPDATE_FIELDS,
-        )
-    }
-}
-
-impl ModuleData for HackInternetAIUpdateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-
-    fn is_ai_module_data(&self) -> bool {
-        true
-    }
-
-    fn ai_update_data(&self) -> Option<&game_engine::common::thing::ai_update_data::AIUpdateModuleData> {
-        Some(&self.base)
-    }
-
-    fn ai_update_data_mut(&mut self) -> Option<&mut game_engine::common::thing::ai_update_data::AIUpdateModuleData> {
-        Some(&mut self.base)
-    }
-}
-
-
-fn parse_auto_acquire_field(
-    _ini: &mut INI,
-    data: &mut HackInternetAIUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let values = value_tokens(tokens)?;
-    let value = INI::parse_bit_string_32(&values, AUTO_ACQUIRE_ENEMIES_NAMES)?;
-    data.base.set_auto_acquire_enemies_when_idle(value);
-    Ok(())
-}
-
-use crate::object::behavior::behavior_module::required_ini_value as required_value;
-
-fn value_tokens<'a>(tokens: &'a [&'a str]) -> Result<Vec<&'a str>, INIError> {
-    let values: Vec<_> = tokens
-        .iter()
-        .copied()
-        .filter(|token| *token != "=")
-        .collect();
-    if values.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    Ok(values)
-}
-
-fn parse_duration_field(
-    setter: &mut dyn FnMut(UnsignedInt),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_duration_unsigned_int(token)?);
-    Ok(())
-}
-
-fn parse_bool_field(setter: &mut dyn FnMut(Bool), tokens: &[&str]) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_bool(token)?);
-    Ok(())
-}
-
-fn parse_unsigned_int_field(
-    setter: &mut dyn FnMut(UnsignedInt),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_unsigned_int(token)?);
-    Ok(())
-}
-
-fn parse_real_field(setter: &mut dyn FnMut(Real), tokens: &[&str]) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_real(token)?);
-    Ok(())
-}
-
-const HACK_INTERNET_AI_UPDATE_FIELDS: &[FieldParse<HackInternetAIUpdateModuleData>] = &[
-    FieldParse {
-        token: "AutoAcquireEnemiesWhenIdle",
-        parse: parse_auto_acquire_field,
-    },
-    FieldParse {
-        token: "MoodAttackCheckRate",
-        parse: |_, data, tokens| {
-            parse_duration_field(
-                &mut |value| data.base.set_mood_attack_check_rate(value),
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "SurrenderDuration",
-        parse: |_, data, tokens| {
-            parse_duration_field(
-                &mut |value| data.base.set_surrender_duration_frames(value),
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "ForbidPlayerCommands",
-        parse: |_, data, tokens| {
-            parse_bool_field(
-                &mut |value| data.base.set_forbid_player_commands(value),
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "TurretsLinked",
-        parse: |_, data, tokens| {
-            parse_bool_field(&mut |value| data.base.set_turrets_linked(value), tokens)
-        },
-    },
-    FieldParse {
-        token: "UnpackTime",
-        parse: |_, data, tokens| {
-            parse_duration_field(&mut |value| data.unpack_time = value, tokens)
-        },
-    },
-    FieldParse {
-        token: "PackTime",
-        parse: |_, data, tokens| parse_duration_field(&mut |value| data.pack_time = value, tokens),
-    },
-    FieldParse {
-        token: "PackUnpackVariationFactor",
-        parse: |_, data, tokens| {
-            parse_real_field(
-                &mut |value| data.pack_unpack_variation_factor = value,
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "CashUpdateDelay",
-        parse: |_, data, tokens| {
-            parse_duration_field(&mut |value| data.cash_update_delay = value, tokens)
-        },
-    },
-    FieldParse {
-        token: "CashUpdateDelayFast",
-        parse: |_, data, tokens| {
-            parse_duration_field(&mut |value| data.cash_update_delay_fast = value, tokens)
-        },
-    },
-    FieldParse {
-        token: "RegularCashAmount",
-        parse: |_, data, tokens| {
-            parse_unsigned_int_field(&mut |value| data.regular_cash_amount = value, tokens)
-        },
-    },
-    FieldParse {
-        token: "VeteranCashAmount",
-        parse: |_, data, tokens| {
-            parse_unsigned_int_field(&mut |value| data.veteran_cash_amount = value, tokens)
-        },
-    },
-    FieldParse {
-        token: "EliteCashAmount",
-        parse: |_, data, tokens| {
-            parse_unsigned_int_field(&mut |value| data.elite_cash_amount = value, tokens)
-        },
-    },
-    FieldParse {
-        token: "HeroicCashAmount",
-        parse: |_, data, tokens| {
-            parse_unsigned_int_field(&mut |value| data.heroic_cash_amount = value, tokens)
-        },
-    },
-    FieldParse {
-        token: "XpPerCashUpdate",
-        parse: |_, data, tokens| {
-            parse_unsigned_int_field(&mut |value| data.xp_per_cash_update = value, tokens)
-        },
-    },
-];
+pub use generals_sim::object::ai_subclass_data::HackInternetAIUpdateModuleData;
 
 /// Module wrapper for HackInternetAIUpdate to align with module system expectations.
 #[derive(Debug)]
@@ -801,61 +561,4 @@ impl HackInternetAIUpdateInterface for HackInternetAIUpdate {
     fn is_hacking_packing_or_unpacking(&self) -> bool {
         self.is_hacking_packing_or_unpacking_state()
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io::Cursor;
-
-    fn parse_field(data: &mut HackInternetAIUpdateModuleData, token: &str, values: &[&str]) {
-        let field = HACK_INTERNET_AI_UPDATE_FIELDS
-            .iter()
-            .find(|field| field.token == token)
-            .expect("field exists");
-        let mut ini = INI::new();
-        (field.parse)(&mut ini, data, values).expect("field parses");
-    }
-
-    #[test]
-    fn hack_internet_fields_accept_ini_equals_token() {
-        let mut data = HackInternetAIUpdateModuleData::default();
-
-        parse_field(
-            &mut data,
-            "AutoAcquireEnemiesWhenIdle",
-            &["=", "YES", "ATTACK_BUILDINGS"],
-        );
-        parse_field(&mut data, "MoodAttackCheckRate", &["=", "2000"]);
-        parse_field(&mut data, "SurrenderDuration", &["=", "3000"]);
-        parse_field(&mut data, "ForbidPlayerCommands", &["=", "Yes"]);
-        parse_field(&mut data, "TurretsLinked", &["=", "Yes"]);
-        parse_field(&mut data, "UnpackTime", &["=", "1200"]);
-        parse_field(&mut data, "PackTime", &["=", "900"]);
-        parse_field(&mut data, "PackUnpackVariationFactor", &["=", "0.25"]);
-        parse_field(&mut data, "CashUpdateDelay", &["=", "4000"]);
-        parse_field(&mut data, "CashUpdateDelayFast", &["=", "1000"]);
-        parse_field(&mut data, "RegularCashAmount", &["=", "5"]);
-        parse_field(&mut data, "VeteranCashAmount", &["=", "6"]);
-        parse_field(&mut data, "EliteCashAmount", &["=", "7"]);
-        parse_field(&mut data, "HeroicCashAmount", &["=", "8"]);
-        parse_field(&mut data, "XpPerCashUpdate", &["=", "9"]);
-
-        assert_ne!(data.base.auto_acquire_enemies_when_idle(), 0);
-        assert_eq!(data.base.mood_attack_check_rate(), 60);
-        assert_eq!(data.base.surrender_duration_frames(), 90);
-        assert!(data.base.forbid_player_commands());
-        assert!(data.base.turrets_linked());
-        assert_eq!(data.unpack_time, 36);
-        assert_eq!(data.pack_time, 27);
-        assert_eq!(data.pack_unpack_variation_factor, 0.25);
-        assert_eq!(data.cash_update_delay, 120);
-        assert_eq!(data.cash_update_delay_fast, 30);
-        assert_eq!(data.regular_cash_amount, 5);
-        assert_eq!(data.veteran_cash_amount, 6);
-        assert_eq!(data.elite_cash_amount, 7);
-        assert_eq!(data.heroic_cash_amount, 8);
-        assert_eq!(data.xp_per_cash_update, 9);
-    }
-
 }

@@ -2,19 +2,16 @@
 //!
 //! Ported from GameLogic/Object/Update/AIUpdate/RailedTransportAIUpdate.cpp.
 
-use std::any::Any;
 use std::sync::Arc;
 
 use crate::ai::{AiCommandParams, AiCommandType, CommandSourceType};
-use crate::common::{AsciiString, Bool, Coord3D, Int, ObjectID, Real, UnsignedInt, WaypointID};
+use crate::common::{AsciiString, Bool, Coord3D, Int, ObjectID, Real, WaypointID};
 use crate::helpers::TheGameLogic;
 use crate::modules::AIUpdateInterface;
 use crate::modules::ai_state_runtime::AiStateRuntime;
 use crate::object::unit::UnitAiStateLoan;
-use crate::object::update::ai_update_interface::AIUpdateModuleData;
 use crate::terrain::get_terrain_logic;
-use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
+use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType};
 use log::warn;
 
 /// Wave 407: host-only path has no dual-world factory objects.
@@ -25,14 +22,6 @@ fn dual_world_registry_unavailable() -> bool {
 
 const INVALID_PATH: Int = -1;
 const MAX_WAYPOINT_PATHS: usize = 32;
-
-const AUTO_ACQUIRE_ENEMIES_NAMES: &[&str] = &[
-    "YES",
-    "STEALTHED",
-    "NO",
-    "NOTWHILEATTACKING",
-    "ATTACK_BUILDINGS",
-];
 
 #[derive(Debug, Clone, Copy)]
 struct WaypointPathInfo {
@@ -49,151 +38,7 @@ impl Default for WaypointPathInfo {
     }
 }
 
-/// Module data for RailedTransportAIUpdate.
-#[derive(Debug, Clone)]
-pub struct RailedTransportAIUpdateModuleData {
-    module_tag_name_key: NameKeyType,
-    pub base: AIUpdateModuleData,
-    pub path_prefix_name: AsciiString,
-}
-
-impl Default for RailedTransportAIUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            base: AIUpdateModuleData::default(),
-            path_prefix_name: AsciiString::new(),
-        }
-    }
-}
-
-impl RailedTransportAIUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            crate::object::update::ai_update_interface::AI_UPDATE_FIELDS,
-            RAILED_TRANSPORT_AI_UPDATE_FIELDS,
-        )
-    }
-}
-
-impl ModuleData for RailedTransportAIUpdateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-
-    fn is_ai_module_data(&self) -> bool {
-        true
-    }
-
-    fn ai_update_data(&self) -> Option<&game_engine::common::thing::ai_update_data::AIUpdateModuleData> {
-        Some(&self.base)
-    }
-
-    fn ai_update_data_mut(&mut self) -> Option<&mut game_engine::common::thing::ai_update_data::AIUpdateModuleData> {
-        Some(&mut self.base)
-    }
-}
-
-
-use crate::object::behavior::behavior_module::required_ini_value as required_value;
-
-fn value_tokens<'a>(tokens: &'a [&'a str]) -> Vec<&'a str> {
-    tokens
-        .iter()
-        .copied()
-        .filter(|token| *token != "=")
-        .collect()
-}
-
-fn parse_auto_acquire_field(
-    _ini: &mut INI,
-    data: &mut RailedTransportAIUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let values = value_tokens(tokens);
-    let value = INI::parse_bit_string_32(&values, AUTO_ACQUIRE_ENEMIES_NAMES)?;
-    data.base.set_auto_acquire_enemies_when_idle(value);
-    Ok(())
-}
-
-fn parse_duration_field(
-    setter: &mut dyn FnMut(UnsignedInt),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_duration_unsigned_int(token)?);
-    Ok(())
-}
-
-fn parse_bool_field(setter: &mut dyn FnMut(Bool), tokens: &[&str]) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_bool(token)?);
-    Ok(())
-}
-
-fn parse_path_prefix_name(
-    _ini: &mut INI,
-    data: &mut RailedTransportAIUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    data.path_prefix_name = AsciiString::from(&INI::parse_ascii_string(token)?);
-    Ok(())
-}
-
-const RAILED_TRANSPORT_AI_UPDATE_FIELDS: &[FieldParse<RailedTransportAIUpdateModuleData>] = &[
-    FieldParse {
-        token: "AutoAcquireEnemiesWhenIdle",
-        parse: parse_auto_acquire_field,
-    },
-    FieldParse {
-        token: "MoodAttackCheckRate",
-        parse: |_, data, tokens| {
-            parse_duration_field(
-                &mut |value| data.base.set_mood_attack_check_rate(value),
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "SurrenderDuration",
-        parse: |_, data, tokens| {
-            parse_duration_field(
-                &mut |value| data.base.set_surrender_duration_frames(value),
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "ForbidPlayerCommands",
-        parse: |_, data, tokens| {
-            parse_bool_field(
-                &mut |value| data.base.set_forbid_player_commands(value),
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "TurretsLinked",
-        parse: |_, data, tokens| {
-            parse_bool_field(&mut |value| data.base.set_turrets_linked(value), tokens)
-        },
-    },
-    FieldParse {
-        token: "PathPrefixName",
-        parse: parse_path_prefix_name,
-    },
-];
+pub use generals_sim::object::ai_subclass_data::RailedTransportAIUpdateModuleData;
 
 /// Module wrapper for RailedTransportAIUpdate to align with module system expectations.
 #[derive(Debug)]
@@ -208,47 +53,6 @@ impl RailedTransportAIUpdateModule {
             module_name_key,
             data,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn railed_transport_fields_accept_ini_equals_token() {
-        let mut ini = INI::new();
-        let mut data = RailedTransportAIUpdateModuleData::default();
-
-        parse_auto_acquire_field(&mut ini, &mut data, &["=", "YES", "ATTACK_BUILDINGS"]).unwrap();
-        parse_duration_field(
-            &mut |value| data.base.set_mood_attack_check_rate(value),
-            &["=", "2000"],
-        )
-        .unwrap();
-        parse_duration_field(
-            &mut |value| data.base.set_surrender_duration_frames(value),
-            &["=", "3000"],
-        )
-        .unwrap();
-        parse_bool_field(
-            &mut |value| data.base.set_forbid_player_commands(value),
-            &["=", "Yes"],
-        )
-        .unwrap();
-        parse_bool_field(
-            &mut |value| data.base.set_turrets_linked(value),
-            &["=", "Yes"],
-        )
-        .unwrap();
-        parse_path_prefix_name(&mut ini, &mut data, &["=", "TrainPath"]).unwrap();
-
-        assert_eq!(data.base.auto_acquire_enemies_when_idle(), 0b10001);
-        assert_eq!(data.base.mood_attack_check_rate(), 60);
-        assert_eq!(data.base.surrender_duration_frames(), 90);
-        assert!(data.base.forbid_player_commands());
-        assert!(data.base.turrets_linked());
-        assert_eq!(data.path_prefix_name.as_str(), "TrainPath");
     }
 }
 

@@ -6,7 +6,6 @@
 // This is an update rather than an AI state because many special abilities use the AI
 // to perform portions of the special ability.
 
-use std::any::Any;
 use std::cmp::Ordering;
 use std::sync::{Arc, Mutex};
 
@@ -15,7 +14,7 @@ use crate::ai::the_ai;
 use crate::command_button::MAX_COMMANDS_PER_SET;
 use crate::commands::command::CommandType;
 use crate::common::{
-    AsciiString, Bool, CommandSourceType, KindOf, LOGICFRAMES_PER_SECOND, ObjectID, Real,
+    AsciiString, Bool, CommandSourceType, KindOf, ObjectID, Real,
     Relationship, UnsignedInt,
 };
 use crate::helpers::{TheGameLogic, ThePartitionManager};
@@ -25,10 +24,9 @@ use crate::modules::{
 };
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::special_power_template::{SpecialPowerTemplate, get_special_power_store};
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{
-    CommandButtonHuntControlInterface, Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType,
+    CommandButtonHuntControlInterface, Module, ModuleDataHandle, ModuleDataRead, NameKeyType,
 };
 
 /// Wave 384: host-only path has no dual-world factory objects.
@@ -37,74 +35,7 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-#[derive(Debug, Clone)]
-pub struct CommandButtonHuntUpdateModuleData {
-    module_tag_name_key: NameKeyType,
-    pub scan_frames: UnsignedInt,
-    pub scan_range: Real,
-}
-
-impl Default for CommandButtonHuntUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            scan_frames: LOGICFRAMES_PER_SECOND,
-            scan_range: 9999.0,
-        }
-    }
-}
-
-impl CommandButtonHuntUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, COMMAND_BUTTON_HUNT_UPDATE_FIELDS)
-    }
-}
-
-impl ModuleData for CommandButtonHuntUpdateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
-
-
-fn first_value_token<'a>(tokens: &'a [&str]) -> Option<&'a str> {
-    tokens.iter().copied().find(|token| *token != "=")
-}
-
-fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    INI::parse_duration_unsigned_int(value)
-}
-
-fn parse_real(tokens: &[&str]) -> Result<Real, INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    value.parse::<Real>().map_err(|_| INIError::InvalidData)
-}
-
-const COMMAND_BUTTON_HUNT_UPDATE_FIELDS: &[FieldParse<CommandButtonHuntUpdateModuleData>] = &[
-    FieldParse {
-        token: "ScanRate",
-        parse: |_, data, tokens| {
-            data.scan_frames = parse_duration_frames(tokens)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "ScanRange",
-        parse: |_, data, tokens| {
-            data.scan_range = parse_real(tokens)?;
-            Ok(())
-        },
-    },
-];
+pub use generals_sim::object::misc_update_data::CommandButtonHuntUpdateModuleData;
 
 #[derive(Debug)]
 pub struct CommandButtonHuntUpdate {
@@ -767,21 +698,6 @@ mod tests {
     use crate::team::Team;
     use std::collections::HashMap;
     use std::sync::RwLock;
-
-    #[test]
-    fn parse_duration_frames_matches_cpp_scan_unsigned_int() {
-        assert_eq!(parse_duration_frames(&["1500ms"]).expect("duration"), 45);
-        // C++ INI::parseDurationUnsignedInt (INI.cpp:1693-1697) uses scanUnsignedInt ("%u"):
-        // "1.5s" scans 1 ms -> ceil(1 * 30 / 1000) == 1 frame.
-        assert_eq!(parse_duration_frames(&["1.5s"]).expect("duration"), 1);
-    }
-
-    #[test]
-    fn parse_duration_frames_ignores_equals_token() {
-        // C++ INI::parseDurationUnsignedInt (INI.cpp:1693-1697) uses scanUnsignedInt ("%u"):
-        // "1.5s" scans 1 ms -> ceil(1 * 30 / 1000) == 1 frame.
-        assert_eq!(parse_duration_frames(&["=", "1.5s"]).expect("duration"), 1);
-    }
 
     fn object_with_kind(id: ObjectID, kind_of: &str) -> crate::object::Object {
         let mut template = DefaultThingTemplate::new(format!("HuntTarget{id}"));

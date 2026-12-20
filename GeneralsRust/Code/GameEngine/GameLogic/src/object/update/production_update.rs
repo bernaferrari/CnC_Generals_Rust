@@ -19,38 +19,7 @@ pub enum ProductionType {
     Upgrade,
 }
 
-#[derive(Debug, Clone)]
-pub struct QuantityModifier {
-    pub quantity: i32,
-    pub template_name: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct ProductionUpdateModuleData {
-    pub num_door_animations: i32,
-    pub door_opening_time: u32,
-    pub door_wait_open_time: u32,
-    pub door_closing_time: u32,
-    pub construction_complete_duration: u32,
-    pub quantity_modifiers: Vec<QuantityModifier>,
-    pub max_queue_entries: i32,
-    pub disabled_types_to_process: DisabledMask,
-}
-
-impl Default for ProductionUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            num_door_animations: 0,
-            door_opening_time: 0,
-            door_wait_open_time: 0,
-            door_closing_time: 0,
-            construction_complete_duration: 0,
-            quantity_modifiers: Vec::new(),
-            max_queue_entries: 9,
-            disabled_types_to_process: DisabledMask::HELD,
-        }
-    }
-}
+pub use generals_sim::object::misc_update_data::{ProductionUpdateModuleData, QuantityModifier};
 
 #[derive(Debug, Clone)]
 pub struct ProductionEntry {
