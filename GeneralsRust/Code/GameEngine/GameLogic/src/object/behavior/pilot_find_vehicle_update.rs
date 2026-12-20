@@ -14,89 +14,7 @@ use crate::player::PlayerType;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use std::sync::{Arc, RwLock, Weak};
 
-#[derive(Clone, Debug)]
-pub struct PilotFindVehicleUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub scan_rate: UnsignedInt,
-    pub scan_range: Real,
-    pub min_health: Real,
-}
-
-impl Default for PilotFindVehicleUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            scan_rate: 0,
-            scan_range: 0.0,
-            min_health: 0.5,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(PilotFindVehicleUpdateModuleData, base);
-
-impl PilotFindVehicleUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, PILOT_FIND_VEHICLE_UPDATE_FIELDS)
-    }
-}
-
-fn parse_scan_rate(
-    _ini: &mut INI,
-    data: &mut PilotFindVehicleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.scan_rate = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-fn parse_scan_range(
-    _ini: &mut INI,
-    data: &mut PilotFindVehicleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.scan_range = INI::parse_real(token)?;
-    Ok(())
-}
-
-fn parse_min_health(
-    _ini: &mut INI,
-    data: &mut PilotFindVehicleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.min_health = INI::parse_real(token)?;
-    Ok(())
-}
-
-const PILOT_FIND_VEHICLE_UPDATE_FIELDS: &[FieldParse<PilotFindVehicleUpdateModuleData>] = &[
-    FieldParse {
-        token: "ScanRate",
-        parse: parse_scan_rate,
-    },
-    FieldParse {
-        token: "ScanRange",
-        parse: parse_scan_range,
-    },
-    FieldParse {
-        token: "MinHealth",
-        parse: parse_min_health,
-    },
-];
+pub use generals_sim::object::pilot_find_vehicle_update::PilotFindVehicleUpdateModuleData;
 
 pub struct PilotFindVehicleUpdate {
     object_id: ObjectID,
@@ -277,9 +195,10 @@ mod tests {
         let mut ini = INI::new();
         let mut data = PilotFindVehicleUpdateModuleData::default();
 
-        parse_scan_rate(&mut ini, &mut data, &["=", "1000ms"]).unwrap();
-        parse_scan_range(&mut ini, &mut data, &["=", "275.5"]).unwrap();
-        parse_min_health(&mut ini, &mut data, &["=", "0.25"]).unwrap();
+        let fields = generals_sim::object::pilot_find_vehicle_update::PILOT_FIND_VEHICLE_UPDATE_FIELDS;
+        (fields[0].parse)(&mut ini, &mut data, &["=", "1000ms"]).unwrap();
+        (fields[1].parse)(&mut ini, &mut data, &["=", "275.5"]).unwrap();
+        (fields[2].parse)(&mut ini, &mut data, &["=", "0.25"]).unwrap();
 
         assert_eq!(data.scan_rate, 30);
         assert_eq!(data.scan_range, 275.5);
@@ -291,16 +210,17 @@ mod tests {
         let mut ini = INI::new();
         let mut data = PilotFindVehicleUpdateModuleData::default();
 
+        let fields = generals_sim::object::pilot_find_vehicle_update::PILOT_FIND_VEHICLE_UPDATE_FIELDS;
         assert!(matches!(
-            parse_scan_rate(&mut ini, &mut data, &["="]),
+            (fields[0].parse)(&mut ini, &mut data, &["="]),
             Err(INIError::InvalidData)
         ));
         assert!(matches!(
-            parse_scan_range(&mut ini, &mut data, &["="]),
+            (fields[1].parse)(&mut ini, &mut data, &["="]),
             Err(INIError::InvalidData)
         ));
         assert!(matches!(
-            parse_min_health(&mut ini, &mut data, &["="]),
+            (fields[2].parse)(&mut ini, &mut data, &["="]),
             Err(INIError::InvalidData)
         ));
     }

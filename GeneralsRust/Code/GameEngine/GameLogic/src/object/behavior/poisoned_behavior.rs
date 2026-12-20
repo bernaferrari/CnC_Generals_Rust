@@ -24,67 +24,7 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-#[derive(Clone, Debug)]
-pub struct PoisonedBehaviorModuleData {
-    pub base: BehaviorModuleData,
-    pub poison_damage_interval: UnsignedInt,
-    pub poison_duration: UnsignedInt,
-}
-
-impl Default for PoisonedBehaviorModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            poison_damage_interval: 0,
-            poison_duration: 0,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(PoisonedBehaviorModuleData, base);
-
-impl PoisonedBehaviorModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, POISONED_BEHAVIOR_FIELDS)
-    }
-}
-
-fn parse_poison_damage_interval(
-    _ini: &mut INI,
-    data: &mut PoisonedBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.poison_damage_interval = INI::parse_duration_unsigned_int(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn parse_poison_duration(
-    _ini: &mut INI,
-    data: &mut PoisonedBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.poison_duration = INI::parse_duration_unsigned_int(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn required_value<'a>(tokens: &'a [&str]) -> Result<&'a str, INIError> {
-    match tokens {
-        ["=", value, ..] => Ok(*value),
-        [value, ..] if *value != "=" => Ok(*value),
-        _ => Err(INIError::InvalidData),
-    }
-}
-
-const POISONED_BEHAVIOR_FIELDS: &[FieldParse<PoisonedBehaviorModuleData>] = &[
-    FieldParse {
-        token: "PoisonDamageInterval",
-        parse: parse_poison_damage_interval,
-    },
-    FieldParse {
-        token: "PoisonDuration",
-        parse: parse_poison_duration,
-    },
-];
+pub use generals_sim::object::poisoned_behavior::PoisonedBehaviorModuleData;
 
 pub struct PoisonedBehavior {
     object_id: ObjectID,
@@ -420,8 +360,9 @@ mod tests {
         let mut ini = INI::new();
         let mut data = PoisonedBehaviorModuleData::default();
 
-        parse_poison_damage_interval(&mut ini, &mut data, &["=", "1000ms"]).unwrap();
-        parse_poison_duration(&mut ini, &mut data, &["=", "2s"]).unwrap();
+        let fields = generals_sim::object::poisoned_behavior::POISONED_BEHAVIOR_FIELDS;
+        (fields[0].parse)(&mut ini, &mut data, &["=", "1000ms"]).unwrap();
+        (fields[1].parse)(&mut ini, &mut data, &["=", "2s"]).unwrap();
 
         assert_eq!(
             data.poison_damage_interval,
@@ -438,8 +379,9 @@ mod tests {
         let mut ini = INI::new();
         let mut data = PoisonedBehaviorModuleData::default();
 
-        let interval_err = parse_poison_damage_interval(&mut ini, &mut data, &["="]).unwrap_err();
-        let duration_err = parse_poison_duration(&mut ini, &mut data, &["="]).unwrap_err();
+        let fields = generals_sim::object::poisoned_behavior::POISONED_BEHAVIOR_FIELDS;
+        let interval_err = (fields[0].parse)(&mut ini, &mut data, &["="]).unwrap_err();
+        let duration_err = (fields[1].parse)(&mut ini, &mut data, &["="]).unwrap_err();
 
         assert!(matches!(interval_err, INIError::InvalidData));
         assert!(matches!(duration_err, INIError::InvalidData));

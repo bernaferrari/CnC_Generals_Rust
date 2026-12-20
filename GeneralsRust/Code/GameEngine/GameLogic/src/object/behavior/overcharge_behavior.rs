@@ -43,75 +43,7 @@ const UPDATE_SLEEP_NONE: UpdateSleepTime = UpdateSleepTime::None;
 const UPDATE_SLEEP_FOREVER: UpdateSleepTime = UpdateSleepTime::Forever;
 const RADAR_EVENT_LIFETIME: Real = 1.0;
 
-/// Configuration data for OverchargeBehavior
-#[derive(Debug, Clone)]
-pub struct OverchargeBehaviorModuleData {
-    module_tag_name_key: NameKeyType,
-    /// When active, this much health is drained per second (as percentage)
-    pub health_percent_to_drain_per_second: Real,
-    /// You cannot overcharge when object is below this health percentage
-    pub not_allowed_when_health_below_percent: Real,
-}
-
-impl Default for OverchargeBehaviorModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            health_percent_to_drain_per_second: 0.0,
-            not_allowed_when_health_below_percent: 0.0,
-        }
-    }
-}
-
-impl OverchargeBehaviorModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, OVERCHARGE_BEHAVIOR_FIELDS)
-    }
-}
-
-
-crate::impl_legacy_module_data_with_key_field!(OverchargeBehaviorModuleData, module_tag_name_key);
-
-fn first_value_token<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
-
-fn parse_percent_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(Real),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = first_value_token(tokens)?;
-    setter(INI::parse_percent_to_real(token)?);
-    Ok(())
-}
-
-const OVERCHARGE_BEHAVIOR_FIELDS: &[FieldParse<OverchargeBehaviorModuleData>] = &[
-    FieldParse {
-        token: "HealthPercentToDrainPerSecond",
-        parse: |ini, data, tokens| {
-            parse_percent_field(
-                ini,
-                &mut |value| data.health_percent_to_drain_per_second = value,
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "NotAllowedWhenHealthBelowPercent",
-        parse: |ini, data, tokens| {
-            parse_percent_field(
-                ini,
-                &mut |value| data.not_allowed_when_health_below_percent = value,
-                tokens,
-            )
-        },
-    },
-];
+pub use generals_sim::object::overcharge_behavior::OverchargeBehaviorModuleData;
 
 /// OverchargeBehavior - Handles power plant overcharge functionality
 pub struct OverchargeBehavior {

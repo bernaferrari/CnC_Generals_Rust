@@ -22,26 +22,7 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-#[derive(Clone, Debug)]
-pub struct BaseRegenerateUpdateModuleData {
-    pub base: BehaviorModuleData,
-}
-
-impl Default for BaseRegenerateUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(BaseRegenerateUpdateModuleData, base);
-
-impl BaseRegenerateUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, BASE_REGENERATE_UPDATE_FIELDS)
-    }
-}
+pub use generals_sim::object::base_regenerate_update::BaseRegenerateUpdateModuleData;
 
 #[allow(dead_code)]
 pub struct BaseRegenerateUpdate {
@@ -307,8 +288,6 @@ impl BaseRegenerateUpdateFactory {
         Ok(Box::new(BaseRegenerateUpdate::new_with_module_data(thing, module_data)?))
     }
 }
-
-const BASE_REGENERATE_UPDATE_FIELDS: &[FieldParse<BaseRegenerateUpdateModuleData>] = &[];
 
 #[cfg(test)]
 mod tests {
