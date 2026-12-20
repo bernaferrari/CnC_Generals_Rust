@@ -39,6 +39,7 @@ impl SubsystemInterface for TerrainVisualImpl {
         self.impact_road_segments.clear();
         self.road_impact_surfaces = RoadImpactSurfaces::default();
         self.source_class_texture_revision = None;
+        self.stable_texture_ids_cache = None;
         self.ranked_source_tile_classes = None;
 
         self.reset_draw_area_state();

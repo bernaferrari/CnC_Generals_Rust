@@ -241,6 +241,7 @@ impl WgpuMaterialBinds {
         arena: &mut FrameUniformArena,
         group_cache: &mut SingleDynamicGroupCache,
         previous: &mut Option<PassUvBinding>,
+        instances: &Arc<wgpu::Buffer>,
     ) -> Result<DynamicUniformBind> {
         let uniform = build_uv_transform_uniform(material_pass, animation_time);
         // Identical uniforms otherwise receive different offsets and force
@@ -267,14 +268,20 @@ impl WgpuMaterialBinds {
                     &wgpu::BindGroupDescriptor {
                         label: Some("UV Transform Dynamic BG"),
                         layout: &pipeline.get_bind_group_layout(slot),
-                        entries: &[wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                                buffer: slice.buffer.as_ref(),
-                                offset: 0,
-                                size: binding_size,
-                            }),
-                        }],
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: slice.buffer.as_ref(),
+                                    offset: 0,
+                                    size: binding_size,
+                                }),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: instances.as_entire_binding(),
+                            },
+                        ],
                     },
                 ));
                 group_cache.insert(
@@ -667,6 +674,77 @@ impl WgpuMaterialBinds {
             uv_transform_buffer: Arc::clone(&uv_slice.buffer),
             bind_group,
             offset: uv_slice.offset as u32,
+            created,
+        })
+    }
+
+    /// Group 2 for a GPU-culled indirect rigid batch: the dense visible
+    /// instance span replaces the uniform transform, with the batch base in
+    /// `mapper_meta.z` and stride mode 2 in `mapper_meta.w`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn rigid_group2_indirect(
+        gpu: &GpuDevice,
+        pipeline: &wgpu::RenderPipeline,
+        slot: u32,
+        instances: &Arc<wgpu::Buffer>,
+        out_base_mat4: u32,
+        material_pass: Option<&MaterialPassClass>,
+        animation_time: f32,
+        arena: &mut FrameUniformArena,
+        group_cache: &mut ModelGroupCache,
+    ) -> Result<DynamicUniformBind> {
+        let mut uniform = build_uv_transform_uniform(material_pass, animation_time);
+        uniform.mapper_meta[2] = out_base_mat4;
+        uniform.mapper_meta[3] = 2;
+        let slice = arena.allocate(gpu, bytemuck::bytes_of(&uniform), 256)?;
+        let binding_size =
+            std::num::NonZeroU64::new(std::mem::size_of::<UVTransformUniform>() as u64);
+        // The batch base rides in the uniform slice (dynamic offset at draw
+        // time), so the bind group is stable per (pipeline, page, instances)
+        // across frames once the persistent buffers are warm.
+        let key = (
+            pipeline as *const wgpu::RenderPipeline as usize,
+            Arc::as_ptr(&slice.buffer) as usize,
+            Arc::as_ptr(instances) as usize,
+        );
+        let (bind_group, created) = match group_cache.get(&key) {
+            Some(group) => (Arc::clone(&group.bind_group), false),
+            None => {
+                let group = Arc::new(gpu.wgpu_device().create_bind_group(
+                    &wgpu::BindGroupDescriptor {
+                        label: Some("Rigid Indirect Group2 BG"),
+                        layout: &pipeline.get_bind_group_layout(slot),
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: slice.buffer.as_ref(),
+                                    offset: 0,
+                                    size: binding_size,
+                                }),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: instances.as_entire_binding(),
+                            },
+                        ],
+                    },
+                ));
+                group_cache.insert(
+                    key,
+                    CachedModelGroup {
+                        model_page: Arc::downgrade(&slice.buffer),
+                        lighting_page: Arc::downgrade(instances),
+                        bind_group: Arc::clone(&group),
+                    },
+                );
+                (group, true)
+            }
+        };
+        Ok(DynamicUniformBind {
+            buffer: Arc::clone(&slice.buffer),
+            bind_group,
+            offset: slice.offset as u32,
             created,
         })
     }

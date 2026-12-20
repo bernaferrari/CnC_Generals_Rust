@@ -98,6 +98,9 @@ pub struct RenderPassResources {
     /// Single CameraUniform slice staged once per render pass and shared across
     /// every mesh draw in that pass.
     pub(super) camera_slice: Option<FrameUniformSlice>,
+    /// Active rigid indirect batch for the mesh being drawn: the draw consumes
+    /// the compute-culled dense instance span and the batch's indirect args.
+    pub(super) indirect_batch: Option<crate::rendering::mesh_system::IndirectBatchDraw>,
 }
 
 /// Tracks the last pipeline and dynamic-offset bind groups bound on the four
@@ -765,8 +768,28 @@ impl MeshRenderManager {
                 model_group,
                 model_offsets,
             );
-            let instances = resources.skin_count.max(1);
-            self.issue_draw_call(prepared, pass, render_pass, instances);
+            if let Some(batch) = resources.indirect_batch.filter(|batch| !batch.skinned) {
+                // Rigid GPU-culled indirect batch: pass 0 owns the whole index
+                // range the args were built from (batches are single-pass).
+                if pass.get_pass_index() == 0 && prepared.index_buffer.is_some()
+                    && let Some(indirect_buf) = self
+                        .gpu_indirect
+                        .as_ref()
+                        .and_then(|indirect| indirect.indirect_buffer())
+                {
+                    let indirect_buf = Arc::clone(indirect_buf);
+                    resources.retain_buffer(Arc::clone(&indirect_buf));
+                    render_pass.draw_indexed_indirect(&indirect_buf, batch.indirect_byte_offset);
+                    self.stats.draw_calls += 1;
+                    self.stats.triangles_rendered +=
+                        prepared.pass_index_ranges[0].1 / 3 * batch.input_count;
+                } else {
+                    self.issue_draw_call(prepared, pass, render_pass, batch.input_count);
+                }
+            } else {
+                let instances = resources.skin_count.max(1);
+                self.issue_draw_call(prepared, pass, render_pass, instances);
+            }
         }
     }
 

@@ -374,6 +374,9 @@ pub struct TerrainVisualImpl {
 
     /// Shared visible-terrain texture set used to keep adjacent chunks on the same slot map.
     active_chunk_texture_ids: Option<[TextureId; MAX_TEXTURES_PER_CHUNK]>,
+    /// Selected slot set keyed by the texture-registry lookup revision, so
+    /// steady frames skip re-ranking classes and re-walking texture rules.
+    stable_texture_ids_cache: Option<(usize, [TextureId; MAX_TEXTURES_PER_CHUNK])>,
 
     /// Opt-in fixed-camera comparison with the C++ 32-cell terrain buffers.
     terrain_metrics_enabled: bool,
@@ -674,6 +677,11 @@ impl GpuRoadMesh {
 struct GpuLitRoadMesh {
     draw: GpuRoadMesh,
     lighting: RoadVertexLighting,
+    /// Persistent relight ping-pong: two passes encoded before one submit may
+    /// reference the last two lighting states, so relights alternate slots
+    /// and refill in place instead of allocating a fresh buffer every time.
+    relight_slots: [Option<Buffer>; 2],
+    relight_slot: usize,
 }
 
 struct GpuTreeMesh {

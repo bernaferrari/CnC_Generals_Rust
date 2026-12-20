@@ -37,6 +37,7 @@ use crate::rendering::projected_shroud::{
 use crate::rendering::shader_system::shader::DepthMaskType;
 use crate::rendering::wgpu_renderer::gpu_anim_library::GpuAnimLibrary;
 use crate::rendering::wgpu_renderer::indirect_draw::IndirectDrawSystem;
+use super::indirect_draw::{GpuIndirectDrawSystem, IndirectBatchDraw, IndirectFramePlan};
 use crate::rendering::wgpu_renderer::wgpu_material_binds::{ModelGroupCache, SingleDynamicGroupCache};
 use crate::rendering::wgpu_renderer::wgpu_pipeline_manager::{MESH_MODEL_GROUP, OcclusionMaskLayer};
 use glam::{Mat4, Vec3, Vec4};
@@ -88,6 +89,17 @@ pub struct MeshRenderManager {
     dynamic_uniform_groups: SingleDynamicGroupCache,
     gpu_anim_library: Option<GpuAnimLibrary>,
     indirect_draw: Option<IndirectDrawSystem>,
+    /// GPU frustum culling + indirect draw system for rigid single-pass
+    /// opaque batches (persistent grow-only buffers).
+    gpu_indirect: Option<GpuIndirectDrawSystem>,
+    /// Cached indirect group-2 bind groups keyed by pipeline/arena page and
+    /// the persistent visible-instance buffer (zero per-frame creation once warm).
+    indirect_groups: ModelGroupCache,
+    /// This frame's indirect plan, built before the scene pass opens.
+    indirect_plan: Option<IndirectFramePlan>,
+    /// Permanent two-mat4 identity storage bound as `instances` for rigid
+    /// draws that are not instanced, keeping bind groups cacheable.
+    rigid_dummy_instances: Option<Arc<wgpu::Buffer>>,
     shadow_volumes: Option<super::shadow_volume::ShadowVolumeRenderer>,
     shadow_cache: Option<ShadowVolumeCache>,
     soft_shadows: Option<super::soft_shadow::SoftShadowResolve>,
@@ -158,6 +170,10 @@ impl MeshRenderManager {
             dynamic_uniform_groups: Default::default(),
             gpu_anim_library: None,
             indirect_draw: None,
+            gpu_indirect: Some(GpuIndirectDrawSystem::new()),
+            indirect_groups: Default::default(),
+            indirect_plan: None,
+            rigid_dummy_instances: None,
             shadow_volumes: None,
             shadow_cache: None,
             soft_shadows: None,
@@ -219,6 +235,7 @@ impl MeshRenderManager {
         self.preparedmodels.retain(|_, (owner, _)| owner.strong_count() != 0);
         self.model_groups.retain(|_, group| group.pages_alive());
         self.skinned_groups.retain(|_, group| group.pages_alive());
+        self.indirect_groups.retain(|_, group| group.pages_alive());
         self.dynamic_uniform_groups.retain(|_, group| group.page_alive());
         if let Some(lib) = self.gpu_anim_library.as_mut() {
             lib.prune_bind_groups();
@@ -268,6 +285,171 @@ impl MeshRenderManager {
     ) {
         self.color_format = color_format;
         self.depth_format = depth_format;
+    }
+
+    /// Permanent identity two-mat4 storage bound as `instances` for rigid
+    /// draws that are not instanced, so bind groups stay cached per page.
+    pub(crate) fn rigid_dummy_instances(&mut self) -> Arc<wgpu::Buffer> {
+        if self.rigid_dummy_instances.is_none() {
+            let identity = [Mat4::IDENTITY, Mat4::IDENTITY];
+            self.rigid_dummy_instances = Some(Arc::new(
+                self.gpu_device.wgpu_device().create_buffer_init(
+                    &wgpu::util::BufferInitDescriptor {
+                        label: Some("Rigid dummy instances"),
+                        contents: bytemuck::cast_slice(&identity),
+                        usage: wgpu::BufferUsages::STORAGE,
+                    },
+                ),
+            ));
+        }
+        Arc::clone(self.rigid_dummy_instances.as_ref().unwrap())
+    }
+
+    /// True when a rigid mesh can join an instanced indirect opaque batch:
+    /// single opaque material pass, indexed geometry, no per-instance
+    /// material state the batch cannot carry.
+    fn rigid_indirect_eligible(
+        &self,
+        mesh: &MeshClass,
+        model: &Arc<MeshModelClass>,
+        first: &MeshClass,
+    ) -> bool {
+        if mesh.is_decal_instance
+            || mesh.presentation_opacity() < 0.999
+            || mesh.construction_front.is_some()
+            || mesh.uv_offset_override().is_some()
+            || (mesh.projected_shroud_eligible() && self.projected_shroud.is_some())
+            || !mesh.model.as_ref().is_some_and(|m| Arc::ptr_eq(m, model))
+            || mesh.get_sort_level() != first.get_sort_level()
+            || mesh.frozen_fow_visibility().model_uniform_values()
+                != first.frozen_fow_visibility().model_uniform_values()
+        {
+            return false;
+        }
+        match (first.get_lighting_environment(), mesh.get_lighting_environment()) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b)
+                || crate::rendering::wgpu_renderer::wgpu_material_binds::same_draw_lighting(a, b),
+            _ => false,
+        }
+    }
+
+    /// Plan this frame's indirect batches over the ordered opaque mesh list,
+    /// upload inputs/args/frustum planes, and record the culling compute pass
+    /// into `encoder` (which runs before any scene pass opens). Only rigid
+    /// single-pass opaque runs coalesce in this batch; every other mesh falls
+    /// back to the direct path untouched.
+    pub fn prepare_indirect_frame(
+        &mut self,
+        opaque: &[Arc<MeshClass>],
+        view_proj: &Mat4,
+        encoder: &mut wgpu::CommandEncoder,
+    ) {
+        self.indirect_plan = None;
+        if std::env::var_os("GENERALS_NO_INDIRECT").is_some() {
+            return;
+        }
+        let mut plan = IndirectFramePlan::default();
+        let mut out_base = 0u32;
+        let mut i = 0usize;
+        while i < opaque.len() {
+            let first = opaque[i].as_ref();
+            let mut run = 0usize;
+            let mut batch_prepared: Option<Arc<PreparedMeshModel>> = None;
+            let Some(model) = first.model.as_ref() else {
+                i += 1;
+                continue;
+            };
+            let is_sorting = self.renderer_3d.as_ref().is_some_and(|r|
+                DX8FVFCategoryContainer::sorting_for_mesh(r, model.flags, first.get_sort_level()));
+            if !is_sorting && opaque.len() - i > 1 && !model.is_skinned() {
+                let model = Arc::clone(model);
+                let count = opaque[i..].iter().take(1024)
+                    .take_while(|mesh| self.rigid_indirect_eligible(mesh, &model, first)).count();
+                if count > 1 {
+                    if let Ok(prepared) = self.prepare_model(&model) {
+                        if prepared.material_passes.len() == 1
+                            && prepared.material_passes[0].shader.blend_mode() == MaterialBlendMode::Opaque
+                            && !prepared.is_skinned
+                            && prepared.index_buffer.is_some()
+                            && prepared.rounded_stone.is_none()
+                            && !prepared.pass_index_ranges.is_empty()
+                        {
+                            run = count;
+                            batch_prepared = Some(prepared);
+                        }
+                    }
+                }
+            }
+            if run == 0 {
+                i += 1;
+                continue;
+            }
+            let Some(prepared) = batch_prepared else {
+                i += 1;
+                continue;
+            };
+            let batch_index = plan.args.len() as u32;
+            let (first_index, index_count) = prepared.pass_index_ranges[0];
+            plan.args.push(super::indirect_draw::DrawIndexedIndirectArgs {
+                index_count,
+                instance_count: 0,
+                first_index,
+                base_vertex: 0,
+                first_instance: 0,
+            });
+            let indirect_byte_offset = batch_index as u64
+                * std::mem::size_of::<super::indirect_draw::DrawIndexedIndirectArgs>() as u64;
+            for mesh in &opaque[i..i + run] {
+                let mut normal = mesh.transform.inverse().transpose();
+                normal.x_axis.w = mesh.presentation_opacity();
+                plan.inputs.push(super::indirect_draw::GpuInstanceInput {
+                    world: mesh.transform.to_cols_array_2d(),
+                    normal_and_anim: normal.to_cols_array_2d(),
+                    local_sphere: prepared.local_sphere,
+                    batch_meta: [batch_index, out_base, 0, 0],
+                });
+            }
+            plan.by_first_mesh.insert(
+                Arc::as_ptr(&opaque[i]) as usize,
+                IndirectBatchDraw {
+                    indirect_byte_offset,
+                    out_base_mat4: out_base,
+                    input_count: run as u32,
+                    skinned: false,
+                    bone_count: 0,
+                },
+            );
+            out_base += 2 * run as u32;
+            i += run;
+        }
+        if plan.inputs.is_empty() {
+            return;
+        }
+        let planes = super::indirect_draw::extract_frustum_planes(view_proj);
+        let gpu = self.gpu_device.clone();
+        if let Some(indirect) = self.gpu_indirect.as_mut() {
+            indirect.record_cull_pass(
+                gpu.as_ref(),
+                encoder,
+                &plan.inputs,
+                &plan.args,
+                &planes,
+            );
+            self.indirect_plan = Some(plan);
+        }
+    }
+
+    /// Access the planned batch starting at `mesh`, if any.
+    pub(crate) fn indirect_batch_for(&self, mesh: &Arc<MeshClass>) -> Option<IndirectBatchDraw> {
+        self.indirect_plan
+            .as_ref()
+            .and_then(|plan| plan.by_first_mesh.get(&(Arc::as_ptr(mesh) as usize)).copied())
+    }
+
+    /// Discard the frame's indirect plan (end of the mesh flush).
+    pub fn clear_indirect_plan(&mut self) {
+        self.indirect_plan = None;
     }
 
     pub(super) fn render_mesh_with_occlusion(
@@ -387,9 +569,11 @@ impl MeshRenderManager {
         } else {
             // World-space shroud projection has no authored UV transform.
             const PROJECTED_UV_GROUP: u32 = 2;
+            let dummy_instances = self.rigid_dummy_instances();
             let binds = WgpuMaterialBinds::uv_transform_dynamic(
                 self.gpu_device.as_ref(), pipeline.as_ref(), PROJECTED_UV_GROUP, None, 0.0,
                 arena, &mut self.dynamic_uniform_groups, &mut resources.projected_uv,
+                &dummy_instances,
             )?;
             #[cfg(test)]
             if binds.created {

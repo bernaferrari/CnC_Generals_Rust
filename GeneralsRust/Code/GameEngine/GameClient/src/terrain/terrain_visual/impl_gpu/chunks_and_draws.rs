@@ -1054,6 +1054,24 @@ impl TerrainVisualImpl {
         }
         self.refresh_source_class_texture_ids();
 
+        // The selection depends only on the registry-keyed class texture ids
+        // (refreshed above) plus the per-map rules and ranking, so a steady
+        // frame with an unchanged registry revision reuses the last selection.
+        // Rules reloads and full resets clear this cache alongside
+        // `source_class_texture_revision`.
+        let cache_key = self
+            .source_class_texture_revision
+            .as_ref()
+            .map(|revision| **revision as usize)
+            .unwrap_or(0);
+        if cache_key != 0 {
+            if let Some((key, cached)) = self.stable_texture_ids_cache {
+                if key == cache_key {
+                    return cached;
+                }
+            }
+        }
+
         let mut selected_textures = [0; MAX_TEXTURES_PER_CHUNK];
         let mut count = 0;
         for class_idx in self
@@ -1092,11 +1110,14 @@ impl TerrainVisualImpl {
             let fallback = self.texture_rules.first().map(|rule| rule.texture_id)
                 .or_else(|| self.texture_system.first_texture_id())
                 .unwrap_or(0);
-            return [fallback; MAX_TEXTURES_PER_CHUNK];
+            let selected = [fallback; MAX_TEXTURES_PER_CHUNK];
+            self.stable_texture_ids_cache = Some((cache_key, selected));
+            return selected;
         }
 
         let fallback = selected_textures[0];
         selected_textures[count..].fill(fallback);
+        self.stable_texture_ids_cache = Some((cache_key, selected_textures));
         selected_textures
     }
 
@@ -1212,17 +1233,30 @@ impl TerrainVisualImpl {
         };
 
         if !self.overlay_gpu_meshes_dirty {
+            let queue = self.queue.clone();
             for mesh in &mut self.road_meshes {
                 if mesh.lighting.relight(&self.dynamic_lights) {
                     // Earlier encoded passes can still reference the previous
-                    // vertex buffer. Both passes continue to share the indices.
-                    mesh.draw.vertex_buffer = device.create_buffer_init(
-                        &wgpu::util::BufferInitDescriptor {
-                            label: Some("Road Mesh"),
-                            contents: cast_slice(&mesh.lighting.vertices),
-                            usage: wgpu::BufferUsages::VERTEX,
-                        },
-                    );
+                    // vertex buffer, so relights alternate between two
+                    // persistent slots and refill in place: after the first
+                    // relight this allocates nothing, however often combat
+                    // lighting changes. Both passes continue to share the indices.
+                    mesh.relight_slot = (mesh.relight_slot + 1) % 2;
+                    let bytes: &[u8] = cast_slice(&mesh.lighting.vertices);
+                    let slot = &mut mesh.relight_slots[mesh.relight_slot];
+                    if slot.as_ref().is_none_or(|b| b.size() < bytes.len() as u64) {
+                        *slot = Some(device.create_buffer(&wgpu::BufferDescriptor {
+                            label: Some("Road Mesh Relight"),
+                            size: bytes.len() as u64,
+                            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                            mapped_at_creation: false,
+                        }));
+                    }
+                    let buffer = slot.as_ref().expect("relight slot");
+                    if let Some(queue) = &queue {
+                        queue.write_buffer(buffer, 0, bytes);
+                    }
+                    mesh.draw.vertex_buffer = buffer.clone();
                 }
             }
             self.retry_pending_road_textures(&device);

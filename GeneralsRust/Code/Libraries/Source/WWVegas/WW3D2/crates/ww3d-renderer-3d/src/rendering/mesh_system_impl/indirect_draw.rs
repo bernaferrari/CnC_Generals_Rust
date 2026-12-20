@@ -1,0 +1,461 @@
+//! Persistent GPU instance storage, frustum visibility culling, and indirect
+//! drawing (renderer plan step 4).
+//!
+//! Instance headers (world matrix + normal/anim matrix) are uploaded once per
+//! frame into a grow-only storage buffer; a compute pass compacts the visible
+//! subset into dense per-batch spans read directly by the mesh vertex
+//! shaders, while atomically filling each batch's `DrawIndexedIndirectArgs`.
+//! The render pass then draws every batch with one `draw_indexed_indirect`.
+//! No `INDIRECT_FIRST_INSTANCE` feature is required: `first_instance` stays
+//! zero and each batch's output base rides in `uv_transform.mapper_meta.z`.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use ww3d_gpu::device::GpuDevice;
+
+pub const CULL_SHADER: &str = include_str!("../shader_system/cull_indirect.wgsl");
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct GpuInstanceInput {
+    pub world: [[f32; 4]; 4],
+    /// col0..3 xyz = normal matrix; col0.w = opacity;
+    /// for skinned GPU-lib: col1.w = bits(pose_a_base), col2.w = bits(pose_b_base), col3.w = blend_t
+    pub normal_and_anim: [[f32; 4]; 4],
+    /// Model-space bounding sphere: xyz = center, w = radius (<= 0.0 means always visible).
+    pub local_sphere: [f32; 4],
+    /// [batch_index, out_base_mat4, flags, 0]
+    pub batch_meta: [u32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct DrawIndexedIndirectArgs {
+    pub index_count: u32,
+    pub instance_count: u32,
+    pub first_index: u32,
+    pub base_vertex: i32,
+    pub first_instance: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct CullUniforms {
+    /// 6 normalized camera frustum planes (a, b, c, d) where a*x + b*y + c*z + d >= 0 is inside.
+    pub planes: [[f32; 4]; 6],
+    pub instance_count: u32,
+    pub _pad: [u32; 3],
+}
+
+/// Gribb-Hartmann extraction of the six frustum planes from a
+/// view-projection matrix, normalized so plane.xyz is unit length.
+/// `dot(plane.xyz, p) + plane.w >= 0` on all six planes means inside.
+pub fn extract_frustum_planes(view_proj: &glam::Mat4) -> [[f32; 4]; 6] {
+    let m = view_proj.to_cols_array_2d();
+    let c0 = m[0];
+    let c1 = m[1];
+    let c2 = m[2];
+    let c3 = m[3];
+    // Row i of the matrix gathered across the column-major columns.
+    let row = |i: usize| [c0[i], c1[i], c2[i], c3[i]];
+    let (r0, r1, r2, r3) = (row(0), row(1), row(2), row(3));
+    let add = |a: [f32; 4], b: [f32; 4]| [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]];
+    let sub = |a: [f32; 4], b: [f32; 4]| [a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]];
+    // The engine's cameras project with glam::perspective_rh (clip z spans
+    // [-w, w]), so near = row3 + row2 and far = row3 - row2.
+    let mut planes = [
+        add(r3, r0), // left
+        sub(r3, r0), // right
+        add(r3, r1), // bottom
+        sub(r3, r1), // top
+        add(r3, r2), // near
+        sub(r3, r2), // far
+    ];
+    for plane in planes.iter_mut() {
+        let len = (plane[0] * plane[0] + plane[1] * plane[1] + plane[2] * plane[2]).sqrt();
+        if len > 1e-6 {
+            let inv = 1.0 / len;
+            plane[0] *= inv;
+            plane[1] *= inv;
+            plane[2] *= inv;
+            plane[3] *= inv;
+        }
+    }
+    planes
+}
+
+/// One planned indirect batch as consumed by the render pass: where its
+/// args live and how many input meshes it replaces.
+#[derive(Clone, Copy, Debug)]
+pub struct IndirectBatchDraw {
+    /// Byte offset of this batch's args inside the indirect buffer.
+    pub indirect_byte_offset: u64,
+    /// Base offset (in mat4 slots) of this batch's dense output span inside
+    /// the visible-instances buffer.
+    pub out_base_mat4: u32,
+    /// Number of consecutive scene meshes this batch replaces.
+    pub input_count: u32,
+    /// True for skinned GPU-animation-library batches (stride-2 headers).
+    pub skinned: bool,
+    /// Skinned palette length carried in `mapper_meta.y`.
+    pub bone_count: u16,
+}
+
+/// The frame's indirect plan: inputs/args for the cull pass plus the
+/// per-run lookup consumed while drawing. Keyed by the `Arc` pointer of the
+/// first mesh of each run so the render walk can consume batches without
+/// re-deriving the grouping.
+#[derive(Default)]
+pub struct IndirectFramePlan {
+    pub inputs: Vec<GpuInstanceInput>,
+    pub args: Vec<DrawIndexedIndirectArgs>,
+    pub by_first_mesh: HashMap<usize, IndirectBatchDraw>,
+}
+
+pub struct GpuIndirectDrawSystem {
+    input_buffer: Option<Arc<wgpu::Buffer>>,
+    input_capacity: usize,
+    /// Dense per-batch output spans, exact `array<mat4x4<f32>>` layout.
+    visible_buffer: Option<Arc<wgpu::Buffer>>,
+    visible_capacity_mat4: usize,
+    indirect_buffer: Option<Arc<wgpu::Buffer>>,
+    indirect_capacity: usize,
+    cull_uniform_buffer: Option<Arc<wgpu::Buffer>>,
+    pipeline: Option<wgpu::ComputePipeline>,
+    bind_group: Option<Arc<wgpu::BindGroup>>,
+}
+
+impl GpuIndirectDrawSystem {
+    pub fn new() -> Self {
+        Self {
+            input_buffer: None,
+            input_capacity: 0,
+            visible_buffer: None,
+            visible_capacity_mat4: 0,
+            indirect_buffer: None,
+            indirect_capacity: 0,
+            cull_uniform_buffer: None,
+            pipeline: None,
+            bind_group: None,
+        }
+    }
+
+    fn pipeline_for(&mut self, device: &wgpu::Device) -> &wgpu::ComputePipeline {
+        if self.pipeline.is_none() {
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("cull_indirect.wgsl"),
+                source: wgpu::ShaderSource::Wgsl(CULL_SHADER.into()),
+            });
+            self.pipeline = Some(device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("cull_indirect"),
+                layout: None,
+                module: &module,
+                entry_point: Some("cs_cull"),
+                compilation_options: Default::default(),
+                cache: None,
+            }));
+        }
+        self.pipeline.as_ref().unwrap()
+    }
+
+    /// Ensure the persistent buffers hold `instances` inputs producing at
+    /// most `instances * 2` output matrices and `batches` indirect args.
+    /// Reallocation happens only on growth (power-of-two); once warm the
+    /// frame performs zero buffer creations.
+    pub fn ensure_capacity(&mut self, gpu: &GpuDevice, instances: usize, batches: usize) {
+        let device = gpu.wgpu_device();
+        let mut input_dirty = false;
+        if instances > self.input_capacity {
+            let capacity = instances.max(1024).next_power_of_two();
+            self.input_buffer = Some(Arc::new(device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("GpuIndirect inputs"),
+                size: (capacity * std::mem::size_of::<GpuInstanceInput>()) as u64,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })));
+            self.input_capacity = capacity;
+            input_dirty = true;
+        }
+        let mut visible_dirty = false;
+        let needed_mat4 = instances.saturating_mul(2).max(2);
+        if needed_mat4 > self.visible_capacity_mat4 {
+            let capacity = needed_mat4.max(2048).next_power_of_two();
+            self.visible_buffer = Some(Arc::new(device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("GpuIndirect visible instances"),
+                size: (capacity * 64) as u64,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            })));
+            self.visible_capacity_mat4 = capacity;
+            visible_dirty = true;
+        }
+        let mut indirect_dirty = false;
+        if batches.max(1) > self.indirect_capacity {
+            let capacity = batches.max(64).next_power_of_two();
+            self.indirect_buffer = Some(Arc::new(device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("GpuIndirect draw args"),
+                size: (capacity * std::mem::size_of::<DrawIndexedIndirectArgs>()) as u64,
+                usage: wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::INDIRECT
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            })));
+            self.indirect_capacity = capacity;
+            indirect_dirty = true;
+        }
+        if self.cull_uniform_buffer.is_none() {
+            self.cull_uniform_buffer = Some(Arc::new(device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("GpuIndirect cull uniforms"),
+                size: std::mem::size_of::<CullUniforms>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })));
+        }
+        if input_dirty || visible_dirty || indirect_dirty || self.bind_group.is_none() {
+            self.rebuild_bind_group(gpu);
+        }
+    }
+
+    fn rebuild_bind_group(&mut self, gpu: &GpuDevice) {
+        let device = gpu.wgpu_device();
+        if self.pipeline.is_none() {
+            self.pipeline_for(device);
+        }
+        let layout = self.pipeline.as_ref().unwrap().get_bind_group_layout(0);
+        let (Some(inputs), Some(visible), Some(indirect), Some(uniforms)) = (
+            self.input_buffer.as_ref(),
+            self.visible_buffer.as_ref(),
+            self.indirect_buffer.as_ref(),
+            self.cull_uniform_buffer.as_ref(),
+        ) else {
+            return;
+        };
+        self.bind_group = Some(Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("GpuIndirect cull BG"),
+            layout: &layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: uniforms.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: inputs.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: visible.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: indirect.as_entire_binding() },
+            ],
+        })));
+    }
+
+    /// Upload the frame's inputs/args/uniforms with one `write_buffer` each
+    /// and record the culling compute pass into `encoder`.
+    pub fn record_cull_pass(
+        &mut self,
+        gpu: &GpuDevice,
+        encoder: &mut wgpu::CommandEncoder,
+        inputs: &[GpuInstanceInput],
+        args: &[DrawIndexedIndirectArgs],
+        planes: &[[f32; 4]; 6],
+    ) {
+        if inputs.is_empty() || args.is_empty() {
+            return;
+        }
+        self.ensure_capacity(gpu, inputs.len(), args.len());
+        let queue = gpu.queue();
+        queue.write_buffer(
+            self.input_buffer.as_ref().unwrap().as_ref(),
+            0,
+            bytemuck::cast_slice(inputs),
+        );
+        queue.write_buffer(
+            self.indirect_buffer.as_ref().unwrap().as_ref(),
+            0,
+            bytemuck::cast_slice(args),
+        );
+        let uniforms = CullUniforms {
+            planes: *planes,
+            instance_count: inputs.len() as u32,
+            _pad: [0; 3],
+        };
+        queue.write_buffer(
+            self.cull_uniform_buffer.as_ref().unwrap().as_ref(),
+            0,
+            bytemuck::bytes_of(&uniforms),
+        );
+        let device = gpu.wgpu_device();
+        if self.pipeline.is_none() {
+            self.pipeline_for(device);
+        }
+        let pipeline = self.pipeline.as_ref().unwrap();
+        let Some(bind_group) = self.bind_group.as_ref() else { return };
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("GpuIndirect cull"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, bind_group.as_ref(), &[]);
+        pass.dispatch_workgroups(inputs.len().div_ceil(64) as u32, 1, 1);
+    }
+
+    pub fn visible_buffer(&self) -> Option<&Arc<wgpu::Buffer>> {
+        self.visible_buffer.as_ref()
+    }
+
+    pub fn indirect_buffer(&self) -> Option<&Arc<wgpu::Buffer>> {
+        self.indirect_buffer.as_ref()
+    }
+}
+
+impl Default for GpuIndirectDrawSystem {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frustum_planes_enclose_points_inside_and_reject_outside() {
+        let proj = glam::Mat4::perspective_rh(1.2, 16.0 / 9.0, 1.0, 100.0);
+        let view = glam::Mat4::look_at_rh(
+            glam::Vec3::new(0.0, 0.0, 10.0),
+            glam::Vec3::ZERO,
+            glam::Vec3::Y,
+        );
+        let planes = extract_frustum_planes(&(proj * view));
+        let inside = |p: glam::Vec3| {
+            planes
+                .iter()
+                .all(|pl| pl[0] * p.x + pl[1] * p.y + pl[2] * p.z + pl[3] >= 0.0)
+        };
+        assert!(inside(glam::Vec3::ZERO), "origin in front of camera");
+        assert!(inside(glam::Vec3::new(2.0, 1.0, -5.0)));
+        assert!(!inside(glam::Vec3::new(0.0, 0.0, 20.0)), "behind the camera");
+        assert!(!inside(glam::Vec3::new(0.0, 0.0, -200.0)), "beyond far plane");
+        assert!(!inside(glam::Vec3::new(100.0, 0.0, -5.0)), "far off the right edge");
+    }
+
+    #[test]
+    fn indirect_args_layout_keeps_first_instance_zeroed() {
+        let args = DrawIndexedIndirectArgs {
+            index_count: 36,
+            instance_count: 0,
+            first_index: 0,
+            base_vertex: 0,
+            first_instance: 0,
+        };
+        assert_eq!(std::mem::size_of::<DrawIndexedIndirectArgs>(), 20);
+        assert_eq!(args.first_instance, 0);
+    }
+    /// GPU end-to-end culling: two batches, each with one in-frustum and one
+    /// far-outside instance. After the compute pass the args must read
+    /// instance_count == 1 per batch and the visible span must hold exactly
+    /// the surviving instance headers at each batch's output base.
+    #[test]
+    #[ignore = "requires a native GPU adapter"]
+    fn compute_cull_compacts_visible_instances_and_counts_args() {
+        use std::sync::Arc;
+        use ww3d_gpu::device::GpuDevice;
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::all(),
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let Some(adapter) = pollster::block_on(instance.request_adapter(
+            &wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: None,
+                force_fallback_adapter: false,
+                apply_limit_buckets: false,
+            },
+        ))
+        .ok() else {
+            return;
+        };
+        // STANDALONE DEVICE: #[cfg(test)] culling verification, not on the game path.
+        let Ok((raw_device, queue)) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_features: wgpu::Features::empty(),
+            required_limits: wgpu::Limits::default(),
+            label: Some("gpu-indirect-cull-test"),
+            ..Default::default()
+        })) else {
+            return;
+        };
+        let gpu = GpuDevice::from_shared(Arc::new(raw_device), Arc::new(queue));
+        let device = gpu.wgpu_device();
+        let proj = glam::Mat4::perspective_rh(1.2, 1.0, 1.0, 100.0);
+        let view = glam::Mat4::look_at_rh(
+            glam::Vec3::new(0.0, 0.0, 10.0),
+            glam::Vec3::ZERO,
+            glam::Vec3::Y,
+        );
+        let planes = extract_frustum_planes(&(proj * view));
+
+        let input = |x: f32, batch: u32, out_base: u32| {
+            let world = glam::Mat4::from_translation(glam::Vec3::new(x, 0.0, 0.0));
+            GpuInstanceInput {
+                world: world.to_cols_array_2d(),
+                normal_and_anim: world.inverse().transpose().to_cols_array_2d(),
+                local_sphere: [0.0, 0.0, 0.0, 1.0],
+                batch_meta: [batch, out_base, 0, 0],
+            }
+        };
+        // batch 0: x=0 inside, x=100 outside. batch 1: x=1 inside, x=-100 outside.
+        let inputs = vec![
+            input(0.0, 0, 0),
+            input(100.0, 0, 0),
+            input(1.0, 1, 4),
+            input(-100.0, 1, 4),
+        ];
+        let args = vec![
+            DrawIndexedIndirectArgs { index_count: 3, instance_count: 0, first_index: 0, base_vertex: 0, first_instance: 0 },
+            DrawIndexedIndirectArgs { index_count: 3, instance_count: 0, first_index: 0, base_vertex: 0, first_instance: 0 },
+        ];
+        let mut system = GpuIndirectDrawSystem::new();
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        system.record_cull_pass(&gpu, &mut encoder, &inputs, &args, &planes);
+
+        let arg_bytes = std::mem::size_of::<DrawIndexedIndirectArgs>() * 2;
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("cull-test-readback"),
+            size: (arg_bytes + 8 * 64) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_buffer_to_buffer(
+            system.indirect_buffer().unwrap().as_ref(),
+            0,
+            &readback,
+            0,
+            arg_bytes as u64,
+        );
+        encoder.copy_buffer_to_buffer(
+            system.visible_buffer().unwrap().as_ref(),
+            0,
+            &readback,
+            arg_bytes as u64,
+            (8 * 64) as u64,
+        );
+        gpu.queue().submit([encoder.finish()]);
+        let slice = readback.slice(..);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            let _ = sender.send(result);
+        });
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        receiver.recv().expect("readback cb").expect("readback map");
+        let data = slice.get_mapped_range().expect("map").to_vec();
+        readback.unmap();
+
+        let out_args: &[DrawIndexedIndirectArgs] = bytemuck::cast_slice(&data[..arg_bytes]);
+        assert_eq!(out_args[0].instance_count, 1, "batch 0 keeps only the in-frustum instance");
+        assert_eq!(out_args[1].instance_count, 1, "batch 1 keeps only the in-frustum instance");
+        assert_eq!(out_args[0].first_instance, 0);
+        assert_eq!(out_args[0].index_count, 3);
+
+        let mats: &[f32] = bytemuck::cast_slice(&data[arg_bytes..arg_bytes + 8 * 64]);
+        // batch 0 output base 0: the x=0 translation survives at mat4 slot 0.
+        assert!((mats[12] - 0.0).abs() < 1e-4, "batch0 survivor x in slot0 col3: {}", mats[12]);
+        // batch 1 output base 4 (mat4 slot): the x=1 translation survives there.
+        let base1 = 4 * 16;
+        assert!((mats[base1 + 12] - 1.0).abs() < 1e-4, "batch1 survivor x at out_base: {}", mats[base1 + 12]);
+    }
+
+}

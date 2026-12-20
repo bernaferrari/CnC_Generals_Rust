@@ -422,6 +422,15 @@ impl WgpuMainRenderer {
             let mut frame_work_result: RendererResult<_> = Ok(Default::default());
             let mut callback_result: RendererResult<()> = Ok(());
             if !skip_scene {
+                // GPU frustum culling runs before TerrainGround opens the
+                // first scene pass, so the compute pass never splits the
+                // scene pass on tile-based GPUs. All meshes are already
+                // queued at this point.
+                if let Ok(mut renderer) = self.renderer.lock() {
+                    if let Err(err) = renderer.prepare_indirect_frame(&mut frame) {
+                        log::error!("indirect frame preparation failed: {err:?}");
+                    }
+                }
                 // Work before the mesh flush is the frame's foundation: its
                 // first error abandons the rest of that work and the meshes.
                 // Later work only logs its failures so the frame still submits.
@@ -494,6 +503,14 @@ impl WgpuMainRenderer {
             } else {
                 None
             };
+            // One arena upload per frame: queue.write_buffer ordering makes
+            // every write land before this frame's single submit, so the
+            // per-pass and per-occlusion-chunk flushes are unnecessary. On
+            // Metal each write_buffer allocates a transient staging buffer;
+            // batching them avoids hundreds of buffer creations per frame.
+            if let Ok(mut renderer) = self.renderer.lock() {
+                renderer.flush_active_frame_uniforms();
+            }
             let end_result = self.engine.lock().end_render(frame)
                 .map_err(|err| RendererError::RenderError(err.to_string()));
             let end_result = match (end_result, self.discard_frame_sorting()) {

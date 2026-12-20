@@ -40,6 +40,29 @@ pub struct PreparedMeshModel {
     pub(super) positions: Arc<[Vec3]>,
     pub(super) influences: Arc<[([u32; 4], [f32; 4])]>,
     pub(super) indices: Arc<[u32]>,
+    /// Model-space bounding sphere (xyz center, w radius) for GPU frustum
+    /// culling. Skinned models carry a conservatively expanded radius so
+    /// limbs, deaths and prone poses never clip at the screen edge.
+    pub(super) local_sphere: [f32; 4],
+}
+
+fn bounding_sphere(positions: &[Vec3], skinned: bool) -> [f32; 4] {
+    if positions.is_empty() {
+        return [0.0, 0.0, 0.0, -1.0];
+    }
+    let mut center = Vec3::ZERO;
+    for p in positions {
+        center += *p;
+    }
+    center /= positions.len() as f32;
+    let mut radius = 0.0f32;
+    for p in positions {
+        radius = radius.max((*p - center).length());
+    }
+    if skinned {
+        radius = (radius * 2.0).max(radius + 8.0);
+    }
+    [center.x, center.y, center.z, radius]
 }
 
 pub(super) struct MeshFallbackTextures {
@@ -291,6 +314,11 @@ impl PreparedMeshModel {
                 });
                 (Some(Arc::new(buffer)), index_data.len() as u32)
             };
+            let positions: Arc<[Vec3]> = vertex_data
+                .chunks_exact(stride)
+                .map(Vec3::from_slice)
+                .collect();
+            let local_sphere = bounding_sphere(&positions, is_skinned);
             Self {
                 rounded_stone: None,
                 stone_mask,
@@ -302,12 +330,10 @@ impl PreparedMeshModel {
                 is_skinned,
                 source_revision: model.revision(),
                 pass_index_ranges,
-                positions: vertex_data
-                    .chunks_exact(stride)
-                    .map(Vec3::from_slice)
-                    .collect(),
+                positions,
                 influences: Arc::clone(&influences),
                 indices: Arc::from(index_data),
+                local_sphere,
             }
         };
         let stone_tex_name = if !is_skinned

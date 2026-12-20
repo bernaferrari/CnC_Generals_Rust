@@ -337,6 +337,7 @@ impl TerrainVisualImpl {
             extra_blend_tile_positions: Vec::new(),
             source_class_texture_ids: Vec::new(),
             source_class_texture_revision: None,
+            stable_texture_ids_cache: None,
             extra_blend_gpu_upload: ExtraBlendGpuUpload::default(),
             extra_blend_draw_mesh: ExtraBlendDrawMesh::default(),
             extra_blend_vertex_buffer: None,
@@ -1152,6 +1153,7 @@ impl TerrainVisualImpl {
             self.source_surfaces[first..end].fill(ImpactSurface::from_tile(&class.name));
         }
         self.source_class_texture_revision = None;
+        self.stable_texture_ids_cache = None;
         self.extra_blend_upload_key = None;
         // A new class mapping can change which cliff controls a cell's
         // diagonal even when all height samples and caster poses are unchanged.

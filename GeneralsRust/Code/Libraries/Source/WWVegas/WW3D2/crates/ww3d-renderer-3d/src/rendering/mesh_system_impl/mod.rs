@@ -73,6 +73,7 @@ mod cast_ray_aligned;
 mod collect_billboard_xform;
 mod dx8;
 mod helpers;
+mod indirect_draw;
 mod materials;
 mod mesh;
 mod mesh_camera_align;
@@ -99,6 +100,10 @@ pub use dx8::{
 };
 pub use render_manager::{
     MeshPassTextureProvider, MeshRenderManager, PreparedMeshModel, RenderPassResources,
+};
+pub use indirect_draw::{
+    DrawIndexedIndirectArgs, GpuIndirectDrawSystem, GpuInstanceInput, IndirectBatchDraw,
+    IndirectFramePlan, extract_frustum_planes,
 };
 pub use static_sort::{StaticSortEntry, StaticSortFlushGuard, StaticSortManager};
 

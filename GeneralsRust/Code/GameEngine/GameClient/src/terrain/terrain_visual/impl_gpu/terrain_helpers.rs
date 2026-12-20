@@ -929,7 +929,7 @@ impl<'a> RoadMeshBatches<'a> {
         ) {
             draw.set_texture_name(std::mem::take(&mut self.texture_name));
             draw.diffuse_mode = self.diffuse_mode;
-            self.meshes.push(GpuLitRoadMesh { draw, lighting });
+            self.meshes.push(GpuLitRoadMesh { draw, lighting, relight_slots: [None, None], relight_slot: 0 });
         }
         self.indices.clear();
     }

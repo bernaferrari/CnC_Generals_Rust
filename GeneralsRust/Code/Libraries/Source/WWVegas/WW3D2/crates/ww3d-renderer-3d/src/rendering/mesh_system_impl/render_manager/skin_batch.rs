@@ -491,6 +491,32 @@ impl MeshRenderManager {
         let has_projected_shroud = occlusion_mask.is_none() && self.projected_shroud.is_some();
         while let Some(first) = meshes.first() {
             let mut count = 1;
+            // GPU-culled rigid indirect batches planned before the scene pass
+            // opened take precedence: one draw_indexed_indirect replaces the
+            // whole run.
+            if occlusion_mask.is_none()
+                && fading != Some(true)
+                && info.additional_material_passes.is_empty()
+                && let Some(batch) = self.indirect_batch_for(first)
+                && (batch.input_count as usize) <= meshes.len()
+            {
+                count = batch.input_count as usize;
+                resources.skin_count = batch.input_count;
+                resources.indirect_batch = Some(batch);
+                self.stats.meshes_rendered += (count - 1) as u32;
+                self.render_mesh_with_occlusion(
+                    first,
+                    info,
+                    pass,
+                    arena,
+                    resources,
+                    occlusion_mask,
+                )?;
+                resources.indirect_batch = None;
+                resources.clear_skin_batch();
+                meshes = &meshes[count..];
+                continue;
+            }
             if enabled
                 && meshes.len() > 1
                 && info.additional_material_passes.is_empty()
