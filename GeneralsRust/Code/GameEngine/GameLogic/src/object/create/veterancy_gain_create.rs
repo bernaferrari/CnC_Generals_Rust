@@ -4,50 +4,12 @@
 
 use std::sync::Arc;
 
-use crate::common::VeterancyLevel;
 use crate::helpers::TheGameLogic;
-use crate::object::create::{CreateModule, CreateModuleData};
-use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::rts::{SCIENCE_INVALID, ScienceType, get_science_store};
-use game_engine::common::thing::module::{CreateInterface, ModuleData, Thing as ThingTrait};
+use crate::object::create::CreateModule;
+use game_engine::common::rts::SCIENCE_INVALID;
+use game_engine::common::thing::module::{CreateInterface, Thing as ThingTrait};
 
-/// Data structure for VeterancyGainCreate module
-#[derive(Debug, Clone)]
-pub struct VeterancyGainCreateModuleData {
-    pub base: CreateModuleData,
-    pub starting_level: VeterancyLevel,
-    pub science_required: ScienceType,
-}
-
-impl Default for VeterancyGainCreateModuleData {
-    fn default() -> Self {
-        Self {
-            base: CreateModuleData::new(),
-            starting_level: VeterancyLevel::Regular,
-            science_required: SCIENCE_INVALID,
-        }
-    }
-}
-
-impl VeterancyGainCreateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, VETERANCY_GAIN_CREATE_FIELDS)
-    }
-}
-
-impl ModuleData for VeterancyGainCreateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: game_engine::common::thing::module::NameKeyType) {
-        ModuleData::set_module_tag_name_key(&mut self.base, key);
-    }
-
-    fn get_module_tag_name_key(&self) -> game_engine::common::thing::module::NameKeyType {
-        ModuleData::get_module_tag_name_key(&self.base)
-    }
-}
+pub use generals_sim::object::create_module_data::VeterancyGainCreateModuleData;
 
 
 /// VeterancyGainCreate module implementation
@@ -144,57 +106,10 @@ impl CreateInterface for VeterancyGainCreate {
 }
 
 
-fn parse_starting_level(
-    _ini: &mut INI,
-    data: &mut VeterancyGainCreateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    let level = match token.trim().to_ascii_uppercase().as_str() {
-        "REGULAR" => VeterancyLevel::Regular,
-        "VETERAN" => VeterancyLevel::Veteran,
-        "ELITE" => VeterancyLevel::Elite,
-        "HEROIC" => VeterancyLevel::Heroic,
-        _ => return Err(INIError::InvalidData),
-    };
-    data.starting_level = level;
-    Ok(())
-}
-
-fn parse_science_required(
-    ini: &mut INI,
-    data: &mut VeterancyGainCreateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    if let Some(sciences) = ini.receiving_science_names() {
-        // CPP INI::parseScience -> scanScience -> friend_lookupScience throws
-        // for an unknown authored name; do not invent an ID in the module keys.
-        data.science_required = sciences
-            .science(token.trim())
-            .ok_or(INIError::InvalidData)?;
-    } else {
-        // Explicit standalone compatibility parser retains its application store.
-        let store = get_science_store().ok_or(INIError::InvalidData)?;
-        data.science_required = store.get_science_from_internal_name(token.trim());
-    }
-    Ok(())
-}
-
-const VETERANCY_GAIN_CREATE_FIELDS: &[FieldParse<VeterancyGainCreateModuleData>] = &[
-    FieldParse {
-        token: "StartingLevel",
-        parse: parse_starting_level,
-    },
-    FieldParse {
-        token: "ScienceRequired",
-        parse: parse_science_required,
-    },
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::VeterancyLevel;
     use crate::object::ObjectThingHandle;
     use crate::object::update::ai_update::dozer_ai_update::construction_callback_tests::CompletionFixture;
 

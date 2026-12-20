@@ -1,75 +1,11 @@
 // StatusBitsUpgrade - Sets object status bits
 use crate::upgrade::modules::upgrade_mux::UpgradeMuxRuntime;
 use super::super::UpgradeMask;
-use super::upgrade_mux::{UpgradeModuleInterface, UpgradeMux, UpgradeMuxData};
+use super::upgrade_mux::{UpgradeModuleInterface, UpgradeMux};
 use crate::common::*;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
 
-#[derive(Debug, Clone)]
-pub struct StatusBitsUpgradeModuleData {
-    module_tag_name_key: NameKeyType,
-    pub upgrade_mux_data: UpgradeMuxData,
-    pub status_to_set: ObjectStatusMaskType,
-    pub status_to_clear: ObjectStatusMaskType,
-}
-
-impl Default for StatusBitsUpgradeModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            upgrade_mux_data: UpgradeMuxData::default(),
-            status_to_set: ObjectStatusMaskType::none(),
-            status_to_clear: ObjectStatusMaskType::none(),
-        }
-    }
-}
-
-impl StatusBitsUpgradeModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, STATUS_BITS_UPGRADE_FIELDS)
-    }
-}
-
-impl ModuleData for StatusBitsUpgradeModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
-
-
-fn parse_status_to_set(
-    _ini: &mut INI,
-    data: &mut StatusBitsUpgradeModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.status_to_set = ObjectStatusMaskType::parse_tokens(tokens.iter().copied())
-        .map_err(|_| INIError::InvalidData)?;
-    Ok(())
-}
-
-fn parse_status_to_clear(
-    _ini: &mut INI,
-    data: &mut StatusBitsUpgradeModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.status_to_clear = ObjectStatusMaskType::parse_tokens(tokens.iter().copied())
-        .map_err(|_| INIError::InvalidData)?;
-    Ok(())
-}
-
-const STATUS_BITS_UPGRADE_FIELDS: &[FieldParse<StatusBitsUpgradeModuleData>] = crate::upgrade::modules::upgrade_mux::upgrade_mux_field_parse!(
-    upgrade_mux_data,
-    activation_upgrade_names,
-    "StatusToSet" => parse_status_to_set,
-    "StatusToClear" => parse_status_to_clear,
-);
+pub use generals_sim::object::upgrade_module_data::StatusBitsUpgradeModuleData;
 
 pub struct StatusBitsUpgrade {
     module_name_key: NameKeyType,

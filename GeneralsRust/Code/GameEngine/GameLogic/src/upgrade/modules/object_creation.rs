@@ -14,53 +14,14 @@ use crate::modules::UpgradeModuleInterface as RuntimeUpgradeModuleInterface;
 use crate::object::Object;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object_creation_list::live_creation_context;
-use crate::object_creation_list::store::{ObjectCreationList, get_object_creation_list_store};
-use game_engine::common::ini::{INI, INIError};
-use game_engine::common::system::upgrade::ObjectCreationUpgradeDefinition;
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataView, NameKeyType};
-use std::sync::Arc;
+
+pub use generals_sim::object::upgrade_module_data::ObjectCreationUpgradeModuleData;
 
 /// Wave 452: host-only path has no dual-world factory objects.
 #[inline]
 fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
-}
-
-/// Legacy module data binds the authored name to the legacy OCL at parse time.
-#[derive(Debug, Clone, Default)]
-pub struct ObjectCreationUpgradeModuleData {
-    authored: ObjectCreationUpgradeDefinition,
-    ocl: Option<Arc<ObjectCreationList>>,
-}
-
-impl ObjectCreationUpgradeModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        let ocl = &mut self.ocl;
-        self.authored.parse_from_ini_with_ocl(ini, |name| {
-            *ocl = TheObjectCreationListStore::find_object_creation_list(name);
-            if ocl.is_none() {
-                log::warn!("ObjectCreationUpgrade: unresolved OCL '{}'", name);
-            }
-        })
-    }
-}
-
-impl ModuleData for ObjectCreationUpgradeModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn get_object_creation_upgrade_definition(&self) -> Option<&ObjectCreationUpgradeDefinition> {
-        Some(&self.authored)
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.authored.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.authored.get_module_tag_name_key()
-    }
 }
 
 
@@ -107,10 +68,14 @@ impl ObjectCreationUpgrade {
     fn upgrade_implementation(&mut self, object: &mut Object) {
         // Spawn everything in the OCL
         // Matches C++ ObjectCreationUpgrade.cpp lines 68-75
-        let ocl = self.data.read().ocl.clone();
-        if let Some(ocl) = ocl.as_ref() {
-            let ctx = live_creation_context();
-            let _ = ocl.create_with_objects(&ctx, object, None, 0);
+        let ocl_name = self.data.read().ocl.clone();
+        if let Some(ocl_name) = ocl_name.as_deref() {
+            if let Some(ocl) = TheObjectCreationListStore::find_object_creation_list(ocl_name) {
+                let ctx = live_creation_context();
+                let _ = ocl.create_with_objects(&ctx, object, None, 0);
+            } else {
+                log::warn!("ObjectCreationUpgrade: unresolved OCL '{}'", ocl_name);
+            }
         }
     }
 }
@@ -174,8 +139,15 @@ impl RuntimeUpgradeModuleInterface for ObjectCreationUpgrade {
 
         let data = self.data.read();
         let mux_data = data.authored.upgrade_mux_data.clone();
-        let ocl = data.ocl.clone();
+        let ocl_name = data.ocl.clone();
         drop(data);
+        let ocl = ocl_name.as_deref().and_then(|name| {
+            let resolved = TheObjectCreationListStore::find_object_creation_list(name);
+            if resolved.is_none() {
+                log::warn!("ObjectCreationUpgrade: unresolved OCL '{}'", name);
+            }
+            resolved
+        });
         let applied = OBJECT_REGISTRY.with_object_mut(self.object_id, |object_guard| {
             mux_data.perform_upgrade_fx(object_guard);
             mux_data.process_upgrade_removal(object_guard);
@@ -225,6 +197,9 @@ impl Module for ObjectCreationUpgrade {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::object_creation_list::store::{ObjectCreationList, get_object_creation_list_store};
+    use game_engine::common::ini::{INI, INIError};
+    use std::sync::Arc;
 
     fn data_with_ocl(name: &str) -> ObjectCreationUpgradeModuleData {
         let mut data = ObjectCreationUpgradeModuleData::default();
@@ -275,9 +250,11 @@ mod tests {
                 |ini| data.parse_from_ini(ini),
             );
             assert_eq!(parsed, Err(INIError::UnknownToken));
-            let bound = data.ocl.as_ref().unwrap();
-            assert!(Arc::ptr_eq(bound, &final_list));
-            assert!(!Arc::ptr_eq(bound, &initial));
+            let bound = data.ocl.as_deref().unwrap();
+            assert_eq!(bound, "OCL_Final");
+            let resolved = TheObjectCreationListStore::find_object_creation_list(bound).unwrap();
+            assert!(Arc::ptr_eq(&resolved, &final_list));
+            assert!(!Arc::ptr_eq(&resolved, &initial));
         });
     }
 

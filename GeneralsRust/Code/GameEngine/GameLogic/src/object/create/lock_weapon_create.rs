@@ -4,46 +4,11 @@
 
 use std::sync::Arc;
 
-use crate::object::create::{CreateModule, CreateModuleData};
-use crate::weapon::{WeaponLockType, WeaponSlotType};
-use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{CreateInterface, ModuleData, Thing as ThingTrait};
+use crate::object::create::CreateModule;
+use crate::weapon::WeaponLockType;
+use game_engine::common::thing::module::{CreateInterface, Thing as ThingTrait};
 
-/// Data structure for LockWeaponCreate module
-#[derive(Debug, Clone)]
-pub struct LockWeaponCreateModuleData {
-    pub base: CreateModuleData,
-    pub slot_to_lock: WeaponSlotType,
-}
-
-impl Default for LockWeaponCreateModuleData {
-    fn default() -> Self {
-        Self {
-            base: CreateModuleData::new(),
-            slot_to_lock: WeaponSlotType::Primary,
-        }
-    }
-}
-
-impl LockWeaponCreateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, LOCK_WEAPON_CREATE_FIELDS)
-    }
-}
-
-impl ModuleData for LockWeaponCreateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: game_engine::common::thing::module::NameKeyType) {
-        ModuleData::set_module_tag_name_key(&mut self.base, key);
-    }
-
-    fn get_module_tag_name_key(&self) -> game_engine::common::thing::module::NameKeyType {
-        ModuleData::get_module_tag_name_key(&self.base)
-    }
-}
+pub use generals_sim::object::create_module_data::LockWeaponCreateModuleData;
 
 
 /// LockWeaponCreate module implementation
@@ -89,29 +54,3 @@ impl CreateInterface for LockWeaponCreate {
         self.base.should_do_on_build_complete()
     }
 }
-
-
-fn parse_slot_to_lock(
-    _ini: &mut INI,
-    data: &mut LockWeaponCreateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)?;
-    let slot = match token.trim().to_ascii_uppercase().as_str() {
-        "PRIMARY" | "PRIMARY_WEAPON" => WeaponSlotType::Primary,
-        "SECONDARY" | "SECONDARY_WEAPON" => WeaponSlotType::Secondary,
-        "TERTIARY" | "TERTIARY_WEAPON" => WeaponSlotType::Tertiary,
-        _ => return Err(INIError::InvalidData),
-    };
-    data.slot_to_lock = slot;
-    Ok(())
-}
-
-const LOCK_WEAPON_CREATE_FIELDS: &[FieldParse<LockWeaponCreateModuleData>] = &[FieldParse {
-    token: "SlotToLock",
-    parse: parse_slot_to_lock,
-}];

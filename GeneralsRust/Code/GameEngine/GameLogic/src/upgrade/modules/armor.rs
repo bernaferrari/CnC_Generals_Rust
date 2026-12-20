@@ -7,52 +7,14 @@
 //! Original C++ Author: Chris Brue, July 2002
 
 use crate::upgrade::modules::upgrade_mux::UpgradeMuxRuntime;
-use super::upgrade_mux::{UpgradeModuleInterface, UpgradeMux, UpgradeMuxData};
+use super::upgrade_mux::{UpgradeModuleInterface, UpgradeMux};
 use crate::common::*;
 use crate::object::body::ArmorSetType;
 use crate::object::draw::TerrainDecalType;
 use crate::upgrade::mask::UpgradeMask;
-use game_engine::common::ini::{INI, INIError};
 use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
 
-/// Module data for armor upgrade.
-/// C++ `ArmorUpgrade.h`: no fields beyond `UpgradeMux` / `UpgradeModule`.
-#[derive(Debug, Clone)]
-pub struct ArmorUpgradeModuleData {
-    module_tag_name_key: NameKeyType,
-    /// Upgrade mux configuration
-    pub upgrade_mux_data: UpgradeMuxData,
-}
-
-impl Default for ArmorUpgradeModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            upgrade_mux_data: UpgradeMuxData::default(),
-        }
-    }
-}
-
-impl ArmorUpgradeModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        // C++ ArmorUpgrade.h: MAKE_STANDARD_MODULE_MACRO → UpgradeMux fields only.
-        self.upgrade_mux_data.parse_from_ini(ini)
-    }
-}
-
-impl ModuleData for ArmorUpgradeModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+pub use generals_sim::object::upgrade_module_data::ArmorUpgradeModuleData;
 
 
 /// Armor upgrade module

@@ -1,37 +1,11 @@
 // MaxHealthUpgrade - Increases unit max health
 use crate::upgrade::modules::upgrade_mux::UpgradeMuxRuntime;
 use super::super::UpgradeMask;
-use super::upgrade_mux::{UpgradeModuleInterface, UpgradeMux, UpgradeMuxData};
+use super::upgrade_mux::{UpgradeModuleInterface, UpgradeMux};
 use crate::common::*;
-use crate::object::body::body_module::MaxHealthChangeType;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
 
-#[derive(Debug, Clone, Default)]
-pub struct MaxHealthUpgradeModuleData {
-    module_tag_name_key: NameKeyType,
-    pub upgrade_mux_data: UpgradeMuxData,
-    pub health_bonus: Real,
-    pub change_type: MaxHealthChangeType,
-}
-
-impl ModuleData for MaxHealthUpgradeModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
-
-impl MaxHealthUpgradeModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, MAX_HEALTH_UPGRADE_FIELDS)
-    }
-}
+pub use generals_sim::object::upgrade_module_data::MaxHealthUpgradeModuleData;
 
 
 pub struct MaxHealthUpgrade {
@@ -124,45 +98,3 @@ impl Module for MaxHealthUpgrade {
         game_engine::common::thing::module::ModuleDataRead::shared(self.data.handle())
     }
 }
-
-
-fn parse_add_max_health(
-    _ini: &mut INI,
-    data: &mut MaxHealthUpgradeModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = tokens
-        .iter()
-        .skip_while(|t| **t == "=")
-        .next()
-        .ok_or(INIError::InvalidData)?;
-    data.health_bonus = INI::parse_real(value)?;
-    Ok(())
-}
-
-fn parse_change_type(
-    _ini: &mut INI,
-    data: &mut MaxHealthUpgradeModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = tokens
-        .iter()
-        .skip_while(|t| **t == "=")
-        .next()
-        .ok_or(INIError::InvalidData)?;
-    data.change_type = match value.to_uppercase().as_str() {
-        "SAME_CURRENTHEALTH" => MaxHealthChangeType::SameCurrentHealth,
-        "PRESERVE_RATIO" => MaxHealthChangeType::PreserveRatio,
-        "ADD_CURRENT_HEALTH_TOO" => MaxHealthChangeType::AddCurrentHealthToo,
-        "FULLY_HEAL" => MaxHealthChangeType::FullyHeal,
-        _ => return Err(INIError::InvalidData),
-    };
-    Ok(())
-}
-
-const MAX_HEALTH_UPGRADE_FIELDS: &[FieldParse<MaxHealthUpgradeModuleData>] = crate::upgrade::modules::upgrade_mux::upgrade_mux_field_parse!(
-    upgrade_mux_data,
-    activation_upgrade_names,
-    "AddMaxHealth" => parse_add_max_health,
-    "ChangeType" => parse_change_type,
-);

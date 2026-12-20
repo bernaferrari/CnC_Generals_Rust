@@ -8,41 +8,11 @@
 
 use crate::upgrade::modules::upgrade_mux::UpgradeMuxRuntime;
 use super::super::UpgradeMask;
-use super::upgrade_mux::{UpgradeModuleInterface, UpgradeMux, UpgradeMuxData};
+use super::upgrade_mux::{UpgradeModuleInterface, UpgradeMux};
 use crate::common::*;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
 
-/// Module data for stealth upgrade
-/// Matches C++ StealthUpgrade (no specific module data, uses base UpgradeModuleData)
-#[derive(Debug, Clone, Default)]
-pub struct StealthUpgradeModuleData {
-    module_tag_name_key: NameKeyType,
-    pub upgrade_mux_data: UpgradeMuxData,
-}
-
-impl StealthUpgradeModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, STEALTH_UPGRADE_FIELDS)
-    }
-}
-
-impl ModuleData for StealthUpgradeModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
-
-
-const STEALTH_UPGRADE_FIELDS: &[FieldParse<StealthUpgradeModuleData>] = crate::upgrade::modules::upgrade_mux::upgrade_mux_field_parse!(upgrade_mux_data, activation_upgrade_names);
+pub use generals_sim::object::upgrade_module_data::StealthUpgradeModuleData;
 
 /// Stealth upgrade module
 /// Matches C++ StealthUpgrade from StealthUpgrade.cpp
@@ -154,11 +124,12 @@ impl Module for StealthUpgrade {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::upgrade::modules::upgrade_mux::UpgradeMuxData;
 
     #[test]
     fn test_stealth_upgrade_data_default() {
         let data = StealthUpgradeModuleData::default();
-        assert_eq!(data.module_tag_name_key, 0);
+        assert_eq!(data.get_module_tag_name_key(), 0);
     }
 
     #[test]

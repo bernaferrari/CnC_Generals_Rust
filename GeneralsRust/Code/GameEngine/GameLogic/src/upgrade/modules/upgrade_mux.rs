@@ -32,50 +32,6 @@ use game_engine::common::system::upgrade::UpgradeMuxDefinition;
 /// Shared INI field parse entries for `UpgradeMuxData` (`TriggeredBy`,
 /// `ConflictsWith`, `RemovesUpgrades`, `RequiresAllTriggers`).
 ///
-/// Delegates to `UpgradeMuxDefinition::parse_*_tokens` so repeated vector
-/// fields replace (matching C++ `UpgradeModule.h:73-76` / `INI.cpp:649-657`)
-/// instead of appending, and `TriggeredBy` writes `activation_upgrade_names`
-/// (which `activation_masks_with` reads). `$trigger_field` is retained for
-/// caller compatibility.
-macro_rules! upgrade_mux_field_parse {
-    ($mux_field:ident, $trigger_field:ident $(, $token:expr => $parse:expr )* $(,)?) => {
-        &[
-            $(
-                game_engine::common::ini::FieldParse {
-                    token: $token,
-                    parse: $parse,
-                },
-            )*
-            game_engine::common::ini::FieldParse {
-                token: "TriggeredBy",
-                parse: |_ini, data, tokens| {
-                    data.$mux_field.definition.parse_triggered_by_tokens(tokens)
-                },
-            },
-            game_engine::common::ini::FieldParse {
-                token: "ConflictsWith",
-                parse: |_ini, data, tokens| {
-                    data.$mux_field.definition.parse_conflicts_with_tokens(tokens)
-                },
-            },
-            game_engine::common::ini::FieldParse {
-                token: "RemovesUpgrades",
-                parse: |_ini, data, tokens| {
-                    data.$mux_field.definition.parse_removes_upgrades_tokens(tokens)
-                },
-            },
-            game_engine::common::ini::FieldParse {
-                token: "RequiresAllTriggers",
-                parse: |_ini, data, tokens| {
-                    data.$mux_field
-                        .definition
-                        .parse_requires_all_triggers_tokens(tokens)
-                },
-            },
-        ]
-    };
-}
-pub(crate) use upgrade_mux_field_parse;
 use game_engine::common::thing::module::ModuleDataView;
 use generals_sim::upgrade::UpgradeConditions;
 

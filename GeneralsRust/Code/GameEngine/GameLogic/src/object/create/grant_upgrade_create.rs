@@ -4,52 +4,14 @@
 
 use std::sync::{Arc, RwLock};
 
-use crate::common::{ObjectStatusMaskType, ObjectStatusTypes};
+use crate::common::ObjectStatusTypes;
 
-use crate::object::create::{CreateModule, CreateModuleData};
+use crate::object::create::CreateModule;
 use crate::player::{Player, PlayerArcExt};
 use crate::upgrade::{UpgradeStatus, UpgradeType, center::with_upgrade_center};
-use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::rts::AsciiString;
-use game_engine::common::thing::module::{CreateInterface, ModuleData, Thing as ThingTrait};
+use game_engine::common::thing::module::{CreateInterface, Thing as ThingTrait};
 
-/// Data structure for GrantUpgradeCreate module
-#[derive(Debug, Clone)]
-pub struct GrantUpgradeCreateModuleData {
-    pub base: CreateModuleData,
-    pub upgrade_name: AsciiString,
-    pub exempt_status: ObjectStatusMaskType,
-}
-
-impl Default for GrantUpgradeCreateModuleData {
-    fn default() -> Self {
-        Self {
-            base: CreateModuleData::new(),
-            upgrade_name: AsciiString::new(),
-            exempt_status: ObjectStatusMaskType::none(),
-        }
-    }
-}
-
-impl GrantUpgradeCreateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, GRANT_UPGRADE_CREATE_FIELDS)
-    }
-}
-
-impl ModuleData for GrantUpgradeCreateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: game_engine::common::thing::module::NameKeyType) {
-        ModuleData::set_module_tag_name_key(&mut self.base, key);
-    }
-
-    fn get_module_tag_name_key(&self) -> game_engine::common::thing::module::NameKeyType {
-        ModuleData::get_module_tag_name_key(&self.base)
-    }
-}
+pub use generals_sim::object::create_module_data::GrantUpgradeCreateModuleData;
 
 
 /// GrantUpgradeCreate module implementation
@@ -163,41 +125,3 @@ impl CreateInterface for GrantUpgradeCreate {
         self.base.should_do_on_build_complete()
     }
 }
-
-
-fn parse_upgrade_to_grant(
-    _ini: &mut INI,
-    data: &mut GrantUpgradeCreateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .skip_while(|t| **t == "=")
-        .next()
-        .ok_or(INIError::InvalidData)?;
-    data.upgrade_name = AsciiString::from(token.trim());
-    Ok(())
-}
-
-fn parse_exempt_status(
-    _ini: &mut INI,
-    data: &mut GrantUpgradeCreateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let mask =
-        ObjectStatusMaskType::parse_tokens(tokens.iter().skip_while(|t| **t == "=").copied())
-            .map_err(|_| INIError::InvalidData)?;
-    data.exempt_status = mask;
-    Ok(())
-}
-
-const GRANT_UPGRADE_CREATE_FIELDS: &[FieldParse<GrantUpgradeCreateModuleData>] = &[
-    FieldParse {
-        token: "UpgradeToGrant",
-        parse: parse_upgrade_to_grant,
-    },
-    FieldParse {
-        token: "ExemptStatus",
-        parse: parse_exempt_status,
-    },
-];

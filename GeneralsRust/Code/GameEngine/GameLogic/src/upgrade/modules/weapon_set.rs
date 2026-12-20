@@ -1,37 +1,11 @@
 // WeaponSetUpgrade - Changes available weapon sets
 use crate::upgrade::modules::upgrade_mux::UpgradeMuxRuntime;
 use super::super::UpgradeMask;
-use super::upgrade_mux::{UpgradeModuleInterface, UpgradeMux, UpgradeMuxData};
+use super::upgrade_mux::{UpgradeModuleInterface, UpgradeMux};
 use crate::common::*;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
 
-#[derive(Debug, Clone, Default)]
-pub struct WeaponSetUpgradeModuleData {
-    module_tag_name_key: NameKeyType,
-    pub upgrade_mux_data: UpgradeMuxData,
-}
-
-impl WeaponSetUpgradeModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, WEAPON_SET_UPGRADE_FIELDS)
-    }
-}
-
-impl ModuleData for WeaponSetUpgradeModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
-
-
-const WEAPON_SET_UPGRADE_FIELDS: &[FieldParse<WeaponSetUpgradeModuleData>] = crate::upgrade::modules::upgrade_mux::upgrade_mux_field_parse!(upgrade_mux_data, activation_upgrade_names);
+pub use generals_sim::object::upgrade_module_data::WeaponSetUpgradeModuleData;
 
 pub struct WeaponSetUpgrade {
     module_name_key: NameKeyType,

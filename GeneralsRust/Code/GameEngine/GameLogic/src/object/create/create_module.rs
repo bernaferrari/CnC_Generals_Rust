@@ -14,44 +14,9 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use game_engine::common::thing::module::{
-    BaseModuleData, CreateInterface, ModuleData, Thing as ThingTrait,
-};
+use game_engine::common::thing::module::{CreateInterface, Thing as ThingTrait};
 
-/// Data structure for create modules
-#[derive(Debug, Clone)]
-pub struct CreateModuleData {
-    pub base: BaseModuleData,
-}
-
-impl CreateModuleData {
-    /// Create new create module data
-    pub fn new() -> Self {
-        Self {
-            base: BaseModuleData::new(),
-        }
-    }
-}
-
-impl Default for CreateModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ModuleData for CreateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: game_engine::common::thing::module::NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> game_engine::common::thing::module::NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+pub use generals_sim::object::create_module_data::CreateModuleData;
 
 
 /// Base create module implementation
