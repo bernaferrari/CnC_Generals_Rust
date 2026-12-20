@@ -17,6 +17,7 @@ use crate::common::{
 use crate::damage::DamageInfo;
 use crate::modules::{ContainModuleInterface, ContainWant, UpdateSleepTime};
 use crate::object::Object;
+use crate::object::die::DieMuxDataExt;
 use crate::object::drawable::DrawableArcExt;
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 

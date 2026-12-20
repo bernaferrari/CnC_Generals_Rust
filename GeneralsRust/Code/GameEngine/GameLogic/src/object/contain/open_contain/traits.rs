@@ -6,6 +6,7 @@ use crate::common::{Coord3D, GameResult, KindOf, Matrix3D, ObjectID, PlayerMaskT
 use crate::damage::DamageInfo;
 use crate::modules::{ContainModuleInterface, ContainWant, ExitDoorType, UpdateSleepTime};
 use crate::object::Object;
+use crate::object::die::DieMuxDataExt;
 
 impl ContainModuleInterface for OpenContain {
     fn bind_owning_world(

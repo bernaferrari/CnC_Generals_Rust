@@ -44,7 +44,7 @@ use crate::weapon::with_weapon_store;
 pub type DieMuxData = crate::object::die::DieMuxData;
 use crate::helpers::TheWeaponStore;
 use crate::object::die::{
-    parse_death_type_flags_tokens, parse_object_status_mask_tokens,
+    DieMuxDataExt, parse_death_type_flags_tokens, parse_object_status_mask_tokens,
     parse_veterancy_level_flags_tokens,
 };
 use crate::object::drawable::DrawableArcExt;

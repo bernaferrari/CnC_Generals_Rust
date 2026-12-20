@@ -1,5 +1,6 @@
 //! The same installed InstantDeath callback with an explicit driving owner.
 use super::*;
+use crate::object::die::DieMuxDataExt;
 impl InstantDeathBehaviorModuleData {
     pub(crate) fn validate_owned_effects(&self) -> Result<(), String> {
         if !self.fx.is_empty() || !self.ocls.is_empty() || !self.weapons.is_empty() {

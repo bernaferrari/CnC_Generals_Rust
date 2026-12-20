@@ -4,46 +4,15 @@
 //! Original C++ Author: Kris Morness, August 2002
 //! Rust conversion: 2025
 
-use super::{DieModule, DieModuleData, DieModuleInterface};
-use crate::common::{AsciiString, ModuleData};
+use super::{DieModule, DieModuleInterface};
 use crate::damage::DamageInfo;
 use crate::helpers::TheGameLogic;
 use crate::object::INVALID_ID;
 use crate::object::Object;
-use crate::object::die::{
-    parse_die_mux_death_types, parse_die_mux_exempt_status, parse_die_mux_required_status,
-    parse_die_mux_veterancy_levels,
-};
 use crate::upgrade::center::with_upgrade_center;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use std::sync::{Arc, RwLock};
 
-/// Module data for UpgradeDie
-/// (Matches C++ UpgradeDieModuleData)
-#[derive(Debug, Clone)]
-pub struct UpgradeDieModuleData {
-    pub base: DieModuleData,
-    /// Name of the upgrade to remove when this object dies
-    pub upgrade_name: AsciiString,
-}
-
-impl Default for UpgradeDieModuleData {
-    fn default() -> Self {
-        Self {
-            base: DieModuleData::default(),
-            upgrade_name: AsciiString::default(),
-        }
-    }
-}
-
-
-crate::impl_legacy_module_data_via_base!(UpgradeDieModuleData, base);
-
-impl UpgradeDieModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, UPGRADE_DIE_FIELDS)
-    }
-}
+pub use generals_sim::object::die_module_data::UpgradeDieModuleData;
 
 /// UpgradeDie - Frees producer's upgrade on death
 ///
@@ -134,29 +103,11 @@ impl DieModuleInterface for UpgradeDie {
     }
 }
 
-fn parse_upgrade_to_remove(
-    _ini: &mut INI,
-    data: &mut UpgradeDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .skip_while(|t| **t == "=")
-        .next()
-        .ok_or(INIError::InvalidData)?;
-    data.upgrade_name = AsciiString::from(token);
-    Ok(())
-}
-
-// C++ UpgradeDie.h:30 DieModuleData::buildFieldParse then UpgradeToRemove.
-const UPGRADE_DIE_FIELDS: &[FieldParse<UpgradeDieModuleData>] = crate::object::die::die_mux_field_parse!(
-    base,
-    "UpgradeToRemove" => parse_upgrade_to_remove,
-);
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::AsciiString;
+    use generals_sim::object::die_module_data::UPGRADE_DIE_FIELDS;
 
     #[test]
     fn test_upgrade_die_module_data_default() {

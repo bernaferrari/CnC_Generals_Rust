@@ -28,6 +28,7 @@ use crate::object::behavior::slow_death_behavior::{
     parse_probability_modifier, parse_required_status, parse_sink_delay, parse_sink_delay_variance,
     parse_sink_rate, parse_veterancy_levels, parse_weapon,
 };
+use crate::object::die::DieMuxDataExt;
 use crate::object::{
     INVALID_ID as OBJECT_INVALID_ID, Object as GameObject, registry::OBJECT_REGISTRY,
 };

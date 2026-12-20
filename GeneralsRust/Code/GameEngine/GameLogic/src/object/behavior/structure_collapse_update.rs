@@ -15,8 +15,8 @@ use crate::object::DrawableArcExt;
 use crate::object::Object as GameObject;
 use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::die::{
-    DieMuxData, ObjectStatusMask, parse_death_type_flags_tokens, parse_object_status_mask_tokens,
-    parse_veterancy_level_flags_tokens,
+    DieMuxData, DieMuxDataExt, ObjectStatusMask, parse_death_type_flags_tokens,
+    parse_object_status_mask_tokens, parse_veterancy_level_flags_tokens,
 };
 use crate::physics::GRAVITY;
 use game_engine::common::global_data;

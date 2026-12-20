@@ -41,12 +41,8 @@ use crate::common::{
     AsAny, AsciiString, Bool, NameKeyType, ObjectID, ObjectStatusTypes, Real,
     VeterancyLevel,
 };
-use crate::damage::{
-    DEATH_TYPE_FLAGS_ALL, DamageInfo, DeathType, DeathTypeFlags,
-};
+use crate::damage::{DEATH_TYPE_FLAGS_ALL, DamageInfo, DeathType};
 use crate::object::Object;
-use bitflags::bitflags;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, ModuleDataHandle, ModuleDataView};
 use std::any::Any;
@@ -59,59 +55,16 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-/// Veterancy level flags for die module filtering
-pub type VeterancyLevelFlags = u32;
-
-/// All veterancy levels enabled
-pub const VETERANCY_LEVEL_FLAGS_ALL: VeterancyLevelFlags = 0xffff_ffff;
-pub const VETERANCY_LEVEL_FLAGS_NONE: VeterancyLevelFlags = 0x0000_0000;
-
-/// Check if a veterancy level flag is set
-pub fn get_veterancy_level_flag(flags: VeterancyLevelFlags, level: VeterancyLevel) -> bool {
-    let bit = 1u32 << (level as u32);
-    (flags & bit) != 0
-}
-
 pub use generals_sim::damage::flag_parsing::{
     parse_death_type_flags_tokens, parse_veterancy_level_flags_tokens,
 };
-
-pub fn parse_object_status_mask_tokens(tokens: &[&str]) -> Result<ObjectStatusMask, INIError> {
-    generals_sim::damage::flag_parsing::parse_die_status_bits(tokens)
-        .map(ObjectStatusMask::from_bits_truncate)
-}
-
-pub fn parse_die_mux_death_types(
-    die_mux_data: &mut DieMuxData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    die_mux_data.death_types = parse_death_type_flags_tokens(tokens)?;
-    Ok(())
-}
-
-pub fn parse_die_mux_veterancy_levels(
-    die_mux_data: &mut DieMuxData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    die_mux_data.veterancy_levels = parse_veterancy_level_flags_tokens(tokens)?;
-    Ok(())
-}
-
-pub fn parse_die_mux_exempt_status(
-    die_mux_data: &mut DieMuxData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    die_mux_data.exempt_status = parse_object_status_mask_tokens(tokens)?;
-    Ok(())
-}
-
-pub fn parse_die_mux_required_status(
-    die_mux_data: &mut DieMuxData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    die_mux_data.required_status = parse_object_status_mask_tokens(tokens)?;
-    Ok(())
-}
+pub use generals_sim::object::die_module_data::{
+    DIE_MODULE_DATA_FIELDS, DieModuleData, DieMuxData, ObjectStatusMask,
+    VETERANCY_LEVEL_FLAGS_ALL, VETERANCY_LEVEL_FLAGS_NONE, VeterancyLevelFlags,
+    get_veterancy_level_flag, parse_die_mux_death_types, parse_die_mux_exempt_status,
+    parse_die_mux_required_status, parse_die_mux_veterancy_levels,
+    parse_object_status_mask_tokens,
+};
 
 /// Shared INI field parse entries for `DieMuxData` (`DeathTypes`,
 /// `VeterancyLevels`, `RequiredStatus`, `ExemptStatus`).
@@ -165,45 +118,22 @@ macro_rules! die_mux_field_parse {
 }
 pub(crate) use die_mux_field_parse;
 
-bitflags! {
-    /// Object status mask for die module filtering.
-    /// Full `ObjectStatusMaskType` width so RIDER3–DEPLOYED (bits 32–44) survive.
-    #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct ObjectStatusMask: u64 {
-        const NONE = 0;
-        const ALL = u64::MAX;
-    }
-}
-
-/// Die multiplexer data for filtering when a die module should activate
-/// (matches C++ DieMuxData)
-#[derive(Debug, Clone)]
-pub struct DieMuxData {
-    /// Death types this module responds to
-    pub death_types: DeathTypeFlags,
-    /// Veterancy levels this module responds to
-    pub veterancy_levels: VeterancyLevelFlags,
-    /// Status bits that exempt object from this die module
-    pub exempt_status: ObjectStatusMask,
-    /// Status bits required for this die module to activate
-    pub required_status: ObjectStatusMask,
-}
-
-impl Default for DieMuxData {
-    fn default() -> Self {
-        Self {
-            death_types: DEATH_TYPE_FLAGS_ALL,
-            veterancy_levels: VETERANCY_LEVEL_FLAGS_ALL,
-            exempt_status: ObjectStatusMask::NONE,
-            required_status: ObjectStatusMask::NONE,
-        }
-    }
-}
-
-impl DieMuxData {
+/// Extension methods on [`DieMuxData`] that inspect live `Object` and `DamageInfo` state.
+pub trait DieMuxDataExt {
     /// Check if this die module is applicable given the object and damage info
     /// (matches C++ DieMuxData::isDieApplicable)
-    pub fn is_die_applicable(&self, obj: &Object, damage_info: &DamageInfo) -> bool {
+    fn is_die_applicable(&self, obj: &Object, damage_info: &DamageInfo) -> bool;
+
+    fn is_die_applicable_snapshot(
+        &self,
+        obj_veterancy_level: VeterancyLevel,
+        obj_status_bits: ObjectStatusMask,
+        damage_info: &DamageInfo,
+    ) -> bool;
+}
+
+impl DieMuxDataExt for DieMuxData {
+    fn is_die_applicable(&self, obj: &Object, damage_info: &DamageInfo) -> bool {
         self.is_die_applicable_snapshot(
             obj.get_veterancy_level(),
             ObjectStatusMask::from_bits_truncate(obj.get_status_bits().bits()),
@@ -211,7 +141,7 @@ impl DieMuxData {
         )
     }
 
-    pub fn is_die_applicable_snapshot(
+    fn is_die_applicable_snapshot(
         &self,
         obj_veterancy_level: VeterancyLevel,
         obj_status_bits: ObjectStatusMask,
@@ -223,99 +153,9 @@ impl DieMuxData {
             damage_info.input.death_type,
         )
     }
-
-    /// Original DieModule.cpp47-66, with the observing owner's actual values.
-    /// Both full Core objects and the Main host use this single predicate.
-    pub fn is_die_applicable_for_death(
-        &self,
-        obj_veterancy_level: VeterancyLevel,
-        obj_status_bits: ObjectStatusMask,
-        death_type: DeathType,
-    ) -> bool {
-        generals_sim::object_death::ObjectDeathDieMux {
-            death_types: self.death_types,
-            veterancy_levels: self.veterancy_levels,
-            exempt_status: self.exempt_status.bits(),
-            required_status: self.required_status.bits(),
-        }.allows(death_type as u8, obj_veterancy_level, obj_status_bits.bits())
-    }
 }
 
-/// Base data for all die modules (matches C++ DieModuleData)
-#[derive(Debug, Clone)]
-pub struct DieModuleData {
-    pub die_mux_data: DieMuxData,
-    pub module_tag_name_key: NameKeyType,
-}
-
-impl Default for DieModuleData {
-    fn default() -> Self {
-        Self {
-            die_mux_data: DieMuxData::default(),
-            module_tag_name_key: 0,
-        }
-    }
-}
-
-
-crate::impl_legacy_module_data_with_key_field!(DieModuleData, module_tag_name_key);
-
-impl DieModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, DIE_MODULE_DATA_FIELDS)
-    }
-}
-
-fn parse_die_death_types(
-    _ini: &mut INI,
-    data: &mut DieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_death_types(&mut data.die_mux_data, tokens)
-}
-
-fn parse_die_veterancy_levels(
-    _ini: &mut INI,
-    data: &mut DieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_veterancy_levels(&mut data.die_mux_data, tokens)
-}
-
-fn parse_die_exempt_status(
-    _ini: &mut INI,
-    data: &mut DieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_exempt_status(&mut data.die_mux_data, tokens)
-}
-
-fn parse_die_required_status(
-    _ini: &mut INI,
-    data: &mut DieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_required_status(&mut data.die_mux_data, tokens)
-}
-
-const DIE_MODULE_DATA_FIELDS: &[FieldParse<DieModuleData>] = &[
-    FieldParse {
-        token: "DeathTypes",
-        parse: parse_die_death_types,
-    },
-    FieldParse {
-        token: "VeterancyLevels",
-        parse: parse_die_veterancy_levels,
-    },
-    FieldParse {
-        token: "ExemptStatus",
-        parse: parse_die_exempt_status,
-    },
-    FieldParse {
-        token: "RequiredStatus",
-        parse: parse_die_required_status,
-    },
-];
+impl crate::common::types::ModuleData for DieModuleData {}
 
 /// Both original death handlers visit the receiving list newest first.
 fn transfer_attackers_with_borrowed_parent(dying_object: &Object, replacement_id: ObjectID) {

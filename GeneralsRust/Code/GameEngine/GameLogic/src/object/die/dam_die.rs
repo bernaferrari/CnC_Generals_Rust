@@ -4,17 +4,12 @@
 //! Original C++ Author: Colin Day, April 2002
 //! Rust conversion: 2025
 
-use super::{DieModule, DieModuleData, DieModuleInterface};
+use super::{DieModule, DieModuleInterface};
 use crate::common::{DisabledType, KindOf};
 use crate::damage::DamageInfo;
 use crate::object::Object;
-use crate::object::die::{
-    parse_die_mux_death_types, parse_die_mux_exempt_status, parse_die_mux_required_status,
-    parse_die_mux_veterancy_levels,
-};
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::system::game_logic::get_game_logic;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use std::sync::{Arc, RwLock};
 
 /// Wave 452: host-only path has no dual-world factory objects.
@@ -23,33 +18,9 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-/// Module data for DamDie
-/// (Matches C++ DamDieModuleData)
-#[derive(Debug, Clone)]
-pub struct DamDieModuleData {
-    pub base: DieModuleData,
-    // The C++ version has no additional fields - dam-specific logic
-    // is handled in the implementation
-}
+pub use generals_sim::object::die_module_data::DamDieModuleData;
 
-impl Default for DamDieModuleData {
-    fn default() -> Self {
-        Self {
-            base: DieModuleData::default(),
-        }
-    }
-}
-
-
-crate::impl_legacy_module_data_via_base!(DamDieModuleData, base);
-
-impl DamDieModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, DAM_DIE_FIELDS)
-    }
-}
-
-const DAM_DIE_FIELDS: &[FieldParse<DamDieModuleData>] = crate::object::die::die_mux_field_parse!(base);
+impl crate::common::types::ModuleData for DamDieModuleData {}
 
 /// DamDie - Handles destruction of dam structures
 ///

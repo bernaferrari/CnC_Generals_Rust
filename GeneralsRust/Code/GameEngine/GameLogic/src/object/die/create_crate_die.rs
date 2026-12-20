@@ -4,7 +4,7 @@
 //! Original C++ Author: Graham Smallwood, February 2002
 //! Rust conversion: 2025
 
-use super::{DieModule, DieModuleData, DieModuleInterface};
+use super::{DieModule, DieModuleInterface};
 use crate::common::PathfindLayerEnum;
 use crate::common::science::SCIENCE_INVALID;
 use crate::common::{Bool, Coord3D, GameLogicRandomValueReal, INVALID_ID, ObjectID, Relationship};
@@ -12,14 +12,9 @@ use crate::damage::DamageInfo;
 use crate::helpers::TheThingFactory;
 use crate::object::Object;
 use crate::object::crate_system::get_crate_system;
-use crate::object::die::{
-    parse_die_mux_death_types, parse_die_mux_exempt_status, parse_die_mux_required_status,
-    parse_die_mux_veterancy_levels,
-};
 use crate::object::draw::TerrainDecalType;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::player::PlayerType;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use generals_sim::crate_drop::CrateTemplate;
 use std::f32::consts::PI;
 use std::sync::{Arc, RwLock};
@@ -30,47 +25,7 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-/// Module data for CreateCrateDie
-/// (Matches C++ CreateCrateDieModuleData)
-#[derive(Debug, Clone)]
-pub struct CreateCrateDieModuleData {
-    pub base: DieModuleData,
-    /// List of crate template names that can be spawned
-    pub crate_name_list: Vec<String>,
-}
-
-impl Default for CreateCrateDieModuleData {
-    fn default() -> Self {
-        Self {
-            base: DieModuleData::default(),
-            crate_name_list: Vec::new(),
-        }
-    }
-}
-
-
-crate::impl_legacy_module_data_via_base!(CreateCrateDieModuleData, base);
-
-impl CreateCrateDieModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, CREATE_CRATE_DIE_FIELDS)
-    }
-}
-
-fn parse_crate_data(
-    _ini: &mut INI,
-    data: &mut CreateCrateDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.crate_name_list.push((*token).to_string());
-    Ok(())
-}
-
-const CREATE_CRATE_DIE_FIELDS: &[FieldParse<CreateCrateDieModuleData>] = crate::object::die::die_mux_field_parse!(
-    base,
-    "CrateData" => parse_crate_data,
-);
+pub use generals_sim::object::die_module_data::CreateCrateDieModuleData;
 
 /// CreateCrateDie - Creates supply crates on death
 ///

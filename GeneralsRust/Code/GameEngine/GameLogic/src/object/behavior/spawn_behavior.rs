@@ -56,7 +56,7 @@ use game_engine::common::thing::module::{
 };
 pub type DieMuxData = crate::object::die::DieMuxData;
 use crate::object::die::{
-    parse_death_type_flags_tokens, parse_object_status_mask_tokens,
+    DieMuxDataExt, parse_death_type_flags_tokens, parse_object_status_mask_tokens,
     parse_veterancy_level_flags_tokens,
 };
 use game_engine::common::ini::{FieldParse, INI, INIError};

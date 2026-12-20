@@ -15,7 +15,7 @@ use crate::object::behavior::behavior_module::{
     BehaviorModuleData,
 };
 use crate::object::die::{
-    DieMuxData, parse_death_type_flags_tokens, parse_object_status_mask_tokens,
+    DieMuxData, DieMuxDataExt, parse_death_type_flags_tokens, parse_object_status_mask_tokens,
     parse_veterancy_level_flags_tokens,
 };
 use crate::upgrade::modules::upgrade_mux::UpgradeMuxData;
