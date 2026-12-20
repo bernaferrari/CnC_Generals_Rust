@@ -577,8 +577,9 @@ fn can_do_special_power_at_object_battleship_relationship() {
 
     // No teams → Neutral → C++ allows (relationship != ALLIES).
     let neutral = Object::new_test(8914, 100.0);
-    // Battleship is not in SpecialPowerMask; isolate relationship with
-    // check_source_requirements=false (C++ still requires a module, which we attach).
+    // SpecialPowerMask now covers all 1..=66 SpecialPowerType powers including
+    // BattleshipBombardment; isolate relationship with check_source_requirements=false
+    // (C++ still requires a module, which we attach).
     assert!(TheActionManager::can_do_special_power_at_object(
         &obj,
         &neutral,

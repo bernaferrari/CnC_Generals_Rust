@@ -59,6 +59,75 @@ pub struct ControlBarSchemeAnimationPart {
     pub image: SchemeImage,
 }
 
+/// Animation type for a control bar scheme `AnimatingPart`.
+/// Matches C++ `ControlBarSchemeAnimation` enum (`ControlBarScheme.h:77-82`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(i32)]
+pub enum AnimType {
+    /// `CB_ANIM_SLIDE_RIGHT` (`"SLIDE_RIGHT"` in `AnimTypeNames`, `ControlBarScheme.cpp:145-149`).
+    SlideRight = 0,
+}
+
+/// Parse an `AnimatingPart` `Animation` token into an [`AnimType`].
+/// Matches C++ `AnimTypeNames` (`ControlBarScheme.cpp:145-149`).
+pub fn parse_anim_type(name: &str) -> Option<AnimType> {
+    if name.trim().eq_ignore_ascii_case("SLIDE_RIGHT") {
+        Some(AnimType::SlideRight)
+    } else {
+        None
+    }
+}
+
+/// Convert an `AnimatingPart` `Duration` in milliseconds to logic frames (rounded up).
+/// Matches C++ `INI::parseDurationUnsignedInt` (`INI.cpp:1693-1697`), used for
+/// `ControlBarSchemeAnimation::m_animDuration` (`ControlBarScheme.cpp:893`).
+pub fn duration_frames_from_ms(duration_ms: u32) -> u32 {
+    let frames = INI::convert_duration_msecs_to_frames(duration_ms as f32);
+    frames.ceil().max(0.0) as u32
+}
+
+/// Advance one frame of C++ `animSlideRight` (`ControlBarScheme.cpp:1211-1244`).
+///
+/// Returns `(next_pos, next_start_pos, next_frame)`:
+/// - `duration_frames == 0`: no-op, returns inputs unchanged.
+/// - `current_frame == duration_frames`: snaps `pos` (both `x` and `y`) back to
+///   `start_pos` and resets `frame` to `0`.
+/// - `current_frame == 0`: captures `start_pos = current_pos` before stepping.
+/// - Otherwise: increments `frame` by 1 and interpolates `pos.x` via
+///   `start_pos.x + (((final_pos.x - start_pos.x) * next_frame) / duration_frames)`,
+///   leaving `pos.y` unchanged.
+///
+/// Signed 64-bit arithmetic is used for the intermediate product to avoid
+/// unsigned wraparound when `final_pos.x < start_pos.x` or 32-bit overflow.
+pub fn slide_right_progress(
+    current_pos: ICoord2D,
+    start_pos: ICoord2D,
+    final_pos: ICoord2D,
+    current_frame: u32,
+    duration_frames: u32,
+) -> (ICoord2D, ICoord2D, u32) {
+    if duration_frames == 0 {
+        return (current_pos, start_pos, current_frame);
+    }
+
+    let mut next_start = start_pos;
+    if current_frame == duration_frames {
+        return (next_start, next_start, 0);
+    }
+    if current_frame == 0 {
+        next_start = current_pos;
+    }
+
+    let next_frame = current_frame.saturating_add(1);
+    let delta_x = ((final_pos.x as i64 - next_start.x as i64) * next_frame as i64)
+        / duration_frames as i64;
+    let next_pos = ICoord2D {
+        x: (next_start.x as i64 + delta_x) as i32,
+        y: current_pos.y,
+    };
+    (next_pos, next_start, next_frame)
+}
+
 /// Parsed `VideoPart` content from a control bar scheme.
 #[derive(Debug, Clone, Default)]
 pub struct ControlBarSchemeVideoPart {
@@ -1031,6 +1100,46 @@ impl ControlBarSchemeManager {
         }
     }
 
+    /// Match C++ `ControlBarSchemeManager::setControlBarSchemeByPlayerTemplate`
+    /// (`ControlBarScheme.cpp:1078-1137`):
+    /// - Appends `"Small"` to the trimmed side when `use_small` is true.
+    /// - Keeps the active scheme unchanged when its `side` matches the
+    ///   effective side case-sensitively (`m_side.compare(side) == 0`, lines
+    ///   1085-1091, checked before the empty-to-`"Observer"` fallback).
+    /// - Empty side (when `use_small` is false) falls back to `"Observer"`.
+    /// - Selects the scheme whose `side` matches case-insensitively with the
+    ///   highest `screen_creation_res.x` (first in `scheme_order` on ties).
+    /// - Falls back to `find_scheme("Default")` (`ControlBarScheme.cpp:1131`)
+    ///   before failing closed with `active_scheme = None` and
+    ///   `Err("No scheme for side")`.
+    ///
+    /// Display-size multiplier updates remain the caller's responsibility
+    /// because this manager does not own `TheDisplay`.
+    pub fn set_active_scheme_for_side_with_size(
+        &mut self,
+        side: &str,
+        use_small: bool,
+    ) -> Result<(), &'static str> {
+        let trimmed = side.trim();
+        let mut effective_side = trimmed.to_string();
+        if use_small {
+            effective_side.push_str("Small");
+        }
+        if self
+            .get_active_scheme()
+            .is_some_and(|scheme| scheme.side == effective_side)
+        {
+            return Ok(());
+        }
+        if effective_side.is_empty() {
+            effective_side = "Observer".to_string();
+        }
+        if let Some(name) = self.find_best_scheme_name_for_side(&effective_side) {
+            return self.set_active_scheme(name);
+        }
+        self.activate_default_or_err()
+    }
+
     /// Match C++ `ControlBarSchemeManager::setControlBarSchemeByPlayer`
     /// (`ControlBarScheme.cpp:1152-1204`) and `setControlBarSchemeByPlayerTemplate`
     /// (`ControlBarScheme.cpp:1082-1137`):
@@ -1040,6 +1149,8 @@ impl ControlBarSchemeManager {
     /// - When no scheme matches by `side`, fall back to legacy `<side>8x6` and
     ///   then first prefix match in `scheme_order`, considering only schemes
     ///   whose `side` is empty.
+    /// - When still unmatched, fall back to `find_scheme("Default")`
+    ///   (`ControlBarScheme.cpp:1199`).
     /// Fails closed with no active scheme when nothing matches.
     pub fn set_active_scheme_for_side(&mut self, side: &str) -> Result<(), &'static str> {
         let trimmed = side.trim();
@@ -1049,23 +1160,7 @@ impl ControlBarSchemeManager {
             trimmed
         };
 
-        let mut best: Option<(&str, i32)> = None;
-        for name in &self.scheme_order {
-            let Some(scheme) = self.schemes.get(name) else {
-                continue;
-            };
-            if scheme.side.eq_ignore_ascii_case(effective_side) {
-                let is_better = match best {
-                    None => true,
-                    Some((_, best_x)) => best_x < scheme.screen_creation_res.x,
-                };
-                if is_better {
-                    best = Some((name.as_str(), scheme.screen_creation_res.x));
-                }
-            }
-        }
-        if let Some((name, _)) = best {
-            let name = name.to_owned();
+        if let Some(name) = self.find_best_scheme_name_for_side(effective_side) {
             return self.set_active_scheme(name);
         }
 
@@ -1091,10 +1186,35 @@ impl ControlBarSchemeManager {
             .cloned();
         match candidate {
             Some(name) => self.set_active_scheme(name),
-            None => {
-                self.active_scheme = None;
-                Err("No scheme for side")
+            None => self.activate_default_or_err(),
+        }
+    }
+
+    fn find_best_scheme_name_for_side(&self, effective_side: &str) -> Option<String> {
+        let mut best: Option<(&str, i32)> = None;
+        for name in &self.scheme_order {
+            let Some(scheme) = self.schemes.get(name) else {
+                continue;
+            };
+            if scheme.side.eq_ignore_ascii_case(effective_side) {
+                let is_better = match best {
+                    None => true,
+                    Some((_, best_x)) => best_x < scheme.screen_creation_res.x,
+                };
+                if is_better {
+                    best = Some((name.as_str(), scheme.screen_creation_res.x));
+                }
             }
+        }
+        best.map(|(name, _)| name.to_owned())
+    }
+
+    fn activate_default_or_err(&mut self) -> Result<(), &'static str> {
+        if self.schemes.contains_key("default") {
+            self.set_active_scheme("Default".to_string())
+        } else {
+            self.active_scheme = None;
+            Err("No scheme for side")
         }
     }
 
@@ -2518,5 +2638,225 @@ End
 
         assert!(manager.set_active_scheme_for_side("GLA").is_ok());
         assert_eq!(manager.get_active_scheme().unwrap().get_name(), "gla8x6");
+    }
+
+    #[test]
+    fn set_active_scheme_for_side_falls_back_to_default_scheme() {
+        let mut manager = ControlBarSchemeManager::new();
+
+        let _default = manager.new_control_bar_scheme("Default".to_string());
+        let china = manager.new_control_bar_scheme("China8x6".to_string());
+        china.side = "China".to_string();
+        let gla = manager.new_control_bar_scheme("GLACustom".to_string());
+        gla.side = String::new();
+
+        assert_eq!(manager.set_active_scheme_for_side("America"), Ok(()));
+        assert_eq!(
+            manager.get_active_scheme().map(ControlBarScheme::get_name),
+            Some("default")
+        );
+
+        assert_eq!(manager.set_active_scheme_for_side("China"), Ok(()));
+        assert_eq!(
+            manager.get_active_scheme().map(ControlBarScheme::get_name),
+            Some("china8x6")
+        );
+
+        assert_eq!(manager.set_active_scheme_for_side("GLA"), Ok(()));
+        assert_eq!(
+            manager.get_active_scheme().map(ControlBarScheme::get_name),
+            Some("glacustom")
+        );
+    }
+
+    #[test]
+    fn set_active_scheme_for_side_with_size_matches_small_suffix_and_fallbacks() {
+        let mut manager = ControlBarSchemeManager::new();
+
+        let america_full = manager.new_control_bar_scheme("AmericaFull".to_string());
+        america_full.side = "America".to_string();
+        america_full.screen_creation_res = ICoord2D { x: 1024, y: 768 };
+
+        let small_low = manager.new_control_bar_scheme("AmericaSmallLow".to_string());
+        small_low.side = "AmericaSmall".to_string();
+        small_low.screen_creation_res = ICoord2D { x: 800, y: 600 };
+
+        let small_high = manager.new_control_bar_scheme("AmericaSmallHigh".to_string());
+        small_high.side = "americasmall".to_string();
+        small_high.screen_creation_res = ICoord2D { x: 1280, y: 1024 };
+
+        let small_tie = manager.new_control_bar_scheme("AmericaSmallTie".to_string());
+        small_tie.side = "AMERICASMALL".to_string();
+        small_tie.screen_creation_res = ICoord2D { x: 1280, y: 1024 };
+
+        let observer = manager.new_control_bar_scheme("ObserverFull".to_string());
+        observer.side = "Observer".to_string();
+        observer.screen_creation_res = ICoord2D { x: 800, y: 600 };
+
+        let small_only = manager.new_control_bar_scheme("OnlySmall".to_string());
+        small_only.side = "Small".to_string();
+        small_only.screen_creation_res = ICoord2D { x: 800, y: 600 };
+
+        let default = manager.new_control_bar_scheme("Default".to_string());
+        default.side = "Default".to_string();
+        default.screen_creation_res = ICoord2D { x: 800, y: 600 };
+
+        assert_eq!(
+            manager.set_active_scheme_for_side_with_size("America", true),
+            Ok(())
+        );
+        assert_eq!(
+            manager.get_active_scheme().map(ControlBarScheme::get_name),
+            Some("americasmallhigh")
+        );
+
+        assert_eq!(
+            manager.set_active_scheme_for_side_with_size("America", false),
+            Ok(())
+        );
+        assert_eq!(
+            manager.get_active_scheme().map(ControlBarScheme::get_name),
+            Some("americafull")
+        );
+
+        assert_eq!(
+            manager.set_active_scheme_for_side_with_size("China", true),
+            Ok(())
+        );
+        assert_eq!(
+            manager.get_active_scheme().map(ControlBarScheme::get_name),
+            Some("default")
+        );
+
+        // C++ ControlBarScheme.cpp:1085-1091 returns early on exact case-sensitive side match.
+        assert_eq!(
+            manager.set_active_scheme("AmericaSmallLow".to_string()),
+            Ok(())
+        );
+        assert_eq!(
+            manager.set_active_scheme_for_side_with_size("America", true),
+            Ok(())
+        );
+        assert_eq!(
+            manager.get_active_scheme().map(ControlBarScheme::get_name),
+            Some("americasmalllow")
+        );
+
+        assert_eq!(
+            manager.set_active_scheme_for_side_with_size("", false),
+            Ok(())
+        );
+        assert_eq!(
+            manager.get_active_scheme().map(ControlBarScheme::get_name),
+            Some("observerfull")
+        );
+
+        // C++ ControlBarScheme.cpp:1082-1095 concatenates "Small" before checking isEmpty().
+        assert_eq!(
+            manager.set_active_scheme_for_side_with_size("", true),
+            Ok(())
+        );
+        assert_eq!(
+            manager.get_active_scheme().map(ControlBarScheme::get_name),
+            Some("onlysmall")
+        );
+
+        assert!(manager.remove_scheme("Default").is_some());
+        assert_eq!(
+            manager.set_active_scheme_for_side_with_size("China", true),
+            Err("No scheme for side")
+        );
+        assert!(manager.get_active_scheme().is_none());
+    }
+
+    #[test]
+    fn parse_anim_type_matches_cpp_lookup_table() {
+        assert_eq!(AnimType::SlideRight as i32, 0);
+        assert_eq!(parse_anim_type("SLIDE_RIGHT"), Some(AnimType::SlideRight));
+        assert_eq!(parse_anim_type("slide_right"), Some(AnimType::SlideRight));
+        assert_eq!(
+            parse_anim_type("  Slide_Right  "),
+            Some(AnimType::SlideRight)
+        );
+        assert_eq!(parse_anim_type("SLIDE_LEFT"), None);
+        assert_eq!(parse_anim_type(""), None);
+    }
+
+    #[test]
+    fn duration_frames_from_ms_rounds_up_at_30_fps() {
+        assert_eq!(duration_frames_from_ms(0), 0);
+        assert_eq!(duration_frames_from_ms(1), 1);
+        assert_eq!(duration_frames_from_ms(33), 1);
+        assert_eq!(duration_frames_from_ms(34), 2);
+        assert_eq!(duration_frames_from_ms(250), 8);
+        assert_eq!(duration_frames_from_ms(500), 15);
+        assert_eq!(duration_frames_from_ms(1000), 30);
+    }
+
+    #[test]
+    fn slide_right_progress_matches_cpp_anim_slide_right() {
+        let final_pos = ICoord2D { x: 110, y: 99 };
+
+        // Zero duration is a no-op.
+        assert_eq!(
+            slide_right_progress(
+                ICoord2D { x: 10, y: 25 },
+                ICoord2D { x: 5, y: 6 },
+                final_pos,
+                0,
+                0,
+            ),
+            (ICoord2D { x: 10, y: 25 }, ICoord2D { x: 5, y: 6 }, 0)
+        );
+
+        // Frame 0 captures start_pos, interpolates x, and leaves y untouched.
+        let (pos, start, frame) = slide_right_progress(
+            ICoord2D { x: 10, y: 25 },
+            ICoord2D { x: 0, y: 0 },
+            final_pos,
+            0,
+            4,
+        );
+        assert_eq!(pos, ICoord2D { x: 35, y: 25 });
+        assert_eq!(start, ICoord2D { x: 10, y: 25 });
+        assert_eq!(frame, 1);
+
+        let (pos, start, frame) = slide_right_progress(pos, start, final_pos, frame, 4);
+        assert_eq!((pos, start, frame), (ICoord2D { x: 60, y: 25 }, ICoord2D { x: 10, y: 25 }, 2));
+
+        let (pos, start, frame) = slide_right_progress(pos, start, final_pos, frame, 4);
+        assert_eq!((pos, start, frame), (ICoord2D { x: 85, y: 25 }, ICoord2D { x: 10, y: 25 }, 3));
+
+        let (pos, start, frame) = slide_right_progress(pos, start, final_pos, frame, 4);
+        assert_eq!((pos, start, frame), (ICoord2D { x: 110, y: 25 }, ICoord2D { x: 10, y: 25 }, 4));
+
+        // Wrap step restores both x and y to start_pos and resets frame to 0.
+        assert_eq!(
+            slide_right_progress(ICoord2D { x: pos.x, y: 40 }, start, final_pos, frame, 4),
+            (ICoord2D { x: 10, y: 25 }, ICoord2D { x: 10, y: 25 }, 0)
+        );
+
+        // Integer division truncates toward zero.
+        let (pos, start, frame) = slide_right_progress(
+            ICoord2D { x: 0, y: 10 },
+            ICoord2D { x: 0, y: 0 },
+            ICoord2D { x: 10, y: 10 },
+            0,
+            3,
+        );
+        assert_eq!((pos, frame), (ICoord2D { x: 3, y: 10 }, 1));
+        let (pos, _start, frame) =
+            slide_right_progress(pos, start, ICoord2D { x: 10, y: 10 }, frame, 3);
+        assert_eq!((pos, frame), (ICoord2D { x: 6, y: 10 }, 2));
+
+        // Negative delta avoids unsigned wraparound.
+        let (pos, start, frame) = slide_right_progress(
+            ICoord2D { x: 100, y: 10 },
+            ICoord2D { x: 0, y: 0 },
+            ICoord2D { x: 0, y: 10 },
+            0,
+            4,
+        );
+        assert_eq!((pos, start, frame), (ICoord2D { x: 75, y: 10 }, ICoord2D { x: 100, y: 10 }, 1));
     }
 }
