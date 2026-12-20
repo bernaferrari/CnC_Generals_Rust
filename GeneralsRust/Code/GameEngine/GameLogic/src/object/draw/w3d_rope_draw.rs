@@ -11,44 +11,7 @@ use game_engine::common::system::{SceneLineDesc, SceneLineId, SceneSubmission};
 use game_engine::common::thing::module::{Module, ModuleData};
 use std::any::Any;
 
-#[derive(Debug, Clone)]
-pub struct W3DRopeDrawModuleData {
-    module_tag_name_key: NameKeyType,
-}
-
-impl W3DRopeDrawModuleData {
-    pub fn new() -> Self {
-        Self {
-            module_tag_name_key: 0,
-        }
-    }
-}
-
-impl Default for W3DRopeDrawModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ModuleData for W3DRopeDrawModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
-
-impl DrawModuleData for W3DRopeDrawModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-}
+pub use game_engine::common::thing::draw_module_data::W3DRopeDrawModuleData;
 
 
 #[derive(Debug, Clone)]

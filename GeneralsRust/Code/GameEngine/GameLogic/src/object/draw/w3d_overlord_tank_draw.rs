@@ -13,53 +13,7 @@ use game_engine::common::ini::{INI, INIError};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
 
-#[derive(Debug, Clone)]
-pub struct W3DOverlordTankDrawModuleData {
-    pub base: W3DTankDrawModuleData,
-}
-
-impl W3DOverlordTankDrawModuleData {
-    pub fn new() -> Self {
-        Self {
-            base: W3DTankDrawModuleData::new(),
-        }
-    }
-
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        self.base.parse_from_ini(ini)
-    }
-}
-
-impl Default for W3DOverlordTankDrawModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ModuleData for W3DOverlordTankDrawModuleData {
-    fn get_minimum_required_game_lod(
-        &self,
-    ) -> game_engine::common::thing::module::StaticGameLodLevel {
-        self.base.get_minimum_required_game_lod()
-    }
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
-
-impl DrawModuleData for W3DOverlordTankDrawModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-}
+pub use game_engine::common::thing::draw_module_data::W3DOverlordTankDrawModuleData;
 
 
 pub struct W3DOverlordTankDraw {

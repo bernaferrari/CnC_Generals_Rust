@@ -5,41 +5,7 @@ use game_engine::common::ini::{INI, INIError};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
 
-#[derive(Debug, Clone, Default)]
-pub struct W3DOverlordAircraftDrawModuleData {
-    pub base: W3DModelDrawModuleData,
-}
-impl W3DOverlordAircraftDrawModuleData {
-    pub fn new() -> Self {
-        Self {
-            base: W3DModelDrawModuleData::new(),
-        }
-    }
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        self.base.parse_from_ini(ini)
-    }
-}
-impl ModuleData for W3DOverlordAircraftDrawModuleData {
-    fn get_minimum_required_game_lod(
-        &self,
-    ) -> game_engine::common::thing::module::StaticGameLodLevel {
-        self.base.get_minimum_required_game_lod()
-    }
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
-impl DrawModuleData for W3DOverlordAircraftDrawModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-}
+pub use game_engine::common::thing::draw_module_data::W3DOverlordAircraftDrawModuleData;
 
 pub struct W3DOverlordAircraftDraw {
     data: ModuleDataHandle,

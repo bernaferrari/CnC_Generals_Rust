@@ -180,6 +180,11 @@ pub trait ModuleData: ModuleDataClone + Send + Sync + std::fmt::Debug + Any {
     }
 }
 
+/// Base trait for all DrawModule data
+pub trait DrawModuleData: ModuleData + std::fmt::Debug {
+    fn as_any(&self) -> &dyn Any;
+}
+
 /// Shared identity of one module-data definition. Readers hold a guard for
 /// the duration of their borrow; snapshot loading takes the exclusive guard.
 /// Forked sessions share immutable `Shared` storage until `.write()` lazily

@@ -64,6 +64,7 @@
 
 pub mod beacon_client_update;
 pub mod draw_module;
+pub mod draw_module_data;
 pub mod ai_update_data;
 pub mod builder_ai_data;
 pub mod deliver_payload_ai_data;
@@ -92,9 +93,9 @@ pub use draw_module::{
 pub use draw_module::RenderCost;
 
 pub use module::{
-    BaseDrawableModule, BaseModule, BaseModuleData, BaseObjectModule, Drawable, DrawableModule,
-    Module, ModuleData, ModuleInterfaceType, Object, ObjectModule, Player, StaticGameLodLevel,
-    Thing as ThingTrait, TimeOfDay,
+    BaseDrawableModule, BaseModule, BaseModuleData, BaseObjectModule, DrawModuleData, Drawable,
+    DrawableModule, Module, ModuleData, ModuleInterfaceType, Object, ObjectModule, Player,
+    StaticGameLodLevel, Thing as ThingTrait, TimeOfDay,
 };
 
 pub use update_module::{

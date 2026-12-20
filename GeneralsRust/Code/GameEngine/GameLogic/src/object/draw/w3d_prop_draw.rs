@@ -6,70 +6,7 @@ use game_engine::common::ini::{INI, INIError};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
 
-#[derive(Debug, Clone, Default)]
-pub struct W3DPropDrawModuleData {
-    module_tag_name_key: NameKeyType,
-    pub model_name: AsciiString,
-}
-impl W3DPropDrawModuleData {
-    pub fn new() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            model_name: AsciiString::new(),
-        }
-    }
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        loop {
-            ini.read_line()?;
-            if ini.is_eof() {
-                return Err(INIError::EndOfFile);
-            }
-            let tokens = ini
-                .get_line_tokens()
-                .into_iter()
-                .map(|t| t.to_string())
-                .collect::<Vec<_>>();
-            let Some(key) = tokens.first().cloned() else {
-                continue;
-            };
-            if key.eq_ignore_ascii_case("End") {
-                break;
-            }
-            let values = tokens
-                .iter()
-                .map(String::as_str)
-                .skip(1)
-                .filter(|t| *t != "=")
-                .collect::<Vec<_>>();
-            match key.to_ascii_uppercase().as_str() {
-                "MODELNAME" => {
-                    let parsed = INI::parse_ascii_string(
-                        values.first().copied().ok_or(INIError::InvalidData)?,
-                    )?;
-                    self.model_name = AsciiString::from(parsed.as_str())
-                }
-                _ => return Err(INIError::UnknownToken),
-            }
-        }
-        Ok(())
-    }
-}
-impl ModuleData for W3DPropDrawModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
-impl DrawModuleData for W3DPropDrawModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-}
+pub use game_engine::common::thing::draw_module_data::W3DPropDrawModuleData;
 
 #[cfg(test)]
 mod tests {

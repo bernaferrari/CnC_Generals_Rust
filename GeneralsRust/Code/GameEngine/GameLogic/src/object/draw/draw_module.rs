@@ -48,9 +48,7 @@ pub enum ShadowType {
 }
 
 /// Base trait for all DrawModule data
-pub trait DrawModuleData: ModuleData + Debug {
-    fn as_any(&self) -> &dyn Any;
-}
+pub use game_engine::common::thing::module::DrawModuleData;
 
 /// Values borrowed from the driving Drawable for one synchronous callback.
 /// They are never retained by a draw module and do not mirror its runtime.

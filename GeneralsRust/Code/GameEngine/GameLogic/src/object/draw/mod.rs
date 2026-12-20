@@ -46,6 +46,10 @@ pub use draw_module::{
     ObjectDrawInterface, RopeDrawInterface, ShadowType, TerrainDecalType, TracerDrawInterface,
     as_draw_module, as_draw_module_mut, draw_module_cast_token,
 };
+pub use game_engine::common::thing::draw_module_data::{
+    AnimMode, HideShowSubObjInfo, ModelConditionInfo, ParticleSysBoneInfo, PristineBoneInfo,
+    TurretInfo, W3DAnimationInfo, WeaponBarrelInfo,
+};
 pub use w3d_debris_draw::{W3DDebrisDraw, W3DDebrisDrawModuleData};
 pub use w3d_default_draw::{W3DDefaultDraw, W3DDefaultDrawModuleData};
 pub use w3d_dependency_model_draw::{W3DDependencyModelDraw, W3DDependencyModelDrawModuleData};
@@ -72,5 +76,5 @@ pub use w3d_supply_draw::{W3DSupplyDraw, W3DSupplyDrawModuleData};
 pub use w3d_tank_draw::{W3DTankDraw, W3DTankDrawModuleData};
 pub use w3d_tank_truck_draw::{W3DTankTruckDraw, W3DTankTruckDrawModuleData};
 pub use w3d_tracer_draw::{W3DTracerDraw, W3DTracerDrawModuleData};
-pub use w3d_tree_draw::{W3DTreeDraw, W3DTreeDrawModuleData};
+pub use w3d_tree_draw::{W3DTreeDraw, W3DTreeDrawModuleData, W3DTreeDrawModuleDataExt};
 pub use w3d_truck_draw::{TruckDrawLivePhysics, W3DTruckDraw, W3DTruckDrawModuleData};

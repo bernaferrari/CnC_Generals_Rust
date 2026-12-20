@@ -47,6 +47,7 @@ use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::audio::{AudioInstance, AudioManager};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use gamelogic::helpers::{TerrainTreeRegistration, TheFXList};
+use gamelogic::object::draw::W3DTreeDrawModuleDataExt;
 #[cfg(test)]
 use gamelogic::object::draw::W3DTreeDrawModuleData;
 use glam::{Mat4, Vec3};

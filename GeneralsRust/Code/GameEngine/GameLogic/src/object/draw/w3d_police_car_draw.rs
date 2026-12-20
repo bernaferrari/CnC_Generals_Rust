@@ -8,44 +8,7 @@ use crate::helpers::{
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
 
-#[derive(Debug, Clone, Default)]
-pub struct W3DPoliceCarDrawModuleData {
-    pub base: W3DTruckDrawModuleData,
-}
-impl W3DPoliceCarDrawModuleData {
-    pub fn new() -> Self {
-        Self {
-            base: W3DTruckDrawModuleData::new(),
-        }
-    }
-    pub fn parse_from_ini(
-        &mut self,
-        ini: &mut game_engine::common::ini::INI,
-    ) -> Result<(), game_engine::common::ini::INIError> {
-        self.base.parse_from_ini(ini)
-    }
-}
-impl ModuleData for W3DPoliceCarDrawModuleData {
-    fn get_minimum_required_game_lod(
-        &self,
-    ) -> game_engine::common::thing::module::StaticGameLodLevel {
-        self.base.get_minimum_required_game_lod()
-    }
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
-impl DrawModuleData for W3DPoliceCarDrawModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-}
+pub use game_engine::common::thing::draw_module_data::W3DPoliceCarDrawModuleData;
 
 pub struct W3DPoliceCarDraw {
     data: ModuleDataHandle,
