@@ -38,6 +38,9 @@ impl BeaconClientState {
     pub(crate) fn set_caption(&mut self, id: ObjectId, caption: Option<String>) {
         self.entries.entry(id).or_default().caption = caption;
     }
+    pub(crate) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
     pub(crate) fn caption(&self, id: ObjectId) -> Option<&str> {
         self.entries.get(&id)?.caption.as_deref()
     }

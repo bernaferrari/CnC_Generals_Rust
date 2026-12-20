@@ -112,6 +112,24 @@ pub struct SpriteStackRenderer {
     pub stats: SpriteStackStats,
 }
 
+/// Rigid and skinned rigs bake faction-tinted strips, so the house color is
+/// part of the cache key whenever field-skin slicing applies — a red and a
+/// blue copy of the same mesh can never share baked pixels.
+pub(in crate::graphics) fn compose_rig_key(
+    model_name: &str,
+    mesh_index: usize,
+    field_skin: bool,
+    house_color: [f32; 4],
+) -> String {
+    let mut key = sanitize_cache_key(model_name, mesh_index);
+    if field_skin {
+        key.push_str("_enhanced_v2");
+        let color = house_color.map(|c| (c.clamp(0., 1.) * 220.).round() as u8);
+        key.push_str(&format!("_{:08x}", u32::from_le_bytes(color)));
+    }
+    key
+}
+
 impl SpriteStackRenderer {
     pub fn new(
         device: &wgpu::Device,
@@ -169,16 +187,7 @@ impl SpriteStackRenderer {
         if item.presentation_opacity <= 0.01 {
             return true;
         }
-        let mut key = sanitize_cache_key(&item.model_name, item.mesh_index);
-        if item.field_skin {
-            key.push_str("_enhanced_v2");
-            if pose.is_some() {
-                let color = item
-                    .house_color
-                    .map(|c| (c.clamp(0., 1.) * 220.).round() as u8);
-                key.push_str(&format!("_{:08x}", u32::from_le_bytes(color)));
-            }
-        }
+        let key = compose_rig_key(&item.model_name, item.mesh_index, item.field_skin, item.house_color);
         if self.failed_keys.contains(&key) {
             self.stats.skipped_empty += 1;
             return false;
@@ -891,4 +900,106 @@ mod tests {
             );
         }
     }
+
+    fn cube_with_texture(texture: &str) -> W3DMesh {
+        let mut mesh = make_unit_cube_mesh("AVTank.CHASSIS");
+        mesh.texture_library = vec![texture.to_owned()];
+        mesh.per_pass_stage_texture_ids = vec![vec![vec![0u32; 12]]];
+        mesh
+    }
+
+    fn uniform_texture(width: u32, height: u32, rgba: [u8; 4]) -> slicer::DecodedRgbaTexture {
+        let mut data = vec![0u8; (width * height * 4) as usize];
+        for px in data.chunks_exact_mut(4) {
+            px.copy_from_slice(&rgba);
+        }
+        slicer::DecodedRgbaTexture { width, height, rgba: data }
+    }
+
+    fn strip_pixels(strip: &slicer::SlicedSpriteStrip) -> Vec<[u8; 4]> {
+        strip
+            .rgba
+            .chunks_exact(4)
+            .map(|px| [px[0], px[1], px[2], px[3]])
+            .filter(|px| px[3] > 0)
+            .collect()
+    }
+
+    #[test]
+    fn zhca_alpha_zero_is_full_house_color_not_cutout() {
+        let mesh = cube_with_texture("ZHCAtest.tga");
+        let tex = uniform_texture(4, 4, [180, 40, 30, 0]);
+        let lookup = |name: &str| name.eq_ignore_ascii_case("ZHCAtest.tga").then_some(&tex);
+        let strip = slicer::slice_w3d_mesh_with_textures("AVTank", 0, &mesh, None, &lookup, 32, 24)
+            .expect("zhca mesh slices");
+        let pixels = strip_pixels(&strip);
+        assert!(!pixels.is_empty(), "alpha-0 ZHCA texels must not cut out");
+        for px in &pixels {
+            assert_eq!(px[3], slicer::HOUSE_COLOR_ALPHA_TAG, "alpha-0 texel must tag house color");
+            assert_eq!(px[0], px[1], "neutralized luminance keeps channels equal");
+            assert_eq!(px[1], px[2], "neutralized luminance keeps channels equal");
+        }
+    }
+
+    #[test]
+    fn zhca_alpha_255_keeps_base_rgb_untagged() {
+        let mesh = cube_with_texture("ZHCAtest.tga");
+        let tex = uniform_texture(4, 4, [200, 40, 30, 255]);
+        let lookup = |name: &str| name.eq_ignore_ascii_case("ZHCAtest.tga").then_some(&tex);
+        let strip = slicer::slice_w3d_mesh_with_textures("AVTank", 0, &mesh, None, &lookup, 32, 24)
+            .expect("zhca mesh slices");
+        let pixels = strip_pixels(&strip);
+        assert!(!pixels.is_empty());
+        for px in &pixels {
+            assert_eq!(px[3], 255, "fully opaque ZHCA texel stays untagged");
+            assert!(px[0] > px[1], "base red dominance preserved, not neutralized");
+        }
+    }
+
+    #[test]
+    fn zhc_palette_match_tags_and_neutralizes_without_blue_leak() {
+        let mesh = cube_with_texture("ZHCDtest.tga");
+        // 16 distinct palette colors in row 0; body texels match palette[5].
+        let mut data = vec![0u8; (16 * 16 * 4) as usize];
+        for x in 0..16usize {
+            let off = x * 4;
+            data[off] = 10 + (x as u8) * 12;
+            data[off + 1] = 20 + (x as u8) * 8;
+            data[off + 2] = 200u8.saturating_sub((x as u8) * 10);
+            data[off + 3] = 255;
+        }
+        let body = [10 + 5 * 12, 20 + 5 * 8, 200u8.saturating_sub(5 * 10), 255];
+        for y in 1..16usize {
+            for x in 0..16usize {
+                let off = (y * 16 + x) * 4;
+                data[off..off + 4].copy_from_slice(&body);
+            }
+        }
+        let tex = slicer::DecodedRgbaTexture { width: 16, height: 16, rgba: data };
+        let lookup = |name: &str| name.eq_ignore_ascii_case("ZHCDtest.tga").then_some(&tex);
+        let strip = slicer::slice_w3d_mesh_with_textures("AVTank", 0, &mesh, None, &lookup, 32, 24)
+            .expect("zhc mesh slices");
+        let pixels = strip_pixels(&strip);
+        assert!(!pixels.is_empty());
+        let tagged = pixels.iter().filter(|px| px[3] == slicer::HOUSE_COLOR_ALPHA_TAG).count();
+        assert!(tagged > 0, "palette-matching texels must tag house color");
+        for px in pixels.iter().filter(|px| px[3] == slicer::HOUSE_COLOR_ALPHA_TAG) {
+            assert_eq!(px[0], px[1], "no blue/green placeholder leak: neutral gray");
+            assert_eq!(px[1], px[2], "no blue/green placeholder leak: neutral gray");
+        }
+    }
+
+    #[test]
+    fn rigid_field_skin_cache_key_includes_house_color() {
+        let red = compose_rig_key("AVTank", 0, true, [1.0, 0.0, 0.0, 1.0]);
+        let blue = compose_rig_key("AVTank", 0, true, [0.0, 0.0, 1.0, 1.0]);
+        assert_ne!(red, blue, "red and blue rigs must not share baked strips");
+        let rigid_red = compose_rig_key("AVTank", 0, true, [1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(red, rigid_red);
+        // Non-field-skin keys remain color-independent.
+        let plain_a = compose_rig_key("AVTank", 0, false, [1.0, 0.0, 0.0, 1.0]);
+        let plain_b = compose_rig_key("AVTank", 0, false, [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(plain_a, plain_b);
+    }
+
 }

@@ -494,11 +494,7 @@ impl CnCGameEngine {
                     formation_id: o.formation_id,
                     // C++ Drawable captions are explicit beacon text; authored
                     // Object names are not captions.
-                    caption: crate::command_executor::host_beacon_caption(
-                        &self.game_logic,
-                        crate::game_logic::ObjectId(o.id.0),
-                    )
-                    .unwrap_or_default(),
+                    caption: o.beacon_caption.clone().unwrap_or_default(),
                     module_admission: direct
                         .receiving_client_template
                         .as_ref()

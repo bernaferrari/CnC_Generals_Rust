@@ -602,14 +602,15 @@ impl CnCGameEngine {
                     {
                         let wind = scene.world_env.terrain_motion.wind();
                         let wall = |x, y| grid.is_point_on_wall(glam::Vec3::new(x, 0., y));
-                        // Resolve visibility once, only if a plume actually hits a building.
-                        let shelters = std::cell::OnceCell::<std::collections::HashSet<_>>::new();
+                        // Resolve every visible shelter hull once per frame;
+                        // the per-particle probe then tests swept hulls
+                        // directly instead of walking the partition manager.
+                        let shelter_hulls = self.game_logic
+                            .collect_visible_shelter_hulls(scene.visible_shelters());
                         let clear = |from: glam::Vec3, to: glam::Vec3| {
                             use glam::Vec3Swizzles;
                             grid.particle_drift_clear(&terrain, from, to)
-                                && self.game_logic.airflow_clear(from.xzy(), to.xzy(), |id| {
-                                    shelters.get_or_init(|| scene.visible_shelters().collect()).contains(&id)
-                                })
+                                && shelter_hulls.airflow_clear(from.xzy(), to.xzy())
                         };
                         let air = map.surface_airflow(wind).with_wings(scene.wing_wakes());
                         let thermal = |pos: glam::Vec3| {

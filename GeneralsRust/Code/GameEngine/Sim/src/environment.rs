@@ -927,6 +927,25 @@ impl EnvironmentField {
         support: impl FnOnce() -> Option<(Receiver, f32)>,
         clear: impl FnOnce(f32) -> bool,
     ) -> Option<EnvSample> {
+        // Exact cold-field fast path: a cell with heat > 0 can never leave
+        // `active` (retirement requires exact zero heat), and upper floors
+        // are tiny, so when nothing anywhere is hot every thermal_on below
+        // would return None. Larger active frontiers fall through to the
+        // normal exact evaluation rather than scanning per particle.
+        let upper_hot = self
+            .upper
+            .iter()
+            .any(|floor| floor.cells.values().any(|c| c.heat > 0.));
+        if !upper_hot {
+            let terrain_hot = if self.active.len() <= 128 {
+                self.active.iter().any(|&i| self.cells[i].heat > 0.)
+            } else {
+                true
+            };
+            if !terrain_hot {
+                return None;
+            }
+        }
         let hot_floor = !self.upper.is_empty() && {
             let (indices, _) = self.sample_cells(Vec2::new(point.x, point.z));
             self.upper.iter().any(|floor| indices.iter().any(|i| {

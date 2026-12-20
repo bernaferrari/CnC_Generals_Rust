@@ -286,11 +286,55 @@ impl RenderPipeline {
 
         let mut cached_to_graphics = 0usize;
         let mut stats = ModelPrewarmStats::default();
+        let mut prewarm_texture_names: Vec<String> = Vec::new();
 
         if let Some(asset_manager_arc) = self.forward_pass.application_assets.as_ref() {
             match asset_manager_arc.lock() {
                 Ok(mut asset_manager) => {
                     stats = asset_manager.prewarm_object_models_blocking(candidates.iter());
+                    // C++ loads every condition-state model of a used template up
+                    // front. Damage transitions mid-combat must not be the first
+                    // time a `_D`/`_E`/`_R` variant mesh or texture is fetched.
+                    let mut variant_names = Vec::new();
+                    let mut variant_seen = HashSet::new();
+                    for template in &candidates {
+                        let Some(definition) = asset_manager.get_object_definition(template) else {
+                            continue;
+                        };
+                        for module in &definition.draw_modules {
+                            for state in &module.condition_states {
+                                if let crate::assets::ini_parser::AuthoredConditionModel::Named(model) =
+                                    &state.model
+                                {
+                                    let key = model.to_ascii_lowercase();
+                                    if !model.trim().is_empty() && variant_seen.insert(key) {
+                                        variant_names.push(model.clone());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !variant_names.is_empty() {
+                        asset_manager.prewarm_object_models_blocking(variant_names.iter());
+                    }
+                    let mut texture_seen = HashSet::new();
+                    let mut collect_model_textures = |asset_manager: &crate::assets::AssetManager,
+                                                      name: &str| {
+                        if let Some(model) = asset_manager.get_cached_model(name) {
+                            for texture in &model.texture_names {
+                                let key = texture.to_ascii_lowercase();
+                                if !texture.trim().is_empty() && texture_seen.insert(key) {
+                                    prewarm_texture_names.push(texture.clone());
+                                }
+                            }
+                        }
+                    };
+                    for name in candidates.iter().chain(variant_names.iter()) {
+                        collect_model_textures(&asset_manager, name);
+                        if let Some(resolved) = asset_manager.get_model_for_object(name) {
+                            collect_model_textures(&asset_manager, &resolved);
+                        }
+                    }
                     for name in &candidates {
                         if let Some(model) = asset_manager.get_cached_model(name) {
                             let resolved_name = asset_manager
@@ -303,10 +347,21 @@ impl RenderPipeline {
                             cached_to_graphics += 1;
                         }
                     }
+                    // Damage variants render through the same graphics cache.
+                    for name in &variant_names {
+                        if let Some(model) = asset_manager.get_cached_model(name) {
+                            graphics_system.cache_model(name.clone(), model);
+                        }
+                    }
                 }
                 Err(_) => {
                     warn!("Startup model prewarm skipped: asset manager mutex poisoned");
                 }
+            }
+        }
+        if !prewarm_texture_names.is_empty() {
+            if let Err(e) = self.prewarm_textures_blocking(prewarm_texture_names.iter()) {
+                warn!("Startup texture prewarm failed: {e}");
             }
         }
 

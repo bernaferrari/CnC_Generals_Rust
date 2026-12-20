@@ -313,6 +313,11 @@ impl TerrainRegions {
         grid_height: impl FnOnce() -> Option<f32>,
     ) -> Option<WaterSurface> {
         let query = ICoord3D::new((x + 0.5).floor() as Int, (y + 0.5).floor() as Int, 0);
+        // Point-in-polygon tests cost per trigger per query; with no water
+        // areas at all the polygon select below is exactly the grid fallback.
+        if !self.trigger_areas.get_triggers().iter().any(|t| t.is_water_area()) {
+            return select_water_surface(std::iter::empty(), grid_height);
+        }
         let polygons = self
             .trigger_areas
             .get_triggers()

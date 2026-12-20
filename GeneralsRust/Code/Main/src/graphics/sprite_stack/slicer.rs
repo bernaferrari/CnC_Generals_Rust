@@ -25,7 +25,7 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 
 /// Current disk cache schema version. Increment whenever slicing layout changes.
-pub const SLICE_CACHE_SCHEMA_VERSION: u32 = 5;
+pub const SLICE_CACHE_SCHEMA_VERSION: u32 = 6;
 
 // W3D faction vehicle families, including civilian tractors and dozers.
 pub(crate) fn vehicle_stack(name: &str) -> bool {
@@ -195,66 +195,75 @@ pub(super) fn gameplay_to_render_axis() -> Mat4 {
     )
 }
 
-/// Check if a pixel in a `ZHC*` texture matches the Generals house-color livery mask.
-///
-/// - `ZHCA*`: alpha channel marks house-color pixels (`alpha < 250 && alpha > 16`).
-/// - `ZHCD*` / `ZHC*`: top-row 16-entry palette or bright neutral white/grey key.
+/// True when the texture leaf name is a `ZHCA*` alpha-weighted house-color texture.
 #[inline]
-fn is_zhc_house_pixel(tex_name: &str, texel: [u8; 4], palette: &[[u8; 3]]) -> bool {
+fn is_zhca_texture(tex_name: &str) -> bool {
     let leaf = tex_name
         .rsplit(['/', '\\'])
         .next()
         .unwrap_or(tex_name)
         .trim();
-    if leaf.len() >= 4 && leaf[..4].eq_ignore_ascii_case("ZHCA") {
-        return texel[3] > 16 && texel[3] < 245;
+    leaf.len() >= 4 && leaf[..4].eq_ignore_ascii_case("ZHCA")
+}
+
+/// Check if a pixel in a `ZHC*` texture matches the Generals house-color livery mask.
+///
+/// - `ZHCA*`: C++ `remapAlphaTexture32Bit` uses `pixelAlpha = 255 - alpha` as the
+///   house-color blend weight, so `alpha == 0` is fully house-colored. Every texel
+///   with a strong weight (`alpha < 245`) is a house pixel; fully opaque `alpha`
+///   245..=255 keeps the base art.
+/// - `ZHCD*` / `ZHC*`: top-row 16-entry palette or bright neutral white/grey key.
+///
+/// Returns the matched palette index for top-row hits so the neutral stored
+/// luminance can follow `HOUSE_COLOR_SCALE` shading like the C++ remap.
+#[inline]
+fn zhc_house_pixel_index(tex_name: &str, texel: [u8; 4], palette: &[[u8; 3]]) -> Option<Option<usize>> {
+    if is_zhca_texture(tex_name) {
+        return if texel[3] < 245 { Some(None) } else { None };
     }
     if !palette.is_empty() {
         let r = texel[0] as i32;
         let g = texel[1] as i32;
         let b = texel[2] as i32;
-        for p in palette {
-            if (r - p[0] as i32).abs() <= 6
-                && (g - p[1] as i32).abs() <= 6
-                && (b - p[2] as i32).abs() <= 6
+        // DXT compression jitter on the authored palette colors: the C++ match is
+        // exact on lossless art, but decoded DXT rows drift a few steps per channel.
+        for (index, p) in palette.iter().enumerate() {
+            if (r - p[0] as i32).abs() <= 14
+                && (g - p[1] as i32).abs() <= 14
+                && (b - p[2] as i32).abs() <= 14
             {
-                return true;
+                return Some(Some(index));
             }
         }
-        return false;
+        return None;
     }
     let r = texel[0] as i32;
     let g = texel[1] as i32;
     let b = texel[2] as i32;
     let max_c = r.max(g).max(b);
     let min_c = r.min(g).min(b);
-    max_c >= 190 && (max_c - min_c) <= 16
+    if max_c >= 190 && (max_c - min_c) <= 16 { Some(None) } else { None }
 }
 
 /// Extract the top-row 16-color ZHC palette if present (C++ `W3DAssetManager::Remap_Palette`).
+///
+/// The palette strip is authored, not heuristic: any `ZHC*` texture carries its
+/// remap ramp in row 0 columns 0..16. Only uniform/blank rows (failed decodes or
+/// placeholder art) are rejected.
 fn extract_zhc_top_row_palette(tex: &DecodedRgbaTexture) -> Vec<[u8; 3]> {
     if tex.width < 16 || tex.height < 2 || tex.rgba.len() < 16 * 4 {
         return Vec::new();
     }
-    // Generals ZHC palette strips store a descending luminance ramp in row 0, columns 0..16.
     let mut ramp = Vec::with_capacity(16);
-    let mut prev_luma = 256i32;
-    let mut monotonic = true;
     for x in 0..16usize {
         let off = x * 4;
-        let rgb = [tex.rgba[off], tex.rgba[off + 1], tex.rgba[off + 2]];
-        let luma = (rgb[0] as i32 * 77 + rgb[1] as i32 * 150 + rgb[2] as i32 * 29) >> 8;
-        if x > 0 && luma > prev_luma + 12 {
-            monotonic = false;
-            break;
-        }
-        prev_luma = luma;
-        ramp.push(rgb);
+        ramp.push([tex.rgba[off], tex.rgba[off + 1], tex.rgba[off + 2]]);
     }
-    if monotonic && prev_luma < 140 {
-        ramp
-    } else {
+    let uniform = ramp.iter().all(|rgb| *rgb == ramp[0]);
+    if uniform {
         Vec::new()
+    } else {
+        ramp
     }
 }
 
@@ -491,6 +500,10 @@ fn solidify_slice_interiors(rgba: &mut [u8], slice_w: usize, slice_h: usize, sli
                 let sum = u16::from(line[4 * left + c]) + u16::from(line[4 * right + c]);
                 fill[c] = ((sum / 2) * 3 / 4) as u8;
             }
+            // Interior of a house-color surface is house-colored too: propagate
+            // the tag sentinel from either enclosing edge instead of flattening
+            // it to ordinary opaque.
+            fill[3] = line[4 * left + 3].min(line[4 * right + 3]);
             for x in left + 1..right {
                 let (lo, hi) = columns[x];
                 if lo < y && y < hi && line[x * 4 + 3] == 0 {
@@ -779,15 +792,24 @@ pub fn slice_w3d_mesh_with_textures<'a>(
                     .map(|tex| tex.sample_nearest(uv))
                     .unwrap_or([255, 255, 255, 255]);
                 let tex_alpha = (texel[3] as f32 / 255.0) * color.w;
-                if tex_alpha < alpha_cutout_threshold {
+                // `ZHCA*` alpha is a house-color blend weight, not transparency:
+                // C++ forces remapped output opaque, so these texels never cut out.
+                let zhca_face = face_tex_name.is_some_and(is_zhca_texture);
+                if !zhca_face && tex_alpha < alpha_cutout_threshold {
                     return;
                 }
 
                 // Crisp directional top/side shading relief (vertical AO is applied once in WGSL).
                 let top_light = 0.86 + 0.16 * normal.y.clamp(-0.6, 1.0);
-                let house_pixel = livery
-                    || (face_is_zhc
-                        && face_tex_name.is_some_and(|n| is_zhc_house_pixel(n, texel, zhc_pal)));
+                let zhc_match = if face_is_zhc {
+                    face_tex_name.and_then(|n| zhc_house_pixel_index(n, texel, zhc_pal))
+                } else {
+                    None
+                };
+                // C++ only remaps when the texture carries the house-color
+                // channel: livery meshes (HOUSECOLOR vertex material) or a
+                // matched ZHC texel, never one without the other.
+                let house_pixel = livery || zhc_match.is_some();
                 let out_alpha = if house_pixel {
                     tagged_house_color = true;
                     HOUSE_COLOR_ALPHA_TAG
@@ -795,13 +817,23 @@ pub fn slice_w3d_mesh_with_textures<'a>(
                     255u8
                 };
 
-                let (r, g, b) = if livery {
-                    // Store neutral luminance for HOUSECOLOR meshes so faction tint stays pure.
-                    let lum = ((texel[0] as f32 * 0.299
-                        + texel[1] as f32 * 0.587
-                        + texel[2] as f32 * 0.114)
-                        * top_light)
-                        .clamp(80.0, 245.0) as u8;
+                let (r, g, b) = if house_pixel {
+                    // Store neutral luminance so faction tint stays pure — the
+                    // authored placeholder blue/green never reaches the slice.
+                    let lum = if let Some(Some(pal_idx)) = zhc_match {
+                        let scale = crate::graphics::render_item::HOUSE_COLOR_SCALE
+                            .get(pal_idx)
+                            .copied()
+                            .unwrap_or(255) as f32
+                            / 255.0;
+                        (scale * 255.0 * top_light).clamp(80.0, 245.0) as u8
+                    } else {
+                        ((texel[0] as f32 * 0.299
+                            + texel[1] as f32 * 0.587
+                            + texel[2] as f32 * 0.114)
+                            * top_light)
+                            .clamp(80.0, 245.0) as u8
+                    };
                     (lum, lum, lum)
                 } else {
                     (

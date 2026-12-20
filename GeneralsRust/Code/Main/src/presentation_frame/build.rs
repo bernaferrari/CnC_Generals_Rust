@@ -583,6 +583,20 @@ impl PresentationFrame {
         let mut object_poses = std::collections::HashMap::new();
         let mut beacon_templates = game_engine::common::fast_hash::FxHashMap::default();
         let mut dock_joints = Vec::new();
+        // One terrain read guard serves every object in the loop: sampling
+        // takes the same world-services RwLock per object otherwise.
+        let terrain_owner = logic.world_services.terrain();
+        let terrain_guard = crate::read_or_recover(terrain_owner);
+        let terrain_geometry = terrain_guard.geometry();
+        // Infantry-heavy rosters repeat identical template/condition and
+        // player lookups; memoize per frame keyed by template identity.
+        let mut draw_model_memo: game_engine::common::fast_hash::FxHashMap<
+            (usize, &str, u128),
+            std::sync::Arc<[crate::assets::AuthoredDrawModel]>,
+        > = game_engine::common::fast_hash::FxHashMap::default();
+        let mut house_color_memo: game_engine::common::fast_hash::FxHashMap<u32, Option<[f32; 4]>> =
+            game_engine::common::fast_hash::FxHashMap::default();
+        let beacons_empty = logic.beacon_client.is_empty();
         for (obj, fow_visibility, drawable_shroud) in frozen_object_shrouds {
             // These facts also belong to registered Objects with hidden meshes.
             if obj.structure_topple_data.is_some() {
@@ -697,7 +711,15 @@ impl PresentationFrame {
             };
             let model_condition_bits =
                 super::live_draw_source::current_base_condition_bits(logic, obj);
-            let draw_models = obj
+            let draw_memo_key = (
+                std::ptr::from_ref(obj.get_template()) as usize,
+                obj.template_name.as_str(),
+                model_condition_bits,
+            );
+            let draw_models = if let Some(memoed) = draw_model_memo.get(&draw_memo_key) {
+                memoed.clone()
+            } else {
+                let resolved: std::sync::Arc<[crate::assets::AuthoredDrawModel]> = obj
                 .get_template()
                 .authored_draw_models_for_conditions(model_condition_bits)
                 .unwrap_or_else(|| {
@@ -720,6 +742,9 @@ impl PresentationFrame {
                     )
                     .into()
                 });
+                draw_model_memo.insert(draw_memo_key, resolved.clone());
+                resolved
+            };
             let model_key = draw_models.first().map(|model| model.model_key.clone());
             // Wave 75: freeze mesh scale residual (common combat = 1.0; CINE/weapon peels).
             let mesh_scale = obj.drawable_instance_scale;
@@ -735,7 +760,10 @@ impl PresentationFrame {
             // Wave 77: freeze ground-height residual at object XY (sample or default-0).
             let pos = obj.get_position();
             let (ground_height, ground_height_from_terrain) =
-                sample_presentation_ground_height(logic, pos);
+                match logic.terrain_height_with_geometry(pos, terrain_geometry) {
+                    Some(h) if h.is_finite() => (h, true),
+                    _ => (super::lasers::PRESENTATION_DEFAULT_GROUND_HEIGHT, false),
+                };
             // Freeze the exact source module identity used by the selected
             // special-power command.  The UI must not rediscover this from a
             // structure basename after the logic snapshot has been taken.
@@ -834,7 +862,11 @@ impl PresentationFrame {
                             })
                             .is_some_and(|rule| rule.damage_type == generals_sim::damage::DamageType::Flame)
                 }),
-                beacon_caption: crate::command_executor::host_beacon_caption(logic, obj.id),
+                beacon_caption: if beacons_empty {
+                    None
+                } else {
+                    crate::command_executor::host_beacon_caption(logic, obj.id)
+                },
                 is_beacon,
                 team: garrison_apparent_team,
                 owner_player_id: obj.owner_player_id,
@@ -846,15 +878,23 @@ impl PresentationFrame {
                         if let Some(dt) = obj.disguise_as_team {
                             dt.get_color()
                         } else {
-                            logic
-                                .player_house_color_rgba(obj.owner_player_id)
+                            obj.owner_player_id
+                                .and_then(|owner| {
+                                    *house_color_memo
+                                        .entry(owner)
+                                        .or_insert_with(|| logic.player_house_color_rgba(Some(owner)))
+                                })
                                 .unwrap_or(obj.team_color)
                         }
                     } else {
                         // C++ getIndicatorColor: controlling player's house color,
                         // so same-faction slots and captured units recolor.
-                        logic
-                            .player_house_color_rgba(obj.owner_player_id)
+                        obj.owner_player_id
+                            .and_then(|owner| {
+                                *house_color_memo
+                                    .entry(owner)
+                                    .or_insert_with(|| logic.player_house_color_rgba(Some(owner)))
+                            })
                             .unwrap_or(obj.team_color)
                     }
                 },

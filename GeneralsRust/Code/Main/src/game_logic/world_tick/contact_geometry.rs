@@ -212,7 +212,85 @@ impl TrafficShape {
     }
 }
 
+/// Pre-resolved visible shelter hulls for one frame of particle airflow
+/// probes. Resolving `structure_hull` once per visible shelter replaces the
+/// per-particle partition sweep through every nearby moving unit: a blocker
+/// must be both a structure and visible, and visibility is exactly membership
+/// in this set, so the per-entry swept test is identical to
+/// `GameLogic::airflow_clear`.
+pub(crate) struct VisibleShelterHulls {
+    combined_min: Vec3,
+    combined_max: Vec3,
+    entries: Vec<(Vec3, Vec3, Hull)>,
+}
+
+impl VisibleShelterHulls {
+    /// Exact parity with `GameLogic::airflow_clear` for the visibility set
+    /// these hulls were collected from.
+    pub(crate) fn airflow_clear(&self, from: Vec3, to: Vec3) -> bool {
+        if !from.is_finite() || !to.is_finite() {
+            return false;
+        }
+        if from == to {
+            return true;
+        }
+        if self.entries.is_empty() {
+            return true;
+        }
+        let pad = Vec3::splat(0.005);
+        let probe = Hull { center: from, axes: [Vec3::X, Vec3::Z], half: pad, round: true };
+        let travel = to - from;
+        // Conservative combined-AABB reject: the ray cannot hit any entry
+        // when it misses the union box inflated by the probe padding.
+        let mid = (self.combined_min + self.combined_max) * 0.5;
+        let combined = Hull {
+            center: mid,
+            axes: [Vec3::X, Vec3::Z],
+            half: (self.combined_max - self.combined_min) * 0.5 + pad,
+            round: false,
+        };
+        if probe.hit(combined, travel).is_none() {
+            return true;
+        }
+        !self.entries.iter().any(|(min, max, hull)| {
+            let entry_box = Hull {
+                center: (*min + *max) * 0.5,
+                axes: [Vec3::X, Vec3::Z],
+                half: (*max - *min) * 0.5,
+                round: false,
+            };
+            probe.hit(entry_box, travel).is_some() && probe.hit(*hull, travel).is_some()
+        })
+    }
+}
+
 impl super::super::GameLogic {
+    /// Resolve `structure_hull` once per visible shelter and union a
+    /// conservative world-space AABB per rotated hull. Entries keep the
+    /// exact hull for the swept probe test.
+    pub(crate) fn collect_visible_shelter_hulls(
+        &self,
+        ids: impl IntoIterator<Item = super::super::ObjectId>,
+    ) -> VisibleShelterHulls {
+        let pad = Vec3::splat(0.005);
+        let mut entries = Vec::new();
+        let mut combined_min = Vec3::splat(f32::INFINITY);
+        let mut combined_max = Vec3::splat(f32::NEG_INFINITY);
+        for id in ids {
+            let Some(hull) = self.structure_hull(id) else { continue };
+            let extent = hull.axes[0].abs() * hull.half.x
+                + hull.axes[1].abs() * hull.half.z
+                + Vec3::Y * hull.half.y
+                + pad;
+            let min = hull.center - extent;
+            let max = hull.center + extent;
+            combined_min = combined_min.min(min);
+            combined_max = combined_max.max(max);
+            entries.push((min, max, hull));
+        }
+        VisibleShelterHulls { combined_min, combined_max, entries }
+    }
+
     // Only recover an existing gun-to-gun penetration. If both chassis
     // are pinned, steer the muzzle toward the nearer free side. Try the
     // opposite direction if another obstacle closes the first arc.
@@ -851,4 +929,61 @@ mod tests {
             assert_eq!(wall.separation(disc, delta + n * 0.1), Vec3::ZERO);
         }
     }
+
+    #[test]
+    fn visible_shelter_hulls_match_swept_hull_semantics() {
+        // A 20x10x20 structure centered at (50, 10, 50) with axes aligned.
+        let hull = Hull {
+            center: Vec3::new(50., 10., 50.),
+            axes: [Vec3::X, Vec3::Z],
+            half: Vec3::new(10., 10., 10.),
+            round: false,
+        };
+        let entries = {
+            let pad = Vec3::splat(0.005);
+            let extent = hull.axes[0].abs() * hull.half.x
+                + hull.axes[1].abs() * hull.half.z
+                + Vec3::Y * hull.half.y
+                + pad;
+            vec![(hull.center - extent, hull.center + extent, hull)]
+        };
+        let hulls = VisibleShelterHulls {
+            combined_min: entries[0].0,
+            combined_max: entries[0].1,
+            entries,
+        };
+        let probe_at = |from: Vec3, to: Vec3| {
+            let probe = Hull {
+                center: from,
+                axes: [Vec3::X, Vec3::Z],
+                half: Vec3::splat(0.005),
+                round: true,
+            };
+            probe.hit(hull, to - from).is_some()
+        };
+        // Blocked: a ray straight through the structure body.
+        let from = Vec3::new(20., 10., 50.);
+        let to = Vec3::new(80., 10., 50.);
+        assert!(probe_at(from, to), "fixture ray must hit the raw hull");
+        assert!(!hulls.airflow_clear(from, to), "blocked ray must not clear");
+        // Clear: a ray passing high above the roof.
+        let over = Vec3::new(80., 60., 50.);
+        let over_from = Vec3::new(20., 60., 50.);
+        assert_eq!(hulls.airflow_clear(over_from, over), !probe_at(over_from, over));
+        assert!(hulls.airflow_clear(over_from, over));
+        // Clear: a ray that misses the combined AABB entirely.
+        assert!(hulls.airflow_clear(Vec3::new(-100., 10., -100.), Vec3::new(-50., 10., -50.)));
+        // Degenerate and non-finite parity with GameLogic::airflow_clear.
+        assert!(hulls.airflow_clear(from, from));
+        assert!(!hulls.airflow_clear(Vec3::NAN, to));
+        assert!(!hulls.airflow_clear(from, Vec3::NAN));
+        // Empty entry set clears everything.
+        let empty = VisibleShelterHulls {
+            combined_min: Vec3::ZERO,
+            combined_max: Vec3::ZERO,
+            entries: Vec::new(),
+        };
+        assert!(empty.airflow_clear(from, to));
+    }
+
 }
