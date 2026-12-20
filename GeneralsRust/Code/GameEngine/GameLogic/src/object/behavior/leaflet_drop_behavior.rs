@@ -20,91 +20,7 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-#[derive(Clone, Debug)]
-pub struct LeafletDropBehaviorModuleData {
-    pub base: BehaviorModuleData,
-    pub delay_frames: UnsignedInt,
-    pub disabled_duration: UnsignedInt,
-    pub radius: Real,
-    pub leaflet_fx_particle_system: Option<AsciiString>,
-}
-
-impl Default for LeafletDropBehaviorModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            delay_frames: 1,
-            disabled_duration: 0,
-            radius: 60.0,
-            leaflet_fx_particle_system: None,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(LeafletDropBehaviorModuleData, base);
-
-impl LeafletDropBehaviorModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, LEAFLET_DROP_BEHAVIOR_FIELDS)
-    }
-}
-
-fn parse_duration_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(UnsignedInt),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    setter(INI::parse_duration_unsigned_int(required_value(tokens)?)?);
-    Ok(())
-}
-
-use super::behavior_module::required_ini_value as required_value;
-
-fn parse_real_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(Real),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    setter(INI::parse_real(required_value(tokens)?)?);
-    Ok(())
-}
-
-fn parse_leaflet_fx_particle_system(
-    _ini: &mut INI,
-    data: &mut LeafletDropBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    if token.eq_ignore_ascii_case("NONE") {
-        data.leaflet_fx_particle_system = None;
-    } else {
-        data.leaflet_fx_particle_system = Some(AsciiString::from(token));
-    }
-    Ok(())
-}
-
-const LEAFLET_DROP_BEHAVIOR_FIELDS: &[FieldParse<LeafletDropBehaviorModuleData>] = &[
-    FieldParse {
-        token: "Delay",
-        parse: |ini, data, tokens| {
-            parse_duration_field(ini, &mut |v| data.delay_frames = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "DisabledDuration",
-        parse: |ini, data, tokens| {
-            parse_duration_field(ini, &mut |v| data.disabled_duration = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "AffectRadius",
-        parse: |ini, data, tokens| parse_real_field(ini, &mut |v| data.radius = v, tokens),
-    },
-    FieldParse {
-        token: "LeafletFXParticleSystem",
-        parse: parse_leaflet_fx_particle_system,
-    },
-];
+pub use generals_sim::object::leaflet_drop_behavior::LeafletDropBehaviorModuleData;
 
 /// C++ `distCalcProc_BoundaryAndBoundary_3D` for LeafletDropBehavior's point
 /// query: the source Object is passed as a raw position, so only the victim is
@@ -303,17 +219,11 @@ mod tests {
         let mut data = LeafletDropBehaviorModuleData::default();
         let mut ini = INI::new();
 
-        parse_duration_field(&mut ini, &mut |v| data.delay_frames = v, &["=", "1000ms"])
-            .expect("delay");
-        parse_duration_field(
-            &mut ini,
-            &mut |v| data.disabled_duration = v,
-            &["=", "2500ms"],
-        )
-        .expect("disabled duration");
-        parse_real_field(&mut ini, &mut |v| data.radius = v, &["=", "90.5f"]).expect("radius");
-        parse_leaflet_fx_particle_system(&mut ini, &mut data, &["=", "LeafletFX"])
-            .expect("particle system");
+        let fields = generals_sim::object::leaflet_drop_behavior::LEAFLET_DROP_BEHAVIOR_FIELDS;
+        (fields[0].parse)(&mut ini, &mut data, &["=", "1000ms"]).expect("delay");
+        (fields[1].parse)(&mut ini, &mut data, &["=", "2500ms"]).expect("disabled duration");
+        (fields[2].parse)(&mut ini, &mut data, &["=", "90.5f"]).expect("radius");
+        (fields[3].parse)(&mut ini, &mut data, &["=", "LeafletFX"]).expect("particle system");
 
         assert_eq!(data.delay_frames, 30);
         assert_eq!(data.disabled_duration, 75);
@@ -329,12 +239,12 @@ mod tests {
         let mut data = LeafletDropBehaviorModuleData::default();
         let mut ini = INI::new();
 
-        let err =
-            parse_duration_field(&mut ini, &mut |_| {}, &["="]).expect_err("missing duration");
+        let fields = generals_sim::object::leaflet_drop_behavior::LEAFLET_DROP_BEHAVIOR_FIELDS;
+        let err = (fields[0].parse)(&mut ini, &mut data, &["="]).expect_err("missing duration");
         assert!(matches!(err, INIError::InvalidData));
 
         data.leaflet_fx_particle_system = Some(AsciiString::from("LeafletFX"));
-        parse_leaflet_fx_particle_system(&mut ini, &mut data, &["=", "NONE"]).expect("none");
+        (fields[3].parse)(&mut ini, &mut data, &["=", "NONE"]).expect("none");
         assert!(data.leaflet_fx_particle_system.is_none());
     }
 

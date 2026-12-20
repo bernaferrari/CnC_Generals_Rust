@@ -26,26 +26,7 @@ fn stream_object_missing(object_id: crate::common::ObjectID) -> bool {
     object_id == crate::common::INVALID_ID
 }
 
-#[derive(Clone, Debug)]
-pub struct ProjectileStreamUpdateModuleData {
-    pub base: BehaviorModuleData,
-}
-
-impl Default for ProjectileStreamUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(ProjectileStreamUpdateModuleData, base);
-
-impl ProjectileStreamUpdateModuleData {
-    pub fn parse_from_ini(&mut self, _ini: &mut INI) -> Result<(), INIError> {
-        Ok(())
-    }
-}
+pub use generals_sim::object::projectile_stream_update::ProjectileStreamUpdateModuleData;
 
 pub struct ProjectileStreamUpdate {
     object_id: ObjectID,

@@ -30,24 +30,7 @@ fn decal_is_empty(decal: &RadiusDecal) -> bool {
     decal.radius <= 0.0
 }
 
-/// INI-configurable data for RadiusDecalUpdate
-#[derive(Clone, Debug)]
-pub struct RadiusDecalUpdateModuleData {
-    pub base: BehaviorModuleData,
-    // Commented out in C++ original - kept for parity:
-    // pub delivery_decal_template: RadiusDecalTemplate,
-    // pub delivery_decal_radius: Real,
-}
-
-impl Default for RadiusDecalUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(RadiusDecalUpdateModuleData, base);
+pub use generals_sim::object::radius_decal_update::RadiusDecalUpdateModuleData;
 
 /// RadiusDecalUpdate - manages terrain radius decals for visual feedback
 pub struct RadiusDecalUpdate {
