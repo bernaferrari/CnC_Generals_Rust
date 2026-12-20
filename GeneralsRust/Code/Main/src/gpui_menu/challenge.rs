@@ -40,7 +40,10 @@ impl RosterKeys {
         }
         let Some(i) = roster_target(key, current, self.columns.into(), self.handles.len(),
             |i| self.handles[i].is_some()) else { return false };
-        self.handles[i].as_ref().unwrap().focus(window, cx);
+        let Some(handle) = self.handles.get(i).and_then(Option::as_ref) else {
+            return false;
+        };
+        handle.focus(window, cx);
         if let Some(tile) = self.grid.bounds_for_item(i) {
             let bounds = self.body.bounds();
             let mut offset = self.body.offset();

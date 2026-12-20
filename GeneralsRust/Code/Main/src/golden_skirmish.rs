@@ -1064,10 +1064,11 @@ fn fight_with_assault_force(
 
         realistic_speed_ok &= assault_speeds_are_authored(logic, &live);
         // Keep a live focus through approach and firing until a defender intervenes.
-        let focus_still_alive = focus_target
-            .and_then(|id| logic.host_object(id))
-            .map(|o| is_hostile_map_object(logic, o))
-            .unwrap_or(false);
+        let focus_alive = focus_target.filter(|id| {
+            logic
+                .host_object(*id)
+                .is_some_and(|o| is_hostile_map_object(logic, o))
+        });
         // A player answers armed defenders before resuming the building:
         // a squad on an explicit AttackObject never retaliates on its own
         // (C++ AIAttackState keeps its victim), so the harness retargets.
@@ -1084,8 +1085,8 @@ fn fight_with_assault_force(
             .flatten();
         let tid = if let Some(threat) = threat {
             threat
-        } else if focus_still_alive {
-            focus_target.unwrap()
+        } else if let Some(focus) = focus_alive {
+            focus
         } else {
             let primary_alive = primary_target.filter(|id| {
                 logic

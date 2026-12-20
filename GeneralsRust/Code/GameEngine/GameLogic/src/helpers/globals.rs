@@ -249,12 +249,3 @@ pub(crate) fn map_time_of_day(value: IniTimeOfDay) -> TimeOfDay {
         IniTimeOfDay::Afternoon => TimeOfDay::Day,
     }
 }
-
-fn map_audio_time_of_day(value: TimeOfDay) -> EngineTimeOfDay {
-    match value {
-        TimeOfDay::Morning => EngineTimeOfDay::Morning,
-        TimeOfDay::Evening => EngineTimeOfDay::Evening,
-        TimeOfDay::Night => EngineTimeOfDay::Night,
-        TimeOfDay::Day => EngineTimeOfDay::Day,
-    }
-}

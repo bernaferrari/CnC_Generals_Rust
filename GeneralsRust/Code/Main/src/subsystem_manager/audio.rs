@@ -144,8 +144,8 @@ impl BattleMix {
                 overlap += near * (1. - age(sound) / WINDOW) * sound.gain;
             }
         }
-        let mut name = if self.recent.len() == LIMIT {
-            self.recent.pop_front().unwrap().name
+        let mut name = if self.recent.len() >= LIMIT {
+            self.recent.pop_front().map(|sound| sound.name).unwrap_or_default()
         } else {
             String::new()
         };

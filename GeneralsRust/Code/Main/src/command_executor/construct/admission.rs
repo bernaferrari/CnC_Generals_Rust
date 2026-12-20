@@ -32,11 +32,7 @@ impl GameLogic {
         }
         if !self
             .host_object(constructor)
-            .unwrap()
-            .dozer_tasks
-            .primary
-            .control
-            .initialized
+            .is_some_and(|object| object.dozer_tasks.primary.control.initialized)
         {
             return Err(generals_sim::GameLogicError::Configuration(
                 "Admitted Dozer constructor has no initialized primary owner".into(),

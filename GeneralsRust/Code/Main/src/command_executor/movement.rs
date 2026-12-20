@@ -613,8 +613,9 @@ impl<'a> CommandExecutor<'a> {
                 .iter()
                 .map(|wp| Vec3::new(wp.x + offset.x, wp.y, wp.z + offset.y))
                 .collect();
-            let goal = *unit_wps.last().unwrap();
-            let via = &unit_wps[..unit_wps.len().saturating_sub(1)];
+            let Some((&goal, via)) = unit_wps.split_last() else {
+                continue;
+            };
 
             let adjusts = self.game_logic.note_move_to_request_path(unit_id);
             let _ = self

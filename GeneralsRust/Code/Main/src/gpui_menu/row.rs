@@ -138,10 +138,13 @@ impl MenuView {
                 return render_briefing(briefing, &colors, compact);
             }
             MenuControl::ChallengeRoster(cards) => {
+                let Some(roster) = roster.as_ref() else {
+                    return div().into_any_element();
+                };
                 return render_challenge_roster(
                     cards,
                     revision,
-                    roster.as_ref().unwrap(),
+                    roster,
                     compact,
                     cx,
                 );

@@ -55,9 +55,9 @@ pub(crate) fn save_map_label_with_text(map: &str, fetch: impl Fn(&str) -> String
         let label = if label.is_empty() || label.starts_with("MISSING:") { side } else { label };
         return format!("{label} · Mission {}", mission - b'0');
     }
-    stem.split_whitespace().map(|word| {
+    stem.split_whitespace().filter_map(|word| {
         let mut chars = word.chars();
-        chars.next().unwrap().to_uppercase().chain(chars).collect::<String>()
+        Some(chars.next()?.to_uppercase().chain(chars).collect::<String>())
     }).collect::<Vec<_>>().join(" ")
 }
 
