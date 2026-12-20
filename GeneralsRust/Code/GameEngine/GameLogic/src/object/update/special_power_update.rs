@@ -7,10 +7,10 @@ use crate::common::science::{SCIENCE_INVALID, ScienceType};
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataRead};
 use crate::common::{NameKeyGenerator, UnsignedInt};
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::special_power_module::Waypoint;
 pub use generals_game_domain::command_options::SpecialPowerCommandOption;
+pub use generals_sim::object::special_power_update::SpecialPowerUpdateModuleData;
 
 /// Base special power update module
 #[derive(Debug, Clone)]
@@ -148,24 +148,6 @@ impl crate::modules::SpecialPowerUpdateInterface for SpecialPowerUpdateModule {
         false
     }
 }
-
-/// Module data for SpecialPowerUpdateModule
-#[derive(Debug, Clone)]
-pub struct SpecialPowerUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub extra_required_science: ScienceType,
-}
-
-impl Default for SpecialPowerUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            extra_required_science: SCIENCE_INVALID,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(SpecialPowerUpdateModuleData, base);
 
 /// Factory for SpecialPowerUpdateModule
 pub struct SpecialPowerUpdateModuleFactory;

@@ -4,7 +4,7 @@
 // Desc: Handles processing of unit special abilities.
 
 use crate::common::audio::AudioEventRts;
-use crate::common::{AsciiString, Coord3D, ParticleSystemTemplate};
+use crate::common::{AsciiString, Coord3D};
 
 // use game_engine::ini::IniField;
 use crate::common::science::{SCIENCE_INVALID, ScienceType};
@@ -28,7 +28,6 @@ use crate::modules::{
     BehaviorModuleInterface, PhysicsBehaviorExt, SpecialPowerCommandOptions,
     SpecialPowerModuleInterface, SpecialPowerUpdateInterface, UpdateModuleInterface,
 };
-use crate::object::behavior::behavior_module::BehaviorModuleData;
 // use crate::object::behavior::ObjectBehavior;
 use crate::command_button::CommandButton;
 use crate::helpers::TheThingFactory;
@@ -48,14 +47,14 @@ use crate::common::Color;
 use crate::common::ObjectStatusTypes;
 use crate::common::Relationship;
 use crate::path::PATHFIND_CELL_SIZE_F;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
+pub use generals_sim::object::special_ability_update::{
+    SPECIAL_ABILITY_HUGE_DISTANCE, SpecialAbilityUpdateModuleData,
+};
 use log::warn;
 use std::sync::RwLock;
 use std::sync::{Arc, Weak};
-
-const SPECIAL_ABILITY_HUGE_DISTANCE: Real = 10000000.0;
 
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,401 +65,6 @@ enum PackingState {
     Packed = 3,
     Unpacked = 4,
 }
-
-#[derive(Debug, Clone)]
-pub struct SpecialAbilityUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub special_object_name: AsciiString,
-    pub special_object_attach_to_bone_name: AsciiString,
-    pub special_power_template: Option<Arc<SpecialPowerTemplate>>,
-    pub start_ability_range: Real,
-    pub ability_abort_range: Real,
-    pub pack_unpack_variation_factor: Real,
-    pub flee_range_after_completion: Real,
-    pub effect_value: i32,
-    pub award_xp_for_triggering: i32,
-    pub skill_points_for_triggering: i32,
-    pub preparation_frames: u32,
-    pub persistent_prep_frames: u32,
-    pub effect_duration: u32,
-    pub max_special_objects: u32,
-    pub pack_time: u32,
-    pub unpack_time: u32,
-    pub pre_trigger_unstealth_frames: u32,
-    pub skip_packing_with_no_target: bool,
-    pub special_objects_persistent: bool,
-    pub unique_special_object_targets: bool,
-    pub special_objects_persist_when_owner_dies: bool,
-    pub flip_object_after_packing: bool,
-    pub flip_object_after_unpacking: bool,
-    pub always_validate_special_objects: bool,
-    pub do_capture_fx: bool,
-    pub lose_stealth_on_trigger: bool,
-    pub approach_requires_los: bool,
-    pub need_to_face_target: bool,
-    pub persistence_requires_recharge: bool,
-    pub pack_sound: Option<AudioEventRts>,
-    pub unpack_sound: Option<AudioEventRts>,
-    pub prep_sound_loop: Option<AudioEventRts>,
-    pub trigger_sound: Option<AudioEventRts>,
-    pub disable_fx_particle_system: Option<Arc<ParticleSystemTemplate>>,
-}
-
-crate::impl_behavior_module_data_via_base!(SpecialAbilityUpdateModuleData, base);
-
-impl Default for SpecialAbilityUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            special_object_name: AsciiString::new(),
-            special_object_attach_to_bone_name: AsciiString::new(),
-            special_power_template: None,
-            start_ability_range: SPECIAL_ABILITY_HUGE_DISTANCE,
-            ability_abort_range: SPECIAL_ABILITY_HUGE_DISTANCE,
-            pack_unpack_variation_factor: 0.0,
-            flee_range_after_completion: 0.0,
-            effect_value: 1,
-            award_xp_for_triggering: 0,
-            skill_points_for_triggering: -1,
-            preparation_frames: 0,
-            persistent_prep_frames: 0,
-            effect_duration: 0,
-            max_special_objects: 1,
-            pack_time: 0,
-            unpack_time: 0,
-            pre_trigger_unstealth_frames: 0,
-            skip_packing_with_no_target: false,
-            special_objects_persistent: false,
-            unique_special_object_targets: false,
-            special_objects_persist_when_owner_dies: false,
-            flip_object_after_packing: false,
-            flip_object_after_unpacking: false,
-            always_validate_special_objects: false,
-            do_capture_fx: false,
-            lose_stealth_on_trigger: false,
-            approach_requires_los: true,
-            need_to_face_target: true,
-            persistence_requires_recharge: false,
-            pack_sound: None,
-            unpack_sound: None,
-            prep_sound_loop: None,
-            trigger_sound: None,
-            disable_fx_particle_system: None,
-        }
-    }
-}
-
-impl SpecialAbilityUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, SPECIAL_ABILITY_UPDATE_FIELDS)
-    }
-}
-
-fn first_value_token<'a>(tokens: &'a [&'a str]) -> Option<&'a str> {
-    tokens
-        .iter()
-        .skip_while(|t| **t == "=")
-        .find(|t| !t.is_empty())
-        .copied()
-}
-
-fn parse_special_power_template(
-    _ini: &mut INI,
-    data: &mut SpecialAbilityUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    let name = AsciiString::from(value);
-    data.special_power_template =
-        crate::object::special_power_template::special_power_template_from_ini(_ini, &name);
-    Ok(())
-}
-
-fn parse_real_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(Real),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    setter(INI::parse_real(value)?);
-    Ok(())
-}
-
-fn parse_int_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(i32),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    setter(INI::parse_int(value)?);
-    Ok(())
-}
-
-fn parse_duration_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(UnsignedInt),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    setter(INI::parse_duration_unsigned_int(value)?);
-    Ok(())
-}
-
-fn parse_unsigned_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(UnsignedInt),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    setter(INI::parse_unsigned_int(value)?);
-    Ok(())
-}
-
-fn parse_bool_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(bool),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    setter(INI::parse_bool(value)?);
-    Ok(())
-}
-
-fn parse_ascii_string_field(
-    _ini: &mut INI,
-    target: &mut AsciiString,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    *target = AsciiString::from(value);
-    Ok(())
-}
-
-fn parse_audio_event_field(
-    _ini: &mut INI,
-    target: &mut Option<AudioEventRts>,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    if value.eq_ignore_ascii_case("none") {
-        *target = None;
-    } else {
-        *target = Some(AudioEventRts::new(value));
-    }
-    Ok(())
-}
-
-fn parse_particle_system_template_field(
-    _ini: &mut INI,
-    target: &mut Option<Arc<ParticleSystemTemplate>>,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    if value.eq_ignore_ascii_case("none") {
-        *target = None;
-        return Ok(());
-    }
-    let name = AsciiString::from(value);
-    *target = Some(Arc::new(ParticleSystemTemplate::new(name)));
-    Ok(())
-}
-
-const SPECIAL_ABILITY_UPDATE_FIELDS: &[FieldParse<SpecialAbilityUpdateModuleData>] = &[
-    FieldParse {
-        token: "SpecialPowerTemplate",
-        parse: parse_special_power_template,
-    },
-    FieldParse {
-        token: "StartAbilityRange",
-        parse: |ini, data, tokens| {
-            parse_real_field(ini, &mut |v| data.start_ability_range = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "AbilityAbortRange",
-        parse: |ini, data, tokens| {
-            parse_real_field(ini, &mut |v| data.ability_abort_range = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "PreparationTime",
-        parse: |ini, data, tokens| {
-            parse_duration_field(ini, &mut |v| data.preparation_frames = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "PersistentPrepTime",
-        parse: |ini, data, tokens| {
-            parse_duration_field(ini, &mut |v| data.persistent_prep_frames = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "PackTime",
-        parse: |ini, data, tokens| parse_duration_field(ini, &mut |v| data.pack_time = v, tokens),
-    },
-    FieldParse {
-        token: "UnpackTime",
-        parse: |ini, data, tokens| parse_duration_field(ini, &mut |v| data.unpack_time = v, tokens),
-    },
-    FieldParse {
-        token: "PreTriggerUnstealthTime",
-        parse: |ini, data, tokens| {
-            parse_duration_field(ini, &mut |v| data.pre_trigger_unstealth_frames = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "SkipPackingWithNoTarget",
-        parse: |ini, data, tokens| {
-            parse_bool_field(ini, &mut |v| data.skip_packing_with_no_target = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "PackUnpackVariationFactor",
-        parse: |ini, data, tokens| {
-            parse_real_field(ini, &mut |v| data.pack_unpack_variation_factor = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "SpecialObject",
-        parse: |ini, data, tokens| {
-            parse_ascii_string_field(ini, &mut data.special_object_name, tokens)
-        },
-    },
-    FieldParse {
-        token: "SpecialObjectAttachToBone",
-        parse: |ini, data, tokens| {
-            parse_ascii_string_field(ini, &mut data.special_object_attach_to_bone_name, tokens)
-        },
-    },
-    FieldParse {
-        token: "MaxSpecialObjects",
-        parse: |ini, data, tokens| {
-            parse_unsigned_field(ini, &mut |v| data.max_special_objects = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "SpecialObjectsPersistent",
-        parse: |ini, data, tokens| {
-            parse_bool_field(ini, &mut |v| data.special_objects_persistent = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "EffectDuration",
-        parse: |ini, data, tokens| {
-            parse_duration_field(ini, &mut |v| data.effect_duration = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "EffectValue",
-        parse: |ini, data, tokens| parse_int_field(ini, &mut |v| data.effect_value = v, tokens),
-    },
-    FieldParse {
-        token: "UniqueSpecialObjectTargets",
-        parse: |ini, data, tokens| {
-            parse_bool_field(ini, &mut |v| data.unique_special_object_targets = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "SpecialObjectsPersistWhenOwnerDies",
-        parse: |ini, data, tokens| {
-            parse_bool_field(
-                ini,
-                &mut |v| data.special_objects_persist_when_owner_dies = v,
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "AlwaysValidateSpecialObjects",
-        parse: |ini, data, tokens| {
-            parse_bool_field(
-                ini,
-                &mut |v| data.always_validate_special_objects = v,
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "FlipOwnerAfterPacking",
-        parse: |ini, data, tokens| {
-            parse_bool_field(ini, &mut |v| data.flip_object_after_packing = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "FlipOwnerAfterUnpacking",
-        parse: |ini, data, tokens| {
-            parse_bool_field(ini, &mut |v| data.flip_object_after_unpacking = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "FleeRangeAfterCompletion",
-        parse: |ini, data, tokens| {
-            parse_real_field(ini, &mut |v| data.flee_range_after_completion = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "DisableFXParticleSystem",
-        parse: |ini, data, tokens| {
-            parse_particle_system_template_field(ini, &mut data.disable_fx_particle_system, tokens)
-        },
-    },
-    FieldParse {
-        token: "DoCaptureFX",
-        parse: |ini, data, tokens| parse_bool_field(ini, &mut |v| data.do_capture_fx = v, tokens),
-    },
-    FieldParse {
-        token: "PackSound",
-        parse: |ini, data, tokens| parse_audio_event_field(ini, &mut data.pack_sound, tokens),
-    },
-    FieldParse {
-        token: "UnpackSound",
-        parse: |ini, data, tokens| parse_audio_event_field(ini, &mut data.unpack_sound, tokens),
-    },
-    FieldParse {
-        token: "PrepSoundLoop",
-        parse: |ini, data, tokens| parse_audio_event_field(ini, &mut data.prep_sound_loop, tokens),
-    },
-    FieldParse {
-        token: "TriggerSound",
-        parse: |ini, data, tokens| parse_audio_event_field(ini, &mut data.trigger_sound, tokens),
-    },
-    FieldParse {
-        token: "LoseStealthOnTrigger",
-        parse: |ini, data, tokens| {
-            parse_bool_field(ini, &mut |v| data.lose_stealth_on_trigger = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "AwardXPForTriggering",
-        parse: |ini, data, tokens| {
-            parse_int_field(ini, &mut |v| data.award_xp_for_triggering = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "SkillPointsForTriggering",
-        parse: |ini, data, tokens| {
-            parse_int_field(ini, &mut |v| data.skill_points_for_triggering = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "ApproachRequiresLOS",
-        parse: |ini, data, tokens| {
-            parse_bool_field(ini, &mut |v| data.approach_requires_los = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "NeedToFaceTarget",
-        parse: |ini, data, tokens| {
-            parse_bool_field(ini, &mut |v| data.need_to_face_target = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "PersistenceRequiresRecharge",
-        parse: |ini, data, tokens| {
-            parse_bool_field(ini, &mut |v| data.persistence_requires_recharge = v, tokens)
-        },
-    },
-];
 
 #[derive(Debug)]
 pub struct SpecialAbilityUpdate {
@@ -572,11 +176,9 @@ impl SpecialAbilityUpdate {
     }
 
     pub fn get_special_power_type(&self) -> Option<CommonSpecialPowerType> {
-        self.module_data.read().special_power_template
-            .as_ref()
-            .and_then(|template| {
-                CommonSpecialPowerType::from_u32(template.get_special_power_type() as u32)
-            })
+        self.get_template().and_then(|template| {
+            CommonSpecialPowerType::from_u32(template.get_special_power_type() as u32)
+        })
     }
 
     pub fn get_special_object_count(&self) -> UnsignedInt {
@@ -588,16 +190,19 @@ impl SpecialAbilityUpdate {
     }
 
     fn get_template(&self) -> Option<Arc<SpecialPowerTemplate>> {
-        self.module_data.read().special_power_template.clone()
+        let name = self.module_data.read().special_power_template.clone()?;
+        Some(find_or_create_special_power_template(&AsciiString::from(
+            name.as_str(),
+        )))
     }
 
     fn with_spm<F, R>(&self, func: F) -> Option<R>
     where
         F: FnOnce(&mut dyn SpecialPowerModuleInterface) -> R,
     {
-        let template = self.module_data.read().special_power_template.clone()?;
+        let name = self.module_data.read().special_power_template.clone()?;
         self.with_object(|obj_guard| {
-            obj_guard.with_special_power_module_mut_by_name(template.get_name(), func)
+            obj_guard.with_special_power_module_mut_by_name(name.as_str(), func)
         })?
     }
 
@@ -1018,11 +623,11 @@ impl SpecialAbilityUpdate {
             obj_guard.set_status(crate::common::ObjectStatusMaskType::IS_USING_ABILITY, true);
         });
 
-        if let Some(sound) = self.module_data.read().prep_sound_loop.as_ref() {
+        if let Some(sound_name) = self.module_data.read().prep_sound_loop.as_ref() {
             if let Some(audio) = self.audio.clone() {
                 let object_id = self.get_object_id();
                 if object_id != INVALID_ID {
-                    let mut event = sound.clone();
+                    let mut event = AudioEventRts::new(sound_name.as_str());
                     event.set_object_id(object_id);
                     let handle = audio.add_audio_event(&event);
                     event.set_playing_handle(handle);
@@ -1181,11 +786,11 @@ impl SpecialAbilityUpdate {
             }
         });
 
-        if let Some(sound) = self.module_data.read().trigger_sound.as_ref() {
+        if let Some(sound_name) = self.module_data.read().trigger_sound.as_ref() {
             if let Some(audio) = self.audio.clone() {
                 let object_id = self.get_object_id();
                 if object_id != INVALID_ID {
-                    let mut event = sound.clone();
+                    let mut event = AudioEventRts::new(sound_name.as_str());
                     event.set_object_id(object_id);
                     audio.add_audio_event(&event);
                 }
@@ -1316,9 +921,11 @@ impl SpecialAbilityUpdate {
                 }
                 if self.do_disable_fx_particles {
                     if let Some(manager) = TheParticleSystemManager::get() {
-                        if let Some(tmpl) = self.module_data.read().disable_fx_particle_system.as_ref() {
+                        if let Some(tmpl_name) =
+                            self.module_data.read().disable_fx_particle_system.as_ref()
+                        {
                             if let Some(system_id) =
-                                manager.create_particle_system(Some(tmpl.name.as_str()))
+                                manager.create_particle_system(Some(tmpl_name.as_str()))
                             {
                                 if let Some(target) =
                                     TheGameLogic::find_object_by_id(self.target_id)
@@ -1777,10 +1384,10 @@ impl SpecialAbilityUpdate {
                 let _ = ai.lock().map(|mut ai_guard| ai_guard.ai_busy(CMD_FROM_AI));
             }
         });
-        if let Some(sound) = self.module_data.read().pack_sound.as_ref() {
+        if let Some(sound_name) = self.module_data.read().pack_sound.as_ref() {
             if let Some(audio) = self.audio.clone() {
                 if owner_id != INVALID_ID {
-                    let mut event = sound.clone();
+                    let mut event = AudioEventRts::new(sound_name.as_str());
                     event.set_object_id(owner_id);
                     let handle = audio.add_audio_event(&event);
                     event.set_playing_handle(handle);
@@ -1819,10 +1426,10 @@ impl SpecialAbilityUpdate {
                 let _ = ai.lock().map(|mut ai_guard| ai_guard.ai_busy(CMD_FROM_AI));
             }
         });
-        if let Some(sound) = self.module_data.read().unpack_sound.as_ref() {
+        if let Some(sound_name) = self.module_data.read().unpack_sound.as_ref() {
             if let Some(audio) = self.audio.clone() {
                 if owner_id != INVALID_ID {
-                    let mut event = sound.clone();
+                    let mut event = AudioEventRts::new(sound_name.as_str());
                     event.set_object_id(owner_id);
                     let handle = audio.add_audio_event(&event);
                     event.set_playing_handle(handle);
@@ -1892,7 +1499,7 @@ impl SpecialAbilityUpdate {
             }
         }
 
-        if let Some(template) = self.module_data.read().special_power_template.as_ref() {
+        if let Some(template) = self.get_template() {
             if template.get_special_power_type()
                 == crate::object::special_power_types::SpecialPowerType::MissileDefenderLaserGuidedMissiles
             {
@@ -2140,8 +1747,8 @@ impl SpecialPowerUpdateInterface for SpecialAbilityUpdate {
         _command_options: SpecialPowerCommandOptions,
     ) -> bool {
         // Verify template matches
-        if let Some(ref my_template) = self.module_data.read().special_power_template {
-            if my_template.get_name() != special_power_template.get_name() {
+        if let Some(ref my_template_name) = self.module_data.read().special_power_template {
+            if my_template_name != special_power_template.get_name() {
                 return false;
             }
         } else {
