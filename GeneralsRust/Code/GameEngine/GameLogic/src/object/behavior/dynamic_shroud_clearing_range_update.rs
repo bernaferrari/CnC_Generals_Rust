@@ -6,25 +6,22 @@
 //! Rust conversion: 2025
 
 use crate::common::{
-    AsciiString, Coord3D, CoordOrigin, ModuleData,
-    ObjectID, RadiusDecal, RadiusDecalTemplate, Real, UnsignedInt, SHADOW_NAMES,
+    AsciiString, Coord3D, CoordOrigin, ModuleData, ObjectID, RadiusDecal, RadiusDecalTemplate,
+    Real, UnsignedInt,
 };
 use crate::helpers::TheGameLogic;
 use crate::modules::{
     BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime, UPDATE_SLEEP_NONE,
 };
-use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::Object as GameObject;
 use crate::player::ThePlayerList;
-use game_engine::common::ini::{FieldParse, INIError, INI};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{
-    DynamicShroudClearingRangeUpdateConfig, Module, ModuleData as EngineModuleData, NameKeyType,
-    RadiusDecalTemplateConfig,
+    DynamicShroudClearingRangeUpdateConfig, Module, NameKeyType,
 };
+pub use generals_sim::object::dynamic_shroud_clearing_range_update::DynamicShroudClearingRangeUpdateModuleData;
 use generals_sim::object::dynamic_shroud::{
-    grid_decal_planar_positions, DynamicShroudConfig, DynamicShroudGridFrame, DynamicShroudRuntime,
-    GRID_FX_DECAL_COUNT,
+    grid_decal_planar_positions, DynamicShroudGridFrame, DynamicShroudRuntime, GRID_FX_DECAL_COUNT,
 };
 use std::sync::{Arc, RwLock, Weak};
 
@@ -36,144 +33,6 @@ fn dual_world_registry_unavailable() -> bool {
 
 pub use generals_sim::object::dynamic_shroud::DynamicShroudState as DSCRUState;
 
-/// INI-configurable data for DynamicShroudClearingRangeUpdate
-#[derive(Clone, Debug)]
-pub struct DynamicShroudClearingRangeUpdateModuleData {
-    pub base: BehaviorModuleData,
-    /// Wait until shrink starts (frames)
-    pub shrink_delay: u32,
-    /// Shrink duration (frames)
-    pub shrink_time: u32,
-    /// Wait until grow starts (frames)
-    pub grow_delay: u32,
-    /// Grow duration (frames)
-    pub grow_time: u32,
-    /// Final vision range
-    pub final_vision: Real,
-    /// How often to update vision range (frames)
-    pub change_interval: u32,
-    /// Update interval during grow phase (frames)
-    pub grow_interval: u32,
-    /// Whether to show spy satellite visual effects
-    pub do_spy_sat_fx: bool,
-    /// Template for grid decals
-    pub grid_decal_template: RadiusDecalTemplate,
-}
-
-impl Default for DynamicShroudClearingRangeUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            shrink_delay: 0,
-            shrink_time: 0,
-            grow_delay: 0,
-            grow_time: 0,
-            final_vision: 0.0,
-            change_interval: 0,
-            grow_interval: 0,
-            do_spy_sat_fx: false,
-            grid_decal_template: RadiusDecalTemplate::default(),
-        }
-    }
-}
-
-impl DynamicShroudClearingRangeUpdateModuleData {
-    pub(crate) fn sim_config(&self) -> DynamicShroudConfig {
-        DynamicShroudConfig {
-            shrink_delay: self.shrink_delay,
-            shrink_time: self.shrink_time,
-            grow_delay: self.grow_delay,
-            grow_time: self.grow_time,
-            final_vision: self.final_vision,
-            change_interval: self.change_interval,
-            grow_interval: self.grow_interval,
-        }
-    }
-
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, DYNAMIC_SHROUD_UPDATE_FIELDS)
-    }
-
-    fn to_config(&self) -> DynamicShroudClearingRangeUpdateConfig {
-        DynamicShroudClearingRangeUpdateConfig {
-            shrink_delay: self.shrink_delay,
-            shrink_time: self.shrink_time,
-            grow_delay: self.grow_delay,
-            grow_time: self.grow_time,
-            final_vision: self.final_vision,
-            change_interval: self.change_interval,
-            grow_interval: self.grow_interval,
-            do_spy_sat_fx: self.do_spy_sat_fx,
-            grid_decal_template: RadiusDecalTemplateConfig {
-                radius: self.grid_decal_template.radius,
-                opacity: self.grid_decal_template.opacity,
-                color: self.grid_decal_template.color,
-                texture_name: self.grid_decal_template.texture_name.as_str().to_string(),
-                shadow_type: self.grid_decal_template.shadow_type,
-                min_opacity: self.grid_decal_template.min_opacity,
-                max_opacity: self.grid_decal_template.max_opacity,
-                opacity_throb_time: self.grid_decal_template.opacity_throb_time,
-                only_visible_to_owning_player: self
-                    .grid_decal_template
-                    .only_visible_to_owning_player,
-            },
-        }
-    }
-
-    pub(crate) fn from_config(
-        config: DynamicShroudClearingRangeUpdateConfig,
-        module_tag_name_key: NameKeyType,
-    ) -> Self {
-        let mut base = BehaviorModuleData::default();
-        EngineModuleData::set_module_tag_name_key(&mut base, module_tag_name_key);
-        Self {
-            base,
-            shrink_delay: config.shrink_delay,
-            shrink_time: config.shrink_time,
-            grow_delay: config.grow_delay,
-            grow_time: config.grow_time,
-            final_vision: config.final_vision,
-            change_interval: config.change_interval,
-            grow_interval: config.grow_interval,
-            do_spy_sat_fx: config.do_spy_sat_fx,
-            grid_decal_template: RadiusDecalTemplate {
-                radius: config.grid_decal_template.radius,
-                opacity: config.grid_decal_template.opacity,
-                color: config.grid_decal_template.color,
-                texture_name: AsciiString::from(&config.grid_decal_template.texture_name),
-                shadow_type: config.grid_decal_template.shadow_type,
-                min_opacity: config.grid_decal_template.min_opacity,
-                max_opacity: config.grid_decal_template.max_opacity,
-                opacity_throb_time: config.grid_decal_template.opacity_throb_time,
-                only_visible_to_owning_player: config
-                    .grid_decal_template
-                    .only_visible_to_owning_player,
-            },
-        }
-    }
-}
-
-
-impl EngineModuleData for DynamicShroudClearingRangeUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        EngineModuleData::set_module_tag_name_key(&mut self.base, key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        EngineModuleData::get_module_tag_name_key(&self.base)
-    }
-
-    fn get_dynamic_shroud_clearing_range_update_config(
-        &self,
-    ) -> Option<DynamicShroudClearingRangeUpdateConfig> {
-        Some(self.to_config())
-    }
-}
-
 impl ModuleData for DynamicShroudClearingRangeUpdateModuleData {
     fn get_dynamic_shroud_clearing_range_update_config(
         &self,
@@ -181,191 +40,6 @@ impl ModuleData for DynamicShroudClearingRangeUpdateModuleData {
         Some(self.to_config())
     }
 }
-
-fn parse_duration_frames(tokens: &[&str]) -> Result<u32, INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    INI::parse_duration_unsigned_int(token)
-}
-
-fn parse_real(tokens: &[&str]) -> Result<Real, INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    INI::parse_real(token)
-}
-
-fn parse_radius_decal_texture(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.texture_name = crate::common::AsciiString::from(*token);
-    Ok(())
-}
-
-fn parse_radius_decal_style(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.shadow_type = INI::parse_bit_string_32(tokens, &SHADOW_NAMES)?;
-    Ok(())
-}
-
-fn parse_radius_decal_opacity_min(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.min_opacity = INI::parse_percent_to_real(token)?;
-    data.opacity = data.min_opacity;
-    Ok(())
-}
-
-fn parse_radius_decal_opacity_max(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.max_opacity = INI::parse_percent_to_real(token)?;
-    data.opacity = data.max_opacity;
-    Ok(())
-}
-
-fn parse_radius_decal_opacity_throb_time(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.opacity_throb_time = parse_duration_frames(tokens)?;
-    Ok(())
-}
-
-fn parse_radius_decal_color(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    // Retain the existing single packed-u32 Rust fixture adapter separately
-    // from C++ RadiusDecal.cpp:94-109's ordered INI::parseColorInt grammar.
-    let mut values = tokens.iter().copied().filter(|value| *value != "=");
-    if let Some(value) = values.next() {
-        if values.next().is_none() {
-            if let Ok(packed) = value.parse::<u32>() {
-                data.color = packed;
-                return Ok(());
-            }
-        }
-    }
-    data.color = INI::parse_color_int_ordered(tokens)?;
-    Ok(())
-}
-
-fn parse_radius_decal_only_visible(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.only_visible_to_owning_player = INI::parse_bool(token)?;
-    Ok(())
-}
-
-const RADIUS_DECAL_TEMPLATE_FIELDS: &[FieldParse<RadiusDecalTemplate>] = &[
-    FieldParse {
-        token: "Texture",
-        parse: parse_radius_decal_texture,
-    },
-    FieldParse {
-        token: "Style",
-        parse: parse_radius_decal_style,
-    },
-    FieldParse {
-        token: "OpacityMin",
-        parse: parse_radius_decal_opacity_min,
-    },
-    FieldParse {
-        token: "OpacityMax",
-        parse: parse_radius_decal_opacity_max,
-    },
-    FieldParse {
-        token: "OpacityThrobTime",
-        parse: parse_radius_decal_opacity_throb_time,
-    },
-    FieldParse {
-        token: "Color",
-        parse: parse_radius_decal_color,
-    },
-    FieldParse {
-        token: "OnlyVisibleToOwningPlayer",
-        parse: parse_radius_decal_only_visible,
-    },
-];
-
-fn parse_grid_decal_template(
-    ini: &mut INI,
-    data: &mut DynamicShroudClearingRangeUpdateModuleData,
-    _tokens: &[&str],
-) -> Result<(), INIError> {
-    ini.init_from_ini_with_fields(&mut data.grid_decal_template, RADIUS_DECAL_TEMPLATE_FIELDS)
-}
-
-const DYNAMIC_SHROUD_UPDATE_FIELDS: &[FieldParse<DynamicShroudClearingRangeUpdateModuleData>] = &[
-    FieldParse {
-        token: "ChangeInterval",
-        parse: |_, data, tokens| {
-            data.change_interval = parse_duration_frames(tokens)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "GrowInterval",
-        parse: |_, data, tokens| {
-            data.grow_interval = parse_duration_frames(tokens)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "ShrinkDelay",
-        parse: |_, data, tokens| {
-            data.shrink_delay = parse_duration_frames(tokens)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "ShrinkTime",
-        parse: |_, data, tokens| {
-            data.shrink_time = parse_duration_frames(tokens)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "GrowDelay",
-        parse: |_, data, tokens| {
-            data.grow_delay = parse_duration_frames(tokens)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "GrowTime",
-        parse: |_, data, tokens| {
-            data.grow_time = parse_duration_frames(tokens)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "FinalVision",
-        parse: |_, data, tokens| {
-            data.final_vision = parse_real(tokens)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "GridDecalTemplate",
-        parse: parse_grid_decal_template,
-    },
-];
 
 /// DynamicShroudClearingRangeUpdate - manages shroud clearing range over time
 pub struct DynamicShroudClearingRangeUpdate {
@@ -658,6 +332,7 @@ impl DynamicShroudClearingRangeUpdateFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use game_engine::common::thing::module::ModuleData as EngineModuleData;
 
     #[test]
     fn dynamic_shroud_config_preserves_ini_fields() {
