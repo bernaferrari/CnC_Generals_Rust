@@ -1,0 +1,133 @@
+use super::*;
+
+impl Object {
+    /// C++ ActiveBody.cpp:501-572 lastDamageInfo: amount>0 or kill, after armor.
+    /// Same-or-next-frame overwrites only if new source exists and (old is gone
+    /// or new is VEHICLE/INFANTRY/faction structure).
+    pub(in crate::game_logic) fn finish_kill_pilot_after_transition(
+        &mut self,
+        continuation: &KillPilotContinuation,
+        health_events: &mut crate::game_logic::HostHealthEvents,
+        mut player_effects: impl FnMut(BodyPlayerEffect),
+        body_fx: &mut BodyStateFxReceiver<'_>,
+    ) {
+        assert_eq!(self.id, continuation.victim_id);
+        // A yielded event suspends before this callback tail; rebuild after its
+        // synchronous OCL. No-event and standalone paths already rebuilt in
+        // refresh_model_condition_bits.
+        if continuation.rebuild_model_bits_after_transition {
+            self.rebuild_model_condition_bits();
+        }
+        if continuation.action == KillPilotAction::MovingRiderChange {
+            self.set_ai_state(
+                AIState::Idle,
+                continuation.frame,
+                &mut crate::game_logic::ObjectAudio::callback(&mut |object, request| {
+                    body_fx(object, BodyStateFx::MovementStop(request), None)
+                }),
+            );
+            self.target = None;
+            health_events.record_applied_damage(
+                self.id,
+                if self.health.maximum > 0.0 {
+                    self.health.maximum
+                } else {
+                    self.max_health.max(1.0)
+                },
+                continuation.source,
+                true,
+                continuation.damage_type.to_store() as u32,
+                crate::game_logic::host_damage_log::BodyHealthObservation {
+                    current: self.health.current,
+                    maximum: if self.health.maximum > 0.0 {
+                        self.health.maximum
+                    } else {
+                        self.max_health.max(0.0)
+                    },
+                },
+            );
+        }
+        player_effects(BodyPlayerEffect::NeutralVehicleSniped);
+        if continuation.amount > 0.0 || continuation.is_kill {
+            let source_template = continuation
+                .source_fx
+                .as_ref()
+                .map(|snapshot| snapshot.name.clone())
+                .unwrap_or_default();
+            self.stamp_last_damage_cpp_with_observations(
+                continuation.source,
+                continuation.damage_type,
+                continuation.frame,
+                continuation.incoming,
+                continuation.previous,
+                source_template,
+            );
+            player_effects(BodyPlayerEffect::AttackedBy {
+                victim_player: self.owner_player_id,
+                selected_source: self.last_damage_source,
+            });
+        }
+        body_fx(
+            self,
+            BodyStateFx::ArmorDamage {
+                damage_type: continuation.fx_type,
+                actual_damage: if continuation.is_kill {
+                    self.health.current
+                } else {
+                    continuation.amount.max(0.0)
+                },
+                frame: continuation.frame,
+            },
+            continuation.source_fx.as_ref(),
+        );
+    }
+
+    pub(super) fn stamp_last_damage_cpp(
+        &mut self,
+        source: Option<ObjectId>,
+        damage_type: crate::game_logic::combat::DamageType,
+        frame: u32,
+        context: &DamageHitContext,
+    ) {
+        let (incoming, previous) = context.last_damage_observations();
+        let source_template = context
+            .source()
+            .map(|snapshot| snapshot.name.clone())
+            .unwrap_or_default();
+        self.stamp_last_damage_cpp_with_observations(
+            source,
+            damage_type,
+            frame,
+            incoming,
+            previous,
+            source_template,
+        );
+        // Weapon.cpp sets m_sourcePlayerMask before projectile→launcher rewrite.
+        // Refresh every impact so Object.cpp radar gating never re-reads sourceID.
+        self.last_damage_source_player_mask = context.source_player_mask();
+    }
+
+    fn stamp_last_damage_cpp_with_observations(
+        &mut self,
+        source: Option<ObjectId>,
+        damage_type: crate::game_logic::combat::DamageType,
+        frame: u32,
+        incoming: LastDamageSourceObservation,
+        previous: LastDamageSourceObservation,
+        source_template: String,
+    ) {
+        // CPP initializes m_lastDamageTimestamp to UINT_MAX. None represents
+        // that initial/unknown older-save state without inventing a frame.
+        let timestamp = self.last_damage_timestamp.unwrap_or(u32::MAX);
+        let same_or_next = timestamp == frame || timestamp == frame.wrapping_sub(1);
+        // CPP copies the entire DamageInfo only on this branch. A raw source
+        // ID and a lethal result cannot stand in for current source identity.
+        if !same_or_next || (incoming.exists && (!previous.exists || incoming.preferred)) {
+            self.last_damage_info_type = Some(damage_type);
+            self.last_damage_source = source;
+            self.last_damage_source_template = source_template;
+            self.last_damage_cleared = false;
+            self.last_damage_timestamp = Some(frame);
+        }
+    }
+}
