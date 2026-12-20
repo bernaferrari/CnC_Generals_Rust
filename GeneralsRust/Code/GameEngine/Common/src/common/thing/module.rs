@@ -547,7 +547,7 @@ impl dyn ModuleData {
 }
 
 /// Concrete implementation of ModuleData
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct BaseModuleData {
     module_tag_name_key: NameKeyType,
 }

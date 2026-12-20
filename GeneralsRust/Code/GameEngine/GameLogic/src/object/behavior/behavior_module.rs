@@ -11,7 +11,6 @@ use std::sync::{Arc, Mutex, RwLock};
 
 pub use crate::modules::BehaviorModuleInterface;
 pub use crate::modules::CountermeasuresBehaviorInterface;
-use game_engine::common::thing::module::BaseModuleData;
 
 /// Return the first INI value token after skipping any leading `"="`.
 #[inline]
@@ -194,38 +193,7 @@ pub enum ScaffoldTargetMotion {
 }
 
 /// BehaviorModuleData - Configuration data for behavior modules
-#[derive(Debug, Clone)]
-pub struct BehaviorModuleData {
-    pub base: BaseModuleData,
-}
-
-impl BehaviorModuleData {
-    pub fn new() -> Self {
-        Self {
-            base: BaseModuleData::new(),
-        }
-    }
-}
-
-impl Default for BehaviorModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl game_engine::common::thing::module::ModuleData for BehaviorModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: game_engine::common::thing::module::NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> game_engine::common::thing::module::NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+pub type BehaviorModuleData = game_engine::common::thing::module::BaseModuleData;
 
 
 /// BehaviorModule - Base implementation for all behavior modules
