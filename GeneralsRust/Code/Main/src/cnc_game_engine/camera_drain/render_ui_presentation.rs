@@ -1,22 +1,6 @@
 use super::*;
 
 impl CnCGameEngine {
-    /// Wave 590: seed PresentationFrame after match start (no logic advance).
-    /// Syncs shadow, builds host+GW frame, applies HUD/ControlBar/UI state.
-    #[inline]
-
-    /// Wave 591: render-path UI presentation consumer residual.
-    ///
-    /// Prefers pipeline freeze, then `last_presentation_frame`. Builds
-    /// `GameUIState` from presentation only (no live object walks). Boot/loading
-    /// residual without a freeze still uses `host_update_ui_state`.
-
-    /// Wave 592: render-path presentation overlays residual (script/clock/diag).
-    ///
-    /// Applies presentation-or-boot script messages, sim clock + fps/
-    /// diagnostics/asset stats. Does not process UI events (caller owns that
-    /// boundary); frozen radar events are delivered through the sole HUD apply.
-
     /// Wave 593: render-path UI finalize residual (minimap/radar/victory/last_ui).
     ///
     /// After overlays + `process_ui_events`, stamps minimap texture/coords/viewport,

@@ -350,7 +350,6 @@ impl CnCGameEngine {
             }
             let _ = gc.ensure_shell_visible(Some(menu_world));
             let _ = gc.create_frame_tick_message();
-            let t1 = Instant::now();
             if early_menu_frame {
                 debug!("Menu update_internal: calling gc.update_input");
             }
@@ -359,7 +358,6 @@ impl CnCGameEngine {
             requested_time_of_day = gc.take_requested_session_time_of_day();
             // C++ GameClient.cpp:560-565 — snow + Anim2D at execute cadence.
             gc.update_cpp_snow_and_anim2d(snow_dt, self.game_logic.frame);
-            let t2 = Instant::now();
             if early_menu_frame {
                 debug!("Menu update_internal: calling gc.update_pre_draw_ui");
             }
@@ -375,12 +373,10 @@ impl CnCGameEngine {
             // C++ GameClient.cpp:719-741 — TerrainVisual + DisplayStringManager.
             gc.update_terrain_visual();
             let _ = gc.update_display_string_manager();
-            let t3 = Instant::now();
             if early_menu_frame {
                 debug!("Menu update_internal: calling gc.update_post_draw_ui");
             }
             let _ = gc.update_post_draw_ui(Some(menu_world), None, Some(&mut menu_audio));
-            let _ = (t1, t2, t3);
         }
         if let Some(time_of_day) = requested_time_of_day {
             self.game_logic.set_receiving_time_of_day(time_of_day);

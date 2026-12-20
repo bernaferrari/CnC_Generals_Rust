@@ -46,6 +46,7 @@ pub mod config;
 pub mod input_integration;
 pub mod input_system;
 pub mod input_system_simple;
+#[cfg(test)]
 pub mod input_test;
 pub mod live_multiplayer;
 #[cfg(feature = "network")]
@@ -164,6 +165,7 @@ pub use config::*;
 pub use input_integration::*;
 pub use input_system::*;
 pub use input_system_simple::*;
+#[cfg(test)]
 pub use input_test::*;
 pub use network::*;
 pub use save_load::*;

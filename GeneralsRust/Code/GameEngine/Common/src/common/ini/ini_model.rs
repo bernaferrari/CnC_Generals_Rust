@@ -427,7 +427,7 @@ impl Model {
         self.lod_levels.push(lod);
         // Keep LOD levels sorted by distance
         self.lod_levels
-            .sort_by(|a, b| a.distance.partial_cmp(&b.distance).unwrap());
+            .sort_by(|a, b| a.distance.total_cmp(&b.distance));
     }
 
     /// Add an animation to the model

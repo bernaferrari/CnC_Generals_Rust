@@ -516,7 +516,8 @@ impl GameLogic {
             } else {
                 dock.get_transform_matrix().transform_point3(start)
             };
-            self.objects.get_mut(&ferry).unwrap().railed_dock.approach =
+            let Some(dock) = self.objects.get_mut(&ferry) else { return Ok(()); };
+            dock.railed_dock.approach =
                 Some(RailedDockApproach { docker: birth, phase: RailedApproachPhase::Entry, goal, enter_bone: start, action_bone: action, started: false });
         }
         loop {
@@ -526,7 +527,7 @@ impl GameLogic {
                 self.railed_dock_action(ferry, docker, config, effects);
                 return Ok(());
             }
-            let rider = self.objects.get(&docker).unwrap();
+            let Some(rider) = self.objects.get(&docker) else { return Ok(()); };
             let reached = rider.get_position() == stage.goal
                 || (stage.started && Self::host_internal_move_reached_goal(rider));
             if !reached {
@@ -564,7 +565,8 @@ impl GameLogic {
                 } else {
                     dock.get_transform_matrix().transform_point3(stage.action_bone)
                 };
-                self.objects.get_mut(&ferry).unwrap().railed_dock.approach =
+                let Some(dock) = self.objects.get_mut(&ferry) else { return Ok(()); };
+                dock.railed_dock.approach =
                     Some(RailedDockApproach { phase: RailedApproachPhase::Dock, goal, started: false, ..stage });
             } else {
                 let beginning = crate::game_logic::host_enum_table_residual::docking_beginning_model_bit();
@@ -575,7 +577,8 @@ impl GameLogic {
                         object.model_condition_bits |= 1u128 << active;
                     }
                 }
-                self.objects.get_mut(&ferry).unwrap().railed_dock.approach =
+                let Some(dock) = self.objects.get_mut(&ferry) else { return Ok(()); };
+                dock.railed_dock.approach =
                     Some(RailedDockApproach { phase: RailedApproachPhase::Action, ..stage });
             }
         }
@@ -658,7 +661,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Result<(), String> {
         let Some(ferry_birth) = self.railed_birth(ferry) else { return Ok(()) };
-        let container = self.objects.get(&ferry).unwrap();
+        let Some(container) = self.objects.get(&ferry) else { return Ok(()) };
         let riders: Vec<_> = container.contained_unit_ids().iter().rev()
             .filter_map(|&id| self.railed_birth(id)).collect();
         let transform = container.get_transform_matrix();
@@ -669,7 +672,8 @@ impl GameLogic {
             if !self.railed_birth_alive(rider) { continue; }
             if !self.objects[&ferry].contained_unit_ids().contains(&rider.id) { continue; }
             let position = if points.is_empty() {
-                self.objects.get(&ferry).unwrap().get_position()
+                let Some(container) = self.objects.get(&ferry) else { break; };
+                container.get_position()
             } else if turret {
                 self.railed_turret_firepoint(ferry, index % points.len(), effects)?
             } else {
@@ -694,7 +698,8 @@ impl GameLogic {
         {
             return Ok(false);
         }
-        if !self.objects.get_mut(&ferry).unwrap().push_railed_contained_rider(passenger) { return Ok(false); }
+        let Some(container) = self.objects.get_mut(&ferry) else { return Ok(false) };
+        if !container.push_railed_contained_rider(passenger) { return Ok(false); }
         self.stamp_player_who_entered(ferry, passenger);
         self.change_owned_containment_world_membership_with_track_effects(passenger, false, effects);
         self.railed_redeploy_occupants(ferry, effects)?;
@@ -720,8 +725,8 @@ impl GameLogic {
         if !self.railed_birth_alive(ferry_birth) || !self.railed_birth_alive(rider_birth) { return Ok(true); }
         if !self.objects[&ferry].contained_unit_ids().contains(&passenger)
             || self.objects[&passenger].contained_by.is_some() { return Ok(true); }
-        self.objects.get_mut(&passenger).unwrap()
-            .finish_containment_reference_with_partition_owner(Some(ferry), true, &mut self.partition_manager);
+        let Some(rider) = self.objects.get_mut(&passenger) else { return Ok(true) };
+        rider.finish_containment_reference_with_partition_owner(Some(ferry), true, &mut self.partition_manager);
         self.play_container_load_sound(ferry, effects);
         Ok(true)
     }
@@ -739,7 +744,8 @@ impl GameLogic {
         }
         let Some(dock) = self.objects.get(&ferry) else { return false };
         let dock_pos = dock.get_position();
-        let docker_pos = self.objects.get(&docker).unwrap().get_position();
+        let Some(docker_obj) = self.objects.get(&docker) else { return false };
+        let docker_pos = docker_obj.get_position();
         let delta = dock_pos - docker_pos;
         let distance = delta.length();
         if distance <= config.tolerance {
@@ -747,13 +753,15 @@ impl GameLogic {
             dock.railed_dock.docking = Some(birth);
             self.deselect_drawable(docker);
             if !self.railed_birth_alive(birth) || !self.railed_birth_alive(ferry_birth) { return true; }
-            self.objects.get_mut(&docker).unwrap().set_status_unselectable(true);
+            let Some(docker_obj) = self.objects.get_mut(&docker) else { return true };
+            docker_obj.set_status_unselectable(true);
             self.set_owned_passenger_held(docker, true, effects);
             if !self.railed_birth_alive(birth) || !self.railed_birth_alive(ferry_birth) { return true; }
-            self.objects.get_mut(&ferry).unwrap().railed_dock.pull_per_frame =
+            let Some(dock) = self.objects.get_mut(&ferry) else { return true };
+            dock.railed_dock.pull_per_frame =
                 config.pull_per_frame(distance);
-            self.objects.get_mut(&docker).unwrap()
-                .set_orientation_with_partition_owner(delta.z.atan2(delta.x), &mut self.partition_manager);
+            let Some(docker_obj) = self.objects.get_mut(&docker) else { return true };
+            docker_obj.set_orientation_with_partition_owner(delta.z.atan2(delta.x), &mut self.partition_manager);
         }
         true
     }
@@ -784,7 +792,7 @@ impl GameLogic {
         if !self.objects.get(&passenger).is_some_and(|rider| rider.contained_by == Some(ferry)) {
             return Ok(false);
         }
-        let container = self.objects.get(&ferry).unwrap();
+        let Some(container) = self.objects.get(&ferry) else { return Ok(false) };
         if !container.contained_unit_ids().contains(&passenger) { return Ok(false); }
         let position = container.get_position();
         let yaw = container.get_orientation();
@@ -805,7 +813,8 @@ impl GameLogic {
         let armed_riders = contain.armed_riders_upgrade_weapon_set;
         let orient_on_exit = contain.orient_like_container_on_exit;
         let pitch_rate = contain.exit_pitch_rate;
-        if !self.objects.get_mut(&ferry).unwrap().remove_occupant_with_partition_owner(
+        let Some(container) = self.objects.get_mut(&ferry) else { return Ok(false) };
+        if !container.remove_occupant_with_partition_owner(
             passenger, &mut self.ownership_events, &mut self.partition_manager,
         ) { return Ok(false); }
         if killing {
@@ -852,8 +861,8 @@ impl GameLogic {
         self.transfer_kell_snipe_reload_from_bike(ferry, passenger);
         if self.railed_birth_alive(ferry_birth) { self.railed_on_removing_complete(ferry); }
         if !self.railed_birth_alive(birth) || !self.railed_birth_alive(ferry_birth) { return Ok(true); }
-        self.objects.get_mut(&passenger).unwrap()
-            .finish_containment_reference_with_partition_owner(None, true, &mut self.partition_manager);
+        let Some(rider) = self.objects.get_mut(&passenger) else { return Ok(true) };
+        rider.finish_containment_reference_with_partition_owner(None, true, &mut self.partition_manager);
         Ok(true)
     }
 
@@ -876,8 +885,8 @@ impl GameLogic {
         self.set_owned_pathfinder_layer(passenger, layer);
         if !self.set_owned_object_position_with_effects(passenger, position, self.frame, effects) { return Ok(()); }
         if !self.railed_birth_alive(birth) || !self.railed_birth_alive(ferry_birth) { return Ok(()); }
-        self.objects.get_mut(&passenger).unwrap()
-            .set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
+        let Some(rider) = self.objects.get_mut(&passenger) else { return Ok(()) };
+        rider.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
         self.set_owned_passenger_held(passenger, true, effects);
         if !self.railed_birth_alive(birth) || !self.railed_birth_alive(ferry_birth) { return Ok(()); }
         let destination = self.railed_exit_position(ferry, passenger, effects)?;
@@ -914,44 +923,53 @@ impl GameLogic {
         if let Some(docker) = docking {
             if !self.railed_birth_alive(docker) {
                 if let Some(dock) = self.objects.get_mut(&ferry) { dock.railed_dock.docking = None; }
-            } else if let Some(dock) = self.objects.get(&ferry) {
-                let dock_pos = dock.get_position();
-                let pos = self.objects.get(&docker.id).unwrap().get_position();
+            } else if let Some((dock_pos, pos)) = self
+                .objects
+                .get(&ferry)
+                .zip(self.objects.get(&docker.id))
+                .map(|(dock, docker_obj)| (dock.get_position(), docker_obj.get_position()))
+            {
                 let delta = (dock_pos - pos).normalize_or_zero() * pull_per_frame;
                 let next = Vec3::new(pos.x + delta.x, pos.y, pos.z + delta.z);
                 if self.set_owned_object_position_with_effects(docker.id, next, self.frame, effects)
                     && self.railed_birth_alive(docker) && self.railed_birth_alive(ferry_birth)
                 {
-                    let object = self.objects.get_mut(&docker.id).unwrap();
-                    object.model_condition_bits |= 1u128 << crate::game_logic::host_enum_table_residual::moving_model_bit();
-                    let dx = dock_pos.x - next.x;
-                    let dz = dock_pos.z - next.z;
-                    if dx * dx + dz * dz <= 36.0 {
-                        object.clear_moving_model_bits();
-                        self.cancel_dock_reservation(docker.id);
-                        if let Some(object) = self.objects.get_mut(&docker.id) {
-                            if object.has_ai_update_interface() {
-                                object.set_ai_state(AIState::Idle, self.frame,
-                                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events));
+                    if let Some(object) = self.objects.get_mut(&docker.id) {
+                        object.model_condition_bits |= 1u128 << crate::game_logic::host_enum_table_residual::moving_model_bit();
+                        let dx = dock_pos.x - next.x;
+                        let dz = dock_pos.z - next.z;
+                        if dx * dx + dz * dz <= 36.0 {
+                            object.clear_moving_model_bits();
+                            self.cancel_dock_reservation(docker.id);
+                            if let Some(object) = self.objects.get_mut(&docker.id) {
+                                if object.has_ai_update_interface() {
+                                    object.set_ai_state(AIState::Idle, self.frame,
+                                        &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events));
+                                }
                             }
-                        }
-                        self.railed_add_contained_with_effects(ferry, docker.id, effects)?;
-                        if self.railed_birth_alive(ferry_birth) {
-                            self.objects.get_mut(&ferry).unwrap().railed_dock.docking = None;
+                            self.railed_add_contained_with_effects(ferry, docker.id, effects)?;
+                            if self.railed_birth_alive(ferry_birth) {
+                                if let Some(dock) = self.objects.get_mut(&ferry) {
+                                    dock.railed_dock.docking = None;
+                                }
+                            }
                         }
                     }
                 }
             }
         }
         if !self.railed_birth_alive(ferry_birth) { return Ok(()); }
-        let dock = self.objects.get(&ferry).unwrap();
+        let Some(dock) = self.objects.get(&ferry) else { return Ok(()) };
         let unloading = dock.railed_dock.unloading;
         let push_per_frame = dock.railed_dock.push_per_frame;
         if let Some(unloader) = unloading {
             if !self.railed_birth_alive(unloader) {
                 return self.railed_dock_unload_next(ferry, config, effects);
             }
-            let pos = self.objects.get(&unloader.id).unwrap().get_position();
+            let Some(unloader_obj) = self.objects.get(&unloader.id) else {
+                return self.railed_dock_unload_next(ferry, config, effects);
+            };
+            let pos = unloader_obj.get_position();
             let mut destination = self.railed_exit_position(ferry, unloader.id, effects)?;
             destination.y = self.terrain_ground_height_at(destination)
                 .ok_or_else(|| "rail dock requires receiving terrain height".to_owned())?;
@@ -959,7 +977,7 @@ impl GameLogic {
             let next = Vec3::new(pos.x + delta.x, destination.y, pos.z + delta.z);
             if !self.set_owned_object_position_with_effects(unloader.id, next, self.frame, effects)
                 || !self.railed_birth_alive(unloader) || !self.railed_birth_alive(ferry_birth) { return Ok(()); }
-            let object = self.objects.get_mut(&unloader.id).unwrap();
+            let Some(object) = self.objects.get_mut(&unloader.id) else { return Ok(()) };
             object.model_condition_bits |= 1u128 << crate::game_logic::host_enum_table_residual::moving_model_bit();
             if destination.distance_squared(next) <= 9.0 {
                 object.clear_moving_model_bits();
@@ -971,7 +989,8 @@ impl GameLogic {
                 }
                 self.set_owned_passenger_held(unloader.id, false, effects);
                 if !self.railed_birth_alive(unloader) || !self.railed_birth_alive(ferry_birth) { return Ok(()); }
-                self.objects.get_mut(&unloader.id).unwrap().set_status_unselectable(false);
+                let Some(object) = self.objects.get_mut(&unloader.id) else { return Ok(()) };
+                object.set_status_unselectable(false);
                 if has_ai && self.objects.get(&ferry).is_some_and(|object| object.has_drawable) {
                     let waiting = self.containment_pristine_bone_local_optional(ferry, "DOCKWAITING07", effects)?
                         .ok_or("rail dock exit requires DOCKWAITING07")?;

@@ -22,15 +22,6 @@ impl CnCGameEngine {
         GameMode::Shell
     }
 
-    /// Wave 550: presentation freeze owns visual speed residual when installed.
-    /// Boot residual without freeze uses host GameLogic probe.
-    #[inline]
-
-    /// Wave 844: refresh host-owned sim timing residuals from Main GameLogic.
-    /// Called after match load and each presentation finalize (stamp only — consumers
-    /// prefer freeze, then these residuals, then boot live probes).
-    #[inline]
-
     /// Wave 848/853/857: single stamp-phase object scan for alive-set, local train
     /// producers, and special-power-ready ids. Prefer presentation freeze when
     /// installed (no host dual-read); otherwise one `get_objects` pass fills all
@@ -481,7 +472,7 @@ impl CnCGameEngine {
         }
         // Wave 859: warm host residual is fail-closed (no live dual-read on miss).
         if let Some(names) = self.host_match_known_template_names.as_ref() {
-            return names.binary_search(&name.to_string()).is_ok()
+            return names.binary_search_by(|s| s.as_str().cmp(name)).is_ok()
                 || names.iter().any(|n| n.eq_ignore_ascii_case(name));
         }
         // Wave 895: fail-closed boot default (no dual-read).
@@ -493,7 +484,9 @@ impl CnCGameEngine {
         // Wave 581/722/872/915/934: mid-command host insert residual (callers must opt in).
         // Prefer residual template table when warm (no live dual-read on hit).
         if let Some(names) = self.host_match_known_template_names.as_ref() {
-            if names.binary_search(&"GoldenRanger".to_string()).is_ok()
+            if names
+                .binary_search_by(|s| s.as_str().cmp("GoldenRanger"))
+                .is_ok()
                 || names.iter().any(|n| n.eq_ignore_ascii_case("GoldenRanger"))
             {
                 return;
@@ -524,16 +517,13 @@ impl CnCGameEngine {
     /// Wave 872: keep host_match_known_template_names residual warm after inserts.
     #[inline]
     pub(in crate::cnc_game_engine) fn host_stamp_known_template_name(&mut self, name: &str) {
-        let key = name.to_string();
         let entry = std::sync::Arc::make_mut(
             self.host_match_known_template_names
                 .get_or_insert_with(Default::default),
         );
-        if entry.binary_search(&key).is_err() && !entry.iter().any(|n| n.eq_ignore_ascii_case(name))
-        {
-            match entry.binary_search(&key) {
-                Ok(_) => {}
-                Err(i) => entry.insert(i, key),
+        if let Err(i) = entry.binary_search_by(|s| s.as_str().cmp(name)) {
+            if !entry.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+                entry.insert(i, name.to_string());
             }
         }
     }
@@ -564,13 +554,13 @@ impl CnCGameEngine {
             }
             // Wave 898: freeze lag miss uses host residual only (no dual-read).
             if let Some(names) = self.host_match_known_template_names.as_ref() {
-                return names.binary_search(&name.to_string()).is_ok()
+                return names.binary_search_by(|s| s.as_str().cmp(name)).is_ok()
                     || names.iter().any(|n| n.eq_ignore_ascii_case(name));
             }
             return false;
         }
         if let Some(names) = self.host_match_known_template_names.as_ref() {
-            return names.binary_search(&name.to_string()).is_ok()
+            return names.binary_search_by(|s| s.as_str().cmp(name)).is_ok()
                 || names.iter().any(|n| n.eq_ignore_ascii_case(name));
         }
         // Wave 898: fail-closed boot default (no dual-read).

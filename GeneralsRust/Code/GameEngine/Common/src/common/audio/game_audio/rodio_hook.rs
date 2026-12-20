@@ -631,8 +631,12 @@ impl RodioPlaybackHook {
             let spatial = if let Some(mixer) = offline {
                 SpatialPlayer::connect_new(mixer, [pan, 0.0, -1.0], [-0.1, 0.0, 0.0], [0.1, 0.0, 0.0])
             } else {
+                let Some(stream_handle) = stream_handle.as_ref() else {
+                    log::warn!("Audio output stream not available for spatial playback");
+                    return Err("Audio output stream not available".to_string());
+                };
                 SpatialPlayer::connect_new(
-                    stream_handle.as_ref().unwrap().mixer(),
+                    stream_handle.mixer(),
                     [pan, 0.0, -1.0],
                     [-0.1, 0.0, 0.0],
                     [0.1, 0.0, 0.0],
@@ -647,7 +651,11 @@ impl RodioPlaybackHook {
             let sink = if let Some(mixer) = offline {
                 Player::connect_new(mixer)
             } else {
-                Player::connect_new(stream_handle.as_ref().unwrap().mixer())
+                let Some(stream_handle) = stream_handle.as_ref() else {
+                    log::warn!("Audio output stream not available for playback");
+                    return Err("Audio output stream not available".to_string());
+                };
+                Player::connect_new(stream_handle.mixer())
             };
             RodioVoice::Flat(sink)
         };
