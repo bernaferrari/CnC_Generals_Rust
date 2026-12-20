@@ -218,11 +218,12 @@ impl GameLogic {
             }
             self.set_owned_unmanned(id, presentation_effects)?;
             if self.spawn_identity_matches(id, birth, epoch) {
-                let drone = self.objects.get_mut(&id).unwrap();
-                drone.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                    &mut self.queued_audio_events,
-                ));
-                self.set_ai_state_decision_aware_with_effects(id, AIState::Idle, presentation_effects)?;
+                if let Some(drone) = self.objects.get_mut(&id) {
+                    drone.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
+                        &mut self.queued_audio_events,
+                    ));
+                    self.set_ai_state_decision_aware_with_effects(id, AIState::Idle, presentation_effects)?;
+                }
             }
             return Ok(());
         };
@@ -263,7 +264,10 @@ impl GameLogic {
         }
         if let Some((_target, position)) = victim.filter(|_| data.attack_range != 0.0) {
             self.slave_end_repair(id, &mut state);
-            let distance = Self::slave_boundary_distance(self.objects.get(&id).unwrap(), position);
+            let Some(drone) = self.objects.get(&id) else {
+                return Ok(());
+            };
+            let distance = Self::slave_boundary_distance(drone, position);
             let mut goal = self.slave_clamped_goal(mpos, position, distance, data.attack_range);
             self.slave_wander(&mut goal, &mut state, data.attack_wander_range);
             self.store_slave_state(id, state);
@@ -275,14 +279,16 @@ impl GameLogic {
         }
         if let Some(destination) = destination.filter(|destination| {
             data.scout_range != 0.0
-                && Self::slave_boundary_distance(
-                    self.objects.get(&master_id).unwrap(),
-                    *destination,
-                ) > (data.guard_max_range * 0.5).powi(2)
+                && self.objects.get(&master_id).is_some_and(|master| {
+                    Self::slave_boundary_distance(master, *destination)
+                        > (data.guard_max_range * 0.5).powi(2)
+                })
         }) {
             self.slave_end_repair(id, &mut state);
-            let distance =
-                Self::slave_boundary_distance(self.objects.get(&id).unwrap(), destination);
+            let Some(drone) = self.objects.get(&id) else {
+                return Ok(());
+            };
+            let distance = Self::slave_boundary_distance(drone, destination);
             let mut goal = self.slave_clamped_goal(mpos, destination, distance, data.scout_range);
             self.slave_wander(&mut goal, &mut state, data.scout_wander_range);
             self.store_slave_state(id, state);
@@ -296,7 +302,9 @@ impl GameLogic {
         }
         let mut pinned = mpos + Vec3::new(state.guard_offset.x, 0.0, state.guard_offset.z);
         state.guard_offset.y = self.terrain_height_at(pinned).unwrap_or(0.0);
-        let object = self.objects.get(&id).unwrap();
+        let Some(object) = self.objects.get(&id) else {
+            return Ok(());
+        };
         if data.guard_max_range != 0.0
             && ((object.ai_state() == AIState::Idle
                 && object.get_position().distance_squared(pinned) > 225.0)
@@ -347,10 +355,12 @@ impl GameLogic {
         state: &mut State,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let mpos = self.objects.get(&master).unwrap().get_position();
+        let (Some(source), Some(target)) = (self.objects.get(&id), self.objects.get(&master))
+        else {
+            return Ok(());
+        };
+        let mpos = target.get_position();
         // CPP Partition object/object distance subtracts both bounding spheres.
-        let source = self.objects.get(&id).unwrap();
-        let target = self.objects.get(&master).unwrap();
         let delta = source.get_position() - mpos;
         let radii = (*source.geometry_info()).bounding_sphere_radius()
             + (*target.geometry_info()).bounding_sphere_radius();
@@ -393,14 +403,14 @@ impl GameLogic {
             }
         } else {
             state.repairing = false;
-            let radius = self
-                .objects
-                .get(&master)
-                .unwrap()
-                .thing()
-                .template
-                .geometry_info
-                .bounding_sphere_radius();
+            let Some(radius) = self.objects.get(&master).map(|o| {
+                o.thing()
+                    .template
+                    .geometry_info
+                    .bounding_sphere_radius()
+            }) else {
+                return Ok(());
+            };
             if let Some(object) = self.objects.get_mut(&id) {
                 object.set_precise_z_pos(distance < (radius * 2.0).powi(2));
             }
@@ -414,7 +424,9 @@ impl GameLogic {
         }
         if close && state.repairing {
             self.store_slave_state(id, state.clone());
-            let before = self.objects.get(&master).unwrap().health.current;
+            let Some(before) = self.objects.get(&master).map(|o| o.health.current) else {
+                return Ok(());
+            };
             // CPP SlavedUpdate493 enters Body::attemptHealing directly.
             self.apply_owned_healing_with_effects(
                 master,
@@ -503,26 +515,29 @@ impl GameLogic {
         self.store_slave_state(id, state.clone());
         if move_spot && data.repair_range != 0.0 {
             let angle = self.slave_random_direction();
-            let mut goal = self.objects.get(&master).unwrap().get_position();
-            goal.x += data.repair_range * angle.cos();
-            goal.z += data.repair_range * angle.sin();
-            goal.y = self.terrain_height_at(goal).unwrap_or(0.0)
-                + self.slave_random_real(data.repair_min_altitude, data.repair_max_altitude);
-            state.guard_offset = goal;
-            if let Some(object) = self.objects.get_mut(&id) {
-                crate::game_logic::host_upgrade_module_residuals::apply_locomotor_set_kind_for_surfaces_in(
-                    object,
-                    crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Panic,
-                    0,
-                    self.locomotor_definitions.receiving(),
-                );
-                object.set_precise_z_and_ultra_accurate(true);
+            if let Some(mut goal) = self.objects.get(&master).map(|o| o.get_position()) {
+                goal.x += data.repair_range * angle.cos();
+                goal.z += data.repair_range * angle.sin();
+                goal.y = self.terrain_height_at(goal).unwrap_or(0.0)
+                    + self.slave_random_real(data.repair_min_altitude, data.repair_max_altitude);
+                state.guard_offset = goal;
+                if let Some(object) = self.objects.get_mut(&id) {
+                    crate::game_logic::host_upgrade_module_residuals::apply_locomotor_set_kind_for_surfaces_in(
+                        object,
+                        crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Panic,
+                        0,
+                        self.locomotor_definitions.receiving(),
+                    );
+                    object.set_precise_z_and_ultra_accurate(true);
+                }
+                self.store_slave_state(id, state.clone());
+                self.slave_move(id, goal);
             }
-            self.store_slave_state(id, state.clone());
-            self.slave_move(id, goal);
         }
         if sparks && !data.welding_system.is_empty() {
-            let object = self.objects.get(&id).unwrap();
+            let Some(object) = self.objects.get(&id) else {
+                return;
+            };
             let pose = object.get_position();
             // SlavedUpdate.cpp:611–620 adds a local pristine offset directly
             // to the drone's position, without rotating it by the drone's yaw.

@@ -1152,11 +1152,18 @@ impl W3DLoader {
             ));
         }
 
-        let version = u32::from_le_bytes(header.data[0..4].try_into().unwrap());
+        let version = u32::from_le_bytes(
+            header.data[0..4]
+                .try_into()
+                .map_err(|_| anyhow!("HMODEL header version truncated"))?,
+        );
         let name = hmodel_cxx_header_name(&header.data[4..4 + W3D_NAME_LEN]);
         let hierarchy_name = hmodel_cxx_header_name(&header.data[4 + W3D_NAME_LEN..36]);
-        let declared_connection_count =
-            usize::from(u16::from_le_bytes(header.data[36..38].try_into().unwrap()));
+        let declared_connection_count = usize::from(u16::from_le_bytes(
+            header.data[36..38]
+                .try_into()
+                .map_err(|_| anyhow!("HMODEL header connection count truncated"))?,
+        ));
         if declared_connection_count > MAX_HMODEL_CONNECTIONS {
             return Err(anyhow!(
                 "HMODEL '{}' declares {} connections, exceeding safe limit {}",
@@ -1210,11 +1217,13 @@ impl W3DLoader {
                 continue;
             };
             let render_object_name = w3d_string_from_bytes(&record.data[..render_object_name_end]);
-            let bone_index = u32::from(u16::from_le_bytes(
-                record.data[W3D_NAME_LEN..W3D_NAME_LEN + 2]
-                    .try_into()
-                    .unwrap(),
-            ));
+            let Ok(bone_index_bytes) =
+                <[u8; 2]>::try_from(&record.data[W3D_NAME_LEN..W3D_NAME_LEN + 2])
+            else {
+                has_invalid_records = true;
+                continue;
+            };
+            let bone_index = u32::from(u16::from_le_bytes(bone_index_bytes));
             if render_object_name.is_empty() || render_object_name.as_bytes().contains(&0) {
                 has_invalid_records = true;
                 continue;
@@ -1267,12 +1276,14 @@ impl W3DLoader {
         pub(super) const W3D_VECTOR_SIZE: usize = 12;
 
         data.chunks_exact(W3D_VECTOR_SIZE)
-            .map(|record| W3dHmodelSnapPoint {
-                source_position: [
-                    f32::from_le_bytes(record[0..4].try_into().unwrap()),
-                    f32::from_le_bytes(record[4..8].try_into().unwrap()),
-                    f32::from_le_bytes(record[8..12].try_into().unwrap()),
-                ],
+            .filter_map(|record| {
+                Some(W3dHmodelSnapPoint {
+                    source_position: [
+                        f32::from_le_bytes(record.get(0..4)?.try_into().ok()?),
+                        f32::from_le_bytes(record.get(4..8)?.try_into().ok()?),
+                        f32::from_le_bytes(record.get(8..12)?.try_into().ok()?),
+                    ],
+                })
             })
             .collect()
     }
@@ -1320,7 +1331,15 @@ impl W3DLoader {
             ));
         }
 
-        let model_count = u32::from_le_bytes(array_header.data[0..4].try_into().unwrap()) as usize;
+        let model_count = u32::from_le_bytes(
+            array_header.data[0..4].try_into().map_err(|_| {
+                anyhow!(
+                    "HLOD '{}' {} array header model count truncated",
+                    hlod_name,
+                    array_label
+                )
+            })?,
+        ) as usize;
         if model_count > MAX_HLOD_SUBOBJECTS {
             return Err(anyhow!(
                 "HLOD '{}' {} declares {} subobjects, exceeding safe limit {}",
@@ -1330,7 +1349,15 @@ impl W3DLoader {
                 MAX_HLOD_SUBOBJECTS
             ));
         }
-        let max_screen_size = f32::from_le_bytes(array_header.data[4..8].try_into().unwrap());
+        let max_screen_size = f32::from_le_bytes(
+            array_header.data[4..8].try_into().map_err(|_| {
+                anyhow!(
+                    "HLOD '{}' {} array header max screen size truncated",
+                    hlod_name,
+                    array_label
+                )
+            })?,
+        );
 
         let mut subobjects = Vec::with_capacity(model_count);
         for subobject_index in 0..model_count {
@@ -1363,7 +1390,16 @@ impl W3DLoader {
                 ));
             }
             subobjects.push(W3dHlodSubObject {
-                bone_index: u32::from_le_bytes(subobject.data[0..4].try_into().unwrap()),
+                bone_index: u32::from_le_bytes(
+                    subobject.data[0..4].try_into().map_err(|_| {
+                        anyhow!(
+                            "HLOD '{}' {} subobject {} bone index truncated",
+                            hlod_name,
+                            array_label,
+                            subobject_index
+                        )
+                    })?,
+                ),
                 name: w3d_string_from_bytes(&subobject.data[4..HLOD_SUBOBJECT_SIZE]),
             });
         }
@@ -1408,8 +1444,16 @@ impl W3DLoader {
             ));
         }
 
-        let version = u32::from_le_bytes(header.data[0..4].try_into().unwrap());
-        let lod_count = u32::from_le_bytes(header.data[4..8].try_into().unwrap()) as usize;
+        let version = u32::from_le_bytes(
+            header.data[0..4]
+                .try_into()
+                .map_err(|_| anyhow!("HLOD header version truncated"))?,
+        );
+        let lod_count = u32::from_le_bytes(
+            header.data[4..8]
+                .try_into()
+                .map_err(|_| anyhow!("HLOD header LOD count truncated"))?,
+        ) as usize;
         if lod_count > MAX_HLOD_LODS {
             return Err(anyhow!(
                 "HLOD declares {} LODs, exceeding safe limit {}",

@@ -797,14 +797,8 @@ fn parse_map_settings_from_loaded_chunky(
                         _ => {}
                     }
                 }
-                if skybox_textures.iter().all(|texture| texture.is_some()) {
-                    meta.skybox_textures = Some([
-                        skybox_textures[0].clone().unwrap(),
-                        skybox_textures[1].clone().unwrap(),
-                        skybox_textures[2].clone().unwrap(),
-                        skybox_textures[3].clone().unwrap(),
-                        skybox_textures[4].clone().unwrap(),
-                    ]);
+                if let [Some(n), Some(e), Some(s), Some(w), Some(t)] = skybox_textures {
+                    meta.skybox_textures = Some([n, e, s, w, t]);
                 }
             }
 
@@ -945,14 +939,10 @@ fn parse_map_settings_from_loaded_chunky(
                     textures[i] = Some(alt.to_string_lossy().to_string());
                 }
             }
-            if meta.skybox_textures.is_none() && textures.iter().all(|t| t.is_some()) {
-                meta.skybox_textures = Some([
-                    textures[0].clone().unwrap(),
-                    textures[1].clone().unwrap(),
-                    textures[2].clone().unwrap(),
-                    textures[3].clone().unwrap(),
-                    textures[4].clone().unwrap(),
-                ]);
+            if meta.skybox_textures.is_none() {
+                if let [Some(front), Some(back), Some(left), Some(right), Some(top)] = textures {
+                    meta.skybox_textures = Some([front, back, left, right, top]);
+                }
             }
         }
     }

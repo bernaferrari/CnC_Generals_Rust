@@ -174,19 +174,12 @@ impl GameLogic {
     }
 
     fn evaluate_owned_team_condition(&mut self, player: u32, team: &str) -> bool {
-        let Some((condition, difficulty)) = self
-            .ai_manager
-            .ai_players
-            .get(&player)
-            .map(|ai| (ai.prototype_production_condition(team), ai.difficulty))
-        else {
+        let Some(ai) = self.ai_manager.ai_players.get_mut(&player) else {
             return false;
         };
-        let mut state = self
-            .ai_manager
-            .ai_players
-            .get_mut(&player)
-            .unwrap()
+        let condition = ai.prototype_production_condition(team);
+        let difficulty = ai.difficulty;
+        let mut state = ai
             .production_condition_states
             .remove(team)
             .unwrap_or_default();
@@ -219,7 +212,10 @@ impl GameLogic {
                         return false;
                     }
                 }
-                let script = state.script.as_mut().unwrap();
+                let Some(script) = state.script.as_mut() else {
+                    state.always_false = true;
+                    return false;
+                };
                 if cached {
                     if world.frame < script.frame_to_evaluate_at {
                         return false;
@@ -630,7 +626,6 @@ impl GameLogic {
                 prototype.get_production_condition().to_owned(),
             ))
         });
-        let still_admitted = admitted_actions.is_some();
         let Some(ai) = self.ai_manager.ai_players.get_mut(&player) else {
             return false;
         };
@@ -641,15 +636,14 @@ impl GameLogic {
         else {
             return false;
         };
-        if !still_admitted {
+        let Some((execute, condition)) = admitted_actions else {
             ai.team_queue.retain(|node| node.visit_token != token);
             return false;
-        }
+        };
         node.team_id = Some(team_id);
         ai.wake_team_queue();
         ai.activity_count = ai.activity_count.saturating_add(1);
         // CPP rereads the admitted prototype after the null-team callback.
-        let (execute, condition) = admitted_actions.unwrap();
         if execute && !condition.is_empty() {
             if let Some(engine) = interpreter {
                 self.execute_owned_ai_condition_with_effects(engine, &condition, Some(team_id), ui);
@@ -756,8 +750,12 @@ impl GameLogic {
             let Some((index, minimum)) = decision else {
                 break;
             };
-            let ai = self.ai_manager.ai_players.get_mut(&player).unwrap();
-            let team = ai.team_queue.remove(index).unwrap();
+            let Some(ai) = self.ai_manager.ai_players.get_mut(&player) else {
+                break;
+            };
+            let Some(team) = ai.team_queue.remove(index) else {
+                break;
+            };
             if minimum {
                 ai.team_ready_queue.push_front(team);
             } else {
@@ -785,8 +783,12 @@ impl GameLogic {
                 break;
             };
             if complete {
-                let ai = self.ai_manager.ai_players.get_mut(&player).unwrap();
-                let team = ai.team_queue.remove(index).unwrap();
+                let Some(ai) = self.ai_manager.ai_players.get_mut(&player) else {
+                    break;
+                };
+                let Some(team) = ai.team_queue.remove(index) else {
+                    break;
+                };
                 ai.team_ready_queue.push_front(team);
                 cursor = ai.team_queue.front().map(|node| node.visit_token);
                 continue;

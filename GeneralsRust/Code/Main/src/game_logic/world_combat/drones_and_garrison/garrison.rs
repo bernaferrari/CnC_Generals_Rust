@@ -47,7 +47,9 @@ impl GameLogic {
         if !original(self) {
             return false;
         }
-        let hull = self.objects.get_mut(&container).unwrap();
+        let Some(hull) = self.objects.get_mut(&container) else {
+            return false;
+        };
         if hull.contained_unit_ids().len() == 1 {
             hull.model_condition_bits |=
                 1u128 << crate::game_logic::host_enum_table_residual::loaded_model_bit();
@@ -143,9 +145,11 @@ impl GameLogic {
         let epoch = self.visual_world_epoch;
         self.set_owned_passenger_held(rider, false, effects);
         if self.spawn_identity_matches(container_id, container_birth, epoch) {
-            self.objects.get_mut(&container_id).unwrap().restore_garrison_original_team_if_empty_with_partition_owner(
-                &mut self.ownership_events, &mut self.partition_manager,
-            );
+            if let Some(container) = self.objects.get_mut(&container_id) {
+                container.restore_garrison_original_team_if_empty_with_partition_owner(
+                    &mut self.ownership_events, &mut self.partition_manager,
+                );
+            }
         }
         true
     }
@@ -225,8 +229,10 @@ impl GameLogic {
                 .expect("Helix ExitBone requires receiving pristine assets")
                 .map(|local| container.get_transform_matrix().transform_point3(local))
         });
-        self.objects.get_mut(&container_id).unwrap()
-            .unlink_occupant_with_partition_context(rider, Some(&self.partition_manager));
+        let Some(container) = self.objects.get_mut(&container_id) else {
+            return false;
+        };
+        container.unlink_occupant_with_partition_context(rider, Some(&self.partition_manager));
         if killing_passenger {
             self.play_container_on_removing_template_sounds(container_id, rider, effects);
         } else {
@@ -249,7 +255,9 @@ impl GameLogic {
                 && world.objects.get(&container_id).is_some_and(|object| object.visual_object_generation == container_birth)
         };
         if !same_births(self) { return true; }
-        let object = self.objects.get_mut(&rider).unwrap();
+        let Some(object) = self.objects.get_mut(&rider) else {
+            return true;
+        };
         if orient {
             object.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
         }
@@ -257,11 +265,15 @@ impl GameLogic {
             object.apply_motive_force(velocity * object.physics_get_mass(), self.frame);
             object.shock.pitch_rate = object.center_of_mass_offset * pitch;
         }
-        if self.objects[&container_id].contained_unit_ids().is_empty() {
-            self.objects.get_mut(&container_id).unwrap().model_condition_bits &=
-                !(1u128 << crate::game_logic::host_enum_table_residual::loaded_model_bit());
+        if let Some(container) = self.objects.get_mut(&container_id) {
+            if container.contained_unit_ids().is_empty() {
+                container.model_condition_bits &=
+                    !(1u128 << crate::game_logic::host_enum_table_residual::loaded_model_bit());
+            }
         }
-        let object = self.objects.get_mut(&rider).unwrap();
+        let Some(object) = self.objects.get_mut(&rider) else {
+            return true;
+        };
         if airborne { object.physics_motion.allow_to_fall = true; }
         if aggressive && object.has_ai_update_interface() {
             object.set_ai_attitude(crate::game_logic::host_strategy_center::HostAiAttitude::Aggressive);
@@ -272,22 +284,28 @@ impl GameLogic {
             let distance = self.logic_random.next_real(radius, radius + radius / 2.0);
             let mut destination = position + Vec3::new(distance * angle.cos(), 0.0, distance * angle.sin());
             if let Some(height) = self.terrain_height_at(destination) { destination.y = height; }
-            let has_ai = self.objects[&rider].has_ai_update_interface();
-            self.objects.get_mut(&rider).unwrap()
-                .set_orientation_with_effects(angle, &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory));
+            let Some(object) = self.objects.get_mut(&rider) else {
+                return true;
+            };
+            let has_ai = object.has_ai_update_interface();
+            object.set_orientation_with_effects(angle, &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory));
             self.set_owned_object_position_with_effects(
                 rider, if has_ai { position } else { destination }, self.frame, effects,
             );
             if !same_births(self) { return true; }
             if has_ai {
-                let object = self.objects.get_mut(&rider).unwrap();
+                let Some(object) = self.objects.get_mut(&rider) else {
+                    return true;
+                };
                 object.ignored_obstacle_id = Some(container_id);
                 object.collision_interaction.ignore_collisions_with = Some(container_id);
                 self.path_approach_with_state_ignoring(rider, destination, AIState::Moving, Some(container_id));
             }
         }
         self.reset_rider_mood_check_on_exit(container_id, rider);
-        self.objects.get_mut(&container_id).unwrap().frame_exit_not_busy = self.frame.wrapping_add(delay);
+        if let Some(container) = self.objects.get_mut(&container_id) {
+            container.frame_exit_not_busy = self.frame.wrapping_add(delay);
+        }
         self.refresh_battle_bus_armed_riders_weapon_set(container_id);
         self.transfer_kell_snipe_reload_from_bike(container_id, rider);
         self.set_owned_garrison_bonus(rider, false);

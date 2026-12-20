@@ -151,7 +151,7 @@ impl GameLogic {
                 }
                 return Ok(false);
             }
-            if effects.view.is_none() {
+            let Some(view) = effects.view.as_deref_mut() else {
                 return if self.requires_native_drawable_owner() {
                     Err(Configuration(
                         "lock-on source requires receiving native owner".into(),
@@ -159,7 +159,7 @@ impl GameLogic {
                 } else {
                     Ok(false)
                 }; // Explicit headless has no actual Drawable.
-            }
+            };
             let runtime =
                 if let Some(runtime) = existing {
                     runtime
@@ -173,10 +173,7 @@ impl GameLogic {
                     else {
                         return Ok(false);
                     };
-                    let receipt = effects
-                        .view
-                        .as_deref_mut()
-                        .unwrap()
+                    let receipt = view
                         .create_jet_lockon(
                             &source,
                             self.receiving_module_content
@@ -193,11 +190,7 @@ impl GameLogic {
                     let Some(jet) = self.objects.get_mut(&jet_id).filter(|jet| {
                         std::sync::Arc::ptr_eq(&jet.visual_draw_identity_token, &birth)
                     }) else {
-                        effects
-                            .view
-                            .as_deref_mut()
-                            .unwrap()
-                            .retire_jet_lockon(&runtime.source, &runtime.receipt)
+                        view.retire_jet_lockon(&runtime.source, &runtime.receipt)
                             .map_err(Configuration)?;
                         return Ok(false);
                     };
@@ -216,11 +209,7 @@ impl GameLogic {
             let Some(position) = position else {
                 // JetAIUpdate::buildLockonDrawableIfNecessary calls positionLockon
                 // after construction; deadline zero destroys that exact new node.
-                effects
-                    .view
-                    .as_deref_mut()
-                    .unwrap()
-                    .retire_jet_lockon(&runtime.source, &runtime.receipt)
+                view.retire_jet_lockon(&runtime.source, &runtime.receipt)
                     .map_err(Configuration)?;
                 if let Some(jet) = self
                     .objects
@@ -235,11 +224,7 @@ impl GameLogic {
             let dx = owner.x - position[0];
             let dz = owner.z - position[2];
             let orientation = (dx != 0.0 || dz != 0.0).then(|| dz.atan2(dx));
-            effects
-                .view
-                .as_deref_mut()
-                .unwrap()
-                .position_jet_lockon(&runtime.source, &runtime.receipt, position, orientation)
+            view.position_jet_lockon(&runtime.source, &runtime.receipt, position, orientation)
                 .map_err(Configuration)?;
             if tick_sound {
                 let event =
@@ -252,11 +237,7 @@ impl GameLogic {
             }
             // JetAIUpdate::positionLockon does not set a shroud controller.
             // Preserve actual DrawableInfo (including its default INVALID ID).
-            effects
-                .view
-                .as_deref_mut()
-                .unwrap()
-                .set_jet_lockon_scene_flags(&runtime.source, &runtime.receipt, hidden, None)
+            view.set_jet_lockon_scene_flags(&runtime.source, &runtime.receipt, hidden, None)
                 .map_err(Configuration)?;
             Ok(true)
         }
@@ -306,14 +287,14 @@ impl GameLogic {
                 })
                 .collect();
             for id in ids {
-                if effects.view.is_none() {
+                let Some(view) = effects.view.as_deref_mut() else {
                     if self.requires_native_drawable_owner() {
                         return Err(Configuration(
                             "saved lock-on reconstruction requires native owner".into(),
                         ));
                     }
                     continue;
-                }
+                };
                 let object = self.objects.get(&id).expect("saved cursor roster");
                 if object.jet_ai.lockon_runtime.is_some() {
                     return Err(Configuration(
@@ -321,29 +302,25 @@ impl GameLogic {
                     ));
                 }
                 let actor = self.live_draw_playback_identity(object);
-                let cursor = object.jet_ai.lockon_drawable_template.clone().unwrap();
+                let Some(cursor) = object.jet_ai.lockon_drawable_template.clone() else {
+                    continue;
+                };
                 let Some(source) = self
                     .prepare_jet_lockon_source(&cursor, object.owner_player_id)
                     .map_err(Configuration)?
                 else {
-                    self.objects
-                        .get_mut(&id)
-                        .unwrap()
-                        .jet_ai
-                        .lockon_drawable_template = None;
+                    if let Some(object) = self.objects.get_mut(&id) {
+                        object.jet_ai.lockon_drawable_template = None;
+                    }
                     continue;
                 };
-                let receipt = effects
-                    .view
-                    .as_deref_mut()
-                    .unwrap()
-                    .create_jet_lockon(
-                        &source,
-                        self.receiving_module_content
-                            .as_mut()
-                            .unwrap()
-                            .module_factory_mut(),
-                    )
+                let Some(content) = self.receiving_module_content.as_mut() else {
+                    return Err(Configuration(
+                        "saved lock-on reconstruction requires receiving module content".into(),
+                    ));
+                };
+                let receipt = view
+                    .create_jet_lockon(&source, content.module_factory_mut())
                     .map_err(Configuration)?;
                 let runtime = crate::game_logic::object::NativeJetLockon {
                     actor: actor.clone(),
@@ -355,20 +332,12 @@ impl GameLogic {
                     .get(&id)
                     .map(|object| self.live_draw_playback_identity(object));
                 let Some(object) = self.objects.get_mut(&id) else {
-                    effects
-                        .view
-                        .as_deref_mut()
-                        .unwrap()
-                        .retire_jet_lockon(&runtime.source, &runtime.receipt)
+                    view.retire_jet_lockon(&runtime.source, &runtime.receipt)
                         .map_err(Configuration)?;
                     continue;
                 };
                 if current_actor.as_ref() != Some(&actor) {
-                    effects
-                        .view
-                        .as_deref_mut()
-                        .unwrap()
-                        .retire_jet_lockon(&runtime.source, &runtime.receipt)
+                    view.retire_jet_lockon(&runtime.source, &runtime.receipt)
                         .map_err(Configuration)?;
                     return Err(Configuration(
                         "saved cursor actor changed during construction".into(),
@@ -381,22 +350,14 @@ impl GameLogic {
                 if let Some(position) = position {
                     let dx = owner.x - position[0];
                     let dz = owner.z - position[2];
-                    effects
-                        .view
-                        .as_deref_mut()
-                        .unwrap()
-                        .position_jet_lockon(
-                            &runtime.source,
-                            &runtime.receipt,
-                            position,
-                            (dx != 0.0 || dz != 0.0).then(|| dz.atan2(dx)),
-                        )
-                        .map_err(Configuration)?;
-                    effects
-                        .view
-                        .as_deref_mut()
-                        .unwrap()
-                        .set_jet_lockon_scene_flags(&runtime.source, &runtime.receipt, hidden, None)
+                    view.position_jet_lockon(
+                        &runtime.source,
+                        &runtime.receipt,
+                        position,
+                        (dx != 0.0 || dz != 0.0).then(|| dz.atan2(dx)),
+                    )
+                    .map_err(Configuration)?;
+                    view.set_jet_lockon_scene_flags(&runtime.source, &runtime.receipt, hidden, None)
                         .map_err(Configuration)?;
                 }
             }
