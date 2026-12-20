@@ -4,9 +4,8 @@
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::ini_fx_list::get_fx_list_store;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use generals_game_domain::primitives::UnsignedInt;
-use std::any::Any;
 
 /// Module data for TechBuildingBehavior.
 #[derive(Debug, Clone)]
@@ -38,27 +37,9 @@ impl Default for TechBuildingBehaviorModuleData {
     }
 }
 
-impl ModuleData for TechBuildingBehaviorModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
+impl_module_data!(TechBuildingBehaviorModuleData);
 
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
-
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use crate::object::ini_parse::first_non_eq_token as required_value;
 
 pub fn parse_pulse_fx(
     _ini: &mut INI,

@@ -5,7 +5,6 @@ use crate::object::dynamic_geometry_info_update::{
     DYNAMIC_GEOMETRY_INFO_UPDATE_FIELDS, DynamicGeometryInfoUpdateModuleData,
 };
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
 
 /// INI-configurable data for FirestormDynamicGeometryInfoUpdate.
 #[derive(Clone, Debug)]
@@ -31,19 +30,7 @@ impl Default for FirestormDynamicGeometryInfoUpdateModuleData {
     }
 }
 
-impl ModuleData for FirestormDynamicGeometryInfoUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(FirestormDynamicGeometryInfoUpdateModuleData, base: base);
 
 impl FirestormDynamicGeometryInfoUpdateModuleData {
     // Original update uses an unsigned frame difference promoted to Real.
@@ -61,14 +48,7 @@ impl FirestormDynamicGeometryInfoUpdateModuleData {
     }
 }
 
-#[inline]
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use crate::object::ini_parse::first_non_eq_token as required_value;
 
 pub const FIRESTORM_DYNAMIC_GEOMETRY_INFO_UPDATE_FIELDS: &[FieldParse<
     FirestormDynamicGeometryInfoUpdateModuleData,

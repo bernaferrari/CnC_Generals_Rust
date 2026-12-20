@@ -2,9 +2,8 @@
 
 use game_engine::common::game_common::{LOGICFRAMES_PER_SECOND, Relationship};
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use generals_game_domain::primitives::{Bool, Int, Real, UnsignedInt};
-use std::any::Any;
 
 #[derive(Clone, Debug)]
 pub struct MinefieldBehaviorModuleData {
@@ -42,19 +41,7 @@ impl Default for MinefieldBehaviorModuleData {
     }
 }
 
-impl ModuleData for MinefieldBehaviorModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(MinefieldBehaviorModuleData);
 
 impl MinefieldBehaviorModuleData {
     pub fn new() -> Self {
@@ -66,13 +53,7 @@ impl MinefieldBehaviorModuleData {
     }
 }
 
-fn token<'a>(tokens: &'a [&str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use crate::object::ini_parse::first_non_eq_token as token;
 
 fn relationship_mask(relationship: Relationship) -> Int {
     1 << (relationship as u8)

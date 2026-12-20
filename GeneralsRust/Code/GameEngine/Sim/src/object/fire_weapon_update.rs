@@ -1,7 +1,7 @@
 //! Authored module data for `FireWeaponUpdate`.
 
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use generals_game_domain::primitives::UnsignedInt;
 
 /// Module data for FireWeaponUpdate.
@@ -18,19 +18,7 @@ pub struct FireWeaponUpdateModuleData {
     pub exclusive_weapon_delay: UnsignedInt,
 }
 
-impl ModuleData for FireWeaponUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(FireWeaponUpdateModuleData);
 
 impl FireWeaponUpdateModuleData {
     /// Parse module data from INI.
@@ -55,13 +43,7 @@ fn parse_weapon_template(
     Ok(())
 }
 
-fn first_value_token<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use crate::object::ini_parse::first_non_eq_token as first_value_token;
 
 fn parse_initial_delay(
     _ini: &mut INI,

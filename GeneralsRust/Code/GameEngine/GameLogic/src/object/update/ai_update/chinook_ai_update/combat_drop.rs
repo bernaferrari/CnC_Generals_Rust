@@ -162,7 +162,14 @@ impl ChinookAIUpdate {
             if let Some(rope_drawable) = rope_drawable.as_ref() {
                 let (width, color, wobble_len, wobble_amp, wobble_rate) = {
                     let data = self.data();
-                    (data.rope_width, data.rope_color, data.rope_wobble_len, data.rope_wobble_amp, data.rope_wobble_rate)
+                    let [r, g, b] = data.rope_color;
+                    (
+                        data.rope_width,
+                        RGBColor::new(r, g, b),
+                        data.rope_wobble_len,
+                        data.rope_wobble_amp,
+                        data.rope_wobble_rate,
+                    )
                 };
                 Self::init_rope_draw_params(
                     rope_drawable,

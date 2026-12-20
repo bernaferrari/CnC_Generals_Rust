@@ -1,7 +1,7 @@
 //! Authored module data for SupplyWarehouseCripplingBehavior.
 
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 
 /// Module data for SupplyWarehouseCripplingBehavior.
 #[derive(Debug, Clone, Default)]
@@ -25,27 +25,9 @@ impl SupplyWarehouseCripplingBehaviorModuleData {
     }
 }
 
-impl ModuleData for SupplyWarehouseCripplingBehaviorModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
+impl_module_data!(SupplyWarehouseCripplingBehaviorModuleData);
 
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
-
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    match tokens {
-        ["=", value, ..] => Ok(*value),
-        [value, ..] if *value != "=" => Ok(*value),
-        _ => Err(INIError::InvalidData),
-    }
-}
+use crate::object::ini_parse::value_after_optional_eq as required_value;
 
 pub const SUPPLY_WAREHOUSE_CRIPPLING_FIELDS: &[FieldParse<
     SupplyWarehouseCripplingBehaviorModuleData,

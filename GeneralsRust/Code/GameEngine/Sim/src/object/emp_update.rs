@@ -3,7 +3,7 @@
 use crate::kind_of::classic::parse_kind_of_mask;
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use generals_game_domain::primitives::{Bool, Color, Int, Real, UnsignedInt};
 
 const WEAPON_AFFECTS_MASK_NAMES: &[&str] = &[
@@ -60,19 +60,7 @@ impl Default for EMPUpdateModuleData {
     }
 }
 
-impl ModuleData for EMPUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(EMPUpdateModuleData);
 
 impl EMPUpdateModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {

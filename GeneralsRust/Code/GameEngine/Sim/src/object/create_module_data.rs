@@ -1,13 +1,12 @@
 //! Base and pure-data create-module configuration types moved from
 //! `GameLogic/src/object/create/{create_module,grant_upgrade_create,lock_weapon_create,veterancy_gain_create}.rs`.
 
-use std::any::Any;
 
 use crate::object::{ObjectStatusMaskType, VeterancyLevel};
 use crate::weapon::WeaponSlotType;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::rts::{AsciiString, SCIENCE_INVALID, ScienceType, get_science_store};
-use game_engine::common::thing::module::{BaseModuleData, ModuleData, NameKeyType};
+use game_engine::common::thing::module::BaseModuleData;
 
 /// Data structure for create modules
 #[derive(Debug, Clone)]
@@ -30,19 +29,7 @@ impl Default for CreateModuleData {
     }
 }
 
-impl ModuleData for CreateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(CreateModuleData, base: base);
 
 /// Data structure for GrantUpgradeCreate module
 #[derive(Debug, Clone)]
@@ -68,19 +55,7 @@ impl GrantUpgradeCreateModuleData {
     }
 }
 
-impl ModuleData for GrantUpgradeCreateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        ModuleData::set_module_tag_name_key(&mut self.base, key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        ModuleData::get_module_tag_name_key(&self.base)
-    }
-}
+impl_module_data!(GrantUpgradeCreateModuleData, base: base);
 
 fn parse_upgrade_to_grant(
     _ini: &mut INI,
@@ -141,19 +116,7 @@ impl LockWeaponCreateModuleData {
     }
 }
 
-impl ModuleData for LockWeaponCreateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        ModuleData::set_module_tag_name_key(&mut self.base, key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        ModuleData::get_module_tag_name_key(&self.base)
-    }
-}
+impl_module_data!(LockWeaponCreateModuleData, base: base);
 
 fn parse_slot_to_lock(
     _ini: &mut INI,
@@ -204,19 +167,7 @@ impl VeterancyGainCreateModuleData {
     }
 }
 
-impl ModuleData for VeterancyGainCreateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        ModuleData::set_module_tag_name_key(&mut self.base, key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        ModuleData::get_module_tag_name_key(&self.base)
-    }
-}
+impl_module_data!(VeterancyGainCreateModuleData, base: base);
 
 fn parse_starting_level(
     _ini: &mut INI,

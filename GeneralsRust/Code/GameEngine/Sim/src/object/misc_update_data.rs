@@ -4,10 +4,9 @@ use crate::kind_of::classic::KindOf;
 use game_engine::common::game_common::LOGICFRAMES_PER_SECOND;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::system::upgrade::UpgradeMuxData;
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use game_engine::common::thing::update_module::DisabledMask;
 use generals_game_domain::primitives::{Bool, Real, UnsignedInt};
-use std::any::Any;
 
 type KindOfMaskType = u128;
 
@@ -49,19 +48,7 @@ impl CommandButtonHuntUpdateModuleData {
     }
 }
 
-impl ModuleData for CommandButtonHuntUpdateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(CommandButtonHuntUpdateModuleData);
 
 const COMMAND_BUTTON_HUNT_UPDATE_FIELDS: &[FieldParse<CommandButtonHuntUpdateModuleData>] = &[
     FieldParse {
@@ -112,19 +99,7 @@ impl SpyVisionUpdateModuleData {
     }
 }
 
-impl ModuleData for SpyVisionUpdateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(SpyVisionUpdateModuleData);
 
 fn parse_spy_on_kind_of(
     _ini: &mut INI,

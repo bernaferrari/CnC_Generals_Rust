@@ -2,9 +2,8 @@
 
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use generals_game_domain::primitives::{Real, UnsignedInt};
-use std::any::Any;
 
 /// Module data for bunker buster behavior.
 #[derive(Clone, Debug)]
@@ -44,19 +43,7 @@ impl Default for BunkerBusterBehaviorModuleData {
     }
 }
 
-impl ModuleData for BunkerBusterBehaviorModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(BunkerBusterBehaviorModuleData);
 
 #[inline]
 fn first_value_token<'a>(tokens: &'a [&'a str]) -> Option<&'a str> {

@@ -2,7 +2,7 @@
 //! `GameLogic/src/object/die/{fx_list_die,create_object_die,eject_pilot_die,special_power_completion_die,crush_die}.rs`.
 
 use crate::object::die_module_data::{
-    DieModuleData, parse_die_mux_death_types, parse_die_mux_exempt_status,
+    DieModuleData, die_mux_field_parse, parse_die_mux_death_types, parse_die_mux_exempt_status,
     parse_die_mux_required_status, parse_die_mux_veterancy_levels,
 };
 use game_engine::common::ascii_string::AsciiString;
@@ -11,43 +11,6 @@ use game_engine::common::system::upgrade::UpgradeMuxData;
 use game_engine::common::thing::module::{ModuleData, NameKeyType};
 use generals_game_domain::primitives::{Bool, Int, UnsignedInt};
 use std::any::Any;
-
-macro_rules! die_mux_field_parse {
-    ($base:ident $(, $token:expr => $parse:expr )* $(,)?) => {
-        &[
-            FieldParse {
-                token: "DeathTypes",
-                parse: |_ini, data, tokens| {
-                    parse_die_mux_death_types(&mut data.$base.die_mux_data, tokens)
-                },
-            },
-            FieldParse {
-                token: "VeterancyLevels",
-                parse: |_ini, data, tokens| {
-                    parse_die_mux_veterancy_levels(&mut data.$base.die_mux_data, tokens)
-                },
-            },
-            FieldParse {
-                token: "RequiredStatus",
-                parse: |_ini, data, tokens| {
-                    parse_die_mux_required_status(&mut data.$base.die_mux_data, tokens)
-                },
-            },
-            FieldParse {
-                token: "ExemptStatus",
-                parse: |_ini, data, tokens| {
-                    parse_die_mux_exempt_status(&mut data.$base.die_mux_data, tokens)
-                },
-            },
-            $(
-                FieldParse {
-                    token: $token,
-                    parse: $parse,
-                },
-            )*
-        ]
-    };
-}
 
 /// Module data for FXListDie
 /// (Matches C++ FXListDieModuleData)
@@ -76,19 +39,7 @@ impl Default for FXListDieModuleData {
     }
 }
 
-impl ModuleData for FXListDieModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(FXListDieModuleData, base: base);
 
 impl FXListDieModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -96,14 +47,7 @@ impl FXListDieModuleData {
     }
 }
 
-#[inline]
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use crate::object::ini_parse::first_non_eq_token as required_value;
 
 fn value_tokens<'a>(tokens: &'a [&str]) -> impl Iterator<Item = &'a str> + 'a {
     tokens.iter().copied().filter(|token| *token != "=")
@@ -251,19 +195,7 @@ impl Default for CreateObjectDieModuleData {
     }
 }
 
-impl ModuleData for CreateObjectDieModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(CreateObjectDieModuleData, base: base);
 
 impl CreateObjectDieModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -321,19 +253,7 @@ impl Default for EjectPilotDieModuleData {
     }
 }
 
-impl ModuleData for EjectPilotDieModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(EjectPilotDieModuleData, base: base);
 
 impl EjectPilotDieModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -471,19 +391,7 @@ impl Default for CrushDieModuleData {
     }
 }
 
-impl ModuleData for CrushDieModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(CrushDieModuleData, base: base);
 
 impl CrushDieModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {

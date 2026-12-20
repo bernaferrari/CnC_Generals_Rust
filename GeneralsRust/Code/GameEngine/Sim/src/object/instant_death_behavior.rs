@@ -5,8 +5,6 @@ use crate::object::die_module_data::{
     parse_die_mux_required_status, parse_die_mux_veterancy_levels,
 };
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
-use std::any::Any;
 
 #[derive(Debug, Clone, Default)]
 pub struct InstantDeathBehaviorModuleData {
@@ -16,19 +14,7 @@ pub struct InstantDeathBehaviorModuleData {
     pub weapons: Vec<String>,
 }
 
-impl ModuleData for InstantDeathBehaviorModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(InstantDeathBehaviorModuleData, base: base);
 
 impl InstantDeathBehaviorModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {

@@ -2,6 +2,9 @@
 
 use std::fmt;
 
+#[macro_use]
+pub(crate) mod ini_parse;
+
 pub mod ai;
 pub mod ai_subclass_data;
 pub mod animation_steering;

@@ -43,7 +43,7 @@ mod runtime_tests;
 #[cfg(test)]
 mod tests;
 
-pub use module_data::ChinookAIUpdateModuleData;
+pub use generals_sim::object::ai_subclass_data::ChinookAIUpdateModuleData;
 
 /// Wave 349: host-only path has no dual-world factory objects.
 #[inline]
@@ -51,13 +51,6 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-const AUTO_ACQUIRE_ENEMIES_NAMES: &[&str] = &[
-    "YES",
-    "STEALTHED",
-    "NO",
-    "NOTWHILEATTACKING",
-    "ATTACK_BUILDINGS",
-];
 const INVALID_DRAWABLE_ID: DrawableID = 0;
 
 /// C++ `ChinookAIStateType` (numerically distinct from `AIStateType`).

@@ -1,10 +1,9 @@
-//! Authored module data for AIUpdate subclasses moved from `GameLogic`.
-//!
-//! `ChinookAIUpdateModuleData` remains in `GameLogic` until its
-//! `rope_color: generals_presentation::draw::RGBColor` field is decoupled from
-//! `generals_presentation` (which `generals-sim` does not depend on).
+//! Authored module data for AIUpdate subclasses moved from `GameLogic`,
+//! including `ChinookAIUpdateModuleData` (with `rope_color` stored as `[u8; 3]`).
 
 use game_engine::common::ascii_string::AsciiString;
+use game_engine::common::game_common::LOGICFRAMES_PER_SECOND;
+use game_engine::common::global_data;
 use game_engine::common::ini::{FieldParse, INI, INIError, INILoadType};
 use game_engine::common::thing::ai_update_data::{
     AI_UPDATE_FIELDS, AIUpdateModuleData, LocomotorSetType, TurretAIData,
@@ -21,13 +20,7 @@ const AUTO_ACQUIRE_ENEMIES_NAMES: &[&str] = &[
     "ATTACK_BUILDINGS",
 ];
 
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use crate::object::ini_parse::first_non_eq_token as required_value;
 
 fn value_tokens<'a>(tokens: &'a [&'a str]) -> Vec<&'a str> {
     tokens
@@ -95,6 +88,35 @@ fn parse_unsigned_int_field(
 fn parse_int_field(setter: &mut dyn FnMut(Int), tokens: &[&str]) -> Result<(), INIError> {
     let token = required_value(tokens)?;
     setter(INI::parse_int(token)?);
+    Ok(())
+}
+
+fn parse_angular_velocity_real_field(
+    setter: &mut dyn FnMut(Real),
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    let token = required_value(tokens)?;
+    setter(INI::parse_angular_velocity_real(token)?);
+    Ok(())
+}
+
+fn parse_ascii_string_field(
+    setter: &mut dyn FnMut(AsciiString),
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    let token = required_value(tokens)?;
+    setter(AsciiString::from(token));
+    Ok(())
+}
+
+fn parse_rgb_color_field(
+    setter: &mut dyn FnMut([u8; 3]),
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    let values = required_value_tokens(tokens)?;
+    let (r, g, b) = INI::parse_rgb_color(&values)?;
+    let to_u8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    setter([to_u8(r), to_u8(g), to_u8(b)]);
     Ok(())
 }
 
@@ -197,31 +219,7 @@ impl AssaultTransportAIUpdateModuleData {
     }
 }
 
-impl ModuleData for AssaultTransportAIUpdateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-
-    fn is_ai_module_data(&self) -> bool {
-        true
-    }
-
-    fn ai_update_data(&self) -> Option<&AIUpdateModuleData> {
-        Some(&self.base)
-    }
-
-    fn ai_update_data_mut(&mut self) -> Option<&mut AIUpdateModuleData> {
-        Some(&mut self.base)
-    }
-}
+impl_module_data!(AssaultTransportAIUpdateModuleData, ai: base);
 
 const ASSAULT_TRANSPORT_AI_UPDATE_FIELDS: &[FieldParse<AssaultTransportAIUpdateModuleData>] = &[
     FieldParse {
@@ -320,31 +318,7 @@ impl DeployStyleAIUpdateModuleData {
     }
 }
 
-impl ModuleData for DeployStyleAIUpdateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-
-    fn is_ai_module_data(&self) -> bool {
-        true
-    }
-
-    fn ai_update_data(&self) -> Option<&AIUpdateModuleData> {
-        Some(&self.base)
-    }
-
-    fn ai_update_data_mut(&mut self) -> Option<&mut AIUpdateModuleData> {
-        Some(&mut self.base)
-    }
-}
+impl_module_data!(DeployStyleAIUpdateModuleData, ai: base);
 
 const DEPLOY_STYLE_AI_UPDATE_FIELDS: &[FieldParse<DeployStyleAIUpdateModuleData>] = &[
     FieldParse {
@@ -468,31 +442,7 @@ impl HackInternetAIUpdateModuleData {
     }
 }
 
-impl ModuleData for HackInternetAIUpdateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-
-    fn is_ai_module_data(&self) -> bool {
-        true
-    }
-
-    fn ai_update_data(&self) -> Option<&AIUpdateModuleData> {
-        Some(&self.base)
-    }
-
-    fn ai_update_data_mut(&mut self) -> Option<&mut AIUpdateModuleData> {
-        Some(&mut self.base)
-    }
-}
+impl_module_data!(HackInternetAIUpdateModuleData, ai: base);
 
 const HACK_INTERNET_AI_UPDATE_FIELDS: &[FieldParse<HackInternetAIUpdateModuleData>] = &[
     FieldParse {
@@ -624,31 +574,7 @@ impl RailedTransportAIUpdateModuleData {
     }
 }
 
-impl ModuleData for RailedTransportAIUpdateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-
-    fn is_ai_module_data(&self) -> bool {
-        true
-    }
-
-    fn ai_update_data(&self) -> Option<&AIUpdateModuleData> {
-        Some(&self.base)
-    }
-
-    fn ai_update_data_mut(&mut self) -> Option<&mut AIUpdateModuleData> {
-        Some(&mut self.base)
-    }
-}
+impl_module_data!(RailedTransportAIUpdateModuleData, ai: base);
 
 fn parse_path_prefix_name(
     _ini: &mut INI,
@@ -741,41 +667,7 @@ impl SupplyTruckAIUpdateModuleData {
     }
 }
 
-impl ModuleData for SupplyTruckAIUpdateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-
-    fn is_ai_module_data(&self) -> bool {
-        true
-    }
-
-    fn ai_update_data(&self) -> Option<&AIUpdateModuleData> {
-        Some(&self.base)
-    }
-
-    fn ai_update_data_mut(&mut self) -> Option<&mut AIUpdateModuleData> {
-        Some(&mut self.base)
-    }
-}
-
-fn parse_supply_truck_audio_event(
-    _ini: &mut INI,
-    data: &mut SupplyTruckAIUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    data.supplies_depleted_voice = AsciiString::from(token);
-    Ok(())
-}
+impl_module_data!(SupplyTruckAIUpdateModuleData, ai: base);
 
 const SUPPLY_TRUCK_AI_UPDATE_FIELDS: &[FieldParse<SupplyTruckAIUpdateModuleData>] = &[
     FieldParse {
@@ -851,7 +743,251 @@ const SUPPLY_TRUCK_AI_UPDATE_FIELDS: &[FieldParse<SupplyTruckAIUpdateModuleData>
     },
     FieldParse {
         token: "SuppliesDepletedVoice",
-        parse: parse_supply_truck_audio_event,
+        parse: |_, data, tokens| {
+            parse_ascii_string_field(&mut |value| data.supplies_depleted_voice = value, tokens)
+        },
+    },
+];
+
+/// Module data for ChinookAIUpdate (INI-driven).
+#[derive(Debug, Clone)]
+pub struct ChinookAIUpdateModuleData {
+    module_tag_name_key: NameKeyType,
+    pub base: AIUpdateModuleData,
+    pub max_boxes_data: Int,
+    pub center_delay: UnsignedInt,
+    pub warehouse_delay: UnsignedInt,
+    pub warehouse_scan_distance: Real,
+    pub supplies_depleted_voice: AsciiString,
+    pub rope_name: AsciiString,
+    pub rotor_wash_particle_system: AsciiString,
+    pub rappel_speed: Real,
+    pub rope_drop_speed: Real,
+    pub rope_width: Real,
+    pub rope_final_height: Real,
+    pub rope_wobble_len: Real,
+    pub rope_wobble_amp: Real,
+    pub rope_wobble_rate: Real,
+    pub rope_color: [u8; 3],
+    pub num_ropes: UnsignedInt,
+    pub per_rope_delay_min: UnsignedInt,
+    pub per_rope_delay_max: UnsignedInt,
+    pub min_drop_height: Real,
+    pub wait_for_ropes_to_drop: Bool,
+    pub upgraded_supply_boost: Int,
+}
+
+impl Default for ChinookAIUpdateModuleData {
+    fn default() -> Self {
+        let gravity = global_data::read_safe()
+            .map(|data| data.gravity.abs())
+            .unwrap_or(9.81);
+        let rappel_speed = gravity * LOGICFRAMES_PER_SECOND as f32 * 0.5;
+        Self {
+            module_tag_name_key: 0,
+            base: AIUpdateModuleData::default(),
+            max_boxes_data: 0,
+            center_delay: 0,
+            warehouse_delay: 0,
+            warehouse_scan_distance: 100.0,
+            supplies_depleted_voice: AsciiString::new(),
+            rope_name: AsciiString::from("GenericRope"),
+            rotor_wash_particle_system: AsciiString::new(),
+            rappel_speed,
+            rope_drop_speed: 1.0e10,
+            rope_width: 0.5,
+            rope_final_height: 0.0,
+            rope_wobble_len: 10.0,
+            rope_wobble_amp: 1.0,
+            rope_wobble_rate: 0.1,
+            rope_color: [229, 204, 178],
+            num_ropes: 4,
+            per_rope_delay_min: 0x7fffffff,
+            per_rope_delay_max: 0x7fffffff,
+            min_drop_height: 30.0,
+            wait_for_ropes_to_drop: true,
+            upgraded_supply_boost: 0,
+        }
+    }
+}
+
+impl ChinookAIUpdateModuleData {
+    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        ini.init_from_ini_with_fields(self, CHINOOK_AI_UPDATE_FIELDS)
+    }
+}
+
+impl_module_data!(ChinookAIUpdateModuleData, ai: base);
+
+pub const CHINOOK_AI_UPDATE_FIELDS: &[FieldParse<ChinookAIUpdateModuleData>] = &[
+    FieldParse {
+        token: "Turret",
+        parse: |ini, data, tokens| parse_turret_into(ini, &mut data.base, tokens),
+    },
+    FieldParse {
+        token: "AltTurret",
+        parse: |ini, data, tokens| parse_alt_turret_into(ini, &mut data.base, tokens),
+    },
+    FieldParse {
+        token: "AutoAcquireEnemiesWhenIdle",
+        parse: |_, data, tokens| parse_auto_acquire_required_into(&mut data.base, tokens),
+    },
+    FieldParse {
+        token: "Locomotor",
+        parse: |ini, data, tokens| parse_locomotor_set_into(ini, &mut data.base, tokens),
+    },
+    FieldParse {
+        token: "MoodAttackCheckRate",
+        parse: |_, data, tokens| {
+            parse_duration_field(
+                &mut |value| data.base.set_mood_attack_check_rate(value),
+                tokens,
+            )
+        },
+    },
+    FieldParse {
+        token: "SurrenderDuration",
+        parse: |_, data, tokens| {
+            parse_duration_field(
+                &mut |value| data.base.set_surrender_duration_frames(value),
+                tokens,
+            )
+        },
+    },
+    FieldParse {
+        token: "ForbidPlayerCommands",
+        parse: |_, data, tokens| {
+            parse_bool_field(
+                &mut |value| data.base.set_forbid_player_commands(value),
+                tokens,
+            )
+        },
+    },
+    FieldParse {
+        token: "TurretsLinked",
+        parse: |_, data, tokens| {
+            parse_bool_field(&mut |value| data.base.set_turrets_linked(value), tokens)
+        },
+    },
+    FieldParse {
+        token: "MaxBoxes",
+        parse: |_, data, tokens| parse_int_field(&mut |value| data.max_boxes_data = value, tokens),
+    },
+    FieldParse {
+        token: "SupplyCenterActionDelay",
+        parse: |_, data, tokens| {
+            parse_duration_field(&mut |value| data.center_delay = value, tokens)
+        },
+    },
+    FieldParse {
+        token: "SupplyWarehouseActionDelay",
+        parse: |_, data, tokens| {
+            parse_duration_field(&mut |value| data.warehouse_delay = value, tokens)
+        },
+    },
+    FieldParse {
+        token: "SupplyWarehouseScanDistance",
+        parse: |_, data, tokens| {
+            parse_real_field(&mut |value| data.warehouse_scan_distance = value, tokens)
+        },
+    },
+    FieldParse {
+        token: "SuppliesDepletedVoice",
+        parse: |_, data, tokens| {
+            parse_ascii_string_field(&mut |value| data.supplies_depleted_voice = value, tokens)
+        },
+    },
+    FieldParse {
+        token: "RappelSpeed",
+        parse: |_, data, tokens| parse_real_field(&mut |value| data.rappel_speed = value, tokens),
+    },
+    FieldParse {
+        token: "RopeDropSpeed",
+        parse: |_, data, tokens| {
+            parse_real_field(&mut |value| data.rope_drop_speed = value, tokens)
+        },
+    },
+    FieldParse {
+        token: "RopeName",
+        parse: |_, data, tokens| {
+            parse_ascii_string_field(&mut |value| data.rope_name = value, tokens)
+        },
+    },
+    FieldParse {
+        token: "RopeFinalHeight",
+        parse: |_, data, tokens| {
+            parse_real_field(&mut |value| data.rope_final_height = value, tokens)
+        },
+    },
+    FieldParse {
+        token: "RopeWidth",
+        parse: |_, data, tokens| parse_real_field(&mut |value| data.rope_width = value, tokens),
+    },
+    FieldParse {
+        token: "RopeWobbleLen",
+        parse: |_, data, tokens| {
+            parse_real_field(&mut |value| data.rope_wobble_len = value, tokens)
+        },
+    },
+    FieldParse {
+        token: "RopeWobbleAmplitude",
+        parse: |_, data, tokens| {
+            parse_real_field(&mut |value| data.rope_wobble_amp = value, tokens)
+        },
+    },
+    FieldParse {
+        token: "RopeWobbleRate",
+        parse: |_, data, tokens| {
+            parse_angular_velocity_real_field(&mut |value| data.rope_wobble_rate = value, tokens)
+        },
+    },
+    FieldParse {
+        token: "RopeColor",
+        parse: |_, data, tokens| {
+            parse_rgb_color_field(&mut |value| data.rope_color = value, tokens)
+        },
+    },
+    FieldParse {
+        token: "NumRopes",
+        parse: |_, data, tokens| {
+            parse_unsigned_int_field(&mut |value| data.num_ropes = value, tokens)
+        },
+    },
+    FieldParse {
+        token: "PerRopeDelayMin",
+        parse: |_, data, tokens| {
+            parse_duration_field(&mut |value| data.per_rope_delay_min = value, tokens)
+        },
+    },
+    FieldParse {
+        token: "PerRopeDelayMax",
+        parse: |_, data, tokens| {
+            parse_duration_field(&mut |value| data.per_rope_delay_max = value, tokens)
+        },
+    },
+    FieldParse {
+        token: "MinDropHeight",
+        parse: |_, data, tokens| {
+            parse_real_field(&mut |value| data.min_drop_height = value, tokens)
+        },
+    },
+    FieldParse {
+        token: "WaitForRopesToDrop",
+        parse: |_, data, tokens| {
+            parse_bool_field(&mut |value| data.wait_for_ropes_to_drop = value, tokens)
+        },
+    },
+    FieldParse {
+        token: "RotorWashParticleSystem",
+        parse: |_, data, tokens| {
+            parse_ascii_string_field(&mut |value| data.rotor_wash_particle_system = value, tokens)
+        },
+    },
+    FieldParse {
+        token: "UpgradedSupplyBoost",
+        parse: |_, data, tokens| {
+            parse_int_field(&mut |value| data.upgraded_supply_boost = value, tokens)
+        },
     },
 ];
 
@@ -878,31 +1014,7 @@ impl TransportAIUpdateModuleData {
     }
 }
 
-impl ModuleData for TransportAIUpdateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-
-    fn is_ai_module_data(&self) -> bool {
-        true
-    }
-
-    fn ai_update_data(&self) -> Option<&AIUpdateModuleData> {
-        Some(&self.base)
-    }
-
-    fn ai_update_data_mut(&mut self) -> Option<&mut AIUpdateModuleData> {
-        Some(&mut self.base)
-    }
-}
+impl_module_data!(TransportAIUpdateModuleData, ai: base);
 
 /// Module data for WanderAIUpdate.
 #[derive(Debug, Clone)]
@@ -927,31 +1039,7 @@ impl WanderAIUpdateModuleData {
     }
 }
 
-impl ModuleData for WanderAIUpdateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-
-    fn is_ai_module_data(&self) -> bool {
-        true
-    }
-
-    fn ai_update_data(&self) -> Option<&AIUpdateModuleData> {
-        Some(&self.base)
-    }
-
-    fn ai_update_data_mut(&mut self) -> Option<&mut AIUpdateModuleData> {
-        Some(&mut self.base)
-    }
-}
+impl_module_data!(WanderAIUpdateModuleData, ai: base);
 
 /// POWTruckAIUpdate configuration fields.
 #[derive(Debug, Clone)]

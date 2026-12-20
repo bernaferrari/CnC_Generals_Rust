@@ -2,7 +2,7 @@
 
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use generals_game_domain::primitives::{Real, UnsignedInt};
 
 pub const SPECIAL_ABILITY_HUGE_DISTANCE: Real = 10000000.0;
@@ -47,19 +47,7 @@ pub struct SpecialAbilityUpdateModuleData {
     pub disable_fx_particle_system: Option<String>,
 }
 
-impl ModuleData for SpecialAbilityUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(SpecialAbilityUpdateModuleData);
 
 impl Default for SpecialAbilityUpdateModuleData {
     fn default() -> Self {

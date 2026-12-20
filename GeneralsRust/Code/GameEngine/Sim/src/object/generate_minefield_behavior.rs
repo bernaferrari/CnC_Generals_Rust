@@ -3,7 +3,7 @@
 use game_engine::common::ini::ini_game_data::get_global_data;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::system::upgrade::UpgradeMuxData;
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 
 /// Configuration data for generate minefield behavior.
 #[derive(Debug, Clone)]
@@ -73,19 +73,7 @@ impl Default for GenerateMinefieldBehaviorModuleData {
     }
 }
 
-impl ModuleData for GenerateMinefieldBehaviorModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(GenerateMinefieldBehaviorModuleData);
 
 impl GenerateMinefieldBehaviorModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -93,14 +81,7 @@ impl GenerateMinefieldBehaviorModuleData {
     }
 }
 
-#[inline]
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use crate::object::ini_parse::first_non_eq_token as required_value;
 
 fn parse_mux_triggered_by(
     _ini: &mut INI,

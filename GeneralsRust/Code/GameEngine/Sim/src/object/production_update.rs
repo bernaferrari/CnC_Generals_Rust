@@ -1,6 +1,6 @@
 //! Authored module data for ProductionUpdate.
 
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 
 /// Authored queue/quantity configuration for `ProductionUpdate`.
 #[derive(Clone, Debug)]
@@ -20,16 +20,4 @@ impl Default for ProductionUpdateModuleData {
     }
 }
 
-impl ModuleData for ProductionUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(ProductionUpdateModuleData);

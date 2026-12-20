@@ -3,7 +3,6 @@
 use crate::physics_definition::{PhysicsBehaviorModuleData, physics_ini_gravity};
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
 use generals_game_domain::primitives::{Bool, Real, UnsignedInt};
 
 /// INI-configurable module data for `RailroadBehavior`, embedding `PhysicsBehaviorModuleData`.
@@ -54,27 +53,9 @@ impl Default for RailroadBehaviorModuleData {
     }
 }
 
-impl ModuleData for RailroadBehaviorModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
+impl_module_data!(RailroadBehaviorModuleData, base: base);
 
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
-
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use crate::object::ini_parse::first_non_eq_token as required_value;
 
 fn parse_audio_event(
     setter: &mut dyn FnMut(String),

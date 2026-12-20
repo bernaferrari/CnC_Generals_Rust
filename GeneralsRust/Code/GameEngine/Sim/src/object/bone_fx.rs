@@ -1,9 +1,10 @@
 //! Authored BoneFXUpdate slots and damage filters from BoneFXUpdate.cpp.
 
-use crate::damage::{DamageType, DamageTypeFlags};
+use crate::damage::DamageTypeFlags;
+use crate::damage::flag_parsing::parse_damage_type_flags_empty_start;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use generals_game_domain::body::BodyDamageType;
 use generals_game_domain::primitives::{
     FXListId, ObjectCreationListId, ParticleSystemTemplateId,
@@ -176,33 +177,8 @@ fn tagged_value<'a>(
 pub fn parse_damage_filter<'a>(
     tokens: impl IntoIterator<Item = &'a str>,
 ) -> Result<DamageTypeFlags, INIError> {
-    let mut entries = tokens
-        .into_iter()
-        .flat_map(|token| token.split(','))
-        .map(str::trim)
-        .filter(|entry| !entry.is_empty())
-        .peekable();
-    if entries.peek().is_none() {
-        return Err(INIError::InvalidData);
-    }
-    let mut flags = DamageTypeFlags::empty();
-    for entry in entries {
-        if entry.eq_ignore_ascii_case("ALL") {
-            flags = DamageTypeFlags::all_flags();
-        } else if entry.eq_ignore_ascii_case("NONE") {
-            flags = DamageTypeFlags::empty();
-        } else {
-            let (add, name) = if let Some(name) = entry.strip_prefix('-') {
-                (false, name)
-            } else {
-                (true, entry.strip_prefix('+').unwrap_or(entry))
-            };
-            if let Ok(damage) = name.trim().parse::<DamageType>() {
-                flags.set(DamageTypeFlags::from_bits_truncate(1 << damage as u64), add);
-            }
-        }
-    }
-    Ok(flags)
+    let tokens: Vec<&str> = tokens.into_iter().collect();
+    parse_damage_type_flags_empty_start(&tokens, true)
 }
 
 const STATE_PRISTINE: usize = BodyDamageType::Pristine as usize;
@@ -222,19 +198,7 @@ pub struct BoneFXUpdateModuleData {
         [[Option<ParticleSystemTemplateId>; BONE_FX_MAX_BONES]; BODY_DAMAGE_TYPE_COUNT],
 }
 
-impl ModuleData for BoneFXUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(BoneFXUpdateModuleData);
 
 impl BoneFXUpdateModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {

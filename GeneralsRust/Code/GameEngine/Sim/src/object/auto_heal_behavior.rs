@@ -5,7 +5,7 @@ use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::ini_particle_sys::{IniParticleSys, ParticleSystemTemplate};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::system::upgrade::UpgradeMuxData;
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use std::sync::Arc;
 
 const UINT_MAX: u32 = u32::MAX;
@@ -74,19 +74,7 @@ impl Default for AutoHealBehaviorModuleData {
     }
 }
 
-impl ModuleData for AutoHealBehaviorModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(AutoHealBehaviorModuleData);
 
 #[inline]
 fn first_value_token<'a>(tokens: &'a [&'a str]) -> Option<&'a str> {

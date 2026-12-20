@@ -1,7 +1,7 @@
 //! Authored boat flotation and rocking, from FloatUpdate.cpp.
 
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use generals_game_domain::primitives::Bool;
 use glam::Mat4;
 use serde::{Deserialize, Serialize};
@@ -13,19 +13,7 @@ pub struct FloatUpdateModuleData {
     pub enabled: Bool,
 }
 
-impl ModuleData for FloatUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(FloatUpdateModuleData);
 
 
 impl FloatUpdateModuleData {
@@ -43,13 +31,7 @@ fn parse_enabled(
     Ok(())
 }
 
-fn required_value<'a>(tokens: &'a [&str]) -> Result<&'a str, INIError> {
-    match tokens {
-        ["=", value, ..] => Ok(*value),
-        [value, ..] if *value != "=" => Ok(*value),
-        _ => Err(INIError::InvalidData),
-    }
-}
+use crate::object::ini_parse::value_after_optional_eq as required_value;
 
 const FLOAT_UPDATE_FIELDS: &[FieldParse<FloatUpdateModuleData>] = &[FieldParse {
     token: "Enabled",

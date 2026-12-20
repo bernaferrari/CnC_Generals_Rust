@@ -2,16 +2,10 @@
 //! QueueProductionExitUpdate, and SupplyCenterProductionExitUpdate.
 
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use glam::Vec3;
 
-fn first_value_token<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use crate::object::ini_parse::first_non_eq_token as first_value_token;
 
 /// Module data for `DefaultProductionExitUpdate`.
 #[derive(Debug, Clone, Default)]
@@ -32,19 +26,7 @@ impl DefaultProductionExitModuleData {
     }
 }
 
-impl ModuleData for DefaultProductionExitModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(DefaultProductionExitModuleData);
 
 fn parse_coord3d_filtered(tokens: &[&str]) -> Result<Vec3, INIError> {
     let values: Vec<&str> = tokens.iter().copied().filter(|t| *t != "=").collect();
@@ -102,19 +84,7 @@ impl QueueProductionExitModuleData {
     }
 }
 
-impl ModuleData for QueueProductionExitModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(QueueProductionExitModuleData);
 
 fn parse_coord3d_raw(tokens: &[&str]) -> Result<Vec3, INIError> {
     let (x, y, z) = INI::parse_coord_3d(tokens)?;
@@ -178,19 +148,7 @@ impl SupplyCenterProductionExitModuleData {
     }
 }
 
-impl ModuleData for SupplyCenterProductionExitModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(SupplyCenterProductionExitModuleData);
 
 pub const SUPPLY_CENTER_PRODUCTION_EXIT_FIELDS: &[FieldParse<
     SupplyCenterProductionExitModuleData,

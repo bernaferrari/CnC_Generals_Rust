@@ -1,7 +1,7 @@
 //! AnimationSteeringUpdate's per-object phase and transition deadline.
 
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use generals_game_domain::primitives::UnsignedInt;
 use serde::{Deserialize, Serialize};
 
@@ -12,19 +12,7 @@ pub struct AnimationSteeringUpdateModuleData {
     pub transition_frames: UnsignedInt,
 }
 
-impl ModuleData for AnimationSteeringUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(AnimationSteeringUpdateModuleData);
 
 
 impl AnimationSteeringUpdateModuleData {

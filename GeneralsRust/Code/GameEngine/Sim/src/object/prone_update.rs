@@ -1,7 +1,7 @@
 //! ProneUpdate.cpp damage-to-frames conversion and countdown.
 
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use generals_game_domain::primitives::Real;
 use serde::{Deserialize, Serialize};
 
@@ -22,19 +22,7 @@ impl Default for ProneUpdateModuleData {
     }
 }
 
-impl ModuleData for ProneUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(ProneUpdateModuleData);
 
 
 impl ProneUpdateModuleData {

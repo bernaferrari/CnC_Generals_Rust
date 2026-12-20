@@ -1,6 +1,6 @@
 //! Chinook configuration, supply-counter, flight-predicate and runtime Xfer regressions.
 
-use super::module_data::CHINOOK_AI_UPDATE_FIELDS;
+use generals_sim::object::ai_subclass_data::CHINOOK_AI_UPDATE_FIELDS;
 use super::{
     CHINOOK_ARRIVE_THRESH_SQR, ChinookAIUpdate, ChinookAIUpdateModuleData,
     ChinookFlightStatus, chinook_attack_allowed_by_kind_of, chinook_dist_sqr,
@@ -89,9 +89,7 @@ fn chinook_fields_accept_ini_equals_token() {
         data.rope_wobble_rate,
         INI::parse_angular_velocity_real("0.35").unwrap()
     );
-    assert_eq!(data.rope_color.r, 51);
-    assert_eq!(data.rope_color.g, 102);
-    assert_eq!(data.rope_color.b, 153);
+    assert_eq!(data.rope_color, [51, 102, 153]);
     assert_eq!(data.num_ropes, 5);
     assert_eq!(data.per_rope_delay_min, 18);
     assert_eq!(data.per_rope_delay_max, 27);

@@ -2,7 +2,7 @@
 //! Spatial queries and presentation belong to the world driving the updates.
 
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use serde::{Deserialize, Serialize};
 
 /// Authored module data for EnemyNearUpdate (`ScanDelayTime`).
@@ -21,19 +21,7 @@ impl Default for EnemyNearUpdateModuleData {
     }
 }
 
-impl ModuleData for EnemyNearUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(EnemyNearUpdateModuleData);
 
 impl EnemyNearUpdateModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -67,19 +55,7 @@ impl Default for CheckpointUpdateModuleData {
     }
 }
 
-impl ModuleData for CheckpointUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(CheckpointUpdateModuleData);
 
 impl CheckpointUpdateModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {

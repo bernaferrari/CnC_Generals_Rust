@@ -4,7 +4,7 @@ use crate::kind_of::classic::parse_kind_of_mask;
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::ini_particle_sys::ParticleSystemTemplate;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use std::sync::Arc;
 
 const KIND_OF_MASK_ALL: u128 = !0;
@@ -33,19 +33,7 @@ impl Default for GrantStealthBehaviorModuleData {
     }
 }
 
-impl ModuleData for GrantStealthBehaviorModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(GrantStealthBehaviorModuleData);
 
 fn first_value_token<'a>(tokens: &'a [&'a str]) -> Option<&'a str> {
     tokens

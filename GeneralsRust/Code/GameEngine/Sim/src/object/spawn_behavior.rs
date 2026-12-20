@@ -1,20 +1,19 @@
 //! Per-producer continuation for the SpawnBehavior module.
 
 use super::spawn_point_production_exit::SpawnPointExitState;
+use crate::damage::DamageTypeFlags;
 use crate::damage::flag_parsing::{
-    parse_death_type_flags_tokens, parse_veterancy_level_flags_tokens,
+    parse_damage_type_flags_empty_start, parse_death_type_flags_tokens,
+    parse_veterancy_level_flags_tokens,
 };
-use crate::damage::{DamageType, DamageTypeFlags};
 use crate::object::die_module_data::{DieMuxData, parse_object_status_mask_tokens};
 use crate::object_death::ObjectDeathDieMux;
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use generals_game_domain::ObjectId;
 use generals_game_domain::primitives::{Bool, Int, UnsignedInt};
 use glam::Vec3;
-use std::any::Any;
-use std::str::FromStr;
 
 /// Module data for SpawnBehavior.
 #[derive(Debug, Clone)]
@@ -60,19 +59,7 @@ impl SpawnBehaviorModuleData {
     }
 }
 
-impl ModuleData for SpawnBehaviorModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(SpawnBehaviorModuleData);
 
 pub fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
     let token = tokens.first().ok_or(INIError::InvalidData)?;
@@ -166,42 +153,7 @@ fn parse_damage_types_to_slaves(
     data: &mut SpawnBehaviorModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-
-    let mut flags = DamageTypeFlags::empty();
-    for token in tokens {
-        for entry in token.split(',').map(str::trim).filter(|t| !t.is_empty()) {
-            if entry.eq_ignore_ascii_case("ALL") {
-                flags = DamageTypeFlags::all_flags();
-                continue;
-            }
-            if entry.eq_ignore_ascii_case("NONE") {
-                flags = DamageTypeFlags::empty();
-                continue;
-            }
-
-            let (remove, name) = if let Some(stripped) = entry.strip_prefix('-') {
-                (true, stripped.trim())
-            } else if let Some(stripped) = entry.strip_prefix('+') {
-                (false, stripped.trim())
-            } else {
-                (false, entry)
-            };
-
-            if let Ok(damage_type) = DamageType::from_str(name) {
-                let flag = DamageTypeFlags::from_bits_truncate(1 << damage_type as u64);
-                if remove {
-                    flags.remove(flag);
-                } else {
-                    flags.insert(flag);
-                }
-            }
-        }
-    }
-
-    data.damage_types_to_propagate_to_slaves = flags;
+    data.damage_types_to_propagate_to_slaves = parse_damage_type_flags_empty_start(tokens, false)?;
     Ok(())
 }
 

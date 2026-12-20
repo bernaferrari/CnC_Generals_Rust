@@ -35,6 +35,56 @@ pub fn parse_damage_type_flags_tokens(tokens: &[&str]) -> Result<DamageTypeFlags
     Ok(flags)
 }
 
+/// Empty-start damage-type mask parser for modules that begin with
+/// `DamageTypeFlags::empty()`, accept bare names alongside `+/-`, and ignore
+/// unknown damage-type names. When `reject_empty_after_split` is true, inputs
+/// with no non-empty comma-delimited entries return `INIError::InvalidData`.
+pub fn parse_damage_type_flags_empty_start(
+    tokens: &[&str],
+    reject_empty_after_split: bool,
+) -> Result<DamageTypeFlags, INIError> {
+    if tokens.is_empty() {
+        return Err(INIError::InvalidData);
+    }
+
+    let mut flags = DamageTypeFlags::empty();
+    let mut saw_entry = false;
+    for token in tokens {
+        for entry in token.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+            saw_entry = true;
+            if entry.eq_ignore_ascii_case("ALL") {
+                flags = DamageTypeFlags::all_flags();
+                continue;
+            }
+            if entry.eq_ignore_ascii_case("NONE") {
+                flags = DamageTypeFlags::empty();
+                continue;
+            }
+
+            let (remove, name) = if let Some(stripped) = entry.strip_prefix('-') {
+                (true, stripped.trim())
+            } else if let Some(stripped) = entry.strip_prefix('+') {
+                (false, stripped.trim())
+            } else {
+                (false, entry)
+            };
+
+            if let Ok(damage_type) = DamageType::from_str(name) {
+                flags.set(
+                    DamageTypeFlags::from_bits_truncate(1 << damage_type as u64),
+                    !remove,
+                );
+            }
+        }
+    }
+
+    if reject_empty_after_split && !saw_entry {
+        return Err(INIError::InvalidData);
+    }
+
+    Ok(flags)
+}
+
 /// INI.cpp:1817 begins with all flags and applies each authored operation in order.
 pub fn parse_death_type_flags_tokens(tokens: &[&str]) -> Result<u32, INIError> {
     parse_die_flags(tokens, |name| {

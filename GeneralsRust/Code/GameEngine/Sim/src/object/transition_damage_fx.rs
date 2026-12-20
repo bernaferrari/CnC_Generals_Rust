@@ -1,14 +1,12 @@
 //! Authored module data for `TransitionDamageFX`.
 
-use crate::damage::{DamageType, DamageTypeFlags};
+use crate::damage::DamageTypeFlags;
+use crate::damage::flag_parsing::parse_damage_type_flags_empty_start;
 use crate::object::damage_module::DamageModuleData;
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
 use generals_game_domain::body::BodyDamageType;
 use generals_game_domain::primitives::{Bool, Coord3D, Real};
-use std::any::Any;
-use std::str::FromStr;
 
 pub const DAMAGE_MODULE_MAX_FX: usize = 12;
 pub const BODY_DAMAGE_TYPE_COUNT: usize = 4;
@@ -113,19 +111,7 @@ impl Default for TransitionDamageFXModuleData {
     }
 }
 
-impl ModuleData for TransitionDamageFXModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(TransitionDamageFXModuleData, base: base);
 
 impl TransitionDamageFXModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -133,51 +119,12 @@ impl TransitionDamageFXModuleData {
     }
 }
 
-fn parse_damage_type_flags(tokens: &[&str]) -> Result<DamageTypeFlags, INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-
-    let mut flags = DamageTypeFlags::empty();
-    for token in tokens {
-        for entry in token.split(',').map(str::trim).filter(|t| !t.is_empty()) {
-            if entry.eq_ignore_ascii_case("ALL") {
-                flags = DamageTypeFlags::all_flags();
-                continue;
-            }
-            if entry.eq_ignore_ascii_case("NONE") {
-                flags = DamageTypeFlags::empty();
-                continue;
-            }
-
-            let (remove, name) = if let Some(stripped) = entry.strip_prefix('-') {
-                (true, stripped.trim())
-            } else if let Some(stripped) = entry.strip_prefix('+') {
-                (false, stripped.trim())
-            } else {
-                (false, entry)
-            };
-
-            if let Ok(damage_type) = DamageType::from_str(name) {
-                let flag = DamageTypeFlags::from_bits_truncate(1 << damage_type as u64);
-                if remove {
-                    flags.remove(flag);
-                } else {
-                    flags.insert(flag);
-                }
-            }
-        }
-    }
-
-    Ok(flags)
-}
-
 fn parse_damage_fx_types(
     _ini: &mut INI,
     data: &mut TransitionDamageFXModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    data.damage_fx_types = parse_damage_type_flags(tokens)?;
+    data.damage_fx_types = parse_damage_type_flags_empty_start(tokens, false)?;
     Ok(())
 }
 
@@ -186,7 +133,7 @@ fn parse_damage_ocl_types(
     data: &mut TransitionDamageFXModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    data.damage_ocl_types = parse_damage_type_flags(tokens)?;
+    data.damage_ocl_types = parse_damage_type_flags_empty_start(tokens, false)?;
     Ok(())
 }
 
@@ -195,7 +142,7 @@ fn parse_damage_particle_types(
     data: &mut TransitionDamageFXModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    data.damage_particle_types = parse_damage_type_flags(tokens)?;
+    data.damage_particle_types = parse_damage_type_flags_empty_start(tokens, false)?;
     Ok(())
 }
 

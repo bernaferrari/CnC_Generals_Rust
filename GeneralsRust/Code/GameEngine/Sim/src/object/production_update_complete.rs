@@ -3,10 +3,9 @@
 //! Moved from `GameLogic/src/object/production/production_update_complete.rs`.
 //! Kept separate from `Sim/src/object/production_update.rs`.
 
-use std::any::Any;
 
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use game_engine::common::thing::update_module::DisabledMaskType;
 
 /// Quantity modifier for multi-unit production
@@ -228,19 +227,7 @@ impl Default for ProductionUpdateModuleData {
     }
 }
 
-impl ModuleData for ProductionUpdateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(ProductionUpdateModuleData);
 
 impl ProductionUpdateModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {

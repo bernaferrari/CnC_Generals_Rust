@@ -1,12 +1,11 @@
 //! Authored module data for `FireWeaponWhenDamagedBehavior`.
 
-use crate::damage::{DamageType, DamageTypeFlags};
+use crate::damage::DamageTypeFlags;
+use crate::damage::flag_parsing::parse_damage_type_flags_empty_start;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::system::upgrade::UpgradeMuxData;
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use generals_game_domain::primitives::{Bool, Real};
-use std::any::Any;
-use std::str::FromStr;
 
 /// FireWeaponWhenDamagedBehaviorModuleData - Configuration
 /// Matches C++ FireWeaponWhenDamagedBehavior.h module data structure
@@ -53,19 +52,7 @@ impl Default for FireWeaponWhenDamagedBehaviorModuleData {
     }
 }
 
-impl ModuleData for FireWeaponWhenDamagedBehaviorModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(FireWeaponWhenDamagedBehaviorModuleData);
 
 impl FireWeaponWhenDamagedBehaviorModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -73,14 +60,7 @@ impl FireWeaponWhenDamagedBehaviorModuleData {
     }
 }
 
-#[inline]
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use crate::object::ini_parse::first_non_eq_token as required_value;
 
 fn parse_starts_active(
     _ini: &mut INI,
@@ -174,42 +154,7 @@ fn parse_damage_types(
     data: &mut FireWeaponWhenDamagedBehaviorModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-
-    let mut flags = DamageTypeFlags::empty();
-    for token in tokens {
-        for entry in token.split(',').map(str::trim).filter(|t| !t.is_empty()) {
-            if entry.eq_ignore_ascii_case("ALL") {
-                flags = DamageTypeFlags::all_flags();
-                continue;
-            }
-            if entry.eq_ignore_ascii_case("NONE") {
-                flags = DamageTypeFlags::empty();
-                continue;
-            }
-
-            let (remove, name) = if let Some(stripped) = entry.strip_prefix('-') {
-                (true, stripped.trim())
-            } else if let Some(stripped) = entry.strip_prefix('+') {
-                (false, stripped.trim())
-            } else {
-                (false, entry)
-            };
-
-            if let Ok(damage_type) = DamageType::from_str(name) {
-                let flag = DamageTypeFlags::from_bits_truncate(1 << damage_type as u64);
-                if remove {
-                    flags.remove(flag);
-                } else {
-                    flags.insert(flag);
-                }
-            }
-        }
-    }
-
-    data.damage_types = flags;
+    data.damage_types = parse_damage_type_flags_empty_start(tokens, false)?;
     Ok(())
 }
 
@@ -329,6 +274,7 @@ const FIRE_WEAPON_WHEN_DAMAGED_FIELDS: &[FieldParse<FireWeaponWhenDamagedBehavio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::damage::DamageType;
 
     #[test]
     fn parse_weapon_names_and_none_clearing() {

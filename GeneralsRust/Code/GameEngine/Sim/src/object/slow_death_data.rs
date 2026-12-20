@@ -8,9 +8,8 @@ use crate::damage::flag_parsing::{
 use crate::object::die_module_data::{DieMuxData, parse_object_status_mask_tokens};
 use game_engine::common::ini::ini_fx_list::get_fx_list_store;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{BaseModuleData, ModuleData, NameKeyType};
+use game_engine::common::thing::module::{BaseModuleData, NameKeyType};
 use generals_game_domain::primitives::{Bool, Byte, Coord3D, Int, Real, UnsignedInt};
-use std::any::Any;
 
 // =================================================================================================
 // SlowDeathBehaviorModuleData
@@ -65,19 +64,7 @@ pub struct SlowDeathBehaviorModuleData {
     pub mask_of_loaded_effects: Byte,
 }
 
-impl ModuleData for SlowDeathBehaviorModuleData {
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-}
+impl_module_data!(SlowDeathBehaviorModuleData, base: base);
 
 impl Default for SlowDeathBehaviorModuleData {
     fn default() -> Self {
@@ -868,27 +855,13 @@ impl Default for BattleBusSlowDeathBehaviorModuleData {
     }
 }
 
-impl ModuleData for BattleBusSlowDeathBehaviorModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(BattleBusSlowDeathBehaviorModuleData);
 
 // =================================================================================================
 // JetSlowDeathBehaviorModuleData
 // =================================================================================================
 
-fn token<'a>(tokens: &'a [&str]) -> Result<&'a str, INIError> {
-    tokens.first().copied().ok_or(INIError::InvalidData)
-}
+use crate::object::ini_parse::first_raw_token as token;
 
 fn parse_optional_name_slot(target: &mut Option<String>, tokens: &[&str]) -> Result<(), INIError> {
     *target = optional_effect_name(token(tokens)?);
@@ -943,19 +916,7 @@ impl Default for JetSlowDeathBehaviorModuleData {
     }
 }
 
-impl ModuleData for JetSlowDeathBehaviorModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        ModuleData::set_module_tag_name_key(&mut self.base, key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        ModuleData::get_module_tag_name_key(&self.base)
-    }
-}
+impl_module_data!(JetSlowDeathBehaviorModuleData, base: base);
 
 impl JetSlowDeathBehaviorModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -1257,19 +1218,7 @@ impl Default for HelicopterSlowDeathBehaviorModuleData {
     }
 }
 
-impl ModuleData for HelicopterSlowDeathBehaviorModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        ModuleData::set_module_tag_name_key(&mut self.base, key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        ModuleData::get_module_tag_name_key(&self.base)
-    }
-}
+impl_module_data!(HelicopterSlowDeathBehaviorModuleData, base: base);
 
 impl HelicopterSlowDeathBehaviorModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -1789,19 +1738,7 @@ impl Default for NeutronMissileSlowDeathUpdateModuleData {
     }
 }
 
-impl ModuleData for NeutronMissileSlowDeathUpdateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        ModuleData::set_module_tag_name_key(&mut self.base, key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        ModuleData::get_module_tag_name_key(&self.base)
-    }
-}
+impl_module_data!(NeutronMissileSlowDeathUpdateModuleData, base: base);
 
 impl NeutronMissileSlowDeathUpdateModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {

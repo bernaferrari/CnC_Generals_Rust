@@ -2,7 +2,7 @@
 
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 
 /// Authored configuration for `RebuildHoleBehavior`.
 #[derive(Debug, Clone)]
@@ -24,19 +24,7 @@ impl Default for RebuildHoleBehaviorModuleData {
     }
 }
 
-impl ModuleData for RebuildHoleBehaviorModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(RebuildHoleBehaviorModuleData);
 
 impl RebuildHoleBehaviorModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -44,13 +32,7 @@ impl RebuildHoleBehaviorModuleData {
     }
 }
 
-fn first_value_token<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use crate::object::ini_parse::first_non_eq_token as first_value_token;
 
 pub fn parse_duration_real_frames(tokens: &[&str]) -> Result<u32, INIError> {
     Ok(INI::parse_duration_real(first_value_token(tokens)?)? as u32)

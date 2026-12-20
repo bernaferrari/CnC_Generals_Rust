@@ -1,11 +1,10 @@
 //! Authored module data for BridgeBehavior, BridgeTowerBehavior, and BridgeScaffoldBehavior.
 
-use std::any::Any;
 use std::fmt;
 
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use generals_game_domain::primitives::{Real, UnsignedInt};
 
 /// Configuration container for bridge towers.
@@ -25,19 +24,7 @@ impl BridgeTowerBehaviorModuleData {
     }
 }
 
-impl ModuleData for BridgeTowerBehaviorModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(BridgeTowerBehaviorModuleData);
 
 /// Time and location information for bridge effects.
 #[derive(Debug, Clone)]
@@ -318,19 +305,7 @@ impl fmt::Debug for BridgeBehaviorModuleData {
     }
 }
 
-impl ModuleData for BridgeBehaviorModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(BridgeBehaviorModuleData);
 
 /// Configuration container for bridge scaffolds.
 #[derive(Debug, Clone)]
@@ -362,16 +337,4 @@ impl Default for BridgeScaffoldBehaviorModuleData {
     }
 }
 
-impl ModuleData for BridgeScaffoldBehaviorModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(BridgeScaffoldBehaviorModuleData);

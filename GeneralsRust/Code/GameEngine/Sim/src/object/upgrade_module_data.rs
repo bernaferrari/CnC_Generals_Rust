@@ -81,19 +81,7 @@ impl ArmorUpgradeModuleData {
     }
 }
 
-impl ModuleData for ArmorUpgradeModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(ArmorUpgradeModuleData);
 
 /// Module data for ExperienceScalarUpgrade
 /// Matches C++ ExperienceScalarUpgradeModuleData
@@ -112,19 +100,7 @@ impl ExperienceScalarUpgradeModuleData {
     }
 }
 
-impl ModuleData for ExperienceScalarUpgradeModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(ExperienceScalarUpgradeModuleData);
 
 fn parse_add_xp_scalar(
     _ini: &mut INI,
@@ -156,19 +132,7 @@ pub struct MaxHealthUpgradeModuleData {
     pub change_type: MaxHealthChangeType,
 }
 
-impl ModuleData for MaxHealthUpgradeModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(MaxHealthUpgradeModuleData);
 
 impl MaxHealthUpgradeModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -242,19 +206,7 @@ impl ModelConditionUpgradeModuleData {
     }
 }
 
-impl ModuleData for ModelConditionUpgradeModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(ModelConditionUpgradeModuleData);
 
 fn parse_condition_flag(
     _ini: &mut INI,
@@ -472,19 +424,7 @@ impl StatusBitsUpgradeModuleData {
     }
 }
 
-impl ModuleData for StatusBitsUpgradeModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(StatusBitsUpgradeModuleData);
 
 fn parse_status_to_set(
     _ini: &mut INI,
@@ -528,19 +468,7 @@ impl StealthUpgradeModuleData {
     }
 }
 
-impl ModuleData for StealthUpgradeModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(StealthUpgradeModuleData);
 
 const STEALTH_UPGRADE_FIELDS: &[FieldParse<StealthUpgradeModuleData>] =
     upgrade_mux_field_parse!(upgrade_mux_data, activation_upgrade_names);
@@ -558,19 +486,7 @@ impl WeaponBonusUpgradeModuleData {
     }
 }
 
-impl ModuleData for WeaponBonusUpgradeModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(WeaponBonusUpgradeModuleData);
 
 const WEAPON_BONUS_UPGRADE_FIELDS: &[FieldParse<WeaponBonusUpgradeModuleData>] =
     upgrade_mux_field_parse!(upgrade_mux_data, activation_upgrade_names);
@@ -588,19 +504,7 @@ impl WeaponSetUpgradeModuleData {
     }
 }
 
-impl ModuleData for WeaponSetUpgradeModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(WeaponSetUpgradeModuleData);
 
 const WEAPON_SET_UPGRADE_FIELDS: &[FieldParse<WeaponSetUpgradeModuleData>] =
     upgrade_mux_field_parse!(upgrade_mux_data, activation_upgrade_names);

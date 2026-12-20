@@ -1,7 +1,7 @@
 //! Authored module data for OverchargeBehavior.
 
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 
 /// Configuration data for OverchargeBehavior.
 #[derive(Debug, Clone, Default)]
@@ -13,19 +13,7 @@ pub struct OverchargeBehaviorModuleData {
     pub not_allowed_when_health_below_percent: f32,
 }
 
-impl ModuleData for OverchargeBehaviorModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(OverchargeBehaviorModuleData);
 
 impl OverchargeBehaviorModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {

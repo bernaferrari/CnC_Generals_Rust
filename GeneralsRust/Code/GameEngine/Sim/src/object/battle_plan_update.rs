@@ -3,7 +3,7 @@
 use crate::kind_of::classic::{KindOf, kindof_from_name};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::system::upgrade::MaxHealthChangeType;
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 
 /// Authored INI parameters for `BattlePlanUpdate`.
 #[derive(Debug, Clone)]
@@ -76,19 +76,7 @@ impl Default for BattlePlanUpdateModuleData {
     }
 }
 
-impl ModuleData for BattlePlanUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(BattlePlanUpdateModuleData);
 
 impl BattlePlanUpdateModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -96,14 +84,7 @@ impl BattlePlanUpdateModuleData {
     }
 }
 
-#[inline]
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use crate::object::ini_parse::first_non_eq_token as required_value;
 
 fn kindof_bit(kind: KindOf) -> Option<u128> {
     let mask = kind.cpp_mask();

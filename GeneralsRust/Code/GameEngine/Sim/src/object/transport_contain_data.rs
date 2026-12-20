@@ -6,7 +6,6 @@
 //! overlord,railed_transport,rider_change}_contain.rs`. `ContainerIniParse`
 //! adapters remain in `GameLogic`.
 
-use std::any::Any;
 
 use crate::kind_of::classic::KindOf;
 use crate::object::ObjectStatusMaskType;
@@ -16,7 +15,6 @@ use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::model_condition::ModelConditionFlags;
 use game_engine::common::thing::ai_update_data::LocomotorSetType;
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
 
 fn parse_with_fields_allow_unknown<T>(
     config: &str,
@@ -31,19 +29,10 @@ fn parse_with_fields_allow_unknown<T>(
 }
 
 /// Initial payload configuration.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct InitialPayload {
     pub name: String,
     pub count: i32,
-}
-
-impl Default for InitialPayload {
-    fn default() -> Self {
-        Self {
-            name: String::new(),
-            count: 0,
-        }
-    }
 }
 
 /// Configuration data for `TransportContain` module.
@@ -106,19 +95,7 @@ impl Default for TransportContainModuleData {
     }
 }
 
-impl ModuleData for TransportContainModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(TransportContainModuleData, base: base);
 
 impl TransportContainModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -361,19 +338,7 @@ impl Default for HelixContainModuleData {
     }
 }
 
-impl ModuleData for HelixContainModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(HelixContainModuleData, base: base);
 
 impl HelixContainModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -435,19 +400,7 @@ pub struct InternetHackContainModuleData {
     // Hack-specific parameters would go here
 }
 
-impl ModuleData for InternetHackContainModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(InternetHackContainModuleData, base: base);
 
 impl InternetHackContainModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -481,19 +434,7 @@ impl Default for OverlordContainModuleData {
     }
 }
 
-impl ModuleData for OverlordContainModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(OverlordContainModuleData, base: base);
 
 impl OverlordContainModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -554,19 +495,7 @@ pub struct RailedTransportContainModuleData {
     pub base: TransportContainModuleData,
 }
 
-impl ModuleData for RailedTransportContainModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(RailedTransportContainModuleData, base: base);
 
 impl RailedTransportContainModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -626,19 +555,7 @@ impl Default for RiderChangeContainModuleData {
     }
 }
 
-impl ModuleData for RiderChangeContainModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(RiderChangeContainModuleData, base: base);
 
 impl RiderChangeContainModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {

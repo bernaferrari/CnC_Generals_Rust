@@ -8,13 +8,11 @@
 //! `OpenContainModuleData::{enter_sound, exit_sound}`; runtime `TheAudio`
 //! playback remains in `GameLogic`.
 
-use std::any::Any;
 
 use crate::garrison::InitialRoster;
 use crate::kind_of::classic::KindOf;
 use crate::object::open_contain::{OPEN_CONTAIN_FIELDS, OpenContainModuleData};
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
 
 fn parse_with_fields_allow_unknown<T>(
     config: &str,
@@ -45,19 +43,7 @@ impl Default for CaveContainModuleData {
     }
 }
 
-impl ModuleData for CaveContainModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(CaveContainModuleData, base: base);
 
 impl CaveContainModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -126,19 +112,7 @@ impl Default for GarrisonContainModuleData {
     }
 }
 
-impl ModuleData for GarrisonContainModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(GarrisonContainModuleData, base: base);
 
 impl GarrisonContainModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -260,19 +234,7 @@ impl Default for HealContainModuleData {
     }
 }
 
-impl ModuleData for HealContainModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(HealContainModuleData, base: base);
 
 impl HealContainModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -305,12 +267,7 @@ const HEAL_CONTAIN_FIELDS: &[FieldParse<HealContainModuleData>] = &[FieldParse {
     parse: parse_heal_time_for_full_heal,
 }];
 
-/// Initial payload configuration for MobNexusContain.
-#[derive(Debug, Clone, Default)]
-pub struct InitialPayload {
-    pub name: String,
-    pub count: i32,
-}
+pub use crate::object::transport_contain_data::InitialPayload;
 
 /// Configuration data for MobNexusContain module.
 #[derive(Debug, Clone)]
@@ -354,19 +311,7 @@ impl Default for MobNexusContainModuleData {
     }
 }
 
-impl ModuleData for MobNexusContainModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(MobNexusContainModuleData, base: base);
 
 impl MobNexusContainModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -525,19 +470,7 @@ impl Default for TunnelContainModuleData {
     }
 }
 
-impl ModuleData for TunnelContainModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(TunnelContainModuleData, base: base);
 
 impl TunnelContainModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -606,19 +539,7 @@ impl Default for ParachuteContainModuleData {
     }
 }
 
-impl ModuleData for ParachuteContainModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(ParachuteContainModuleData, base: base);
 
 impl ParachuteContainModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {

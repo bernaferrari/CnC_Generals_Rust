@@ -2,7 +2,7 @@
 
 use crate::weapon::WeaponSlotType;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 
 /// Authored weapon-slot and scan parameters for `CleanupHazardUpdate`.
 #[derive(Clone, Debug)]
@@ -24,19 +24,7 @@ impl Default for CleanupHazardUpdateModuleData {
     }
 }
 
-impl ModuleData for CleanupHazardUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(CleanupHazardUpdateModuleData);
 
 impl CleanupHazardUpdateModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -44,13 +32,7 @@ impl CleanupHazardUpdateModuleData {
     }
 }
 
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    match tokens {
-        ["=", value, ..] => Ok(*value),
-        [value, ..] if *value != "=" => Ok(*value),
-        _ => Err(INIError::InvalidData),
-    }
-}
+use crate::object::ini_parse::value_after_optional_eq as required_value;
 
 fn parse_weapon_slot(token: &str) -> Result<WeaponSlotType, INIError> {
     match token.to_ascii_uppercase().as_str() {

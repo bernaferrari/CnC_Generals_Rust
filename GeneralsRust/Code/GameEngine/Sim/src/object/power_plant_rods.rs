@@ -1,7 +1,7 @@
 //! The installed PowerPlantUpdate module's per-object rod continuation.
 
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use serde::{Deserialize, Serialize};
 
 /// Authored module data for PowerPlantUpdate (`RodsExtendTime`).
@@ -11,19 +11,7 @@ pub struct PowerPlantUpdateModuleData {
     pub rods_extend_time: u32,
 }
 
-impl ModuleData for PowerPlantUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(PowerPlantUpdateModuleData);
 
 impl PowerPlantUpdateModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {

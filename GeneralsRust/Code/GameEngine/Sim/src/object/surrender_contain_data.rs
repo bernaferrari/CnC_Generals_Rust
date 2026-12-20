@@ -6,12 +6,10 @@
 //! These structs remain unconditional in `generals-sim`; `GameLogic` keeps its
 //! `#[cfg(feature = "allow_surrender")]` re-exports.
 
-use std::any::Any;
 
 use crate::object::open_contain::{OPEN_CONTAIN_FIELDS, OpenContainModuleData};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::rts::AsciiString;
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
 use generals_game_domain::primitives::{Bool, UnsignedInt};
 
 /// Configuration data for `POWTruckBehavior` module.
@@ -21,19 +19,7 @@ pub struct POWTruckBehaviorModuleData {
     pub base: OpenContainModuleData,
 }
 
-impl ModuleData for POWTruckBehaviorModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(POWTruckBehaviorModuleData, base: base);
 
 impl POWTruckBehaviorModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -60,27 +46,9 @@ impl Default for PrisonBehaviorModuleData {
     }
 }
 
-impl ModuleData for PrisonBehaviorModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
+impl_module_data!(PrisonBehaviorModuleData, base: base);
 
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
-
-fn required_value<'a>(tokens: &'a [&str]) -> Result<&'a str, INIError> {
-    match tokens {
-        ["=", value, ..] => Ok(*value),
-        [value, ..] if *value != "=" => Ok(*value),
-        _ => Err(INIError::InvalidData),
-    }
-}
+use crate::object::ini_parse::value_after_optional_eq as required_value;
 
 pub fn parse_show_prisoners(
     _ini: &mut INI,
@@ -131,19 +99,7 @@ pub struct PropagandaCenterBehaviorModuleData {
     pub brainwash_duration: UnsignedInt,
 }
 
-impl ModuleData for PropagandaCenterBehaviorModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(PropagandaCenterBehaviorModuleData, base: base);
 
 fn parse_brainwash_duration(
     _ini: &mut INI,

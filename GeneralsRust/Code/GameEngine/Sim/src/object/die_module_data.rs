@@ -10,8 +10,7 @@ use crate::object_death::ObjectDeathDieMux;
 use bitflags::bitflags;
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
-use std::any::Any;
+use game_engine::common::thing::module::NameKeyType;
 
 /// Veterancy level flags for die module filtering.
 pub type VeterancyLevelFlags = u32;
@@ -109,6 +108,7 @@ macro_rules! die_mux_field_parse {
         ]
     };
 }
+pub(crate) use die_mux_field_parse;
 
 /// Die multiplexer data for filtering when a die module should activate
 /// (matches C++ DieMuxData)
@@ -170,19 +170,7 @@ impl Default for DieModuleData {
     }
 }
 
-impl ModuleData for DieModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(DieModuleData);
 
 impl DieModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -259,19 +247,7 @@ impl Default for CreateCrateDieModuleData {
     }
 }
 
-impl ModuleData for CreateCrateDieModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(CreateCrateDieModuleData, base: base);
 
 impl CreateCrateDieModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -311,19 +287,7 @@ impl Default for DamDieModuleData {
     }
 }
 
-impl ModuleData for DamDieModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(DamDieModuleData, base: base);
 
 impl DamDieModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -351,19 +315,7 @@ impl Default for UpgradeDieModuleData {
     }
 }
 
-impl ModuleData for UpgradeDieModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(UpgradeDieModuleData, base: base);
 
 impl UpgradeDieModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -413,16 +365,4 @@ impl KeepObjectDieModuleData {
     }
 }
 
-impl ModuleData for KeepObjectDieModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(KeepObjectDieModuleData);

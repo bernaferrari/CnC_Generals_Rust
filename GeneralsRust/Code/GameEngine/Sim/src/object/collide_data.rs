@@ -40,19 +40,7 @@ impl CollideModuleData {
     }
 }
 
-impl ModuleData for CollideModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(CollideModuleData);
 
 // ---------------------------------------------------------------------------
 // FireWeaponCollideModuleData
@@ -66,19 +54,7 @@ pub struct FireWeaponCollideModuleData {
     pub template_override: Option<String>,
 }
 
-impl ModuleData for FireWeaponCollideModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(FireWeaponCollideModuleData);
 
 impl FireWeaponCollideModuleData {
     /// Associate an override weapon template name with this module data.
@@ -211,19 +187,7 @@ impl SquishCollideModuleData {
     }
 }
 
-impl ModuleData for SquishCollideModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(SquishCollideModuleData);
 
 // ---------------------------------------------------------------------------
 // Shared CrateCollide INI parsing helpers + macro
@@ -499,19 +463,7 @@ pub struct ConvertToCarBombCrateCollideModuleData {
     pub fx_list: Option<String>,
 }
 
-impl ModuleData for ConvertToCarBombCrateCollideModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(ConvertToCarBombCrateCollideModuleData);
 
 impl ConvertToCarBombCrateCollideModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -557,19 +509,7 @@ pub struct ConvertToHijackedVehicleCrateCollideModuleData {
     pub range_of_effect: u32,
 }
 
-impl ModuleData for ConvertToHijackedVehicleCrateCollideModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(ConvertToHijackedVehicleCrateCollideModuleData);
 
 impl ConvertToHijackedVehicleCrateCollideModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -595,19 +535,7 @@ pub struct HealCrateCollideModuleData {
     pub base: CrateCollideModuleData,
 }
 
-impl ModuleData for HealCrateCollideModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(HealCrateCollideModuleData);
 
 impl HealCrateCollideModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -631,19 +559,7 @@ pub struct SabotageCommandCenterCrateCollideModuleData {
     pub base: CrateCollideModuleData,
 }
 
-impl ModuleData for SabotageCommandCenterCrateCollideModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(SabotageCommandCenterCrateCollideModuleData);
 
 impl SabotageCommandCenterCrateCollideModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -668,19 +584,7 @@ pub struct SabotageFakeBuildingCrateCollideModuleData {
     pub base: CrateCollideModuleData,
 }
 
-impl ModuleData for SabotageFakeBuildingCrateCollideModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(SabotageFakeBuildingCrateCollideModuleData);
 
 impl SabotageFakeBuildingCrateCollideModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -707,19 +611,7 @@ pub struct SabotageInternetCenterCrateCollideModuleData {
     pub sabotage_frames: u32,
 }
 
-impl ModuleData for SabotageInternetCenterCrateCollideModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(SabotageInternetCenterCrateCollideModuleData);
 
 impl SabotageInternetCenterCrateCollideModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -758,19 +650,7 @@ pub struct SabotageMilitaryFactoryCrateCollideModuleData {
     pub sabotage_frames: u32,
 }
 
-impl ModuleData for SabotageMilitaryFactoryCrateCollideModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(SabotageMilitaryFactoryCrateCollideModuleData);
 
 impl SabotageMilitaryFactoryCrateCollideModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -807,19 +687,7 @@ pub struct SabotageSuperweaponCrateCollideModuleData {
     pub base: CrateCollideModuleData,
 }
 
-impl ModuleData for SabotageSuperweaponCrateCollideModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(SabotageSuperweaponCrateCollideModuleData);
 
 impl SabotageSuperweaponCrateCollideModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -846,19 +714,7 @@ pub struct SabotageSupplyCenterCrateCollideModuleData {
     pub steal_cash_amount: u32,
 }
 
-impl ModuleData for SabotageSupplyCenterCrateCollideModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(SabotageSupplyCenterCrateCollideModuleData);
 
 impl SabotageSupplyCenterCrateCollideModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -897,19 +753,7 @@ pub struct SabotageSupplyDropzoneCrateCollideModuleData {
     pub steal_cash_amount: u32,
 }
 
-impl ModuleData for SabotageSupplyDropzoneCrateCollideModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(SabotageSupplyDropzoneCrateCollideModuleData);
 
 impl SabotageSupplyDropzoneCrateCollideModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -1032,19 +876,7 @@ pub struct UnitCrateCollideModuleData {
     pub unit_type: String,
 }
 
-impl ModuleData for UnitCrateCollideModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(UnitCrateCollideModuleData);
 
 impl UnitCrateCollideModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -1093,19 +925,7 @@ pub struct VeterancyCrateCollideModuleData {
     pub is_pilot: bool,
 }
 
-impl ModuleData for VeterancyCrateCollideModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(VeterancyCrateCollideModuleData);
 
 impl VeterancyCrateCollideModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {

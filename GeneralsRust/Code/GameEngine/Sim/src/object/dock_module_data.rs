@@ -5,7 +5,7 @@
 
 use crate::railed_transport::{RailedDockConfig, RailedDockDefinition};
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 
 /// Base dock update module data.
 #[derive(Debug, Clone)]
@@ -38,19 +38,7 @@ impl Default for DockUpdateModuleData {
 
 pub type DockUpdateData = DockUpdateModuleData;
 
-impl ModuleData for DockUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(DockUpdateModuleData);
 
 fn parse_number_approach_positions(
     _ini: &mut INI,
@@ -116,19 +104,7 @@ impl Default for RepairDockUpdateData {
     }
 }
 
-impl ModuleData for RepairDockUpdateData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(RepairDockUpdateData, base: base);
 
 pub fn parse_time_for_full_heal(
     _ini: &mut INI,
@@ -178,19 +154,7 @@ impl Default for SupplyCenterDockUpdateData {
     }
 }
 
-impl ModuleData for SupplyCenterDockUpdateData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(SupplyCenterDockUpdateData, base: base);
 
 fn parse_grant_temporary_stealth(
     _ini: &mut INI,
@@ -223,19 +187,7 @@ impl Default for PrisonDockUpdateData {
     }
 }
 
-impl ModuleData for PrisonDockUpdateData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(PrisonDockUpdateData, base: base);
 
 /// Railed transport dock configuration data.
 #[derive(Debug, Clone)]
@@ -273,19 +225,7 @@ impl RailedTransportDockUpdateData {
     }
 }
 
-impl ModuleData for RailedTransportDockUpdateData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(RailedTransportDockUpdateData, base: base);
 
 fn parse_pull_inside_duration(
     _ini: &mut INI,
@@ -363,19 +303,7 @@ impl Default for SupplyWarehouseDockUpdateData {
     }
 }
 
-impl ModuleData for SupplyWarehouseDockUpdateData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(SupplyWarehouseDockUpdateData, base: base);
 
 fn parse_number_approach_positions_via_base(
     _ini: &mut INI,

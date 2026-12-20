@@ -3,7 +3,7 @@
 use crate::kind_of::classic::parse_kind_of_mask;
 use crate::weapon::WeaponBonusConditionType;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use generals_game_domain::primitives::{Real, UnsignedInt};
 
 /// Module data for `WeaponBonusUpdate`.
@@ -33,19 +33,7 @@ impl Default for WeaponBonusUpdateModuleData {
     }
 }
 
-impl ModuleData for WeaponBonusUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
+impl_module_data!(WeaponBonusUpdateModuleData);
 
 impl WeaponBonusUpdateModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -53,13 +41,7 @@ impl WeaponBonusUpdateModuleData {
     }
 }
 
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use crate::object::ini_parse::first_non_eq_token as required_value;
 
 fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
     INI::parse_duration_unsigned_int(required_value(tokens)?)

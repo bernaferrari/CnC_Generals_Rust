@@ -2,7 +2,6 @@
 
 use super::active_body::ActiveBodyModuleData;
 use game_engine::common::ini::{INI, INIError};
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
 
 /// Configuration data specific to structure bodies.
 #[derive(Debug, Clone)]
@@ -33,16 +32,4 @@ impl StructureBodyModuleData {
     }
 }
 
-impl ModuleData for StructureBodyModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+impl_module_data!(StructureBodyModuleData, base: base);
