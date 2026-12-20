@@ -22,47 +22,7 @@ use game_engine::common::thing::module::{
 use log::warn;
 use std::sync::{Arc, RwLock, Weak};
 
-/// INI-configurable data for SmartBombTargetHomingUpdate
-#[derive(Clone, Debug)]
-pub struct SmartBombTargetHomingUpdateModuleData {
-    pub base: BehaviorModuleData,
-    /// Course correction scalar (0.0-1.0) - higher = more inertia, lower = homes faster
-    pub course_correction_scalar: Real,
-}
-
-impl Default for SmartBombTargetHomingUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            course_correction_scalar: 0.99, // Match C++ default
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(SmartBombTargetHomingUpdateModuleData, base);
-
-impl SmartBombTargetHomingUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, SMART_BOMB_TARGET_HOMING_UPDATE_FIELDS)
-    }
-}
-
-fn parse_course_correction_scalar(
-    _ini: &mut INI,
-    data: &mut SmartBombTargetHomingUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.course_correction_scalar = INI::parse_real(token)?;
-    Ok(())
-}
-
-const SMART_BOMB_TARGET_HOMING_UPDATE_FIELDS: &[FieldParse<
-    SmartBombTargetHomingUpdateModuleData,
->] = &[FieldParse {
-    token: "CourseCorrectionScalar",
-    parse: parse_course_correction_scalar,
-}];
+pub use generals_sim::object::smart_bomb_target_homing_update::SmartBombTargetHomingUpdateModuleData;
 
 /// SmartBombTargetHomingUpdate - nudges falling objects toward targets
 pub struct SmartBombTargetHomingUpdate {

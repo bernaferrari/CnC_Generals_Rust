@@ -30,37 +30,7 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-/// BridgeScaffoldBehaviorModuleData - configuration container for scaffolds
-#[derive(Debug, Clone)]
-pub struct BridgeScaffoldBehaviorModuleData {
-    pub base: BehaviorModuleData,
-    pub default_lateral_speed: Real,
-    pub default_vertical_speed: Real,
-}
-
-impl BridgeScaffoldBehaviorModuleData {
-    pub fn new() -> Self {
-        Self {
-            base: BehaviorModuleData::new(),
-            default_lateral_speed: 1.0,
-            default_vertical_speed: 1.0,
-        }
-    }
-
-    pub fn parse_from_ini(&mut self, _ini: &mut INI) -> Result<(), INIError> {
-        // No custom INI fields are defined for bridge scaffolds; the behavior configures itself
-        // at runtime using the owning bridge's parameters.
-        Ok(())
-    }
-}
-
-impl Default for BridgeScaffoldBehaviorModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(BridgeScaffoldBehaviorModuleData, base);
+pub use generals_sim::object::bridge_behavior::BridgeScaffoldBehaviorModuleData;
 
 /// BridgeScaffoldBehavior - controls scaffold motion during bridge construction
 pub struct BridgeScaffoldBehavior {

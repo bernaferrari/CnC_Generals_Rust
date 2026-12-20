@@ -21,7 +21,7 @@ fn mob_member_module_facts(object: &Object) -> Option<MobMemberModuleFacts> {
         module.name.as_str().eq_ignore_ascii_case("MobMemberSlavedUpdate")
     })?;
     let guard = module.data.read();
-    let data = guard.downcast_ref::<gamelogic::object::behavior::mob_member_slaved_update::MobMemberSlavedUpdateModuleData>()?;
+    let data = guard.downcast_ref::<generals_sim::object::mob_member_slaved_update::MobMemberSlavedUpdateModuleData>()?;
     Some(MobMemberModuleFacts {
         must_catch_up_radius: data.must_catch_up_radius as f32,
         squirrelliness: data.squirrelliness_ratio.clamp(0.0, 1.0),

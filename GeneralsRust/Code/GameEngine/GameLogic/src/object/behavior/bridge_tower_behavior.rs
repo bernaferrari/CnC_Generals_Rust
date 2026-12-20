@@ -34,32 +34,7 @@ fn dual_world_registry_unavailable() -> bool {
 
 const BRIDGE_MAX_TOWERS: usize = 4;
 
-/// BridgeTowerBehaviorModuleData - configuration container for bridge towers.
-#[derive(Debug, Clone)]
-pub struct BridgeTowerBehaviorModuleData {
-    pub base: BehaviorModuleData,
-}
-
-impl BridgeTowerBehaviorModuleData {
-    pub fn new() -> Self {
-        Self {
-            base: BehaviorModuleData::new(),
-        }
-    }
-
-    pub fn parse_from_ini(&mut self, _ini: &mut INI) -> Result<(), INIError> {
-        // Tower behavior exposes no custom INI fields in the original implementation.
-        Ok(())
-    }
-}
-
-impl Default for BridgeTowerBehaviorModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(BridgeTowerBehaviorModuleData, base);
+pub use generals_sim::object::bridge_behavior::BridgeTowerBehaviorModuleData;
 
 /// BridgeTowerBehavior - mirrors tower damage/healing back to the owning bridge.
 pub struct BridgeTowerBehavior {
