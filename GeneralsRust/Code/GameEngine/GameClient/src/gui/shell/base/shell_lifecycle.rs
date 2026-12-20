@@ -464,24 +464,21 @@ impl Shell {
 
     /// Get or create the save/load menu layout
     pub fn get_save_load_menu_layout(&mut self) -> Result<&mut dyn WindowLayout, ShellError> {
-        if self.save_load_menu_layout.is_none() {
-            let layout = Box::new(BasicWindowLayout::new(
+        let layout = self.save_load_menu_layout.get_or_insert_with(|| {
+            Box::new(BasicWindowLayout::new(
                 "Menus/PopupSaveLoad.wnd".to_string(),
-            ));
-            self.save_load_menu_layout = Some(layout);
-        }
-
-        Ok(self.save_load_menu_layout.as_mut().unwrap().as_mut())
+            )) as Box<dyn WindowLayout>
+        });
+        Ok(layout.as_mut())
     }
 
     /// Get or create the popup replay layout
     pub fn get_popup_replay_layout(&mut self) -> Result<&mut dyn WindowLayout, ShellError> {
-        if self.popup_replay_layout.is_none() {
-            let layout = Box::new(BasicWindowLayout::new("Menus/PopupReplay.wnd".to_string()));
-            self.popup_replay_layout = Some(layout);
-        }
-
-        Ok(self.popup_replay_layout.as_mut().unwrap().as_mut())
+        let layout = self.popup_replay_layout.get_or_insert_with(|| {
+            Box::new(BasicWindowLayout::new("Menus/PopupReplay.wnd".to_string()))
+                as Box<dyn WindowLayout>
+        });
+        Ok(layout.as_mut())
     }
 
     /// Get or create the options layout

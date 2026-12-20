@@ -1090,13 +1090,14 @@ impl GameWindow {
     ) -> Option<Rc<RefCell<GameWindow>>> {
         loop {
             let leaf_borrow = leaf.borrow();
-            if leaf_borrow.children().is_empty()
-                || leaf_borrow.get_status().contains(WindowStatus::TAB_STOP)
-            {
+            if leaf_borrow.get_status().contains(WindowStatus::TAB_STOP) {
                 drop(leaf_borrow);
                 return Some(leaf);
             }
-            let child = leaf_borrow.children().first().cloned().unwrap();
+            let Some(child) = leaf_borrow.children().first().cloned() else {
+                drop(leaf_borrow);
+                return Some(leaf);
+            };
             drop(leaf_borrow);
             leaf = child;
         }
@@ -1104,15 +1105,17 @@ impl GameWindow {
 
     pub(crate) fn last_leaf_from(mut leaf: Rc<RefCell<GameWindow>>) -> Rc<RefCell<GameWindow>> {
         loop {
-            let descend = {
+            let child = {
                 let leaf_borrow = leaf.borrow();
-                !leaf_borrow.get_status().contains(WindowStatus::TAB_STOP)
-                    && !leaf_borrow.children().is_empty()
+                if leaf_borrow.get_status().contains(WindowStatus::TAB_STOP) {
+                    None
+                } else {
+                    leaf_borrow.children().first().cloned()
+                }
             };
-            if !descend {
+            let Some(child) = child else {
                 return leaf;
-            }
-            let child = leaf.borrow().children().first().cloned().unwrap();
+            };
             leaf = Self::last_sibling(child);
         }
     }

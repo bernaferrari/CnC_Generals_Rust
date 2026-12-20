@@ -157,10 +157,10 @@ impl ShellMenuSchemeManager {
         let key = name.trim().to_ascii_lowercase();
         self.schemes.remove(&key);
         self.scheme_order.retain(|existing| existing != &key);
-        self.schemes
-            .insert(key.clone(), ShellMenuScheme::new(key.clone()));
         self.scheme_order.push(key.clone());
-        self.schemes.get_mut(&key).unwrap()
+        self.schemes
+            .entry(key.clone())
+            .or_insert_with(|| ShellMenuScheme::new(key))
     }
 
     fn get_shell_menu_scheme_mut(&mut self, name: &str) -> Option<&mut ShellMenuScheme> {

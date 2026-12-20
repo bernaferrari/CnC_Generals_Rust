@@ -274,15 +274,14 @@ impl ControlBar {
     }
 
     pub fn show_rally_point(&mut self, loc: Option<[f32; 3]>) {
-        if loc.is_none() {
+        let Some(loc) = loc else {
             if self.rally_point_drawable_id != 0 {
                 gamelogic::helpers::TheGameClient.destroy_drawable(self.rally_point_drawable_id);
                 self.rally_point_drawable_id = 0;
             }
             self.portrait_state.rally_point = None;
             return;
-        }
-        let loc = loc.unwrap();
+        };
         if self.rally_point_drawable_id == 0 {
             if let Some(template) = TheThingFactory::find_template("RallyPointMarker") {
                 let id = gamelogic::helpers::TheGameClient.create_drawable(template.as_ref());

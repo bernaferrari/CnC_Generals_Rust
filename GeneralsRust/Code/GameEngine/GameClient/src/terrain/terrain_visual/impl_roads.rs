@@ -657,10 +657,19 @@ impl TerrainVisualImpl {
         join: &mut RuntimeRoadVisualSegment,
     ) {
         let [a, b, c] = *arms;
-        let (a, b, c) = [(c, b, a), (a, c, b), (a, b, c)]
-            .into_iter()
-            .min_by(|(a, b, _), (x, y, _)| a.2.dot(b.2).total_cmp(&x.2.dot(y.2)))
-            .unwrap();
+        let mut best = (c, b, a);
+        for candidate in [(a, c, b), (a, b, c)] {
+            if candidate
+                .0
+                .2
+                .dot(candidate.1.2)
+                .total_cmp(&best.0.2.dot(best.1.2))
+                .is_lt()
+            {
+                best = candidate;
+            }
+        }
+        let (a, b, c) = best;
         let Some(up) = (b.2 - a.2).try_normalize() else {
             return;
         };

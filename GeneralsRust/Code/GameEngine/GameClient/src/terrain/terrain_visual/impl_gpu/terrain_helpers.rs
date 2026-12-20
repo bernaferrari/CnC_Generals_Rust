@@ -571,7 +571,7 @@ fn class_tile_stretched(hm: &HeightMap, classes: &[TerrainSourceTileClass], x: i
         return false;
     }
     match cliff_info_for_tile(hm, classes, x, y, tile) {
-        Some(info) => info.flip,
+        Some((info, _)) => info.flip,
         None => hm.get_uv_for_tile_index((y * hm.width as i32 + x) as usize, tile, false).stretched,
     }
 }
@@ -584,14 +584,14 @@ fn cliff_info_for_tile<'a>(
     x: i32,
     y: i32,
     tile: i16,
-) -> Option<&'a crate::terrain::TCliffInfo> {
+) -> Option<(&'a crate::terrain::TCliffInfo, usize)> {
     if !hm.adjust_cliff_textures { return None; }
     let index = hm.cliff_info_ndxes.get((y * hm.width as i32 + x) as usize).copied()?;
     if index <= 0 { return None; }
     let info = hm.cliff_info.get(index as usize)?;
     let tile_class = texture_class_index_from_ndx((i32::from(tile) >> 2).max(0) as u32, classes)?;
     let cliff_class = texture_class_index_from_ndx((info.tile_index >> 2).max(0) as u32, classes)?;
-    (tile_class == cliff_class).then_some(info)
+    (tile_class == cliff_class).then_some((info, tile_class))
 }
 
 fn class_uv_for_tile(
@@ -603,8 +603,7 @@ fn class_uv_for_tile(
     fx: f32,
     fy: f32,
 ) -> [f32; 2] {
-    if let Some(info) = cliff_info_for_tile(hm, classes, x, y, tile) {
-        let class_index = texture_class_index_from_ndx((i32::from(tile) >> 2).max(0) as u32, classes).unwrap();
+    if let Some((info, class_index)) = cliff_info_for_tile(hm, classes, x, y, tile) {
         let class_width = classes[class_index].width.max(1) as f32;
         let factor = crate::terrain::textures::TEXTURE_WIDTH as f32
             / (class_width * crate::terrain::textures::TILE_PIXEL_EXTENT as f32);
@@ -648,8 +647,9 @@ fn class_uv_for_tile(
                 hm.get_raw_height(x + 1, y + 1) as i32,
                 hm.get_raw_height(x, y + 1) as i32,
             ];
-            let min = *heights.iter().min().unwrap();
-            let max = *heights.iter().max().unwrap();
+            let (min, max) = heights
+                .into_iter()
+                .fold((heights[0], heights[0]), |(lo, hi), h| (lo.min(h), hi.max(h)));
             let delta = max - min;
             let below = heights.iter().filter(|&&h| h < min + (2 * delta + 1) / 3).count();
             let above = heights.iter().filter(|&&h| h > min + (delta + 1) / 3).count();
@@ -660,8 +660,9 @@ fn class_uv_for_tile(
             } else {
                 None
             };
-            if let Some(extreme) = extreme {
-                let corner = heights.iter().position(|&h| h == extreme).unwrap();
+            if let Some(corner) =
+                extreme.and_then(|extreme| heights.iter().position(|&h| h == extreme))
+            {
                 let scale = generals_sim::terrain::MAP_HEIGHT_SCALE
                     / generals_sim::terrain::MAP_XY_FACTOR;
                 let divisor = (4.0 / (delta as f32 * scale)).clamp(1.0, 4.0);

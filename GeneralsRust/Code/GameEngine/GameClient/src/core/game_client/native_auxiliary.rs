@@ -177,11 +177,11 @@ impl NativeDrawableOwner<'_> {
                 "authored objectless Drawable requires receiving time of day".into(),
             )
         })?;
-        if content.receiving_name_keys_mut().is_none() {
+        let Some(receiving_name_keys) = content.receiving_name_keys_mut() else {
             return Err(GameClientError::InvalidOperation(
                 "objectless Drawable requires receiving name keys".into(),
             ));
-        }
+        };
         let id = self.drawables.alloc_drawable_id();
         let mut draw = BasicDrawable::new(id);
         draw.admit_receiving_time_of_day(Some(tod));
@@ -203,10 +203,12 @@ impl NativeDrawableOwner<'_> {
                     .drawables
                     .drawable_map
                     .get_mut(&id)
-                    .unwrap()
-                    .as_any_mut()
-                    .downcast_mut::<BasicDrawable>()
-                    .unwrap();
+                    .and_then(|entry| entry.as_any_mut().downcast_mut::<BasicDrawable>())
+                    .ok_or_else(|| {
+                        GameClientError::InvalidOperation(
+                            "admitted auxiliary Drawable missing or wrong concrete type".into(),
+                        )
+                    })?;
                 observe(NativeAuxiliaryMutation::Creating {
                     receipt: &receipt,
                     initial_transform: draw.native_base_transform(),
@@ -215,7 +217,7 @@ impl NativeDrawableOwner<'_> {
                 GameClient::initialize_receiving_drawable_modules_unbound(
                     draw,
                     &plan,
-                    content.receiving_name_keys_mut().unwrap(),
+                    receiving_name_keys,
                     policy,
                     logic_frame,
                 )?;
@@ -301,10 +303,12 @@ impl NativeDrawableOwner<'_> {
             .drawables
             .drawable_map
             .get_mut(&receipt.id)
-            .unwrap()
-            .as_any_mut()
-            .downcast_mut::<BasicDrawable>()
-            .unwrap();
+            .and_then(|entry| entry.as_any_mut().downcast_mut::<BasicDrawable>())
+            .ok_or_else(|| {
+                GameClientError::InvalidOperation(
+                    "live auxiliary Drawable missing or wrong concrete type".into(),
+                )
+            })?;
         draw.set_position(Vector3::new(position[0], position[1], position[2]));
         observe(NativeAuxiliaryMutation::TransformInstalled {
             receipt,
@@ -341,10 +345,12 @@ impl NativeDrawableOwner<'_> {
             .drawables
             .drawable_map
             .get_mut(&receipt.id)
-            .unwrap()
-            .as_any_mut()
-            .downcast_mut::<BasicDrawable>()
-            .unwrap();
+            .and_then(|entry| entry.as_any_mut().downcast_mut::<BasicDrawable>())
+            .ok_or_else(|| {
+                GameClientError::InvalidOperation(
+                    "live auxiliary Drawable missing or wrong concrete type".into(),
+                )
+            })?;
         draw.set_base_transform(Matrix4::rotation_y(-orientation));
         observe(NativeAuxiliaryMutation::TransformInstalled {
             receipt,
@@ -388,10 +394,12 @@ impl NativeDrawableOwner<'_> {
             .drawables
             .drawable_map
             .get_mut(&receipt.id)
-            .unwrap()
-            .as_any_mut()
-            .downcast_mut::<BasicDrawable>()
-            .unwrap();
+            .and_then(|entry| entry.as_any_mut().downcast_mut::<BasicDrawable>())
+            .ok_or_else(|| {
+                GameClientError::InvalidOperation(
+                    "live auxiliary Drawable missing or wrong concrete type".into(),
+                )
+            })?;
         draw.set_drawable_hidden(hidden);
         if let Some(controller) = shroud_object {
             draw.set_shroud_status_object_id(controller);

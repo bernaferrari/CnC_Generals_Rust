@@ -225,13 +225,15 @@ impl VideoPlayer {
             return;
         }
 
-        if let Some(ref first) = self.first_stream {
-            let first_ptr = first.as_ref() as *const VideoStream;
-            if first_ptr == stream_to_remove {
-                let mut old_first = self.first_stream.take().unwrap();
+        let is_first = self
+            .first_stream
+            .as_ref()
+            .is_some_and(|first| first.as_ref() as *const VideoStream == stream_to_remove);
+        if is_first {
+            if let Some(mut old_first) = self.first_stream.take() {
                 self.first_stream = old_first.take_next();
-                return;
             }
+            return;
         }
 
         let mut current = self.first_stream.as_deref_mut();

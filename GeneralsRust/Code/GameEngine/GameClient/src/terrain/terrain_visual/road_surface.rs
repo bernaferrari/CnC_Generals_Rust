@@ -54,19 +54,13 @@ pub(super) fn conform(
     let cell = |p: f32| (p / scale).floor() as i32 + map.border_size;
     let origin = |i: i32| (i - map.border_size) as f32 * scale;
     let range = |verts: &[RoadVertex], axis: usize, size: u32| {
-        let lo = verts
-            .iter()
-            .map(|v| cell(v.position[axis]))
-            .min()
-            .unwrap()
-            .max(0);
-        let hi = verts
-            .iter()
-            .map(|v| cell(v.position[axis]))
-            .max()
-            .unwrap()
-            .min(size as i32 - 2);
-        lo..=hi
+        let Some(lo) = verts.iter().map(|v| cell(v.position[axis])).min() else {
+            return 1..=0;
+        };
+        let Some(hi) = verts.iter().map(|v| cell(v.position[axis])).max() else {
+            return 1..=0;
+        };
+        lo.max(0)..=hi.min(size as i32 - 2)
     };
     // Most roads are flat. Keep their compact strips unchanged.
     let xs = range(vertices, 0, map.width);

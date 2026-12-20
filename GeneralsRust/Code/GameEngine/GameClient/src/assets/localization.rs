@@ -559,7 +559,10 @@ impl LocalizationManager {
             return Err("Empty parameter name".to_string());
         }
         for captures in self.format_regex.captures_iter(text) {
-            let param_name = captures.get(1).unwrap().as_str();
+            let Some(param_match) = captures.get(1) else {
+                continue;
+            };
+            let param_name = param_match.as_str();
             if param_name.is_empty() {
                 return Err("Empty parameter name".to_string());
             }
@@ -747,8 +750,11 @@ impl LocalizationManager {
         let mut result = template.to_string();
 
         for captures in self.format_regex.captures_iter(template) {
-            let full_match = captures.get(0).unwrap().as_str();
-            let param_name = captures.get(1).unwrap().as_str();
+            let (Some(full_match), Some(param_match)) = (captures.get(0), captures.get(1)) else {
+                continue;
+            };
+            let full_match = full_match.as_str();
+            let param_name = param_match.as_str();
             let format_spec = captures.get(2).map(|m| m.as_str());
 
             if let Some(value) = params.params.get(param_name) {

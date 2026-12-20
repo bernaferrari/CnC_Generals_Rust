@@ -7,7 +7,10 @@ use rodio::{ChannelCount, SampleRate, Source};
 use std::sync::Arc;
 use std::time::Duration;
 
-const STEREO: ChannelCount = ChannelCount::new(2).unwrap();
+const STEREO: ChannelCount = match ChannelCount::new(2) {
+    Some(count) => count,
+    None => panic!("stereo channel count is non-zero"),
+};
 
 pub(super) fn has_environment(category: AudioAssetType) -> bool {
     !matches!(

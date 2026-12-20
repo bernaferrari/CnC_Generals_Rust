@@ -906,29 +906,36 @@ pub fn encode_wak_records(records: &[WaterTrackSaveRecord]) -> Vec<u8> {
 pub fn decode_wak_records(bytes: &[u8]) -> Result<Vec<WaterTrackSaveRecord>, WaterTrackWakError> {
     const RECORD_SIZE: usize = 20;
 
-    if bytes.len() < 4 {
+    let Some((record_bytes, count_bytes)) = bytes.split_last_chunk::<4>() else {
         return Err(WaterTrackWakError::MissingCount);
-    }
-
-    let count_offset = bytes.len() - 4;
-    let count = i32::from_le_bytes(bytes[count_offset..].try_into().unwrap());
+    };
+    let count = i32::from_le_bytes(*count_bytes);
     if count < 0 {
         return Err(WaterTrackWakError::NegativeCount(count));
     }
 
     let count = count as usize;
-    if bytes.len() < count * RECORD_SIZE + 4 {
+    if count
+        .checked_mul(RECORD_SIZE)
+        .is_none_or(|needed| record_bytes.len() < needed)
+    {
         return Err(WaterTrackWakError::TruncatedRecords { count });
     }
 
     let mut records = Vec::with_capacity(count);
     for index in 0..count {
         let offset = index * RECORD_SIZE;
-        let start_x = f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
-        let start_y = f32::from_le_bytes(bytes[offset + 4..offset + 8].try_into().unwrap());
-        let end_x = f32::from_le_bytes(bytes[offset + 8..offset + 12].try_into().unwrap());
-        let end_y = f32::from_le_bytes(bytes[offset + 12..offset + 16].try_into().unwrap());
-        let wave_type = i32::from_le_bytes(bytes[offset + 16..offset + 20].try_into().unwrap());
+        let Some(chunk) = record_bytes
+            .get(offset..offset + RECORD_SIZE)
+            .and_then(|slice| <[u8; RECORD_SIZE]>::try_from(slice).ok())
+        else {
+            return Err(WaterTrackWakError::TruncatedRecords { count });
+        };
+        let start_x = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        let start_y = f32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]);
+        let end_x = f32::from_le_bytes([chunk[8], chunk[9], chunk[10], chunk[11]]);
+        let end_y = f32::from_le_bytes([chunk[12], chunk[13], chunk[14], chunk[15]]);
+        let wave_type = i32::from_le_bytes([chunk[16], chunk[17], chunk[18], chunk[19]]);
         let wave_type = WaterTrackType::from_i32(wave_type)
             .ok_or(WaterTrackWakError::UnknownWaveType(wave_type))?;
 

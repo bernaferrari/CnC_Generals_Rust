@@ -514,7 +514,9 @@ impl CameraPath {
         }
 
         // Return last waypoint if we've gone past the end
-        self.waypoints.last().unwrap().position
+        self.waypoints
+            .last()
+            .map_or(Vec3::ZERO, |waypoint| waypoint.position)
     }
 
     /// Get current position along path

@@ -845,10 +845,12 @@ impl NativeDrawableOwner<'_> {
                 .drawables
                 .drawable_map
                 .get_mut(&id)
-                .unwrap()
-                .as_any_mut()
-                .downcast_mut::<BasicDrawable>()
-                .unwrap();
+                .and_then(|entry| entry.as_any_mut().downcast_mut::<BasicDrawable>())
+                .ok_or_else(|| {
+                    GameClientError::InvalidOperation(
+                        "admitted Drawable missing or wrong concrete type".into(),
+                    )
+                })?;
             observe(PresentationDrawableMutation::Creating {
                 source: e,
                 initial_transform: drawable.native_base_transform(),

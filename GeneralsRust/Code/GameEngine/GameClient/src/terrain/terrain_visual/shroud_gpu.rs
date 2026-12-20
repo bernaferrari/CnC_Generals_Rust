@@ -546,8 +546,14 @@ fn changed_shroud_rectangle(previous: &[u8], next: &[u8], width: usize) -> Shrou
         if a == b {
             continue;
         }
-        let first = a.iter().zip(b).position(|(a, b)| a != b).unwrap() as u32;
-        let last = width as u32 - a.iter().zip(b).rev().position(|(a, b)| a != b).unwrap() as u32;
+        let (Some(first), Some(last_rev)) = (
+            a.iter().zip(b).position(|(a, b)| a != b),
+            a.iter().zip(b).rev().position(|(a, b)| a != b),
+        ) else {
+            continue;
+        };
+        let first = first as u32;
+        let last = width as u32 - last_rev as u32;
         min[0] = min[0].min(first);
         min[1] = min[1].min(y as u32);
         end[0] = end[0].max(last);

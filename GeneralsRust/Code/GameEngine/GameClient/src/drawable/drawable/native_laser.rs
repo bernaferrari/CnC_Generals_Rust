@@ -61,10 +61,8 @@ impl BasicDrawable {
             .ok_or_else(|| "actual LaserUpdate unavailable".to_string())?;
         let update = modules[update_index]
             .logic_module_mut()
-            .unwrap()
-            .as_any_mut()
-            .downcast_mut::<LaserUpdateModule>()
-            .unwrap();
+            .and_then(|module| module.as_any_mut().downcast_mut::<LaserUpdateModule>())
+            .ok_or_else(|| "actual LaserUpdate unavailable".to_string())?;
         if !update.uses_owned_services() {
             return Err("classic LaserUpdate cannot receive native owned draw services".into());
         }
@@ -87,10 +85,8 @@ impl BasicDrawable {
             drop(texture_name);
             let update = modules[update_index]
                 .logic_module_mut()
-                .unwrap()
-                .as_any_mut()
-                .downcast_mut::<LaserUpdateModule>()
-                .unwrap();
+                .and_then(|module| module.as_any_mut().downcast_mut::<LaserUpdateModule>())
+                .ok_or_else(|| "actual LaserUpdate unavailable".to_string())?;
             let input = game_engine::common::thing::module::consume_laser_update_draw_input(
                 update, self_dirty,
             )
@@ -99,7 +95,7 @@ impl BasicDrawable {
                 .logic_module_mut()
                 .and_then(as_draw_module_mut)
                 .and_then(|draw| draw.get_laser_draw_interface_mut())
-                .unwrap();
+                .ok_or_else(|| "actual LaserDraw interface unavailable".to_string())?;
             if let Some(input) = input {
                 draw.geometry_with_services(input, aspect, terrain_height);
             }

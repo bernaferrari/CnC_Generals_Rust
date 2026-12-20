@@ -1927,7 +1927,9 @@ impl SnowMesh {
                     mapped_at_creation: false,
                 }));
             }
-            queue.write_buffer(self.vertex_buffer.as_ref().unwrap(), 0, vertices);
+            if let Some(buffer) = self.vertex_buffer.as_ref() {
+                queue.write_buffer(buffer, 0, vertices);
+            }
         } else {
             self.vertex_buffer = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("Snow vertices"),

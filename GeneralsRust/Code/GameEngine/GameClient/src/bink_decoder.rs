@@ -839,10 +839,10 @@ impl Bundle<u16> {
                     } else {
                         val.checked_add(diff)
                     };
-                    if res.is_none() {
+                    let Some(next_val) = res else {
                         return Err("bink: dcs u16 overflow".to_string());
-                    }
-                    val = res.unwrap();
+                    };
+                    val = next_val;
                     self.data[self.dec_pos] = val;
                     self.dec_pos += 1;
                 }
@@ -900,10 +900,10 @@ impl Bundle<i16> {
                         diff = -diff;
                     }
                     let res = val.checked_add(diff);
-                    if res.is_none() {
+                    let Some(next_val) = res else {
                         return Err("bink: dcs i16 overflow".to_string());
-                    }
-                    val = res.unwrap();
+                    };
+                    val = next_val;
                     self.data[self.dec_pos] = val;
                     self.dec_pos += 1;
                 }

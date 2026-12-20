@@ -1393,18 +1393,19 @@ impl CommandTranslator {
             }
             0x47 => {
                 // 'G' key - guard
-                if down && !self.current_selection.is_empty() {
-                    // Guard current position
-                    let first = *self.current_selection.iter().next().unwrap();
-                    let pos = OBJECT_REGISTRY
-                        .get_object(first)
-                        .and_then(|obj| {
-                            obj.read()
-                                .ok()
-                                .map(|guard| logic_to_message_coord(guard.get_position()))
-                        })
-                        .unwrap_or_default();
-                    messages.push(GameMessageType::DoGuardPosition(pos, 0));
+                if down {
+                    if let Some(&first) = self.current_selection.iter().next() {
+                        // Guard current position
+                        let pos = OBJECT_REGISTRY
+                            .get_object(first)
+                            .and_then(|obj| {
+                                obj.read()
+                                    .ok()
+                                    .map(|guard| logic_to_message_coord(guard.get_position()))
+                            })
+                            .unwrap_or_default();
+                        messages.push(GameMessageType::DoGuardPosition(pos, 0));
+                    }
                 }
             }
             0x48 => {

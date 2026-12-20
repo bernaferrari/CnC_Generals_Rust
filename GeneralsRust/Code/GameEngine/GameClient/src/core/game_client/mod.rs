@@ -107,14 +107,17 @@ use gamelogic::helpers::{
     register_terrain_unit_moved_hook,
 };
 use gamelogic::object::Object as GameLogicObject;
+use game_engine::common::thing::draw_module_data::{
+    W3DDebrisDrawModuleData, W3DLaserDrawModuleData, W3DModelDrawModuleData,
+    W3DOverlordAircraftDrawModuleData, W3DOverlordTankDrawModuleData,
+    W3DOverlordTruckDrawModuleData, W3DPoliceCarDrawModuleData, W3DScienceModelDrawModuleData,
+    W3DTankDrawModuleData, W3DTankTruckDrawModuleData, W3DTreeDrawModuleData,
+    W3DTruckDrawModuleData,
+};
 use gamelogic::object::draw::{
-    TruckDrawLivePhysics, W3DDebrisDraw, W3DDebrisDrawModuleData, W3DLaserDraw,
-    W3DLaserDrawModuleData, W3DModelDraw, W3DModelDrawModuleData, W3DOverlordAircraftDraw,
-    W3DOverlordAircraftDrawModuleData, W3DOverlordTankDraw, W3DOverlordTankDrawModuleData,
-    W3DOverlordTruckDraw, W3DOverlordTruckDrawModuleData, W3DPoliceCarDraw,
-    W3DPoliceCarDrawModuleData, W3DScienceModelDraw, W3DScienceModelDrawModuleData, W3DTankDraw,
-    W3DTankDrawModuleData, W3DTankTruckDraw, W3DTankTruckDrawModuleData, W3DTreeDraw,
-    W3DTreeDrawModuleData, W3DTruckDraw, W3DTruckDrawModuleData, leftover_science_model_data,
+    TruckDrawLivePhysics, W3DDebrisDraw, W3DLaserDraw, W3DModelDraw, W3DOverlordAircraftDraw,
+    W3DOverlordTankDraw, W3DOverlordTruckDraw, W3DPoliceCarDraw, W3DScienceModelDraw, W3DTankDraw,
+    W3DTankTruckDraw, W3DTreeDraw, W3DTruckDraw, leftover_science_model_data,
     tick_live_host_science_model_hide,
 };
 use gamelogic::object::registry::OBJECT_REGISTRY;

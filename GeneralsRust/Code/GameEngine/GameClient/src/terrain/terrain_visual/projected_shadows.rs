@@ -501,7 +501,9 @@ impl ProjectedShadowGpu {
                 mapped_at_creation: false,
             }));
         }
-        queue.write_buffer(buffer.as_ref().unwrap(), 0, bytes);
+        if let Some(buffer) = buffer.as_ref() {
+            queue.write_buffer(buffer, 0, bytes);
+        }
     }
 }
 

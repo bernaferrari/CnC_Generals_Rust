@@ -212,7 +212,9 @@ fn format_map_transfer_timeout_for_template(template: &str, seconds_left: i32) -
                 continue;
             }
         }
-        let character = remaining.chars().next().unwrap();
+        let Some(character) = remaining.chars().next() else {
+            break;
+        };
         result.push(character);
         remaining = &remaining[character.len_utf8()..];
     }

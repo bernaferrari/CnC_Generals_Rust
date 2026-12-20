@@ -288,7 +288,9 @@ fn step_subtitle(hud: &mut LiveHud, frame: u32) {
             subtitle.increment_on_frame = frame + super::InGameUI::military_caption_delay_frames();
         }
     } else {
-        subtitle.display_lines.last_mut().unwrap().append_char(ch);
+        if let Some(last_line) = subtitle.display_lines.last_mut() {
+            last_line.append_char(ch);
+        }
         // C++ InGameUI.cpp:1745-1748: incrementOnFrame = currLogicFrame + speed (0 is legal).
         subtitle.increment_on_frame = frame + hud.caption_speed.max(0) as u32;
         hud.pending_typing_sounds += 1;

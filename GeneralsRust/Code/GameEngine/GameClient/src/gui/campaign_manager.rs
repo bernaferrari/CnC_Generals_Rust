@@ -111,8 +111,9 @@ impl Campaign {
 
         self.missions.retain(|m| m.name != name_lower);
 
+        let index = self.missions.len();
         self.missions.push(Mission::with_name(name_lower));
-        self.missions.last_mut().unwrap()
+        &mut self.missions[index]
     }
 
     pub fn get_mission(&self, mission_name: &str) -> Option<&Mission> {
@@ -340,12 +341,11 @@ impl CampaignManager {
 
     /// Advance to the next mission. Matches C++ CampaignManager::gotoNextMission().
     pub fn goto_next_mission(&mut self) -> Option<&Mission> {
-        if self.current_campaign.is_none() || self.current_mission.is_none() {
+        let (Some(campaign_idx), Some(current_mission_idx)) =
+            (self.current_campaign, self.current_mission)
+        else {
             return None;
-        }
-
-        let campaign_idx = self.current_campaign.unwrap();
-        let current_mission_idx = self.current_mission.unwrap();
+        };
 
         let next_idx = self.campaign_list.get(campaign_idx).and_then(|campaign| {
             let current_mission = campaign.missions.get(current_mission_idx)?;
@@ -440,8 +440,9 @@ impl CampaignManager {
             }
         }
 
+        let index = self.campaign_list.len();
         self.campaign_list.push(Campaign::with_name(name_lower));
-        self.campaign_list.last_mut().unwrap()
+        &mut self.campaign_list[index]
     }
 
     /// Current session classification used when Main admits Challenge starts or restarts.

@@ -597,7 +597,9 @@ impl TerrainVisualImpl {
         }
         let x = position.x;
         let y = position.y;
-        let start = self.terrain_tracks.track_mut(binding.slot()).unwrap();
+        let Some(start) = self.terrain_tracks.track_mut(binding.slot()) else {
+            return;
+        };
         start.set_weight(weight);
         start.set_owner_layer(if layer == generals_sim::pathfinding::PathfindLayerEnum::Ground {
             TerrainTrackLayer::Ground

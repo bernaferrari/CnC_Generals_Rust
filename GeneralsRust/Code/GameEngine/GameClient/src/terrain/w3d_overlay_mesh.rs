@@ -867,29 +867,29 @@ pub fn bake_bridge_span(
     })
     .max(1.0);
 
-    if !sectional || section.is_none() || right.is_none() {
-        vec = [vec[0] / length, vec[1] / length, vec[2] / length];
-        vec_normal = [
-            vec_normal[0] * scale,
-            vec_normal[1] * scale,
-            vec_normal[2] * scale,
-        ];
-        vec_z = [vec_z[0] * scale, vec_z[1] * scale, vec_z[2] * scale];
-        append_bridge_quad(
-            &mut buffers,
-            left,
-            from,
-            -left.min_x,
-            vec,
-            vec_normal,
-            vec_z,
-            diffuse,
-        );
-        return buffers;
-    }
-
-    let section = section.unwrap();
-    let right = right.unwrap();
+    let (section, right) = match (sectional, section, right) {
+        (true, Some(section), Some(right)) => (section, right),
+        _ => {
+            vec = [vec[0] / length, vec[1] / length, vec[2] / length];
+            vec_normal = [
+                vec_normal[0] * scale,
+                vec_normal[1] * scale,
+                vec_normal[2] * scale,
+            ];
+            vec_z = [vec_z[0] * scale, vec_z[1] * scale, vec_z[2] * scale];
+            append_bridge_quad(
+                &mut buffers,
+                left,
+                from,
+                -left.min_x,
+                vec,
+                vec_normal,
+                vec_z,
+                diffuse,
+            );
+            return buffers;
+        }
+    };
     let span_length = right.min_x - left.max_x;
     let mut num_spans = 1i32;
     if span_length.abs() > f32::EPSILON {

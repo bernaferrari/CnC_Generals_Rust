@@ -188,19 +188,17 @@ impl<V: MenuAudioView> CommonMenuAudio<'_, V> {
     }
 
     fn play_event(&mut self, name: &str, fade: bool) -> Option<MenuAudioHandle> {
-        self.service
-            .require_bound()
+        let device = self
+            .service
+            .device
+            .as_ref()
             .expect("receiving menu admission must check service binding");
         let mut event = AudioEventRts::new();
         event.set_event_name(name.to_owned());
         event.set_should_fade(fade);
         event.admit_instance(&self.service.instance);
         // No logical flag: C++ menu audio is presentation, never a gameplay draw.
-        let handle = self
-            .service
-            .device
-            .as_ref()
-            .unwrap()
+        let handle = device
             .lock()
             .expect("receiving menu audio device poisoned")
             .add_audio_event_with_policy(

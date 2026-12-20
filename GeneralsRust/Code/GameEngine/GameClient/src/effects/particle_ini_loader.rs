@@ -266,21 +266,31 @@ impl ParticleSystemINIParser {
 
                 "Alpha1" | "Alpha2" | "Alpha3" | "Alpha4" | "Alpha5" | "Alpha6" | "Alpha7"
                 | "Alpha8" => {
-                    let index =
-                        field_name.chars().last().unwrap().to_digit(10).unwrap() as usize - 1;
-                    if index < MAX_KEYFRAMES {
-                        let value = ini.get_field_value(&field_name)?;
-                        info.alpha_keys[index] = self.parse_random_keyframe(&value)?;
+                    if let Some(index) = field_name
+                        .chars()
+                        .last()
+                        .and_then(|c| c.to_digit(10))
+                        .and_then(|digit| (digit as usize).checked_sub(1))
+                    {
+                        if index < MAX_KEYFRAMES {
+                            let value = ini.get_field_value(&field_name)?;
+                            info.alpha_keys[index] = self.parse_random_keyframe(&value)?;
+                        }
                     }
                 }
 
                 "Color1" | "Color2" | "Color3" | "Color4" | "Color5" | "Color6" | "Color7"
                 | "Color8" => {
-                    let index =
-                        field_name.chars().last().unwrap().to_digit(10).unwrap() as usize - 1;
-                    if index < MAX_KEYFRAMES {
-                        let value = ini.get_field_value(&field_name)?;
-                        info.color_keys[index] = self.parse_rgb_color_keyframe(&value)?;
+                    if let Some(index) = field_name
+                        .chars()
+                        .last()
+                        .and_then(|c| c.to_digit(10))
+                        .and_then(|digit| (digit as usize).checked_sub(1))
+                    {
+                        if index < MAX_KEYFRAMES {
+                            let value = ini.get_field_value(&field_name)?;
+                            info.color_keys[index] = self.parse_rgb_color_keyframe(&value)?;
+                        }
                     }
                 }
 

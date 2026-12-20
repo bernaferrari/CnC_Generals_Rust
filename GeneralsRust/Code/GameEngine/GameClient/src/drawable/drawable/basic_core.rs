@@ -50,10 +50,7 @@ pub(super) fn ambient_sound_is_in_range(
 impl BasicDrawable {
     /// Get mutable reference to icon info, creating if necessary
     pub fn get_icon_info_mut(&mut self) -> &mut IconInfo {
-        if self.icon_info.is_none() {
-            self.icon_info = Some(IconInfo::new());
-        }
-        self.icon_info.as_mut().unwrap()
+        self.icon_info.get_or_insert_with(IconInfo::new)
     }
 
     /// Get reference to icon info if it exists
@@ -67,7 +64,7 @@ impl BasicDrawable {
             self.loco_info = Some(LocoInfo::default());
         }
         self.publish_wheel_info_to_logic();
-        self.loco_info.as_mut().unwrap()
+        self.loco_info.get_or_insert_with(LocoInfo::default)
     }
 
     /// Get reference to locomotor info if it exists

@@ -60,10 +60,7 @@ impl BasicDrawable {
 
     /// Get mutable reference to bone data, creating if needed.
     pub fn get_bone_data_mut(&mut self) -> &mut BoneData {
-        if self.bone_data.is_none() {
-            self.bone_data = Some(BoneData::default());
-        }
-        self.bone_data.as_mut().unwrap()
+        self.bone_data.get_or_insert_with(BoneData::default)
     }
 
     // -----------------------------------------------------------------------

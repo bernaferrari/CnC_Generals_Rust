@@ -59,10 +59,26 @@ pub(super) fn draw_list_box_selected_image_bar(
         return;
     };
 
-    let left = selected_images[slots[0] - 1].unwrap();
-    let right = selected_images[slots[1] - 1].unwrap();
-    let center = selected_images[slots[2] - 1].unwrap();
-    let small_center = selected_images[slots[3] - 1].unwrap();
+    let (Some(left), Some(right), Some(center), Some(small_center)) = (
+        selected_images
+            .get(slots[0].wrapping_sub(1))
+            .copied()
+            .flatten(),
+        selected_images
+            .get(slots[1].wrapping_sub(1))
+            .copied()
+            .flatten(),
+        selected_images
+            .get(slots[2].wrapping_sub(1))
+            .copied()
+            .flatten(),
+        selected_images
+            .get(slots[3].wrapping_sub(1))
+            .copied()
+            .flatten(),
+    ) else {
+        return;
+    };
     draw_listbox_hilite_bar(
         left,
         right,

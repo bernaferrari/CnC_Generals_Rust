@@ -833,12 +833,12 @@ impl StreamingManager {
 
         // Recalculate average interval
         if pattern.access_times.len() >= 2 {
-            let total_time = pattern
-                .access_times
-                .back()
-                .unwrap()
-                .duration_since(*pattern.access_times.front().unwrap());
-            pattern.average_interval = total_time / (pattern.access_times.len() as u32 - 1);
+            if let (Some(front), Some(back)) =
+                (pattern.access_times.front(), pattern.access_times.back())
+            {
+                let total_time = back.duration_since(*front);
+                pattern.average_interval = total_time / (pattern.access_times.len() as u32 - 1);
+            }
         }
     }
 

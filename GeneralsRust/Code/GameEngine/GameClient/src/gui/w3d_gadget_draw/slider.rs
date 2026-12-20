@@ -602,22 +602,14 @@ pub fn w3d_gadget_vertical_slider_image_draw(
         (&inst_data.enabled_draw_data, &inst_data.enabled_text)
     };
 
-    let top_image = draw_data[0].image.as_ref();
-    let bottom_image = draw_data[1].image.as_ref();
-    let center_image = draw_data[2].image.as_ref();
-    let small_center_image = draw_data[3].image.as_ref();
-
-    if top_image.is_none()
-        || bottom_image.is_none()
-        || center_image.is_none()
-        || small_center_image.is_none()
-    {
+    let (Some(top_image), Some(bottom_image), Some(center_image), Some(small_center_image)) = (
+        draw_data[0].image.as_ref(),
+        draw_data[1].image.as_ref(),
+        draw_data[2].image.as_ref(),
+        draw_data[3].image.as_ref(),
+    ) else {
         return;
-    }
-    let top_image = top_image.unwrap();
-    let bottom_image = bottom_image.unwrap();
-    let center_image = center_image.unwrap();
-    let small_center_image = small_center_image.unwrap();
+    };
 
     let (origin_x, origin_y) = window.get_screen_position();
     let (size_x, size_y) = window.get_size();

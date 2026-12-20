@@ -895,7 +895,6 @@ impl ParticleSystemFXNugget {
             }
 
             if let Ok(system_id) = result {
-                let attached = object_id.is_some() && self.attach_to_object;
                 if let Some(system) = manager.find_particle_system_mut(system_id) {
                     // C++: orientToObject then rotateLocalTransformX/Y/Z.
                     if self.orient_to_object {
@@ -915,8 +914,8 @@ impl ParticleSystemFXNugget {
 
                     // FXList.cpp:617–621 follows orientation with attachment or
                     // position, then the authored delay override.
-                    if attached {
-                        system.attach_to_object(object_id.unwrap());
+                    if let Some(object_id) = object_id.filter(|_| self.attach_to_object) {
+                        system.attach_to_object(object_id);
                     } else {
                         system.set_position(spawn_pos);
                     }
