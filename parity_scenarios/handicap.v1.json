@@ -1,0 +1,513 @@
+{
+  "schema": "generals.handicap.scenario.v1",
+  "scenario": "handicap_dict_and_kindof_matrix",
+  "kindof_bits": {
+    "STRUCTURE": 7,
+    "INFANTRY": 8,
+    "VEHICLE": 9,
+    "AIRCRAFT": 10,
+    "DRAWABLE_ONLY": 32,
+    "MP_COUNT_FOR_VICTORY": 33,
+    "REBUILD_HOLE": 34
+  },
+  "cases": [
+    {
+      "name": "defaults_fresh_constructor",
+      "steps": [],
+      "queries": [
+        { "handicap_type": "BUILDCOST", "kindof": [] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": [] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] }
+      ]
+    },
+    {
+      "name": "defaults_empty_dict",
+      "steps": [
+        { "op": "read_dict", "entries": [] }
+      ],
+      "queries": [
+        { "handicap_type": "BUILDCOST", "kindof": [] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": [] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] }
+      ]
+    },
+    {
+      "name": "partial_buildcost_generic_only",
+      "steps": [
+        {
+          "op": "read_dict",
+          "entries": [
+            { "key": "HANDICAP_BUILDCOST_GENERIC", "value": 0.75 }
+          ]
+        }
+      ],
+      "queries": [
+        { "handicap_type": "BUILDCOST", "kindof": [] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": [] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] }
+      ]
+    },
+    {
+      "name": "partial_buildcost_buildings_only",
+      "steps": [
+        {
+          "op": "read_dict",
+          "entries": [
+            { "key": "HANDICAP_BUILDCOST_BUILDINGS", "value": 0.8 }
+          ]
+        }
+      ],
+      "queries": [
+        { "handicap_type": "BUILDCOST", "kindof": [] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": [] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] }
+      ]
+    },
+    {
+      "name": "partial_buildtime_generic_only",
+      "steps": [
+        {
+          "op": "read_dict",
+          "entries": [
+            { "key": "HANDICAP_BUILDTIME_GENERIC", "value": 1.15 }
+          ]
+        }
+      ],
+      "queries": [
+        { "handicap_type": "BUILDCOST", "kindof": [] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": [] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] }
+      ]
+    },
+    {
+      "name": "partial_buildtime_buildings_only",
+      "steps": [
+        {
+          "op": "read_dict",
+          "entries": [
+            { "key": "HANDICAP_BUILDTIME_BUILDINGS", "value": 1.25 }
+          ]
+        }
+      ],
+      "queries": [
+        { "handicap_type": "BUILDCOST", "kindof": [] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": [] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] }
+      ]
+    },
+    {
+      "name": "all_four_distinct_values",
+      "steps": [
+        {
+          "op": "read_dict",
+          "entries": [
+            { "key": "HANDICAP_BUILDCOST_GENERIC", "value": 0.5 },
+            { "key": "HANDICAP_BUILDCOST_BUILDINGS", "value": 0.8 },
+            { "key": "HANDICAP_BUILDTIME_GENERIC", "value": 1.15 },
+            { "key": "HANDICAP_BUILDTIME_BUILDINGS", "value": 1.2 }
+          ]
+        }
+      ],
+      "queries": [
+        { "handicap_type": "BUILDCOST", "kindof": [] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": [] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] }
+      ]
+    },
+    {
+      "name": "sequential_partial_updates_preserve_and_overwrite",
+      "steps": [
+        {
+          "op": "read_dict",
+          "entries": [
+            { "key": "HANDICAP_BUILDCOST_GENERIC", "value": 0.9 },
+            { "key": "HANDICAP_BUILDTIME_BUILDINGS", "value": 1.4 }
+          ]
+        },
+        {
+          "op": "read_dict",
+          "entries": [
+            { "key": "HANDICAP_BUILDCOST_BUILDINGS", "value": 0.6 },
+            { "key": "HANDICAP_BUILDTIME_GENERIC", "value": 1.3 }
+          ]
+        },
+        {
+          "op": "read_dict",
+          "entries": [
+            { "key": "HANDICAP_BUILDCOST_GENERIC", "value": 0.75 }
+          ]
+        }
+      ],
+      "queries": [
+        { "handicap_type": "BUILDCOST", "kindof": [] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": [] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] }
+      ]
+    },
+    {
+      "name": "zero_value_present_overwrites_default",
+      "steps": [
+        {
+          "op": "read_dict",
+          "entries": [
+            { "key": "HANDICAP_BUILDCOST_BUILDINGS", "value": 0.0 },
+            { "key": "HANDICAP_BUILDTIME_GENERIC", "value": 0.0 }
+          ]
+        }
+      ],
+      "queries": [
+        { "handicap_type": "BUILDCOST", "kindof": [] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": [] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] }
+      ]
+    },
+    {
+      "name": "unknown_and_commented_out_keys_ignored",
+      "steps": [
+        {
+          "op": "read_dict",
+          "entries": [
+            { "key": "HANDICAP_FIREPOWER_GENERIC", "value": 2.0 },
+            { "key": "HANDICAP_ARMOR_BUILDINGS", "value": 3.0 },
+            { "key": "HANDICAP_GROUNDSPEED_GENERIC", "value": 1.5 },
+            { "key": "HANDICAP_AIRSPEED_GENERIC", "value": 1.5 },
+            { "key": "HANDICAP_INCOME_GENERIC", "value": 2.0 },
+            { "key": "HANDICAP_BUILDCOST_INFANTRY", "value": 0.25 },
+            { "key": "UNRELATED_KEY", "value": 9.0 },
+            { "key": "HANDICAP_BUILDCOST_GENERIC", "value": 0.85 }
+          ]
+        }
+      ],
+      "queries": [
+        { "handicap_type": "BUILDCOST", "kindof": [] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": [] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] }
+      ]
+    },
+    {
+      "name": "init_resets_after_dict_then_partial_reapply",
+      "steps": [
+        {
+          "op": "read_dict",
+          "entries": [
+            { "key": "HANDICAP_BUILDCOST_GENERIC", "value": 0.5 },
+            { "key": "HANDICAP_BUILDCOST_BUILDINGS", "value": 0.6 },
+            { "key": "HANDICAP_BUILDTIME_GENERIC", "value": 0.7 },
+            { "key": "HANDICAP_BUILDTIME_BUILDINGS", "value": 0.8 }
+          ]
+        },
+        { "op": "init" },
+        {
+          "op": "read_dict",
+          "entries": [
+            { "key": "HANDICAP_BUILDTIME_BUILDINGS", "value": 1.75 }
+          ]
+        }
+      ],
+      "queries": [
+        { "handicap_type": "BUILDCOST", "kindof": [] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDCOST", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": [] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["VEHICLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["MP_COUNT_FOR_VICTORY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["INFANTRY", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "VEHICLE", "AIRCRAFT"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] },
+        { "handicap_type": "BUILDTIME", "kindof": ["STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "DRAWABLE_ONLY", "MP_COUNT_FOR_VICTORY", "REBUILD_HOLE"] }
+      ]
+    }
+  ],
+  "expected_cases": 11,
+  "expected_queries": 330
+}

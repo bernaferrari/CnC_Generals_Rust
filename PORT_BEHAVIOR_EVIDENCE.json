@@ -47,6 +47,282 @@
           ]
         }
       ]
+    },
+    {
+      "source": "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/Common/W3DConvert.cpp",
+      "source_sha256": "cf58b38806c15350a9fbcba5d9454c42ff1b3a5ce56c4d1179586136887b0a7e",
+      "destinations": [
+        {
+          "path": "GeneralsRust/Code/GameEngine/GameClient/src/w3d_convert.rs",
+          "sha256": "b8deda434fc8f29a5d68d6c551d96320d9af139d8bdd818cb457ebc2797ad318"
+        }
+      ],
+      "records": [
+        {
+          "kind": "original_cpp_differential",
+          "scope": "original_cpp",
+          "scenario": {
+            "path": "parity_scenarios/w3d_convert_grid.v1.json",
+            "sha256": "4c0e58c321fa877993024fa9541999e877876d833a5e1be0789086d940d595b6"
+          },
+          "artifacts": [
+            {
+              "role": "expected",
+              "path": "parity_golden/w3d_convert_grid_cpp.v1.json",
+              "sha256": "7257d209c68cb85af98cb09c5f01842b2fa21d3f0933d1e77547937bf353f2a1"
+            },
+            {
+              "role": "reference",
+              "path": "GeneralsMD/Code/GameEngineDevice/Include/W3DDevice/Common/W3DConvert.h",
+              "sha256": "b53036e89c33a37732cb02b787220bad25fff8a647c0799331d6cf74d10e1a02"
+            },
+            {
+              "role": "reference",
+              "path": "GeneralsRust/Code/Main/scripts/verify_w3d_convert_parity.py",
+              "sha256": "3cf19eed5533746bfb025e976c5e2f7ec07626fcfd22a58936fc16353f8b2953"
+            }
+          ],
+          "commands": [
+            {
+              "argv": [
+                "python3",
+                "GeneralsRust/Code/Main/scripts/verify_w3d_convert_parity.py"
+              ],
+              "exit_code": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DPoly.cpp",
+      "source_sha256": "d869aa1af5fe675470a5dd8154f02c7d0a30468b96c8acb04acf92c6614db5c7",
+      "destinations": [
+        {
+          "path": "GeneralsRust/Code/GameEngine/GameClient/src/w3d_poly.rs",
+          "sha256": "e1a915777b1bff91483a8ab16229d1ac604958bdcb8e99c383a11a385fa3ff52"
+        }
+      ],
+      "records": [
+        {
+          "kind": "original_cpp_differential",
+          "scope": "original_cpp",
+          "scenario": {
+            "path": "parity_scenarios/w3d_poly_grid.v1.json",
+            "sha256": "b5503ed93d8391f81d99f1084fa2accf069b6fe11ae1e7a0fdaa08eb18e8840e"
+          },
+          "artifacts": [
+            {
+              "role": "expected",
+              "path": "parity_golden/w3d_poly_grid_cpp.v1.json",
+              "sha256": "ac93ed3a5a1f0de42226d2c2b5d99714209c0d42dc7bfa6f1c5e43b730bbf9bd"
+            },
+            {
+              "role": "reference",
+              "path": "GeneralsMD/Code/GameEngineDevice/Include/W3DDevice/GameClient/W3DPoly.h",
+              "sha256": "11c9c85eabdae7abb1b0104d247af18809e51b9908f5fdbefa38272e1aa64128"
+            },
+            {
+              "role": "reference",
+              "path": "GeneralsRust/Code/Main/scripts/verify_w3d_poly_parity.py",
+              "sha256": "05d3271e7cc0c7c83fdc513cbafbb75d63c19b2b8cf5625c3bbf5121de6b5e49"
+            }
+          ],
+          "commands": [
+            {
+              "argv": [
+                "python3",
+                "GeneralsRust/Code/Main/scripts/verify_w3d_poly_parity.py"
+              ],
+              "exit_code": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "GeneralsMD/Code/GameEngine/Source/Common/RTS/MissionStats.cpp",
+      "source_sha256": "2e2ac84e7f6952d3fb0f8e458c6ef797d552f9bb3e6de252dcd2a144cc5315d2",
+      "destinations": [
+        {
+          "path": "GeneralsRust/Code/GameEngine/Common/src/common/rts/mission_stats.rs",
+          "sha256": "8d5a67869332b073cd2b68166f184e545da3d76cd84b225cc9e618248295133f"
+        }
+      ],
+      "records": [
+        {
+          "kind": "original_cpp_differential",
+          "scope": "original_cpp",
+          "scenario": {
+            "path": "parity_scenarios/mission_stats.v1.json",
+            "sha256": "e68d041d9a51a4db733b61301317c750a1aee2dce46a0aea9f5d3fcb8fa06608"
+          },
+          "artifacts": [
+            {
+              "role": "expected",
+              "path": "parity_golden/mission_stats_cpp.v1.json",
+              "sha256": "129990e0adb20ff26d318f02578cfe60dba7fbe4f9c9ba0f98dbd62bb06aaea6"
+            },
+            {
+              "role": "reference",
+              "path": "GeneralsMD/Code/GameEngine/Include/Common/MissionStats.h",
+              "sha256": "f4309b2915915008ccd8d14dbcfe3d3df955e6d3cafc8ff95c99b516cb65e694"
+            },
+            {
+              "role": "reference",
+              "path": "GeneralsRust/Code/Main/scripts/verify_mission_stats_parity.py",
+              "sha256": "bc11edfc1a20bef415ff967757c8418df70a8e7f987c7396087cc020c639fd3e"
+            }
+          ],
+          "commands": [
+            {
+              "argv": [
+                "python3",
+                "GeneralsRust/Code/Main/scripts/verify_mission_stats_parity.py"
+              ],
+              "exit_code": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "GeneralsMD/Code/GameEngine/Source/Common/RTS/Handicap.cpp",
+      "source_sha256": "507801364740441b115c78aadfedfaab89b2ac091f4b9d802c3f0d69cb62a700",
+      "destinations": [
+        {
+          "path": "GeneralsRust/Code/GameEngine/Common/src/common/rts/handicap.rs",
+          "sha256": "afee239b294cc034e5fa29188123e892c5dce10a203e23f7178b1091ba1f5395"
+        }
+      ],
+      "records": [
+        {
+          "kind": "original_cpp_differential",
+          "scope": "original_cpp",
+          "scenario": {
+            "path": "parity_scenarios/handicap.v1.json",
+            "sha256": "0e4b2671293720e4099bb225cf7149883c20649716268848d450797211de56c3"
+          },
+          "artifacts": [
+            {
+              "role": "expected",
+              "path": "parity_golden/handicap_cpp.v1.json",
+              "sha256": "985581ed87de867621c7627288270615281b53c5cce7e1de628babc5df659892"
+            },
+            {
+              "role": "reference",
+              "path": "GeneralsMD/Code/GameEngine/Include/Common/Handicap.h",
+              "sha256": "a793b3f9bc1ff6bb4ee4ff85750356213e363a4ae765f6c5305090aefc631698"
+            },
+            {
+              "role": "reference",
+              "path": "GeneralsRust/Code/Main/scripts/verify_handicap_parity.py",
+              "sha256": "b747c01084e9b319ac5ab4dd9235207c5a791fe6463e435f8c8f147d54604e49"
+            }
+          ],
+          "commands": [
+            {
+              "argv": [
+                "python3",
+                "GeneralsRust/Code/Main/scripts/verify_handicap_parity.py"
+              ],
+              "exit_code": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "GeneralsMD/Code/GameEngine/Source/Common/RTS/ScoreKeeper.cpp",
+      "source_sha256": "3a0f166b77ea0eb8ff55533676a1952a700720c69f36b8cfe8722e099041075d",
+      "destinations": [
+        {
+          "path": "GeneralsRust/Code/GameEngine/Common/src/common/rts/score_keeper.rs",
+          "sha256": "4c3e93c92f53989205bf8f45f46b93211a44df732b331bb849c7f6739a4c0802"
+        }
+      ],
+      "records": [
+        {
+          "kind": "original_cpp_differential",
+          "scope": "original_cpp",
+          "scenario": {
+            "path": "parity_scenarios/score_keeper.v1.json",
+            "sha256": "2e55f6b0708f589b7efbab173c24cc9d9b8b2611b10fdcaf6b05c06b1409579b"
+          },
+          "artifacts": [
+            {
+              "role": "expected",
+              "path": "parity_golden/score_keeper_cpp.v1.json",
+              "sha256": "35c6086ade62329e6b783347e805e045f025791393ec2512c0cc6750257ed9b6"
+            },
+            {
+              "role": "reference",
+              "path": "GeneralsMD/Code/GameEngine/Include/Common/ScoreKeeper.h",
+              "sha256": "0d0a2110cbbf72f789ba028e4872732b691f89b71e7bf02ffeff84f867cc7b2d"
+            },
+            {
+              "role": "reference",
+              "path": "GeneralsRust/Code/Main/scripts/verify_score_keeper_parity.py",
+              "sha256": "8137f75e294c9102e8d327efe542453ff684f04ea52c7dc3d474744f802c0058"
+            }
+          ],
+          "commands": [
+            {
+              "argv": [
+                "python3",
+                "GeneralsRust/Code/Main/scripts/verify_score_keeper_parity.py"
+              ],
+              "exit_code": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "GeneralsMD/Code/GameEngine/Source/GameLogic/Map/SidesList.cpp",
+      "source_sha256": "5a87a1673219139fe1984bfde275a9099db74ad0c2965fbc66886ee3ab968135",
+      "destinations": [
+        {
+          "path": "GeneralsRust/Code/GameEngine/Sim/src/sides.rs",
+          "sha256": "b03b3237969c6e8e1bd476f91dc7b9ff05cd24f67a7d19b598c26df6d1e0899c"
+        }
+      ],
+      "records": [
+        {
+          "kind": "original_cpp_differential",
+          "scope": "original_cpp",
+          "scenario": {
+            "path": "parity_scenarios/sides_list.v1.json",
+            "sha256": "9243dc479880d57c5f28966ef31795d67e1e1409adec2aac46939c1833175d02"
+          },
+          "artifacts": [
+            {
+              "role": "expected",
+              "path": "parity_golden/sides_list_cpp.v1.json",
+              "sha256": "2af4898fba0af9ed5325c8f527aac86a897571043b599943c4c4ea29e84ed98e"
+            },
+            {
+              "role": "reference",
+              "path": "GeneralsMD/Code/GameEngine/Include/GameLogic/SidesList.h",
+              "sha256": "a453e1620504b8bcf356eb8c501a0233232ddc3be1d43591e2465ce999f3a27b"
+            },
+            {
+              "role": "reference",
+              "path": "GeneralsRust/Code/Main/scripts/verify_sides_list_parity.py",
+              "sha256": "fff28660854ed97b03cab64c0068132e65c1e1948319ee9acb7db99c2ffec63b"
+            }
+          ],
+          "commands": [
+            {
+              "argv": [
+                "python3",
+                "GeneralsRust/Code/Main/scripts/verify_sides_list_parity.py"
+              ],
+              "exit_code": 0
+            }
+          ]
+        }
+      ]
     }
   ]
 }

@@ -1,0 +1,542 @@
+{
+  "schema": "generals.w3d_poly.scenario.v1",
+  "scenario": "w3d_poly_clip_grid",
+  "clip_cases": [
+    {
+      "name": "fully_inside_quad_preserves_winding",
+      "initial_dest": [[99.0, 99.0, 99.0]],
+      "verts": [
+        [0.0, 0.0, 0.0],
+        [0.0, 5.0, 2.0],
+        [5.0, 5.0, 5.0],
+        [5.0, 0.0, 10.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [0.0, 0.0, 1.0], "distance": 10.0}
+      ]
+    },
+    {
+      "name": "fully_inside_triangle_touching_plane",
+      "initial_dest": [[7.0, 8.0, 9.0]],
+      "verts": [
+        [-3.0, -1.0, 0.0],
+        [2.0, -1.0, 2.5],
+        [0.0, 4.0, 5.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [0.0, 0.0, 1.0], "distance": 5.0}
+      ]
+    },
+    {
+      "name": "fully_outside_triangle_clears_dest",
+      "initial_dest": [[9.0, 9.0, 9.0]],
+      "verts": [
+        [0.0, 0.0, 1.0],
+        [1.0, 0.0, 2.0],
+        [0.0, 1.0, 3.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [0.0, 0.0, 1.0], "distance": 0.0}
+      ]
+    },
+    {
+      "name": "fully_outside_quad_clears_dest",
+      "initial_dest": [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]],
+      "verts": [
+        [10.0, 0.0, -2.0],
+        [12.0, 0.0, -2.0],
+        [12.0, 3.0, 4.0],
+        [10.0, 3.0, 4.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [1.0, 0.0, 0.0], "distance": 5.0}
+      ]
+    },
+    {
+      "name": "straddling_quad_preserves_winding",
+      "initial_dest": [[-10.0, -10.0, -10.0]],
+      "verts": [
+        [-2.0, -2.0, 1.0],
+        [2.0, -2.0, 3.0],
+        [2.0, 2.0, 5.0],
+        [-2.0, 2.0, 7.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [1.0, 0.0, 0.0], "distance": 0.0}
+      ]
+    },
+    {
+      "name": "straddling_triangle_to_quad",
+      "initial_dest": [],
+      "verts": [
+        [-4.0, 0.0, 1.0],
+        [4.0, 0.0, 5.0],
+        [-4.0, 6.0, 3.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [1.0, 0.0, 0.0], "distance": 0.0}
+      ]
+    },
+    {
+      "name": "straddling_triangle_to_triangle",
+      "initial_dest": [],
+      "verts": [
+        [0.0, -3.0, 0.0],
+        [4.0, 1.0, 2.0],
+        [4.0, -5.0, 4.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [1.0, 0.0, 0.0], "distance": 2.0}
+      ]
+    },
+    {
+      "name": "straddling_quad_alternating_vertices",
+      "initial_dest": [[5.0, 5.0, 5.0]],
+      "verts": [
+        [-3.0, 0.0, 0.0],
+        [3.0, 1.0, 2.0],
+        [-3.0, 4.0, 4.0],
+        [3.0, 5.0, 6.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [1.0, 0.0, 0.0], "distance": 0.0}
+      ]
+    },
+    {
+      "name": "wraparound_start_outside_last_inside",
+      "initial_dest": [],
+      "verts": [
+        [2.0, 2.0, 0.0],
+        [-2.0, 0.0, 0.0],
+        [-2.0, 4.0, 0.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [1.0, 0.0, 0.0], "distance": 0.0}
+      ]
+    },
+    {
+      "name": "wraparound_start_inside_last_outside",
+      "initial_dest": [],
+      "verts": [
+        [-2.0, 0.0, 0.0],
+        [-2.0, 4.0, 0.0],
+        [2.0, 2.0, 0.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [1.0, 0.0, 0.0], "distance": 0.0}
+      ]
+    },
+    {
+      "name": "wraparound_only_last_vertex_inside",
+      "initial_dest": [],
+      "verts": [
+        [5.0, 0.0, 1.0],
+        [5.0, 4.0, 2.0],
+        [3.0, 6.0, 3.0],
+        [-1.0, 2.0, 4.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [1.0, 0.0, 0.0], "distance": 1.0}
+      ]
+    },
+    {
+      "name": "wraparound_only_first_vertex_inside",
+      "initial_dest": [],
+      "verts": [
+        [-1.0, 2.0, 4.0],
+        [5.0, 0.0, 1.0],
+        [5.0, 4.0, 2.0],
+        [3.0, 6.0, 3.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [1.0, 0.0, 0.0], "distance": 1.0}
+      ]
+    },
+    {
+      "name": "six_plane_frustum_axis_aligned_w3dwater",
+      "initial_dest": [[42.0, 42.0, 42.0]],
+      "verts": [
+        [0.0, 0.0, 2.0],
+        [0.0, 8.0, 2.0],
+        [8.0, 8.0, 2.0],
+        [8.0, 0.0, 2.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [-1.0, 0.0, 0.0], "distance": -2.0},
+        {"kind": "normal_distance", "normal": [1.0, 0.0, 0.0], "distance": 5.0},
+        {"kind": "normal_distance", "normal": [0.0, -1.0, 0.0], "distance": -2.0},
+        {"kind": "normal_distance", "normal": [0.0, 1.0, 0.0], "distance": 5.0},
+        {"kind": "normal_distance", "normal": [0.0, 0.0, -1.0], "distance": 0.0},
+        {"kind": "normal_distance", "normal": [0.0, 0.0, 1.0], "distance": 4.0}
+      ]
+    },
+    {
+      "name": "six_plane_frustum_oblique_ping_pong",
+      "initial_dest": [[1.0, 1.0, 1.0]],
+      "verts": [
+        [-6.0, -6.0, -1.0],
+        [6.0, -5.0, 3.0],
+        [5.0, 7.0, 5.0],
+        [-7.0, 6.0, 1.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [-0.8, -0.6, 0.0], "distance": -3.0},
+        {"kind": "normal_distance", "normal": [0.8, -0.6, 0.0], "distance": 2.5},
+        {"kind": "normal_distance", "normal": [0.6, 0.8, 0.0], "distance": 3.5},
+        {"kind": "normal_distance", "normal": [-0.6, 0.8, 0.0], "distance": 2.0},
+        {"kind": "normal_distance", "normal": [0.0, 0.0, -1.0], "distance": -0.5},
+        {"kind": "normal_distance", "normal": [0.0, 0.2, 0.9797959], "distance": 3.2}
+      ]
+    },
+    {
+      "name": "six_plane_frustum_early_empty_cascade",
+      "initial_dest": [[11.0, 22.0, 33.0]],
+      "verts": [
+        [0.0, 0.0, 2.0],
+        [4.0, 0.0, 2.0],
+        [4.0, 4.0, 2.0],
+        [0.0, 4.0, 2.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [1.0, 0.0, 0.0], "distance": -1.0},
+        {"kind": "normal_distance", "normal": [-1.0, 0.0, 0.0], "distance": -5.0},
+        {"kind": "normal_distance", "normal": [0.0, 1.0, 0.0], "distance": 5.0},
+        {"kind": "normal_distance", "normal": [0.0, -1.0, 0.0], "distance": 5.0},
+        {"kind": "normal_distance", "normal": [0.0, 0.0, 1.0], "distance": 10.0},
+        {"kind": "normal_distance", "normal": [0.0, 0.0, -1.0], "distance": 10.0}
+      ]
+    },
+    {
+      "name": "six_plane_frustum_touching_face_duplicates",
+      "initial_dest": [],
+      "verts": [
+        [0.0, 0.0, 2.0],
+        [4.0, 0.0, 2.0],
+        [4.0, 4.0, 2.0],
+        [0.0, 4.0, 2.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [-1.0, 0.0, 0.0], "distance": -2.0},
+        {"kind": "normal_distance", "normal": [1.0, 0.0, 0.0], "distance": 2.0},
+        {"kind": "normal_distance", "normal": [0.0, -1.0, 0.0], "distance": -1.0},
+        {"kind": "normal_distance", "normal": [0.0, 1.0, 0.0], "distance": 3.0},
+        {"kind": "normal_distance", "normal": [0.0, 0.0, -1.0], "distance": -2.0},
+        {"kind": "normal_distance", "normal": [0.0, 0.0, 1.0], "distance": 2.0}
+      ]
+    },
+    {
+      "name": "degenerate_empty_poly_clears_dest",
+      "initial_dest": [[1.0, 2.0, 3.0]],
+      "verts": [],
+      "planes": [
+        {"kind": "normal_distance", "normal": [0.0, 0.0, 1.0], "distance": 0.0}
+      ]
+    },
+    {
+      "name": "degenerate_single_vert_inside_clears_dest",
+      "initial_dest": [[1.0, 2.0, 3.0]],
+      "verts": [
+        [0.0, 0.0, -1.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [0.0, 0.0, 1.0], "distance": 0.0}
+      ]
+    },
+    {
+      "name": "degenerate_single_vert_outside_clears_dest",
+      "initial_dest": [[1.0, 2.0, 3.0]],
+      "verts": [
+        [0.0, 0.0, 5.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [0.0, 0.0, 1.0], "distance": 0.0}
+      ]
+    },
+    {
+      "name": "degenerate_two_vert_inside_clears_dest",
+      "initial_dest": [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]],
+      "verts": [
+        [0.0, 0.0, -1.0],
+        [1.0, 0.0, -1.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [0.0, 0.0, 1.0], "distance": 0.0}
+      ]
+    },
+    {
+      "name": "degenerate_two_vert_straddling_clears_dest",
+      "initial_dest": [[1.0, 2.0, 3.0]],
+      "verts": [
+        [0.0, 0.0, -2.0],
+        [2.0, 0.0, 2.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [0.0, 0.0, 1.0], "distance": 0.0}
+      ]
+    },
+    {
+      "name": "on_plane_two_verts_one_outside_duplicates",
+      "initial_dest": [],
+      "verts": [
+        [0.0, 0.0, 0.0],
+        [2.0, 0.0, 0.0],
+        [1.0, 0.0, 2.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [0.0, 0.0, 1.0], "distance": 0.0}
+      ]
+    },
+    {
+      "name": "on_plane_one_vert_straddling_triangle",
+      "initial_dest": [],
+      "verts": [
+        [0.0, 0.0, 0.0],
+        [2.0, 0.0, -2.0],
+        [1.0, 3.0, 2.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [0.0, 0.0, 1.0], "distance": 0.0}
+      ]
+    },
+    {
+      "name": "on_plane_all_four_verts_kept",
+      "initial_dest": [],
+      "verts": [
+        [0.0, 0.0, 0.0],
+        [4.0, 0.0, 0.0],
+        [4.0, 4.0, 0.0],
+        [0.0, 4.0, 0.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [0.0, 0.0, 1.0], "distance": 0.0}
+      ]
+    },
+    {
+      "name": "on_plane_two_verts_one_inside_kept",
+      "initial_dest": [],
+      "verts": [
+        [0.0, 0.0, 0.0],
+        [2.0, 0.0, 0.0],
+        [1.0, 2.0, -3.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [0.0, 0.0, 1.0], "distance": 0.0}
+      ]
+    },
+    {
+      "name": "on_plane_default_plane_constructor",
+      "initial_dest": [],
+      "verts": [
+        [-1.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 2.0, 1.5]
+      ],
+      "planes": [
+        {"kind": "default"}
+      ]
+    },
+    {
+      "name": "on_plane_from_normal_and_point",
+      "initial_dest": [],
+      "verts": [
+        [1.0, 1.0, 1.0],
+        [3.0, 0.0, 1.0],
+        [2.0, 2.0, 4.0]
+      ],
+      "planes": [
+        {"kind": "normal_point", "normal": [1.0, 2.0, 1.0], "point": [1.0, 1.0, 1.0]}
+      ]
+    },
+    {
+      "name": "non_unit_normal_axis_scaled",
+      "initial_dest": [],
+      "verts": [
+        [0.0, 0.0, 0.0],
+        [4.0, 0.0, 0.0],
+        [4.0, 4.0, 0.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [2.0, 0.0, 0.0], "distance": 4.0}
+      ]
+    },
+    {
+      "name": "non_unit_normal_oblique_triangle",
+      "initial_dest": [],
+      "verts": [
+        [0.0, 0.0, 1.0],
+        [6.0, 0.0, 3.0],
+        [0.0, 5.0, -2.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [3.0, 4.0, 0.0], "distance": 10.0}
+      ]
+    },
+    {
+      "name": "non_unit_normal_sub_unit_length",
+      "initial_dest": [],
+      "verts": [
+        [-2.0, 0.0, 0.0],
+        [4.0, 2.0, 0.0],
+        [4.0, -2.0, 4.0],
+        [-2.0, -2.0, 4.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [0.5, -0.25, 0.75], "distance": 1.25}
+      ]
+    },
+    {
+      "name": "non_unit_normal_from_normal_and_point",
+      "initial_dest": [],
+      "verts": [
+        [0.0, 0.0, 0.0],
+        [6.0, 0.0, 2.0],
+        [6.0, 5.0, 4.0],
+        [0.0, 5.0, 0.0]
+      ],
+      "planes": [
+        {"kind": "normal_point", "normal": [1.0, 2.0, 3.0], "point": [2.0, -1.0, 4.0]}
+      ]
+    },
+    {
+      "name": "non_unit_normal_six_plane_frustum",
+      "initial_dest": [[0.0, 0.0, 0.0]],
+      "verts": [
+        [-10.0, -10.0, -2.0],
+        [10.0, -10.0, 2.0],
+        [10.0, 10.0, 6.0],
+        [-10.0, 10.0, 2.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [-2.0, 0.0, 0.0], "distance": -6.0},
+        {"kind": "normal_distance", "normal": [3.0, 0.0, 0.0], "distance": 12.0},
+        {"kind": "normal_distance", "normal": [0.0, -4.0, 0.0], "distance": -8.0},
+        {"kind": "normal_distance", "normal": [0.0, 2.5, 0.0], "distance": 10.0},
+        {"kind": "normal_distance", "normal": [0.5, 0.5, -1.5], "distance": 1.0},
+        {"kind": "normal_distance", "normal": [-0.25, 0.5, 2.0], "distance": 7.5}
+      ]
+    },
+    {
+      "name": "negative_octant_oblique_pentagon",
+      "initial_dest": [],
+      "verts": [
+        [-10.0, -2.0, -1.0],
+        [-3.0, -1.0, -2.0],
+        [-1.0, -5.0, -4.0],
+        [-4.0, -9.0, -3.0],
+        [-9.0, -7.0, -2.0]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [1.5, -0.5, -0.25], "distance": -3.5}
+      ]
+    },
+    {
+      "name": "fractional_alpha_hexagon_rounding",
+      "initial_dest": [],
+      "verts": [
+        [-3.125, -1.375, 0.5],
+        [0.0, -2.625, 1.25],
+        [3.3, -1.1, 2.7],
+        [3.7, 2.4, 3.1],
+        [-0.3, 3.9, 1.8],
+        [-3.6, 2.1, -0.4]
+      ],
+      "planes": [
+        {"kind": "normal_distance", "normal": [0.7, 0.3, -0.2], "distance": 0.6}
+      ]
+    }
+  ],
+  "plane_probes": [
+    {
+      "name": "parallel_on_plane",
+      "plane": {"kind": "normal_distance", "normal": [0.0, 1.0, 0.0], "distance": 2.0},
+      "p0": [0.0, 2.0, 0.0],
+      "p1": [5.0, 2.0, 0.0]
+    },
+    {
+      "name": "parallel_in_front",
+      "plane": {"kind": "normal_distance", "normal": [0.0, 1.0, 0.0], "distance": 2.0},
+      "p0": [-1.0, 5.0, 1.0],
+      "p1": [4.0, 5.0, -3.0]
+    },
+    {
+      "name": "parallel_behind",
+      "plane": {"kind": "normal_distance", "normal": [0.0, 1.0, 0.0], "distance": 2.0},
+      "p0": [-1.0, -3.0, 2.0],
+      "p1": [4.0, -3.0, 6.0]
+    },
+    {
+      "name": "out_of_range_before_start",
+      "plane": {"kind": "normal_distance", "normal": [0.0, 1.0, 0.0], "distance": 2.0},
+      "p0": [0.0, 4.0, 0.0],
+      "p1": [0.0, 6.0, 0.0]
+    },
+    {
+      "name": "out_of_range_past_end",
+      "plane": {"kind": "normal_distance", "normal": [0.0, 1.0, 0.0], "distance": 2.0},
+      "p0": [0.0, 0.0, 0.0],
+      "p1": [0.0, 1.0, 0.0]
+    },
+    {
+      "name": "endpoint_start_on_plane",
+      "plane": {"kind": "normal_distance", "normal": [0.0, 1.0, 0.0], "distance": 2.0},
+      "p0": [0.0, 2.0, 0.0],
+      "p1": [0.0, 4.0, 0.0]
+    },
+    {
+      "name": "endpoint_end_on_plane",
+      "plane": {"kind": "normal_distance", "normal": [0.0, 1.0, 0.0], "distance": 2.0},
+      "p0": [0.0, 0.0, 0.0],
+      "p1": [0.0, 2.0, 0.0]
+    },
+    {
+      "name": "interior_midpoint_hit",
+      "plane": {"kind": "normal_distance", "normal": [0.0, 1.0, 0.0], "distance": 2.0},
+      "p0": [1.0, 0.0, -2.0],
+      "p1": [3.0, 4.0, 6.0]
+    },
+    {
+      "name": "non_unit_from_normal_and_point_hit",
+      "plane": {"kind": "normal_point", "normal": [1.0, 2.0, 3.0], "point": [2.0, -1.0, 4.0]},
+      "p0": [0.0, 0.0, 0.0],
+      "p1": [3.0, 3.0, 3.0]
+    },
+    {
+      "name": "non_unit_parallel_segment",
+      "plane": {"kind": "normal_distance", "normal": [2.0, -1.0, 4.0], "distance": 5.0},
+      "p0": [1.0, 1.0, 1.0],
+      "p1": [3.0, 5.0, 1.0]
+    },
+    {
+      "name": "default_plane_straddling",
+      "plane": {"kind": "default"},
+      "p0": [2.0, -3.0, -1.0],
+      "p1": [2.0, -3.0, 3.0]
+    },
+    {
+      "name": "zero_length_on_plane",
+      "plane": {"kind": "normal_distance", "normal": [0.0, 0.0, 1.0], "distance": 3.0},
+      "p0": [1.0, 2.0, 3.0],
+      "p1": [1.0, 2.0, 3.0]
+    },
+    {
+      "name": "zero_length_in_front",
+      "plane": {"kind": "normal_distance", "normal": [0.0, 0.0, 1.0], "distance": 3.0},
+      "p0": [1.0, 2.0, 4.0],
+      "p1": [1.0, 2.0, 4.0]
+    },
+    {
+      "name": "strict_epsilon_above_plane",
+      "plane": {"kind": "normal_distance", "normal": [0.0, 0.0, 1.0], "distance": 1.0},
+      "p0": [0.0, 0.0, 1.0],
+      "p1": [0.0, 0.0, 1.0001]
+    },
+    {
+      "name": "strict_epsilon_below_plane",
+      "plane": {"kind": "normal_distance", "normal": [0.0, 0.0, 1.0], "distance": 1.0},
+      "p0": [0.0, 0.0, 0.9999],
+      "p1": [0.0, 0.0, 1.0]
+    }
+  ],
+  "expected_clip_cases": 34,
+  "expected_plane_probes": 15
+}

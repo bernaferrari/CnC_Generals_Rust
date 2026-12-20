@@ -1,0 +1,9 @@
+{
+  "schema": "generals.handicap.cpp_golden.v1",
+  "scenario": "handicap_dict_and_kindof_matrix",
+  "scenario_sha256": "0e4b2671293720e4099bb225cf7149883c20649716268848d450797211de56c3",
+  "cpp_source_sha256": "507801364740441b115c78aadfedfaab89b2ac091f4b9d802c3f0d69cb62a700",
+  "cpp_header_sha256": "a793b3f9bc1ff6bb4ee4ff85750356213e363a4ae765f6c5305090aefc631698",
+  "cases": 11,
+  "cpp_output_sha256": "78f404adab80f805560ada9843a1e754c178598c6368639fd4aecf0da80e383c"
+}

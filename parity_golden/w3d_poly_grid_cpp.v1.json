@@ -1,0 +1,11 @@
+{
+  "schema": "generals.w3d_poly.cpp_golden.v1",
+  "scenario": "w3d_poly_clip_grid",
+  "scenario_sha256": "b5503ed93d8391f81d99f1084fa2accf069b6fe11ae1e7a0fdaa08eb18e8840e",
+  "cpp_source_sha256": "d869aa1af5fe675470a5dd8154f02c7d0a30468b96c8acb04acf92c6614db5c7",
+  "cpp_header_sha256": "11c9c85eabdae7abb1b0104d247af18809e51b9908f5fdbefa38272e1aa64128",
+  "clip_cases": 34,
+  "plane_probes": 15,
+  "cases": 49,
+  "cpp_output_sha256": "248ce9a356cea0fce6443a0e79a4c49fd60ef22fc6316c2dbd3f64eadad828c4"
+}

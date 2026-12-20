@@ -1,0 +1,9 @@
+{
+  "schema": "generals.w3d_convert.cpp_golden.v1",
+  "scenario": "w3d_convert_grid",
+  "scenario_sha256": "4c0e58c321fa877993024fa9541999e877876d833a5e1be0789086d940d595b6",
+  "cpp_source_sha256": "cf58b38806c15350a9fbcba5d9454c42ff1b3a5ce56c4d1179586136887b0a7e",
+  "cpp_header_sha256": "b53036e89c33a37732cb02b787220bad25fff8a647c0799331d6cf74d10e1a02",
+  "cases": 468,
+  "cpp_output_sha256": "f933c3fc7f3828b2bdf980ad15520b096999845c1c5115a084b62feeca225d97"
+}

@@ -1,0 +1,84 @@
+{
+  "schema": "generals.mission_stats.scenario.v1",
+  "scenario": "mission_stats_core",
+  "max_player_count": 16,
+  "xfer_version": 1,
+  "xfer_size": 137,
+  "reject_versions": [2, 99],
+  "cases": [
+    {
+      "name": "defaults",
+      "units_killed": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "units_lost": 0,
+      "buildings_killed": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "buildings_lost": 0,
+      "reset_after_roundtrip": true,
+      "expected_xfer_hex": "0100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "sparse_slots",
+      "units_killed": [1, 0, 0, 17, 0, 0, 0, 42, 0, 0, 0, 0, 0, 0, 0, 999],
+      "units_lost": 19,
+      "buildings_killed": [2, 0, 0, 0, 0, 11, 0, 0, 0, 0, 0, 33, 0, 0, 0, 88],
+      "buildings_lost": 7,
+      "reset_after_roundtrip": true,
+      "expected_xfer_hex": "01010000000000000000000000110000000000000000000000000000002a00000000000000000000000000000000000000000000000000000000000000e70300001300000002000000000000000000000000000000000000000b0000000000000000000000000000000000000000000000210000000000000000000000000000005800000007000000"
+    },
+    {
+      "name": "lost_fields_only",
+      "units_killed": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "units_lost": 123456,
+      "buildings_killed": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "buildings_lost": 654321,
+      "reset_after_roundtrip": true,
+      "expected_xfer_hex": "010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000040e2010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f1fb0900"
+    },
+    {
+      "name": "all_16_slots_populated",
+      "units_killed": [1, 11, 21, 31, 41, 51, 61, 71, 81, 91, 101, 111, 121, 131, 141, 151],
+      "units_lost": 42,
+      "buildings_killed": [-25, 75, 175, 275, 375, 475, 575, 675, 775, 875, 975, 1075, 1175, 1275, 1375, 1475],
+      "buildings_lost": -7,
+      "reset_after_roundtrip": true,
+      "expected_xfer_hex": "01010000000b000000150000001f00000029000000330000003d00000047000000510000005b000000650000006f00000079000000830000008d000000970000002a000000e7ffffff4b000000af0000001301000077010000db0100003f020000a3020000070300006b030000cf0300003304000097040000fb0400005f050000c3050000f9ffffff"
+    },
+    {
+      "name": "all_16_slots_alternating_signs",
+      "units_killed": [3, -10, 17, -24, 31, -38, 45, -52, 59, -66, 73, -80, 87, -94, 101, -108],
+      "units_lost": -1,
+      "buildings_killed": [-5, 18, -31, 44, -57, 70, -83, 96, -109, 122, -135, 148, -161, 174, -187, 200],
+      "buildings_lost": 1,
+      "reset_after_roundtrip": false,
+      "expected_xfer_hex": "0103000000f6ffffff11000000e8ffffff1f000000daffffff2d000000ccffffff3b000000beffffff49000000b0ffffff57000000a2ffffff6500000094fffffffffffffffbffffff12000000e1ffffff2c000000c7ffffff46000000adffffff6000000093ffffff7a00000079ffffff940000005fffffffae00000045ffffffc800000001000000"
+    },
+    {
+      "name": "negative_and_boundary_i32",
+      "units_killed": [-2147483648, 2147483647, -1, 0, 1, 16909060, 84281096, -16909060, -2147483647, 2147483646, 65536, -65536, 32767, -32768, 127, -128],
+      "units_lost": -2147483648,
+      "buildings_killed": [2147483647, -2147483648, 1, 0, -1, 84281096, 16909060, -84281096, 2147483646, -2147483647, -65536, 65536, -32768, 32767, -128, 127],
+      "buildings_lost": 2147483647,
+      "reset_after_roundtrip": true,
+      "expected_xfer_hex": "0100000080ffffff7fffffffff00000000010000000403020108070605fcfcfdfe01000080feffff7f000001000000ffffff7f00000080ffff7f00000080ffffff00000080ffffff7f000000800100000000000000ffffffff0807060504030201f8f8f9fafeffff7f010000800000ffff000001000080ffffff7f000080ffffff7f000000ffffff7f"
+    },
+    {
+      "name": "negative_counts_only",
+      "units_killed": [-100, -200, -300, -400, -500, -600, -700, -800, -900, -1000, -1100, -1200, -1300, -1400, -1500, -1600],
+      "units_lost": -4096,
+      "buildings_killed": [-250, -500, -750, -1000, -1250, -1500, -1750, -2000, -2250, -2500, -2750, -3000, -3250, -3500, -3750, -4000],
+      "buildings_lost": -8192,
+      "reset_after_roundtrip": true,
+      "expected_xfer_hex": "019cffffff38ffffffd4feffff70feffff0cfeffffa8fdffff44fdffffe0fcffff7cfcffff18fcffffb4fbffff50fbffffecfaffff88faffff24faffffc0f9ffff00f0ffff06ffffff0cfeffff12fdffff18fcffff1efbffff24faffff2af9ffff30f8ffff36f7ffff3cf6ffff42f5ffff48f4ffff4ef3ffff54f2ffff5af1ffff60f0ffff00e0ffff"
+    },
+    {
+      "name": "trailing_stream_bytes",
+      "units_killed": [1, 4, 7, 10, 13, 16, 19, 22, 25, 28, 31, 34, 37, 40, 43, 46],
+      "units_lost": 55,
+      "buildings_killed": [-10, -5, 0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65],
+      "buildings_lost": 23,
+      "reset_after_roundtrip": true,
+      "trailing_hex": "deadbeef",
+      "expected_xfer_hex": "010100000004000000070000000a0000000d000000100000001300000016000000190000001c0000001f0000002200000025000000280000002b0000002e00000037000000f6fffffffbffffff00000000050000000a0000000f00000014000000190000001e00000023000000280000002d00000032000000370000003c0000004100000017000000"
+    }
+  ],
+  "expected_cases": 8
+}

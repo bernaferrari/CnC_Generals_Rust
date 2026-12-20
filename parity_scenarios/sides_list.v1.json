@@ -1,0 +1,301 @@
+{
+  "schema": "generals.sides_list.scenario.v1",
+  "scenario": "sides_list_core_methods",
+  "max_player_count": 16,
+  "cases": [
+    {
+      "name": "remove_team_guards_shifts_and_chunk_growth",
+      "ops": [
+        { "op": "remove_team", "index": 0 },
+        { "op": "add_team", "dict": { "teamName": { "type": "ascii", "value": "teamA" } } },
+        { "op": "remove_team", "index": 0 },
+        { "op": "remove_team", "index": 1 },
+        { "op": "add_team", "dict": { "teamName": { "type": "ascii", "value": "teamB" } } },
+        { "op": "add_team", "dict": { "teamName": { "type": "ascii", "value": "teamC" } } },
+        { "op": "remove_team", "index": 3 },
+        { "op": "remove_team", "index": 99 },
+        { "op": "remove_team", "index": 1 },
+        { "op": "remove_team", "index": 0 },
+        { "op": "remove_team", "index": 0 },
+        { "op": "add_team", "dict": { "teamName": { "type": "ascii", "value": "T1" } } },
+        { "op": "add_team", "dict": { "teamName": { "type": "ascii", "value": "T2" } } },
+        { "op": "add_team", "dict": { "teamName": { "type": "ascii", "value": "T3" } } },
+        { "op": "add_team", "dict": { "teamName": { "type": "ascii", "value": "T4" } } },
+        { "op": "add_team", "dict": { "teamName": { "type": "ascii", "value": "T5" } } },
+        { "op": "add_team", "dict": { "teamName": { "type": "ascii", "value": "T6" } } },
+        { "op": "add_team", "dict": { "teamName": { "type": "ascii", "value": "T7" } } },
+        { "op": "add_team", "dict": { "teamName": { "type": "ascii", "value": "T8" } } },
+        { "op": "add_team", "dict": { "teamName": { "type": "ascii", "value": "T9" } } },
+        { "op": "remove_team", "index": 0 },
+        { "op": "remove_team", "index": 4 },
+        { "op": "remove_team", "index": 7 },
+        { "op": "find_team", "name": "T9" },
+        { "op": "find_team", "name": "T5" }
+      ]
+    },
+    {
+      "name": "remove_side_guards_shifts_and_isolation",
+      "ops": [
+        { "op": "remove_side", "index": 0 },
+        { "op": "add_team", "dict": { "teamName": { "type": "ascii", "value": "teamKeep" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "PlyrUSA" } } },
+        { "op": "remove_side", "index": 0 },
+        { "op": "remove_side", "index": 1 },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "PlyrGLA" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "PlyrChina" } } },
+        { "op": "remove_side", "index": 3 },
+        { "op": "remove_side", "index": 50 },
+        { "op": "remove_side", "index": 1 },
+        { "op": "remove_side", "index": 0 },
+        { "op": "remove_side", "index": 0 },
+        { "op": "remove_team", "index": 0 },
+        { "op": "find_side", "name": "PlyrChina" },
+        { "op": "find_side", "name": "PlyrUSA" }
+      ]
+    },
+    {
+      "name": "add_side_respects_max_player_count",
+      "ops": [
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "S0" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "S1" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "S2" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "S3" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "S4" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "S5" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "S6" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "S7" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "S8" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "S9" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "S10" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "S11" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "S12" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "S13" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "S14" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "S15" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "S16_dropped" } } },
+        { "op": "remove_side", "index": 16 },
+        { "op": "remove_side", "index": 15 },
+        { "op": "remove_side", "index": 0 },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "S17" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "S18" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "S19_dropped" } } },
+        { "op": "find_side", "name": "S16_dropped" },
+        { "op": "find_side", "name": "S18" }
+      ]
+    },
+    {
+      "name": "is_player_default_team_matching",
+      "ops": [
+        { "op": "is_player_default_team", "team_name": "" },
+        { "op": "is_player_default_team", "team_name": "team" },
+        { "op": "is_player_default_team", "team_name": "teamPlyrUSA" },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "PlyrUSA" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "teamPlyrUSA" } } },
+        { "op": "is_player_default_team", "team_name": "team" },
+        { "op": "is_player_default_team", "team_name": "teamPlyrUSA" },
+        { "op": "is_player_default_team", "team_name": "TeamPlyrUSA" },
+        { "op": "is_player_default_team", "team_name": "teamPlyrGLA" },
+        { "op": "is_player_default_team", "team_name": "PlyrUSA" },
+        { "op": "is_player_default_team", "team_name": "teamPlyrUSAx" },
+        { "op": "is_player_default_team", "team_name": "teamteamPlyrUSA" },
+        { "op": "is_player_default_team", "team_name": "" },
+        { "op": "is_player_default_team", "team_name": "te" },
+        { "op": "is_player_default_team", "team_name": "tea" },
+        { "op": "remove_side", "index": 0 },
+        { "op": "is_player_default_team", "team_name": "team" },
+        { "op": "is_player_default_team", "team_name": "teamPlyrUSA" }
+      ]
+    },
+    {
+      "name": "add_player_by_template_variants",
+      "ops": [
+        { "op": "add_player_by_template", "template": "" },
+        { "op": "add_player_by_template", "template": "FactionAmerica" },
+        { "op": "add_player_by_template", "template": "FactionCivilian" },
+        { "op": "add_player_by_template", "template": "CustomBot" },
+        { "op": "add_player_by_template", "template": "Faction" },
+        { "op": "validate_sides" }
+      ]
+    },
+    {
+      "name": "validate_sides_adds_neutral_and_missing_defaults",
+      "ops": [
+        { "op": "validate_sides" },
+        { "op": "validate_sides" },
+        {
+          "op": "add_side",
+          "dict": {
+            "playerName": { "type": "ascii", "value": "PlyrUSA" },
+            "playerIsHuman": { "type": "bool", "value": true },
+            "playerFaction": { "type": "ascii", "value": "FactionAmerica" }
+          }
+        },
+        {
+          "op": "add_side",
+          "dict": {
+            "playerName": { "type": "ascii", "value": "PlyrGLA" },
+            "playerIsHuman": { "type": "bool", "value": false },
+            "playerFaction": { "type": "ascii", "value": "FactionGLA" }
+          }
+        },
+        { "op": "validate_sides" },
+        { "op": "validate_sides" }
+      ]
+    },
+    {
+      "name": "validate_sides_repairs_default_team_owner_and_singleton",
+      "ops": [
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "PlyrUSA" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "PlyrGLA" } } },
+        {
+          "op": "add_team",
+          "dict": {
+            "teamName": { "type": "ascii", "value": "team" },
+            "teamOwner": { "type": "ascii", "value": "PlyrUSA" },
+            "teamIsSingleton": { "type": "bool", "value": false }
+          }
+        },
+        {
+          "op": "add_team",
+          "dict": {
+            "teamName": { "type": "ascii", "value": "teamPlyrUSA" },
+            "teamOwner": { "type": "ascii", "value": "PlyrGLA" },
+            "teamIsSingleton": { "type": "bool", "value": true }
+          }
+        },
+        {
+          "op": "add_team",
+          "dict": {
+            "teamName": { "type": "ascii", "value": "teamPlyrGLA" },
+            "teamOwner": { "type": "ascii", "value": "PlyrGLA" },
+            "teamIsSingleton": { "type": "bool", "value": false }
+          }
+        },
+        { "op": "validate_sides" },
+        { "op": "validate_sides" }
+      ]
+    },
+    {
+      "name": "validate_sides_filters_allies_and_enemies",
+      "ops": [
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "" } } },
+        {
+          "op": "add_side",
+          "dict": {
+            "playerName": { "type": "ascii", "value": "PlyrUSA" },
+            "playerAllies": { "type": "ascii", "value": "PlyrUSA Ghost PlyrGLA" },
+            "playerEnemies": { "type": "ascii", "value": "PlyrUSA\tUnknown\nPlyrChina" }
+          }
+        },
+        {
+          "op": "add_side",
+          "dict": {
+            "playerName": { "type": "ascii", "value": "PlyrGLA" },
+            "playerAllies": { "type": "ascii", "value": "PlyrUSA  PlyrChina" },
+            "playerEnemies": { "type": "ascii", "value": "  Ghost  PlyrUSA\r\nPlyrGLA\tPlyrChina  " }
+          }
+        },
+        {
+          "op": "add_side",
+          "dict": {
+            "playerName": { "type": "ascii", "value": "PlyrChina" },
+            "playerAllies": { "type": "ascii", "value": "PlyrUSA" },
+            "playerEnemies": { "type": "ascii", "value": "PlyrGLA" }
+          }
+        },
+        { "op": "validate_sides" },
+        { "op": "validate_sides" }
+      ]
+    },
+    {
+      "name": "validate_sides_duplicate_names_and_bad_owners",
+      "ops": [
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "PlyrUSA" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "PlyrGLA" } } },
+        {
+          "op": "add_team",
+          "dict": {
+            "teamName": { "type": "ascii", "value": "PlyrUSA" },
+            "teamOwner": { "type": "ascii", "value": "PlyrGLA" },
+            "teamIsSingleton": { "type": "bool", "value": false }
+          }
+        },
+        {
+          "op": "add_team",
+          "dict": {
+            "teamName": { "type": "ascii", "value": "PlyrGLA" },
+            "teamOwner": { "type": "ascii", "value": "PlyrUSA" },
+            "teamIsSingleton": { "type": "bool", "value": false }
+          }
+        },
+        {
+          "op": "add_team",
+          "dict": {
+            "teamName": { "type": "ascii", "value": "" },
+            "teamOwner": { "type": "ascii", "value": "PlyrUSA" },
+            "teamIsSingleton": { "type": "bool", "value": false }
+          }
+        },
+        {
+          "op": "add_team",
+          "dict": {
+            "teamName": { "type": "ascii", "value": "teamPlyrUSA" },
+            "teamOwner": { "type": "ascii", "value": "PlyrGLA" },
+            "teamIsSingleton": { "type": "bool", "value": false }
+          }
+        },
+        {
+          "op": "add_team",
+          "dict": {
+            "teamName": { "type": "ascii", "value": "customGood" },
+            "teamOwner": { "type": "ascii", "value": "PlyrGLA" },
+            "teamIsSingleton": { "type": "bool", "value": false }
+          }
+        },
+        {
+          "op": "add_team",
+          "dict": {
+            "teamName": { "type": "ascii", "value": "customBadOwner" },
+            "teamOwner": { "type": "ascii", "value": "NoSuchPlayer" },
+            "teamIsSingleton": { "type": "bool", "value": false }
+          }
+        },
+        {
+          "op": "add_team",
+          "dict": {
+            "teamName": { "type": "ascii", "value": "customSelfOwner" },
+            "teamOwner": { "type": "ascii", "value": "customSelfOwner" },
+            "teamIsSingleton": { "type": "bool", "value": false }
+          }
+        },
+        { "op": "validate_sides" },
+        { "op": "validate_sides" }
+      ]
+    },
+    {
+      "name": "find_first_duplicate_and_clear_reset_empty",
+      "ops": [
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "Dup" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "Other" } } },
+        { "op": "add_side", "dict": { "playerName": { "type": "ascii", "value": "Dup" } } },
+        { "op": "find_side", "name": "Dup" },
+        { "op": "find_side", "name": "Missing" },
+        { "op": "add_team", "dict": { "teamName": { "type": "ascii", "value": "TDup" } } },
+        { "op": "add_team", "dict": { "teamName": { "type": "ascii", "value": "TOther" } } },
+        { "op": "add_team", "dict": { "teamName": { "type": "ascii", "value": "TDup" } } },
+        { "op": "find_team", "name": "TDup" },
+        { "op": "find_team", "name": "TMissing" },
+        { "op": "empty_sides" },
+        { "op": "empty_teams" },
+        { "op": "add_player_by_template", "template": "FactionGLA" },
+        { "op": "clear" },
+        { "op": "add_player_by_template", "template": "FactionChina" },
+        { "op": "reset" }
+      ]
+    }
+  ],
+  "expected_cases": 10,
+  "expected_ops": 137
+}

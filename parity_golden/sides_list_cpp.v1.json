@@ -1,0 +1,9 @@
+{
+  "schema": "generals.sides_list.cpp_golden.v1",
+  "scenario": "sides_list_core_methods",
+  "scenario_sha256": "9243dc479880d57c5f28966ef31795d67e1e1409adec2aac46939c1833175d02",
+  "cpp_source_sha256": "5a87a1673219139fe1984bfde275a9099db74ad0c2965fbc66886ee3ab968135",
+  "cpp_header_sha256": "a453e1620504b8bcf356eb8c501a0233232ddc3be1d43591e2465ce999f3a27b",
+  "cases": 10,
+  "cpp_output_sha256": "6eb9502e55319c7eac667eef3aa2550ab74793f86b54c1a7c30f3ae5f68c3580"
+}

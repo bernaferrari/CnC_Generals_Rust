@@ -1,0 +1,225 @@
+{
+  "schema": "generals.score_keeper.scenario.v1",
+  "scenario": "score_keeper_counts_score_and_kindof_filter",
+  "kindof_bits": {
+    "OBSTACLE": 0,
+    "STRUCTURE": 7,
+    "INFANTRY": 8,
+    "VEHICLE": 9,
+    "AIRCRAFT": 10,
+    "SCORE": 35,
+    "SCORE_CREATE": 36,
+    "SCORE_DESTROY": 37
+  },
+  "templates": {
+    "FactionBarracks": ["STRUCTURE", "SCORE"],
+    "ObstacleWallBuilding": ["OBSTACLE", "STRUCTURE", "SCORE"],
+    "CreateOnlyStructure": ["STRUCTURE", "SCORE_CREATE"],
+    "DestroyOnlyStructure": ["STRUCTURE", "SCORE_DESTROY"],
+    "DualScoreStructure": ["STRUCTURE", "SCORE", "SCORE_CREATE"],
+    "TechOilDerrick": ["STRUCTURE"],
+    "Rifleman": ["INFANTRY", "SCORE"],
+    "ObstacleInfantry": ["OBSTACLE", "INFANTRY", "SCORE"],
+    "CreateOnlyInfantry": ["INFANTRY", "SCORE_CREATE"],
+    "DestroyOnlyInfantry": ["INFANTRY", "SCORE_DESTROY"],
+    "UnscoredInfantry": ["INFANTRY"],
+    "CrusaderTank": ["VEHICLE", "SCORE"],
+    "CreateOnlyVehicle": ["VEHICLE", "SCORE_CREATE"],
+    "DestroyOnlyVehicle": ["VEHICLE", "SCORE_DESTROY"],
+    "DualCreateDestroyTank": ["VEHICLE", "SCORE_CREATE", "SCORE_DESTROY"],
+    "Comanche": ["VEHICLE", "AIRCRAFT", "SCORE"],
+    "PureAircraft": ["AIRCRAFT", "SCORE"],
+    "ObstacleProp": ["OBSTACLE"]
+  },
+  "filter_queries": [
+    { "valid": [], "invalid": [] },
+    { "valid": ["STRUCTURE"], "invalid": [] },
+    { "valid": ["STRUCTURE", "SCORE"], "invalid": [] },
+    { "valid": ["STRUCTURE", "SCORE"], "invalid": ["SCORE_CREATE"] },
+    { "valid": ["STRUCTURE", "SCORE_CREATE"], "invalid": [] },
+    { "valid": ["INFANTRY"], "invalid": [] },
+    { "valid": ["INFANTRY", "SCORE"], "invalid": [] },
+    { "valid": ["INFANTRY", "SCORE_CREATE"], "invalid": [] },
+    { "valid": ["VEHICLE"], "invalid": [] },
+    { "valid": ["VEHICLE"], "invalid": ["AIRCRAFT"] },
+    { "valid": ["VEHICLE", "AIRCRAFT"], "invalid": [] },
+    { "valid": ["AIRCRAFT"], "invalid": [] },
+    { "valid": ["SCORE"], "invalid": ["STRUCTURE"] },
+    { "valid": ["SCORE_CREATE"], "invalid": [] },
+    { "valid": ["SCORE_CREATE", "SCORE_DESTROY"], "invalid": [] },
+    { "valid": ["STRUCTURE"], "invalid": ["STRUCTURE"] }
+  ],
+  "cases": [
+    {
+      "name": "fresh_defaults",
+      "steps": []
+    },
+    {
+      "name": "built_all_kindof_and_filter_matrix",
+      "steps": [
+        { "op": "reset", "player_index": 0 },
+        { "op": "add_built", "template": "FactionBarracks", "under_construction": false },
+        { "op": "add_built", "template": "FactionBarracks", "under_construction": true },
+        { "op": "add_built", "template": "ObstacleWallBuilding", "under_construction": false },
+        { "op": "add_built", "template": "CreateOnlyStructure", "under_construction": false },
+        { "op": "add_built", "template": "DestroyOnlyStructure", "under_construction": false },
+        { "op": "add_built", "template": "DualScoreStructure", "under_construction": false },
+        { "op": "add_built", "template": "TechOilDerrick", "under_construction": false },
+        { "op": "add_built", "template": "Rifleman", "under_construction": false },
+        { "op": "add_built", "template": "ObstacleInfantry", "under_construction": true },
+        { "op": "add_built", "template": "CreateOnlyInfantry", "under_construction": false },
+        { "op": "add_built", "template": "DestroyOnlyInfantry", "under_construction": false },
+        { "op": "add_built", "template": "UnscoredInfantry", "under_construction": false },
+        { "op": "add_built", "template": "CrusaderTank", "under_construction": false },
+        { "op": "add_built", "template": "CrusaderTank", "under_construction": false },
+        { "op": "add_built", "template": "CreateOnlyVehicle", "under_construction": false },
+        { "op": "add_built", "template": "DestroyOnlyVehicle", "under_construction": false },
+        { "op": "add_built", "template": "DualCreateDestroyTank", "under_construction": false },
+        { "op": "add_built", "template": "Comanche", "under_construction": false },
+        { "op": "add_built", "template": "PureAircraft", "under_construction": false },
+        { "op": "add_built", "template": "ObstacleProp", "under_construction": false }
+      ]
+    },
+    {
+      "name": "remove_object_built_zero_negative_and_missing",
+      "steps": [
+        { "op": "reset", "player_index": 2 },
+        { "op": "add_built", "template": "CrusaderTank", "under_construction": false },
+        { "op": "add_built", "template": "CrusaderTank", "under_construction": false },
+        { "op": "add_built", "template": "FactionBarracks", "under_construction": false },
+        { "op": "add_built", "template": "CreateOnlyStructure", "under_construction": false },
+        { "op": "remove_built", "template": "CrusaderTank" },
+        { "op": "remove_built", "template": "FactionBarracks" },
+        { "op": "remove_built", "template": "CreateOnlyStructure" },
+        { "op": "remove_built", "template": "CreateOnlyStructure" },
+        { "op": "remove_built", "template": "Rifleman" },
+        { "op": "remove_built", "template": "PureAircraft" },
+        { "op": "remove_built", "template": "ObstacleProp" },
+        { "op": "remove_built", "template": "DestroyOnlyVehicle" }
+      ]
+    },
+    {
+      "name": "captured_faction_vs_tech_and_non_structures",
+      "steps": [
+        { "op": "reset", "player_index": 1 },
+        { "op": "add_captured", "template": "FactionBarracks" },
+        { "op": "add_captured", "template": "ObstacleWallBuilding" },
+        { "op": "add_captured", "template": "DualScoreStructure" },
+        { "op": "add_captured", "template": "CreateOnlyStructure" },
+        { "op": "add_captured", "template": "DestroyOnlyStructure" },
+        { "op": "add_captured", "template": "TechOilDerrick" },
+        { "op": "add_captured", "template": "TechOilDerrick" },
+        { "op": "add_captured", "template": "Rifleman" },
+        { "op": "add_captured", "template": "CrusaderTank" },
+        { "op": "add_captured", "template": "Comanche" },
+        { "op": "add_captured", "template": "ObstacleProp" }
+      ]
+    },
+    {
+      "name": "destroyed_multi_player_own_vs_enemy_and_under_construction",
+      "steps": [
+        { "op": "reset", "player_index": 0 },
+        { "op": "add_destroyed", "template": "FactionBarracks", "player_index": 0, "under_construction": false },
+        { "op": "add_destroyed", "template": "FactionBarracks", "player_index": 1, "under_construction": true },
+        { "op": "add_destroyed", "template": "FactionBarracks", "player_index": 1, "under_construction": false },
+        { "op": "add_destroyed", "template": "CreateOnlyStructure", "player_index": 1, "under_construction": false },
+        { "op": "add_destroyed", "template": "DestroyOnlyStructure", "player_index": 7, "under_construction": false },
+        { "op": "add_destroyed", "template": "DestroyOnlyStructure", "player_index": 7, "under_construction": true },
+        { "op": "add_destroyed", "template": "TechOilDerrick", "player_index": 1, "under_construction": false },
+        { "op": "add_destroyed", "template": "Rifleman", "player_index": 0, "under_construction": false },
+        { "op": "add_destroyed", "template": "Rifleman", "player_index": 1, "under_construction": true },
+        { "op": "add_destroyed", "template": "CreateOnlyInfantry", "player_index": 15, "under_construction": false },
+        { "op": "add_destroyed", "template": "DestroyOnlyInfantry", "player_index": 15, "under_construction": false },
+        { "op": "add_destroyed", "template": "DualCreateDestroyTank", "player_index": 15, "under_construction": false },
+        { "op": "add_destroyed", "template": "Comanche", "player_index": 7, "under_construction": false },
+        { "op": "add_destroyed", "template": "PureAircraft", "player_index": 7, "under_construction": false },
+        { "op": "add_destroyed", "template": "ObstacleProp", "player_index": 1, "under_construction": false }
+      ]
+    },
+    {
+      "name": "lost_and_under_construction",
+      "steps": [
+        { "op": "reset", "player_index": 3 },
+        { "op": "add_lost", "template": "FactionBarracks", "under_construction": true },
+        { "op": "add_lost", "template": "FactionBarracks", "under_construction": false },
+        { "op": "add_lost", "template": "CreateOnlyStructure", "under_construction": false },
+        { "op": "add_lost", "template": "DestroyOnlyStructure", "under_construction": false },
+        { "op": "add_lost", "template": "DestroyOnlyStructure", "under_construction": true },
+        { "op": "add_lost", "template": "TechOilDerrick", "under_construction": false },
+        { "op": "add_lost", "template": "Rifleman", "under_construction": true },
+        { "op": "add_lost", "template": "ObstacleInfantry", "under_construction": false },
+        { "op": "add_lost", "template": "CreateOnlyVehicle", "under_construction": false },
+        { "op": "add_lost", "template": "DestroyOnlyVehicle", "under_construction": false },
+        { "op": "add_lost", "template": "Comanche", "under_construction": false },
+        { "op": "add_lost", "template": "PureAircraft", "under_construction": false },
+        { "op": "add_lost", "template": "ObstacleProp", "under_construction": false }
+      ]
+    },
+    {
+      "name": "money_earned_spent_and_score_formula",
+      "steps": [
+        { "op": "reset", "player_index": 5 },
+        { "op": "add_money_earned", "amount": 2500 },
+        { "op": "add_money_earned", "amount": 750 },
+        { "op": "add_money_earned", "amount": 0 },
+        { "op": "add_money_spent", "amount": 1800 },
+        { "op": "add_money_spent", "amount": 400 },
+        { "op": "add_built", "template": "FactionBarracks", "under_construction": false },
+        { "op": "add_built", "template": "Rifleman", "under_construction": false },
+        { "op": "add_built", "template": "CrusaderTank", "under_construction": false },
+        { "op": "add_destroyed", "template": "CrusaderTank", "player_index": 5, "under_construction": false },
+        { "op": "add_destroyed", "template": "FactionBarracks", "player_index": 5, "under_construction": false },
+        { "op": "add_destroyed", "template": "CrusaderTank", "player_index": 2, "under_construction": false },
+        { "op": "add_destroyed", "template": "DestroyOnlyStructure", "player_index": 15, "under_construction": false },
+        { "op": "add_lost", "template": "Rifleman", "under_construction": false },
+        { "op": "add_captured", "template": "TechOilDerrick" },
+        { "op": "add_captured", "template": "FactionBarracks" },
+        { "op": "snapshot" },
+        { "op": "add_money_earned", "amount": -250 },
+        { "op": "add_money_spent", "amount": -100 }
+      ]
+    },
+    {
+      "name": "scoring_disabled_blocks_objects_not_money",
+      "steps": [
+        { "op": "reset", "player_index": 0 },
+        { "op": "set_scoring_enabled", "enabled": false },
+        { "op": "add_built", "template": "FactionBarracks", "under_construction": false },
+        { "op": "add_built", "template": "CrusaderTank", "under_construction": false },
+        { "op": "remove_built", "template": "CrusaderTank" },
+        { "op": "add_captured", "template": "TechOilDerrick" },
+        { "op": "add_captured", "template": "FactionBarracks" },
+        { "op": "add_destroyed", "template": "CrusaderTank", "player_index": 1, "under_construction": false },
+        { "op": "add_lost", "template": "FactionBarracks", "under_construction": false },
+        { "op": "add_money_earned", "amount": 1200 },
+        { "op": "add_money_spent", "amount": 300 },
+        { "op": "snapshot" },
+        { "op": "set_scoring_enabled", "enabled": true },
+        { "op": "add_built", "template": "Rifleman", "under_construction": false },
+        { "op": "add_destroyed", "template": "DestroyOnlyInfantry", "player_index": 1, "under_construction": false }
+      ]
+    },
+    {
+      "name": "reset_clears_state_and_updates_player_index",
+      "steps": [
+        { "op": "reset", "player_index": 0 },
+        { "op": "add_money_earned", "amount": 5000 },
+        { "op": "add_money_spent", "amount": 2500 },
+        { "op": "add_built", "template": "FactionBarracks", "under_construction": false },
+        { "op": "add_built", "template": "CrusaderTank", "under_construction": false },
+        { "op": "add_captured", "template": "TechOilDerrick" },
+        { "op": "add_captured", "template": "FactionBarracks" },
+        { "op": "add_destroyed", "template": "CrusaderTank", "player_index": 15, "under_construction": false },
+        { "op": "add_lost", "template": "Rifleman", "under_construction": false },
+        { "op": "snapshot" },
+        { "op": "reset", "player_index": 15 },
+        { "op": "snapshot" },
+        { "op": "add_destroyed", "template": "CrusaderTank", "player_index": 15, "under_construction": false },
+        { "op": "add_destroyed", "template": "FactionBarracks", "player_index": 0, "under_construction": false }
+      ]
+    }
+  ],
+  "expected_cases": 9,
+  "expected_snapshots": 13,
+  "expected_filter_queries": 16
+}

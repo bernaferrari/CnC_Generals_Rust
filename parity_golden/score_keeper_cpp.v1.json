@@ -1,0 +1,9 @@
+{
+  "schema": "generals.score_keeper.cpp_golden.v1",
+  "scenario": "score_keeper_counts_score_and_kindof_filter",
+  "scenario_sha256": "2e55f6b0708f589b7efbab173c24cc9d9b8b2611b10fdcaf6b05c06b1409579b",
+  "cpp_source_sha256": "3a0f166b77ea0eb8ff55533676a1952a700720c69f36b8cfe8722e099041075d",
+  "cpp_header_sha256": "0d0a2110cbbf72f789ba028e4872732b691f89b71e7bf02ffeff84f867cc7b2d",
+  "cases": 9,
+  "cpp_output_sha256": "ed94907282a516603a81f968710362d882c0a7f774ed5b771cfcfc4567412a5b"
+}

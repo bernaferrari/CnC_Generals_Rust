@@ -1,0 +1,9 @@
+{
+  "schema": "generals.mission_stats.cpp_golden.v1",
+  "scenario": "mission_stats_core",
+  "scenario_sha256": "e68d041d9a51a4db733b61301317c750a1aee2dce46a0aea9f5d3fcb8fa06608",
+  "cpp_source_sha256": "2e2ac84e7f6952d3fb0f8e458c6ef797d552f9bb3e6de252dcd2a144cc5315d2",
+  "cpp_header_sha256": "f4309b2915915008ccd8d14dbcfe3d3df955e6d3cafc8ff95c99b516cb65e694",
+  "cases": 8,
+  "cpp_output_sha256": "e272d6cdd7cab7ba79f41a9592fd29dd600e51ed6fd54034440bd993b19b54ca"
+}

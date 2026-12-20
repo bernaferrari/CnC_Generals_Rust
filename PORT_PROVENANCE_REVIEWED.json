@@ -107,6 +107,78 @@
         "GeneralsRust/Code/GameEngine/GameLogic/src/damage.rs",
         "GeneralsRust/Code/GameEngine/Sim/src/damage.rs"
       ]
+    },
+    {
+      "source": "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/Common/W3DConvert.cpp",
+      "destinations": [
+        "GeneralsRust/Code/GameEngine/GameClient/src/w3d_convert.rs"
+      ]
+    },
+    {
+      "source": "GeneralsMD/Code/GameEngineDevice/Include/W3DDevice/Common/W3DConvert.h",
+      "destinations": [
+        "GeneralsRust/Code/GameEngine/GameClient/src/w3d_convert.rs"
+      ]
+    },
+    {
+      "source": "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DPoly.cpp",
+      "destinations": [
+        "GeneralsRust/Code/GameEngine/GameClient/src/w3d_poly.rs"
+      ]
+    },
+    {
+      "source": "GeneralsMD/Code/GameEngineDevice/Include/W3DDevice/GameClient/W3DPoly.h",
+      "destinations": [
+        "GeneralsRust/Code/GameEngine/GameClient/src/w3d_poly.rs"
+      ]
+    },
+    {
+      "source": "GeneralsMD/Code/GameEngine/Source/Common/RTS/MissionStats.cpp",
+      "destinations": [
+        "GeneralsRust/Code/GameEngine/Common/src/common/rts/mission_stats.rs"
+      ]
+    },
+    {
+      "source": "GeneralsMD/Code/GameEngine/Include/Common/MissionStats.h",
+      "destinations": [
+        "GeneralsRust/Code/GameEngine/Common/src/common/rts/mission_stats.rs"
+      ]
+    },
+    {
+      "source": "GeneralsMD/Code/GameEngine/Source/Common/RTS/Handicap.cpp",
+      "destinations": [
+        "GeneralsRust/Code/GameEngine/Common/src/common/rts/handicap.rs"
+      ]
+    },
+    {
+      "source": "GeneralsMD/Code/GameEngine/Include/Common/Handicap.h",
+      "destinations": [
+        "GeneralsRust/Code/GameEngine/Common/src/common/rts/handicap.rs"
+      ]
+    },
+    {
+      "source": "GeneralsMD/Code/GameEngine/Source/Common/RTS/ScoreKeeper.cpp",
+      "destinations": [
+        "GeneralsRust/Code/GameEngine/Common/src/common/rts/score_keeper.rs"
+      ]
+    },
+    {
+      "source": "GeneralsMD/Code/GameEngine/Include/Common/ScoreKeeper.h",
+      "destinations": [
+        "GeneralsRust/Code/GameEngine/Common/src/common/rts/score_keeper.rs"
+      ]
+    },
+    {
+      "source": "GeneralsMD/Code/GameEngine/Source/GameLogic/Map/SidesList.cpp",
+      "destinations": [
+        "GeneralsRust/Code/GameEngine/Sim/src/sides.rs"
+      ]
+    },
+    {
+      "source": "GeneralsMD/Code/GameEngine/Include/GameLogic/SidesList.h",
+      "destinations": [
+        "GeneralsRust/Code/GameEngine/Sim/src/sides.rs"
+      ]
     }
   ],
   "ownership": [
