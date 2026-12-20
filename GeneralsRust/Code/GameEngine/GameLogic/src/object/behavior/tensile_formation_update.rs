@@ -4,19 +4,18 @@
 use crate::ai::integration::with_ai_integration_mut;
 use crate::common::GameLogicRandomValueReal;
 use crate::common::{
-    AsciiString, BodyDamageType, Bool, Coord3D, ICoord2D, INVALID_ID, KindOf, ModuleData, ObjectID,
+    AsciiString, BodyDamageType, Bool, Coord3D, ICoord2D, INVALID_ID, KindOf, ObjectID,
     Real, UnsignedInt,
 };
 use crate::helpers::{TheAudio, TheGameLogic, ThePartitionManager, TheTerrainLogic};
 use crate::modules::{
     BehaviorModuleInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::special_power_template::AudioEventRts;
 use crate::object::{INVALID_ID as OBJECT_INVALID_ID, Object as GameObject};
 use crate::path::{PATHFIND_CELL_SIZE_F, PathfindLayerEnum, grid_to_world, world_to_grid};
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::INI;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{
     Module, ModuleData as EngineModuleData, NameKeyType, Object as ModuleObject,
@@ -25,6 +24,8 @@ use game_engine::common::thing::module::{
 use log::warn;
 use std::sync::{Arc, RwLock, Weak};
 
+pub use generals_sim::object::tensile_formation_update::TensileFormationUpdateModuleData;
+
 /// Wave 322: host-only path has no dual-world factory objects.
 #[inline]
 fn dual_world_registry_unavailable() -> bool {
@@ -32,73 +33,6 @@ fn dual_world_registry_unavailable() -> bool {
 }
 
 const LINK_COUNT: usize = 4;
-
-#[derive(Clone, Debug)]
-pub struct TensileFormationUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub enabled: Bool,
-    pub crack_sound: AudioEventRts,
-}
-
-impl Default for TensileFormationUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            enabled: false,
-            crack_sound: AudioEventRts::default(),
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(TensileFormationUpdateModuleData, base);
-
-impl TensileFormationUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, TENSILE_FORMATION_UPDATE_FIELDS)
-    }
-}
-
-fn parse_enabled(
-    _ini: &mut INI,
-    data: &mut TensileFormationUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.enabled = INI::parse_bool(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn parse_crack_sound(
-    _ini: &mut INI,
-    data: &mut TensileFormationUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    if token.eq_ignore_ascii_case("NONE") {
-        data.crack_sound = AudioEventRts::default();
-    } else {
-        data.crack_sound = AudioEventRts::new(INI::parse_ascii_string(token)?);
-    }
-    Ok(())
-}
-
-fn required_value<'a>(tokens: &'a [&str]) -> Result<&'a str, INIError> {
-    match tokens {
-        ["=", value, ..] => Ok(*value),
-        [value, ..] if *value != "=" => Ok(*value),
-        _ => Err(INIError::InvalidData),
-    }
-}
-
-const TENSILE_FORMATION_UPDATE_FIELDS: &[FieldParse<TensileFormationUpdateModuleData>] = &[
-    FieldParse {
-        token: "Enabled",
-        parse: parse_enabled,
-    },
-    FieldParse {
-        token: "CrackSound",
-        parse: parse_crack_sound,
-    },
-];
 
 #[derive(Clone, Copy, Debug)]
 struct TensileFormationLink {
@@ -141,7 +75,7 @@ impl TensileFormationUpdate {
         let (enabled, mut crack_sound) = {
             let data = module_data.read();
             let data = data.as_any().downcast_ref::<TensileFormationUpdateModuleData>().expect("TensileFormationUpdate module data");
-            (data.enabled, data.crack_sound.clone())
+            (data.enabled, AudioEventRts::new(data.crack_sound.as_str()))
         };
 
         let owner_id = object.read().map(|obj| obj.get_id()).unwrap_or(0);
@@ -668,13 +602,28 @@ pub fn tensile_formation_update_module_factory(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use game_engine::common::ini::INIError;
+    use generals_sim::object::tensile_formation_update::TENSILE_FORMATION_UPDATE_FIELDS;
+
+    fn parse_field(
+        ini: &mut INI,
+        data: &mut TensileFormationUpdateModuleData,
+        token: &str,
+        tokens: &[&str],
+    ) -> Result<(), INIError> {
+        let field = TENSILE_FORMATION_UPDATE_FIELDS
+            .iter()
+            .find(|field| field.token == token)
+            .expect("field");
+        (field.parse)(ini, data, tokens)
+    }
 
     #[test]
     fn defaults_match_cpp_constructor() {
         let data = TensileFormationUpdateModuleData::default();
 
         assert!(!data.enabled);
-        assert_eq!(data.crack_sound.get_event_name(), "");
+        assert_eq!(data.crack_sound, "");
     }
 
     #[test]
@@ -682,24 +631,24 @@ mod tests {
         let mut ini = INI::new();
         let mut data = TensileFormationUpdateModuleData::default();
 
-        parse_enabled(&mut ini, &mut data, &["=", "yes"]).unwrap();
-        parse_crack_sound(&mut ini, &mut data, &["=", "AvalancheCrack"]).unwrap();
+        parse_field(&mut ini, &mut data, "Enabled", &["=", "yes"]).unwrap();
+        parse_field(&mut ini, &mut data, "CrackSound", &["=", "AvalancheCrack"]).unwrap();
 
         assert!(data.enabled);
-        assert_eq!(data.crack_sound.get_event_name(), "AvalancheCrack");
+        assert_eq!(data.crack_sound, "AvalancheCrack");
     }
 
     #[test]
     fn crack_sound_none_clears_audio_event() {
         let mut ini = INI::new();
         let mut data = TensileFormationUpdateModuleData {
-            crack_sound: AudioEventRts::new("AvalancheCrack"),
+            crack_sound: "AvalancheCrack".to_string(),
             ..Default::default()
         };
 
-        parse_crack_sound(&mut ini, &mut data, &["=", "NONE"]).unwrap();
+        parse_field(&mut ini, &mut data, "CrackSound", &["=", "NONE"]).unwrap();
 
-        assert_eq!(data.crack_sound.get_event_name(), "");
+        assert_eq!(data.crack_sound, "");
     }
 
     #[test]
@@ -707,8 +656,8 @@ mod tests {
         let mut ini = INI::new();
         let mut data = TensileFormationUpdateModuleData::default();
 
-        let enabled_err = parse_enabled(&mut ini, &mut data, &["="]).unwrap_err();
-        let crack_err = parse_crack_sound(&mut ini, &mut data, &["="]).unwrap_err();
+        let enabled_err = parse_field(&mut ini, &mut data, "Enabled", &["="]).unwrap_err();
+        let crack_err = parse_field(&mut ini, &mut data, "CrackSound", &["="]).unwrap_err();
 
         assert!(matches!(enabled_err, INIError::InvalidData));
         assert!(matches!(crack_err, INIError::InvalidData));

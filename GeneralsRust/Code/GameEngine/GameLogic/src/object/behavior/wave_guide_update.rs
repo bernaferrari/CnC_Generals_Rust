@@ -3,7 +3,7 @@
 
 use crate::ai::{AiCommandParams, AiCommandType, CommandSourceType};
 use crate::common::audio::AudioEventRts;
-use crate::common::{AsciiString, Coord2D, Coord3D, GameLogicRandomValue, LOGICFRAMES_PER_SECOND, Matrix3D, ModelConditionFlags, ModuleData, ObjectID, Real, UnsignedInt};
+use crate::common::{Coord2D, Coord3D, GameLogicRandomValue, LOGICFRAMES_PER_SECOND, Matrix3D, ModelConditionFlags, ObjectID, Real, UnsignedInt};
 use crate::damage::{DamageInfo, DamageInfoInput, DamageType, DeathType};
 use crate::helpers::{
     TheAudio, TheGameLogic, ThePartitionManager, TheRadar, TheTerrainLogic, TheTerrainVisual,
@@ -14,11 +14,11 @@ use crate::modules::{
 };
 use crate::object::DrawableArcExt;
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::path::PATHFIND_CELL_SIZE_F;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use glam::Vec4;
 use std::sync::{Arc, RwLock, Weak};
+
+pub use generals_sim::object::wave_guide_update::WaveGuideUpdateModuleData;
 
 /// Wave 332: host-only path has no dual-world factory objects.
 #[inline]
@@ -30,301 +30,6 @@ const MAX_WAVEGUIDE_SHAPE_POINTS: usize = 64;
 const MAX_SHAPE_EFFECTS: usize = 3;
 const INVALID_PARTICLE_SYSTEM_ID: u32 = 0;
 const PATH_EXTRA_DISTANCE: Real = 10.0 * PATHFIND_CELL_SIZE_F;
-
-#[derive(Clone, Debug)]
-pub struct WaveGuideUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub wave_delay: Real,
-    pub y_size: Real,
-    pub linear_wave_spacing: Real,
-    pub wave_bend_magnitude: Real,
-    pub water_velocity: Real,
-    pub preferred_height: Real,
-    pub shoreline_effect_distance: Real,
-    pub damage_radius: Real,
-    pub damage_amount: Real,
-    pub topple_force: Real,
-    pub random_splash_sound: AudioEventRts,
-    pub random_splash_sound_frequency: i32,
-    pub bridge_particle: Option<AsciiString>,
-    pub bridge_particle_angle_fudge: Real,
-    pub looping_sound: AudioEventRts,
-}
-
-impl Default for WaveGuideUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            wave_delay: 0.0,
-            y_size: 0.0,
-            linear_wave_spacing: 0.0,
-            wave_bend_magnitude: 0.0,
-            water_velocity: 0.0,
-            preferred_height: 0.0,
-            shoreline_effect_distance: 0.0,
-            damage_radius: 0.0,
-            damage_amount: 0.0,
-            topple_force: 0.0,
-            random_splash_sound: AudioEventRts::default(),
-            random_splash_sound_frequency: 0,
-            bridge_particle: None,
-            bridge_particle_angle_fudge: 0.0,
-            looping_sound: AudioEventRts::default(),
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(WaveGuideUpdateModuleData, base);
-
-impl WaveGuideUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, WAVE_GUIDE_UPDATE_FIELDS)
-    }
-}
-
-fn parse_duration_real(tokens: &[&str]) -> Result<Real, INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    INI::parse_duration_real(tokens[0])
-}
-
-fn parse_real(tokens: &[&str]) -> Result<Real, INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    INI::parse_real(tokens[0])
-}
-
-fn parse_int(tokens: &[&str]) -> Result<i32, INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    tokens[0].parse().map_err(|_| INIError::InvalidData)
-}
-
-fn parse_wave_delay(
-    _ini: &mut INI,
-    data: &mut WaveGuideUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.wave_delay = parse_duration_real(tokens)?;
-    Ok(())
-}
-
-fn parse_y_size(
-    _ini: &mut INI,
-    data: &mut WaveGuideUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.y_size = parse_real(tokens)?;
-    Ok(())
-}
-
-fn parse_linear_wave_spacing(
-    _ini: &mut INI,
-    data: &mut WaveGuideUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.linear_wave_spacing = parse_real(tokens)?;
-    Ok(())
-}
-
-fn parse_wave_bend_magnitude(
-    _ini: &mut INI,
-    data: &mut WaveGuideUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.wave_bend_magnitude = parse_real(tokens)?;
-    Ok(())
-}
-
-fn parse_water_velocity(
-    _ini: &mut INI,
-    data: &mut WaveGuideUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = parse_real(tokens)?;
-    data.water_velocity = INI::convert_velocity_secs_to_frames(value);
-    Ok(())
-}
-
-fn parse_preferred_height(
-    _ini: &mut INI,
-    data: &mut WaveGuideUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.preferred_height = parse_real(tokens)?;
-    Ok(())
-}
-
-fn parse_shoreline_effect_distance(
-    _ini: &mut INI,
-    data: &mut WaveGuideUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.shoreline_effect_distance = parse_real(tokens)?;
-    Ok(())
-}
-
-fn parse_damage_radius(
-    _ini: &mut INI,
-    data: &mut WaveGuideUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.damage_radius = parse_real(tokens)?;
-    Ok(())
-}
-
-fn parse_damage_amount(
-    _ini: &mut INI,
-    data: &mut WaveGuideUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.damage_amount = parse_real(tokens)?;
-    Ok(())
-}
-
-fn parse_topple_force(
-    _ini: &mut INI,
-    data: &mut WaveGuideUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.topple_force = parse_real(tokens)?;
-    Ok(())
-}
-
-fn parse_random_splash_sound(
-    _ini: &mut INI,
-    data: &mut WaveGuideUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    if tokens[0].eq_ignore_ascii_case("NONE") {
-        data.random_splash_sound = AudioEventRts::default();
-    } else {
-        data.random_splash_sound = AudioEventRts::new(tokens[0]);
-    }
-    Ok(())
-}
-
-fn parse_random_splash_sound_frequency(
-    _ini: &mut INI,
-    data: &mut WaveGuideUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.random_splash_sound_frequency = parse_int(tokens)?;
-    Ok(())
-}
-
-fn parse_bridge_particle(
-    _ini: &mut INI,
-    data: &mut WaveGuideUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    if tokens[0].eq_ignore_ascii_case("NONE") {
-        data.bridge_particle = None;
-    } else {
-        data.bridge_particle = Some(AsciiString::from(tokens[0]));
-    }
-    Ok(())
-}
-
-fn parse_bridge_particle_angle_fudge(
-    _ini: &mut INI,
-    data: &mut WaveGuideUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    data.bridge_particle_angle_fudge = INI::parse_angle_real(tokens[0])?;
-    Ok(())
-}
-
-fn parse_looping_sound(
-    _ini: &mut INI,
-    data: &mut WaveGuideUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    if tokens[0].eq_ignore_ascii_case("NONE") {
-        data.looping_sound = AudioEventRts::default();
-    } else {
-        data.looping_sound = AudioEventRts::new(tokens[0]);
-    }
-    Ok(())
-}
-
-const WAVE_GUIDE_UPDATE_FIELDS: &[FieldParse<WaveGuideUpdateModuleData>] = &[
-    FieldParse {
-        token: "WaveDelay",
-        parse: parse_wave_delay,
-    },
-    FieldParse {
-        token: "YSize",
-        parse: parse_y_size,
-    },
-    FieldParse {
-        token: "LinearWaveSpacing",
-        parse: parse_linear_wave_spacing,
-    },
-    FieldParse {
-        token: "WaveBendMagnitude",
-        parse: parse_wave_bend_magnitude,
-    },
-    FieldParse {
-        token: "WaterVelocity",
-        parse: parse_water_velocity,
-    },
-    FieldParse {
-        token: "PreferredHeight",
-        parse: parse_preferred_height,
-    },
-    FieldParse {
-        token: "ShorelineEffectDistance",
-        parse: parse_shoreline_effect_distance,
-    },
-    FieldParse {
-        token: "DamageRadius",
-        parse: parse_damage_radius,
-    },
-    FieldParse {
-        token: "DamageAmount",
-        parse: parse_damage_amount,
-    },
-    FieldParse {
-        token: "ToppleForce",
-        parse: parse_topple_force,
-    },
-    FieldParse {
-        token: "RandomSplashSound",
-        parse: parse_random_splash_sound,
-    },
-    FieldParse {
-        token: "RandomSplashSoundFrequency",
-        parse: parse_random_splash_sound_frequency,
-    },
-    FieldParse {
-        token: "BridgeParticle",
-        parse: parse_bridge_particle,
-    },
-    FieldParse {
-        token: "BridgeParticleAngleFudge",
-        parse: parse_bridge_particle_angle_fudge,
-    },
-    FieldParse {
-        token: "LoopingSound",
-        parse: parse_looping_sound,
-    },
-];
 
 /// Retail `Object WaveGuide` WaveGuideUpdate audio (`INIZH.big`).
 pub const WAVE_GUIDE_LOOPING_SOUND: &str = "DamBreakWaveLoop";
@@ -406,8 +111,8 @@ pub fn leftover_wave_guide_audio_from_template(template_name: &str) -> LeftoverW
     let guard = handle.read();
     let data = guard.as_any().downcast_ref::<WaveGuideUpdateModuleData>()
         .expect("WaveGuideUpdate module data");
-    let looping = data.looping_sound.get_event_name();
-    let splash = data.random_splash_sound.get_event_name();
+    let looping = data.looping_sound.as_str();
+    let splash = data.random_splash_sound.as_str();
     LeftoverWaveGuideAudio {
         looping_sound: if leftover_audio_event_playable(looping) {
             looping.to_string()
@@ -488,10 +193,8 @@ impl WaveGuideUpdate {
             return false;
         };
 
-        let _ = leftover_play_wave_guide_audio_event(
-            self.module_data.read().looping_sound.clone(),
-            &waveguide,
-        );
+        let looping_sound = AudioEventRts::new(self.module_data.read().looping_sound.as_str());
+        let _ = leftover_play_wave_guide_audio_event(looping_sound, &waveguide);
 
         let terrain = crate::terrain::get_terrain_logic();
         let Ok(terrain_guard) = terrain.read() else {
@@ -969,10 +672,9 @@ impl UpdateModuleInterface for WaveGuideUpdate {
         if leftover_wave_guide_splash_due(TheGameLogic::get_frame(), &mut self.splash_sound_frame)
             && leftover_wave_guide_splash_roll(self.module_data.read().random_splash_sound_frequency)
         {
-            let _ = leftover_play_wave_guide_audio_event(
-                self.module_data.read().random_splash_sound.clone(),
-                &waveguide,
-            );
+            let random_splash_sound =
+                AudioEventRts::new(self.module_data.read().random_splash_sound.as_str());
+            let _ = leftover_play_wave_guide_audio_event(random_splash_sound, &waveguide);
         }
 
         self.transform_wave_shape();
@@ -1029,6 +731,8 @@ impl WaveGuideUpdateFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use game_engine::common::ini::INI;
+    use generals_sim::object::wave_guide_update::parse_duration_real;
 
     #[test]
     fn parse_duration_real_matches_cpp_scan_real() {

@@ -1,34 +1,11 @@
 use crate::common::{ObjectID, UpgradeMaskType};
 use crate::modules::UpgradeModuleInterface;
 use crate::object::upgrade::upgrade_module::{
-    UpgradeMuxData, mux_can_upgrade, mux_give_self_upgrade_for_object,
+    mux_can_upgrade, mux_give_self_upgrade_for_object,
 };
-use game_engine::common::ini::{INI, INIError};
-use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
+use game_engine::common::thing::module::{Module, NameKeyType};
 
-/// Module data describing the locomotor set upgrade.
-#[derive(Debug, Clone)]
-pub struct LocomotorSetUpgradeModuleData {
-    module_tag_name_key: NameKeyType,
-    pub upgrade_mux_data: UpgradeMuxData,
-}
-
-impl Default for LocomotorSetUpgradeModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            upgrade_mux_data: UpgradeMuxData::default(),
-        }
-    }
-}
-
-impl LocomotorSetUpgradeModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        self.upgrade_mux_data.parse_from_ini(ini)
-    }
-}
-
-crate::impl_legacy_module_data_with_key_field!(LocomotorSetUpgradeModuleData, module_tag_name_key);
+pub use generals_sim::object::locomotor_set_upgrade::LocomotorSetUpgradeModuleData;
 
 
 /// Upgrade module that changes locomotor (movement type) on the owning object.

@@ -49,57 +49,16 @@
 //! - Edge cases (empty names, max values, interleaved access)
 //! - C++ compatibility tests verifying all defaults and conversions
 
-use crate::common::ModuleData;
 use crate::common::{AsciiString, Bool, INVALID_ID as OBJECT_INVALID_ID, ObjectID, UnsignedInt};
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::Object as GameObject;
 use crate::weapon::{Weapon, WeaponSlotType, WeaponStatus, WeaponTemplate};
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
+use game_engine::common::thing::module::{Module, NameKeyType};
 use std::any::Any;
 use std::sync::{Arc, RwLock, Weak};
 
-/// Module data for FireWeaponUpdate
-#[derive(Clone, Debug)]
-pub struct FireWeaponUpdateModuleData {
-    pub module_tag_name_key: NameKeyType,
-    /// Weapon template to fire
-    pub weapon_template_name: String,
-
-    /// Initial delay before first shot (in frames)
-    pub initial_delay_frames: UnsignedInt,
-
-    /// If non-zero, any other weapon having fired this recently will keep us from doing anything
-    pub exclusive_weapon_delay: UnsignedInt,
-}
-
-impl Default for FireWeaponUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            weapon_template_name: String::new(),
-            initial_delay_frames: 0,
-            exclusive_weapon_delay: 0,
-        }
-    }
-}
-
-impl FireWeaponUpdateModuleData {
-    /// Parse module data from INI
-    /// Matches C++ FireWeaponUpdateModuleData::buildFieldParse()
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, FIRE_WEAPON_UPDATE_FIELDS)
-    }
-
-    /// Get weapon template name
-    /// Matches C++ m_weaponTemplate access pattern
-    pub fn weapon_template(&self) -> &str {
-        &self.weapon_template_name
-    }
-}
-
-crate::impl_legacy_module_data_with_key_field!(FireWeaponUpdateModuleData, module_tag_name_key);
+pub use generals_sim::object::fire_weapon_update::FireWeaponUpdateModuleData;
 
 
 /// FireWeaponUpdate - fires weapon at object's own position continuously
@@ -387,63 +346,13 @@ impl FireWeaponUpdateFactory {
     }
 }
 
-// INI Field Parsing
-
-fn parse_weapon_template(
-    _ini: &mut INI,
-    data: &mut FireWeaponUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.weapon_template_name = first_value_token(tokens)?.to_string();
-    Ok(())
-}
-
-fn first_value_token<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
-
-fn parse_initial_delay(
-    _ini: &mut INI,
-    data: &mut FireWeaponUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.initial_delay_frames = INI::parse_duration_unsigned_int(first_value_token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_exclusive_weapon_delay(
-    _ini: &mut INI,
-    data: &mut FireWeaponUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.exclusive_weapon_delay = INI::parse_duration_unsigned_int(first_value_token(tokens)?)?;
-    Ok(())
-}
-
-const FIRE_WEAPON_UPDATE_FIELDS: &[FieldParse<FireWeaponUpdateModuleData>] = &[
-    FieldParse {
-        token: "Weapon",
-        parse: parse_weapon_template,
-    },
-    FieldParse {
-        token: "InitialDelay",
-        parse: parse_initial_delay,
-    },
-    FieldParse {
-        token: "ExclusiveWeaponDelay",
-        parse: parse_exclusive_weapon_delay,
-    },
-];
-
 // Mock-based tests removed to avoid mocks in fidelity-critical code.
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use game_engine::common::ini::INI;
+    use generals_sim::object::fire_weapon_update::FIRE_WEAPON_UPDATE_FIELDS;
 
     fn parse_field(data: &mut FireWeaponUpdateModuleData, token: &str, tokens: &[&str]) {
         let field = FIRE_WEAPON_UPDATE_FIELDS
