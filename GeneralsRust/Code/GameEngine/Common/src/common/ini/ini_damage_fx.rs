@@ -331,7 +331,9 @@ impl DamageFX {
         }
 
         let manager = get_global_audio_manager().unwrap_or_else(initialize_global_audio_manager);
-        let mut manager = manager.lock().expect("audio manager mutex poisoned");
+        let mut manager = manager
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(info) = manager
             .find_audio_event_info(event.get_event_name())
             .or_else(|| manager.new_audio_event_info(event.get_event_name().to_string()))

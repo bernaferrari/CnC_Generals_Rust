@@ -171,8 +171,9 @@ impl MultiplayerSettings {
         name: AsciiString,
     ) -> &mut MultiplayerColorDefinition {
         let definition = MultiplayerColorDefinition::new(name);
+        let index = self.color_definitions.len();
         self.color_definitions.push(definition);
-        self.color_definitions.last_mut().unwrap()
+        &mut self.color_definitions[index]
     }
 
     pub fn add_starting_money_choice(&mut self, money: Money, is_default: bool) {
@@ -496,15 +497,13 @@ fn parse_multiplayer_color_named_into(
     settings: &mut MultiplayerSettings,
     name: &AsciiString,
 ) -> INIResult<()> {
-    let color_definition = if settings
-        .find_multiplayer_color_definition_by_name(name)
-        .is_some()
+    let color_definition = match settings
+        .color_definitions
+        .iter()
+        .position(|def| def.matches_name(name))
     {
-        settings
-            .find_multiplayer_color_definition_by_name_mut(name)
-            .unwrap()
-    } else {
-        settings.new_multiplayer_color_definition(name.clone())
+        Some(index) => &mut settings.color_definitions[index],
+        None => settings.new_multiplayer_color_definition(name.clone()),
     };
     ini.init_from_ini_with_fields(color_definition, MULTIPLAYER_COLOR_FIELDS)?;
     color_definition.set_color(color_definition.get_rgb_value());
@@ -556,15 +555,13 @@ impl IniMultiplayer {
     pub fn parse_multiplayer_color_definition(name: AsciiString) -> Result<(), String> {
         let mut settings = multiplayer_settings_mut();
 
-        let color_definition = if settings
-            .find_multiplayer_color_definition_by_name(&name)
-            .is_some()
+        let color_definition = match settings
+            .color_definitions
+            .iter()
+            .position(|def| def.matches_name(&name))
         {
-            settings
-                .find_multiplayer_color_definition_by_name_mut(&name)
-                .unwrap()
-        } else {
-            settings.new_multiplayer_color_definition(name)
+            Some(index) => &mut settings.color_definitions[index],
+            None => settings.new_multiplayer_color_definition(name),
         };
 
         // In the original implementation this would parse INI data into the structure.

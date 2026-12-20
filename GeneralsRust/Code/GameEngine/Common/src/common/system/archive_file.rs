@@ -212,16 +212,17 @@ impl ArchiveFile {
                 break;
             }
 
-            if !dir_info.directories.contains_key(token) {
-                let mut new_dir = DetailedArchivedDirectoryInfo::default();
-                new_dir.directory_name = token.clone();
-                dir_info.directories.insert(token.clone(), new_dir);
-            }
-
             debug_path.push_str(&token.as_str());
             debug_path.push('\\');
 
-            dir_info = dir_info.directories.get_mut(token).unwrap();
+            dir_info = dir_info
+                .directories
+                .entry(token.clone())
+                .or_insert_with(|| {
+                    let mut new_dir = DetailedArchivedDirectoryInfo::default();
+                    new_dir.directory_name = token.clone();
+                    new_dir
+                });
         }
 
         // Add the file to the final directory

@@ -129,14 +129,10 @@ impl RankInfo {
         }
     }
 
-    fn get_final_override_mut(&mut self) -> &mut RankInfo {
-        if self.next_override.is_some() {
-            self.next_override
-                .as_mut()
-                .unwrap()
-                .get_final_override_mut()
-        } else {
-            self
+    fn push_override(&mut self, next_info: RankInfo) {
+        match self.next_override {
+            Some(ref mut next) => next.push_override(next_info),
+            None => self.next_override = Some(Box::new(next_info)),
         }
     }
 
@@ -268,7 +264,7 @@ impl RankInfoStore {
             new_info.next_override = None;
             self.parse_rank_fields(ini, &mut new_info)?;
             new_info.mark_as_override();
-            self.rank_infos[idx].get_final_override_mut().next_override = Some(Box::new(new_info));
+            self.rank_infos[idx].push_override(new_info);
         } else {
             // In normal mode, ranks must increase monotonically
             // Matches C++ RankInfo.cpp lines 130-147
@@ -479,9 +475,7 @@ pub fn parse_rank_definition(ini: &mut INI) -> Result<(), String> {
             return Err(format!("Rank parse error: {:?}", INIError::InvalidData));
         }
         working.mark_as_override();
-        store.rank_infos[(rank_level - 1) as usize]
-            .get_final_override_mut()
-            .next_override = Some(Box::new(working));
+        store.rank_infos[(rank_level - 1) as usize].push_override(working);
     } else {
         let expected_level = store.rank_infos.len() + 1;
         if rank_level != expected_level as i32 {

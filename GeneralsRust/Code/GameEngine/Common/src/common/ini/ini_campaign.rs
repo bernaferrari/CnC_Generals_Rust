@@ -91,8 +91,9 @@ impl Campaign {
         self.missions.retain(|m| m.name != name_lower);
 
         // Add new mission
+        let index = self.missions.len();
         self.missions.push(Mission::with_name(name_lower));
-        self.missions.last_mut().unwrap()
+        &mut self.missions[index]
     }
 
     pub fn get_mission(&self, mission_name: &str) -> Option<&Mission> {

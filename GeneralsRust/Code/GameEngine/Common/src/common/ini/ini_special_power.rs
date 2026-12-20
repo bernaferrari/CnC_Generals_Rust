@@ -348,22 +348,33 @@ impl SpecialPowerStore {
 
     /// Create a new template
     pub fn new_template(&mut self, name: AsciiString) -> &mut SpecialPowerTemplate {
-        let mut template = SpecialPowerTemplate::new(name.clone());
-        self.assign_id_if_needed(&mut template);
         let key = name.as_str().to_string();
-        if !self.templates.contains_key(&key) {
-            self.template_order.push(key.clone());
+        let mut template = SpecialPowerTemplate::new(name);
+        self.assign_id_if_needed(&mut template);
+        match self.templates.entry(key) {
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                entry.insert(template);
+                entry.into_mut()
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                self.template_order.push(entry.key().clone());
+                entry.insert(template)
+            }
         }
-        self.templates.insert(key, template);
-        self.templates.get_mut(name.as_str()).unwrap()
     }
 
     /// Get or create a template
     pub fn get_or_create_template(&mut self, name: &AsciiString) -> &mut SpecialPowerTemplate {
-        if !self.templates.contains_key(name.as_str()) {
-            self.new_template(name.clone());
+        match self.templates.entry(name.as_str().to_string()) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let mut template = SpecialPowerTemplate::new(name.clone());
+                self.next_special_power_id += 1;
+                template.id = self.next_special_power_id;
+                self.template_order.push(entry.key().clone());
+                entry.insert(template)
+            }
         }
-        self.templates.get_mut(name.as_str()).unwrap()
     }
 
     /// Register a template

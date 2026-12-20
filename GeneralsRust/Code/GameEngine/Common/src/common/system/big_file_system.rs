@@ -147,19 +147,37 @@ fn open_big_archives(paths: &[PathBuf]) -> Vec<io::Result<BigFile>> {
         let handles: Vec<_> = paths
             .chunks(chunk_size)
             .map(|chunk| {
-                scope.spawn(move || {
+                let handle = scope.spawn(move || {
                     chunk
                         .iter()
                         .map(|path| open_big_archive_at(path))
                         .collect::<Vec<_>>()
-                })
+                });
+                (chunk, handle)
             })
             .collect();
         // Join in contiguous candidate-chunk order, then flatten. The caller
         // still performs every archive insertion serially in candidate order.
         handles
             .into_iter()
-            .flat_map(|handle| handle.join().expect("BIG archive parse worker panicked"))
+            .flat_map(|(chunk, handle)| match handle.join() {
+                Ok(results) => results,
+                Err(_) => {
+                    warn!(
+                        "BIG archive parse worker panicked while loading {} archive(s)",
+                        chunk.len()
+                    );
+                    chunk
+                        .iter()
+                        .map(|path| {
+                            Err(io::Error::other(format!(
+                                "BIG archive parse worker panicked for {}",
+                                path.display()
+                            )))
+                        })
+                        .collect()
+                }
+            })
             .collect()
     })
 }

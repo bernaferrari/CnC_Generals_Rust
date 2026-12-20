@@ -94,7 +94,7 @@ pub(super) fn current_audio_path_settings() -> AudioPathSettings {
     };
     let guard = match manager.try_lock() {
         Ok(guard) => guard,
-        Err(std::sync::TryLockError::Poisoned(_)) => panic!("AudioManager mutex poisoned"),
+        Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
         Err(std::sync::TryLockError::WouldBlock) => return AudioPathSettings::default(),
     };
     AudioPathSettings::from_settings(guard.get_audio_settings())
