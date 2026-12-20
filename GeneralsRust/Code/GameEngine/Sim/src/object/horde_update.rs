@@ -52,14 +52,10 @@ impl HordeUpdateModuleData {
     }
 }
 
-fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|t| *t != "=")
-        .ok_or(INIError::InvalidData)?;
-    INI::parse_duration_unsigned_int(token)
-}
+use crate::object::ini_parse::{
+    parse_bool_non_eq as parse_bool, parse_duration_frames_non_eq as parse_duration_frames,
+    parse_real_non_eq as parse_real,
+};
 
 fn parse_int(tokens: &[&str]) -> Result<Int, INIError> {
     let token = tokens
@@ -68,24 +64,6 @@ fn parse_int(tokens: &[&str]) -> Result<Int, INIError> {
         .find(|t| *t != "=")
         .ok_or(INIError::InvalidData)?;
     token.parse::<Int>().map_err(|_| INIError::InvalidData)
-}
-
-fn parse_real(tokens: &[&str]) -> Result<Real, INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|t| *t != "=")
-        .ok_or(INIError::InvalidData)?;
-    INI::parse_real(token)
-}
-
-fn parse_bool(tokens: &[&str]) -> Result<Bool, INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|t| *t != "=")
-        .ok_or(INIError::InvalidData)?;
-    INI::parse_bool(token)
 }
 
 fn parse_update_rate(

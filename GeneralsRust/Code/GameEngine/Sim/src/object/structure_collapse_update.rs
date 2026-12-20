@@ -80,10 +80,7 @@ fn value_tokens<'a>(tokens: &'a [&'a str]) -> impl Iterator<Item = &'a str> + 'a
     tokens.iter().copied().filter(|token| *token != "=")
 }
 
-fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
-    let token = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    INI::parse_duration_unsigned_int(token)
-}
+use crate::object::ini_parse::parse_duration_frames_non_eq as parse_duration_frames;
 
 fn parse_min_collapse_delay(
     _ini: &mut INI,

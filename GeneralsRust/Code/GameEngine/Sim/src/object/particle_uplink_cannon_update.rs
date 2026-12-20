@@ -125,23 +125,13 @@ impl ParticleUplinkCannonUpdateModuleData {
     }
 }
 
-use crate::object::ini_parse::first_raw_token as required_value;
+use crate::object::ini_parse::{
+    first_raw_token as required_value, parse_duration_frames_non_eq as parse_duration_frames,
+    parse_real_raw as parse_real_value, resolve_special_power_template_name,
+};
 
 fn parse_ascii_string(tokens: &[&str]) -> Result<AsciiString, INIError> {
     Ok(AsciiString::from(required_value(tokens)?))
-}
-
-fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
-    let value = tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)?;
-    INI::parse_duration_unsigned_int(value)
-}
-
-fn parse_real_value(tokens: &[&str]) -> Result<Real, INIError> {
-    INI::parse_real(required_value(tokens)?)
 }
 
 fn parse_unsigned_value(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
@@ -153,18 +143,8 @@ fn parse_special_power_template_field(
     data: &mut ParticleUplinkCannonUpdateModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    let value = required_value(tokens)?;
-    if let Some(definitions) = ini.receiving_special_power_definitions() {
-        data.special_power_template = definitions
-            .find_template(value)
-            .map(|definition| definition.name.clone());
-        return Ok(());
-    }
-    if value.eq_ignore_ascii_case("none") {
-        data.special_power_template = None;
-    } else {
-        data.special_power_template = Some(value.to_string());
-    }
+    data.special_power_template =
+        resolve_special_power_template_name(ini, required_value(tokens)?, true).map(str::to_owned);
     Ok(())
 }
 

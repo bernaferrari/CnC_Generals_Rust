@@ -15,8 +15,7 @@ fn first_value_token<'a>(tokens: &'a [&str]) -> Option<&'a str> {
 }
 
 pub fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    INI::parse_duration_unsigned_int(value)
+    crate::object::ini_parse::parse_duration_frames_non_eq(tokens)
 }
 
 fn parse_real(tokens: &[&str]) -> Result<Real, INIError> {
@@ -286,12 +285,7 @@ const SPY_VISION_UPDATE_FIELDS: &[FieldParse<SpyVisionUpdateModuleData>] = &[
     },
 ];
 
-/// Quantity override entry for `object::update::production_update::ProductionUpdateModuleData`.
-#[derive(Debug, Clone)]
-pub struct QuantityModifier {
-    pub quantity: i32,
-    pub template_name: String,
-}
+pub use crate::object::production_update_complete::QuantityModifier;
 
 /// Module data for `object::update::production_update::ProductionUpdate`.
 #[derive(Debug, Clone)]

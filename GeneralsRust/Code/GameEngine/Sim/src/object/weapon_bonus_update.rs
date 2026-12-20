@@ -41,11 +41,9 @@ impl WeaponBonusUpdateModuleData {
     }
 }
 
-use crate::object::ini_parse::first_non_eq_token as required_value;
-
-fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
-    INI::parse_duration_unsigned_int(required_value(tokens)?)
-}
+use crate::object::ini_parse::{
+    first_non_eq_token as required_value, parse_duration_frames_non_eq as parse_duration_frames,
+};
 
 fn parse_bonus_condition(token: &str) -> Result<WeaponBonusConditionType, INIError> {
     let idx = INI::parse_index_list(token, WEAPON_BONUS_NAMES)?;

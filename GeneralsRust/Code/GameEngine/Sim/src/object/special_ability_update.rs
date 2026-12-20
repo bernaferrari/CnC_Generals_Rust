@@ -111,17 +111,9 @@ fn parse_special_power_template(
     tokens: &[&str],
 ) -> Result<(), INIError> {
     let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    if let Some(definitions) = ini.receiving_special_power_definitions() {
-        data.special_power_template = definitions
-            .find_template(value)
-            .map(|definition| definition.name.clone());
-        return Ok(());
-    }
-    if value.eq_ignore_ascii_case("none") {
-        data.special_power_template = None;
-    } else {
-        data.special_power_template = Some(value.to_string());
-    }
+    data.special_power_template =
+        crate::object::ini_parse::resolve_special_power_template_name(ini, value, true)
+            .map(str::to_owned);
     Ok(())
 }
 

@@ -148,20 +148,9 @@ impl ModuleData for DynamicShroudClearingRangeUpdateModuleData {
     }
 }
 
-#[inline]
-fn first_value_token<'a>(tokens: &'a [&'a str]) -> Option<&'a str> {
-    tokens.iter().copied().find(|token| *token != "=")
-}
-
-fn parse_duration_frames(tokens: &[&str]) -> Result<u32, INIError> {
-    let token = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    INI::parse_duration_unsigned_int(token)
-}
-
-fn parse_real(tokens: &[&str]) -> Result<Real, INIError> {
-    let token = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    INI::parse_real(token)
-}
+use crate::object::ini_parse::{
+    parse_duration_frames_non_eq as parse_duration_frames, parse_real_non_eq as parse_real,
+};
 
 fn parse_grid_decal_template(
     ini: &mut INI,

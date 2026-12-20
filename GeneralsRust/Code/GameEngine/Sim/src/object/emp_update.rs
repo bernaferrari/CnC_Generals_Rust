@@ -68,39 +68,13 @@ impl EMPUpdateModuleData {
     }
 }
 
+use crate::object::ini_parse::{
+    parse_bool_non_eq, parse_duration_frames_non_eq, parse_real_non_eq,
+};
+
 #[inline]
 fn first_value_token<'a>(tokens: &'a [&'a str]) -> Option<&'a str> {
     tokens.iter().copied().find(|token| *token != "=")
-}
-
-fn parse_real_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(Real),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    setter(INI::parse_real(value)?);
-    Ok(())
-}
-
-fn parse_duration_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(UnsignedInt),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    setter(INI::parse_duration_unsigned_int(value)?);
-    Ok(())
-}
-
-fn parse_bool_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(Bool),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    setter(INI::parse_bool(value)?);
-    Ok(())
 }
 
 fn parse_start_color(
@@ -172,34 +146,44 @@ fn parse_victim_kind_of_not(
 const EMP_UPDATE_FIELDS: &[FieldParse<EMPUpdateModuleData>] = &[
     FieldParse {
         token: "Lifetime",
-        parse: |ini, data, tokens| parse_duration_field(ini, &mut |v| data.life_frames = v, tokens),
+        parse: |_, data, tokens| {
+            data.life_frames = parse_duration_frames_non_eq(tokens)?;
+            Ok(())
+        },
     },
     FieldParse {
         token: "StartFadeTime",
-        parse: |ini, data, tokens| {
-            parse_duration_field(ini, &mut |v| data.start_fade_frame = v, tokens)
+        parse: |_, data, tokens| {
+            data.start_fade_frame = parse_duration_frames_non_eq(tokens)?;
+            Ok(())
         },
     },
     FieldParse {
         token: "StartScale",
-        parse: |ini, data, tokens| parse_real_field(ini, &mut |v| data.start_scale = v, tokens),
+        parse: |_, data, tokens| {
+            data.start_scale = parse_real_non_eq(tokens)?;
+            Ok(())
+        },
     },
     FieldParse {
         token: "DisabledDuration",
-        parse: |ini, data, tokens| {
-            parse_duration_field(ini, &mut |v| data.disabled_duration = v, tokens)
+        parse: |_, data, tokens| {
+            data.disabled_duration = parse_duration_frames_non_eq(tokens)?;
+            Ok(())
         },
     },
     FieldParse {
         token: "TargetScaleMax",
-        parse: |ini, data, tokens| {
-            parse_real_field(ini, &mut |v| data.target_scale_max = v, tokens)
+        parse: |_, data, tokens| {
+            data.target_scale_max = parse_real_non_eq(tokens)?;
+            Ok(())
         },
     },
     FieldParse {
         token: "TargetScaleMin",
-        parse: |ini, data, tokens| {
-            parse_real_field(ini, &mut |v| data.target_scale_min = v, tokens)
+        parse: |_, data, tokens| {
+            data.target_scale_min = parse_real_non_eq(tokens)?;
+            Ok(())
         },
     },
     FieldParse {
@@ -216,13 +200,17 @@ const EMP_UPDATE_FIELDS: &[FieldParse<EMPUpdateModuleData>] = &[
     },
     FieldParse {
         token: "SparksPerCubicFoot",
-        parse: |ini, data, tokens| {
-            parse_real_field(ini, &mut |v| data.sparks_per_cubic_foot = v, tokens)
+        parse: |_, data, tokens| {
+            data.sparks_per_cubic_foot = parse_real_non_eq(tokens)?;
+            Ok(())
         },
     },
     FieldParse {
         token: "EffectRadius",
-        parse: |ini, data, tokens| parse_real_field(ini, &mut |v| data.effect_radius = v, tokens),
+        parse: |_, data, tokens| {
+            data.effect_radius = parse_real_non_eq(tokens)?;
+            Ok(())
+        },
     },
     FieldParse {
         token: "DoesNotAffect",
@@ -230,12 +218,9 @@ const EMP_UPDATE_FIELDS: &[FieldParse<EMPUpdateModuleData>] = &[
     },
     FieldParse {
         token: "DoesNotAffectMyOwnBuildings",
-        parse: |ini, data, tokens| {
-            parse_bool_field(
-                ini,
-                &mut |v| data.does_not_affect_my_own_buildings = v,
-                tokens,
-            )
+        parse: |_, data, tokens| {
+            data.does_not_affect_my_own_buildings = parse_bool_non_eq(tokens)?;
+            Ok(())
         },
     },
     FieldParse {

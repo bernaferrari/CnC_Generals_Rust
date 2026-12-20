@@ -1,11 +1,11 @@
 //! Authored module data for `NeutronMissileUpdate`.
 
-use game_engine::common::ascii_string::AsciiString;
+use crate::object::ini_parse::{parse_duration_frames_raw, parse_real_raw};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::NameKeyType;
-use game_engine::common::thing::radius_decal_data::{RadiusDecalTemplate, SHADOW_NAMES};
-use generals_game_domain::primitives::{FXListId, Real, UnsignedInt};
+use game_engine::common::thing::radius_decal_data::RadiusDecalTemplate;
+use generals_game_domain::primitives::{FXListId, Real};
 
 /// INI-configurable module data for `NeutronMissileUpdate`.
 #[derive(Debug, Clone)]
@@ -55,16 +55,6 @@ impl NeutronMissileUpdateModuleData {
     }
 }
 
-fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    INI::parse_duration_unsigned_int(token)
-}
-
-fn parse_real(tokens: &[&str]) -> Result<Real, INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    INI::parse_real(token)
-}
-
 fn parse_angular_velocity(tokens: &[&str]) -> Result<Real, INIError> {
     let token = tokens.first().ok_or(INIError::InvalidData)?;
     INI::parse_angular_velocity_real(token)
@@ -78,135 +68,12 @@ fn parse_fx_list_id(tokens: &[&str]) -> Result<Option<FXListId>, INIError> {
     Ok(Some(NameKeyGenerator::name_to_key(token) as FXListId))
 }
 
-fn parse_radius_decal_texture(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.texture_name = AsciiString::from(*token);
-    Ok(())
-}
-
-fn parse_radius_decal_style(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.shadow_type = INI::parse_bit_string_32(tokens, &SHADOW_NAMES)?;
-    Ok(())
-}
-
-fn parse_radius_decal_opacity_min(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.min_opacity = INI::parse_percent_to_real(token)?;
-    data.opacity = data.min_opacity;
-    Ok(())
-}
-
-fn parse_radius_decal_opacity_max(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.max_opacity = INI::parse_percent_to_real(token)?;
-    data.opacity = data.max_opacity;
-    Ok(())
-}
-
-fn parse_radius_decal_opacity_throb_time(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.opacity_throb_time = parse_duration_frames(tokens)?;
-    Ok(())
-}
-
-fn parse_radius_decal_color(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    if tokens.len() == 1 {
-        if let Ok(value) = tokens[0].parse::<u32>() {
-            data.color = value;
-            return Ok(());
-        }
-    }
-
-    let mut r: u8 = 0;
-    let mut g: u8 = 0;
-    let mut b: u8 = 0;
-    let mut a: u8 = 255;
-
-    for token in tokens {
-        let (key, value) = match token.split_once(':') {
-            Some((k, v)) => (k.trim(), v.trim()),
-            None => ("", token.trim()),
-        };
-        let parsed = value.parse::<u8>().map_err(|_| INIError::InvalidData)?;
-        match key.to_ascii_uppercase().as_str() {
-            "R" => r = parsed,
-            "G" => g = parsed,
-            "B" => b = parsed,
-            "A" => a = parsed,
-            _ => {}
-        }
-    }
-
-    data.color = ((a as u32) << 24) | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
-    Ok(())
-}
-
-fn parse_radius_decal_only_visible(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.only_visible_to_owning_player = INI::parse_bool(token)?;
-    Ok(())
-}
-
-const RADIUS_DECAL_TEMPLATE_FIELDS: &[FieldParse<RadiusDecalTemplate>] = &[
-    FieldParse {
-        token: "Texture",
-        parse: parse_radius_decal_texture,
-    },
-    FieldParse {
-        token: "Style",
-        parse: parse_radius_decal_style,
-    },
-    FieldParse {
-        token: "OpacityMin",
-        parse: parse_radius_decal_opacity_min,
-    },
-    FieldParse {
-        token: "OpacityMax",
-        parse: parse_radius_decal_opacity_max,
-    },
-    FieldParse {
-        token: "OpacityThrobTime",
-        parse: parse_radius_decal_opacity_throb_time,
-    },
-    FieldParse {
-        token: "Color",
-        parse: parse_radius_decal_color,
-    },
-    FieldParse {
-        token: "OnlyVisibleToOwningPlayer",
-        parse: parse_radius_decal_only_visible,
-    },
-];
+const RADIUS_DECAL_TEMPLATE_FIELDS: &[FieldParse<RadiusDecalTemplate>] =
+    radius_decal_template_fields!(
+        skip_eq: false,
+        reject_empty_style: false,
+        single_token_ini_parse: false,
+    );
 
 fn parse_delivery_decal(
     ini: &mut INI,
@@ -223,7 +90,7 @@ const NEUTRON_MISSILE_UPDATE_FIELDS: &[FieldParse<NeutronMissileUpdateModuleData
     FieldParse {
         token: "DistanceToTravelBeforeTurning",
         parse: |_, data, tokens| {
-            data.initial_dist = parse_real(tokens)?;
+            data.initial_dist = parse_real_raw(tokens)?;
             Ok(())
         },
     },
@@ -237,21 +104,21 @@ const NEUTRON_MISSILE_UPDATE_FIELDS: &[FieldParse<NeutronMissileUpdateModuleData
     FieldParse {
         token: "ForwardDamping",
         parse: |_, data, tokens| {
-            data.forward_damping = parse_real(tokens)?;
+            data.forward_damping = parse_real_raw(tokens)?;
             Ok(())
         },
     },
     FieldParse {
         token: "RelativeSpeed",
         parse: |_, data, tokens| {
-            data.relative_speed = parse_real(tokens)?;
+            data.relative_speed = parse_real_raw(tokens)?;
             Ok(())
         },
     },
     FieldParse {
         token: "TargetFromDirectlyAbove",
         parse: |_, data, tokens| {
-            data.target_from_directly_above = parse_real(tokens)?;
+            data.target_from_directly_above = parse_real_raw(tokens)?;
             Ok(())
         },
     },
@@ -265,28 +132,28 @@ const NEUTRON_MISSILE_UPDATE_FIELDS: &[FieldParse<NeutronMissileUpdateModuleData
     FieldParse {
         token: "SpecialSpeedTime",
         parse: |_, data, tokens| {
-            data.special_speed_time = parse_duration_frames(tokens)?;
+            data.special_speed_time = parse_duration_frames_raw(tokens)?;
             Ok(())
         },
     },
     FieldParse {
         token: "SpecialSpeedHeight",
         parse: |_, data, tokens| {
-            data.special_speed_height = parse_real(tokens)?;
+            data.special_speed_height = parse_real_raw(tokens)?;
             Ok(())
         },
     },
     FieldParse {
         token: "SpecialAccelFactor",
         parse: |_, data, tokens| {
-            data.special_accel_factor = parse_real(tokens)?;
+            data.special_accel_factor = parse_real_raw(tokens)?;
             Ok(())
         },
     },
     FieldParse {
         token: "SpecialJitterDistance",
         parse: |_, data, tokens| {
-            data.special_jitter_distance = parse_real(tokens)?;
+            data.special_jitter_distance = parse_real_raw(tokens)?;
             Ok(())
         },
     },
@@ -304,7 +171,7 @@ const NEUTRON_MISSILE_UPDATE_FIELDS: &[FieldParse<NeutronMissileUpdateModuleData
     FieldParse {
         token: "DeliveryDecalRadius",
         parse: |_, data, tokens| {
-            data.delivery_decal_radius = parse_real(tokens)?;
+            data.delivery_decal_radius = parse_real_raw(tokens)?;
             Ok(())
         },
     },

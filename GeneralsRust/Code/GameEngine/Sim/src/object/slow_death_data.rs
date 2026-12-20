@@ -112,8 +112,7 @@ impl SlowDeathBehaviorModuleData {
 }
 
 pub fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    INI::parse_duration_unsigned_int(token)
+    crate::object::ini_parse::parse_duration_frames_raw(tokens)
 }
 
 fn parse_slow_death_phase(token: &str) -> Option<SlowDeathPhaseType> {

@@ -60,25 +60,7 @@ fn parse_ascii_string_field(
     Ok(())
 }
 
-fn parse_real_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(Real),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    setter(INI::parse_real(value)?);
-    Ok(())
-}
-
-fn parse_duration_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(UnsignedInt),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    setter(INI::parse_duration_unsigned_int(value)?);
-    Ok(())
-}
+use crate::object::ini_parse::{parse_duration_frames_non_eq, parse_real_non_eq};
 
 fn parse_name_option_field(
     _ini: &mut INI,
@@ -111,24 +93,23 @@ const BUNKER_BUSTER_FIELDS: &[FieldParse<BunkerBusterBehaviorModuleData>] = &[
     },
     FieldParse {
         token: "CrashThroughBunkerFXFrequency",
-        parse: |ini, data, tokens| {
-            parse_duration_field(
-                ini,
-                &mut |v| data.crash_through_bunker_fx_frequency = v,
-                tokens,
-            )
+        parse: |_, data, tokens| {
+            data.crash_through_bunker_fx_frequency = parse_duration_frames_non_eq(tokens)?;
+            Ok(())
         },
     },
     FieldParse {
         token: "SeismicEffectRadius",
-        parse: |ini, data, tokens| {
-            parse_real_field(ini, &mut |v| data.seismic_effect_radius = v, tokens)
+        parse: |_, data, tokens| {
+            data.seismic_effect_radius = parse_real_non_eq(tokens)?;
+            Ok(())
         },
     },
     FieldParse {
         token: "SeismicEffectMagnitude",
-        parse: |ini, data, tokens| {
-            parse_real_field(ini, &mut |v| data.seismic_effect_magnitude = v, tokens)
+        parse: |_, data, tokens| {
+            data.seismic_effect_magnitude = parse_real_non_eq(tokens)?;
+            Ok(())
         },
     },
     FieldParse {

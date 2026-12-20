@@ -84,7 +84,9 @@ impl BattlePlanUpdateModuleData {
     }
 }
 
-use crate::object::ini_parse::first_non_eq_token as required_value;
+use crate::object::ini_parse::{
+    first_non_eq_token as required_value, resolve_special_power_template_name,
+};
 
 fn kindof_bit(kind: KindOf) -> Option<u128> {
     let mask = kind.cpp_mask();
@@ -121,18 +123,8 @@ fn parse_special_power_template(
     data: &mut BattlePlanUpdateModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    let value = required_value(tokens)?;
-    if let Some(definitions) = ini.receiving_special_power_definitions() {
-        data.special_power_template = definitions
-            .find_template(value)
-            .map(|definition| definition.name.clone());
-        return Ok(());
-    }
-    if value.eq_ignore_ascii_case("none") {
-        data.special_power_template = None;
-    } else {
-        data.special_power_template = Some(value.to_string());
-    }
+    data.special_power_template =
+        resolve_special_power_template_name(ini, required_value(tokens)?, true).map(str::to_owned);
     Ok(())
 }
 

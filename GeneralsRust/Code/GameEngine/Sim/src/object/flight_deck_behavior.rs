@@ -144,8 +144,7 @@ fn parse_real_field(
     setter: &mut dyn FnMut(f32),
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    setter(INI::parse_real(token)?);
+    setter(crate::object::ini_parse::parse_real_raw(tokens)?);
     Ok(())
 }
 
@@ -154,8 +153,7 @@ fn parse_duration_field(
     setter: &mut dyn FnMut(u32),
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    setter(INI::parse_duration_unsigned_int(token)?);
+    setter(crate::object::ini_parse::parse_duration_frames_raw(tokens)?);
     Ok(())
 }
 

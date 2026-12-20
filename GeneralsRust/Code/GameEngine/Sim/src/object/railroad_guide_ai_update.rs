@@ -55,7 +55,10 @@ impl Default for RailroadBehaviorModuleData {
 
 impl_module_data!(RailroadBehaviorModuleData, base: base);
 
-use crate::object::ini_parse::first_non_eq_token as required_value;
+use crate::object::ini_parse::{
+    first_non_eq_token as required_value, parse_bool_non_eq, parse_duration_frames_non_eq,
+    parse_real_non_eq,
+};
 
 fn parse_audio_event(
     setter: &mut dyn FnMut(String),
@@ -63,27 +66,6 @@ fn parse_audio_event(
 ) -> Result<(), INIError> {
     let token = required_value(tokens)?;
     setter(token.to_string());
-    Ok(())
-}
-
-fn parse_real_field(setter: &mut dyn FnMut(Real), tokens: &[&str]) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_real(token)?);
-    Ok(())
-}
-
-fn parse_bool_field(setter: &mut dyn FnMut(Bool), tokens: &[&str]) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_bool(token)?);
-    Ok(())
-}
-
-fn parse_duration_unsigned_field(
-    setter: &mut dyn FnMut(UnsignedInt),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_duration_unsigned_int(token)?);
     Ok(())
 }
 
@@ -133,38 +115,58 @@ const RAILROAD_BEHAVIOR_FIELDS: &[FieldParse<RailroadBehaviorModuleData>] = &[
     },
     FieldParse {
         token: "IsLocomotive",
-        parse: |_, data, tokens| parse_bool_field(&mut |v| data.is_locomotive = v, tokens),
+        parse: |_, data, tokens| {
+            data.is_locomotive = parse_bool_non_eq(tokens)?;
+            Ok(())
+        },
     },
     FieldParse {
         token: "RunningGarrisonSpeedMax",
         parse: |_, data, tokens| {
-            parse_real_field(&mut |v| data.running_garrison_speed_max = v, tokens)
+            data.running_garrison_speed_max = parse_real_non_eq(tokens)?;
+            Ok(())
         },
     },
     FieldParse {
         token: "KillSpeedMin",
-        parse: |_, data, tokens| parse_real_field(&mut |v| data.kill_speed_min = v, tokens),
+        parse: |_, data, tokens| {
+            data.kill_speed_min = parse_real_non_eq(tokens)?;
+            Ok(())
+        },
     },
     FieldParse {
         token: "SpeedMax",
-        parse: |_, data, tokens| parse_real_field(&mut |v| data.speed_max = v, tokens),
+        parse: |_, data, tokens| {
+            data.speed_max = parse_real_non_eq(tokens)?;
+            Ok(())
+        },
     },
     FieldParse {
         token: "Acceleration",
-        parse: |_, data, tokens| parse_real_field(&mut |v| data.acceleration = v, tokens),
+        parse: |_, data, tokens| {
+            data.acceleration = parse_real_non_eq(tokens)?;
+            Ok(())
+        },
     },
     FieldParse {
         token: "Braking",
-        parse: |_, data, tokens| parse_real_field(&mut |v| data.braking = v, tokens),
+        parse: |_, data, tokens| {
+            data.braking = parse_real_non_eq(tokens)?;
+            Ok(())
+        },
     },
     FieldParse {
         token: "Friction",
-        parse: |_, data, tokens| parse_real_field(&mut |v| data.friction = v, tokens),
+        parse: |_, data, tokens| {
+            data.friction = parse_real_non_eq(tokens)?;
+            Ok(())
+        },
     },
     FieldParse {
         token: "WaitAtStationTime",
         parse: |_, data, tokens| {
-            parse_duration_unsigned_field(&mut |v| data.wait_at_station_time = v, tokens)
+            data.wait_at_station_time = parse_duration_frames_non_eq(tokens)?;
+            Ok(())
         },
     },
     FieldParse {

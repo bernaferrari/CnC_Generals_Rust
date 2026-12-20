@@ -63,7 +63,9 @@ impl SpectreGunshipDeploymentUpdateModuleData {
     }
 }
 
-use crate::object::ini_parse::first_non_eq_token as required_value;
+use crate::object::ini_parse::{
+    first_non_eq_token as required_value, resolve_special_power_template_name,
+};
 
 fn parse_ascii_string_field(
     _ini: &mut INI,
@@ -79,14 +81,9 @@ fn parse_special_power_template(
     data: &mut SpectreGunshipDeploymentUpdateModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    let value = required_value(tokens)?;
-    if let Some(definitions) = ini.receiving_special_power_definitions() {
-        data.special_power_template = definitions
-            .find_template(value)
-            .map(|definition| AsciiString::from(definition.name.as_str()));
-        return Ok(());
-    }
-    data.special_power_template = Some(AsciiString::from(value));
+    data.special_power_template =
+        resolve_special_power_template_name(ini, required_value(tokens)?, false)
+            .map(AsciiString::from);
     Ok(())
 }
 

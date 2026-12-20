@@ -57,19 +57,14 @@ fn parse_default_proximity_mode(
     Ok(())
 }
 
+use crate::object::ini_parse::{first_raw_token, parse_weapon_slot_str};
+
 fn parse_weapon_slot(
     _ini: &mut INI,
     out: &mut WeaponSlotType,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    let slot = match token.to_ascii_uppercase().as_str() {
-        "PRIMARY" | "PRIMARY_WEAPON" => WeaponSlotType::Primary,
-        "SECONDARY" | "SECONDARY_WEAPON" => WeaponSlotType::Secondary,
-        "TERTIARY" | "TERTIARY_WEAPON" => WeaponSlotType::Tertiary,
-        _ => return Err(INIError::InvalidData),
-    };
-    *out = slot;
+    *out = parse_weapon_slot_str(first_raw_token(tokens)?)?;
     Ok(())
 }
 

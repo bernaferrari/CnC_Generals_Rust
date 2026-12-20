@@ -345,8 +345,8 @@ fn parse_special_power_template(
     data: &mut SpecialPowerCompletionDieModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.special_power_template = Some((*token).to_string());
+    data.special_power_template =
+        Some(crate::object::ini_parse::first_raw_token(tokens)?.to_string());
     Ok(())
 }
 

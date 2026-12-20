@@ -62,8 +62,7 @@ impl SpawnBehaviorModuleData {
 impl_module_data!(SpawnBehaviorModuleData);
 
 pub fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    INI::parse_duration_unsigned_int(token)
+    crate::object::ini_parse::parse_duration_frames_raw(tokens)
 }
 
 fn parse_spawn_number(

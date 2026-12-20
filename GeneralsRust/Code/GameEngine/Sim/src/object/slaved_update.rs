@@ -65,32 +65,16 @@ impl SlavedUpdateModuleData {
     }
 }
 
-use crate::object::ini_parse::first_non_eq_token as first_value_token;
-
-fn parse_int_field(tokens: &[&str]) -> Result<Int, INIError> {
-    let token = first_value_token(tokens)?;
-    INI::parse_int(token)
-}
-
-fn parse_real_field(tokens: &[&str]) -> Result<Real, INIError> {
-    let token = first_value_token(tokens)?;
-    INI::parse_real(token)
-}
-
-fn parse_duration_field(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
-    let token = first_value_token(tokens)?;
-    INI::parse_duration_unsigned_int(token)
-}
+use crate::object::ini_parse::{
+    first_non_eq_token as first_value_token, parse_bool_non_eq as parse_bool_field,
+    parse_duration_frames_non_eq as parse_duration_field, parse_int_non_eq as parse_int_field,
+    parse_real_non_eq as parse_real_field,
+};
 
 fn parse_ascii_field(tokens: &[&str]) -> Result<AsciiString, INIError> {
     let token = first_value_token(tokens)?;
     let value = INI::parse_ascii_string(token)?;
     Ok(AsciiString::from(value.as_str()))
-}
-
-fn parse_bool_field(tokens: &[&str]) -> Result<Bool, INIError> {
-    let token = first_value_token(tokens)?;
-    INI::parse_bool(token)
 }
 
 fn parse_guard_max_range(

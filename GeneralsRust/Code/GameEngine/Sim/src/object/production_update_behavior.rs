@@ -3,15 +3,7 @@
 
 use game_engine::common::thing::module::NameKeyType;
 
-/// Quantity modifier configuration.
-/// Matches C++ `QuantityModifier` struct (`ProductionUpdate.h` lines 94-98).
-#[derive(Debug, Clone)]
-pub struct QuantityModifier {
-    /// Template name (e.g., `"ChinaInfantryRedGuard"`).
-    pub template_name: String,
-    /// Quantity to produce (e.g., 4 for Red Guards).
-    pub quantity: i32,
-}
+pub use crate::object::production_update_complete::QuantityModifier;
 
 /// Production Update Module Data (configuration).
 /// Matches C++ `ProductionUpdateModuleData` (`ProductionUpdate.h` lines 101-117).

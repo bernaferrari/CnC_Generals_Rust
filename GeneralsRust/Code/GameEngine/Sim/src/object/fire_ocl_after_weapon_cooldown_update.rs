@@ -39,21 +39,14 @@ impl FireOCLAfterWeaponCooldownUpdateModuleData {
     }
 }
 
-use crate::object::ini_parse::first_non_eq_token as required_value;
+use crate::object::ini_parse::{first_non_eq_token as required_value, parse_weapon_slot_str};
 
 fn parse_weapon_slot(
     _ini: &mut INI,
     data: &mut FireOCLAfterWeaponCooldownUpdateModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    let slot = match token.to_ascii_uppercase().as_str() {
-        "PRIMARY" | "PRIMARY_WEAPON" => WeaponSlotType::Primary,
-        "SECONDARY" | "SECONDARY_WEAPON" => WeaponSlotType::Secondary,
-        "TERTIARY" | "TERTIARY_WEAPON" => WeaponSlotType::Tertiary,
-        _ => return Err(INIError::InvalidData),
-    };
-    data.weapon_slot = slot;
+    data.weapon_slot = parse_weapon_slot_str(required_value(tokens)?)?;
     Ok(())
 }
 

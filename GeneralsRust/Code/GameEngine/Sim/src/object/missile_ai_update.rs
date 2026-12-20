@@ -127,23 +127,16 @@ fn first_value_token<'a>(tokens: &'a [&'a str]) -> Option<&'a str> {
     tokens.iter().copied().find(|token| *token != "=")
 }
 
+use crate::object::ini_parse::{
+    parse_bool_non_eq, parse_duration_frames_non_eq, parse_real_non_eq,
+};
+
 pub fn parse_bool_field(
     _ini: &mut INI,
     setter: &mut dyn FnMut(Bool),
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    setter(INI::parse_bool(value)?);
-    Ok(())
-}
-
-fn parse_real_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(Real),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    setter(INI::parse_real(value)?);
+    setter(parse_bool_non_eq(tokens)?);
     Ok(())
 }
 
@@ -162,8 +155,7 @@ pub fn parse_duration_field(
     setter: &mut dyn FnMut(UnsignedInt),
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    setter(INI::parse_duration_unsigned_int(value)?);
+    setter(parse_duration_frames_non_eq(tokens)?);
     Ok(())
 }
 
@@ -267,17 +259,24 @@ const MISSILE_AI_UPDATE_FIELDS: &[FieldParse<MissileAIUpdateModuleData>] = &[
     },
     FieldParse {
         token: "DistanceToTravelBeforeTurning",
-        parse: |ini, data, tokens| {
-            parse_real_field(ini, &mut |v| data.initial_distance = v, tokens)
+        parse: |_, data, tokens| {
+            data.initial_distance = parse_real_non_eq(tokens)?;
+            Ok(())
         },
     },
     FieldParse {
         token: "DistanceToTargetBeforeDiving",
-        parse: |ini, data, tokens| parse_real_field(ini, &mut |v| data.dive_distance = v, tokens),
+        parse: |_, data, tokens| {
+            data.dive_distance = parse_real_non_eq(tokens)?;
+            Ok(())
+        },
     },
     FieldParse {
         token: "DistanceToTargetForLock",
-        parse: |ini, data, tokens| parse_real_field(ini, &mut |v| data.lock_distance = v, tokens),
+        parse: |_, data, tokens| {
+            data.lock_distance = parse_real_non_eq(tokens)?;
+            Ok(())
+        },
     },
     FieldParse {
         token: "IgnitionFX",
@@ -297,8 +296,9 @@ const MISSILE_AI_UPDATE_FIELDS: &[FieldParse<MissileAIUpdateModuleData>] = &[
     },
     FieldParse {
         token: "DistanceScatterWhenJammed",
-        parse: |ini, data, tokens| {
-            parse_real_field(ini, &mut |v| data.distance_scatter_when_jammed = v, tokens)
+        parse: |_, data, tokens| {
+            data.distance_scatter_when_jammed = parse_real_non_eq(tokens)?;
+            Ok(())
         },
     },
     FieldParse {

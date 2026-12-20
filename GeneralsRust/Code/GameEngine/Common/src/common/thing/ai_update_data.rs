@@ -14,7 +14,7 @@ pub const AUTO_ACQUIRE_IDLE_NO: u32 = 0x04;
 pub const AUTO_ACQUIRE_IDLE_NOT_WHILE_ATTACKING: u32 = 0x08;
 pub const AUTO_ACQUIRE_IDLE_ATTACK_BUILDINGS: u32 = 0x10;
 
-const AUTO_ACQUIRE_ENEMIES_NAMES: &[&str] = &[
+pub const AUTO_ACQUIRE_ENEMIES_NAMES: &[&str] = &[
     "YES",
     "STEALTHED",
     "NO",

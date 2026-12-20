@@ -32,22 +32,13 @@ impl CleanupHazardUpdateModuleData {
     }
 }
 
-use crate::object::ini_parse::value_after_optional_eq as required_value;
-
-fn parse_weapon_slot(token: &str) -> Result<WeaponSlotType, INIError> {
-    match token.to_ascii_uppercase().as_str() {
-        "PRIMARY_WEAPON" | "PRIMARY" => Ok(WeaponSlotType::Primary),
-        "SECONDARY_WEAPON" | "SECONDARY" => Ok(WeaponSlotType::Secondary),
-        "TERTIARY_WEAPON" | "TERTIARY" => Ok(WeaponSlotType::Tertiary),
-        _ => Err(INIError::InvalidData),
-    }
-}
+use crate::object::ini_parse::{parse_weapon_slot_str, value_after_optional_eq as required_value};
 
 pub const CLEANUP_HAZARD_UPDATE_FIELDS: &[FieldParse<CleanupHazardUpdateModuleData>] = &[
     FieldParse {
         token: "WeaponSlot",
         parse: |_, data, tokens| {
-            data.weapon_slot = parse_weapon_slot(required_value(tokens)?)?;
+            data.weapon_slot = parse_weapon_slot_str(required_value(tokens)?)?;
             Ok(())
         },
     },

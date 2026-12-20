@@ -39,9 +39,7 @@ fn parse_duration_field(
     tokens: &[&str],
     setter: fn(&mut ProductionUpdateModuleData, u32),
 ) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    let value = INI::parse_duration_unsigned_int(token)?;
-    setter(data, value);
+    setter(data, crate::object::ini_parse::parse_duration_frames_raw(tokens)?);
     Ok(())
 }
 

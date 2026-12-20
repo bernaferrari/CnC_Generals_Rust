@@ -53,7 +53,7 @@ impl MinefieldBehaviorModuleData {
     }
 }
 
-use crate::object::ini_parse::first_non_eq_token as token;
+use crate::object::ini_parse::{first_non_eq_token as token, parse_bool_non_eq};
 
 fn relationship_mask(relationship: Relationship) -> Int {
     1 << (relationship as u8)
@@ -93,17 +93,13 @@ fn parse_detonated_by(
     Ok(())
 }
 
-fn parse_bool_field(out: &mut Bool, tokens: &[&str]) -> Result<(), INIError> {
-    *out = INI::parse_bool(token(tokens)?)?;
-    Ok(())
-}
-
 fn parse_stops_regen_after_creator_dies(
     _ini: &mut INI,
     data: &mut MinefieldBehaviorModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    parse_bool_field(&mut data.stops_regen_after_creator_dies, tokens)
+    data.stops_regen_after_creator_dies = parse_bool_non_eq(tokens)?;
+    Ok(())
 }
 
 fn parse_regenerates(
@@ -111,7 +107,8 @@ fn parse_regenerates(
     data: &mut MinefieldBehaviorModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    parse_bool_field(&mut data.regenerates, tokens)
+    data.regenerates = parse_bool_non_eq(tokens)?;
+    Ok(())
 }
 
 fn parse_workers_detonate(
@@ -119,7 +116,8 @@ fn parse_workers_detonate(
     data: &mut MinefieldBehaviorModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    parse_bool_field(&mut data.workers_detonate, tokens)
+    data.workers_detonate = parse_bool_non_eq(tokens)?;
+    Ok(())
 }
 
 fn parse_creator_death_check_rate(

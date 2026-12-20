@@ -3,7 +3,7 @@
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::thing::module::NameKeyType;
-use game_engine::common::thing::radius_decal_data::{RadiusDecalTemplate, SHADOW_NAMES};
+use game_engine::common::thing::radius_decal_data::RadiusDecalTemplate;
 use generals_game_domain::primitives::{Real, UnsignedInt};
 
 /// INI-configurable data for `SpectreGunshipUpdate`.
@@ -58,33 +58,19 @@ impl SpectreGunshipUpdateModuleData {
     }
 }
 
-use crate::object::ini_parse::first_non_eq_token as required_value;
-
-fn value_tokens<'a>(tokens: &'a [&'a str]) -> impl Iterator<Item = &'a str> + 'a {
-    tokens.iter().copied().filter(|token| *token != "=")
-}
-
-fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
-    INI::parse_duration_unsigned_int(required_value(tokens)?)
-}
-
-fn parse_real(tokens: &[&str]) -> Result<Real, INIError> {
-    INI::parse_real(required_value(tokens)?)
-}
+use crate::object::ini_parse::{
+    first_non_eq_token as required_value, parse_duration_frames_non_eq as parse_duration_frames,
+    parse_real_non_eq as parse_real, resolve_special_power_template_name,
+};
 
 fn parse_special_power_template(
     ini: &mut INI,
     data: &mut SpectreGunshipUpdateModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    let value = required_value(tokens)?;
-    if let Some(definitions) = ini.receiving_special_power_definitions() {
-        data.special_power_template = definitions
-            .find_template(value)
-            .map(|definition| AsciiString::from(definition.name.as_str()));
-        return Ok(());
-    }
-    data.special_power_template = Some(AsciiString::from(value));
+    data.special_power_template =
+        resolve_special_power_template_name(ini, required_value(tokens)?, false)
+            .map(AsciiString::from);
     Ok(())
 }
 
@@ -214,139 +200,16 @@ fn parse_gattling_strafe_fx_particle_system(
     Ok(())
 }
 
-fn parse_radius_decal_texture(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.texture_name = AsciiString::from(required_value(tokens)?);
-    Ok(())
-}
-
-fn parse_radius_decal_style(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let values: Vec<&str> = value_tokens(tokens).collect();
-    if values.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    data.shadow_type = INI::parse_bit_string_32(&values, &SHADOW_NAMES)?;
-    Ok(())
-}
-
-fn parse_radius_decal_opacity_min(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.min_opacity = INI::parse_percent_to_real(required_value(tokens)?)?;
-    data.opacity = data.min_opacity;
-    Ok(())
-}
-
-fn parse_radius_decal_opacity_max(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.max_opacity = INI::parse_percent_to_real(required_value(tokens)?)?;
-    data.opacity = data.max_opacity;
-    Ok(())
-}
-
-fn parse_radius_decal_opacity_throb_time(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.opacity_throb_time = parse_duration_frames(tokens)?;
-    Ok(())
-}
-
-// Local parser retained because `radius_decal_data::parse_radius_decal_color` uses
-// `parse_color_int_ordered` and `str::parse::<u32>`, whereas this module accepts
-// `INI::parse_unsigned_int` and unordered/partial `R:/G:/B:/A:` tokens.
-fn parse_radius_decal_color(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let values: Vec<&str> = value_tokens(tokens).collect();
-    if values.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    if values.len() == 1 {
-        if let Ok(value) = INI::parse_unsigned_int(values[0]) {
-            data.color = value;
-            return Ok(());
-        }
-    }
-
-    let mut r: u8 = 0;
-    let mut g: u8 = 0;
-    let mut b: u8 = 0;
-    let mut a: u8 = 255;
-
-    for token in values {
-        let (key, value) = match token.split_once(':') {
-            Some((k, v)) => (k.trim(), v.trim()),
-            None => ("", token.trim()),
-        };
-        let parsed = value.parse::<u8>().map_err(|_| INIError::InvalidData)?;
-        match key.to_ascii_uppercase().as_str() {
-            "R" => r = parsed,
-            "G" => g = parsed,
-            "B" => b = parsed,
-            "A" => a = parsed,
-            _ => {}
-        }
-    }
-
-    data.color = ((a as u32) << 24) | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
-    Ok(())
-}
-
-fn parse_radius_decal_only_visible(
-    _ini: &mut INI,
-    data: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.only_visible_to_owning_player = INI::parse_bool(required_value(tokens)?)?;
-    Ok(())
-}
-
-const RADIUS_DECAL_TEMPLATE_FIELDS: &[FieldParse<RadiusDecalTemplate>] = &[
-    FieldParse {
-        token: "Texture",
-        parse: parse_radius_decal_texture,
-    },
-    FieldParse {
-        token: "Style",
-        parse: parse_radius_decal_style,
-    },
-    FieldParse {
-        token: "OpacityMin",
-        parse: parse_radius_decal_opacity_min,
-    },
-    FieldParse {
-        token: "OpacityMax",
-        parse: parse_radius_decal_opacity_max,
-    },
-    FieldParse {
-        token: "OpacityThrobTime",
-        parse: parse_radius_decal_opacity_throb_time,
-    },
-    FieldParse {
-        token: "Color",
-        parse: parse_radius_decal_color,
-    },
-    FieldParse {
-        token: "OnlyVisibleToOwningPlayer",
-        parse: parse_radius_decal_only_visible,
-    },
-];
+// Local color parser (via `radius_decal_template_fields!`) is retained because
+// `radius_decal_data::parse_radius_decal_color` uses `parse_color_int_ordered` and
+// `str::parse::<u32>`, whereas this module accepts `INI::parse_unsigned_int` and
+// unordered/partial `R:/G:/B:/A:` tokens.
+const RADIUS_DECAL_TEMPLATE_FIELDS: &[FieldParse<RadiusDecalTemplate>] =
+    radius_decal_template_fields!(
+        skip_eq: true,
+        reject_empty_style: true,
+        single_token_ini_parse: true,
+    );
 
 fn parse_attack_area_decal(
     ini: &mut INI,
@@ -477,17 +340,28 @@ mod tests {
 
     #[test]
     fn spectre_radius_decal_fields_use_cpp_ini_token_handling() {
+        use crate::object::ini_parse::{
+            parse_radius_decal_color_kv, parse_radius_decal_only_visible,
+            parse_radius_decal_opacity_max, parse_radius_decal_opacity_min,
+            parse_radius_decal_opacity_throb_time, parse_radius_decal_texture,
+        };
         let mut decal = RadiusDecalTemplate::default();
         let mut ini = INI::new();
 
-        parse_radius_decal_texture(&mut ini, &mut decal, &["=", "EXSpectreRadius"])
+        parse_radius_decal_texture::<true>(&mut ini, &mut decal, &["=", "EXSpectreRadius"])
             .expect("texture");
-        parse_radius_decal_opacity_min(&mut ini, &mut decal, &["=", "25%"]).expect("min");
-        parse_radius_decal_opacity_max(&mut ini, &mut decal, &["=", "75%"]).expect("max");
-        parse_radius_decal_opacity_throb_time(&mut ini, &mut decal, &["=", "1500ms"]).expect("throb");
-        parse_radius_decal_color(&mut ini, &mut decal, &["=", "R:1", "G:2", "B:3", "A:4"])
-            .expect("color");
-        parse_radius_decal_only_visible(&mut ini, &mut decal, &["=", "Yes"]).expect("visible");
+        parse_radius_decal_opacity_min::<true>(&mut ini, &mut decal, &["=", "25%"]).expect("min");
+        parse_radius_decal_opacity_max::<true>(&mut ini, &mut decal, &["=", "75%"]).expect("max");
+        parse_radius_decal_opacity_throb_time::<true>(&mut ini, &mut decal, &["=", "1500ms"])
+            .expect("throb");
+        parse_radius_decal_color_kv::<true, true>(
+            &mut ini,
+            &mut decal,
+            &["=", "R:1", "G:2", "B:3", "A:4"],
+        )
+        .expect("color");
+        parse_radius_decal_only_visible::<true>(&mut ini, &mut decal, &["=", "Yes"])
+            .expect("visible");
 
         assert_eq!(decal.texture_name.as_str(), "EXSpectreRadius");
         assert!((decal.min_opacity - 0.25).abs() < f32::EPSILON);
@@ -503,8 +377,12 @@ mod tests {
         let mut decal = RadiusDecalTemplate::default();
         let mut ini = INI::new();
 
-        let err = parse_radius_decal_only_visible(&mut ini, &mut decal, &["maybe"])
-            .expect_err("invalid bool");
+        let err = crate::object::ini_parse::parse_radius_decal_only_visible::<true>(
+            &mut ini,
+            &mut decal,
+            &["maybe"],
+        )
+        .expect_err("invalid bool");
         assert!(matches!(err, INIError::InvalidData));
 
         let mut data = SpectreGunshipUpdateModuleData::default();

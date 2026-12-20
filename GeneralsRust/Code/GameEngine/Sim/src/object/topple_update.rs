@@ -96,7 +96,7 @@ pub fn parse_bool_field(
     setter: &mut dyn FnMut(bool),
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    setter(INI::parse_bool(required_value(tokens)?)?);
+    setter(crate::object::ini_parse::parse_bool_non_eq(tokens)?);
     Ok(())
 }
 

@@ -1,7 +1,7 @@
 //! Authored module data for `DumbProjectileBehavior` moved from
 //! `GameLogic/src/object/behavior/dumb_projectile_behavior.rs`.
 
-use crate::kind_of::classic::KindOf;
+use crate::kind_of::classic::parse_kind_of;
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::game_common::{LOGICFRAMES_PER_SECOND, SECONDS_PER_LOGICFRAME_REAL};
 use game_engine::common::ini::ini_fx_list::get_fx_list_store;
@@ -157,77 +157,9 @@ pub fn parse_fx_field(
     Ok(())
 }
 
-fn parse_kind_of_mask(label: &str, _tokens: &[&str]) -> KindOfMaskType {
-    fn parse_kind_of(token: &str) -> Option<KindOf> {
-        let token = token.trim().trim_matches(',').trim();
-        let token = token.strip_prefix("KINDOF_").unwrap_or(token);
-        let token = token.strip_prefix("KINDOF").unwrap_or(token);
-        let upper = token.to_ascii_uppercase();
-
-        match upper.as_str() {
-            "SELECTABLE" => Some(KindOf::Selectable),
-            "UNIT" => Some(KindOf::Unit),
-            "BUILDING" => Some(KindOf::Building),
-            "VEHICLE" => Some(KindOf::Vehicle),
-            "INFANTRY" => Some(KindOf::Infantry),
-            "AIRCRAFT" => Some(KindOf::Aircraft),
-            "DRONE" => Some(KindOf::Drone),
-            "CLIFFJUMPER" | "CLIFF_JUMPER" => Some(KindOf::CliffJumper),
-            "STRUCTURE" => Some(KindOf::Structure),
-            "WEAPON" => Some(KindOf::Weapon),
-            "PROJECTILE" => Some(KindOf::Projectile),
-            "CANSEETHROUGH" | "CAN_SEE_THROUGH" => Some(KindOf::CanSeeThrough),
-            "ALWAYSSELECTABLE" | "ALWAYS_SELECTABLE" => Some(KindOf::AlwaysSelectable),
-            "CRATE" => Some(KindOf::Crate),
-            "RESOURCENODE" | "RESOURCE_NODE" => Some(KindOf::ResourceNode),
-            "DISGUISER" => Some(KindOf::Disguiser),
-            "PORTABLE_STRUCTURE" | "PORTABLESTRUCTURE" => Some(KindOf::PortableStructure),
-            "TECHBUILDING" | "TECH_BUILDING" => Some(KindOf::TechBuilding),
-            "BRIDGE" => Some(KindOf::Bridge),
-            "BARRIER" => Some(KindOf::Barrier),
-            "CIVILIAN" => Some(KindOf::Civilian),
-            "DESTRUCTIBLE" => Some(KindOf::Destructible),
-            "CANCROSSBRIDGES" | "CAN_CROSS_BRIDGES" => Some(KindOf::CanCrossBridges),
-            "AMPHIBIOUS" => Some(KindOf::Amphibious),
-            "AMPHIBIOUSTRANSPORT" | "AMPHIBIOUS_TRANSPORT" => Some(KindOf::AmphibiousTransport),
-            "CAPTURE" | "CAN_CAPTURE" => Some(KindOf::CanCapture),
-            "SABOTEUR" => Some(KindOf::Saboteur),
-            "HACKER" => Some(KindOf::Hacker),
-            "HERO" => Some(KindOf::Hero),
-            "KEYSTRUCTURE" | "KEY_STRUCTURE" => Some(KindOf::KeyStructure),
-            "COMMANDCENTER" | "COMMAND_CENTER" => Some(KindOf::CommandCenter),
-            "POWERPLANT" | "POWER_PLANT" => Some(KindOf::PowerPlant),
-            "REFINERY" => Some(KindOf::Refinery),
-            "FACTORY" => Some(KindOf::Factory),
-            "DEFENSE" => Some(KindOf::Defense),
-            "SHRUBBERY" => Some(KindOf::Shrubbery),
-            "DOZER" => Some(KindOf::Dozer),
-            "HULK" => Some(KindOf::Hulk),
-            "SALVAGER" => Some(KindOf::Salvager),
-            "WEAPONSALVAGER" | "WEAPON_SALVAGER" => Some(KindOf::WeaponSalvager),
-            "ARMORSALVAGER" | "ARMOR_SALVAGER" => Some(KindOf::ArmorSalvager),
-            "AIRCRAFTCARRIER" | "AIRCRAFT_CARRIER" => Some(KindOf::AircraftCarrier),
-            "FSBARRACKS" | "FS_BARRACKS" => Some(KindOf::FSBarracks),
-            "FSWARFACTORY" | "FS_WARFACTORY" => Some(KindOf::FSWarfactory),
-            "FSAIRFIELD" | "FS_AIRFIELD" => Some(KindOf::FSAirfield),
-            "FSINTERNETCENTER" | "FS_INTERNET_CENTER" => Some(KindOf::FSInternetCenter),
-            "FSPOWER" | "FS_POWER" => Some(KindOf::FSPower),
-            "FSSUPPLYDROPZONE" | "FS_SUPPLY_DROPZONE" => Some(KindOf::FSSupplyDropzone),
-            "FSSUPPLYCENTER" | "FS_SUPPLY_CENTER" => Some(KindOf::FSSupplyCenter),
-            "FSSUPERWEAPON" | "FS_SUPERWEAPON" => Some(KindOf::FSSuperweapon),
-            "FSSTRATEGYCENTER" | "FS_STRATEGY_CENTER" => Some(KindOf::FSStrategyCenter),
-            "COUNTSFORVICTORY" | "COUNTS_FOR_VICTORY" => Some(KindOf::CountsForVictory),
-            "MINE" => Some(KindOf::Mine),
-            "CAN_BE_REPULSED" | "CANBEREPULSED" => Some(KindOf::CanBeRepulsed),
-            "EMP_HARDENED" | "EMPHARDENED" => Some(KindOf::EmpHardened),
-            "SPAWNS_ARE_THE_WEAPONS" | "SPAWNSARETHEWEAPONS" => Some(KindOf::SpawnsAreTheWeapons),
-            "IGNORE_DOCKING_BONES" | "IGNOREDOCKINGBONES" => Some(KindOf::IgnoreDockingBones),
-            _ => None,
-        }
-    }
-
+fn parse_kind_of_mask(label: &str, tokens: &[&str]) -> KindOfMaskType {
     let mut mask: KindOfMaskType = 0;
-    for token in _tokens.iter().copied().filter(|t| *t != "=") {
+    for token in tokens.iter().copied().filter(|t| *t != "=") {
         if token == label {
             continue;
         }

@@ -6,21 +6,17 @@ use game_engine::common::game_common::LOGICFRAMES_PER_SECOND;
 use game_engine::common::global_data;
 use game_engine::common::ini::{FieldParse, INI, INIError, INILoadType};
 use game_engine::common::thing::ai_update_data::{
-    AI_UPDATE_FIELDS, AIUpdateModuleData, LocomotorSetType, TurretAIData,
+    AI_UPDATE_FIELDS, AIUpdateModuleData, AUTO_ACQUIRE_ENEMIES_NAMES, LocomotorSetType,
+    TurretAIData,
 };
 use game_engine::common::thing::module::{ModuleData, NameKeyType};
 use generals_game_domain::primitives::{Bool, Int, Real, UnsignedInt};
 use std::any::Any;
 
-const AUTO_ACQUIRE_ENEMIES_NAMES: &[&str] = &[
-    "YES",
-    "STEALTHED",
-    "NO",
-    "NOTWHILEATTACKING",
-    "ATTACK_BUILDINGS",
-];
-
-use crate::object::ini_parse::first_non_eq_token as required_value;
+use crate::object::ini_parse::{
+    first_non_eq_token as required_value, parse_bool_non_eq, parse_duration_frames_non_eq,
+    parse_int_non_eq, parse_real_non_eq,
+};
 
 fn value_tokens<'a>(tokens: &'a [&'a str]) -> Vec<&'a str> {
     tokens
@@ -59,20 +55,17 @@ fn parse_duration_field(
     setter: &mut dyn FnMut(UnsignedInt),
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_duration_unsigned_int(token)?);
+    setter(parse_duration_frames_non_eq(tokens)?);
     Ok(())
 }
 
 fn parse_bool_field(setter: &mut dyn FnMut(Bool), tokens: &[&str]) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_bool(token)?);
+    setter(parse_bool_non_eq(tokens)?);
     Ok(())
 }
 
 fn parse_real_field(setter: &mut dyn FnMut(Real), tokens: &[&str]) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_real(token)?);
+    setter(parse_real_non_eq(tokens)?);
     Ok(())
 }
 
@@ -86,8 +79,7 @@ fn parse_unsigned_int_field(
 }
 
 fn parse_int_field(setter: &mut dyn FnMut(Int), tokens: &[&str]) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_int(token)?);
+    setter(parse_int_non_eq(tokens)?);
     Ok(())
 }
 
