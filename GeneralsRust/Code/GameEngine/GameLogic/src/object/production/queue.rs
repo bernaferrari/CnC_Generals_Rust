@@ -291,7 +291,10 @@ impl BuildQueue {
             return Err("Invalid destination index".to_string());
         }
 
-        let entry = self.queue.remove(from_index).unwrap();
+        let entry = self
+            .queue
+            .remove(from_index)
+            .ok_or_else(|| "Invalid source index".to_string())?;
         self.queue.insert(to_index, entry);
         self.update_indices();
 

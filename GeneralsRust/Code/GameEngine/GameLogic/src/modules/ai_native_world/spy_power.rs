@@ -5,13 +5,10 @@ use game_engine::common::thing::module::Module;
 
 fn spy(module: &mut dyn Module) -> Option<&mut SpyVisionUpdate> {
     if module.as_any().is::<SpyVisionUpdateModule>() {
-        Some(
-            module
-                .as_any_mut()
-                .downcast_mut::<SpyVisionUpdateModule>()
-                .unwrap()
-                .behavior_mut(),
-        )
+        module
+            .as_any_mut()
+            .downcast_mut::<SpyVisionUpdateModule>()
+            .map(SpyVisionUpdateModule::behavior_mut)
     } else {
         module.as_any_mut().downcast_mut::<SpyVisionUpdate>()
     }
@@ -158,8 +155,9 @@ impl BorrowedAiWorld<'_> {
     pub(super) fn validate_spy_edge(&self, owner: &Arc<RwLock<Object>>) -> Result<(), String> {
         for entry in self.spy_modules(owner)? {
             let (proxy, active, mask) = entry
-                .try_with_module(|module| spy(module).unwrap().owned_observation())
-                .ok_or("SpyVision module already borrowed or poisoned")??;
+                .try_with_module(|module| spy(module).map(|s| s.owned_observation()))
+                .ok_or("SpyVision module already borrowed or poisoned")?
+                .ok_or("owner has no concrete SpyVision module")??;
             self
                 .update_scheduler
                 .validate_owned_update_wake(&proxy)?;
@@ -197,14 +195,16 @@ impl BorrowedAiWorld<'_> {
         let deadline = if disabled { u32::MAX } else { 0 };
         for entry in self.spy_modules(owner)? {
             let (proxy, active, mask) = entry
-                .try_with_module(|module| spy(module).unwrap().owned_observation())
-                .ok_or("SpyVision module already borrowed or poisoned")??;
+                .try_with_module(|module| spy(module).map(|s| s.owned_observation()))
+                .ok_or("SpyVision module already borrowed or poisoned")?
+                .ok_or("owner has no concrete SpyVision module")??;
             if active && deadline > now {
                 self.change_spy_vision(owner, mask, false)?;
             }
             entry
-                .try_with_module(|module| spy(module).unwrap().finish_disabled_at(deadline, now))
-                .ok_or("SpyVision module already borrowed or poisoned")?;
+                .try_with_module(|module| spy(module).map(|s| s.finish_disabled_at(deadline, now)))
+                .ok_or("SpyVision module already borrowed or poisoned")?
+                .ok_or("owner has no concrete SpyVision module")?;
             let wake = if deadline > now {
                 deadline
             } else {
@@ -230,19 +230,22 @@ impl BorrowedAiWorld<'_> {
         self.validate_spy_edge(owner)?;
         for entry in self.spy_modules(owner)? {
             let (_, _, mask) = entry
-                .try_with_module(|module| spy(module).unwrap().owned_observation())
-                .ok_or("SpyVision module already borrowed or poisoned")??;
+                .try_with_module(|module| spy(module).map(|s| s.owned_observation()))
+                .ok_or("SpyVision module already borrowed or poisoned")?
+                .ok_or("owner has no concrete SpyVision module")??;
             self.validate_spy_targets(owner, mask)?;
         }
         let now = self.services.frame;
         for entry in self.spy_modules(owner)? {
             let (proxy, _, mask) = entry
-                .try_with_module(|module| spy(module).unwrap().owned_observation())
-                .ok_or("SpyVision module already borrowed or poisoned")??;
+                .try_with_module(|module| spy(module).map(|s| s.owned_observation()))
+                .ok_or("SpyVision module already borrowed or poisoned")?
+                .ok_or("owner has no concrete SpyVision module")??;
             self.change_spy_vision(owner, mask, true)?;
             entry
-                .try_with_module(|module| spy(module).unwrap().finish_activation_at(duration, now))
-                .ok_or("SpyVision module already borrowed or poisoned")?;
+                .try_with_module(|module| spy(module).map(|s| s.finish_activation_at(duration, now)))
+                .ok_or("SpyVision module already borrowed or poisoned")?
+                .ok_or("owner has no concrete SpyVision module")?;
             let wake = if duration == 0 {
                 0x3fff_ffff
             } else {

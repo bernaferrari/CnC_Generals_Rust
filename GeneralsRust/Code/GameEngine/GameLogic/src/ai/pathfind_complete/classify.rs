@@ -116,7 +116,9 @@ impl PathfindingSystem {
 
         // Walk original path reverse; stop at first blocked node.
         let mut start_node_idx = 0usize; // exclusive upper for patchable nodes
-        let mut goal_pos = *original_waypoints.last().unwrap();
+        let Some(mut goal_pos) = original_waypoints.last().copied() else {
+            return PathResult::none();
+        };
         let mut goal_delta = {
             let dx = goal_pos.x - from.x;
             let dy = goal_pos.y - from.y;

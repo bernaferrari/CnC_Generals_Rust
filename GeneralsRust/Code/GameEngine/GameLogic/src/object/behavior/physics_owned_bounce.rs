@@ -21,11 +21,10 @@ impl PhysicsBehaviorUpdate {
         };
         let state = &mut self.physics_handle.state;
         step.active_velocity_z = state.vel.z;
-        let mut position = step
+        let initial_transform = step
             .transform
-            .ok_or("bounce outer transform absent")?
-            .w_axis
-            .truncate();
+            .ok_or("bounce outer transform absent")?;
+        let mut position = initial_transform.w_axis.truncate();
         position.z = bounce.movement_z;
         Self::clamp_ground(&mut state.vel, &mut position, bounce.ground);
         state.vel_mag = INVALID_VEL_MAG;
@@ -34,10 +33,11 @@ impl PhysicsBehaviorUpdate {
             owner.clear_model_condition_state(MODELCONDITION_STUNNED_FLAILING);
             owner.set_model_condition_state(MODELCONDITION_STUNNED);
         }
-        let mut transform = step.transform.unwrap();
-        if bounce.force.is_some() {
-            transform = owner.get_transform_matrix();
-        }
+        let mut transform = if bounce.force.is_some() {
+            owner.get_transform_matrix()
+        } else {
+            initial_transform
+        };
         transform.w_axis = position.extend(1.0);
         step.transform = Some(transform);
         Ok(())

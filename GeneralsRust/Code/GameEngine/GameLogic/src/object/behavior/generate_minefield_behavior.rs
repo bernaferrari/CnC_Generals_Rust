@@ -912,10 +912,9 @@ impl GenerateMinefieldBehavior {
         // Determine mine template to use
         let mine_template = {
             let config = self.config.read();
-            if self.state.upgraded && config.mine_name_upgraded.is_some() {
-                config.mine_name_upgraded.as_ref().unwrap().clone()
-            } else {
-                config.mine_name.clone()
+            match (self.state.upgraded, config.mine_name_upgraded.as_ref()) {
+                (true, Some(upgraded)) => upgraded.clone(),
+                _ => config.mine_name.clone(),
             }
         };
 

@@ -386,7 +386,7 @@ impl ProductionUpdateBehavior {
             .iter()
             .position(|p| p.get_production_id() == production_id)
         {
-            let production = self.production_queue.remove(index).unwrap();
+            let production = self.production_queue.remove(index)?;
             self.remove_from_production_queue_internal();
             Some(production)
         } else {
@@ -402,7 +402,7 @@ impl ProductionUpdateBehavior {
             p.get_production_type() == ProductionType::Upgrade
                 && p.get_upgrade_name() == Some(upgrade_name)
         }) {
-            let production = self.production_queue.remove(index).unwrap();
+            let production = self.production_queue.remove(index)?;
             self.remove_from_production_queue_internal();
             Some(production)
         } else {

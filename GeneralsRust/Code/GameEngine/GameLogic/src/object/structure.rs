@@ -644,8 +644,9 @@ impl Structure {
 
                 if current_item.progress >= 1.0 {
                     // Item completed
-                    let completed_item = self.production_queue.pop_front().unwrap();
-                    self.spawn_produced_item(completed_item)?;
+                    if let Some(completed_item) = self.production_queue.pop_front() {
+                        self.spawn_produced_item(completed_item)?;
+                    }
                 }
             }
         }

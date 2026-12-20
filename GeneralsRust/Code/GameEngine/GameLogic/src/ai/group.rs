@@ -1241,7 +1241,9 @@ impl AIGroup {
         let far_enough_sqr = (PATH_DIAMETER_IN_CELLS * PATHFIND_CELL_SIZE_F)
             * (PATH_DIAMETER_IN_CELLS * PATHFIND_CELL_SIZE_F);
         let start_point = path[0];
-        let end_point = *path.last().unwrap();
+        let Some(&end_point) = path.last() else {
+            return false;
+        };
         let Some(start_node) = path.iter().find(|n| {
             let dx = n.x - start_point.x;
             let dy = n.y - start_point.y;
@@ -1393,9 +1395,10 @@ impl AIGroup {
         const PATH_DIAMETER_IN_CELLS: f32 = 6.0;
         let far_enough_sqr = (PATH_DIAMETER_IN_CELLS * PATHFIND_CELL_SIZE_F)
             * (PATH_DIAMETER_IN_CELLS * PATHFIND_CELL_SIZE_F);
-        let (start_node, end_point) = if let Some(path) = path.filter(|p| p.len() >= 2) {
+        let (start_node, end_point) = if let Some((path, &end_point)) =
+            path.filter(|p| p.len() >= 2).and_then(|p| Some((p, p.last()?)))
+        {
             let start_point = path[0];
-            let end_point = *path.last().unwrap();
             let start = path.iter().find(|n| {
                 let dx = n.x - start_point.x;
                 let dy = n.y - start_point.y;

@@ -159,13 +159,11 @@ impl FireWeaponUpdate {
     /// 4. Object is not under construction
     /// 5. If exclusive_weapon_delay > 0: another weapon hasn't fired recently
     fn is_okay_to_fire(&mut self) -> Bool {
-        // Check if we have a weapon
-        if self.weapon.is_none() {
+        // Check if we have a weapon and its status (mutable owner: hq-2qedt.77)
+        let Some(weapon) = self.weapon.as_mut() else {
             return false;
-        }
-
-        // Check weapon status (mutable owner: hq-2qedt.77)
-        if self.weapon.as_mut().unwrap().observe_status() != WeaponStatus::ReadyToFire {
+        };
+        if weapon.observe_status() != WeaponStatus::ReadyToFire {
             return false;
         }
 

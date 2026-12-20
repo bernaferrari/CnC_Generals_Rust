@@ -984,17 +984,16 @@ impl UpdateModuleInterface for ParticleUplinkCannonUpdate {
                     let cx_height = height * data.swath_of_death_amplitude;
 
                     // Calculate vector from building to initial target
-                    let building_pos = *(if self.object_id == crate::common::INVALID_ID {
+                    let Some(building_arc) = (if self.object_id == crate::common::INVALID_ID {
                         None
                     } else {
                         crate::helpers::TheGameLogic::find_object_by_id(self.object_id).or_else(
                             || crate::object::registry::OBJECT_REGISTRY.get_object(self.object_id),
                         )
-                    })
-                    .unwrap()
-                    .read()
-                    .unwrap()
-                    .get_position();
+                    }) else {
+                        return UpdateSleepTime::None;
+                    };
+                    let building_pos = *crate::read_or_recover(&building_arc).get_position();
                     let building_to_initial_target_vector = (
                         self.initial_target_position.x - building_pos.x,
                         self.initial_target_position.y - building_pos.y,

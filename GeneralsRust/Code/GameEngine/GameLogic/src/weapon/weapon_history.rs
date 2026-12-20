@@ -23,11 +23,12 @@ impl WeaponHistories {
         {
             return &mut self.rows[index];
         }
+        let index = self.rows.len();
         self.rows.push(WeaponHistory {
             identity: template.history_identity().clone(),
             hits: VecDeque::new(),
         });
-        self.rows.last_mut().unwrap()
+        &mut self.rows[index]
     }
     pub(super) fn trim(&mut self, template: &WeaponTemplate, frame: u32, limit: u32) {
         let row = self.row_mut(template);

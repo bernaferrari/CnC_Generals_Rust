@@ -688,7 +688,9 @@ impl PhysicsEngine {
         let mut sorted_ids: Vec<_> = self.physics_objects.keys().copied().collect();
         sorted_ids.sort();
         for object_id in &sorted_ids {
-            let physics_state = self.physics_objects.get(object_id).unwrap();
+            let Some(physics_state) = self.physics_objects.get(object_id) else {
+                continue;
+            };
             if let Ok(mut state) = physics_state.write() {
                 if !state.enabled {
                     continue;

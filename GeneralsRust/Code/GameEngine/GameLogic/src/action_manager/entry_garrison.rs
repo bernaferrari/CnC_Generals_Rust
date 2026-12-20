@@ -224,12 +224,10 @@ impl TheActionManager {
             None => None,
         };
         let redirected = child_owner.as_ref().and_then(|child| child.get_contain());
-        let admission_owner = if redirected.is_some() {
-            child_owner.as_deref().unwrap()
-        } else {
-            object_to_enter
+        let (admission_owner, contain) = match (child_owner.as_deref(), redirected) {
+            (Some(child), Some(redirected_contain)) => (child, redirected_contain),
+            _ => (object_to_enter, contain),
         };
-        let contain = redirected.unwrap_or(contain);
         let Ok(contain_guard) = contain.lock() else {
             return false;
         };

@@ -196,7 +196,7 @@ impl RankInfo {
         if self.next_override.is_some() {
             self.next_override
                 .as_mut()
-                .unwrap()
+                .expect("next_override verified Some")
                 .get_final_override_mut()
         } else {
             self

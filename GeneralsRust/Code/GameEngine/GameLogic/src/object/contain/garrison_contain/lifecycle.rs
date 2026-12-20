@@ -343,9 +343,10 @@ impl GarrisonContain {
                     .with_owner_object(|owner| owner.get_controlling_player())
                     .flatten();
                 if detected
-                    || (apparent.is_some()
-                        && controlling.is_some()
-                        && Arc::ptr_eq(apparent.as_ref().unwrap(), controlling.as_ref().unwrap()))
+                    || matches!(
+                        (apparent.as_ref(), controlling.as_ref()),
+                        (Some(a), Some(c)) if Arc::ptr_eq(a, c)
+                    )
                 {
                     set_model_garrisoned = true;
                 }

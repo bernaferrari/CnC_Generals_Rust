@@ -391,7 +391,7 @@ impl UnitAIUpdate {
                     .components
                     .dozer_ai
                     .as_mut()
-                    .unwrap()
+                    .ok_or("Dozer deletion component absent")?
                     .cancel_task_bookkeeping_owned(task)?;
                 self.execute_dozer_delete_idle_with_world(task, world)
                     .map_err(|e| e.to_string())?;

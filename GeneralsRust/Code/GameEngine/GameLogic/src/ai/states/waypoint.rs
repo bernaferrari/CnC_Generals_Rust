@@ -621,9 +621,10 @@ impl AIFollowWaypointPathAsTeamState {
             if let Some(ai) = borrowed.as_mut() {
                 *ai
             } else {
-                locked_ai = ai_arc
+                let ai_arc = ai_arc
                     .as_ref()
-                    .unwrap()
+                    .ok_or_else(|| "follow waypoint path missing AIUpdateInterface".to_string())?;
+                locked_ai = ai_arc
                     .lock()
                     .map_err(|_| "follow waypoint path AI lock poisoned".to_string())?;
                 &mut crate::modules::ai_state_runtime::AiUpdateRuntimeAdapter(&mut *locked_ai)
@@ -1512,9 +1513,10 @@ impl AIFollowWaypointPathAsIndividualsState {
             if let Some(ai) = borrowed.as_mut() {
                 *ai
             } else {
-                locked_ai = ai_arc
+                let ai_arc = ai_arc
                     .as_ref()
-                    .unwrap()
+                    .ok_or_else(|| "follow waypoint path missing AIUpdateInterface".to_string())?;
+                locked_ai = ai_arc
                     .lock()
                     .map_err(|_| "follow waypoint path AI lock poisoned".to_string())?;
                 &mut crate::modules::ai_state_runtime::AiUpdateRuntimeAdapter(&mut *locked_ai)

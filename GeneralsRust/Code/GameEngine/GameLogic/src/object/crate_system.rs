@@ -116,9 +116,14 @@ impl CrateSystem {
         }
 
         template.name = name.clone();
-        self.templates.insert(name.clone(), template);
         self.template_order.push(name.clone());
-        self.templates.get_mut(&name).unwrap()
+        match self.templates.entry(name) {
+            std::collections::hash_map::Entry::Occupied(mut occupied) => {
+                occupied.insert(template);
+                occupied.into_mut()
+            }
+            std::collections::hash_map::Entry::Vacant(vacant) => vacant.insert(template),
+        }
     }
 
     /// Create a new crate template override based on an existing entry.

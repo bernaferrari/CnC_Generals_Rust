@@ -342,7 +342,9 @@ impl GameLogicDispatch {
             }
 
             // Remove from queue
-            let queued = self.queue.pop_front().unwrap();
+            let Some(queued) = self.queue.pop_front() else {
+                break;
+            };
             commands_to_process.push(queued);
         }
 

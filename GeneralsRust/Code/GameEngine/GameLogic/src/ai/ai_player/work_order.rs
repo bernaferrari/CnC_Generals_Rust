@@ -45,11 +45,10 @@ impl WorkOrder {
             return Ok(());
         }
 
-        if self.factory_id.is_none() {
+        let Some(factory_id) = self.factory_id else {
             // C++ parity: if m_factoryID == INVALID_ID, return immediately (valid)
             return Ok(());
-        }
-        let factory_id = self.factory_id.unwrap();
+        };
 
         // C++ parity: TheGameLogic->findObjectByID(m_factoryID)
         // C++ parity: factory == NULL -> m_factoryID = INVALID_ID

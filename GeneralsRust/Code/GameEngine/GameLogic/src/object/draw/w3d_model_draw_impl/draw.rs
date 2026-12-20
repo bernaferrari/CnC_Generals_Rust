@@ -28,12 +28,17 @@ fn project_model_data_mut(data: &mut dyn ModuleData) -> &mut W3DModelDrawModuleD
     macro_rules! project {
         ($ty:ty, $($field:ident).+) => {
             if any.is::<$ty>() {
-                return &mut any.downcast_mut::<$ty>().unwrap().$($field).+;
+                return &mut any
+                    .downcast_mut::<$ty>()
+                    .expect("type verified via Any::is")
+                    .$($field).+;
             }
         };
     }
     if any.is::<W3DModelDrawModuleData>() {
-        return any.downcast_mut::<W3DModelDrawModuleData>().unwrap();
+        return any
+            .downcast_mut::<W3DModelDrawModuleData>()
+            .expect("type verified via Any::is");
     }
     project!(super::W3DDependencyModelDrawModuleData, base);
     project!(super::W3DScienceModelDrawModuleData, base);

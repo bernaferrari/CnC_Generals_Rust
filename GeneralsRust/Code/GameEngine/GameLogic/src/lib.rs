@@ -13,6 +13,7 @@
 #![allow(private_interfaces)]
 #![allow(unused_parens)]
 #![allow(unreachable_patterns)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
 //! Game Logic System - Rust Implementation
 //!

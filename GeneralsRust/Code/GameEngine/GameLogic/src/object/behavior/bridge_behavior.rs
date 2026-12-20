@@ -1356,18 +1356,13 @@ impl DamageModuleInterface for BridgeBehavior {
         let position = self.with_object(|me_read| *me_read.get_position())?;
 
         let bridge = self.find_bridge_at_position(&position)?;
-        let bridge_template = if let Some(ref bridge_ref) = bridge {
-            self.get_bridge_template(bridge_ref)?
-        } else {
+        let Some(ref bridge_ref) = bridge else {
             return Err("BridgeBehavior: Unable to find bridge".into());
         };
-
-        if bridge_template.is_none() {
+        let bridge_template = self.get_bridge_template(bridge_ref)?;
+        let Some(ref template_ref) = bridge_template else {
             return Err("BridgeBehavior: Unable to find bridge template".into());
-        }
-
-        let template_ref = bridge_template.as_ref().unwrap();
-        let bridge_ref = bridge.as_ref().unwrap();
+        };
 
         // Determine if we got repaired (old state was worse than new state) or damaged
         let got_repaired = is_condition_worse(old_state, new_state);

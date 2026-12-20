@@ -640,7 +640,7 @@ pub(crate) fn replace_ai_integration_for_world_boundary(
 /// Initialize global AI integration manager
 pub fn initialize_ai_integration() -> Result<(), AiError> {
     let slot = ai_integration_slot();
-    let mut manager_guard = slot.write().unwrap();
+    let mut manager_guard = crate::write_or_recover(&slot);
     let mut manager = AiIntegrationManager::new();
     manager.initialize()?;
     *manager_guard = Some(manager);
@@ -654,7 +654,7 @@ pub fn with_ai_integration<F, R>(f: F) -> Option<R>
 where
     F: FnOnce(&AiIntegrationManager) -> R,
 {
-    ai_integration_slot().read().unwrap().as_ref().map(f)
+    crate::read_or_recover(&ai_integration_slot()).as_ref().map(f)
 }
 
 /// Get mutable reference to global AI integration manager
@@ -662,7 +662,7 @@ pub fn with_ai_integration_mut<F, R>(f: F) -> Option<R>
 where
     F: FnOnce(&mut AiIntegrationManager) -> R,
 {
-    ai_integration_slot().write().unwrap().as_mut().map(f)
+    crate::write_or_recover(&ai_integration_slot()).as_mut().map(f)
 }
 
 /// Handle that implements Common `AIPlayerInterface` by forwarding into the

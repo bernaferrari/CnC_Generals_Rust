@@ -430,7 +430,7 @@ impl SpawnBehavior {
             new_spawn = Some(spawn_obj);
         }
 
-        let new_spawn = new_spawn.unwrap();
+        let new_spawn = new_spawn.ok_or("Spawn object was not created")?;
 
         // Set producer relationship
         {

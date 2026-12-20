@@ -1385,34 +1385,35 @@ impl GameInitializer {
                     }
 
                     if let Some(skirmish_idx) = civ_index {
-                        let qual_template_player_name = {
-                            let skirmish_side =
-                                sides_guard.get_skirmish_side_info(skirmish_idx).unwrap();
-                            format!(
-                                "{}{}",
-                                skirmish_side.get_dict().get_ascii_string(key_player_name()),
-                                player.mp_start_index
-                            )
-                        };
-
-                        let duplicated_scripts = if let Some(skirmish_side) =
-                            sides_guard.get_skirmish_side_info_mut(skirmish_idx)
-                        {
-                            let scripts = skirmish_side.get_script_list().map(|scripts| {
-                                scripts.duplicate_and_qualify(
-                                    &qualifier,
-                                    &qual_template_player_name,
-                                    &player_name,
+                        if let Some(qual_template_player_name) = sides_guard
+                            .get_skirmish_side_info(skirmish_idx)
+                            .map(|skirmish_side| {
+                                format!(
+                                    "{}{}",
+                                    skirmish_side.get_dict().get_ascii_string(key_player_name()),
+                                    player.mp_start_index
                                 )
-                            });
-                            skirmish_side.set_script_list(None);
-                            scripts
-                        } else {
-                            None
-                        };
-                        if let Some(scripts) = duplicated_scripts {
-                            if let Some(side_info) = sides_guard.get_side_info_mut(side_index) {
-                                side_info.set_script_list(Some(scripts));
+                            })
+                        {
+                            let duplicated_scripts = if let Some(skirmish_side) =
+                                sides_guard.get_skirmish_side_info_mut(skirmish_idx)
+                            {
+                                let scripts = skirmish_side.get_script_list().map(|scripts| {
+                                    scripts.duplicate_and_qualify(
+                                        &qualifier,
+                                        &qual_template_player_name,
+                                        &player_name,
+                                    )
+                                });
+                                skirmish_side.set_script_list(None);
+                                scripts
+                            } else {
+                                None
+                            };
+                            if let Some(scripts) = duplicated_scripts {
+                                if let Some(side_info) = sides_guard.get_side_info_mut(side_index) {
+                                    side_info.set_script_list(Some(scripts));
+                                }
                             }
                         }
                     }
@@ -1446,13 +1447,17 @@ impl GameInitializer {
                 continue;
             };
 
-            let qual_template_player_name = {
-                let skirmish_side = sides_guard.get_skirmish_side_info(skirmish_index).unwrap();
-                format!(
-                    "{}{}",
-                    skirmish_side.get_dict().get_ascii_string(key_player_name()),
-                    player.mp_start_index
-                )
+            let Some(qual_template_player_name) = sides_guard
+                .get_skirmish_side_info(skirmish_index)
+                .map(|skirmish_side| {
+                    format!(
+                        "{}{}",
+                        skirmish_side.get_dict().get_ascii_string(key_player_name()),
+                        player.mp_start_index
+                    )
+                })
+            else {
+                continue;
             };
 
             let duplicated_scripts = if let Some(skirmish_side) =
@@ -1491,9 +1496,11 @@ impl GameInitializer {
                 }
             }
 
-            let original_player_name = {
-                let skirmish_side = sides_guard.get_skirmish_side_info(skirmish_index).unwrap();
-                skirmish_side.get_dict().get_ascii_string(key_player_name())
+            let Some(original_player_name) = sides_guard
+                .get_skirmish_side_info(skirmish_index)
+                .map(|skirmish_side| skirmish_side.get_dict().get_ascii_string(key_player_name()))
+            else {
+                continue;
             };
 
             for team_idx in 0..sides_guard.get_num_skirmish_teams() {
@@ -1598,7 +1605,7 @@ impl GameInitializer {
         };
 
         let published_team_factory = get_team_factory();
-        let mut team_factory = published_team_factory.lock().unwrap();
+        let mut team_factory = crate::unwrap_lock_result(published_team_factory.lock());
         team_factory.reset();
 
         for index in 0..sides_guard.get_num_teams() {
