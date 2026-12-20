@@ -1568,7 +1568,8 @@ impl PresentationFrame {
         let local_science_purchase_points = local.map(|p| p.science_purchase_points).unwrap_or(0);
         let local_rank_progress_percent = {
             use crate::game_logic::host_rank_ui_residual::{RankSkillStateResidual, rank_progress_percent_residual};
-            let ranks = logic.world_services.common().ini.rank.read();
+            let rank_catalog = logic.world_services.common().ini.rank_handle();
+            let ranks = rank_catalog.read();
             let state = RankSkillStateResidual {
                 rank_level: local_rank_level,
                 skill_points: local_skill_points,
@@ -2215,7 +2216,8 @@ impl PresentationFrame {
             money_audio_receipts: logic.economy_events.take_money_audio(),
             // C++ TheAudio->getMiscAudio() of the engine that owns this match.
             money_audio_event_names: {
-                let misc = logic.world_services.common().ini.misc_audio.read();
+                let misc_catalog = logic.world_services.common().ini.misc_audio_handle();
+                let misc = misc_catalog.read();
                 [crate::game_logic::host_economy_log::HostMoneyAudio::Withdraw, crate::game_logic::host_economy_log::HostMoneyAudio::Deposit].map(|kind| {
                     crate::game_logic::host_economy_log::resolve_misc_audio_event(
                         &misc,
@@ -2224,7 +2226,8 @@ impl PresentationFrame {
                 })
             },
             disable_audio_receipts: {
-                let misc = logic.world_services.common().ini.misc_audio.read();
+                let misc_catalog = logic.world_services.common().ini.misc_audio_handle();
+                let misc = misc_catalog.read();
                 logic
                     .health_events
                     .take_disable_audio()

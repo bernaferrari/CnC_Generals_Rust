@@ -6,7 +6,7 @@
 // ladder and its main expansion loop, the examineCellsCallback line seed,
 // path reconstruction and checkChangeLayers.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Mutex;
 
 use super::cell::{
@@ -105,8 +105,11 @@ pub struct SearchPathNode {
 /// A* pathfinding algorithm implementation
 /// Matches C++ Pathfinder::internalFindPath() at AIPathfind.cpp:6438-6694
 pub struct AStarPathfinder {
-    /// C++ `Pathfinder::m_map` — LAYER_GROUND cells.
-    pub(crate) grid: Vec<Vec<PathfindCell>>,
+    /// C++ `Pathfinder::m_map` — LAYER_GROUND cells flattened column-major
+    /// (`idx = x * height + y`): one contiguous allocation where each x column
+    /// stays a contiguous slice exactly as in the nested layout, so the
+    /// expansion loop's 3-column prefetch still fetches linear memory.
+    pub(crate) grid: Vec<PathfindCell>,
     /// C++ `Pathfinder::m_layers[layer]` — elevated layer cells, lazy-allocated
     /// and indexed directly by `PathfindLayerEnum as usize` (0..=15).
     /// Missing slot / CELL_IMPASSABLE → C++ `PathfindLayer::getCell` returns NULL
@@ -114,13 +117,20 @@ pub struct AStarPathfinder {
     layer_grids: [Option<Vec<Vec<Option<PathfindCell>>>>; LAYER_GRID_SLOTS],
     pub(crate) width: usize,
     pub(crate) height: usize,
-    /// Cell -> owning obstacle object id (C++ PathfindCellInfo::obstacleID).
-    /// Keyed by (x, y, layer) so Top/Ground obstacles are independent.
-    pub(crate) obstacle_owners: HashMap<(i32, i32, u8), u32>,
-    /// C++ PathfindCellInfo::m_obstacleIsFence.
-    pub(crate) obstacle_fence: HashSet<(i32, i32, u8)>,
-    /// C++ PathfindCellInfo::m_obstacleIsTransparent (KINDOF_CAN_SEE_THROUGH).
-    pub(crate) obstacle_transparent: HashSet<(i32, i32, u8)>,
+    /// Contiguous ground-layer obstacle facts parallel to `grid`
+    /// (C++ PathfindCellInfo::obstacleID / m_obstacleIsFence /
+    /// m_obstacleIsTransparent). Presence is a flag bit, so even a zero
+    /// ObjectID cannot alias with absence.
+    pub(crate) ground_obstacles: Vec<super::cell::CellObstacle>,
+    /// Elevated-layer obstacle facts (bridges/walls are a tiny minority of
+    /// cells, so a hash table beats dense storage here).
+    pub(crate) layer_obstacles: rustc_hash::FxHashMap<(i32, i32, u8), super::cell::CellObstacle>,
+    /// Live count of fence-flagged cells across both obstacle tables, so the
+    /// crusher fast path can skip all fence work when no fence exists.
+    pub(crate) fence_cell_count: usize,
+    /// Live count of occupied obstacle cells across both tables, so the
+    /// owner-ignore fast path can skip lookups when nothing is owned.
+    pub(crate) obstacle_cell_count: usize,
     /// Ground cells with a stamped connection to an elevated layer, in
     /// ground-grid visitation order (x, then y).
     pub(super) ground_connections: BTreeSet<GridCoord>,
@@ -147,7 +157,8 @@ pub struct AStarPathfinder {
 
 impl AStarPathfinder {
     pub fn new(width: usize, height: usize) -> Self {
-        let grid = vec![vec![PathfindCell::new(); height]; width];
+        let cells = width.saturating_mul(height);
+        let grid = vec![PathfindCell::new(); cells];
         let zone_blocks_wide = width.div_ceil(Self::ZONE_BLOCK_SIZE as usize);
         let zone_blocks_high = height.div_ceil(Self::ZONE_BLOCK_SIZE as usize);
         Self {
@@ -155,9 +166,10 @@ impl AStarPathfinder {
             layer_grids: std::array::from_fn(|_| None),
             width,
             height,
-            obstacle_owners: HashMap::new(),
-            obstacle_fence: HashSet::new(),
-            obstacle_transparent: HashSet::new(),
+            ground_obstacles: vec![super::cell::CellObstacle::default(); cells],
+            layer_obstacles: rustc_hash::FxHashMap::default(),
+            fence_cell_count: 0,
+            obstacle_cell_count: 0,
             ground_connections: BTreeSet::new(),
             zone_generation: 0,
             hier_zone_cache: None,
@@ -171,15 +183,16 @@ impl AStarPathfinder {
     }
 
     pub fn reset(&mut self) {
-        for row in self.grid.iter_mut() {
-            for cell in row.iter_mut() {
-                *cell = PathfindCell::new();
-            }
+        for cell in self.grid.iter_mut() {
+            *cell = PathfindCell::new();
         }
         self.layer_grids.fill(None);
-        self.obstacle_owners.clear();
-        self.obstacle_fence.clear();
-        self.obstacle_transparent.clear();
+        for entry in self.ground_obstacles.iter_mut() {
+            *entry = super::cell::CellObstacle::default();
+        }
+        self.layer_obstacles.clear();
+        self.fence_cell_count = 0;
+        self.obstacle_cell_count = 0;
         self.ground_connections.clear();
         self.clear_zone_passable_flags();
         self.note_zone_dirty();
@@ -215,6 +228,23 @@ impl AStarPathfinder {
         self.layer_grids[layer as usize].as_deref()
     }
 
+    /// Flat column-major index of an in-bounds cell (`idx = x * height + y`).
+    #[inline(always)]
+    pub(crate) fn flat_index(&self, coord: GridCoord) -> usize {
+        coord.x as usize * self.height + coord.y as usize
+    }
+
+    /// Contiguous ground column `x` exactly as the nested layout exposed it.
+    #[inline(always)]
+    pub(crate) fn ground_column(&self, x: usize) -> Option<&[PathfindCell]> {
+        if x < self.width {
+            let start = x * self.height;
+            self.grid.get(start..start + self.height)
+        } else {
+            None
+        }
+    }
+
     #[inline]
     fn get_cell_with_layer_grid<'a>(
         &'a self,
@@ -235,7 +265,7 @@ impl AStarPathfinder {
         {
             return Some(cell);
         }
-        self.grid.get(x).and_then(|col| col.get(y))
+        self.ground_column(x).and_then(|col| col.get(y))
     }
 
     #[inline]
@@ -251,7 +281,7 @@ impl AStarPathfinder {
     #[inline]
     fn get_ground_cell(&self, coord: GridCoord) -> Option<&PathfindCell> {
         if self.in_bounds(coord) {
-            Some(&self.grid[coord.x as usize][coord.y as usize])
+            Some(&self.grid[self.flat_index(coord)])
         } else {
             None
         }
@@ -259,7 +289,8 @@ impl AStarPathfinder {
 
     fn get_ground_cell_mut(&mut self, coord: GridCoord) -> Option<&mut PathfindCell> {
         if self.in_bounds(coord) {
-            Some(&mut self.grid[coord.x as usize][coord.y as usize])
+            let idx = self.flat_index(coord);
+            Some(&mut self.grid[idx])
         } else {
             None
         }
@@ -1102,10 +1133,10 @@ impl AStarPathfinder {
             // touched by `current` and its 8 neighbors once per expansion.
             let (g_left, g_mid, g_right, l_left, l_mid, l_right) = if in_grid {
                 let cx_u = cx as usize;
-                let g_mid = self.grid.get(cx_u).map(Vec::as_slice);
-                let g_left = (cx > 0).then(|| self.grid.get(cx_u - 1).map(Vec::as_slice)).flatten();
+                let g_mid = self.ground_column(cx_u);
+                let g_left = (cx > 0).then(|| self.ground_column(cx_u - 1)).flatten();
                 let g_right = (cx_u + 1 < width)
-                    .then(|| self.grid.get(cx_u + 1).map(Vec::as_slice))
+                    .then(|| self.ground_column(cx_u + 1))
                     .flatten();
                 let (l_left, l_mid, l_right) = if let Some(lg) = cached_layer_grid {
                     let lm = lg.get(cx_u).map(Vec::as_slice);

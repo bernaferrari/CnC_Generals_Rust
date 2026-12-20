@@ -239,8 +239,7 @@ impl AStarPathfinder {
 
     #[inline]
     fn cell_is_fence(&self, x: i32, y: i32) -> bool {
-        self.obstacle_fence
-            .contains(&(x, y, PathfindLayerEnum::Ground as u8))
+        self.is_obstacle_fence(GridCoord::new(x, y))
     }
 
     /// C++ calculateZones (AIPathfind.cpp:2274-2720), recomputed deterministically
@@ -592,6 +591,7 @@ impl AStarPathfinder {
         let height_i32 = self.height as i32;
         let block_extent = (self.zone_blocks_wide as i32, self.zone_blocks_high as i32);
         let grid = &self.grid;
+        let height = self.height;
         let (_, zones) = self.hier_zone_cache.as_ref()?;
         let zones: &ZoneData = zones;
         // C++ zone1/zone2 gate uses crusher=false unconditionally, including
@@ -878,8 +878,8 @@ impl AStarPathfinder {
                     scratch.mark_closed_scan(scan_idx, search_gen);
                     // Costs: euclidean parent link + pinched penalty.
                     let mut cur = Self::cost_to_hier_goal(adj_x, adj_y, px, py);
-                    if grid[adj_x as usize][adj_y as usize].is_pinched()
-                        || grid[scan_x as usize][scan_y as usize].is_pinched()
+                    if grid[adj_x as usize * height + adj_y as usize].is_pinched()
+                        || grid[scan_x as usize * height + scan_y as usize].is_pinched()
                     {
                         cur += 2 * COST_ORTHOGONAL as i32;
                     } else if examined_len < examined_zones.len() {

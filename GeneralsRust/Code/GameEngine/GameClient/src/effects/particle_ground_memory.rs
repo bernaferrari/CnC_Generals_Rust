@@ -106,7 +106,7 @@ pub fn collapse_jets(
             let outward = source.radius
                 * (0.12 + 0.5 * (1. - (-2.2 * source.age).exp()) * (0.7 + 0.6 * seed))
                 * (1. + 0.6 * open.max(0.));
-            let drift = ground.wind * (source.age * 0.3);
+            let drift = ground.effective_wind() * (source.age * 0.3);
             let at = source.center + ray * (source.radius * 0.92 + outward) + drift;
             let lift = source.radius * 0.06 * (1. - (-1.5 * source.age).exp());
             let flutter =
@@ -180,13 +180,15 @@ impl ParticleRenderFrame {
             let load = 0.62 * dust_scale(&ground) * (1. - 0.6 * rain) * washout(rain, t);
             // Fast billow, long settle: onset in a second, gone by the end.
             let presence = (1. - (-12. * t).exp()) * (1. - t).powi(2);
-            let spread = 1. + 1.4 * (1. - (-2.5 * t).exp());
+            // A passing shockfront blows the skirt outward on top of its
+            // own billow; quiet ground keeps the authored spread exactly.
+            let spread = (1. + 1.4 * (1. - (-2.5 * t).exp())) * (1. + 0.5 * ground.pressure.min(2.));
             let phase = (source.seed % 1024) as f32 * 0.381966;
             for lane in 0..16u32 {
                 let seed = (lane as f32 * 0.618034 + phase).rem_euclid(1.);
                 let ring = if lane < 4 { 0.25 } else { 0.7 + 0.3 * seed };
                 let ray = Vec2::from_angle((lane as f32 + seed) * std::f32::consts::TAU / 16.);
-                let drift = ground.wind * (source.age * 0.4);
+                let drift = ground.effective_wind() * (source.age * 0.4);
                 let at = source.center + ray * (source.radius * ring * spread) + drift;
                 // The column rises with the fall, then sinks back to a ground skirt.
                 let lift = source.radius * 0.5 * (1. - (-6. * t).exp()) * (1. - 0.75 * t)
@@ -358,6 +360,33 @@ mod tests {
         let height = b.vertices.iter().map(|v| v.position[2]).sum::<f32>() / n;
         let alpha = b.vertices.iter().map(|v| v.alpha).sum::<f32>();
         (reach, height, alpha)
+    }
+
+    #[test]
+    fn shockwave_pressure_and_gust_disperse_the_dust_cloud() {
+        let cloud_with = |sample: EnvSample| {
+            let mut f = frame(Vec::new());
+            f.add_collapse_dust(None, &[collapse(2.)], |_| sample, 0.);
+            let b = f.batches.first().unwrap();
+            let n = b.vertices.len() as f32;
+            let reach = b.vertices.iter()
+                .map(|v| Vec2::new(v.position[0], v.position[1]).distance(Vec2::new(100., 50.)))
+                .sum::<f32>() / n;
+            let mean_x = b.vertices.iter().map(|v| v.position[0]).sum::<f32>() / n;
+            (reach, mean_x)
+        };
+        let base = ground(Material::Soil, 0., 0.);
+        let (calm_reach, calm_x) = cloud_with(base);
+        // A local shockfront gust carries the whole cloud downwind.
+        let gusty = EnvSample { wind_impulse: glam::Vec2::X * 20., ..base };
+        let (_, gust_x) = cloud_with(gusty);
+        assert!(gust_x > calm_x + 4., "the gust carries the cloud: {calm_x} -> {gust_x}");
+        // Overpressure blows the skirt outward past its authored billow.
+        let pressed = EnvSample { pressure: 2., ..base };
+        let (press_reach, _) = cloud_with(pressed);
+        assert!(press_reach > calm_reach * 1.2, "pressure disperses the skirt: {calm_reach} -> {press_reach}");
+        // Quiet cells keep the authored spread exactly.
+        assert_eq!(cloud_with(base), (calm_reach, calm_x));
     }
 
     #[test]

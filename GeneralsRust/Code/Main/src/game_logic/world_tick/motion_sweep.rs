@@ -563,9 +563,6 @@ impl GameLogic {
         } else {
             size
         };
-        let reach = Vec3::splat(size + margin);
-        let lo = from.min(to) - reach;
-        let hi = from.max(to) + reach;
         // Enclose the whole stride, including both endpoints. Reuse the
         // partition contact bound before constructing each oriented hull.
         let bounds = ContactBounds {
@@ -581,7 +578,15 @@ impl GameLogic {
         // order for contact ties without sorting or allocating per mover.
         // A collision in this tiny table simply repeats the narrow test.
         let mut seen = [None; 64];
-        self.partition_manager.visit_sweep_candidates(lo, hi, |id| {
+        // The capsule uses the same reach the padded bounding box applied
+        // per axis. Every true contact is still covered: contact requires the
+        // object footprint edge within the mover's reach of the path, the
+        // object is registered in every cell its footprint touches, and the
+        // cell walk is padded beyond the mathematical capsule on top. Only
+        // the box's diagonal corner slack is shed, and long diagonal sweeps
+        // visit O(length) cells instead of O(length^2).
+        let capsule_radius = size + margin;
+        self.partition_manager.visit_swept_segment_candidates(from, to, capsule_radius, |id| {
             if seen[id as usize & 63].replace(id) == Some(id) {
                 return;
             }
@@ -826,8 +831,8 @@ impl GameLogic {
 // Cheap conservative XZ gate. Use the same half-extents as the exact
 // geometry dispatcher, including the legacy unauthored fallback.
 pub(super) struct ContactBounds {
-    position: Vec3,
-    radius: f32,
+    pub(in crate::game_logic) position: Vec3,
+    pub(in crate::game_logic) radius: f32,
 }
 
 impl ContactBounds {

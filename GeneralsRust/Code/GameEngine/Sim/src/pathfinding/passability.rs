@@ -29,7 +29,7 @@ pub(crate) enum ObstacleIgnore<'a> {
 
 impl AStarPathfinder {
     /// Fast path when the caller already holds the resolved cell from `get_cell_on_layer`.
-    /// Avoids redundant cell lookups and skips `obstacle_transparent` / unused `obstacle_owners`.
+    /// Avoids redundant cell lookups and skips transparency/owner table walks.
     #[inline]
     pub(super) fn is_ignored_obstacle_resolved(
         &self,
@@ -45,10 +45,7 @@ impl AStarPathfinder {
             ObstacleIgnore::Cells(Some(cells)) => cells.contains(&coord),
             ObstacleIgnore::Cells(None) => false,
             ObstacleIgnore::Owner(Some(id)) if id != INVALID_OBSTACLE_ID => {
-                self.obstacle_owners
-                    .get(&Self::obstacle_key(coord, resolved_layer))
-                    .copied()
-                    == Some(id)
+                self.obstacle_entry_at(coord, resolved_layer).owner() == Some(id)
             }
             ObstacleIgnore::Owner(_) => false,
         }
@@ -147,7 +144,7 @@ impl AStarPathfinder {
         match ignore {
             ObstacleIgnore::Cells(Some(cells)) => !cells.is_empty(),
             ObstacleIgnore::Owner(Some(id)) => {
-                id != INVALID_OBSTACLE_ID && !self.obstacle_owners.is_empty()
+                id != INVALID_OBSTACLE_ID && self.obstacle_cell_count != 0
             }
             _ => false,
         }
@@ -155,7 +152,7 @@ impl AStarPathfinder {
 
     #[inline]
     pub(super) fn has_crusher_fence(&self, is_crusher: bool) -> bool {
-        is_crusher && !self.obstacle_fence.is_empty()
+        is_crusher && self.fence_cell_count != 0
     }
 
     #[inline]
@@ -345,9 +342,6 @@ impl AStarPathfinder {
         layer: PathfindLayerEnum,
         is_crusher: bool,
     ) -> bool {
-        is_crusher
-            && self
-                .obstacle_fence
-                .contains(&Self::obstacle_key(coord, layer))
+        is_crusher && self.is_obstacle_fence_on_layer(coord, layer)
     }
 }
