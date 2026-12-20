@@ -21,7 +21,6 @@ pub mod dumb_projectile_behavior;
 pub mod fire_weapon_update;
 pub mod fire_weapon_when_damaged_behavior_new;
 pub mod fire_weapon_when_dead_behavior;
-pub mod propaganda_center_behavior;
 pub mod propaganda_tower_behavior;
 pub mod slow_death_behavior;
 pub mod spawn_behavior;
@@ -55,8 +54,6 @@ pub mod countermeasures_behavior;
 pub mod flight_deck_behavior;
 pub mod generate_minefield_behavior;
 pub mod minefield_behavior;
-pub mod pow_truck_behavior;
-pub mod prison_behavior;
 pub mod rebuild_hole_behavior;
 
 // Special Ability modules (10 modules)
@@ -141,10 +138,6 @@ pub use dumb_projectile_behavior::{DumbProjectileBehavior, DumbProjectileBehavio
 pub use fire_weapon_when_dead_behavior::{
     FireWeaponWhenDeadBehavior, FireWeaponWhenDeadBehaviorFactory,
     FireWeaponWhenDeadBehaviorModule, FireWeaponWhenDeadBehaviorModuleData,
-};
-#[cfg(feature = "allow_surrender")]
-pub use propaganda_center_behavior::{
-    PropagandaCenterBehavior, PropagandaCenterBehaviorModule, PropagandaCenterBehaviorModuleData,
 };
 pub use propaganda_tower_behavior::{
     PropagandaTowerBehavior, PropagandaTowerBehaviorModule, PropagandaTowerBehaviorModuleData,

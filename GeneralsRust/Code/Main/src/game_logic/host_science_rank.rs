@@ -9,7 +9,6 @@
 //! Fail-closed:
 //! - Not full RankInfoStore INI load / multiplayer rank override matrix
 //! - Not GeneralsExperience skill-points live grant UI
-//! - Shell `playable_claim` stays false; network deferred
 
 use serde::{Deserialize, Serialize};
 

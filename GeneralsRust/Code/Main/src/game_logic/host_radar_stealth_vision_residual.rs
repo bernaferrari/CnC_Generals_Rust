@@ -1,9 +1,7 @@
 //! Wave 97 residual peels: Radar residual deepen / Spotter residual peels /
 //! Stealth residual deepen / Detector residual deepen / Vision residual peels.
 //!
-//! Orthogonal to Waves 63 (radar provider/van), 72 (radar scan), 79 (StealthLook
 //! ordinals), 93 (drawable opacity/shroud), and unit-level stealth packs.
-//! Host-testable packs for radar/spotter/stealth/detector/vision residual honesty.
 //!
 //! Sources (retail ZH C++ / INI):
 //! - Common/Radar.h RadarEventType / RadarPriorityType / RADAR_CELL_* / MAX_RADAR_EVENTS
@@ -22,14 +20,12 @@
 //! - Not full StealthUpdate exclusive allowedToStealth matrix / disguise path
 //! - Not full StealthDetectorUpdate partition iterate / IR particle GPU residual
 //! - Not full PartitionManager looker refresh / FOW multi-layer streaming
-//! - Shell `playable_claim` stays false; network deferred
 
 // ---------------------------------------------------------------------------
 // Shared residual helpers
 // ---------------------------------------------------------------------------
 
 /// Logic frames per second residual (host fixed step).
-/// C++ MiscAudio m_radarInfiltrationSound residual honesty.
 pub const RADAR_INFILTRATION_AUDIO: &str = "RadarInfiltration";
 
 /// C++ RADAR:UnitUnderAttack residual.
@@ -60,13 +56,11 @@ pub fn residual_name_index(table: &[&str], name: &str) -> Option<usize> {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Radar residual deepen (beyond Wave 63 provider / Wave 72 scan)
 // ---------------------------------------------------------------------------
 
 /// C++ `createEvent` default `secondsToLive` residual.
 pub const RADAR_EVENT_DEFAULT_SECONDS_TO_LIVE_RESIDUAL: f32 = 4.0;
 
-/// Wave 97 radar residual deepen honesty pack.
 
 // ---------------------------------------------------------------------------
 // 2. Spotter residual peels (stealth discovery feedback path)
@@ -97,7 +91,6 @@ pub fn spotter_mark_detected_garrison_rider_frames_residual(update_rate_frames: 
     update_rate_frames.saturating_add(2)
 }
 
-/// Wave 97 spotter residual honesty pack.
 
 /// C++ mine / demo-trap StealthDelay residual (immediate cloak).
 #[cfg(test)]
@@ -119,7 +112,6 @@ pub fn is_mine_stealth_kind_residual(
 // 3. Stealth residual deepen (StealthUpdate ctor + level bits + samples)
 // ---------------------------------------------------------------------------
 
-/// Wave 97 stealth residual deepen honesty pack.
 
 // ---------------------------------------------------------------------------
 // 4. Detector residual deepen (StealthDetectorUpdate defaults + samples)
@@ -375,7 +367,6 @@ pub const VISION_GUARD_OUTER_MODIFIER_AI_RESIDUAL: f32 = 1.333;
 /// Retail AIData.ini GuardChaseUnitsDuration residual (4s × 30 fps).
 pub const GUARD_CHASE_UNIT_FRAMES_RESIDUAL: u32 = 120;
 
-/// Wave 97 vision residual honesty pack.
 
 #[cfg(test)]
 mod tests {

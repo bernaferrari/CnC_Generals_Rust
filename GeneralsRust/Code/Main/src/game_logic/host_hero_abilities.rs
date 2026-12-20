@@ -1,6 +1,5 @@
 //! Host hero special-ability residual (Burton / Jarmen Kell / Black Lotus).
 //!
-//! Residual slice (playability):
 //! - Jarmen Kell `SnipeVehicle`: DAMAGE_KILLPILOT residual — vehicle becomes
 //!   unmanned + Neutral (no HP damage), so infantry can later recrew/capture.
 //! - Colonel Burton `PlantTimedDemoCharge`: walk to structure/vehicle → plant
@@ -17,14 +16,12 @@
 //!   range **150** → DISABLED_HACKED for EffectDuration residual (INI **15000**ms
 //!   → **450** logic frames); vehicle cannot move or attack until timer expires.
 //!
-//! Wave 57 residual pack (retail INI honesty):
 //! - CashHack science tiers residual (SuperweaponCashHack / Command Center):
 //!   MoneyAmount **1000**, SCIENCE_CashHack2 **2000**, SCIENCE_CashHack3 **4000**,
 //!   ReloadTime **240000**ms → **7200**f, RequiredScience SCIENCE_CashHack1
 //! - Black Lotus StealCashHack EffectValue **1000** residual (unit special;
 //!   not science-tiered — fail-closed vs SuperweaponCashHack money matrix)
 //! - BlackMarket cash-generator residual: name/kind gates for GLABlackMarket /
-//!   FS_BLACK_MARKET; emergency cash steal honesty when target is black market
 //! - Special ability timers residual from INI:
 //!   - CaptureBuilding: Unpack **6730**ms → **202**f, Pack **2800**ms → **84**f,
 //!     Prep **6000**ms → **180**f, AwardXP **20**
@@ -37,7 +34,6 @@
 //! - Lotus StealthUpdate residual: StealthDelay **2500**ms → **75**f,
 //!   Forbidden **USING_ABILITY**, InnateStealth **Yes**
 //!
-//! Fail-closed honesty:
 //! - Leftover steal/disable/plant run C++ unpack/prep/pack + NeedToFace + flee-after-plant
 //! - RemoteC4Charge/TimedC4Charge SpecialObject + MaxSpecialObjects residual closed
 //! - Not full StickyBombUpdate attach bone matrix / geometry splash / max-charge list UI
@@ -78,7 +74,6 @@ pub const SNIPE_VEHICLE_AUDIO: &str = "UnitSniped";
 
 // --- Special power template names residual ---
 
-// --- SuperweaponCashHack science tier residual (Command Center; Wave 57) ---
 
 /// Retail SuperweaponCashHack special power name.
 pub const SUPERWEAPON_CASH_HACK: &str = "SuperweaponCashHack";
@@ -99,7 +94,6 @@ pub const CASH_HACK_RELOAD_FRAMES: u32 = 7_200;
 /// Retail InitiateAtLocationSound residual.
 pub const CASH_HACK_ACTIVATE_AUDIO: &str = "CashHackActivate";
 
-// --- BlackMarket cash-generator residual (Wave 57 emergency cash path) ---
 
 /// Residual: steal cash from black market is legal emergency cash residual.
 #[cfg(test)]
@@ -779,7 +773,6 @@ impl LeftoverSaChannel {
     }
 }
 
-/// Host residual honesty counters for hero special abilities.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostHeroAbilityRegistry {
     /// Jarmen Kell snipe resolved (vehicle unmanned).

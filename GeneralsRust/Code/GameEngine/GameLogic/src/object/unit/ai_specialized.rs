@@ -40,23 +40,6 @@ impl UnitAIUpdate {
                 .map(|ai| ai as &mut dyn crate::modules::SupplyTruckAIInterface)
         }
     }
-    pub(super) fn get_pow_truck_ai_update_interface(
-        &mut self,
-    ) -> Option<&mut dyn crate::modules::POWTruckAIUpdateInterface> {
-        #[cfg(feature = "allow_surrender")]
-        {
-            return self
-                .runtime
-                .components
-                .pow_truck_ai
-                .as_mut()
-                .map(|ai| ai as &mut dyn crate::modules::POWTruckAIUpdateInterface);
-        }
-        #[cfg(not(feature = "allow_surrender"))]
-        {
-            None
-        }
-    }
     pub(super) fn get_hack_internet_ai_update_interface(
         &mut self,
     ) -> Option<&mut dyn crate::modules::HackInternetAIUpdateInterface> {

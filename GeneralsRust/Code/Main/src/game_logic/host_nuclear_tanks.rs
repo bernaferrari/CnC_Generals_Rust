@@ -274,7 +274,6 @@ pub struct HostSmallRadiationTickPlan {
     pub hits: Vec<HostSmallRadiationDamageHit>,
 }
 
-/// Host residual honesty / radiation registry for Nuclear Tanks.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostNuclearTanksRegistry {
     next_id: u32,

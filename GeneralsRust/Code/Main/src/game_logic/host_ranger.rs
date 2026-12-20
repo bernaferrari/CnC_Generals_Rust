@@ -1,9 +1,7 @@
 //! Host USA Ranger residual (rifle primary + FlashBang grenade secondary splash).
 //!
-//! Residual slice (playability):
 //! - `AmericaInfantryRanger` / USA_ / AirF_ / Lazr_ / SupW_ / Test variants spawn with
 //!   PRIMARY `RangerAdvancedCombatRifle` (dmg **5** / range **100** / Delay **100**ms
-//!   → 3 frames). ClipSize **3** honesty (volley matrix fail-closed).
 //! - SECONDARY `RangerFlashBangGrenadeWeapon` residual (after FlashBang upgrade):
 //!   PrimaryDamage **35** / radius **10** + SecondaryDamage **10** / radius **40**,
 //!   AttackRange **175**, MinimumAttackRange **20**, ClipReload **2000**ms → 60 frames.
@@ -11,7 +9,6 @@
 //!   when secondary is equipped (damage 35 > 5). Host `select_combat_weapon_slot`
 //!   already encodes this; residual fire path applies dual-radius splash.
 //!
-//! Wave 66 residual pack (retail AmericaInfantry.ini / Weapon.ini / Locomotor.ini):
 //! - Rifle residual: DamageType SMALL_ARMS, PrimaryDamageRadius **0**, Delay **100**ms → **3**f,
 //!   ClipSize **3**, ClipReload **700**ms → **21**f, FireFX WeaponFX_GenericMachineGunFire.
 //! - Flashbang residual: DamageType SURRENDER, ScatterRadius **4**,
@@ -19,7 +16,6 @@
 //! - Body residual: MaxHealth **180**, Vision **100**, Shroud **400**, BuildCost **225**,
 //!   BuildTime **5**s → **150**f, TransportSlotCount **1**, BasicHuman Speed **20**/Damaged **10**.
 //!
-//! Fail-closed honesty:
 //! - Not full SURRENDER DamageType infantry-surrender AI / garrison clear matrix
 //! - ClipSize=3 in-clip DelayBetweenShots + ClipReload 700ms volley residual closed
 //! - RangerFlashBangGrenade DumbProjectile Bezier lob residual closed (50/150, 30%/70%)
@@ -48,7 +44,6 @@ pub const RANGER_RIFLE_DAMAGE: f32 = 5.0;
 pub const RANGER_RIFLE_RANGE: f32 = 100.0;
 /// Retail DelayBetweenShots 100ms → 3 frames @ 30 FPS.
 pub const RANGER_RIFLE_DELAY_FRAMES: u32 = 3;
-/// Retail ClipSize residual honesty (fail-closed volley matrix).
 pub const RANGER_RIFLE_CLIP_SIZE: u32 = 3;
 /// ClipReload 700ms → 21 frames @ 30 FPS.
 pub const RANGER_RIFLE_CLIP_RELOAD_FRAMES: u32 = 21;

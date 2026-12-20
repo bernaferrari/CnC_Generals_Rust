@@ -274,7 +274,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ Object::onCapture residual (after ownership flip).
+    /// C++ Object::onCapture (after ownership flip).
     ///
     /// - OpenContain/TransportContain: kick passengers (tunnels/caves skip)
     /// - AIUpdateInterface::aiIdle when owner changes
@@ -439,7 +439,7 @@ impl GameLogic {
             }
         }
 
-        // C++ TechBuildingBehavior MODELCONDITION_CAPTURED residual:
+        // C++ TechBuildingBehavior MODELCONDITION_CAPTURED:
         // playable side owner → set CAPTURED; neutral → clear.
         let is_tech = self
             .objects
@@ -473,7 +473,7 @@ impl GameLogic {
             object.set_script_unsellable(false);
         }
 
-        // Skirmish AI sells captured faction structures (C++ isSkirmishAIPlayer residual).
+        // Skirmish AI sells captured faction structures (C++ isSkirmishAIPlayer).
         let new_owner_is_ai = captured_owner_player_id
             .and_then(|player_id| self.players.get(&player_id))
             .is_some_and(|player| self.ai_manager.ai_difficulty(player.id).is_some());

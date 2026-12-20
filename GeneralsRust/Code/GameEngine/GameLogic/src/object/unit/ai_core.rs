@@ -19,8 +19,6 @@ pub(crate) struct UnitAiComponents {
     pub(crate) jet_ai: Option<JetAIUpdate>,
     pub(crate) worker_ai: Option<WorkerAIUpdate>,
     pub(crate) dozer_ai: Option<DozerAIUpdate>,
-    #[cfg(feature = "allow_surrender")]
-    pub(crate) pow_truck_ai: Option<POWTruckAIUpdate>,
     pub(crate) railed_transport_ai: Option<RailedTransportAIUpdate>,
     pub(crate) hack_internet_ai: Option<HackInternetAIUpdate>,
     pub(crate) assault_transport_ai: Option<AssaultTransportAIUpdate>,
@@ -87,7 +85,6 @@ impl UnitAIUpdate {
         jet_ai: Option<JetAIUpdate>,
         worker_ai: Option<WorkerAIUpdate>,
         dozer_ai: Option<DozerAIUpdate>,
-        #[cfg(feature = "allow_surrender")] pow_truck_ai: Option<POWTruckAIUpdate>,
         railed_transport_ai: Option<RailedTransportAIUpdate>,
         hack_internet_ai: Option<HackInternetAIUpdate>,
         assault_transport_ai: Option<AssaultTransportAIUpdate>,
@@ -110,8 +107,6 @@ impl UnitAIUpdate {
                 jet_ai,
                 worker_ai,
                 dozer_ai,
-                #[cfg(feature = "allow_surrender")]
-                pow_truck_ai,
                 railed_transport_ai,
                 hack_internet_ai,
                 assault_transport_ai,

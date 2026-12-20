@@ -204,7 +204,6 @@ impl HostDeployStyleData {
     }
 }
 
-/// Honesty counters.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostDeployStyleRegistry {
     pub deploys: u32,

@@ -241,52 +241,15 @@ use crate::object::body::immortal_body::ImmortalBody;
 use crate::object::body::inactive_body::InactiveBody;
 use crate::object::body::structure_body::{StructureBody, StructureBodyModuleData};
 use crate::object::body::undead_body::{UndeadBody, UndeadBodyModuleData};
-use crate::object::collide::crate_collide::convert_to_car_bomb_crate_collide::{
-    ConvertToCarBombCrateCollide, ConvertToCarBombCrateCollideModuleData,
-};
-use crate::object::collide::crate_collide::convert_to_hijacked_vehicle_crate_collide::{
-    ConvertToHijackedVehicleCrateCollide, ConvertToHijackedVehicleCrateCollideModuleData,
-};
-use crate::object::collide::crate_collide::heal_crate_collide::{
-    HealCrateCollide, HealCrateCollideModuleData,
-};
-use crate::object::collide::crate_collide::money_crate_collide::{
-    MoneyCrateCollide, MoneyCrateCollideModuleData,
-};
 use generals_sim::crate_pickup::power_plant_sabotage::SabotagePowerPlantCrateCollideModuleData;
-use crate::object::collide::crate_collide::sabotage_command_center_crate_collide::{
-    SabotageCommandCenterCrateCollide, SabotageCommandCenterCrateCollideModuleData,
-};
-use crate::object::collide::crate_collide::sabotage_fake_building_crate_collide::{
-    SabotageFakeBuildingCrateCollide, SabotageFakeBuildingCrateCollideModuleData,
-};
-use crate::object::collide::crate_collide::sabotage_internet_center_crate_collide::{
-    SabotageInternetCenterCrateCollide, SabotageInternetCenterCrateCollideModuleData,
-};
-use crate::object::collide::crate_collide::sabotage_military_factory_crate_collide::{
-    SabotageMilitaryFactoryCrateCollide, SabotageMilitaryFactoryCrateCollideModuleData,
-};
-use crate::object::collide::crate_collide::sabotage_power_plant_crate_collide::SabotagePowerPlantCrateCollide;
-use crate::object::collide::crate_collide::sabotage_superweapon_crate_collide::{
-    SabotageSuperweaponCrateCollide, SabotageSuperweaponCrateCollideModuleData,
-};
-use crate::object::collide::crate_collide::sabotage_supply_center_crate_collide::{
-    SabotageSupplyCenterCrateCollide, SabotageSupplyCenterCrateCollideModuleData,
-};
-use crate::object::collide::crate_collide::sabotage_supply_dropzone_crate_collide::{
-    SabotageSupplyDropzoneCrateCollide, SabotageSupplyDropzoneCrateCollideModuleData,
-};
-use crate::object::collide::crate_collide::salvage_crate_collide::{
-    SalvageCrateCollide, SalvageCrateCollideModuleData,
-};
-use crate::object::collide::crate_collide::shroud_crate_collide::{
-    ShroudCrateCollide, ShroudCrateCollideModuleData,
-};
-use crate::object::collide::crate_collide::unit_crate_collide::{
-    UnitCrateCollide, UnitCrateCollideModuleData,
-};
-use crate::object::collide::crate_collide::veterancy_crate_collide::{
-    VeterancyCrateCollide, VeterancyCrateCollideModuleData,
+use generals_sim::crate_pickup::{MoneyCrateCollideModuleData, SalvageCrateCollideModuleData};
+use generals_sim::object::collide_data::{
+    ConvertToCarBombCrateCollideModuleData, ConvertToHijackedVehicleCrateCollideModuleData,
+    HealCrateCollideModuleData, SabotageCommandCenterCrateCollideModuleData,
+    SabotageFakeBuildingCrateCollideModuleData, SabotageInternetCenterCrateCollideModuleData,
+    SabotageMilitaryFactoryCrateCollideModuleData, SabotageSuperweaponCrateCollideModuleData,
+    SabotageSupplyCenterCrateCollideModuleData, SabotageSupplyDropzoneCrateCollideModuleData,
+    ShroudCrateCollideModuleData, UnitCrateCollideModuleData, VeterancyCrateCollideModuleData,
 };
 use crate::object::collide::fire_weapon_collide::{FireWeaponCollide, FireWeaponCollideModuleData};
 use crate::object::collide::squish_collide::{SquishCollide, SquishCollideModuleData};

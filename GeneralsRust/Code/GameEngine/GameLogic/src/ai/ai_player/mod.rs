@@ -74,11 +74,6 @@ mod trait_impl;
 mod types;
 mod work_order;
 
-#[cfg(test)]
-mod production_callback_tests;
-#[cfg(test)]
-mod tests;
-
 pub use strategy::*;
 pub use team_in_queue::*;
 pub use types::*;

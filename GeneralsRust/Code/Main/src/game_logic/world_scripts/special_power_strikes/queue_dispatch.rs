@@ -4,10 +4,7 @@ use super::*;
 
 impl GameLogic {
     #[cfg(test)]
-    /// Queue a host residual superweapon strike from DoSpecialPower.
-    /// Returns strike id when the power maps to a supported residual kind.
-    /// Residual A10 science tier stored on a queued/completed strike.
-    /// Residual CarpetBomb faction tier stored on a queued/completed strike.
+    /// CarpetBomb faction tier stored on a queued/completed strike.
     pub fn special_power_strike_carpet_tier(
         &self,
         strike_id: u32,
@@ -87,25 +84,25 @@ impl GameLogic {
             .and_then(|pid| self.get_player(pid))
             .map(|p| p.unlocked_sciences.iter().cloned().collect())
             .unwrap_or_default();
-        // ArtilleryBarrage FormationSize residual from unlocked SCIENCE_ArtilleryBarrage1/2/3.
+        // ArtilleryBarrage FormationSize from unlocked SCIENCE_ArtilleryBarrage1/2/3.
         let artillery_tier = if kind == HostSuperweaponKind::ArtilleryBarrage {
             ArtilleryBarrageScienceTier::highest_from_sciences(sciences.iter().map(|s| s.as_str()))
         } else {
             ArtilleryBarrageScienceTier::Level1
         };
-        // SpectreGunship OrbitTime residual from unlocked SCIENCE_SpectreGunship1/2/3.
+        // SpectreGunship OrbitTime from unlocked SCIENCE_SpectreGunship1/2/3.
         let spectre_tier = if kind == HostSuperweaponKind::SpectreGunship {
             SpectreGunshipScienceTier::highest_from_sciences(sciences.iter().map(|s| s.as_str()))
         } else {
             SpectreGunshipScienceTier::Level2
         };
-        // ScudStorm anthrax-upgrade residual from unlocked Anthrax Beta/Gamma.
+        // ScudStorm anthrax-upgrade from unlocked Anthrax Beta/Gamma.
         let scud_anthrax_tier = if kind == HostSuperweaponKind::ScudStorm {
             ScudStormAnthraxTier::highest_from_upgrades(sciences.iter().map(|s| s.as_str()))
         } else {
             ScudStormAnthraxTier::Base
         };
-        // A10 FormationSize residual from unlocked SCIENCE_A10ThunderboltMissileStrike1/2/3.
+        // A10 FormationSize from unlocked SCIENCE_A10ThunderboltMissileStrike1/2/3.
         let a10_tier = if kind == HostSuperweaponKind::A10Strike {
             A10StrikeScienceTier::highest_from_sciences(sciences.iter().map(|s| s.as_str()))
         } else {
@@ -168,7 +165,7 @@ impl GameLogic {
             }
         }
         // C++ SpectreGunshipUpdate.cpp:532 PLAYER_HUMAN disables wide auto-acquire.
-        // Host residual: local player is human; unmapped owner fail-closed (no wide).
+        // Local player is human; unmapped owner fail-closed (no wide).
         if kind == HostSuperweaponKind::SpectreGunship {
             let controller_is_ai = self
                 .objects
@@ -191,7 +188,7 @@ impl GameLogic {
                 effects,
             );
         }
-        // C++ SpectreGunshipDeploymentUpdate::initiateIntent residual: the
+        // C++ SpectreGunshipDeploymentUpdate::initiateIntent: the
         // first passing deployment module spawns its GunshipTemplateName and
         // OrbitTime (AirF_AmericaJetSpectreGunship1/2/3 per science tier;
         // vanilla Solo 15000 ms).
@@ -225,7 +222,7 @@ impl GameLogic {
                 );
             }
         }
-        // C++ CarpetBomb DeliverPayload residual (B52/AirF/China + staggered drops).
+        // C++ CarpetBomb DeliverPayload (B52/AirF/China + staggered drops).
         let carpet_flight_tier = if kind == HostSuperweaponKind::CarpetBomb {
             use crate::command_system::SpecialPowerType;
             use crate::game_logic::special_power_strikes::CarpetBombFactionTier;
@@ -273,7 +270,7 @@ impl GameLogic {
                 effects,
             );
         }
-        // C++ A10Thunderbolt DeliverPayload residual (jet + staggered missiles).
+        // C++ A10Thunderbolt DeliverPayload (jet + staggered missiles).
         if kind == HostSuperweaponKind::A10Strike {
             if self
                 .spawn_a10_strike_flight_for_strike_with_effects(
@@ -290,7 +287,7 @@ impl GameLogic {
                 }
             }
         }
-        // C++ DaisyCutter / MOAB DeliverPayload residual (B52 or JetB3 + bomb).
+        // C++ DaisyCutter / MOAB DeliverPayload (B52 or JetB3 + bomb).
         // C++ OCLSpecialPower::findOCL: first owned UpgradeOCL science wins.
         // SCIENCE_MOAB (Upgrade_AmericaMOAB) → SUPERWEAPON_MOAB on the same
         // SPECIAL_DAISY_CUTTER button. FuelAirBomb is that same template, not a
@@ -314,7 +311,7 @@ impl GameLogic {
                 effects,
             );
         }
-        // C++ AnthraxBomb DeliverPayload residual (GLAJetCargoPlane + bomb).
+        // C++ AnthraxBomb DeliverPayload (GLAJetCargoPlane + bomb).
         // C++ one FireWeaponWhenDead — flight leftover owns the blast + toxin.
         if kind == HostSuperweaponKind::AnthraxBomb {
             // An authored (bound) source owns its OCL outcome even when the
@@ -333,7 +330,7 @@ impl GameLogic {
                 s.live_anthrax_delivery = true;
             }
         }
-        // C++ OCL FireWeaponNugget / AttackNugget residual (Neutron / Cruise / ScudStorm).
+        // C++ OCL FireWeaponNugget / AttackNugget (Neutron / Cruise / ScudStorm).
         // Authored ScudStorm pads consume their own receiving Attack nuggets.
         if authored_scud {
             self.execute_receiving_scud_attack(source_object, target_position, effects);
@@ -387,7 +384,7 @@ impl GameLogic {
                 }
             }
         }
-        // CarpetBomb faction residual (America / AirForce / China payload matrix).
+        // CarpetBomb faction (America / AirForce / China payload matrix).
         if kind == HostSuperweaponKind::CarpetBomb {
             use crate::command_system::SpecialPowerType;
             use crate::game_logic::special_power_strikes::CarpetBombFactionTier;
@@ -446,14 +443,14 @@ impl GameLogic {
                     .with_priority(180),
             );
         }
-        // Activation audio residual (observable request path).
+        // Activation audio.
         self.queue_audio_event(
             AudioEventRequest::new(kind.activate_audio())
                 .with_object(source_object)
                 .with_position(target_position)
                 .with_priority(180),
         );
-        // Launch-site combat particle residual (not full OCL aircraft).
+        // Launch-site combat particle (not full OCL aircraft).
         let _ = self.combat_particles.spawn(
             CombatParticleKind::WeaponMuzzleFlash,
             self.objects

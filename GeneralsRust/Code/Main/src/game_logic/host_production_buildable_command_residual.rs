@@ -18,7 +18,6 @@
 //! - Not full ProductionPrerequisite live player-owned unit scan residual
 //! - Not full CommandButton INI parse / science-swap cameo matrix residual
 //! - Not full ControlBar DrawCallback / windowed W3D retail UI residual
-//! - Shell `playable_claim` stays false; network deferred
 
 // ---------------------------------------------------------------------------
 // Shared residual helpers

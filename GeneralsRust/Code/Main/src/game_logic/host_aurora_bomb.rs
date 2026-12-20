@@ -66,7 +66,6 @@ pub const AURORA_FUEL_AIR_GAS_DELAY_FRAMES: u32 = 30;
 /// Dive-only delay before FuelAir gas SpecialObject spawn residual.
 /// Gas SlowDeath DestructionDelay then covers AURORA_FUEL_AIR_GAS_DELAY_FRAMES.
 pub const AURORA_FUEL_AIR_DIVE_IMPACT_FRAMES: u32 = AURORA_BOMB_DIVE_DELAY_FRAMES;
-/// Combined dive + gas detonation delay honesty (45 + 30).
 #[cfg(test)]
 pub const AURORA_FUEL_AIR_IMPACT_DELAY_FRAMES: u32 =
     AURORA_BOMB_DIVE_DELAY_FRAMES + AURORA_FUEL_AIR_GAS_DELAY_FRAMES;
@@ -379,13 +378,10 @@ pub struct HostAuroraBombRegistry {
     missions: HashMap<u32, HostAuroraBombMission>,
     completed_this_frame: Vec<u32>,
     activated_this_frame: Vec<u32>,
-    /// Total activations / queued dive bombs (honesty).
     pub activation_count: u32,
     /// AuroraBomb SpecialObject projectiles spawned residual.
     pub projectile_spawns: u32,
-    /// Total completed detonations (honesty).
     pub completion_count: u32,
-    /// Total residual HP damage dealt across all impacts (honesty).
     pub damage_dealt: f32,
     /// Total objects destroyed by residual blasts.
     pub objects_destroyed: u32,
@@ -602,7 +598,6 @@ impl HostAuroraBombRegistry {
 
 /// Residual primary weapon binding for Aurora aircraft (host combat path).
 ///
-/// ClipSize residual = 1; ClipReloadTime 5000ms honesty (full RETURN_TO_BASE airfield
 /// rearm path fail-closed — host uses long reload seconds residual).
 #[cfg(test)]
 pub fn aurora_bomb_weapon(kind: HostAuroraBombKind) -> super::Weapon {

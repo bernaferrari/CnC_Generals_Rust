@@ -1,6 +1,5 @@
 //! Host GLA Technical residual (transport passengers + salvage weapon tiers).
 //!
-//! Residual slice (playability):
 //! - `TransportContain` capacity: Slots = **5**, infantry only residual
 //!   (passengers "garrison" the bed of the truck).
 //! - Salvage weapon upgrade residual (`WEAPON_SALVAGER` / CRATEUPGRADE):
@@ -11,7 +10,6 @@
 //!     min 5 / 1000ms)
 //! - AP Bullets residual: damage × 1.25 when upgrade tag present.
 //!
-//! Wave 64 residual pack (retail GLAVehicle.ini / Weapon.ini / Locomotor.ini):
 //! - Body: MaxHealth **180**, Vision **150**, Shroud **300**, BuildCost **500**,
 //!   BuildTime **5**s → **150**f, TurretTurnRate **240**, Locomotor Speed **90**
 //! - TransportContain: Slots **5**, AllowInsideKindOf INFANTRY,
@@ -21,7 +19,6 @@
 //! - Cannon ScatterRadiusVsInfantry **10**; RPG FireSound TunnelRocketWeapon
 //! - VeterancyGainCreate residual: StartingLevel VETERAN + SCIENCE_TechnicalTraining
 //!
-//! Fail-closed honesty:
 //! - Not full SalvageCrate collate / W3D gunner subobject swap matrix
 //! - Not PassengersAllowedToFire (retail Technical passengers do not fire)
 //! - TechnicalRPGMissile MissileAI flight residual (Tier Two RPG: seek, Fuel 1000ms, InitialVelocity 150)
@@ -206,7 +203,6 @@ pub fn in_radius_2d(center: (f32, f32), target: (f32, f32), radius: f32) -> bool
     crate::game_logic::host_types::host_in_radius_2d(center, target, radius)
 }
 
-// --- Wave 64 residual honesty packs ---
 /// Apply TechnicalCannonWeapon ScatterRadiusVsInfantry residual to aim.
 #[cfg(test)]
 pub fn technical_cannon_scatter_aim(

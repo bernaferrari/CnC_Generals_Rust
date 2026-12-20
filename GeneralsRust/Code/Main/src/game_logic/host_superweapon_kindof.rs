@@ -12,7 +12,6 @@
 //! Fail-closed:
 //! - Not full ThingTemplate KindOf bit matrix / INI parse
 //! - Not live MaxSimultaneousOfType superweapon restriction UI
-//! - Shell `playable_claim` stays false; network deferred
 
 use serde::{Deserialize, Serialize};
 
@@ -187,7 +186,6 @@ pub fn superweapon_max_simultaneous_allowed(limit_superweapons: bool) -> Option<
     }
 }
 
-/// Honesty pack residual for MaxSimultaneous link key.
 
 /// C++ EnergyProduction residual for a superweapon template name.
 ///

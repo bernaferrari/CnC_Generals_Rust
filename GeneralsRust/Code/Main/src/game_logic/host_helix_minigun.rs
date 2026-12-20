@@ -1,15 +1,12 @@
 //! Host China Helix PRIMARY minigun residual (HelixMinigunWeapon).
 //!
-//! Residual slice (playability):
 //! - `ChinaVehicleHelix` / general variants spawn with PRIMARY
 //!   `HelixMinigunWeapon`: PrimaryDamage **6** / radius **0** (intended-only),
 //!   range **115**, Delay **100**ms → 3 frames.
-//! - AntiAirborneInfantry residual honesty (`can_target_air = true` for
 //!   airborne infantry residual; AntiAirborneVehicle = No).
 //! - Minigun remains PRIMARY even when gattling/propaganda/bunker addons install
 //!   (retail keeps HelixMinigun always — portable gattling is separate residual).
 //!
-//! Wave 63 residual pack (retail INI honesty):
 //! - Weapon residual: PrimaryDamage **6**, radius **0**, AttackRange **115**,
 //!   Delay **100**ms → **3**f, DamageType **COMANCHE_VULCAN**, DeathType **NORMAL**,
 //!   ClipSize **0**, ClipReload **0**, FireFX **WeaponFX_Comanche20mmCannonFire**,
@@ -17,7 +14,6 @@
 //! - Body residual: MaxHealth **300**, Vision **200**, Shroud **600**,
 //!   BuildCost **1500**, BuildTime **20**s → **600**f.
 //!
-//! Fail-closed honesty:
 //! - Not full ChinookAIUpdate rotor wash / AutoAcquire idle matrix beyond host AI
 //! - Not full COMANCHE_VULCAN damage-type Stinger-site soldier-preserve matrix
 //! - Not full Helix gattling addon dual-stream simultaneous fire matrix

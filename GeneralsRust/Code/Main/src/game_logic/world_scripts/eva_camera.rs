@@ -58,7 +58,7 @@ impl GameLogic {
         let pos = source_object
             .and_then(|id| self.objects.get(&id).map(|o| o.get_position()))
             .or_else(|| {
-                // Prefer command center / any structure residual position.
+                // Prefer command center / any structure position.
                 self.objects
                     .registered_values()
                     .filter(|o| o.team == team && o.is_alive() && o.is_kind_of(KindOf::Structure))
@@ -73,8 +73,8 @@ impl GameLogic {
             .upgrade_template(upgrade_name)
             .map(|template| template.get_display_name().as_str().to_string())
             .unwrap_or_else(|| upgrade_name.to_string());
-        // C++ TheRadar->createEvent(..., RADAR_EVENT_UPGRADE) residual.
-        // Host maps upgrade events as Generic radar kind with upgrade honesty.
+        // C++ TheRadar->createEvent(..., RADAR_EVENT_UPGRADE).
+        // Host maps upgrade events as Generic radar kind.
         self.queue_radar_label_at(
             "UPGRADE:UpgradeComplete",
             vec![generals_presentation::events::TextArg::Label(upgrade_label)],
@@ -97,7 +97,7 @@ impl GameLogic {
         self.eva_upgrade_complete = self.eva_upgrade_complete.saturating_add(1);
     }
 
-    /// C++ TheEva->setShouldPlay(EVA_GeneralLevelUp) residual (local player).
+    /// C++ TheEva->setShouldPlay(EVA_GeneralLevelUp) (local player).
     pub fn try_eva_general_level_up(&mut self, player_id: u32) {
         if !self.is_local_player(player_id) {
             return;
@@ -107,7 +107,7 @@ impl GameLogic {
         self.eva_general_level_up = self.eva_general_level_up.saturating_add(1);
     }
 
-    /// Award skill points and fire GeneralLevelUp EVA on rank change residual.
+    /// Award skill points and fire GeneralLevelUp EVA on rank change.
     pub fn add_player_skill_points(&mut self, player_id: u32, points: i32) -> bool {
         self.add_player_skill_points_with_rank_effects(player_id, points)
     }
@@ -1265,7 +1265,7 @@ impl GameLogic {
     }
 
     /// Peek camera-follow world position without clearing the follow target.
-    /// Used to freeze presentation residual each frame.
+    /// Used to freeze presentation each frame.
     pub fn peek_camera_follow_target_position(&self) -> Option<Vec3> {
         let target = self.session_view.scripted.camera_follow_target?;
         let obj = self.objects.get(&target)?;

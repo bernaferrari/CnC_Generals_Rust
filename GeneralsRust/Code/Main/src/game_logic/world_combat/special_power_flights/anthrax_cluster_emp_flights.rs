@@ -669,8 +669,10 @@ impl GameLogic {
             let _ = initial_delay;
             self.hero_abilities
                 .record_leftover_disable_fx_until(pid, frame.saturating_add(lifetime));
+            #[cfg(test)] {
             self.supw_patriot_emp_sparks_spawned =
                 self.supw_patriot_emp_sparks_spawned.saturating_add(1);
+            }
         }
     }
 

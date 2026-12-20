@@ -1,6 +1,5 @@
 //! Host GLA Quad Cannon residual (ground gun + anti-air secondary + multi-barrel).
 //!
-//! Residual slice (playability):
 //! - Spawns with PRIMARY `QuadCannonGun` (ground, range 150, dmg 10) and
 //!   SECONDARY `QuadCannonGunAir` (air only, range 350, dmg 5, AntiGround=No).
 //! - Weapon chooser residual: airborne targets fire secondary AA gun; ground
@@ -11,7 +10,6 @@
 //!   - Tier 2 (CRATEUPGRADE_TWO): 25ms, ground dmg residual 8
 //! - AP Bullets residual: damage × 1.25 when upgrade tag present (WeaponBonus).
 //!
-//! Wave 63 residual pack (retail INI honesty):
 //! - Ground residual: Primary **10**/r**0**/range **150**/Delay **100**ms → **3**f;
 //!   salvage tier1 **8**/50ms→**2**f; tier2 **8**/25ms→**1**f.
 //! - Air residual: Primary **5**/range **350**, AntiGround **No**,
@@ -20,7 +18,6 @@
 //! - Body residual: MaxHealth **300**, Vision **150**, Shroud **300**, BuildCost **700**,
 //!   BuildTime **6**s → **180**f, TransportSlotCount **3**.
 //!
-//! Fail-closed honesty:
 //! - Not full SalvageCrate collate / W3D turret subobject swap matrix
 //! - Not full Heroic VeterancyFireFX / pitch-turret AI matrix
 //! - Not network salvage / weapon-set replication (network deferred)

@@ -1,18 +1,15 @@
 //! Host America Stealth Fighter residual (science production + combat missiles).
 //!
-//! Residual slice (playability):
 //! - SCIENCE_StealthFighter production unlock residual (gated airfield construct).
 //!   Airforce General `AirF_*` variants are free (no science Prerequisite).
 //! - `AmericaJetStealthFighter` / USA_ / SupW_/Lazr_ + AirF_ spawn with PRIMARY
 //!   `StealthJetMissileWeapon` residual: PrimaryDamage **100** / radius **5**,
-//!   range **220**, min **60**, Delay **200**ms → 6 frames. ClipSize **2** honesty
 //!   (RETURN_TO_BASE full clip matrix fail-closed).
 //! - Fire residual: intended + PrimaryDamageRadius **5** splash take full PrimaryDamage.
 //!   Ground residual only (retail AntiAirborneVehicle/Infantry = No).
 //! - Bunker Buster PLAYER_UPGRADE residual remains in host_bunker_buster (structure
 //!   garrison kill + bunker mult — applied from combat residual path).
 //!
-//! Wave 59 residual pack (retail Weapon.ini / WeaponObjects.ini honesty):
 //! - StealthJetMissile residual: Primary **100**/r**5**, ScatterVsInfantry **10**,
 //!   range **220**, min **60**, Delay **200**ms → **6**f, ClipSize **2**,
 //!   ClipReload **8000**ms → **240**f, DamageType **STEALTHJET_MISSILES**,
@@ -26,7 +23,6 @@
 //!   UpgradeRequired **Upgrade_AmericaBunkerBusters**, SeismicRadius **200**,
 //!   Magnitude **5**, Shockwave **BunkerBusterShockwaveWeaponSmall**
 //!
-//! Fail-closed honesty:
 //! - Not full PrerequisiteSciences rank tree / control-bar science visibility
 //! - JetAIUpdate RETURN_TO_BASE ClipReload airfield rearm residual (8000ms)
 //! - StealthJetMissile MissileAI flight residual closed (seeker + KillSelfDelay 60f)
@@ -72,7 +68,6 @@ pub const STEALTH_FIGHTER_SCATTER_VS_INFANTRY: f32 = 10.0;
 /// Retail DelayBetweenShots 200ms → 6 frames @ 30 FPS.
 #[cfg(test)]
 pub const STEALTH_FIGHTER_DELAY_FRAMES: u32 = 6;
-/// Retail ClipReloadTime 8000ms → 240 frames honesty residual.
 #[cfg(test)]
 pub const STEALTH_FIGHTER_CLIP_RELOAD_FRAMES: u32 = 240;
 
@@ -169,7 +164,6 @@ pub fn stealth_jet_scatter_misses_infantry(
     scatter_misses_intended_target(STEALTH_FIGHTER_SCATTER_VS_INFANTRY, seed, target_hit_radius)
 }
 
-/// Host residual honesty registry for Stealth Fighter science → production.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostStealthFighterRegistry {
     /// Times SCIENCE_StealthFighter was unlocked on a player (session residual).

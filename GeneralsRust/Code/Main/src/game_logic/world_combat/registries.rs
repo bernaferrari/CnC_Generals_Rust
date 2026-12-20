@@ -366,17 +366,17 @@ impl GameLogic {
 
     /// Record a residual structure-garrison enter (tests / host path).
     pub fn record_garrison_residual_enter(&mut self) {
-        self.garrison_residual_enters = self.garrison_residual_enters.saturating_add(1);
+        #[cfg(test)] { self.garrison_residual_enters = self.garrison_residual_enters.saturating_add(1); }
     }
 
     /// Record a residual garrison exit (tests / host path).
     pub fn record_garrison_residual_exit(&mut self) {
-        self.garrison_residual_exits = self.garrison_residual_exits.saturating_add(1);
+        #[cfg(test)] { self.garrison_residual_exits = self.garrison_residual_exits.saturating_add(1); }
     }
 
     /// Record a residual transport load (tests / host path).
     pub fn record_transport_residual_load(&mut self) {
-        self.transport_residual_loads = self.transport_residual_loads.saturating_add(1);
+        #[cfg(test)] { self.transport_residual_loads = self.transport_residual_loads.saturating_add(1); }
     }
 
     #[cfg(test)]
@@ -388,7 +388,7 @@ impl GameLogic {
     }
 
     pub fn record_transport_residual_unload(&mut self) {
-        self.transport_residual_unloads = self.transport_residual_unloads.saturating_add(1);
+        #[cfg(test)] { self.transport_residual_unloads = self.transport_residual_unloads.saturating_add(1); }
     }
 
     #[cfg(test)]

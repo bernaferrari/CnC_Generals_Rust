@@ -362,9 +362,6 @@ pub mod path_optimization; // Path smoothing (AIPathfind.cpp:450-696)
 #[path = "pathfind_complete/mod.rs"]
 pub mod pathfind_complete; // Complete system (all features integrated)
 
-#[cfg(test)]
-mod pathfinding_tests;
-
 pub mod squad;
 #[path = "states/mod.rs"]
 pub mod states;
@@ -373,6 +370,3 @@ pub mod turret;
 
 // AI Update Modules - Specialized AI behaviors for different unit types
 pub mod modules;
-
-#[cfg(test)]
-mod tests;

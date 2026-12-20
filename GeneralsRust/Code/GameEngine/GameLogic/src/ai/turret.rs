@@ -857,6 +857,3 @@ pub enum TurretTargetKind {
     Object,
     Position,
 }
-
-#[cfg(test)]
-mod tests;

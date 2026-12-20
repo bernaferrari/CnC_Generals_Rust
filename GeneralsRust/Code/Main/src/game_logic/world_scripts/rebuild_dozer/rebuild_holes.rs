@@ -86,10 +86,12 @@ impl ObjectDeathReconstructionHost for OwnedObjectDeathReconstructionHost<'_, '_
             ObjectId(dying_id),
             ObjectId(hole_id),
         ) {
+            #[cfg(test)] {
             self.world.rebuild_hole_attack_transfers = self
                 .world
                 .rebuild_hole_attack_transfers
                 .saturating_add(1);
+            }
         }
     }
 }
@@ -152,7 +154,7 @@ impl GameLogic {
             outcome,
             ObjectDeathReconstructionOutcome::HoleNotified { .. }
         ) {
-            self.rebuild_hole_recon_deaths = self.rebuild_hole_recon_deaths.saturating_add(1);
+            #[cfg(test)] { self.rebuild_hole_recon_deaths = self.rebuild_hole_recon_deaths.saturating_add(1); }
         }
         Ok(())
     }
@@ -189,7 +191,7 @@ impl GameLogic {
             ObjectDeathReconstructionOutcome::HoleNotified { .. }
         );
         if handled {
-            self.rebuild_hole_recon_deaths = self.rebuild_hole_recon_deaths.saturating_add(1);
+            #[cfg(test)] { self.rebuild_hole_recon_deaths = self.rebuild_hole_recon_deaths.saturating_add(1); }
         }
         Ok(handled)
     }
@@ -224,8 +226,10 @@ impl GameLogic {
             // Fail-closed: only mine-kind objects (mine_data present).
         }
         if n > 0 {
+            #[cfg(test)] {
             self.rebuild_hole_bomb_transfers =
                 self.rebuild_hole_bomb_transfers.saturating_add(n as u32);
+            }
         }
         n
     }
@@ -364,7 +368,7 @@ impl GameLogic {
             h.set_geometry_info_with_partition_owner(dying_geometry, &mut self.partition_manager);
             h.selection_radius = dying_selection_radius;
         }
-        self.rebuild_hole_spawns = self.rebuild_hole_spawns.saturating_add(1);
+        #[cfg(test)] { self.rebuild_hole_spawns = self.rebuild_hole_spawns.saturating_add(1); }
         // C++ RebuildHoleExposeDie.cpp:131 TheScriptEngine->transferObjectName.
         if !script_name.is_empty() {
             let _ = self.transfer_script_object_name(destroyed_id, hole_id);
@@ -374,8 +378,10 @@ impl GameLogic {
         if expose.transfer_attackers {
             let n = self.transfer_attack(destroyed_id, hole_id);
             if n > 0 {
+                #[cfg(test)] {
                 self.rebuild_hole_attack_transfers =
                     self.rebuild_hole_attack_transfers.saturating_add(n as u32);
+                }
             }
         }
         Some(hole_id)
@@ -411,7 +417,7 @@ impl GameLogic {
                 (h.health.current + 1e-3 < h.health.maximum).then_some(h.health.maximum * heal_frac)
             });
             if let Some(add) = heal_amount {
-                self.rebuild_hole_heals = self.rebuild_hole_heals.saturating_add(1);
+                #[cfg(test)] { self.rebuild_hole_heals = self.rebuild_hole_heals.saturating_add(1); }
                 if self
                     .apply_owned_healing_with_effects(hole_id, add, Some(hole_id), effects)?
                     .is_none()
@@ -455,8 +461,10 @@ impl GameLogic {
                         }
                         // C++ newWorkerRespawnProcess always maskObject(FALSE).
                         h.set_status_masked(false);
+                        #[cfg(test)] {
                         self.rebuild_hole_worker_restarts =
                             self.rebuild_hole_worker_restarts.saturating_add(1);
+                        }
                     }
                 }
             }
@@ -509,7 +517,7 @@ impl GameLogic {
                         self.destroy_object_with_effects(wid, effects)?;
                     }
                     holes_to_remove.push(hole_id);
-                    self.rebuild_hole_completes = self.rebuild_hole_completes.saturating_add(1);
+                    #[cfg(test)] { self.rebuild_hole_completes = self.rebuild_hole_completes.saturating_add(1); }
                     continue;
                 } else {
                     // Reconstructing object died — C++ newWorkerRespawnProcess(worker).
@@ -560,7 +568,7 @@ impl GameLogic {
             if let Some(hole) = self.objects.get_mut(&hole_id) {
                 hole.rebuild_hole.worker_id = Some(worker_id);
             }
-            self.rebuild_hole_workers = self.rebuild_hole_workers.saturating_add(1);
+            #[cfg(test)] { self.rebuild_hole_workers = self.rebuild_hole_workers.saturating_add(1); }
 
             // C++ ai->aiResumeConstruction when the scaffold is still standing.
             let existing_recon = self
@@ -579,8 +587,10 @@ impl GameLogic {
                 let _ = self.dozer_new_task_build(worker_id, rid)?;
                 let n = self.transfer_attack(hole_id, rid);
                 if n > 0 {
+                    #[cfg(test)] {
                     self.rebuild_hole_attack_transfers =
                         self.rebuild_hole_attack_transfers.saturating_add(n as u32);
+                    }
                 }
                 if let Some(o) = self.objects.get_mut(&rid) {
                     o.producer_id = Some(hole_id);
@@ -617,8 +627,10 @@ impl GameLogic {
             // RebuildHole keeps the hole as producer until the first actual piece.
             let n = self.transfer_attack(hole_id, new_id);
             if n > 0 {
+                #[cfg(test)] {
                 self.rebuild_hole_attack_transfers =
                     self.rebuild_hole_attack_transfers.saturating_add(n as u32);
+                }
             }
             if let Some(site) = self.objects.get_mut(&new_id) {
                 site.producer_id = Some(hole_id);
@@ -636,7 +648,7 @@ impl GameLogic {
             self.admit_object_drawable_deselection(hole_id);
             // C++ transferBombs(reconstructing) residual.
             let _ = self.transfer_bombs(hole_id, new_id);
-            self.rebuild_hole_reconstructs = self.rebuild_hole_reconstructs.saturating_add(1);
+            #[cfg(test)] { self.rebuild_hole_reconstructs = self.rebuild_hole_reconstructs.saturating_add(1); }
         }
         for hid in holes_to_remove {
             // C++ RebuildHoleBehavior.cpp:309 TheGameLogic->destroyObject(hole).

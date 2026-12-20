@@ -1,6 +1,5 @@
 //! Host GLA GPS Scrambler special-power residual — ally stealth grant in radius.
 //!
-//! Residual slice (playability):
 //! - `DoSpecialPower(GpsScrambler)` at a world location grants STEALTHED status to
 //!   allied **VEHICLE|INFANTRY** in radius (retail SuperweaponGPSScrambler →
 //!   SUPERWEAPON_GPSScrambler → GPSScrambler_InvisibleMarker GrantStealthBehavior
@@ -8,9 +7,7 @@
 //! - FinalRadius residual 100 (RadiusCursorRadius / GrantStealth FinalRadius).
 //! - Stealthed-and-undetected units are not enemy-targetable / not visible to enemies
 //!   (existing host stealth gates). Attack still breaks stealth (STEALTH_NOT_WHILE_ATTACKING).
-//! - Honesty counters/flags for residual gates and tests.
 //!
-//! Wave 54 residual pack (retail INI honesty):
 //! - GrantStealthBehavior grow-radius pulse: StartRadius **20**, FinalRadius **100**,
 //!   RadiusGrowRate **10** / frame → **8** grow updates to final
 //! - KindOf VEHICLE | INFANTRY
@@ -25,7 +22,6 @@
 //!   VEHICLE|INFANTRY (ThingTemplate.cpp:384-409) or innate_stealth, then
 //!   Object::flash_as_selected (selection_flash_remaining = 4).
 //! - C++ PartitionFilterRelationship ALLOW_ALLIES (same player or allied players)
-//! - Not full radius particle GPU path (GPS_SCRAMBLER_RADIUS_PARTICLE honesty-only)
 //! - Not network GPS Scrambler replication (network deferred)
 //!
 //! Note: Older module comments claiming "disables enemy radar" are incorrect for ZH
@@ -85,7 +81,6 @@ pub const GPS_SCRAMBLER_RADIUS_PARTICLE: &str = "ParticleUplinkCannon_LaserBaseR
 /// Activate audio residual (SpecialPower.ini InitiateAtLocationSound).
 pub const GPS_SCRAMBLER_ACTIVATE_AUDIO: &str = "GPSScrambleActivate";
 
-// --- Wave 78: GPS Scrambler science / marker / particle residual deepen ---
 /// Retail SCIENCE_GPSScrambler SciencePurchasePointCost residual.
 #[cfg(test)]
 pub const GPS_SCRAMBLER_SCIENCE_POINT_COST: u32 = 1;
@@ -98,7 +93,6 @@ pub const GPS_SCRAMBLER_SLTH_PREREQ_SCIENCES: [&str; 2] = ["SCIENCE_GLA", "SCIEN
 /// Retail GrantStealthBehavior KindOf residual tokens.
 #[cfg(test)]
 pub const GPS_SCRAMBLER_GRANT_KIND_OF: [&str; 2] = ["VEHICLE", "INFANTRY"];
-/// Retail GPSScrambler_InvisibleMarker KindOf residual substring honesty.
 #[cfg(test)]
 pub const GPS_SCRAMBLER_MARKER_KIND_OF: &str = "NO_COLLIDE IMMOBILE UNATTACKABLE";
 /// Retail ImmortalBody MaxHealth residual on invisible marker.
@@ -341,7 +335,6 @@ mod tests {
         assert_eq!(GPS_SCRAMBLER_RADIUS_PARTICLE, "ParticleUplinkCannon_LaserBaseReadyToFire");
         assert_eq!(gps_scrambler_ms_to_frames(240_000), 7_200);
         assert_eq!(gps_scrambler_ms_to_frames(180_000), 5_400);
-        // Grow sequence honesty: 30,40,...,100 over 8 updates
         for i in 0..7 {
             assert!(!gps_scrambler_grow_is_final(i));
         }

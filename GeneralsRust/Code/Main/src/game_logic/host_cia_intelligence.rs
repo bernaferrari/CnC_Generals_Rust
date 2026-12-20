@@ -1,15 +1,12 @@
 //! Host CIA Intelligence / SpyVision special-power residual.
 //!
-//! Residual slice (playability):
 //! - `DoSpecialPower(CiaIntelligence)` temporarily spies on all enemy units
 //!   (retail SuperweaponCIAIntelligence / SpyVisionUpdate setUnitsVisionSpied).
 //! - For each enemy unit: mark vision-spied and temporarily reveal FOW at
 //!   the unit's current position using residual vision radius (sight_range).
 //!   Does **not** mark DETECTED / destalth (C++ setUnitsVisionSpied).
 //! - Fog returns after BaseDuration (undo lookers); vision-spied marks clear.
-//! - Honesty counters/flags for residual gates and tests.
 //!
-//! Wave 66 residual pack (retail SpecialPower.ini / FactionBuilding.ini):
 //! - SuperweaponCIAIntelligence ReloadTime **300000**ms → **9000**f,
 //!   Enum SPECIAL_CIA_INTELLIGENCE, ShortcutPower **Yes**,
 //!   AcademyClassify ACT_SUPERPOWER, InitiateSound CIAIntelligenceActivate.
@@ -18,7 +15,6 @@
 //!   MaxDuration **240000**ms → **7200**f.
 //! - Default FOW vision radius residual **150**.
 //!
-//! Fail-closed honesty:
 //! - BonusDurationPerCaptured from caster ContainModule count residual closed
 //! - Not full SpyVisionUpdate module timers / upgrade mux / self-powered path
 //! - Not per-kindof SpyOnKindof filter / sabotage-disable matrix
@@ -121,7 +117,6 @@ pub struct HostCiaIntelligenceRegistry {
     pub next_id: u32,
     /// Active (not yet expired) residual activations.
     pub active: Vec<HostCiaIntelligence>,
-    /// Total activations (honesty).
     pub activations: u32,
     /// Activations that vision-spied at least one enemy unit.
     pub vision_spied: u32,
@@ -131,7 +126,6 @@ pub struct HostCiaIntelligenceRegistry {
     pub detects: u32,
     /// Activations that applied BonusDurationPerCaptured (contain count > 0).
     pub bonus_duration_applications: u32,
-    /// Total enemy units vision-spied across activations (honesty counter).
     pub units_spied: u32,
     /// Activations that have expired (undo applied / bookkeeping pruned).
     pub expirations: u32,

@@ -13,7 +13,6 @@
 //! - Not full MultiplayerSettings lobby combo / network matchmaking residual
 //! - Not full MapCache.ini parse / MapSelect UI GPU residual
 //! - Not full SalvageCrateCollide W3D subobject / weapon-set upgrade matrix
-//! - Shell `playable_claim` stays false; network deferred
 
 // ---------------------------------------------------------------------------
 // 1. GameData.ini FPS + camera residual

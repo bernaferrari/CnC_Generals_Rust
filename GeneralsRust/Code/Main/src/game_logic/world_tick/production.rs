@@ -1294,7 +1294,7 @@ impl GameLogic {
                     prod.production_doors.phase_end_frames[door] = now.saturating_add(wait);
                 } else if door_count > 0 && prod.production_doors.phases[door] == 0 {
                     prod.start_production_door_cycle_at(self.frame, door);
-                    self.production_door_cycles = self.production_door_cycles.saturating_add(1);
+                    #[cfg(test)] { self.production_door_cycles = self.production_door_cycles.saturating_add(1); }
                 }
                 // C++ QueueProductionExitUpdate mutates its own per-Object
                 // delay/burst state after each successful exit.  This is not

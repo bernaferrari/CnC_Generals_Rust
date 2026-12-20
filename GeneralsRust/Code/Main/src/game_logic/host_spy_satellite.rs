@@ -1,6 +1,5 @@
 //! Host SpySatellite special-power residual.
 //!
-//! Residual slice (playability):
 //! - `DoSpecialPower(SpySatellite)` at a world location temporarily reveals FOW
 //!   in a radius (retail SpecialPowerSpySatellite / SpySatellitePing path).
 //! - Reveal uses ShroudManager looker counters + queued undo so fog returns
@@ -10,9 +9,7 @@
 //!   ShrinkDelay **10000**ms, ShrinkTime **5000**ms).
 //! - StealthDetectorUpdate residual (DetectionRate **500**ms; DetectionRange 0 →
 //!   uses VisionRange **300**).
-//! - Honesty counters/flags for residual gates and tests.
 //!
-//! Fail-closed honesty:
 //! - SpySatellitePing object spawn residual closed (GridDecalTemplate GPU fail-closed)
 //! - Not multiplayer shared-synced timer / academy / shortcut UI / radius cursor
 //! - Not Common `Radar` minimap-cell scan list Xfer tables
@@ -128,7 +125,6 @@ pub fn spy_satellite_dynamic_shroud_state_at_elapsed(
     }
 }
 
-/// One active residual spy satellite scan (host-side bookkeeping for honesty / expiry).
 #[derive(Debug, Clone, PartialEq)]
 pub struct HostSpySatellite {
     pub id: u32,
@@ -184,17 +180,13 @@ pub struct HostSpySatelliteRegistry {
     active: Vec<HostSpySatellite>,
     #[cfg(feature = "game_client")]
     pub(crate) grid_decals: grid_decals::SpyGridRoster,
-    /// Total activations (honesty).
     pub activations: u32,
     /// Activations that observably cleared FOW at the scan center.
     pub fow_reveals: u32,
     /// Scans that have expired (undo applied or tracked past expires_frame).
     pub expirations: u32,
-    /// DynamicShroud residual applications on activate (honesty).
     pub dynamic_shroud_applications: u32,
-    /// StealthDetector residual applications on activate (honesty).
     pub stealth_detector_applications: u32,
-    /// Honesty: SpySatellitePing objects spawned.
     pub pings_spawned: u32,
 }
 
@@ -238,7 +230,6 @@ impl HostSpySatelliteRegistry {
     /// Record a successful residual activation.
     ///
     /// Host residual: each activation applies DynamicShroud + StealthDetector
-    /// constant pack honesty (OCL SpySatellitePing module residual without
     /// spawning a live Object).
     pub fn record_activation(&mut self, mut scan: HostSpySatellite) {
         self.activations = self.activations.saturating_add(1);

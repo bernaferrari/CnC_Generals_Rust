@@ -237,8 +237,10 @@ impl GameLogic {
                     }
                 }
                 if boost > 0 {
+                    #[cfg(test)] {
                     self.supply_lines_bonus_cash_total =
                         self.supply_lines_bonus_cash_total.saturating_add(boost);
+                    }
                 }
                 self.host_deliver_payloads
                     .record_cash_credited(plan.mission_id, amount);
@@ -666,8 +668,10 @@ impl GameLogic {
             }
         }
         if boost > 0 {
+            #[cfg(test)] {
             self.supply_lines_bonus_cash_total =
                 self.supply_lines_bonus_cash_total.saturating_add(boost);
+            }
         }
         let pos = self
             .host_object(crate_id)

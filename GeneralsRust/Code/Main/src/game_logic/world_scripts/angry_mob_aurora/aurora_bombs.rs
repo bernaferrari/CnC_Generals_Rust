@@ -342,7 +342,7 @@ impl GameLogic {
         {
             self.fuel_air_gas_reg.record_install();
         }
-        self.aurora_fuel_air_gas_spawned = self.aurora_fuel_air_gas_spawned.saturating_add(1);
+        #[cfg(test)] { self.aurora_fuel_air_gas_spawned = self.aurora_fuel_air_gas_spawned.saturating_add(1); }
         Some(gid)
     }
 

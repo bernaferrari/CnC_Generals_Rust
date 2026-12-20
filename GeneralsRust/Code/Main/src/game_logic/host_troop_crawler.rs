@@ -1,6 +1,5 @@
 //! Host China Troop Crawler residual (transport + detector + assault deploy).
 //!
-//! Residual slice (playability):
 //! - `TransportContain` Slots = **8**, AllowInsideKindOf = INFANTRY.
 //! - `InitialPayload` residual: `ChinaInfantryRedguard` × 8 docked on spawn.
 //! - `StealthDetectorUpdate` residual: DetectionRange unset → VisionRange = **175**.
@@ -9,7 +8,6 @@
 //!   healthy infantry and order them to attack the designated target.
 //! - Passengers do **not** fire from inside (retail GoAggressiveOnExit / exit-to-fight).
 //!
-//! Wave 64 residual pack (retail ChinaVehicle.ini / Weapon.ini / Locomotor.ini):
 //! - Body: MaxHealth **240**, BuildCost **1400**, BuildTime **15**s → **450**f,
 //!   Vision **175**, ShroudClearingRange **400**, Locomotor Speed **40** / Damaged **30**
 //! - TransportContain: Slots **8**, ExitDelay **250**ms → **8**f, NumberOfExitPaths **3**,
@@ -19,7 +17,6 @@
 //! - AssaultTransportAIUpdate: MembersGetHealedAtLifeRatio **0.5**
 //! - TroopCrawlerAssault DEPLOY residual: dmg ~0 / range **175** / Delay **1000**ms → **30**f
 //!
-//! Fail-closed honesty:
 //! - Not full multi-exit-path ExitStart01-nn / ExitDelay 250ms stagger
 //! - HealthRegen%PerSec embark heal is applied by leftover host tick
 //!   (`host_heal::update_transport_health_regen`); not DamagePercentToUnits matrix
@@ -138,7 +135,6 @@ impl HostTroopCrawlerRegistry {
         self.detects = self.detects.saturating_add(1);
     }
 
-    /// Residual honesty: assault deploy residual fired at least once.
     pub fn record_wounded_retrieve(&mut self) {
         self.wounded_retrieves = self.wounded_retrieves.saturating_add(1);
     }

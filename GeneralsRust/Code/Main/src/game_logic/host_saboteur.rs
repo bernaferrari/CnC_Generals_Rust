@@ -375,7 +375,7 @@ impl GameLogic {
     /// Authored `SabotageSupplyCenterCrateCollide::m_stealCashAmount` or retail
     /// fallback for legacy unauthored saboteur templates.
     pub(crate) fn sabotage_supply_center_steal_cash_amount(&self, source: &Object) -> Option<u32> {
-        use gamelogic::object::collide::crate_collide::sabotage_supply_center_crate_collide::SabotageSupplyCenterCrateCollideModuleData;
+        use generals_sim::object::collide_data::SabotageSupplyCenterCrateCollideModuleData;
         use generals_sim::crate_pickup::CrateCollideDataAdapter;
 
         let template = source.get_template();
@@ -395,7 +395,7 @@ impl GameLogic {
         &self,
         source: &Object,
     ) -> Option<u32> {
-        use gamelogic::object::collide::crate_collide::sabotage_supply_dropzone_crate_collide::SabotageSupplyDropzoneCrateCollideModuleData;
+        use generals_sim::object::collide_data::SabotageSupplyDropzoneCrateCollideModuleData;
         use generals_sim::crate_pickup::CrateCollideDataAdapter;
 
         let template = source.get_template();
@@ -412,7 +412,7 @@ impl GameLogic {
     /// Authored `SabotageMilitaryFactoryCrateCollide::m_sabotageFrames` or retail
     /// fallback for legacy unauthored saboteur templates.
     pub(crate) fn sabotage_military_factory_duration_frames(&self, source: &Object) -> Option<u32> {
-        use gamelogic::object::collide::crate_collide::sabotage_military_factory_crate_collide::SabotageMilitaryFactoryCrateCollideModuleData;
+        use generals_sim::object::collide_data::SabotageMilitaryFactoryCrateCollideModuleData;
         use generals_sim::crate_pickup::CrateCollideDataAdapter;
 
         let template = source.get_template();
@@ -429,7 +429,7 @@ impl GameLogic {
     /// Authored `SabotageInternetCenterCrateCollide::m_sabotageFrames` or retail
     /// fallback for legacy unauthored saboteur templates.
     pub(crate) fn sabotage_internet_center_duration_frames(&self, source: &Object) -> Option<u32> {
-        use gamelogic::object::collide::crate_collide::sabotage_internet_center_crate_collide::SabotageInternetCenterCrateCollideModuleData;
+        use generals_sim::object::collide_data::SabotageInternetCenterCrateCollideModuleData;
         use generals_sim::crate_pickup::CrateCollideDataAdapter;
 
         let template = source.get_template();

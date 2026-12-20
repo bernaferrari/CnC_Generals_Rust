@@ -94,7 +94,6 @@
 //! - BattlePlanChangeParalyzeTime **5000**ms → **150**f
 //! - Strategy Center body residual: BuildCost **2500**, BuildTime **60**s → **1800**f,
 //!   MaxHealth **1500**, Vision/Shroud **400**, EnergyProduction **-2**
-//! - Message labels + ValidMemberKindOf residual tokens honesty
 //!
 //! - Not full PartitionManager filter stack / AI pathfinder mood matrix
 //!   (vision range + weapon band host residual closed)
@@ -197,7 +196,6 @@ pub struct HostBattlePlanRegistry {
     /// Per-center pack/unpack door residual states.
     #[serde(default)]
     door_states: Vec<HostBattlePlanDoorState>,
-    /// Total plan selections (honesty).
     pub selection_count: u32,
     /// Total army member residual grants.
     pub buff_count: u32,

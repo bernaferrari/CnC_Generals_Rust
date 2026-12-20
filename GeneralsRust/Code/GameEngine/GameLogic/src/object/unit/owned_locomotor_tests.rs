@@ -58,8 +58,6 @@ fn runtime(id: u32, name: &str) -> UnitAIUpdate {
         None,
         None,
         None,
-        #[cfg(feature = "allow_surrender")]
-        None,
         None,
         None,
         None,

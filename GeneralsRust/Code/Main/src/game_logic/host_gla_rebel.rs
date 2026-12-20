@@ -1,16 +1,13 @@
 //! Host GLA Rebel residual (machine gun + AP Bullets damage upgrade).
 //!
-//! Residual slice (playability):
 //! - `GLAInfantryRebel` / Chem_/Demo_/Slth_/GC_* variants spawn with PRIMARY
 //!   `GLARebelMachineGun` (dmg **5** / range **100** / Delay **100**ms → 3 frames).
-//! - Clip residual honesty: ClipSize **3** / ClipReload **700**ms (fail-closed vs
 //!   full in-clip DelayBetweenShots volley matrix — host uses DelayBetweenShots
 //!   as continuous residual cadence).
 //! - AP Bullets PLAYER_UPGRADE residual (`Upgrade_GLAAPBullets`):
 //!   WeaponBonus DAMAGE **125%** → PrimaryDamage **6.25**.
 //! - Camouflage residual already closed via `host_upgrades` (not re-opened).
 //!
-//! Wave 60 residual pack (retail INI honesty):
 //! - Gun residual: PrimaryDamage **5**, AttackRange **100**, Delay **100**ms → **3**f,
 //!   ClipSize **3**, ClipReload **700**ms → **21**f, DamageType **SMALL_ARMS**,
 //!   FireSound **RebelWeapon**, FireFX **WeaponFX_GenericMachineGunFire**,
@@ -19,10 +16,8 @@
 //!   StartAbilityRange **5**, Unpack **3000**ms → **90**f, Prep **20000**ms → **600**f,
 //!   Pack **2000**ms → **60**f, AwardXP **12**, gated by Upgrade_InfantryCaptureBuilding.
 //! - Body residual: MaxHealth **120**, Vision **150**, Shroud **300**, BuildCost **150**.
-//! - BoobyTrap residual name honesty (Upgrade_GLAInfantryRebelBoobyTrapAttack /
 //!   SpecialAbilityBoobyTrap Reload **7500**ms → **225**f — host not full plant matrix).
 //!
-//! Fail-closed honesty:
 //! - ClipSize=3 in-clip DelayBetweenShots 100ms + ClipReload 700ms volley residual closed
 //! - Not full CaptureBuilding BinaryDataStream attach / packing anim matrix
 //! - Not full BoobyTrap SpecialObject plant / MaxSpecialObjects list UI
@@ -53,9 +48,7 @@ pub const REBEL_DAMAGE: f32 = 5.0;
 pub const REBEL_RANGE: f32 = 100.0;
 /// Retail DelayBetweenShots 100ms → 3 frames @ 30 FPS.
 pub const REBEL_BASE_DELAY_FRAMES: u32 = 3;
-/// Retail ClipSize residual honesty (fail-closed volley matrix).
 pub const REBEL_CLIP_SIZE: u32 = 3;
-/// Retail ClipReloadTime 700ms → 21 frames @ 30 FPS (honesty only).
 pub const REBEL_CLIP_RELOAD_FRAMES: u32 = 21;
 
 /// AP Bullets WeaponBonus DAMAGE 125%.
@@ -69,7 +62,6 @@ pub const REBEL_CAPTURE_START_RANGE: f32 = 5.0;
 /// Retail AwardXPForTriggering residual.
 pub const REBEL_CAPTURE_AWARD_XP: u32 = 12;
 
-// --- BoobyTrap residual name honesty (fail-closed plant matrix) ---
 
 // --- Body residual ---
 

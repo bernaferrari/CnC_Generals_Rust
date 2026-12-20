@@ -78,7 +78,7 @@ pub(crate) fn leaflet_fx_particle_name(
     })?;
     let module_data = entry.data.read();
     if let Some(data) = module_data
-        .downcast_ref::<gamelogic::object::behavior::LeafletDropBehaviorModuleData>()
+        .downcast_ref::<generals_sim::object::leaflet_drop_behavior::LeafletDropBehaviorModuleData>()
     {
         return data
             .leaflet_fx_particle_system
@@ -132,7 +132,7 @@ pub(crate) fn leaflet_behavior_tuning(
     })?;
     let module_data = entry.data.read();
     if let Some(data) = module_data
-        .downcast_ref::<gamelogic::object::behavior::LeafletDropBehaviorModuleData>()
+        .downcast_ref::<generals_sim::object::leaflet_drop_behavior::LeafletDropBehaviorModuleData>()
     {
         return Some(LeafletDropBehaviorTuning {
             delay_frames: data.delay_frames,

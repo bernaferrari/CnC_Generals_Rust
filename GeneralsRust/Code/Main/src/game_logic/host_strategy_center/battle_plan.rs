@@ -84,7 +84,6 @@ pub fn strategy_center_stealth_detection_range_when_enabled() -> f32 {
 
 // --- VisionObjectName residual (retail createVisionObject disabled) ---
 
-/// Retail Strategy Center BattlePlanUpdate VisionObjectName honesty.
 ///
 /// C++ `BattlePlanUpdate::createVisionObject()` exists but the call site is
 /// commented out (`//createVisionObject();`). Host residual documents this

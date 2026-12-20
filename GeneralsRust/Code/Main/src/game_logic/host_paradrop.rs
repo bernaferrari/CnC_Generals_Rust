@@ -1,17 +1,14 @@
 //! Host America Paradrop / Airborne special-power residual.
 //!
-//! Residual slice: host `DoSpecialPower` for America Paradrop (Airborne)
 //! queues a drop at the target location. After a flight/approach delay,
 //! infantry units spawn near the target (line formation residual).
 //!
-//! Wave 70 residual pack (retail SpecialPower.ini / ObjectCreationList.ini):
 //! - Special power residual: SuperweaponParadropAmerica ReloadTime **240000**ms → **7200**f,
 //!   RadiusCursor **50**, RequiredScience **SCIENCE_Paradrop1**, SharedSyncedTimer **Yes**.
 //! - Payload residual: SUPERWEAPON_Paradrop1 → AmericaInfantryRanger × **5**,
 //!   DropDelay **150**ms → **5**f, DropSpacing **30**, approach residual **90**f,
 //!   PutInContainer **AmericaParachute**, Transport **AmericaJetCargoPlane**.
 //!
-//! Wave 76 residual pack (science-tier OCL matrix residual):
 //! - SCIENCE_Paradrop1 → Rangers **5**, DropDelay **150**ms, OCL SUPERWEAPON_Paradrop1
 //! - SCIENCE_Paradrop2 → Rangers **10**, DropDelay **80**ms, OCL SUPERWEAPON_Paradrop2
 //! - SCIENCE_Paradrop3 → Rangers **20** (2×10 dual plane), DropDelay **80**ms,
@@ -19,7 +16,6 @@
 //! - DeliveryDecal residual: SCCParadrop_USA / SHADOW_ALPHA_DECAL /
 //!   Color **R:227 G:229 B:22** / OpacityMin/Max **25%/50%** / Throb **500**ms
 //!
-//! Fail-closed honesty:
 //! - Not full OCL DeliverPayload cargo plane path
 //! - Not full parachute containers / AmericaParachute fall physics
 //! - Not live dual-plane spawn Object / multiplayer shared timer
@@ -93,7 +89,6 @@ pub const PARADROP_APPROACH_DELAY_FRAMES: u32 = 90;
 /// Retail MaxAttempts residual.
 pub const PARADROP_MAX_ATTEMPTS: u32 = 4;
 
-// --- Wave 76: Paradrop science-tier payload residual pack ---
 
 /// Retail SCIENCE_Paradrop1 residual.
 pub const SCIENCE_PARADROP1: &str = "SCIENCE_Paradrop1";
@@ -905,7 +900,6 @@ mod tests {
         assert_eq!(HostParadropKind::AmericaParadrop.drop_audio(), "ParadropLanding");
     }
 
-    /// Wave 76 residual: SCIENCE_Paradrop1/2/3 payload / plane / decal pack.
     #[test]
     fn paradrop_science_tier_constant_matrix() {
         assert_eq!(SCIENCE_PARADROP1, "SCIENCE_Paradrop1");

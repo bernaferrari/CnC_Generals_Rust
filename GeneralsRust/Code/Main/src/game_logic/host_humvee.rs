@@ -1,13 +1,11 @@
 //! Host America Humvee residual polish (transport + TOW air tertiary).
 //!
-//! Residual slice (playability):
 //! - AmericaVehicleHumvee TransportContain Slots=**5**,
 //!   PassengersAllowedToFire=Yes, AllowInsideKindOf=INFANTRY.
 //! - Upgrade_AmericaTOWMissile already equips ground TOW secondary (host_upgrades).
 //! - TOW air tertiary residual: vs aircraft after TOW research, prefer
 //!   `HumveeMissileWeaponAir` (dmg **50** / range **320** / air only).
 //!
-//! Wave 58 residual pack (retail AmericaVehicle.ini / Weapon.ini honesty):
 //! - PRIMARY HumveeGun: PrimaryDamage **10**, AttackRange **150**,
 //!   DelayBetweenShots **200**ms → **6**f, WeaponSpeed **600**, FireSound HumveeWeapon
 //! - SECONDARY HumveeMissileWeapon (TOW ground): PrimaryDamage **30** / radius **5**,
@@ -23,7 +21,6 @@
 //! - TurretTurnRate **180**, RecenterTime **5000**ms → **150**f
 //! - HumveeLocomotor Speed **60**, Upgrade_AmericaTOWMissile weapon-set residual
 //!
-//! Fail-closed honesty:
 //! - HumveeMissile / PatriotMissile MissileAI flight residual (ground TOW non-seek + air TOW seek)
 //! - Ground TOW ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
 //! - Not full WeaponSet PLAYER_UPGRADE visual turret swap

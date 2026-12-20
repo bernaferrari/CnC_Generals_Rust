@@ -689,7 +689,7 @@ fn collapse_ini_from_modules(
             continue;
         }
         let guard = entry.data.read();
-        if let Some(data) = guard.downcast_ref::<gamelogic::object::behavior::StructureCollapseUpdateModuleData>()
+        if let Some(data) = guard.downcast_ref::<generals_sim::object::structure_collapse_update::StructureCollapseUpdateModuleData>()
         {
             let fx_initial_names = named_fx_slots(&data.fxs[0]);
             let fx_delay_names = named_fx_slots(&data.fxs[1]);
@@ -873,7 +873,7 @@ mod tests {
     fn collapse_module_data_is_read_from_its_own_template() {
         use game_engine::common::ascii_string::AsciiString;
         use game_engine::common::thing::thing_template::ModuleInfo;
-        use gamelogic::object::behavior::StructureCollapseUpdateModuleData;
+        use generals_sim::object::structure_collapse_update::StructureCollapseUpdateModuleData;
 
         let modules = |delay| {
             let data = StructureCollapseUpdateModuleData {

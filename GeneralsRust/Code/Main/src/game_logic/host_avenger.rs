@@ -1,6 +1,5 @@
 //! Host America Avenger residual (Target Designator FAERIE_FIRE + air lasers).
 //!
-//! Residual slice (playability):
 //! - AmericaTankAvenger / *Avenger* residual sources paint enemy targets with
 //!   `OBJECT_STATUS_FAERIE_FIRE` via primary `AvengerTargetDesignator`
 //!   (DamageType=STATUS, DamageStatusType=FAERIE_FIRE, PrimaryDamage = duration ms).
@@ -10,7 +9,6 @@
 //!   (`AvengerAirLaserOne` stats: 10 dmg / 300 range / 200ms delay / air only).
 //! - PointDefenseLaser intercept remains in `host_point_defense` (already closed).
 //!
-//! Wave 66 residual pack (retail AmericaVehicle.ini / Weapon.ini / Locomotor.ini):
 //! - Designator residual: DamageType STATUS / DamageStatusType FAERIE_FIRE,
 //!   PrimaryDamage **200**ms duration, range **200**, Delay **200**ms → **6**f.
 //! - Air laser residual: dmg **10** / range **300** / Delay **200**ms → **6**f,
@@ -20,7 +18,6 @@
 //!   BuildTime **10**s → **300**f, TransportSlotCount **3**, Speed **30**/Damaged **20**.
 //! - PDL residual: AvengerPointDefenseLaserOne/Two ScanRange **200**.
 //!
-//! Fail-closed honesty:
 //! - AvengerLaserBeam SpecialObject residual closed (LifetimeUpdate 205ms)
 //! - Not full portable AmericaTankAvengerLaserTurret OverlordContain passenger
 //! - Not full dual independent AirLaser streams / bone attach matrix
@@ -96,7 +93,6 @@ pub fn avenger_ms_to_frames(ms: u32) -> u32 {
     ((ms as f32) * AVENGER_LOGIC_FPS / 1000.0).ceil() as u32
 }
 
-/// Host residual honesty counters for Avenger paint / air laser / ROF grant.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostAvengerRegistry {
     pub paints: u32,

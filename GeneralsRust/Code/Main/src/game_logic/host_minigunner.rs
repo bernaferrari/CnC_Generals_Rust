@@ -1,6 +1,5 @@
 //! Host China MiniGunner residual (ground/AA dual gun + continuous fire + chain guns + horde).
 //!
-//! Residual slice (playability):
 //! - `Infa_ChinaInfantryMiniGunner` / MiniGunner variants spawn with PRIMARY
 //!   `Infa_MiniGunnerGun` (dmg **10** / range **125** / Delay **500**ms → 15 frames)
 //!   and SECONDARY `Infa_MiniGunnerGunAir` (dmg **10** / range **350** / AA only).
@@ -13,7 +12,6 @@
 //!   RATE_OF_FIRE **150%** stacks with continuous-fire ROF.
 //! - Nationalism residual (`Upgrade_Nationalism` while in horde): additional ROF **125%**.
 //!
-//! Wave 70 residual pack (retail Weapon.ini / InfantryGeneral.ini):
 //! - Weapon residual: Infa_MiniGunnerGun dmg **10**/range **125**, DamageType **Gattling**,
 //!   Delay **500**ms → **15**f, ContinuousFireOne **6**/Two **12**/Coast **1000**ms → **30**f,
 //!   ChainGuns DAMAGE **125%**; AA gun range **350** DamageType **SMALL_ARMS**.
@@ -21,7 +19,6 @@
 //!   BuildTime **10**s → **300**f, slots **1**, Geometry CYLINDER **10**/**12**,
 //!   Speed **25**/Damaged **15**, Horde Radius **30**/Count **5**.
 //!
-//! Fail-closed honesty:
 //! - Not full FiringTracker model-condition CONTINUOUS_FIRE_* animation matrix
 //! - Not full bayonet tertiary / CaptureBuilding special residual
 //! - Authored VeterancyGainCreate controls training rank on spawn

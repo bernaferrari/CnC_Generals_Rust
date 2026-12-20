@@ -138,7 +138,7 @@ impl GameLogic {
                 {
                     data.producer_id = producer;
                 }
-                self.mine_residual_places = self.mine_residual_places.saturating_add(1);
+                #[cfg(test)] { self.mine_residual_places = self.mine_residual_places.saturating_add(1); }
                 return Some(id);
             }
         }
@@ -157,7 +157,7 @@ impl GameLogic {
             obj.template_mut().add_kind_of(KindOf::DemoTrap);
             obj.apply_mine_innate_stealth();
         }
-        self.mine_residual_places = self.mine_residual_places.saturating_add(1);
+        #[cfg(test)] { self.mine_residual_places = self.mine_residual_places.saturating_add(1); }
         self.queue_audio_event(
             AudioEventRequest::new(HostMineKind::DemoTrap.place_audio())
                 .with_object(id)
@@ -525,7 +525,7 @@ impl GameLogic {
                 placed = placed.saturating_add(1);
             }
         }
-        self.structure_minefield_placements = self.structure_minefield_placements.saturating_add(placed);
+        #[cfg(test)] { self.structure_minefield_placements = self.structure_minefield_placements.saturating_add(placed); }
         placed
     }
 
@@ -853,7 +853,7 @@ impl GameLogic {
             if let Some(start) = start {
                 self.apply_land_mine_scoot_with_effects(id, start, position, effects);
             }
-            self.mine_residual_places = self.mine_residual_places.saturating_add(1);
+            #[cfg(test)] { self.mine_residual_places = self.mine_residual_places.saturating_add(1); }
             return Some(id);
         }
 
@@ -871,7 +871,7 @@ impl GameLogic {
         {
             let mine = self.objects.get_mut(&id)?;
             mine.producer_id = producer;
-            self.mine_residual_places = self.mine_residual_places.saturating_add(1);
+            #[cfg(test)] { self.mine_residual_places = self.mine_residual_places.saturating_add(1); }
             return Some(id);
         }
 
@@ -946,7 +946,7 @@ impl GameLogic {
             }
         }
 
-        self.mine_residual_places = self.mine_residual_places.saturating_add(1);
+        #[cfg(test)] { self.mine_residual_places = self.mine_residual_places.saturating_add(1); }
         self.queue_audio_event(
             AudioEventRequest::new(kind.place_audio())
                 .with_object(id)
@@ -1281,7 +1281,7 @@ impl GameLogic {
             }
             return None;
         }
-        self.mine_residual_places = self.mine_residual_places.saturating_add(1);
+        #[cfg(test)] { self.mine_residual_places = self.mine_residual_places.saturating_add(1); }
         Some(id)
     }
 }

@@ -1,6 +1,5 @@
 //! Host GLA SCUD Launcher residual (area attack + toxin poison field).
 //!
-//! Residual slice (playability):
 //! - PRIMARY `SCUDLauncherGunExplosive`: area residual
 //!   PrimaryDamage 300 / radius 50 + SecondaryDamage 50 / radius 100.
 //! - SECONDARY `SCUDLauncherGunToxin` (Anthrax upgrade → Anthrax secondary):
@@ -9,7 +8,6 @@
 //! - AttackRange 350, MinimumAttackRange 200, clip 1 / 10s reload residual.
 //! - PreferredAgainst residual: secondary preferred vs infantry (toxin).
 //!
-//! Wave 70 residual pack (retail Weapon.ini / GLAVehicle.ini / System.ini):
 //! - Weapon residual: Explosive **300**/r**50** + **50**/r**100**; Toxin **200**/r**30** +
 //!   **25**/r**60**; range **350**/min **200**; Clip **1**/reload **10000**ms → **300**f;
 //!   PreAttack **500**ms → **15**f; Projectile **SCUDMissile**; DamageType **EXPLOSION**.
@@ -19,7 +17,6 @@
 //!   Vision **180**/Shroud **300**, slots **3**, Geometry BOX **14**/**7**/**11.5**,
 //!   Speed **20**/Damaged **15**.
 //!
-//! Fail-closed honesty:
 //! - SCUDMissile projectile lob residual closed (MissileAI peel + HeightDie impact)
 //! - ScatterRadiusVsInfantry **30** residual miss cone closed (deterministic aim offset)
 //! - Not full PreAttackDelay PER_SHOT animation lock matrix

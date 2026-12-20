@@ -446,7 +446,7 @@ impl GameLogic {
             _ => return,
         };
         self.eva_announcements.request(event);
-        self.eva_special_launched_misc = self.eva_special_launched_misc.saturating_add(1);
+        #[cfg(test)] { self.eva_special_launched_misc = self.eva_special_launched_misc.saturating_add(1); }
     }
 
     pub fn try_eva_beacon_detected(&mut self, placer_player_id: u32) {
@@ -529,7 +529,7 @@ impl GameLogic {
         }
         // The event comes from this object's admitted StealthUpdate, not its name.
         self.eva_announcements.request_named(event);
-        self.eva_hero_detected = self.eva_hero_detected.saturating_add(1);
+        #[cfg(test)] { self.eva_hero_detected = self.eva_hero_detected.saturating_add(1); }
     }
 
     #[cfg(test)]
@@ -567,7 +567,7 @@ impl GameLogic {
             _ => return,
         };
         self.eva_announcements.request(event);
-        self.eva_superweapon_launched = self.eva_superweapon_launched.saturating_add(1);
+        #[cfg(test)] { self.eva_superweapon_launched = self.eva_superweapon_launched.saturating_add(1); }
     }
 
     #[cfg(test)]
@@ -626,7 +626,7 @@ impl GameLogic {
             _ => return,
         };
         self.eva_announcements.request(event);
-        self.eva_superweapon_detected = self.eva_superweapon_detected.saturating_add(1);
+        #[cfg(test)] { self.eva_superweapon_detected = self.eva_superweapon_detected.saturating_add(1); }
     }
 
     /// C++ InGameUI.cpp:3513 `!info->m_hiddenByScript && !info->m_hiddenByScience`.
@@ -925,7 +925,7 @@ impl GameLogic {
             _ => return,
         };
         self.eva_announcements.request(event);
-        self.eva_superweapon_ready = self.eva_superweapon_ready.saturating_add(1);
+        #[cfg(test)] { self.eva_superweapon_ready = self.eva_superweapon_ready.saturating_add(1); }
     }
 
     /// C++ ProductionUpdate RADAR_EVENT_UPGRADE + UPGRADE:UpgradeComplete residual.
@@ -1247,7 +1247,7 @@ impl GameLogic {
         // C++ ProductionUpdate.cpp:819-825 create onBuildComplete after spawn,
         // including SpecialPowerCreate::startPowerRecharge.
         on_build_complete(self, unit_id, effects);
-        self.unit_ready_events = self.unit_ready_events.saturating_add(1);
+        #[cfg(test)] { self.unit_ready_events = self.unit_ready_events.saturating_add(1); }
         Ok(())
     }
 
@@ -1372,7 +1372,7 @@ impl GameLogic {
             effects,
         )?.is_some();
         if ok {
-            self.carbomb_unmanned_detonations = self.carbomb_unmanned_detonations.saturating_add(1);
+            #[cfg(test)] { self.carbomb_unmanned_detonations = self.carbomb_unmanned_detonations.saturating_add(1); }
         }
         Ok(ok)
     }
@@ -1536,7 +1536,7 @@ impl GameLogic {
                 // C++ posts OverchargeExhausted only through the authored
                 // threshold branch.  Destruction itself is cleaned up by
                 // onDelete and is not an exhaustion message at the 0% default.
-                self.overcharge_exhaustions = self.overcharge_exhaustions.saturating_add(1);
+                #[cfg(test)] { self.overcharge_exhaustions = self.overcharge_exhaustions.saturating_add(1); }
                 if local {
                     self.queue_radar_message_at(
                         "GUI:OverchargeExhausted",
@@ -2217,7 +2217,7 @@ impl GameLogic {
                     .is_some_and(|p| p.is_alive && p.team == team)
             });
         if !local {
-            self.structure_complete_events = self.structure_complete_events.saturating_add(1);
+            #[cfg(test)] { self.structure_complete_events = self.structure_complete_events.saturating_add(1); }
             return Ok(());
         }
         // C++ DozerAIUpdate complete residual: DOZER:ConstructionComplete +
@@ -2256,8 +2256,8 @@ impl GameLogic {
             pos,
             game_engine::common::system::radar::RadarEventType::Construction,
         );
-        self.radar_construction_events = self.radar_construction_events.saturating_add(1);
-        self.structure_complete_events = self.structure_complete_events.saturating_add(1);
+        #[cfg(test)] { self.radar_construction_events = self.radar_construction_events.saturating_add(1); }
+        #[cfg(test)] { self.structure_complete_events = self.structure_complete_events.saturating_add(1); }
 
         Ok(())
     }

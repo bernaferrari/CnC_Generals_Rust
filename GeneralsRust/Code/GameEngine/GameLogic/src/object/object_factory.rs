@@ -30,10 +30,6 @@ use crate::object::update::{
 use crate::object::{self, Object, ObjectID};
 use crate::object::object_lifecycle::ObjectAssembly;
 use crate::player::PlayerIndex;
-#[cfg(feature = "allow_surrender")]
-use crate::pow_truck_ai_update::{
-    POWTruckAIUpdate, POWTruckAIUpdateData, POWTruckAIUpdateModuleData,
-};
 use crate::supply_system::{
     SupplyTruckAIUpdate, SupplyTruckAIUpdateData, WorkerAIUpdate, WorkerAIUpdateData,
 };

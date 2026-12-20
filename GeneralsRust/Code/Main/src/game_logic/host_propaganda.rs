@@ -1,6 +1,5 @@
 //! Host China Propaganda / Speaker Tower residual (heal + weapon buff).
 //!
-//! Residual slice (playability):
 //! - ChinaSpeakerTower / *PropagandaTower / Emperor tanks:
 //!   C++ `PropagandaTowerBehavior` radius pulse residual —
 //!   heals damaged **allied non-structure SCORE** units in radius over time and
@@ -11,8 +10,6 @@
 //!   Radius=150, DelayBetweenUpdates=2000ms, HealPercentEachSecond=2%,
 //!   UpgradedHealPercentEachSecond=4%, UpgradeRequired=Upgrade_ChinaSubliminalMessaging.
 //!
-//! Wave 52 residual pack:
-//! - Radius / DelayBetweenUpdates frames / HealPercent residual honesty
 //! - ENTHUSIASTIC / SUBLIMINAL WeaponBonusCondition discriminants + ROF 125%
 //! - Sole-benefactor residual map (first-tower-wins per pulse; multi-tower reject)
 //! - UpgradeRequired = Upgrade_ChinaSubliminalMessaging residual
@@ -25,7 +22,6 @@
 //! - SCORE kinds + hasAnyDamageWeapon for weapon bonus
 //! - Stealthed PulseFX suppress for non-local owners
 //!
-//! Fail-closed honesty:
 //! - Not full C++ multi-tower ObjectTracker influence matrix beyond residual map
 //! - Not full player vs object UpgradeType switch matrix beyond residual tag
 //! - Not network propaganda replication (network deferred)
@@ -322,7 +318,6 @@ pub fn propaganda_heal_amount(max_health: f32, upgraded: bool, dt: f32) -> f32 {
 /// Heal amount residual for one DelayBetweenUpdates pulse (2s).
 ///
 /// Host continuous path uses `propaganda_heal_amount`; this helper is the
-/// retail pulse-window residual honesty (percent_per_sec * max * 2.0s).
 #[cfg(test)]
 pub fn propaganda_heal_amount_per_pulse(max_health: f32, upgraded: bool) -> f32 {
     propaganda_heal_amount(max_health, upgraded, 2.0)
@@ -349,7 +344,6 @@ pub fn propaganda_weapon_bonus_flags(upgraded: bool) -> (bool, bool) {
 ///
 /// Host residual: first-tower-wins per pulse/frame — a target accepts heal only
 /// from the first propaganda source that claims it. Clears each pulse for next cycle.
-/// Mirrors ambulance `HostAmbulanceHealExclusivity` pattern (Wave 48).
 #[derive(Debug, Clone, Default)]
 pub struct HostPropagandaHealExclusivity {
     /// Target ObjectId → claiming tower ObjectId.

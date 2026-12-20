@@ -41,11 +41,6 @@ fn prepare_unit_ai_impl(
         );
     }
     let needs_supply_ai = template.is_kind_of(KindOf::Harvester);
-    #[cfg(feature = "allow_surrender")]
-    let needs_pow_truck_ai = template
-        .get_behavior_module_info()
-        .iter()
-        .any(|entry| entry.name.as_str() == "POWTruckBehavior");
 
     let ai_update_module_data = template
         .get_behavior_module_info()
@@ -245,17 +240,6 @@ fn prepare_unit_ai_impl(
         None
     };
 
-    #[cfg(feature = "allow_surrender")]
-    let pow_truck_ai = if needs_pow_truck_ai {
-        let data = template.get_behavior_module_info().iter()
-            .find(|entry| entry.name.as_str() == "POWTruckAIUpdate")
-            .map(|entry| entry.data.clone())
-            .unwrap_or_else(|| ModuleDataHandle::new(POWTruckAIUpdateModuleData::default()));
-        Some(POWTruckAIUpdate::new(data, object_id))
-    } else {
-        None
-    };
-
     let railed_transport_ai = template.get_behavior_module_info().iter()
         .find(|entry| entry.name.as_str() == "RailedTransportAIUpdate")
         .map(|entry| RailedTransportAIUpdate::new(entry.data.clone(), object_id));
@@ -356,8 +340,6 @@ fn prepare_unit_ai_impl(
             jet_ai,
             worker_ai,
             dozer_ai,
-            #[cfg(feature = "allow_surrender")]
-            pow_truck_ai,
             railed_transport_ai,
             hack_internet_ai,
             assault_transport_ai,

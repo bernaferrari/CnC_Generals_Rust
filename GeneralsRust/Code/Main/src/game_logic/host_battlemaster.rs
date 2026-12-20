@@ -1,6 +1,5 @@
 //! Host China Battlemaster tank residual (main gun + Uranium Shells + horde/nationalism ROF).
 //!
-//! Residual slice (playability):
 //! - `ChinaTankBattleMaster` / variants spawn with PRIMARY `BattleMasterTankGun`
 //!   (dmg **60** / radius **5** / range **150** / Delay **2000**ms → 60 frames).
 //! - Uranium Shells PLAYER_UPGRADE residual (`Upgrade_ChinaUraniumShells`):
@@ -11,7 +10,6 @@
 //!   additional RATE_OF_FIRE **125%** (stacks with horde) → delay floor(60/(1.5*1.25))=**32** frames.
 //! - Small PrimaryDamageRadius **5** splash residual on fire.
 //!
-//! Wave 67 residual pack (retail ChinaVehicle.ini / Weapon.ini / Locomotor.ini):
 //! - Weapon residual: DamageType **ARMOR_PIERCING**, DeathType **NORMAL**,
 //!   ScatterRadiusVsInfantry **10**, Projectile **BattleMasterTankShell**,
 //!   FireFX **WeaponFX_GenericTankGunNoTracerSmall**, Delay **2000**ms → **60**f,
@@ -21,7 +19,6 @@
 //!   TurretTurnRate **120**, Locomotor Speed **25**/Damaged **25**, Geometry BOX
 //!   **13**/**9**/**10**.
 //! - Horde residual: ExactMatch **Yes**, KindOf **VEHICLE**, Radius **75**, Count **5**,
-//!   UpdateRate **1000**ms → **30**f; Nuclear Tanks death weapon residual honesty.
 //!
 //! Horde residual:
 //! - RubOffRadius honorary membership (default **20**)
@@ -89,7 +86,6 @@ pub const HORDE_DECAL_FADE_IN_RATE: f32 = 0.03;
 /// C++ `setTerrainDecalFadeTarget(0.0f, -0.03f)` on leave.
 pub const HORDE_DECAL_FADE_OUT_RATE: f32 = -0.03;
 
-/// Leftover `TerrainDecalType` ordinals (wave 111 `TERRAIN_DECAL_TYPE_NAMES`).
 pub const TERRAIN_DECAL_HORDE: u8 = 1;
 pub const TERRAIN_DECAL_HORDE_WITH_NATIONALISM: u8 = 2;
 pub const TERRAIN_DECAL_HORDE_VEHICLE: u8 = 3;

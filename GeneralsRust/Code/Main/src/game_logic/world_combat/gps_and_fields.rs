@@ -68,7 +68,7 @@ impl GameLogic {
                 object.model_condition_bits |=
                     1u128 << crate::game_logic::host_enum_table_residual::jammed_model_bit();
             }
-            self.ecm_missiles_jammed = self.ecm_missiles_jammed.saturating_add(1);
+            #[cfg(test)] { self.ecm_missiles_jammed = self.ecm_missiles_jammed.saturating_add(1); }
         }
     }
 

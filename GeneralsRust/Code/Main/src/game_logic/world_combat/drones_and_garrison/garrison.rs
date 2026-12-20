@@ -527,7 +527,7 @@ impl GameLogic {
         )? {
             return Ok(());
         }
-        self.garrison_residual_fires = self.garrison_residual_fires.saturating_add(1);
+        #[cfg(test)] { self.garrison_residual_fires = self.garrison_residual_fires.saturating_add(1); }
         let flash_muzzle = self
             .objects
             .get(&garrisoned_id)

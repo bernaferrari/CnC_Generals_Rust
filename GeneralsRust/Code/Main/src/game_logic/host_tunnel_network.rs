@@ -1,6 +1,5 @@
 //! Host GLA Tunnel Network residual.
 //!
-//! Residual slice (playability):
 //! - `TunnelContain` shared passenger pool per **Player** (`Player::m_tunnelSystem`,
 //!   `GameData.ini MaxTunnelCapacity = 10`). Faction `Team` is not a player.
 //! - Enter any of **this player's** tunnel network structures
@@ -8,7 +7,6 @@
 //! - Structure PRIMARY `TunnelNetworkGun` residual auto-fire (dmg **15** /
 //!   range **175** / Delay **250**ms → 8 frames) via base-defense residual path
 //!
-//! Wave 64 residual pack (retail FactionBuilding.ini / Weapon.ini / GameData.ini):
 //! - Body: MaxHealth **1000**, BuildCost **800**, BuildTime **15**s → **450**f,
 //!   Vision/Shroud **200**, EnergyProduction **0**, TurretTurnRate **180**
 //! - TunnelContain: TimeForFullHeal **5000**ms → **150**f, MaxTunnelCapacity **10**
@@ -20,7 +18,6 @@
 //!   Forbidden ATTACKING USING_ABILITY TAKING_DAMAGE
 //! - RebuildHole residual: GLAHoleTunnelNetwork HoleMaxHealth **500**
 //!
-//! Fail-closed honesty:
 //! - Not CaveSystem multi-index (player TunnelTracker last-tunnel cave-in IS live)
 //! - ExitStart/End walk is OpenContain inherit (default NumberOfExitPaths=1)
 //! - Sneak-attack PRIMARY is `TunnelNetworkGunDUMMY` (0.01 / 175 / 1000ms)
@@ -99,7 +96,6 @@ pub fn tunnel_network_ms_to_frames(ms: u32) -> u32 {
     ((ms as f32) / (1000.0 / TUNNEL_NETWORK_LOGIC_FPS)).round() as u32
 }
 
-/// Host residual honesty counters + per-player shared contain state.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostTunnelNetworkRegistry {
     /// Session definition; never serialized with mutable tracker state.
@@ -111,7 +107,6 @@ pub struct HostTunnelNetworkRegistry {
     pub exits: u32,
     /// Exits where exit tunnel != entry tunnel (the key residual path).
     pub cross_exits: u32,
-    /// Residual TunnelNetworkGun auto-fire honesty shots.
     pub gun_fires: u32,
     /// Residual units hit by TunnelNetworkGun residual.
     pub gun_units_hit: u32,
@@ -147,7 +142,6 @@ pub struct HostTunnelNetworkRegistry {
 pub struct PlayerTunnelNetwork {
     /// Units currently inside the communal tunnel pool.
     pub contained: Vec<ObjectId>,
-    /// Unit → tunnel they entered (scripts / cross-exit honesty).
     #[serde(serialize_with = "serialize_map_by_id")]
     pub entry_tunnel: HashMap<u32, ObjectId>,
     /// C++ `TunnelTracker::m_tunnelIDs` residual for this player.
@@ -351,7 +345,6 @@ impl HostTunnelNetworkRegistry {
 
     /// Record enter into shared pool at `entry_tunnel`.
     /// Returns false if capacity full. If already contained, keeps original
-    /// entry tunnel (cross-exit honesty: enter A then leave via B).
     pub fn record_enter(
         &mut self,
         player_id: u32,

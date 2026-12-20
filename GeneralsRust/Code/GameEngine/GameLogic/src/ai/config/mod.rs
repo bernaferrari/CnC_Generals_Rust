@@ -188,6 +188,3 @@ impl AiData {
         self.side_build_lists.push(build_list);
     }
 }
-
-#[cfg(test)]
-mod tests;

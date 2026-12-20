@@ -62,9 +62,11 @@ impl GameLogic {
             upgraded,
         );
         if upgraded {
+            #[cfg(test)] {
             self.dragon_tank_residual_black_napalm_upgrades = self
                 .dragon_tank_residual_black_napalm_upgrades
                 .saturating_add(1);
+            }
         }
 
         self.queue_audio_event(

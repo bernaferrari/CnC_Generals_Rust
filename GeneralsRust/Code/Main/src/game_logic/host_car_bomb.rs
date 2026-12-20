@@ -1,6 +1,5 @@
 //! Host GLA Hijack / ConvertToCarBomb residual.
 //!
-//! Residual slice (playability):
 //! - `Hijack`: infantry walks to enemy ground vehicle → transfer team +
 //!   OBJECT_STATUS_HIJACKED; hijacker is consumed (fail-closed residual of
 //!   ConvertToHijackedVehicleCrateCollide + HijackerUpdate hide-in-vehicle;
@@ -15,7 +14,6 @@
 //!   (SuicideCarBomb PrimaryDamage/Radius residual) + destroy self; damages
 //!   nearby structures/units for observable splash.
 //!
-//! Wave 59 residual pack (retail Weapon.ini / FXList honesty):
 //! - Detonation damage residual: Primary **700**/r**20**, Secondary **100**/r**50**,
 //!   DamageDealtAtSelfPosition **Yes**, RadiusDamageAffects SELF SUICIDE ALLIES
 //!   ENEMIES NEUTRALS NOT_SIMILAR
@@ -25,7 +23,6 @@
 //!   **WeaponFX_SuicideDynamitePackDetonation**
 //! - Range residual: AttackRange **5**, ClipSize **1**, AutoReloadsClip **No**
 //!
-//! Fail-closed honesty:
 //! - CARBOMB fixed query uses source SparseMatchFinder scoring; model/icon matrix remains separate
 //! - Not full HijackerUpdate hide-in-partition / eject-pilot re-spawn path
 //! - Not full SuicideCarBomb secondary radius / NOT_SIMILAR ally filtering
@@ -65,7 +62,6 @@ pub const SUICIDE_CAR_BOMB_ATTACK_RANGE: f32 = 5.0;
 /// Retail GLAInfantryHijacker HijackerUpdate ParachuteName = AmericaParachute.
 pub const HIJACKER_PARACHUTE_NAME: &str = "AmericaParachute";
 
-/// Host residual honesty counters for Hijack / CarBomb residual.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostCarBombRegistry {
     /// Successful hijack team transfers.

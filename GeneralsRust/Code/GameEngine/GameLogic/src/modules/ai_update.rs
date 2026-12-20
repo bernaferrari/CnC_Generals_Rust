@@ -608,10 +608,6 @@ pub trait AIUpdateInterface: Send + Sync + std::fmt::Debug {
     fn get_supply_truck_ai_interface_mut(&mut self) -> Option<&mut dyn SupplyTruckAIInterface> {
         None
     }
-    /// POW truck AI interface access
-    fn get_pow_truck_ai_update_interface(&mut self) -> Option<&mut dyn POWTruckAIUpdateInterface> {
-        None
-    }
     /// Hack internet AI interface access
     fn get_hack_internet_ai_update_interface(
         &mut self,

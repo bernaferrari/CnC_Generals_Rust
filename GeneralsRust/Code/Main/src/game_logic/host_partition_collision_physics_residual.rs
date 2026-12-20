@@ -18,7 +18,6 @@
 //! - Not full CollideModule partition pair dispatch / live onCollide graph
 //! - Not full PhysicsBehavior motive force / bounce exclusive residual
 //! - Not full DumbProjectileBehavior live Bezier flight / ThingFactory Object residual
-//! - Network residual deferred; shell playable_claim stays false
 
 use std::f32::consts::PI;
 
@@ -50,7 +49,6 @@ pub const HUGE_DIST_SQR_RESIDUAL: f32 = HUGE_DIST_RESIDUAL * HUGE_DIST_RESIDUAL;
 #[cfg(test)]
 pub const RANDOM_START_ANGLE_RESIDUAL: f32 = -99999.9;
 
-/// Retail GameData.ini `PartitionCellSize` residual (cross-link Wave 86).
 pub const PARTITION_CELL_SIZE_RESIDUAL: f32 = 40.0;
 
 /// C++ `PartitionContactList_SOCKET_COUNT` residual (prime bucket count).
@@ -173,7 +171,6 @@ pub const DIRTY_STATUS_NAME_LIST: &[&str] = &[
     "NEED_CELL_UPDATE_AND_COLLISION_CHECK",
 ];
 
-/// C++ Relationship residual ordinals (cross-link Wave 84).
 #[cfg(test)]
 pub const RELATIONSHIP_ENEMIES: u32 = 0;
 /// C++ NEUTRAL residual ordinal.
@@ -249,7 +246,6 @@ pub fn partition_filter_residual_name_known(name: &str) -> bool {
 // 2. Collision residual peels (Geometry.cpp + PartitionManager collide matrix)
 // ---------------------------------------------------------------------------
 
-/// C++ `GEOMETRY_NUM_TYPES` residual (cross-link Wave 84).
 #[cfg(test)]
 pub const GEOMETRY_NUM_TYPES_RESIDUAL: u32 = 3;
 /// C++ `GEOMETRY_SPHERE` residual ordinal.
@@ -450,7 +446,6 @@ pub const PHYSICS_SHOCK_RESISTANCE_DEFAULT_RESIDUAL: f32 = 0.0;
 #[cfg(test)]
 pub const PHYSICS_CENTER_OF_MASS_OFFSET_DEFAULT_RESIDUAL: f32 = 0.0;
 
-/// Retail GameData.ini Gravity residual (cross-link Wave 86).
 #[cfg(test)]
 pub const PHYSICS_GRAVITY_RESIDUAL: f32 = -64.0;
 

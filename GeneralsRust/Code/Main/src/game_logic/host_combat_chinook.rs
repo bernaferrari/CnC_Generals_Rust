@@ -1,13 +1,11 @@
 //! Host Air Force Combat Chinook residual.
 //!
-//! Residual slice (playability) for `AirF_AmericaVehicleChinook`:
 //! - `TransportContain` capacity (`Slots = 8`, infantry + vehicle)
 //! - `PassengersAllowedToFire = Yes` — docked riders residual-fire from chinook origin
 //! - `ArmedRidersUpgradeMyWeaponSet = Yes` — set WEAPONSET_PLAYER_UPGRADE residual
 //!   when any armed rider is loaded (`ListeningOutpostUpgradedDummyWeapon` bind)
 //! - `KindOf` residual includes `CAN_ATTACK` (Combat Chinook only; vanilla Chinook does not)
 //!
-//! Wave 58 residual pack (retail AirforceGeneral.ini / Weapon.ini / Locomotor.ini honesty):
 //! - TransportContain: Slots **8**, ExitDelay **100**ms → **3**f, NumberOfExitPaths **1**,
 //!   DamagePercentToUnits **100%**, AllowInsideKindOf INFANTRY VEHICLE,
 //!   ForbidInsideKindOf AIRCRAFT HUGE_VEHICLE, GoAggressiveOnExit **Yes**,
@@ -25,7 +23,6 @@
 //! - Body MaxHealth **350**, VisionRange **300**, ShroudClearingRange **600**,
 //!   BuildCost **1200**, ChinookLocomotor Speed **150**, PreferredHeight **100**
 //!
-//! Fail-closed honesty:
 //! - Not multi-door exit paths / ExitStart bone matrix
 //! - Not full WeaponSet chooser / model condition icon matrix
 //! - Not full passenger contact-weapon exclusion edge cases / nested contain
@@ -165,7 +162,6 @@ pub const COMBAT_CHINOOK_LOCOMOTOR_SPEED: f32 = 150.0;
 #[cfg(test)]
 pub const COMBAT_CHINOOK_TRANSPORT_SLOT_COUNT: u32 = 0;
 
-/// Host residual honesty counters for Combat Chinook load / unload / passenger
 /// fire / armed-riders weapon-set upgrade.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostCombatChinookRegistry {
@@ -177,9 +173,7 @@ pub struct HostCombatChinookRegistry {
     pub passenger_fires: u32,
     /// Times armed-riders upgraded the chinook weapon set residual.
     pub weapon_set_upgrades: u32,
-    /// Wave 58: residual point-defense laser shots booked.
     pub pdl_fires: u32,
-    /// Wave 58: residual passenger "minigun" enable events (dummy weapon bind).
     pub minigun_enables: u32,
 }
 

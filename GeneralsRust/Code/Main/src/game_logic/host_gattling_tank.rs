@@ -1,6 +1,5 @@
 //! Host China Gattling Tank residual (ground/AA dual gun + continuous fire ramp).
 //!
-//! Residual slice (playability):
 //! - Spawns with PRIMARY `GattlingTankGun` (dmg **15** / range **150** / Delay **400**ms)
 //!   and SECONDARY `GattlingTankGunAir` (dmg **12** / range **350** / AA only).
 //! - Weapon chooser residual: airborne → secondary; ground → primary.
@@ -11,7 +10,6 @@
 //!   - Coast **1000**ms (30 frames) without fire resets spin-down residual
 //! - Chain Guns PLAYER_UPGRADE residual (`Upgrade_ChinaChainGuns`): damage × **1.25**
 //!
-//! Fail-closed honesty:
 //! - Not full FiringTracker model-condition CONTINUOUS_FIRE_* animation matrix
 //! - Not full VoiceRapidFire / muzzle-smoke particle on FAST residual
 //! - Not Overlord/Helix/building gattling payload matrix (structure uses host_base_defense)
@@ -359,7 +357,6 @@ pub fn gattling_coast_spin_down(
     Some((GattlingFireLevel::Base, 0))
 }
 
-// --- Wave 69 residual honesty peels (retail weapons / body / continuous fire) ---
 
 /// Logic frames per second residual.
 #[cfg(test)]

@@ -1,6 +1,5 @@
 //! Host USA Missile Defender residual (missile primary + laser guided secondary).
 //!
-//! Residual slice (playability):
 //! - `AmericaInfantryMissileDefender` / USA_ / SupW_ variants spawn with PRIMARY
 //!   `MissileDefenderMissileWeapon` (dmg **40** / radius **5** / range **175** /
 //!   Delay **1000**ms → 30 frames / AA+ground) and SECONDARY
@@ -11,7 +10,6 @@
 //!   lock secondary weapon slot + attack target (StartAbilityRange **200** residual).
 //!   SpecialPower ReloadTime **0** residual (no host cooldown gate).
 //!
-//! Wave 60 residual pack (retail INI honesty):
 //! - Primary residual: dmg **40**/r**5**/range **175**/Delay **1000**ms → **30**f,
 //!   DamageType **INFANTRY_MISSILE**, DeathType **NORMAL**, WeaponSpeed **600**,
 //!   FireSound **MissileDefenderWeapon**, FireFX **FX_BuggyMissileIgnition**,
@@ -26,7 +24,6 @@
 //!   **MissileDefenderVoiceAttackLaser**.
 //! - Body residual: MaxHealth **100**, Vision **150**, Shroud **400**, BuildCost **300**.
 //!
-//! Fail-closed honesty:
 //! - LaserBeam SpecialObject residual closed (Muzzle01 attach matrix / WGPU W3DLaserDraw fail-closed)
 //! - MissileDefenderMissile projectile flight residual closed (MissileAI peels + splash)
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
@@ -247,7 +244,6 @@ pub fn is_laser_guided_slot(active_weapon_slot: u8) -> bool {
     active_weapon_slot == 1
 }
 
-// --- Wave 60 residual honesty packs ---
 /// Apply MissileDefenderMissileWeapon ScatterRadiusVsInfantry residual to aim.
 #[cfg(test)]
 pub fn missile_defender_scatter_aim(

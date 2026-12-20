@@ -224,7 +224,6 @@ pub struct HostCargoPlaneFlight {
     pub max_attempts: u32,
     /// Initial approach starts at 0; each ConsiderNewApproach increments (C++ m_numberEntriesToState).
     pub reapproach_count: u32,
-    /// Legacy alias honesty: 1 + reapproach_count (first approach counted).
     pub approach_attempt: u32,
     pub previous_distance: f32,
     pub start_at_preferred_height: bool,

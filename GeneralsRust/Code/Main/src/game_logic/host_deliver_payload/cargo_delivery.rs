@@ -102,7 +102,6 @@ impl crate::game_logic::Object {
 /// For each axis with variance **> 0**, adds `sample * variance` where
 /// `sample` is clamped to **[-1, 1]** (stand-in for
 /// `GameLogicRandomValueReal(-var, +var)`). Zero variance axes are unchanged
-/// (Supply Drop Zone OCL residual honesty).
 pub fn apply_drop_variance_residual(
     pos: Vec3,
     variance: (f32, f32, f32),
@@ -133,7 +132,6 @@ pub fn visible_payload_indexed_name(base: &str, index_1based: u32) -> String {
     format!("{base}{index_1based:02}")
 }
 
-/// One residual VisiblePayload drop event (hide subobject + spawn template honesty).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostVisiblePayloadDropEvent {
     /// 0-based delivered index before this drop (C++ getVisibleItemsDelivered).
@@ -187,7 +185,6 @@ impl HostVisiblePayloadRack {
     /// Drop up to `items_per_interval` residual rack items (one delivery tick).
     ///
     /// Mirrors C++ DeliveringState VisiblePayload loop: hide subobject, spawn
-    /// payload template honesty, advance delivered count.
     pub fn drop_interval(&mut self) -> Vec<HostVisiblePayloadDropEvent> {
         let mut events = Vec::new();
         let mut remaining = self.items_per_interval;

@@ -1,6 +1,5 @@
 //! Host America Scout / Hellfire / Battle slave-drone residual.
 //!
-//! Residual slice (playability):
 //! - **Scout Drone** (`AmericaVehicleScoutDrone`): always stealth detector residual
 //!   (`StealthDetectorUpdate`; DetectionRange unset → VisionRange = **150**).
 //!   No primary weapon (sensor drone).
@@ -14,7 +13,6 @@
 //!   tag master with the object-upgrade residual (`Upgrade_AmericaScoutDrone` /
 //!   `Upgrade_AmericaHellfireDrone` / `Upgrade_AmericaBattleDrone`).
 //!
-//! Wave 61 residual pack (retail AmericaVehicle.ini / OCL / Weapon.ini honesty):
 //! - SlavedUpdate wander residual (shared Scout/Hellfire/Battle): GuardMax **35**,
 //!   GuardWander **35**, AttackRange **75**, AttackWander **10**, ScoutRange **75**,
 //!   ScoutWander **10**, StayOnSameLayerAsMaster **Yes**
@@ -31,7 +29,6 @@
 //! - Hellfire: dmg **40**/r**5**/range **150**, Delay **1000**ms, ClipReload **2000**ms,
 //!   ClipSize **1**, Projectile **MissileDefenderMissile**
 //!
-//! Fail-closed honesty:
 //! - Hellfire ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
 //! - Not full SlavedUpdate AI wander pathfinding / master layer lock beyond residual flags
 //! - ObjectCreationUpgrade ConflictsWith mux: Scout/Battle/Hellfire pairwise exclusive
@@ -100,7 +97,6 @@ pub const BATTLE_DRONE_REPAIR_MIN_WELD_MS: u32 = 250;
 /// Retail RepairWeldingSys residual.
 pub const BATTLE_DRONE_REPAIR_WELDING_SYS: &str = "BlueSparks";
 
-// --- Wave 61 SlavedUpdate wander residual (shared Scout/Hellfire/Battle) ---
 
 /// Retail StayOnSameLayerAsMaster residual.
 #[cfg(test)]
@@ -127,7 +123,6 @@ pub fn synced_spawn_veterancy(
     (high, high)
 }
 
-// --- Wave 61 body / spawn / upgrade residual ---
 
 /// Scout/Hellfire DroneArmor AddMaxHealth residual.
 #[cfg(test)]
@@ -592,7 +587,6 @@ pub fn battle_drone_weapon() -> Weapon {
 
 /// Offset from master position for residual drone spawn (XZ).
 ///
-/// Host presentation offset (not exact OCL bone); OCL residual honesty uses
 /// `drone_ocl_spawn_offset`.
 pub fn drone_spawn_offset_from_master(kind: SlaveDroneKind) -> (f32, f32) {
     match kind {
@@ -602,7 +596,6 @@ pub fn drone_spawn_offset_from_master(kind: SlaveDroneKind) -> (f32, f32) {
     }
 }
 
-/// Retail OCL CreateObject Offset residual (X, Y, Z) for spawn honesty.
 #[cfg(test)]
 pub fn drone_ocl_spawn_offset(kind: SlaveDroneKind) -> (f32, f32, f32) {
     match kind {
@@ -641,7 +634,6 @@ pub fn drone_armor_add_max_health(kind: SlaveDroneKind) -> f32 {
     }
 }
 
-// --- Wave 61 residual honesty packs ---
 /// Apply HellfireMissileWeapon ScatterRadiusVsInfantry residual to aim.
 #[cfg(test)]
 pub fn hellfire_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {

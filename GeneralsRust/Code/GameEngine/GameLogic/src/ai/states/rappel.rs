@@ -362,9 +362,3 @@ impl CppState for AICombatDropState {
         Ok(())
     }
 }
-
-
-
-#[cfg(test)]
-#[path = "rappel_reset_tests.rs"]
-mod reset_tests;

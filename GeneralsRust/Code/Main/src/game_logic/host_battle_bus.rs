@@ -100,7 +100,7 @@ pub fn leftover_battle_bus_fx(template_name: &str) -> (Option<String>, Option<St
         }
         let data_guard = entry.data.read();
         if let Some(data) = data_guard.downcast_ref::<
-            gamelogic::object::behavior::battle_bus_slow_death_behavior::BattleBusSlowDeathBehaviorModuleData,
+            generals_sim::object::slow_death_data::BattleBusSlowDeathBehaviorModuleData,
         >()
         {
             return (

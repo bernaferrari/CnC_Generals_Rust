@@ -1,6 +1,5 @@
 //! Host GLA Toxin Tractor residual (poison stream + contaminate spray field).
 //!
-//! Residual slice (playability):
 //! - PRIMARY `ToxinTruckGun`: poison stream (dmg **10**, radius **10**, range **100**,
 //!   Delay 40ms → 2 frames residual). Anthrax Beta → dmg **12.5**.
 //!   Anthrax Gamma (`Chem_ToxinTruckGunGamma`) → dmg **20.5**.
@@ -14,7 +13,6 @@
 //!   WeaponSet) until `Chem_Upgrade_GLAAnthraxGamma` is researched.
 //! - Salvage PlusOne/PlusTwo residual: stream + spray damage matrix (retail Weapon.ini).
 //!
-//! Wave 55 residual pack (retail Weapon.ini / GLAVehicle / System.ini honesty):
 //! - Contaminate puddle: Medium field dmg/radius/duration/tick + OCL names +
 //!   FireOCLAfterWeaponCooldown MinShots **4**, ContinuousFireCoast **300**ms → **9**f,
 //!   OCLLifetimePerSecond **10000**, OCLLifetimeMaxCap **180000**
@@ -24,7 +22,6 @@
 //! - Upgrade anthrax residual: Beta/Gamma stream salvage matrix + death types
 //! - Clean-up interaction residual: KindOf CLEANUP_HAZARD / field HP / clear-in-radius
 //!
-//! Fail-closed honesty:
 //! - FireOCLAfterWeaponCooldown: MinShots=4 + coast spawn residual (primary stream still live)
 //! - ToxinTruckStreamProjectile MissileAI flight residual (Fuel 500ms, InitialVelocity 120,
 //!   stream points via ProjectileStreamRegistry / ToxinStream)
@@ -593,7 +590,6 @@ pub struct HostToxinTractorRegistry {
     pub spray_units_hit: u32,
     /// Salvage tier apply count.
     pub salvage_upgrades: u32,
-    /// Anthrax Gamma residual stream fires (observable honesty).
     pub gamma_stream_fires: u32,
     /// Anthrax Gamma residual field spawns (spray / FireOCL).
     pub gamma_fields_spawned: u32,
@@ -829,7 +825,6 @@ impl HostToxinTractorRegistry {
 
     /// Clear residual poison fields whose epicenters fall within cleanup radius.
     ///
-    /// Wave 55 clean-up interaction residual (Ambulance / CleanupArea path).
     #[cfg(test)]
     pub fn clear_fields_in_radius(&mut self, center: (f32, f32), cleanup_radius: f32) -> u32 {
         let before = self.active.len();

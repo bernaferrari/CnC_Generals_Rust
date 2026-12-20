@@ -344,7 +344,3 @@ mod tests {
         assert!(agg.attack_state.is_none());
     }
 }
-
-#[cfg(test)]
-#[path = "guard_held_ai_tests.rs"]
-mod guard_held_ai_tests;

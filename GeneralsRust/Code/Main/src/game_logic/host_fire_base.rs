@@ -1,13 +1,11 @@
 //! Host America Fire Base residual (howitzer dual-radius structure defense).
 //!
-//! Residual slice (playability):
 //! - `AmericaFireBase` / AirF_/SupW_/Lazr_ variants spawn with PRIMARY
 //!   `FireBaseHowitzerGun` (PrimaryDamage **75** / radius **10**, range **275**,
 //!   min **50**, Delay **2000**ms → 60 frames).
 //! - Fire residual: intended + PrimaryDamageRadius **10** splash.
 //! - Structure residual: CAN_ATTACK base-defense howitzer (not full spawn matrix).
 //!
-//! Wave 63 residual pack (retail INI honesty):
 //! - Weapon residual: PrimaryDamage **75**/r**10**, AttackRange **275**/min **50**,
 //!   Delay **2000**ms → **60**f, ScatterRadiusVsInfantry **15**, DamageType **EXPLOSION**,
 //!   DeathType **NORMAL**, WeaponSpeed **300**, MinWeaponSpeed **75**, ScaleWeaponSpeed **Yes**,
@@ -16,7 +14,6 @@
 //! - Body residual: MaxHealth **1000**, Vision/Shroud **360**, BuildCost **1000**,
 //!   BuildTime **25**s → **750**f, EnergyProduction **0**.
 //!
-//! Fail-closed honesty:
 //! - Not full SPAWNS_ARE_THE_WEAPONS / garrison-howitzer HiveStructureBody matrix
 //! - GenericTankShell ScaleWeaponSpeed lob Bezier flight residual closed
 //! - Not full Turret pitch drawable matrix
@@ -40,7 +37,6 @@ pub const FIRE_BASE_RANGE: f32 = 275.0;
 pub const FIRE_BASE_MIN_RANGE: f32 = 50.0;
 /// Retail DelayBetweenShots 2000ms → 60 frames @ 30 FPS.
 pub const FIRE_BASE_DELAY_FRAMES: u32 = 60;
-/// Residual projectile speed (ScaleWeaponSpeed lob residual honesty).
 pub const FIRE_BASE_PROJECTILE_SPEED: f32 = 300.0;
 /// Retail MinWeaponSpeed residual.
 pub const FIRE_BASE_MIN_WEAPON_SPEED: f32 = 75.0;

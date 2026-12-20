@@ -1,6 +1,5 @@
 //! Host GLA Rebel Ambush special-power residual.
 //!
-//! Residual slice: host `DoSpecialPower` for SPECIAL_AMBUSH / SuperweaponRebelAmbush
 //! creates infantry at the target immediately (C++ `OCLSpecialPower::doSpecialPowerAtLocation`
 //! → `ObjectCreationList::create`). Science `UpgradeOCL` picks Ambush1/2/3 and
 //! Chem/Demo/Slth rebel templates. FadeTime is visual FadeIn after spawn, not a

@@ -1,15 +1,12 @@
 //! Host Emergency Repair special-power residual — single-burst ally vehicle heal.
 //!
-//! Residual slice (playability):
 //! - `DoSpecialPower(EmergencyRepair)` at a world location heals damaged allied
 //!   **VEHICLE** units in radius (retail SuperweaponEmergencyRepair →
 //!   SUPERWEAPON_RepairVehicles* → RepairVehiclesInArea_InvisibleMarker_Level*
 //!   AutoHealBehavior SingleBurst).
 //! - HealingAmount residual 100 / 200 / 300 by science tier (Level1/2/3).
 //! - Radius residual 100 (RadiusCursorRadius / AutoHealBehavior Radius).
-//! - Honesty counters/flags for residual gates and tests.
 //!
-//! Wave 52 residual pack (retail System.ini / Science.ini / SpecialPower.ini):
 //! - SCIENCE_EmergencyRepair1/2/3 science tier gate residual
 //! - OCL RepairVehiclesInArea_InvisibleMarker_Level1/2/3 templates
 //! - HealingAmount 100/200/300 + Radius 100 + KindOf=VEHICLE + SingleBurst
@@ -17,7 +14,6 @@
 //! - DeletionUpdate Min/MaxLifetime = 0 (immediate one-pulse)
 //! - ParticleSysBone RepairCloud residual name
 //!
-//! Fail-closed honesty:
 //! - RepairVehiclesInArea_InvisibleMarker spawn residual closed (RepairCloud GPU fail-closed)
 //! - Ally filter is C++ PartitionFilterRelationship ALLOW_ALLIES (player relationship)
 //! - Not full player science ownership matrix beyond residual name tier gate
@@ -224,7 +220,6 @@ pub struct HostEmergencyRepair {
     pub caster_id: Option<ObjectId>,
     /// Ally vehicles that received the SingleBurst heal this activation.
     pub heals: u32,
-    /// Total HP restored this activation (honesty / debug).
     pub heal_amount_total: f32,
 }
 
@@ -234,13 +229,11 @@ pub struct HostEmergencyRepairRegistry {
     next_id: u32,
     /// Recent activations (bookkeeping).
     activations: Vec<HostEmergencyRepair>,
-    /// Total activations (honesty).
     pub activation_count: u32,
     /// Total SingleBurst heal grants applied.
     pub heal_count: u32,
     /// Cumulative HP restored.
     pub heal_amount_total: f32,
-    /// Honesty: OCL invisible markers spawned.
     pub markers_spawned: u32,
 }
 

@@ -54,7 +54,7 @@ impl GameLogic {
                             .expect("rail selling exit requires its receiving services");
                     }
                 }
-                self.sell_passengers_ejected = self.sell_passengers_ejected.saturating_add(1);
+                #[cfg(test)] { self.sell_passengers_ejected = self.sell_passengers_ejected.saturating_add(1); }
                 continue;
             }
             self.remove_owned_occupant_with_bonus_callback(structure_id, uid, effects);
@@ -71,7 +71,7 @@ impl GameLogic {
                     tree_move_frame,
                     effects,
                 ) {
-                    self.sell_passengers_ejected = self.sell_passengers_ejected.saturating_add(1);
+                    #[cfg(test)] { self.sell_passengers_ejected = self.sell_passengers_ejected.saturating_add(1); }
                     continue;
                 }
                 let unit = self
@@ -104,7 +104,7 @@ impl GameLogic {
                 unit.set_status_moving(false);
                 unit.set_status_attacking(false);
             }
-            self.sell_passengers_ejected = self.sell_passengers_ejected.saturating_add(1);
+            #[cfg(test)] { self.sell_passengers_ejected = self.sell_passengers_ejected.saturating_add(1); }
         }
 
         // C++ TunnelContain::onSelling: last tunnel kicks shared pool passengers.
@@ -174,10 +174,14 @@ impl GameLogic {
                             unit.set_status_moving(false);
                             unit.set_status_attacking(false);
                         }
+                        #[cfg(test)] {
                         self.sell_passengers_ejected =
                             self.sell_passengers_ejected.saturating_add(1);
+                        }
+                        #[cfg(test)] {
                         self.sell_tunnel_last_ejects =
                             self.sell_tunnel_last_ejects.saturating_add(1);
+                        }
                     }
                 }
             }
@@ -229,7 +233,7 @@ impl GameLogic {
         }
         self.admit_local_drawable_deselected(object_id);
         self.sell_list.enqueue(object_id, frame);
-        self.sell_process_starts = self.sell_process_starts.saturating_add(1);
+        #[cfg(test)] { self.sell_process_starts = self.sell_process_starts.saturating_add(1); }
         // BuildAssistant.cpp: callbacks observe the installed SOLD/list state.
         self.cancel_all_production(object_id);
         self.on_selling_container_residual_with_effects(object_id, effects);
@@ -238,7 +242,7 @@ impl GameLogic {
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI,
         );
         let killed = self.kill_all_parked_units_with_effects(object_id, effects)?;
-        self.sell_parked_units_killed = self.sell_parked_units_killed.saturating_add(killed);
+        #[cfg(test)] { self.sell_parked_units_killed = self.sell_parked_units_killed.saturating_add(killed); }
         // C++ sellObject: destroy mines owned by this structure (producerID).
         let mine_ids: Vec<ObjectId> = self
             .objects
@@ -262,7 +266,7 @@ impl GameLogic {
             .collect();
         for mid in mine_ids {
             let _ = self.destroy_object_with_effects(mid, effects);
-            self.sell_owned_mines_destroyed = self.sell_owned_mines_destroyed.saturating_add(1);
+            #[cfg(test)] { self.sell_owned_mines_destroyed = self.sell_owned_mines_destroyed.saturating_add(1); }
         }
         let _ = team;
         Ok(true)
@@ -317,7 +321,7 @@ impl GameLogic {
             // Cancel any leftover production (C++ cancel again at finish).
             self.cancel_all_production(id);
             let _ = self.destroy_object_with_effects(id, effects);
-            self.sell_process_finishes = self.sell_process_finishes.saturating_add(1);
+            #[cfg(test)] { self.sell_process_finishes = self.sell_process_finishes.saturating_add(1); }
             let msg = crate::localization::localize("hud.sell.complete", "Structure sold");
             self.queue_radar_message_for_team(team, msg);
         }

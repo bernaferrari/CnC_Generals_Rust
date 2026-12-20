@@ -28,9 +28,11 @@ impl GameLogic {
         obj.applied_upgrades
             .insert(UPGRADE_CHINA_BLACK_NAPALM.to_string());
         let _ = obj.replace_weapon_set_slot(0, Some(dragon_flame_weapon(true)));
+        #[cfg(test)] {
         self.dragon_tank_residual_black_napalm_upgrades = self
             .dragon_tank_residual_black_napalm_upgrades
             .saturating_add(1);
+        }
         true
     }
 
@@ -145,22 +147,30 @@ impl GameLogic {
         }
 
         if slot == 1 {
+            #[cfg(test)] {
             self.gattling_building_residual_aa_fires =
                 self.gattling_building_residual_aa_fires.saturating_add(1);
+            }
         } else {
+            #[cfg(test)] {
             self.gattling_building_residual_ground_fires = self
                 .gattling_building_residual_ground_fires
                 .saturating_add(1);
+            }
         }
         if new_level == GattlingFireLevel::Mean && prev_level != GattlingFireLevel::Mean {
+            #[cfg(test)] {
             self.gattling_building_residual_ramp_mean =
                 self.gattling_building_residual_ramp_mean.saturating_add(1);
+            }
         }
         let became_fast = entered_fast
             || (new_level == GattlingFireLevel::Fast && prev_level != GattlingFireLevel::Fast);
         if became_fast {
+            #[cfg(test)] {
             self.gattling_building_residual_ramp_fast =
                 self.gattling_building_residual_ramp_fast.saturating_add(1);
+            }
             // C++ FiringTracker::speedUp MEAN→FAST: getPerUnitSound("VoiceRapidFire") + setObjectID.
             self.queue_resolved_per_unit_sound(
                 attacker_id,

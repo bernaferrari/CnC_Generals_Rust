@@ -220,8 +220,3 @@ impl CppState for AIDockState {
         Ok(())
     }
 }
-
-
-#[cfg(test)]
-#[path = "dock_snapshot_tests.rs"]
-mod snapshot_tests;

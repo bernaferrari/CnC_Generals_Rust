@@ -110,17 +110,6 @@ mod dock_integration_tests {
         assert!(!dock.is_dock_open().unwrap());
     }
 
-    #[cfg(feature = "allow_surrender")]
-    #[test]
-    fn test_prison_dock_capture_system() {
-        let data = PrisonDockUpdateData::default();
-
-        let pos = coord(500.0, 500.0, 0.0);
-        let dock = PrisonDockUpdate::new(data, 5, &pos);
-
-        assert_eq!(dock.get_module_name(), "PrisonDockUpdate");
-    }
-
     #[test]
     fn test_railed_transport_dock_loading_states() {
         let data = RailedTransportDockUpdateData {

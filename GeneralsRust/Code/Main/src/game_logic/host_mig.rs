@@ -1,10 +1,8 @@
 //! Host China MiG combat residual (napalm missiles + BlackNapalm + Nuke MiG).
 //!
-//! Residual slice (playability):
 //! - `ChinaJetMIG` / `China_MiG` / Tank_/Infa_/Boss_ variants spawn with PRIMARY
 //!   `NapalmMissileWeapon` (PrimaryDamage **75** / r**5** + SecondaryDamage **40** /
 //!   r**30**, range **320**, min **80**, Delay **300**ms → 9 frames). ClipSize **2**
-//!   honesty (RETURN_TO_BASE rearm matrix fail-closed).
 //! - Impact residual also seeds FireFieldSmall DoT (OCL_FireFieldSmall residual via
 //!   host Inferno fire-zone registry).
 //! - BlackNapalm PLAYER_UPGRADE residual (`Upgrade_ChinaBlackNapalm`):
@@ -16,7 +14,6 @@
 //!   + SmallRadiationField residual.
 //! - AA residual: AntiAirborneVehicle = Yes (can_target_air).
 //!
-//! Wave 67 residual pack (retail ChinaAir.ini / Weapon.ini / Locomotor.ini):
 //! - Weapon residual: DamageType **JET_MISSILES**, DeathType **BURNED**,
 //!   Projectile **NapalmMissile**, FireFX **WeaponFX_NapalmMissile**,
 //!   AutoReloadsClip **RETURN_TO_BASE**, ClipSize **2**, ClipReload **8000**ms → **240**f.
@@ -28,7 +25,6 @@
 //! - Aircraft Armor residual: Upgrade_ChinaAircraftArmor AddMaxHealth **40**
 //!   + ADD_CURRENT_HEALTH_TOO.
 //!
-//! Fail-closed honesty:
 //! - JetAIUpdate RETURN_TO_BASE ClipReload airfield rearm residual (8000ms/2000ms Black)
 //! - NapalmMissile MissileAI flight residual closed (InitialVelocity 75, Fuel 10000ms)
 //! - Not full HistoricBonus FirestormSmallCreationWeapon multi-missile matrix
@@ -80,11 +76,8 @@ pub const MIG_RANGE: f32 = 320.0;
 pub const MIG_MIN_RANGE: f32 = 80.0;
 /// DelayBetweenShots 300ms → 9 frames @ 30 FPS.
 pub const MIG_DELAY_FRAMES: u32 = 9;
-/// ClipSize honesty (RETURN_TO_BASE rearm fail-closed).
 pub const MIG_CLIP_SIZE: u32 = 2;
-/// ClipReloadTime 8000ms → 240 frames honesty residual.
 pub const MIG_CLIP_RELOAD_FRAMES: u32 = 240;
-/// BlackNapalm ClipReloadTime 2000ms → 60 frames honesty residual.
 pub const MIG_BLACK_CLIP_RELOAD_FRAMES: u32 = 60;
 
 /// Nuke_MiGMissileWeapon PrimaryDamage.

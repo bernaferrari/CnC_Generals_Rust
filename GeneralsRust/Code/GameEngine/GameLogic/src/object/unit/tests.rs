@@ -133,8 +133,6 @@ fn unit_ai_update_without_unit() -> UnitAIUpdate {
         None,
         None,
         None,
-        #[cfg(feature = "allow_surrender")]
-        None,
         None,
         None,
         None,
@@ -248,8 +246,6 @@ fn unit_ai_update_with_primary_weapon(
         None,
         None,
         None,
-        #[cfg(feature = "allow_surrender")]
-        None,
         None,
         None,
         None,
@@ -310,8 +306,6 @@ fn mark_as_dead_sets_owner_effectively_dead_like_cpp() {
         None,
         None,
         None,
-        #[cfg(feature = "allow_surrender")]
-        None,
         None,
         None,
         None,
@@ -359,8 +353,6 @@ fn compute_quick_path_preserves_cpp_start_and_destination_nodes() {
         None,
         None,
         None,
-        None,
-        #[cfg(feature = "allow_surrender")]
         None,
         None,
         None,
@@ -415,8 +407,6 @@ fn request_path_for_off_map_start_uses_direct_path_like_cpp() {
         None,
         None,
         None,
-        None,
-        #[cfg(feature = "allow_surrender")]
         None,
         None,
         None,
@@ -475,8 +465,6 @@ fn request_path_for_exit_production_uses_direct_path_and_clears_unit_phasing_lik
             None,
             None,
             None,
-            None,
-            #[cfg(feature = "allow_surrender")]
             None,
             None,
             None,
@@ -540,8 +528,6 @@ fn request_path_for_non_final_line_passable_ground_move_uses_direct_path_like_cp
             None,
             None,
             None,
-            #[cfg(feature = "allow_surrender")]
-            None,
             None,
             None,
             None,
@@ -603,8 +589,6 @@ fn line_passable_direct_path_requires_non_final_goal_like_cpp() {
             None,
             None,
             None,
-            #[cfg(feature = "allow_surrender")]
-            None,
             None,
             None,
             None,
@@ -656,8 +640,6 @@ fn invalid_destination_without_ready_pathfinder_returns_failure_like_cpp() {
         None,
         None,
         None,
-        None,
-        #[cfg(feature = "allow_surrender")]
         None,
         None,
         None,
@@ -715,8 +697,6 @@ fn stuck_old_path_failure_stops_and_waits_like_cpp() {
         None,
         None,
         None,
-        None,
-        #[cfg(feature = "allow_surrender")]
         None,
         None,
         None,
@@ -797,8 +777,6 @@ fn set_path_from_waypoint_prepends_current_position_like_cpp() {
         None,
         None,
         None,
-        None,
-        #[cfg(feature = "allow_surrender")]
         None,
         None,
         None,
@@ -888,8 +866,6 @@ fn unit_choose_locomotor_set_preserves_current_when_set_missing_like_cpp() {
         None,
         None,
         None,
-        #[cfg(feature = "allow_surrender")]
-        None,
         None,
         None,
         None,
@@ -937,8 +913,6 @@ fn update_consumes_completed_movement_cleanup_like_cpp() {
         None,
         None,
         None,
-        None,
-        #[cfg(feature = "allow_surrender")]
         None,
         None,
         None,
@@ -1013,8 +987,6 @@ fn queue_waypoint_does_not_append_past_cpp_limit() {
         None,
         None,
         None,
-        #[cfg(feature = "allow_surrender")]
-        None,
         None,
         None,
         None,
@@ -1064,8 +1036,6 @@ fn destroy_path_clears_attack_and_locomotor_goal_like_cpp() {
         None,
         None,
         None,
-        None,
-        #[cfg(feature = "allow_surrender")]
         None,
         None,
         None,
@@ -1132,8 +1102,6 @@ fn request_path_waits_until_queued_pathfind_installs_path_like_cpp() {
             None,
             None,
             None,
-            #[cfg(feature = "allow_surrender")]
-            None,
             None,
             None,
             None,
@@ -1191,8 +1159,6 @@ fn request_attack_path_enters_wait_state_before_repath_delay_like_cpp() {
         None,
         None,
         None,
-        None,
-        #[cfg(feature = "allow_surrender")]
         None,
         None,
         None,
@@ -1339,8 +1305,6 @@ fn queued_attack_path_fallback_clears_attack_and_tracks_live_victim_like_cpp() {
             None,
             None,
             None,
-            #[cfg(feature = "allow_surrender")]
-            None,
             None,
             None,
             None,
@@ -1410,8 +1374,6 @@ fn request_approach_path_enters_wait_state_before_repath_delay_like_cpp() {
         None,
         None,
         None,
-        #[cfg(feature = "allow_surrender")]
-        None,
         None,
         None,
         None,
@@ -1469,8 +1431,6 @@ fn request_approach_path_defers_closest_path_until_queued_update_like_cpp() {
             None,
             None,
             None,
-            None,
-            #[cfg(feature = "allow_surrender")]
             None,
             None,
             None,
@@ -1583,8 +1543,6 @@ fn request_safe_path_defers_safe_pathfind_until_queued_update_like_cpp() {
             None,
             None,
             None,
-            #[cfg(feature = "allow_surrender")]
-            None,
             None,
             None,
             None,
@@ -1646,8 +1604,6 @@ fn installed_path_uses_exact_requested_destination_for_ultra_accurate_loco_like_
         None,
         None,
         None,
-        #[cfg(feature = "allow_surrender")]
-        None,
         None,
         None,
         None,
@@ -1702,8 +1658,6 @@ fn final_ground_path_install_updates_goal_layer_like_cpp_do_pathfind() {
         None,
         None,
         None,
-        None,
-        #[cfg(feature = "allow_surrender")]
         None,
         None,
         None,

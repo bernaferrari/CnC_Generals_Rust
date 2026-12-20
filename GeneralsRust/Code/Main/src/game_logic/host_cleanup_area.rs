@@ -1,6 +1,5 @@
 //! Host Cleanup Area residual (Ambulance detox + dozer/minefield clear).
 //!
-//! Residual slice (playability):
 //! - `DoSpecialPower(CleanupArea)` sets CleanupHazardUpdate area parameters and
 //!   drives the ambulance to the click (C++ CleanupAreaPower never recharges).
 //! - After the drive, scan/spray until the ordered area is clean.
@@ -12,12 +11,10 @@
 //!   when caster is a clearer; ambulance also clears mines in ordered area).
 //! - Caster residual: ambulance / medic / dozer / worker name gates.
 //!
-//! Wave 55 residual pack (retail Weapon.ini / AmericaVehicle CleanupHazardUpdate):
 //! - CleanupHazardUpdate ScanRate **1000**ms → **30**f, ScanRange **100**,
 //!   WeaponSlot PRIMARY, AmbulanceCleanHazardWeapon dmg **100** / radius **50**,
 //!   Delay **40**ms → **2**f, ClipSize **30**, ClipReload **40**ms, AttackRange **100**
 //!
-//! Fail-closed honesty:
 //! - CleanupStreamProjectile MissileAI flight residual (Fuel 600ms, InitialVelocity 120,
 //!   stream points via ProjectileStreamRegistry / CleanupHazardProjectileStream)
 //! - Not full CleanupHazardUpdate continuous scan/shot/clip idle-patrol matrix
@@ -218,7 +215,6 @@ pub struct HostCleanupAreaRegistry {
     next_id: u32,
     /// Recent activations (bookkeeping).
     activations: Vec<HostCleanupArea>,
-    /// Total activations (honesty).
     pub activation_count: u32,
     /// Lifetime radiation fields cleared.
     pub radiation_cleared_total: u32,

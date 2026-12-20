@@ -10,62 +10,77 @@ impl GameLogic {
         &self.toxin_tractor
     }
 
+    #[cfg(test)]
     pub fn helix_minigun_residual_fires(&self) -> u32 {
         self.helix_minigun_residual_fires
     }
 
+    #[cfg(test)]
     pub fn helix_minigun_residual_units_hit(&self) -> u32 {
         self.helix_minigun_residual_units_hit
     }
 
+    #[cfg(test)]
     pub fn battle_drone_residual_attaches(&self) -> u32 {
         self.battle_drone_residual_attaches
     }
 
+    #[cfg(test)]
     pub fn battle_drone_residual_fires(&self) -> u32 {
         self.battle_drone_residual_fires
     }
 
+    #[cfg(test)]
     pub fn battle_drone_residual_repairs(&self) -> u32 {
         self.battle_drone_residual_repairs
     }
 
+    #[cfg(test)]
     pub fn battle_drone_residual_repair_amount(&self) -> f32 {
         self.battle_drone_residual_repair_amount
     }
 
+    #[cfg(test)]
     pub fn tank_hunter_residual_tnt_plants(&self) -> u32 {
         self.tank_hunter_residual_tnt_plants
     }
 
+    #[cfg(test)]
     pub fn hacker_disable_building_count(&self) -> u32 {
         self.hacker_disable_building_count
     }
 
+    #[cfg(test)]
     pub fn gattling_building_residual_ground_fires(&self) -> u32 {
         self.gattling_building_residual_ground_fires
     }
 
+    #[cfg(test)]
     pub fn gattling_building_residual_aa_fires(&self) -> u32 {
         self.gattling_building_residual_aa_fires
     }
 
+    #[cfg(test)]
     pub fn gattling_building_residual_ramp_fast(&self) -> u32 {
         self.gattling_building_residual_ramp_fast
     }
 
+    #[cfg(test)]
     pub fn patriot_residual_ground_fires(&self) -> u32 {
         self.patriot_residual_ground_fires
     }
 
+    #[cfg(test)]
     pub fn patriot_residual_aa_fires(&self) -> u32 {
         self.patriot_residual_aa_fires
     }
 
+    #[cfg(test)]
     pub fn supw_patriot_emp_sparks_spawned(&self) -> u32 {
         self.supw_patriot_emp_sparks_spawned
     }
 
+    #[cfg(test)]
     pub fn patriot_assist_residual_requests(&self) -> u32 {
         self.patriot_assist_residual_requests
     }
@@ -79,6 +94,7 @@ impl GameLogic {
             .fold(0u32, u32::saturating_add)
     }
 
+    #[cfg(test)]
     pub fn patriot_assist_residual_accepts(&self) -> u32 {
         self.patriot_assist_residual_accepts
     }
@@ -154,6 +170,7 @@ impl GameLogic {
         self.host_money_crates.money_pickup_animation_history_total = 0;
     }
 
+    #[cfg(test)]
     pub fn stealth_detector_rate_scans(&self) -> u32 {
         self.stealth_detector_rate_scans
     }

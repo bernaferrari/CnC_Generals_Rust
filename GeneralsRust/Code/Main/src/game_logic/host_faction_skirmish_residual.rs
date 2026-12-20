@@ -1,8 +1,6 @@
 //! Wave 85 residual peels: faction side table / player template / starting cash /
 //! skirmish AI personality (SideInfo) / victory condition residual.
 //!
-//! Orthogonal to Waves 82–83 enum/structure-economy residual. Host-testable packs
-//! for skirmish lobby + multiplayer setup residual honesty.
 //!
 //! Sources (retail ZH INI + C++):
 //! - PlayerTemplate.ini — FactionAmerica/China/GLA + ZH generals + Civilian/Observer/Boss
@@ -17,7 +15,6 @@
 //! - Not full MultiplayerSettings live lobby combo wiring
 //! - Not full AIPlayer SideInfo skill-set purchase / SkirmishBuildList path
 //! - Not full VictoryConditions multiplayer killPlayer / alliance reveal residual
-//! - Shell `playable_claim` stays false; network deferred
 
 use crate::ai::AIDifficulty;
 #[cfg(test)]
@@ -201,7 +198,6 @@ pub struct PlayerTemplateResidual {
     pub starting_building: &'static str,
     /// C++ StartingUnit0 (dozer/worker). Kept for call-site compatibility.
     pub starting_unit0: &'static str,
-    /// Wave 832: C++ StartingUnit0..9 residual table (retail often only unit0).
     pub starting_units: [&'static str; 10],
     pub intrinsic_science: &'static str,
     pub shortcut_button_count: i32,
@@ -209,7 +205,6 @@ pub struct PlayerTemplateResidual {
     pub old_faction: bool,
 }
 
-/// Retail PlayerTemplate residual seeds for host skirmish lobby honesty.
 pub const PLAYER_TEMPLATE_RESIDUAL_SEEDS: &[PlayerTemplateResidual] = &[
     PlayerTemplateResidual {
         template_name: "FactionCivilian",

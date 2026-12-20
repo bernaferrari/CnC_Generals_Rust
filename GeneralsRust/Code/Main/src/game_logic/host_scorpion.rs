@@ -1,6 +1,5 @@
 //! Host GLA Scorpion tank residual (main gun + salvage + Scorpion Rocket secondary).
 //!
-//! Residual slice (playability):
 //! - `GLATankScorpion` / `GLA_ScorpionTank` / variants spawn with PRIMARY
 //!   `ScorpionTankGun` (dmg **20** / radius **5** / range **150** / Delay **1000**ms →
 //!   30 frames / WeaponSpeed 400).
@@ -13,10 +12,8 @@
 //!   range **150**, min **40**, ClipReload **15000**ms → 450 frames).
 //! - AP Rockets PLAYER_UPGRADE residual (`Upgrade_GLAAPRockets`) on the missile:
 //!   WeaponBonus DAMAGE **125%** on primary + secondary rings.
-//! - CRATEUPGRADE_TWO + rocket residual: ClipSize **2** honesty (dual-missile residual
 //!   collapses to same reload with ClipSize=2 flag; not full dual-shot cadence).
 //!
-//! Fail-closed honesty:
 //! - Not full SalvageCrate W3D turret / missile-rack subobject swap matrix
 //! - Not full ClipSize=2 DelayBetweenShots 200ms dual-volley cadence
 //! - ScorpionTankShell DumbProjectile Bezier + ScorpionMissile MissileAI flight residual closed
@@ -200,7 +197,6 @@ pub fn scorpion_missile_ring_damage(has_ap: bool) -> (f32, f32) {
 pub fn scorpion_missile_weapon(has_ap: bool, dual_clip: bool) -> Weapon {
     let (primary_dmg, _sec) = scorpion_missile_ring_damage(has_ap);
     // Host Weapon stores primary ring damage; dual-radius splash applied at fire.
-    // ClipSize residual is honesty-only (ammo None); reload stays ClipReload residual.
     let _ = dual_clip;
     Weapon {
         damage: primary_dmg,

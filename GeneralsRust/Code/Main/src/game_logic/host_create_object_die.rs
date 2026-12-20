@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct HostCreateObjectDieData {
-    /// OCL residual name (for honesty / presentation).
     pub ocl_name: String,
     /// Templates to spawn (OCL peel residual).
     pub spawn_templates: Vec<String>,

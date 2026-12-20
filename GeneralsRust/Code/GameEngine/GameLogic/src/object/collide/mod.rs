@@ -13,7 +13,6 @@
 pub mod collide_module;
 pub mod collision_response;
 pub mod collision_system;
-pub mod crate_collide;
 pub mod fire_weapon_collide;
 pub mod partition_coi;
 pub mod partition_distance;

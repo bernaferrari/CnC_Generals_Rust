@@ -22,7 +22,7 @@ mod mine_body_callbacks;
 mod reveal_response;
 
 impl GameLogic {
-    /// Manually detonate a residual demo trap / charge (command residual).
+    /// Manually detonate a demo trap / charge.
     pub fn manual_detonate_mine(&mut self, mine_id: ObjectId) -> generals_sim::GameLogicResult<bool> {
         self.manual_detonate_mine_with_effects(mine_id, &mut Default::default())
     }
@@ -62,7 +62,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ StickyBombUpdate::update residual.
+    /// C++ StickyBombUpdate::update.
     ///
     /// Timed/remote demo charges with `attached_to` follow the target position
     /// (vehicle: ride on roof offset Z; immobile: keep plant XY, refresh ground Y).
@@ -226,7 +226,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ RemoteC4Charge SpecialObjectsPersistWhenOwnerDies = No residual.
+    /// C++ RemoteC4Charge SpecialObjectsPersistWhenOwnerDies = No.
     /// TimedC4Charge persists (BURTON_TIMED_PERSIST_WHEN_OWNER_DIES = true).
     pub fn cleanup_remote_charges_when_owner_dies(&mut self) {
         self.cleanup_remote_charges_when_owner_dies_with_effects(&mut Default::default())
@@ -255,8 +255,6 @@ impl GameLogic {
             .collect();
         for id in due {
             if let Some(o) = self.objects.get_mut(&id) {
-                // Wave 752: under damage authority, do not zero host HP mid-frame
-                // (dual with GW HP writeback). Project lethal via damage log + flags.
                 {
                     o.internal_change_health(-o.health.current);
                 }
@@ -392,18 +390,16 @@ impl GameLogic {
 
         self.update_land_mine_regen_and_virtual_with_effects(effects)?;
 
-        // C++ StickyBombUpdate::update residual — stick to target / die with target.
-        // Wave 807: under coupled shadow, attach follow owned by GW expire + logs.
+        // C++ StickyBombUpdate::update — stick to target / die with target.
         {
             self.update_sticky_bomb_attachments_with_effects(effects);
         }
-        // Wave 807: under coupled shadow, attach follow owned by GW expire + logs.
         {
             self.capture_booby_plant_xy();
             self.update_booby_trap_special_attachments_with_effects(effects);
             self.restore_booby_plant_xy_and_ping_with_effects(effects);
         }
-        // C++ SpecialObjectsPersistWhenOwnerDies = No for RemoteC4Charge residual.
+        // C++ SpecialObjectsPersistWhenOwnerDies = No for RemoteC4Charge.
         self.cleanup_remote_charges_when_owner_dies_with_effects(effects);
         let mut due: Vec<(ObjectId, HostMineDetonateReason)> = Vec::new();
         let mut clear_due: Vec<(ObjectId, ObjectId)> = Vec::new(); // (mine_id, clearer_id)
@@ -546,15 +542,15 @@ impl GameLogic {
             })
             .collect();
 
-        // Dozer/Worker clear + approach residual before proximity (so clear wins).
-        // C++: only enemy/neutral mines (not ally/own) — residual uses team inequality.
+        // Dozer/Worker clear + approach before proximity (so clear wins).
+        // C++: only enemy/neutral mines (not ally/own) — uses team inequality.
         let clear_range_sqr = DOZER_MINE_CLEAR_RANGE * DOZER_MINE_CLEAR_RANGE;
         let scan_range_sqr = DOZER_MINE_CLEAR_SCAN_RANGE * DOZER_MINE_CLEAR_SCAN_RANGE;
         for (cid, cteam, cpos, busy) in &clearers {
             if *busy {
                 continue;
             }
-            // Pure residual acquire: nearest clearable enemy/neutral mine in scan range (XZ).
+            // Acquire nearest clearable enemy/neutral mine in scan range (XZ).
             let mine_cands = mines
                 .iter()
                 .filter(|(_, mine_team, _, _, _, _, under_construction, kind)| {
@@ -589,7 +585,7 @@ impl GameLogic {
                     .unwrap_or(*cpos);
                 (mine_id, dist * dist, mine_pos)
             });
-            // Keep scan_range_sqr referenced for residual parity with prior sqr gate.
+            // Keep scan_range_sqr referenced for parity with prior sqr gate.
             let _ = scan_range_sqr;
             if let Some((mine_id, dist_sqr, mine_pos)) = best {
                 if dist_sqr <= clear_range_sqr {
@@ -625,7 +621,7 @@ impl GameLogic {
                             }
                         }
                     }
-                    // Approach residual: move idle clearer toward nearest mine.
+                    // Approach: move idle clearer toward nearest mine.
                     approach.push((*cid, mine_pos));
                 }
             }

@@ -288,7 +288,6 @@ pub fn pdl_scan_rate_frames(template_name: &str) -> u32 {
     }
 }
 
-/// Residual PredictTargetVelocityFactor (host intercept lead honesty).
 ///
 /// Fail-closed: constant exposed for residual math; full C++ velocity seeker
 /// not simulated in host intercept destroy path.
@@ -562,7 +561,6 @@ mod tests {
         assert_eq!(intercept_priority(false, false), None);
     }
 
-    /// Wave 49: ScanRate / ScanRange / VelocityPredict / target-type residual honesty.
     #[test]
     fn point_defense_scan_predict_behavior() {
         assert_eq!(pdl_ms_to_frames(500), 15);

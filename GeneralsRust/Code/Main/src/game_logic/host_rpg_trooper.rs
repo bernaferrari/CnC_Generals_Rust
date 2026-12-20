@@ -1,6 +1,5 @@
 //! Host GLA RPG Trooper / Tunnel Defender residual (rocket + AP Rockets upgrade).
 //!
-//! Residual slice (playability):
 //! - `GLAInfantryTunnelDefender` / Chem_/Demo_/Slth_/GC_* variants spawn with PRIMARY
 //!   `TunnelDefenderRocketWeapon` (dmg **40** / radius **5** / range **175** /
 //!   min **5** / Delay **1000**ms → 30 frames / AA+ground).
@@ -8,7 +7,6 @@
 //! - AP Rockets PLAYER_UPGRADE residual (`Upgrade_GLAAPRockets`):
 //!   WeaponBonus DAMAGE **125%** → PrimaryDamage **50**.
 //!
-//! Wave 60 residual pack (retail INI honesty):
 //! - Rocket residual: PrimaryDamage **40**, PrimaryDamageRadius **5**, AttackRange **175**,
 //!   MinimumAttackRange **5**, Delay **1000**ms → **30**f, WeaponSpeed **600**,
 //!   DamageType **INFANTRY_MISSILE**, DeathType **EXPLODED**, ClipSize **0**,
@@ -18,7 +16,6 @@
 //! - AP Rockets residual: Upgrade_GLAAPRockets DAMAGE **125%** → **50**.
 //! - Body residual: MaxHealth **100**, Vision **150**, Shroud **400**, BuildCost **300**.
 //!
-//! Fail-closed honesty:
 //! - TunnelDefenderMissile projectile flight residual closed (MissileAI peels + splash)
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
 //! - Not full projectile exhaust / VeterancyProjectileExhaust FX matrix

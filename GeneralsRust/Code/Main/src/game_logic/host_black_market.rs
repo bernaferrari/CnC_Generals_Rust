@@ -1,6 +1,5 @@
 //! Host GLA Black Market residual cash (AutoDepositUpdate).
 //!
-//! Residual slice (playability):
 //! - Constructed `FSBlackMarket` / `*BlackMarket*` buildings deposit cash on a
 //!   fixed interval (retail FactionBuilding.ini GLABlackMarket AutoDepositUpdate).
 //! - DepositAmount residual **20**, DepositTiming residual **2000 ms → 60 frames**
@@ -12,7 +11,6 @@
 //! Residual STEALTHED local-player display gate (AutoDepositUpdate shared):
 //! - If STEALTHED && !isLocallyControlled && !DETECTED → hide floating cash text.
 //!
-//! Wave 68 residual pack (retail FactionBuilding.ini GLABlackMarket honesty):
 //! - AutoDeposit: DepositAmount **20**, DepositTiming **2000**ms → **60**f,
 //!   InitialCaptureBonus **0**, no SupplyLines UpgradedBoost
 //! - Body: MaxHealth **1000**, BuildCost **2500**, BuildTime **30**s → **900**f,
@@ -22,7 +20,6 @@
 //!   Delay **500**ms → **15**f; death FX FX_StructureSmallDeath
 //! - KindOf residual FS_BLACK_MARKET + FortifiedStructure armor upgrade residual
 //!
-//! Fail-closed honesty:
 //! - Not full InGameUI::addFloatingText GPU draw / Unicode GameText localization
 //! - Not full InitialCaptureBonus (retail = 0) / UpgradedBoost (none in GLABlackMarket)
 //! - Oil derrick / hacker residuals live in host_oil_derrick / host_hacker_income
@@ -54,7 +51,6 @@ pub const BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES: u32 = 60;
 #[cfg(test)]
 pub const BLACK_MARKET_FLOATING_TEXT_Z_OFFSET: f32 = 10.0;
 
-/// Residual GameText key honesty for cash gain caption.
 #[cfg(test)]
 pub const BLACK_MARKET_FLOATING_TEXT_ADD_CASH_KEY: &str = "GUI:AddCash";
 
@@ -134,7 +130,6 @@ pub fn is_legal_black_market_income_source(
     is_alive && is_constructed && !is_neutral && !is_disabled
 }
 
-/// Host residual honesty + per-market deposit schedule.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct HostBlackMarketRegistry {
     /// Number of successful residual deposits.
@@ -143,11 +138,9 @@ pub struct HostBlackMarketRegistry {
     pub cash_total: u32,
     /// Floating cash text residual descriptors spawned this session.
     pub floating_texts: Vec<HostAutoDepositFloatingText>,
-    /// Floating cash text residual spawn count (honesty).
     pub floating_texts_total: u32,
     /// Floating cash text suppressed by STEALTHED local display gate residual.
     pub floating_texts_suppressed: u32,
-    /// Structure geometry scatter residual applications (honesty).
     pub geometry_scatter_applications: u32,
     /// Next absolute logic frame each market may deposit.
     next_deposit_frame: BTreeMap<ObjectId, u32>,

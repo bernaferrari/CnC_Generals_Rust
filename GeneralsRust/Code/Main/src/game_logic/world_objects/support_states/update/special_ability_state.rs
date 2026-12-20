@@ -826,8 +826,10 @@ impl GameLogic {
                 if charge_id.is_some() {
                     self.hero_abilities.record_timed_charge_plant();
                     if is_tank_hunter {
+                        #[cfg(test)] {
                         self.tank_hunter_residual_tnt_plants =
                             self.tank_hunter_residual_tnt_plants.saturating_add(1);
+                        }
                         self.queue_audio_event(
                             AudioEventRequest::new(
                                 crate::game_logic::host_tank_hunter::TNT_INITIATE_AUDIO,

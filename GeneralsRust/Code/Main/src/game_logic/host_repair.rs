@@ -1,19 +1,16 @@
 //! Host structure / vehicle repair residual.
 //!
-//! Residual slice (playability):
 //! - Dozer / Worker `CommandType::Repair` → `AIState::Repairing` → approach structure
 //!   → heal HP over time (C++ DozerAIUpdate DOZER_TASK_REPAIR residual).
 //! - Damaged vehicles `CommandType::GetRepaired` → `AIState::SeekingRepair` → approach
 //!   RepairPad **or WarFactory** (China RepairDockUpdate residual) → self-heal over time.
 //! - Aircraft use Airfield for GetRepaired residual.
 //!
-//! Wave 52 residual pack (retail AmericaVehicleDozer / RepairDockUpdate INI):
 //! - DozerAIUpdate RepairHealthPercentPerSecond = **2%** of max health / sec
 //! - RepairDockUpdate TimeForFullHeal = **5000** ms (WarFactory / TechRepairPad)
 //! - NumberApproachPositions = **5** residual (dock approach bones)
 //! - Host flat HP/sec fallback retained for path that has no max-health context
 //!
-//! Fail-closed honesty:
 //! - Not full C++ sole-benefactor multi-dozer reject-on-reject path
 //! - RepairDock drone heal + DockWaiting bones are on the live host path
 //! - Not full bridge scaffolding path

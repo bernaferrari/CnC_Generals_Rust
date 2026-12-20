@@ -1,15 +1,11 @@
 //! Host Colonel Burton residual combat polish (sniper rifle + knife melee).
 //!
-//! Residual slice (playability):
 //! - `AmericaInfantryColonelBurton` / SupW_/CINE_ variants spawn with PRIMARY
 //!   `ColonelBurtonSniperRifleWeapon` (dmg **40** / range **125** / Delay **100**ms
-//!   → 3 frames). ClipSize **3** honesty (ClipReload 500ms fail-closed volley matrix).
 //! - Knife residual (`ColonelBurtonKnifeWeapon`): close-range infantry within **3**
 //!   → MELEE one-shot PrimaryDamage **10000** (LeechRangeWeapon residual).
 //! - Timed / remote demo charges already closed via host_mines / host_hero_abilities
-//!   (Burton-specific weapon / plant residual peeled here for Wave 57 honesty).
 //!
-//! Wave 57 residual pack (retail INI honesty):
 //! - Knife PreAttackDelay **833**ms → **25**f, PreAttackType **PER_ATTACK**,
 //!   DamageType **MELEE**, DeathType **NORMAL**, LeechRangeWeapon **Yes**,
 //!   ClipReloadTime **1367**ms → **41**f, ClipSize **1**, DelayBetweenShots **0**
@@ -23,7 +19,6 @@
 //! - Body residual: MaxHealth **200**, VisionRange **150**, ShroudClearingRange **500**,
 //!   BuildCost **1500**
 //!
-//! Fail-closed honesty:
 //! - ClipSize=3 in-clip DelayBetweenShots + ClipReload 500ms volley residual closed
 //! - Not full knife PreAttackDelay anim lock / PER_ATTACK state machine interleave
 //! - Not full StealthUpdate pulse / ChemicalSuits / AdvancedTraining residual matrix
@@ -46,7 +41,6 @@ pub const BURTON_SNIPER_DAMAGE: f32 = 40.0;
 pub const BURTON_SNIPER_RANGE: f32 = 125.0;
 #[cfg(test)]
 pub const BURTON_SNIPER_BASE_DELAY_FRAMES: u32 = 3;
-/// Retail ClipSize residual honesty (fail-closed volley matrix).
 #[cfg(test)]
 pub const BURTON_CLIP_SIZE: u32 = 3;
 #[cfg(test)]

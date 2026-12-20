@@ -48,7 +48,6 @@ pub const INFERNO_CANNON_GUN: &str = "InfernoCannonGun";
 pub const INFERNO_FIRE_FIELD_TEMPLATE: &str = "FireFieldSmall";
 /// Retail FireFieldUpgradedSmall object residual.
 pub const INFERNO_FIRE_FIELD_TEMPLATE_UPGRADED: &str = "FireFieldUpgradedSmall";
-/// Retail FireFieldSmall InactiveBody residual MaxHealth honesty.
 pub const INFERNO_FIRE_FIELD_MAX_HEALTH: f32 = 50.0;
 
 /// Retail primary weapon template name.

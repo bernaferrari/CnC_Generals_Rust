@@ -18,7 +18,6 @@
 //! - Not full InGameChat.wnd GPU / network chat replication
 //! - Not full Recorder .rep I/O / TiVo playback GPU residual
 //! - Not full OptionsMenu.wnd GPU / Options.ini write residual
-//! - Shell `playable_claim` stays false; network deferred
 
 // ---------------------------------------------------------------------------
 // 1. Rank residual deepen — skill-points application residual
@@ -71,7 +70,6 @@ fn rank_progress_resets_at_final_promotion() {
 // 2. Experience residual tables
 // ---------------------------------------------------------------------------
 
-/// C++ VeterancyLevel residual (mirrors Wave 84 enum table honesty).
 pub const LEVEL_REGULAR_RESIDUAL: i32 = 0;
 #[cfg(test)]
 pub const LEVEL_VETERAN_RESIDUAL: i32 = 1;

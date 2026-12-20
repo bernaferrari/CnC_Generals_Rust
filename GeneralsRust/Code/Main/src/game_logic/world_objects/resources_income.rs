@@ -600,9 +600,11 @@ impl GameLogic {
                 boost_for_registry.min(deposit_amount),
             );
             if deposited != 0 && boost_for_registry > 0 {
+                #[cfg(test)] {
                 self.supply_lines_bonus_cash_total = self
                     .supply_lines_bonus_cash_total
                     .saturating_add(boost_for_registry.min(deposited));
+                }
             }
             if deposited != 0 {
                 if let Some(player_id) = owner_player_id {

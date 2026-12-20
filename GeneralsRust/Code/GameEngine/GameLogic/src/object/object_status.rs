@@ -611,7 +611,7 @@ impl Object {
             let Ok(guard) = behavior.access() else {
                 continue;
             };
-            if guard.as_any().is::<crate::object::collide::crate_collide::salvage_crate_collide::SalvageCrateCollide>() {
+            if guard.get_module_name() == "SalvageCrateCollide" {
                 return true;
             }
         }

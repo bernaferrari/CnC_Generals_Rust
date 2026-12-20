@@ -10,7 +10,6 @@
 //! Fail-closed:
 //! - Not full SpecialPowerStore INI load / save ordinal rebind matrix
 //! - Not full SpecialPowerMask bit ops across all 67 discriminants in host
-//! - Shell `playable_claim` stays false; network deferred
 
 use crate::command_system::SpecialPowerType as HostCommandSpecialPowerType;
 use crate::game_logic::special_power_strikes::HostSuperweaponKind;
@@ -103,7 +102,6 @@ pub fn special_power_bit_name_index(name: &str) -> Option<usize> {
     SPECIAL_POWER_BIT_NAME_LIST.iter().position(|&n| n == name)
 }
 
-/// Wave 80 honesty: SpecialPower enum residual discriminants pack.
 ///
 /// Fail-closed: not full SpecialPowerStore Xfer rebind / mask ops.
 

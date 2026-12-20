@@ -1,6 +1,5 @@
 //! Host China Hacker DisableBuilding residual combat polish.
 //!
-//! Residual slice (playability):
 //! - `ChinaInfantryHacker` / Tank_/Nuke_ / Test variants can issue
 //!   `SpecialAbilityHackerDisableBuilding` residual:
 //!   walk to enemy structure within StartAbilityRange **150** → apply
@@ -9,7 +8,6 @@
 //!   (same path as microwave subdued / EMP).
 //! - Internet cash residual remains in `host_hacker_income` (not re-opened).
 //!
-//! Wave 54 residual pack (retail INI honesty):
 //! - SpecialAbilityUpdate: StartAbilityRange **150**, EffectDuration **2000**ms → **60**f,
 //!   UnpackTime **7300**ms → **219**f, PackTime **5133**ms → **154**f,
 //!   PreparationTime **3000**ms → **90**f, PersistentPrepTime **333**ms → **10**f
@@ -21,7 +19,6 @@
 //!   ReloadTime **240000**ms → **7200**f, RequiredScience SCIENCE_CashHack1
 //! - Target filters: enemy structure, not under construction, not already hacked
 //!
-//! Fail-closed honesty:
 //! - Live host queues PackSound / UnpackSound / PrepSoundLoop (HackerPack /
 //!   HackerUnpack / HackerPrepLoop) on the HDB channel; leftover TheAudio
 //!   still never runs on live host objects

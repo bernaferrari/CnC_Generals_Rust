@@ -1,15 +1,12 @@
 //! Host China EMP Pulse special-power residual (DISABLED_EMP disable field).
 //!
-//! Residual slice (playability):
 //! - `DoSpecialPower(EmpPulse)` at a world location temporarily disables
 //!   vehicles and faction structures in radius (retail SuperweaponEMPPulse →
 //!   EMPPulseBomb → EMPPulseEffectSpheroid EMPUpdate path).
 //! - C++ EMPUpdate::doDisableAttack: setDisabledUntil(DISABLED_EMP, now +
 //!   DisabledDuration) for VEHICLE / faction STRUCTURE / SPAWNS_ARE_THE_WEAPONS;
 //!   airborne aircraft (non EMP_HARDENED) are killed residual.
-//! - Honesty counters/flags for residual gates and tests.
 //!
-//! Wave 51 residual pack (retail INI honesty):
 //! - SuperweaponEMPPulse RadiusCursorRadius **200**, ReloadTime **360000**ms → **10800**f
 //! - SUPERWEAPON_EMPPulse OCL: ChinaJetCargoPlane + EMPPulseBomb,
 //!   DropVariance **X:20 Y:20 Z:0**, DeliveryDistance **150**, DeliveryDecalRadius **200**
@@ -19,7 +16,6 @@
 //!   StartColor **R32 G64 B255**, EndColor **R0 G0 B0**, EMPSparks FX
 //! - EMP_HARDENED residual name markers (cargo plane / bomber / A10 / Spectre path)
 //!
-//! Fail-closed honesty:
 //! - EMPPulseEffectSpheroid object spawn residual closed (GPU scale/tint fail-closed)
 //! - Cargo plane + EMPPulseBomb flight residual closed; not full projectile physics
 //! - Not full EMPSparks particle volume / GPU tint path
@@ -175,7 +171,6 @@ pub fn emp_intended_victim_near_miss_disables(
 }
 
 /// 2D distance check residual (ground plane x/z; host gameplay convention).
-/// Kept for honesty / older call sites; playable EMP uses the 3D helper.
 #[cfg(test)]
 pub fn in_emp_pulse_radius_2d(center: (f32, f32), target: (f32, f32), radius: f32) -> bool {
     let dx = center.0 - target.0;
@@ -301,7 +296,6 @@ pub fn leftover_emp_spark_dome_clamp(offset: glam::Vec3, victim_height: f32) -> 
 
 /// Name-based EMP_HARDENED residual (fail-closed vs full KindOf mask matrix).
 ///
-/// Wave 51 expands retail markers for cargo plane / bomber / A10 / Spectre /
 /// carpet bomber / napalm MIG / SUPW Patriot paths.
 pub fn is_emp_hardened_name(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
@@ -321,7 +315,6 @@ pub fn apply_emp_pulse_drop_variance(center: Vec3, unit_x: f32, unit_y: f32) -> 
     )
 }
 
-/// One active residual EMP pulse bookkeeping entry (honesty / debug).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HostEmpPulse {
     pub id: u32,
@@ -359,13 +352,11 @@ pub struct HostEmpPulseRegistry {
     next_id: u32,
     /// Recent pulse activations (bookkeeping; disable timers live on objects).
     activations: Vec<HostEmpPulse>,
-    /// Total activations (honesty).
     pub activation_count: u32,
     /// Total DISABLED_EMP grants applied.
     pub disable_count: u32,
     /// Total airborne EMP kills residual.
     pub airborne_kill_count: u32,
-    /// Honesty: EMPPulseEffectSpheroid objects spawned.
     pub spheroids_spawned: u32,
     /// Live leftover spheroids waiting StartFadeTime / Lifetime.
     spheroids: Vec<HostEmpPulseSpheroid>,
@@ -644,7 +635,6 @@ mod tests {
         assert!(is_emp_hardened_name("Test_EMP_Hardened"));
         assert!(!is_emp_hardened_name("ChinaTankBattleMaster"));
         assert!(!is_emp_hardened_name("TestTank"));
-        // Wave 51 expanded retail KindOf EMP_HARDENED residual markers.
         assert!(is_emp_hardened_name("ChinaJetCargoPlane"));
         assert!(is_emp_hardened_name("AmericaJetB52"));
         assert!(is_emp_hardened_name("AmericaJetA10Thunderbolt"));

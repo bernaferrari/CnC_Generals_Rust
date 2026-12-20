@@ -1,6 +1,5 @@
 //! Host China Listening Outpost residual (stealth detect + transport + riders).
 //!
-//! Residual slice (playability) for `ChinaVehicleListeningOutpost`:
 //! - `StealthDetectorUpdate` DetectionRange = **300**
 //! - `StealthUpdate` InnateStealth = Yes; StealthForbiddenConditions = MOVING RIDERS_ATTACKING
 //! - `TransportContain` Slots = **2**, AllowInsideKindOf = INFANTRY,
@@ -8,7 +7,6 @@
 //! - InitialPayload residual: `ChinaInfantryTankHunter` × 2 (docked on spawn when template exists)
 //! - Armed riders bind `ListeningOutpostUpgradedDummyWeapon` (PLAYER_UPGRADE residual)
 //!
-//! Wave 68 residual pack (retail ChinaVehicle.ini / Weapon.ini / Locomotor.ini honesty):
 //! - Detector: DetectionRate **900**ms → **27**f, DetectionRange **300**, IRPing residual
 //! - Transport:Slots **2**, ExitDelay **250**ms → **8**f, NumberOfExitPaths **3**,
 //!   HealthRegen **10%**/s, DamagePercentToUnits **10%**, InitialPayload TankHunter×2,
@@ -21,7 +19,6 @@
 //! - Dummy weapon: ListeningOutpostUpgradedDummyWeapon dmg **0.1** / range **90** /
 //!   Delay **1000**ms → **30**f
 //!
-//! Fail-closed honesty:
 //! - Not full FriendlyOpacity (OrderIdleEnemiesToAttackMe runs in the generic StealthUpdate port)
 //! - Not full IR detector FX / CanDetectWhileGarrisoned matrix
 //! - Not multi-door ExitStart bone matrix / HealthRegen%PerSec embark heal
@@ -96,7 +93,6 @@ pub fn listening_outpost_exit_delay_frames() -> u32 {
     LISTENING_OUTPOST_EXIT_DELAY_FRAMES
 }
 
-/// Host residual honesty counters for Listening Outpost detect / transport /
 /// armed-riders / initial payload.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostListeningOutpostRegistry {

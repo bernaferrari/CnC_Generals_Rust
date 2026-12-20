@@ -146,8 +146,10 @@ impl GameLogic {
                     )
                 })
             {
+                #[cfg(test)] {
                 self.hellfire_drone_residual_auto_fires =
                     self.hellfire_drone_residual_auto_fires.saturating_add(1);
+                }
             }
             if object
                 .weapon_name_for_slot(event.weapon_slot)
@@ -157,8 +159,10 @@ impl GameLogic {
                     )
                 })
             {
+                #[cfg(test)] {
                 self.battle_drone_residual_fires =
                     self.battle_drone_residual_fires.saturating_add(1);
+                }
             }
             if object
                 .weapon_name_for_slot(event.weapon_slot)
@@ -168,8 +172,10 @@ impl GameLogic {
                     )
                 })
             {
+                #[cfg(test)] {
                 self.helix_minigun_residual_fires =
                     self.helix_minigun_residual_fires.saturating_add(1);
+                }
             }
             object.stamp_weapon_discharge_marker(WeaponDischargeMarker {
                 sequence: event.sequence,

@@ -1,6 +1,5 @@
 //! Host China Neutron Shell residual (Nuke Cannon secondary + NeutronBlast).
 //!
-//! Residual slice (playability):
 //! - The retail Nuke Launcher mounts `NukeCannonNeutronWeapon` in its base
 //!   WeaponSet. `Command_ChinaNeutronWarhead` requires `Upgrade_ChinaNeutronShells`.
 //! - Neutron shell impact applies NeutronBlastBehavior residual:
@@ -10,7 +9,6 @@
 //!   - Contained passengers residual killed when vehicle is unmanned path
 //! - Blast radius residual matches NeutronCannonShell BlastRadius = 70.
 //!
-//! Wave 55 residual pack (retail Weapon.ini / WeaponObjects.ini honesty):
 //! - Neutron blast residual: BlastRadius **70**, AffectAirborne **No**,
 //!   AffectAllies default **Yes** (module default; shell INI omits AffectAllies)
 //! - Shell projectile residual: NukeCannonNeutronWeapon PrimaryDamage **1** /
@@ -18,9 +16,7 @@
 //!   WeaponSpeed **200**, Delay **10000**ms → **300**f, Projectile NeutronCannonShell
 //! - Projectile flight residual: FirstHeight **50**, SecondHeight **150**,
 //!   FirstPercentIndent **30%**, SecondPercentIndent **70%**, DetonateCallsKill **Yes**
-//! - Kill infantry residual: KillInfantry effect + legal-target matrix honesty
 //!
-//! Fail-closed honesty:
 //! - NeutronCannonShell DumbProjectileBehavior bezier flight residual closed
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
 //! - Not full FlightPathAdjustDistPerSecond live seeker retarget matrix
@@ -272,7 +268,6 @@ pub fn should_apply_neutron_blast(
     has_neutron_upgrade && fired_slot == 1 && is_nuke_cannon
 }
 
-/// Host residual honesty counters for neutron shell blasts.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostNeutronShellRegistry {
     /// Residual neutron secondary blasts applied.

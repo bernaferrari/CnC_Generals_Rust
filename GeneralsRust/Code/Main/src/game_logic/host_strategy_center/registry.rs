@@ -173,7 +173,6 @@ impl HostBattlePlanRegistry {
         self.pack_clear_count = self.pack_clear_count.saturating_add(1);
     }
 
-    /// Record army buff / building / paralyze honesty after delayed ACTIVE apply.
     pub fn record_effect_application(&mut self, buffs: u32, building_bonus: bool, paralyzed: u32) {
         self.buff_count = self.buff_count.saturating_add(buffs);
         if building_bonus {

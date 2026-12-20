@@ -37,6 +37,7 @@ impl GameLogic {
         stolen
     }
 
+    #[cfg(test)]
     /// Activate SpySatellite residual: temporary FOW reveal at `location`.
     ///
     /// Matches retail SpecialPowerSpySatellite / SpySatellitePing radius (300) and
@@ -59,11 +60,13 @@ impl GameLogic {
         self.last_cash_hack_request_amount
     }
 
+    #[cfg(test)]
     /// Last SuperweaponCashHack stolen amount.
     pub fn last_cash_hack_stolen_amount(&self) -> u32 {
         self.last_cash_hack_stolen_amount
     }
 
+    #[cfg(test)]
     /// Last SuperweaponCrateDrop spawned crate count.
     pub fn last_crate_drop_spawned(&self) -> u32 {
         self.last_crate_drop_spawned
@@ -219,7 +222,7 @@ impl GameLogic {
                 .with_priority(160),
         );
         let planned = SUPERWEAPON_CRATE_DROP_COUNT.max(1);
-        self.last_crate_drop_spawned = planned;
+        #[cfg(test)] { self.last_crate_drop_spawned = planned; }
         planned
     }
 
@@ -334,8 +337,8 @@ impl GameLogic {
                 self.spawn_sabotage_cash_floating_texts(cid, victim_id, stolen);
             }
         }
-        self.last_cash_hack_request_amount = amount;
-        self.last_cash_hack_stolen_amount = stolen;
+        #[cfg(test)] { self.last_cash_hack_request_amount = amount; }
+        #[cfg(test)] { self.last_cash_hack_stolen_amount = stolen; }
         Some(stolen)
     }
 }

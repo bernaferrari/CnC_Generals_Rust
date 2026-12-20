@@ -1362,12 +1362,6 @@ impl AIUpdateInterface for UnitAIUpdate {
         UnitAIUpdate::get_supply_truck_ai_interface_mut(self)
     }
 
-    fn get_pow_truck_ai_update_interface(
-        &mut self,
-    ) -> Option<&mut dyn crate::modules::POWTruckAIUpdateInterface> {
-        UnitAIUpdate::get_pow_truck_ai_update_interface(self)
-    }
-
     fn get_hack_internet_ai_update_interface(
         &mut self,
     ) -> Option<&mut dyn crate::modules::HackInternetAIUpdateInterface> {

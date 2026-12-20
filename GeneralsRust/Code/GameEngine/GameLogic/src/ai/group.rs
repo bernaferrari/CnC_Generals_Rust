@@ -13,9 +13,6 @@ use crate::common::coord::*;
 use crate::common::science::SCIENCE_INVALID;
 use crate::common::*;
 use crate::damage::*;
-use crate::formation::{
-    FormationCommand, FormationGroup, FormationManager, FormationSettings, FormationType,
-};
 use crate::helpers::TheGameLogic;
 use crate::modules::{AIAttitudeType, AIUpdateInterfaceExt, ContainModuleInterfaceExt};
 use crate::object::registry::OBJECT_REGISTRY;
@@ -37,7 +34,7 @@ use game_engine::common::system::build_assistant;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 
 /// An "AIGroup" is a simple collection of AI objects, used by the AI
 /// for such things as Group Pathfinding.
@@ -54,12 +51,6 @@ pub struct AIGroup {
     dirty: bool,
     /// Cached ID list for returning by reference
     last_requested_id_list: Vec<ObjectID>,
-    /// Formation ID for this group (if in formation)
-    formation_id: Option<u32>,
-    /// Formation type
-    formation_type: FormationType,
-    /// Formation manager reference (shared across all groups)
-    formation_manager: Option<Arc<Mutex<FormationManager>>>,
 }
 
 impl AIGroup {
@@ -72,9 +63,6 @@ impl AIGroup {
             speed: 0.0,
             dirty: false,
             last_requested_id_list: Vec::new(),
-            formation_id: None,
-            formation_type: FormationType::None,
-            formation_manager: None,
         }
     }
 
@@ -82,21 +70,6 @@ impl AIGroup {
     #[inline]
     fn dual_world_registry_unavailable() -> bool {
         OBJECT_REGISTRY.is_empty()
-    }
-
-    /// Create new AIGroup with formation manager
-    pub fn new_with_formation(id: u32, formation_manager: Arc<Mutex<FormationManager>>) -> Self {
-        Self {
-            id,
-            member_list: Vec::new(),
-            member_list_size: 0,
-            speed: 0.0,
-            dirty: false,
-            last_requested_id_list: Vec::new(),
-            formation_id: None,
-            formation_type: FormationType::None,
-            formation_manager: Some(formation_manager),
-        }
     }
 
     /// Return this group's unique ID
@@ -929,58 +902,6 @@ impl AIGroup {
         AttitudeType::Normal
     }
 
-    // Formation commands
-
-    /// Set formation type for the group
-    pub fn set_formation(&mut self, formation_type: FormationType, player_id: i32) {
-        self.formation_type = formation_type;
-
-        // Create or update formation if we have a formation manager
-        if let Some(ref manager_arc) = self.formation_manager {
-            if let Ok(mut manager) = manager_arc.try_lock() {
-                if let Some(formation_id) = self.formation_id {
-                    // Update existing formation
-                    if let Some(formation) = manager.get_formation_mut(formation_id) {
-                        let _ = formation
-                            .execute_command(FormationCommand::SetFormation(formation_type));
-                    }
-                } else if self.member_list_size >= 2 {
-                    // Create new formation
-                    let settings = FormationSettings::default();
-                    let formation_id =
-                        manager.create_formation(formation_type, settings, player_id);
-                    self.formation_id = Some(formation_id);
-
-                    // Add all members to the formation
-                    for &member_id in &self.member_list {
-                        let _ = OBJECT_REGISTRY.with_object(member_id, |obj_ref| {
-                            let unit_id = obj_ref.get_id();
-                            let position = *obj_ref.get_position();
-                            let speed = if let Some(ai) = obj_ref.get_ai_update_interface() {
-                                ai.get_speed()
-                            } else {
-                                100.0
-                            };
-                            // Get actual health percentage from object
-                            let health = obj_ref.get_health_percentage();
-                            // Get actual veterancy rank (0=Regular, 1=Veteran, 2=Elite, 3=Heroic)
-                            let rank = obj_ref.get_veterancy_level() as u32;
-
-                            if let Some(formation) = manager.get_formation_mut(formation_id) {
-                                let _ = formation.add_unit(unit_id, position, speed, health, rank);
-                            }
-                        });
-                    }
-                }
-            }
-        }
-    }
-
-    /// Get current formation type
-    pub fn get_formation_type(&self) -> FormationType {
-        self.formation_type
-    }
-
     /// C++ `AIGroup::groupAttackMoveToPosition` — every member uses the same `pos`.
     pub fn group_attack_move_to_position(&self, pos: &Coord3D, cmd_source: CommandSourceType) {
         // Wave 253: empty dual-world / empty group short-circuit.
@@ -1004,43 +925,6 @@ impl AIGroup {
                 }
             });
         }
-    }
-
-    /// Break formation (units move independently)
-    pub fn break_formation(&mut self) {
-        if let Some(formation_id) = self.formation_id {
-            if let Some(ref manager_arc) = self.formation_manager {
-                if let Ok(mut manager) = manager_arc.try_lock() {
-                    if let Some(formation) = manager.get_formation_mut(formation_id) {
-                        let _ = formation.execute_command(FormationCommand::Break);
-                    }
-                }
-            }
-        }
-        self.formation_type = FormationType::None;
-    }
-
-    /// Reform formation
-    pub fn reform_formation(&mut self) {
-        if let Some(formation_id) = self.formation_id {
-            if let Some(ref manager_arc) = self.formation_manager {
-                if let Ok(mut manager) = manager_arc.try_lock() {
-                    if let Some(formation) = manager.get_formation_mut(formation_id) {
-                        let _ = formation.execute_command(FormationCommand::Reform);
-                    }
-                }
-            }
-        }
-    }
-
-    /// Check if group is in formation
-    pub fn is_in_formation(&self) -> bool {
-        self.formation_type != FormationType::None
-    }
-
-    /// Set formation manager (for integration with global formation system)
-    pub fn set_formation_manager(&mut self, manager: Arc<Mutex<FormationManager>>) {
-        self.formation_manager = Some(manager);
     }
 
     /// C++ `AIGroup::friend_computeGroundPath`.
@@ -1503,36 +1387,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_formation_creation() {
-        let manager = Arc::new(Mutex::new(FormationManager::new()));
-        let mut group = AIGroup::new_with_formation(1, manager.clone());
-
-        // Initially no formation
-        assert_eq!(group.get_formation_type(), FormationType::None);
-        assert!(!group.is_in_formation());
-
-        // Set formation type
-        group.set_formation(FormationType::Line, 0);
-        assert_eq!(group.get_formation_type(), FormationType::Line);
-    }
-
-    #[test]
-    fn test_formation_break_and_reform() {
-        let manager = Arc::new(Mutex::new(FormationManager::new()));
-        let mut group = AIGroup::new_with_formation(1, manager.clone());
-
-        group.set_formation(FormationType::Wedge, 0);
-        assert!(group.is_in_formation());
-
-        group.break_formation();
-        assert!(!group.is_in_formation());
-        assert_eq!(group.get_formation_type(), FormationType::None);
-
-        group.reform_formation();
-        // Note: reform won't work without units, this is just testing the API
-    }
-
-    #[test]
     fn command_button_source_uses_each_members_own_control_bar() {
         // Two worlds on one thread: C++ AIGroup::getCommandButtonSourceObject
         // asks the ControlBar of the GameEngine owning the member, not the
@@ -1658,19 +1512,6 @@ mod tests {
 
         // Empty group should have 0 speed
         assert_eq!(group.get_speed(), 0.0);
-    }
-
-    #[test]
-    fn test_formation_manager_reference() {
-        let manager = Arc::new(Mutex::new(FormationManager::new()));
-        let mut group = AIGroup::new(1);
-
-        // Initially no manager
-        assert!(group.formation_manager.is_none());
-
-        // Set manager
-        group.set_formation_manager(manager.clone());
-        assert!(group.formation_manager.is_some());
     }
 }
 

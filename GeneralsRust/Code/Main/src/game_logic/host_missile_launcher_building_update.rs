@@ -237,7 +237,7 @@ pub fn leftover_missile_launcher_module_data(
         }
         let module_data = entry.data.read();
         if let Some(data) = module_data
-            .downcast_ref::<gamelogic::object::behavior::MissileLauncherBuildingUpdateModuleData>(
+            .downcast_ref::<generals_sim::object::missile_launcher_building_update::MissileLauncherBuildingUpdateModuleData>(
         ) {
             return Some(HostMissileLauncherIni {
                 special_power_template_name: data.special_power_template_name.clone(),

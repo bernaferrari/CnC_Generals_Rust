@@ -634,8 +634,6 @@ mod tests {
                             jet_ai: None,
                             worker_ai: None,
                             dozer_ai: None,
-                            #[cfg(feature = "allow_surrender")]
-                            pow_truck_ai: None,
                             railed_transport_ai: None,
                             hack_internet_ai: None,
                             assault_transport_ai: None,

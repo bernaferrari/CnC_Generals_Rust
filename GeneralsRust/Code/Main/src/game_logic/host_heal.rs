@@ -1,6 +1,5 @@
 //! Host AutoHeal leftovers: DefaultAutoHealBehavior + ambulance radius pulse.
 //!
-//! Residual slice (playability):
 //! - Trainable units: C++ `ModuleTag_DefaultAutoHealBehavior` — **inactive by
 //!   default** (`m_initiallyActive` default false; the INI module has no
 //!   StartsActive), TriggeredBy **Upgrade_Veterancy_ELITE + Upgrade_Veterancy_HEROIC**,
@@ -18,9 +17,7 @@
 //! - TransportContain residual: Slots=**3**, HealthRegen%PerSec=**25** while embarked
 //!   (AllowInsideKindOf=INFANTRY).
 //! - Sole-benefactor: Object `attemptHealingFromSoleBenefactor` for HealingDelay frames.
-//! - HealPad `GetHealed` residual honesty counters live in `GameLogic`.
 //!
-//! Fail-closed honesty:
 //! - Not full particle / world-anim heal pulse FX
 //! - Not full TransportContain embark/exit door matrix / DamagePercentToUnits combat
 //! - HealthRegen%PerSec embark heal is applied by leftover host tick
@@ -65,7 +62,6 @@ pub const AMBULANCE_TRANSPORT_SLOTS: u32 = 3;
 /// Retail TransportContain HealthRegen%PerSec residual while embarked.
 pub const AMBULANCE_TRANSPORT_HEALTH_REGEN_PERCENT_PER_SEC: f32 = 25.0;
 
-/// Retail TransportContain DamagePercentToUnits residual (honesty pack).
 pub const AMBULANCE_TRANSPORT_DAMAGE_PERCENT_TO_UNITS: f32 = 0.10;
 
 /// Retail `ModuleTag_DefaultAutoHealBehavior` HealingAmount residual (10).

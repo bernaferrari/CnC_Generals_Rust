@@ -1,6 +1,5 @@
 //! Host America Crusader / Paladin tank residuals (main gun + Composite Armor).
 //!
-//! Residual slice (playability):
 //! - AmericaTankCrusader / *Crusader* spawns with PRIMARY `CrusaderTankGun`
 //!   (dmg **60** / range **150** / Delay **2000**ms → 60 frames).
 //! - AmericaTankPaladin / *Paladin* spawns with PRIMARY `PaladinTankGun`
@@ -13,7 +12,6 @@
 //! - Upgrade_AmericaCompositeArmor MaxHealthUpgrade residual: **+100** max HP
 //!   with ADD_CURRENT_HEALTH_TOO on Crusader / Paladin (not Humvee / Avenger).
 //!
-//! Wave 67 residual pack (retail AmericaVehicle.ini / Weapon.ini / Locomotor.ini):
 //! - Weapon residual: PrimaryDamageRadius **5**, ScatterRadiusVsInfantry **10**,
 //!   DamageType **ARMOR_PIERCING**, DeathType **NORMAL**, Delay **2000**ms → **60**f,
 //!   Projectile **GenericTankShell**, FireFX **WeaponFX_GenericTankGunNoTracer**,
@@ -27,7 +25,6 @@
 //!   BuildTime **12**s → **360**f (shares vision/shroud/turret/locomotor residual).
 //! - Composite Armor residual: AddMaxHealth **100** + ADD_CURRENT_HEALTH_TOO.
 //!
-//! Fail-closed honesty:
 //! - Not full ArmorSet PLAYER_UPGRADE UpgradedTankArmor matrix
 //! - GenericTankShell DumbProjectile Bezier flight residual closed (non-laser gun)
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)

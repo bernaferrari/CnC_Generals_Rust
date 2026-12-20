@@ -1,6 +1,5 @@
 //! Host cash bounty residual (GLA SCIENCE_CashBounty).
 //!
-//! Residual slice (playability):
 //! - Player holds a cash-bounty percent (CashBountyPower module / direct set).
 //! - On enemy unit/structure kill, killer player receives
 //!   `ceil(victim_build_cost * cash_bounty_percent)` cash.
@@ -14,14 +13,12 @@
 //! - Killer ObjectId residual prefers victim `last_damage_source` (BodyModule residual)
 //!   when available; falls back to nearest living same-team unit.
 //!
-//! Wave 66 residual pack (retail SpecialPower.ini / Science.ini / FactionBuilding.ini):
 //! - SpecialAbilityCashBounty1/2/3 Enum SPECIAL_CASH_BOUNTY + RequiredScience tiers.
 //! - CashBountyPower Bounty residual **5%** / **10%** / **20%**.
 //! - SciencePurchasePointCost **1** each; prereq SCIENCE_GLA + Rank3, then chain
 //!   CashBounty1→2→3.
 //! - Floating text residual: GUI:AddCash, Z lift **10**, yellow RGBA.
 //!
-//! Fail-closed honesty:
 //! - Not full InGameUI GPU draw / Unicode GameText localization
 //! - calcCostToBuild uses victim owner production/kindof/handicap (Player.cpp:2409)
 //! - Network deferred
@@ -33,7 +30,6 @@ use serde::{Deserialize, Serialize};
 /// C++ doBountyForKill floating text Z lift (pos.z += 10.0f). Host Y-up → Y + 10.
 pub const CASH_BOUNTY_FLOATING_TEXT_Z_OFFSET: f32 = 10.0;
 
-/// Residual GameText key honesty for bounty cash caption.
 pub const CASH_BOUNTY_FLOATING_TEXT_ADD_CASH_KEY: &str = "GUI:AddCash";
 
 /// Residual floating cash text color (yellow, retail GameMakeColor(255,255,0,255)).
@@ -71,7 +67,6 @@ pub const CASH_BOUNTY2_PREREQ_SCIENCES: [&str; 2] = ["SCIENCE_CashBounty1", "SCI
 #[cfg(test)]
 pub const CASH_BOUNTY3_PREREQ_SCIENCES: [&str; 2] = ["SCIENCE_CashBounty2", "SCIENCE_Rank3"];
 
-// --- Wave 78: CashBounty science-tier enum + DisplayName residual deepen ---
 /// Retail SCIENCE_CashBounty1 DisplayName residual.
 pub const CASH_BOUNTY1_DISPLAY_NAME: &str = "SCIENCE:GLACashBounty1";
 /// Retail SCIENCE_CashBounty2 DisplayName residual.
@@ -222,7 +217,6 @@ impl HostCashBountyFloatingText {
     }
 }
 
-/// Host residual honesty counters for cash bounty awards.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostCashBountyRegistry {
     /// Number of kills that awarded non-zero bounty.
@@ -234,7 +228,6 @@ pub struct HostCashBountyRegistry {
     /// Floating cash text residual descriptors spawned this session.
     #[serde(default)]
     pub floating_texts: Vec<HostCashBountyFloatingText>,
-    /// Floating cash text residual spawn count (honesty).
     #[serde(default)]
     pub floating_texts_total: u32,
     /// Awards that used victim last_damage_source residual for killer ObjectId.

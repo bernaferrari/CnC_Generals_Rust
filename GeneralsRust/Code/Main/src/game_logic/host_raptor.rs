@@ -1,20 +1,16 @@
 //! Host America Raptor combat residual (jet missiles + Laser Missiles upgrade).
 //!
-//! Residual slice (playability):
 //! - `AmericaJetRaptor` / `USA_Raptor` / SupW_/Lazr_ variants spawn with PRIMARY
 //!   `RaptorJetMissileWeapon` (PrimaryDamage **100** / radius **5**, range **320**,
-//!   min **100**, Delay **150**ms → 5 frames). ClipSize **4** honesty
 //!   (RETURN_TO_BASE full clip matrix fail-closed).
 //! - Airforce General King Raptor (`AirF_AmericaJetRaptor`) uses
 //!   `AirF_RaptorJetMissileWeapon` residual: PrimaryDamage **125** / range **350**,
-//!   Delay **75**ms → 3 frames, ClipSize **6** honesty. PDL residual remains in
 //!   `host_point_defense` (not re-opened).
 //! - Laser Missiles PLAYER_UPGRADE residual (`Upgrade_AmericaLaserMissiles`):
 //!   standard DAMAGE **125%** → **125**; King Raptor DAMAGE **112%** → **140**.
 //! - Fire residual: intended + PrimaryDamageRadius **5** splash take full PrimaryDamage.
 //!   AA + ground residual (AntiAirborneVehicle=Yes).
 //!
-//! Wave 67 residual pack (retail AmericaAir.ini / Weapon.ini / Locomotor.ini):
 //! - Weapon residual: DamageType **JET_MISSILES**, DeathType **EXPLODED**,
 //!   ScatterRadiusVsInfantry **10**, Projectile **RaptorJetMissile**,
 //!   DetonationFX **WeaponFX_JetMissileDetonation**, AutoReloadsClip **RETURN_TO_BASE**,
@@ -24,7 +20,6 @@
 //!   Geometry BOX **14**/**7**/**5**, Locomotor Speed **175**/Damaged **120**/Min **60**.
 //! - Clip residual: standard ClipReload **8000**ms → **240**f / King **2000**ms → **60**f.
 //!
-//! Fail-closed honesty:
 //! - JetAIUpdate RETURN_TO_BASE ClipReload airfield rearm residual (8000ms/2000ms King)
 //! - RaptorJetMissile MissileAI flight residual closed (InitialVelocity 75, Fuel 10000ms)
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
@@ -54,9 +49,7 @@ pub const RAPTOR_RANGE: f32 = 320.0;
 pub const RAPTOR_MIN_RANGE: f32 = 100.0;
 /// Standard DelayBetweenShots 150ms → 5 frames @ 30 FPS.
 pub const RAPTOR_DELAY_FRAMES: u32 = 5;
-/// Standard ClipSize honesty (full RETURN_TO_BASE rearm fail-closed).
 pub const RAPTOR_CLIP_SIZE: u32 = 4;
-/// Standard ClipReloadTime 8000ms → 240 frames honesty residual.
 pub const RAPTOR_CLIP_RELOAD_FRAMES: u32 = 240;
 /// Laser Missiles PLAYER_UPGRADE damage multiplier (WeaponBonus DAMAGE 125%).
 pub const RAPTOR_LASER_MISSILES_MULT: f32 = 1.25;
@@ -72,9 +65,7 @@ pub const KING_RAPTOR_RANGE: f32 = 350.0;
 pub const KING_RAPTOR_MIN_RANGE: f32 = 100.0;
 /// King Raptor DelayBetweenShots 75ms → 3 frames @ 30 FPS.
 pub const KING_RAPTOR_DELAY_FRAMES: u32 = 3;
-/// King Raptor ClipSize honesty.
 pub const KING_RAPTOR_CLIP_SIZE: u32 = 6;
-/// King Raptor ClipReloadTime 2000ms → 60 frames honesty residual.
 pub const KING_RAPTOR_CLIP_RELOAD_FRAMES: u32 = 60;
 /// King Raptor Laser Missiles PLAYER_UPGRADE mult (WeaponBonus DAMAGE 112%).
 pub const KING_RAPTOR_LASER_MISSILES_MULT: f32 = 1.12;
@@ -207,7 +198,6 @@ pub fn raptor_delay_frames(is_king: bool) -> u32 {
     }
 }
 
-/// Clip size honesty residual for chassis.
 pub fn raptor_clip_size(is_king: bool) -> u32 {
     if is_king {
         KING_RAPTOR_CLIP_SIZE

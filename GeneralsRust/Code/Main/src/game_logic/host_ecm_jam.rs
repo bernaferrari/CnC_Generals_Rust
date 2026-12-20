@@ -9,7 +9,6 @@
 //!   `DumbProjectileBehavior::projectileNowJammed` is empty (tank shells keep flying).
 //! - SubdualDamageHelper heals 50 / 500ms so disable lingers after the beam stops.
 //!
-//! Wave 54 residual pack (retail INI honesty):
 //! - ECMTankMissileJammer PrimaryDamageRadius **150**, PrimaryDamage **100**,
 //!   AttackRange **15**, MinimumAttackRange **10**, DelayBetweenShots **650**ms → **20**f,
 //!   RadiusDamageAffects ENEMIES NEUTRALS, DamageType SUBDUAL_MISSILE
@@ -20,7 +19,6 @@
 //! - ActiveBody SubdualDamageCap **600**, HealRate **500**ms → **15**f, HealAmount **50**
 //! - VisionRange **150**; vehicle name residual list (China/Tank_/Nuke_/Infa_)
 //!
-//! Fail-closed honesty:
 //! - Authored FireWeaponUpdate uses its own weapon and the latest slot shot.
 //!   The legacy missile residual is only used without an authored update module.
 //! - Not network jam replication (network deferred)

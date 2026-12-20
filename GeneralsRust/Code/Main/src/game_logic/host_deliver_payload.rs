@@ -10,13 +10,11 @@
 //!   Transport=`AmericaJetCargoPlane`, Payload=`SupplyDropZoneCrate` × 6,
 //!   PutInContainer=`AmericaCrateParachute`, DropDelay=350 ms, DeliveryDistance=410,
 //!   MaxAttempts=4, DropOffset X:0 Y:0 Z:-5.
-//! - Secondary honesty: America Paradrop cargo-plane DeliverPayload bookkeeping
 //!   (actual infantry spawn remains in `host_paradrop`).
 //!
 //! Residual crate parachute fall-physics (`AmericaCrateParachute`):
 //! - Spawn at B52 PreferredHeight **100** + DropOffset Y:-5 (host Y-up).
 //! - Freefall until fallen `ParachuteOpenDist` **12.5**, then open chute (slower sink).
-//! - `ParachuteDirectly = Yes` residual honesty (target-bunch, no lateral drift residual).
 //! - PARA_COG / PARA_ATTCH bone attach residual (GeometryHeight **10** layout) +
 //!   crate hang (SupplyDropZoneCrate GeometryHeight **12** height-fallback).
 //!
@@ -25,13 +23,11 @@
 //! - B52Locomotor Speed **125**/sec approach toward target; DeliveryDistance band.
 //! - isCloseEnough residual (inbound + PreOpenDistance).
 //! - Door residual: DoorDelay → MODELCONDITION_DOOR_1_OPENING (AVCargoPln_A2).
-//! - StartAtPreferredHeight / StartAtMaxSpeed OCL honesty.
 //! - calcMinTurnRadius residual (`maxSpeed / maxTurnRate`) + ConsiderNewApproach
 //!   re-approach (MaxAttempts **4**, DIST_FUDGE **2.2**).
 //! - isOffMap / HeadOffMap / RecoverFromOffMap residual (turn-radius hide delay).
 //!
 //! Residual DropVariance scatter (C++ `DeliverPayloadAIUpdate` drop pos):
-//! - Supply drop OCL has **no** DropVariance → zero residual honesty (X/Y/Z **0**).
 //! - ClusterMines / EMPPulse residual: X:**20** Y:**20** Z:**0**.
 //! - CarpetBomb residual: X:**30** Y:**40** Z:**0**.
 //! - Apply residual: when axis variance **> 0**, add `sample ∈ [-1,1] * variance`
@@ -44,7 +40,6 @@
 //! - VisiblePayloadTemplateName `A10ThunderboltMissile` /
 //!   VisiblePayloadWeaponTemplate `A10ThunderboltMissileWeapon`.
 //!
-//! Residual SupplyDropZoneCrate geometry pack (payload object honesty):
 //! - Geometry BOX Major/Minor **12**, Height **12**, IsSmall **Yes**, Mass **75**.
 //! - MoneyProvided **250** residual (BuildingPickup path owned by host_money_crate).
 //! - No ActiveBody MaxHealth residual (crate collide object; no body floor).
@@ -127,7 +122,6 @@ pub const SUPPLY_DROP_PAYLOAD_TEMPLATE: &str = "SupplyDropZoneCrate";
 /// Residual crate template when retail SupplyDropZoneCrate is unavailable.
 pub const SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE: &str = "TestSupplyDropZoneCrate";
 
-/// Retail DeliverPayload PutInContainer (parachute container residual honesty).
 pub const SUPPLY_DROP_PUT_IN_CONTAINER: &str = "AmericaCrateParachute";
 
 /// Retail Payload count (`Payload = SupplyDropZoneCrate 6`).
@@ -146,13 +140,10 @@ pub const CARGO_PLANE_DOOR_DELAY_MS: u32 = 500;
 /// DoorDelay → frames at 30 FPS (500 / (1000/30) = 15).
 pub const CARGO_PLANE_DOOR_DELAY_FRAMES: u32 = 15;
 
-/// Retail DeliveryDistance residual (approach geometry deferred; constant honesty).
 pub const SUPPLY_DROP_DELIVERY_DISTANCE: f32 = 410.0;
 
-/// Retail MaxAttempts residual honesty (OCL = 4).
 pub const SUPPLY_DROP_MAX_ATTEMPTS: u32 = 4;
 
-/// Retail PreOpenDistance residual honesty.
 /// OCL_AmericaSupplyDropZoneCrateDrop does not set PreOpenDistance (defaults 0).
 pub const SUPPLY_DROP_PRE_OPEN_DISTANCE: f32 = 0.0;
 
@@ -170,7 +161,6 @@ pub const CARGO_PLANE_PREFERRED_HEIGHT: f32 = 100.0;
 /// Retail AmericaCrateParachute `ParachuteOpenDist` — freefall distance before open.
 pub const CRATE_PARACHUTE_OPEN_DIST: f32 = 12.5;
 
-/// Retail CrateParachuteLocomotor SpeedLimitZ (dist/sec) honesty.
 pub const CRATE_PARACHUTE_SPEED_LIMIT_Z: f32 = 15.0;
 
 /// Host residual freefall sink (units/frame) before AmericaCrateParachute opens.
@@ -179,13 +169,11 @@ pub const CRATE_PARACHUTE_FREEFALL_PER_FRAME: f32 = 10.0;
 
 /// Host residual open-chute sink (units/frame) after OpenDist.
 /// Retail SpeedLimitZ 15/sec → 0.5/frame is too slow for residual tests;
-/// host residual uses **5**/frame (slower than freefall) with SpeedLimitZ honesty.
 pub const CRATE_PARACHUTE_SINK_PER_FRAME: f32 = 5.0;
 
 /// C++ low-altitude open fudge multiplier (start − ground ≥ **2×** OpenDist).
 pub const CRATE_PARACHUTE_LOW_ALTITUDE_OPEN_MULT: f32 = 2.0;
 
-/// Retail OCL_AmericaSupplyDropZoneCrateDrop ParachuteDirectly residual honesty.
 pub const SUPPLY_DROP_PARACHUTE_DIRECTLY: bool = true;
 
 /// Residual audio when AmericaCrateParachute residual chute opens.
@@ -202,10 +190,8 @@ pub const SUPPLY_DROP_CARGO_DROP_AUDIO: &str = "SupplyDropZoneDrop";
 
 // --- AmericaJetCargoPlane CreateAtEdge flight residual ---
 
-/// Retail AmericaJetCargoPlane model residual honesty (`AVCargoPln`).
 pub const CARGO_PLANE_MODEL_NAME: &str = "AVCargoPln";
 
-/// Retail cargo door sub-object residual honesty (`AVCargoPln_A2`).
 pub const CARGO_PLANE_DOOR_MODEL_NAME: &str = "AVCargoPln_A2";
 
 /// Retail Door_1_OPENING model condition residual label.
@@ -220,26 +206,20 @@ pub const B52_LOCOMOTOR_SPEED: f32 = 125.0;
 /// B52 residual speed per logic frame (125 / 30 ≈ 4.1667).
 pub const B52_SPEED_PER_FRAME: f32 = B52_LOCOMOTOR_SPEED / DELIVER_PAYLOAD_LOGIC_FPS;
 
-/// Retail B52Locomotor MinSpeed residual honesty.
 pub const B52_LOCOMOTOR_MIN_SPEED: f32 = 60.0;
 
-/// Retail B52Locomotor TurnRate residual honesty (deg/sec).
 /// C++ stores rad/frame via `parseAngularVelocityReal`.
 pub const B52_LOCOMOTOR_TURN_RATE: f32 = 25.0;
 
 /// C++ ConsiderNewApproachState DIST_FUDGE (minReApproachDist = radius × fudge).
 pub const CONSIDER_NEW_APPROACH_DIST_FUDGE: f32 = 2.2;
 
-/// Retail OCL StartAtPreferredHeight residual honesty.
 pub const SUPPLY_DROP_START_AT_PREFERRED_HEIGHT: bool = true;
 
-/// Retail OCL StartAtMaxSpeed residual honesty.
 pub const SUPPLY_DROP_START_AT_MAX_SPEED: bool = true;
 
-/// Retail AmericaJetCargoPlane TransportContain ExitBone residual honesty.
 pub const CARGO_PLANE_EXIT_BONE: &str = "WeaponA01";
 
-/// Retail AmericaJetCargoPlane ExitPitchRate residual honesty (deg/sec).
 pub const CARGO_PLANE_EXIT_PITCH_RATE: f32 = 30.0;
 
 // --- AmericaCrateParachute bone attach residual ---
@@ -315,8 +295,6 @@ pub const PARADROP_CARGO_TRANSPORT: &str = "AmericaJetCargoPlane";
 /// Retail Paradrop PutInContainer.
 pub const PARADROP_PUT_IN_CONTAINER: &str = "AmericaParachute";
 
-/// Retail Paradrop PreOpenDistance honesty (SUPERWEAPON_Paradrop* = 300).
 pub const PARADROP_PRE_OPEN_DISTANCE: f32 = 300.0;
 
-/// Retail Paradrop MaxAttempts honesty.
 pub const PARADROP_MAX_ATTEMPTS: u32 = 4;

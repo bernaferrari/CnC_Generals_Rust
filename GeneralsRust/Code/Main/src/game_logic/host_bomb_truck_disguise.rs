@@ -1,6 +1,5 @@
 //! Host GLA Bomb Truck disguise residual.
 //!
-//! Residual slice (playability):
 //! - `GLAVehicleBombTruck` (and Demo_/Chem_/Slth_ / Boss_ variants) issues
 //!   `SpecialAbilityDisguiseAsVehicle` / `DisguiseAsVehicle` on a legal vehicle
 //!   target → sets OBJECT_STATUS_DISGUISED + STEALTHED residual, stores the
@@ -11,7 +10,6 @@
 //! - RevealDistanceFromTarget reveal and attack reveal run in the generic
 //!   StealthUpdate port.
 //!
-//! Wave 66 residual pack (retail GLAVehicle.ini / SpecialPower.ini / Locomotor.ini):
 //! - Disguise residual: SpecialAbilityDisguiseAsVehicle, DisguisesAsTeam **Yes**,
 //!   RevealDistanceFromTarget **100**, TransitionTime **2000**ms → **60**f,
 //!   RevealTransitionTime **1000**ms → **30**f, FX_BombTruckDisguise /
@@ -20,7 +18,6 @@
 //!   BuildCost **1200**, BuildTime **15**s → **450**f, TransportSlotCount **3**,
 //!   BombTruckLocomotor Speed **50**/Damaged **50**.
 //!
-//! Fail-closed honesty:
 //! - Not full StealthUpdate transition opacity / half-point model swap
 //! - Not full drawable indicator-color night/day matrix for disguised players
 //! - Not full academy stats on disguise
@@ -204,7 +201,6 @@ pub fn is_auto_targetable_as_enemy(
     apparent != attacker_team && apparent != Team::Neutral
 }
 
-/// Host residual honesty counters for bomb-truck disguise.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostBombTruckDisguiseRegistry {
     /// Successful disguise applications.

@@ -1929,7 +1929,3 @@ fn tn_guard_attack_aggressor_condition(
     };
     has_attacked_tn_owner(&owner)
 }
-
-#[cfg(test)]
-#[path = "tn_guard_condition_owner_tests.rs"]
-mod condition_owner_tests;

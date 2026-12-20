@@ -1,6 +1,5 @@
 //! Host China Red Guard residual (machine gun + horde/nationalism ROF + bayonet).
 //!
-//! Residual slice (playability):
 //! - `ChinaInfantryRedguard` / variants spawn with PRIMARY `RedguardMachineGun`
 //!   (dmg **15** / range **100** / Delay **1000**ms → 30 frames).
 //! - Horde residual (`HordeUpdate` KindOf INFANTRY, AlliesOnly, ExactMatch=No,
@@ -13,7 +12,6 @@
 //!   Retail ZH WeaponSet is PRIMARY-only; bayonet is residual from weapon def +
 //!   PREATTACK_C/FIRING_C animations (CINE units bind TERTIARY).
 //!
-//! Wave 67 residual pack (retail ChinaInfantry.ini / Weapon.ini / Locomotor.ini):
 //! - Weapon residual: DamageType **SMALL_ARMS**, DeathType **NORMAL**,
 //!   PrimaryDamageRadius **0**, FireFX **WeaponFX_GenericMachineGunFire**,
 //!   WeaponSpeed instant, ClipSize **0**, Delay **1000**ms → **30**f.
@@ -23,7 +21,6 @@
 //!   BuildCost **300**, BuildTime **10**s → **300**f, TransportSlotCount **1**,
 //!   Locomotor Speed **25**/Damaged **15**, Geometry CYLINDER r**7**/h**12**.
 //! - Capture residual: SpecialAbilityRedGuardCaptureBuilding StartAbilityRange **5**,
-//!   Unpack **3000**ms / Prep **20000**ms / Pack **2000**ms honesty.
 //!
 //! Horde residual:
 //! - RubOffRadius honorary membership (default **20**)

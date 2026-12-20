@@ -1,6 +1,5 @@
 //! Host SCIENCE unit-training residual (VeterancyGainCreate).
 //!
-//! Residual slice (playability):
 //! - On unit create / production spawn, if the controlling player has the
 //!   required science unlocked, grant residual StartingLevel via
 //!   `VeterancyGainCreate` semantics (`ExperienceTracker::setMinVeterancyLevel`):
@@ -9,10 +8,7 @@
 //!   - `SCIENCE_BattlemasterTraining` → Battlemaster **ELITE**
 //!   - `SCIENCE_ArtilleryTraining` → Inferno Cannon / Nuke Cannon **VETERAN**
 //!   - `SCIENCE_TechnicalTraining` → Technical **VETERAN**
-//! - `unlock_team_science` / `PurchaseScience` records unlock honesty.
-//! - Successful min-level grant records residual spawn honesty.
 //!
-//! Wave 62 residual pack (retail Science.ini / unit BuildTime / VeterancyGainCreate):
 //! - StartingLevel residual: RedGuard/Artillery/Technical **VETERAN**,
 //!   InfaRedGuard/Battlemaster **ELITE**
 //! - SciencePurchasePointCost **1** for all residual training sciences
@@ -21,10 +17,8 @@
 //!   Inferno **15**s→**450**f, Technical **5**s→**150**f, MiniGunner **10**s→**300**f
 //! - Free unit residual: free always-Veteran path (no ScienceRequired) for
 //!   USA Pilot + SCIENCE_GattlingTankTraining science residual (StartingLevel
-//!   VETERAN; stock ChinaTankGattling omits module — science residual honesty)
 //! - America AdvancedTraining ExperienceScalarUpgrade AddXPScalar **1.0** residual
 //!
-//! Fail-closed honesty:
 //! - Not full PrerequisiteSciences rank tree / control-bar science visibility
 //! - Not full IsTrainable / experience tracker exclusive module matrix
 //! - Not full SCIENCE_GattlingTankTraining → stock Gattling module wire
@@ -47,7 +41,6 @@ pub const SCIENCE_TECHNICAL_TRAINING: &str = "SCIENCE_TechnicalTraining";
 /// Retail China Gattling Tank training science (StartingLevel = VETERAN residual).
 ///
 /// Science.ini lists SCIENCE_GattlingTankTraining; stock ChinaTankGattling omits
-/// VeterancyGainCreate — residual honesty still documents the science + level.
 pub const SCIENCE_GATTLING_TANK_TRAINING: &str = "SCIENCE_GattlingTankTraining";
 
 /// Retail SciencePurchasePointCost for residual unit-training sciences.
@@ -273,7 +266,6 @@ pub fn residual_xp_seed_for_level(level: VeterancyLevel, thresholds: [f32; 3]) -
     generals_sim::object::veterancy::experience_required_for_level(level, thresholds)
 }
 
-/// Host residual honesty registry for unit-training sciences.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostUnitTrainingRegistry {
     /// Times a unit-training science was unlocked.
@@ -340,7 +332,6 @@ impl HostUnitTrainingRegistry {
     }
 }
 
-// --- Wave 79: GameData.ini veterancy bonus residual + AdvancedTraining XP apply ---
 
 /// GameData.ini HealthBonus residual multipliers (Regular=100% implicit).
 pub const VETERANCY_HEALTH_BONUS_VETERAN: f32 = 1.2;

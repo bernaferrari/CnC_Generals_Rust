@@ -25,13 +25,15 @@ impl GameLogic {
 
     /// Record a residual Overlord BattleBunker enter (tests / host path).
     pub fn record_overlord_bunker_residual_enter(&mut self) {
+        #[cfg(test)] {
         self.overlord_bunker_residual_enters =
             self.overlord_bunker_residual_enters.saturating_add(1);
+        }
     }
 
     /// Record a residual Overlord BattleBunker exit/evacuate (tests / host path).
     pub fn record_overlord_bunker_residual_exit(&mut self) {
-        self.overlord_bunker_residual_exits = self.overlord_bunker_residual_exits.saturating_add(1);
+        #[cfg(test)] { self.overlord_bunker_residual_exits = self.overlord_bunker_residual_exits.saturating_add(1); }
     }
 }
 

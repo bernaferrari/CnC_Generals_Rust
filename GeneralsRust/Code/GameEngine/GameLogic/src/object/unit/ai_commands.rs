@@ -560,10 +560,6 @@ impl UnitAIUpdate {
         {
             return Err("supplied AIEnter does not admit specialized AI components".into());
         }
-        #[cfg(feature = "allow_surrender")]
-        if c.pow_truck_ai.is_some() {
-            return Err("supplied AIEnter does not admit POW AI".into());
-        }
         Ok(())
     }
 
@@ -654,15 +650,6 @@ impl UnitAIUpdate {
                 jet_ai.set_suppress_command_store(false);
             } else {
                 jet_ai.store_most_recent_command(command);
-            }
-        }
-
-        // C++ POWTruckAIUpdate::aiDoCommand: any CMD_FROM_PLAYER first
-        // aiIdle(CMD_FROM_AI) + setTask(WAITING), then the new command.
-        #[cfg(feature = "allow_surrender")]
-        if command.cmd_source == crate::ai::CommandSourceType::FromPlayer {
-            if let Some(pow_ai) = self.runtime.components.pow_truck_ai.as_mut() {
-                pow_ai.on_player_command();
             }
         }
 
@@ -1471,38 +1458,6 @@ impl UnitAIUpdate {
                     }
                 }
             }
-            #[cfg(feature = "allow_surrender")]
-            crate::ai::AiCommandType::PickUpPrisoner => {
-                if let Some(prisoner_id) = command.obj {
-                    if self.runtime.components.pow_truck_ai.is_some() {
-                        let owner_id = guard.get_id()?;
-                        if let Some(mut pow_ai) = self.runtime.components.pow_truck_ai.take() {
-                            let _ = pow_ai.handle_pick_up_prisoner(
-                                owner_id,
-                                prisoner_id,
-                                command.cmd_source,
-                                self,
-                            );
-                            self.runtime.components.pow_truck_ai = Some(pow_ai);
-                        }
-                    }
-                }
-            }
-            #[cfg(feature = "allow_surrender")]
-            crate::ai::AiCommandType::ReturnPrisoners => {
-                if self.runtime.components.pow_truck_ai.is_some() {
-                    let owner_id = guard.get_id()?;
-                    if let Some(mut pow_ai) = self.runtime.components.pow_truck_ai.take() {
-                        let _ = pow_ai.handle_return_prisoners(
-                            owner_id,
-                            command.obj,
-                            command.cmd_source,
-                            self,
-                        );
-                        self.runtime.components.pow_truck_ai = Some(pow_ai);
-                    }
-                }
-            }
             crate::ai::AiCommandType::Idle => {
                 guard.legacy()?.stop_movement();
             }
@@ -1638,8 +1593,6 @@ mod railed_evacuate_parity_tests {
                         jet_ai: None,
                         worker_ai: None,
                         dozer_ai: None,
-                        #[cfg(feature = "allow_surrender")]
-                        pow_truck_ai: None,
                         railed_transport_ai: None,
                         hack_internet_ai: None,
                         assault_transport_ai: None,
@@ -1666,8 +1619,6 @@ mod railed_evacuate_parity_tests {
                     jet_ai: None,
                     worker_ai: None,
                     dozer_ai: None,
-                    #[cfg(feature = "allow_surrender")]
-                    pow_truck_ai: None,
                     railed_transport_ai: Some(RailedTransportAIUpdate::new(
                         ModuleDataHandle::new(RailedTransportAIUpdateModuleData::default()),
                         910,

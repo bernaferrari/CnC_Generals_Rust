@@ -1,6 +1,5 @@
 //! Host China Tank Hunter residual (RPG missile + TNT special + horde/nationalism ROF).
 //!
-//! Residual slice (playability):
 //! - `ChinaInfantryTankHunter` / variants spawn with PRIMARY
 //!   `ChinaInfantryTankHunterMissileLauncher` (dmg **40** / radius **5** /
 //!   range **175** / min **5** / Delay **1000**ms → 30 frames / AA+ground).
@@ -12,7 +11,6 @@
 //!   timed charge (`TNTStickyBomb` / TNTDetonationWeapon 500/10 + 150/50) with
 //!   ReloadTime **7500**ms residual cooldown and StartAbilityRange **5**.
 //!
-//! Wave 67 residual pack (retail ChinaInfantry.ini / Weapon.ini / Locomotor.ini):
 //! - Weapon residual: DamageType **INFANTRY_MISSILE**, DeathType **EXPLODED**,
 //!   ScatterRadiusVsInfantry **10**, Projectile **TankHunterMissile**,
 //!   FireFX **FX_BuggyMissileIgnition**, DetonationFX **WeaponFX_RocketBuggyMissileDetonation**,
@@ -23,7 +21,6 @@
 //!   BuildCost **300**, BuildTime **5**s → **150**f, TransportSlotCount **1**,
 //!   Locomotor Speed **20**/Damaged **10**, Geometry CYLINDER r**10**/h**12**.
 //!
-//! Fail-closed honesty:
 //! - Not full SpecialAbilityUpdate flee-after / MaxSpecialObjects=8 list / attach bones
 //! - TankHunterMissile projectile flight residual closed (MissileAI peels + splash)
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)

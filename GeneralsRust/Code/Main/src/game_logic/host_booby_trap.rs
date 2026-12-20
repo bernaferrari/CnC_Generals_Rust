@@ -59,7 +59,6 @@ pub const BOOBY_START_ABILITY_RANGE: f32 = 5.0;
 /// Retail SpecialPower ReloadTime residual (msec).
 #[cfg(test)]
 pub const BOOBY_RELOAD_MS: u32 = 7500;
-/// C++ BOOBY_TRAP_SCAN_RANGE residual honesty (Object VisionRange).
 pub const BOOBY_TRAP_SCAN_RANGE: f32 = 25.0;
 /// Retail ShroudClearingRange residual.
 #[cfg(test)]

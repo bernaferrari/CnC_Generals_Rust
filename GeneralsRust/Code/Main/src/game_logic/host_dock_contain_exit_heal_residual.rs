@@ -1,10 +1,8 @@
 //! Wave 98 residual peels: Dock residual peels / Contain residual deepen /
 //! Exit residual peels / Heal residual deepen.
 //!
-//! Orthogonal to Waves 52 (repair dock TimeForFullHeal), 64/87 (tunnel/garrison/
 //! transport contain), 71 (ambulance/heal pack), 81/usa_pilot (AutoFindHealing
 //! retail scan), 83 (supply warehouse dock approach).
-//! Host-testable packs for dock/contain/exit/heal residual honesty.
 //!
 //! Sources (retail ZH C++ / INI):
 //! - DockUpdate.h DEFAULT_APPROACH_VECTOR_SIZE **10** / DYNAMIC_APPROACH_VECTOR_FLAG **-1**
@@ -25,7 +23,6 @@
 //! - QueueProductionExitUpdate ExitDelay default **0**; ChinaBarracks **300**ms→**9**f
 //! - AutoHealBehavior ctor defaults (HealingDelay UINT_MAX, amount **0**, radius **0**)
 //! - AutoFindHealingUpdate ctor defaults NeverHeal **0.95** / AlwaysHeal **0.25**
-//!   (retail infantry override 0.85/0.25/Scan 1000ms/range 300 already Wave 81)
 //! - ParkingPlaceBehavior HealAmountPerSecond default **0**; Airfield **10**/Rows**2**/Cols**2**
 //! - RepairDock / HealContain / GarrisonContain heal sliver formulas
 //!
@@ -34,7 +31,6 @@
 //! - Not full OpenContain exit-door bone matrix / fire-point garrison residual
 //! - Not full ExitInterface production door anim residual
 //! - Not full AutoHealBehavior multi-healer exclusive / particle pulse residual
-//! - Shell `playable_claim` stays false; network deferred
 
 // ---------------------------------------------------------------------------
 // Shared residual helpers
@@ -76,10 +72,8 @@ pub fn dock_allows_passthrough(template_name: &str) -> bool {
     DOCK_DEFAULT_ALLOWS_PASSTHROUGH
 }
 
-/// Wave 98 honesty: dock residual pack.
 
 // ---------------------------------------------------------------------------
-// 2. Contain residual deepen (beyond Wave 87 open/transport/garrison)
 // ---------------------------------------------------------------------------
 
 /// Heal-contain residual sliver per frame (C++ HealContain::doHeal):
@@ -92,7 +86,6 @@ pub fn heal_contain_sliver_amount(max_health: f32, frames_for_full_heal: u32) ->
     max_health / (frames_for_full_heal as f32)
 }
 
-/// Wave 98 honesty: contain residual deepen pack.
 
 // ---------------------------------------------------------------------------
 // 3. Exit residual peels
@@ -101,10 +94,8 @@ pub fn heal_contain_sliver_amount(max_health: f32, frames_for_full_heal: u32) ->
 /// Ordered ExitDoorType residual names for doors 1..4.
 pub const EXIT_DOOR_NAME_TABLE_RESIDUAL: &[&str] = &["DOOR_1", "DOOR_2", "DOOR_3", "DOOR_4"];
 
-/// Wave 98 honesty: exit residual pack.
 
 // ---------------------------------------------------------------------------
-// 4. Heal residual deepen (beyond Wave 71 ambulance + Wave 81 AutoFindHealing)
 // ---------------------------------------------------------------------------
 
 /// C++ AutoHealBehaviorModuleData defaults residual.

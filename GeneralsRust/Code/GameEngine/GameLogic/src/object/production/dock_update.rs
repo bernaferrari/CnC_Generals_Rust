@@ -60,8 +60,6 @@ fn dock_base_data(data: &dyn ModuleData) -> &DockUpdateModuleData {
         &data.base
     } else if let Some(data) = data.downcast_ref::<super::SupplyWarehouseDockUpdateData>() {
         &data.base
-    } else if let Some(data) = data.downcast_ref::<super::PrisonDockUpdateData>() {
-        &data.base
     } else {
         panic!("DockUpdate requires dock module data")
     }

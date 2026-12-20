@@ -1242,38 +1242,6 @@ impl Object {
                 guard.set_stealth_module(handle);
             }
 
-            #[cfg(feature = "allow_surrender")]
-            if guard.contain.is_none() {
-                for index in guard.contain_module_handles.clone() {
-                    let entry = guard.modules.get(index);
-                    let Some(entry) = entry else {
-                        continue;
-                    };
-                    let contain_handle = entry.with_module(|module| {
-                        module
-                            .as_any()
-                            .downcast_ref::<crate::object::behavior::pow_truck_behavior::POWTruckBehaviorModule>()
-                            .map(|module| module.contain_handle())
-                            .or_else(|| {
-                                module
-                                    .as_any()
-                                    .downcast_ref::<crate::object::behavior::prison_behavior::PrisonBehaviorModule>()
-                                    .map(|module| module.contain_handle())
-                            })
-                            .or_else(|| {
-                                module
-                                    .as_any()
-                                    .downcast_ref::<crate::object::behavior::propaganda_center_behavior::PropagandaCenterBehaviorModule>()
-                                    .map(|module| module.contain_handle())
-                            })
-                    });
-                    if let Some(handle) = contain_handle {
-                        guard.set_contain(Some(handle));
-                        break;
-                    }
-                }
-            }
-
             guard.experience_tracker = Some(Box::new(ExperienceTracker::new(guard.id)));
             // C++ Object.cpp:454-456 — starting rank from Player::getProductionVeterancyLevel.
             let production_level = {

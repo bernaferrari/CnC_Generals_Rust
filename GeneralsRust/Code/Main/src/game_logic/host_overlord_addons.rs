@@ -132,7 +132,6 @@ pub const OVERLORD_ADDON_SLOT_TABLE: &[OverlordAddonSlotResidual] = &[
     },
 ];
 
-/// Host residual honesty counters for Overlord/Helix/Emperor addons.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostOverlordAddonRegistry {
     /// Gattling addon installs (upgrade residual).

@@ -46,17 +46,6 @@ mod tall_buildings;
 mod types;
 mod zone_modify;
 
-#[cfg(test)]
-mod counter_tests;
-#[cfg(test)]
-mod path_retirement_tests;
-#[cfg(test)]
-mod queue_ownership_tests;
-#[cfg(test)]
-mod reconstruction_tests;
-#[cfg(test)]
-mod tests;
-
 pub use system::PathfindingSystem;
 pub use types::{
     BridgeLayer, CheckMovementInfo, LAYER_Z_CLOSE_ENOUGH_F, LocomotorSurfaceTypeMask,

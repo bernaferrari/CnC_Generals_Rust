@@ -567,9 +567,11 @@ impl GameLogic {
             }
 
             if supply_lines_boost > 0 {
+                #[cfg(test)] {
                 self.supply_lines_bonus_cash_total = self
                     .supply_lines_bonus_cash_total
                     .saturating_add(supply_lines_boost);
+                }
             }
                         if carrier_worker_boost > 0 {
                 self.gla_worker

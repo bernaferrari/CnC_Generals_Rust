@@ -1,6 +1,5 @@
 //! Host China Frenzy ("Rage") special-power residual — temporary ally attack buff.
 //!
-//! Residual slice (playability):
 //! - `DoSpecialPower(Frenzy)` at a world location applies a temporary weapon-bonus
 //!   enrage (retail SuperweaponFrenzy → Frenzy_InvisibleMarker_Level* →
 //!   WeaponBonusUpdate → doTempWeaponBonus(FRENZY_ONE/TWO/THREE)).

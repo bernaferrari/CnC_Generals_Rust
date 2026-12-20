@@ -295,7 +295,7 @@ pub(crate) fn warehouse_healing_rules_for_template(
 ) -> WarehouseHealingRules {
     template
         .authored_module_data::<
-            gamelogic::object::behavior::SupplyWarehouseCripplingBehaviorModuleData,
+            generals_sim::object::supply_warehouse_crippling_behavior::SupplyWarehouseCripplingBehaviorModuleData,
         >("SupplyWarehouseCripplingBehavior")
         .map_or(WAREHOUSE_HEALING_RULES, |data| WarehouseHealingRules {
             suppression_frames: data.self_heal_suppression,

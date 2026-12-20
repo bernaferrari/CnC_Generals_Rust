@@ -15,7 +15,6 @@
 //! - STEALTHED local-player display gate residual (owner + containedBy Internet Center).
 //! - Internet Center geometry scatter residual (±0.3 major/minor radius).
 //!
-//! Fail-closed honesty:
 //! - Pack/unpack applies authored `PackUnpackVariationFactor` via logic RNG (no anim loop-duration GPU matrix)
 //! - Not full InGameUI GPU draw / Unicode GameText localization
 //! - Not full DISABLED_HACKED microwave interrupt resume matrix beyond skip-while-disabled
@@ -58,7 +57,6 @@ pub const HACKER_CASH_HEROIC: u32 = 10;
 /// C++ HackInternet floating text Z lift (pos.z += 20.0f). Host Y-up → Y + 20.
 pub const HACKER_FLOATING_TEXT_Z_OFFSET: f32 = 20.0;
 
-/// Residual GameText key honesty for cash gain caption.
 pub const HACKER_FLOATING_TEXT_ADD_CASH_KEY: &str = "GUI:AddCash";
 
 /// Residual floating cash text color (green, retail GameMakeColor(0,255,0,255)).
@@ -264,7 +262,6 @@ pub const HACKER_UNIT_UNPACK_AUDIO: &str = "UnitUnpack";
 pub const HACKER_UNIT_PACK_AUDIO: &str = "UnitPack";
 pub const HACKER_UNIT_CASH_PING_AUDIO: &str = "UnitCashPing";
 
-/// Host residual honesty + active hacking schedule.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct HostHackerIncomeRegistry {
     /// Number of successful residual cash pings.
@@ -279,7 +276,6 @@ pub struct HostHackerIncomeRegistry {
     pub internet_center_auto_starts: u32,
     /// Floating cash text residual descriptors spawned this session.
     pub floating_texts: Vec<HostHackerFloatingText>,
-    /// Floating cash text residual spawn count (honesty).
     pub floating_texts_total: u32,
     /// Floating cash text suppressed by STEALTHED local display gate residual.
     pub floating_texts_suppressed: u32,
@@ -617,9 +613,7 @@ impl HostHackerIncomeRegistry {
 
 }
 
-// --- Wave 69 residual honesty peels (retail HackInternet / body / floating text) ---
 
-/// Retail unpack residual (msec) — honesty peel only (host skips anim matrix).
 #[cfg(test)]
 pub const HACKER_UNPACK_TIME_MS: u32 = 7_300;
 /// Retail pack residual (msec).

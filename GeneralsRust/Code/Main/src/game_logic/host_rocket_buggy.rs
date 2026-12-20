@@ -1,6 +1,5 @@
 //! Host GLA Rocket Buggy residual (long-range rockets + infantry scatter splash).
 //!
-//! Residual slice (playability):
 //! - Spawns with `BuggyRocketWeapon` primary (AttackRange 300, MinRange 50).
 //! - Clip residual: 6 rockets base; `Upgrade_GLABuggyAmmo` → 12 (clip size residual).
 //! - On fire: intended target takes PrimaryDamage (20); nearby units within
@@ -8,7 +7,6 @@
 //! - `ScatterRadiusVsInfantry` residual: vs infantry, rockets may miss primary
 //!   (fail-closed deterministic scatter) while still applying splash ring.
 //!
-//! Wave 63 residual pack (retail INI honesty):
 //! - Rocket residual: Primary **20**/r**0** + Secondary **5**/r**10**, range **300**/min **50**,
 //!   Delay **200**ms → **6**f, Clip **6**/**12**, ClipReload **6000**ms → **180**f,
 //!   AutoReloadsClip **Yes**, AutoReloadWhenIdle **6100**ms → **183**f,
@@ -17,7 +15,6 @@
 //! - Body residual: MaxHealth **120**, Vision **180**, Shroud **300**, BuildCost **900**,
 //!   BuildTime **10**s → **300**f, TransportSlotCount **3**.
 //!
-//! Fail-closed honesty:
 //! - RocketBuggyMissile projectile flight residual closed (MissileAI peels + impact)
 //! - ScatterRadiusVsInfantry **20** residual miss cone closed (deterministic aim offset)
 //! - Not full MissileCallsOnDie toxin shell / AP rocket damage mult matrix
@@ -169,7 +166,6 @@ pub fn in_radius_2d(center: (f32, f32), target: (f32, f32), radius: f32) -> bool
     crate::game_logic::host_types::host_in_radius_2d(center, target, radius)
 }
 
-// --- Wave 63 residual honesty packs ---
 /// Apply BuggyRocketWeapon ScatterRadiusVsInfantry residual to aim.
 #[cfg(test)]
 pub fn rocket_buggy_scatter_aim(

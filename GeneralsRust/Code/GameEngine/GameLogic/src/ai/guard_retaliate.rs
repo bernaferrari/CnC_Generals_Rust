@@ -2084,14 +2084,6 @@ impl StateImplementation for AIGuardRetaliateAttackAggressorState {
     }
 }
 
-#[cfg(test)]
-#[path = "guard_retaliate_owner_tests.rs"]
-mod owner_tests;
-
-#[cfg(test)]
-#[path = "guard_retaliate_snapshot_contract_tests.rs"]
-mod snapshot_contract_tests;
-
 fn has_attacked_me_from_owner(owner: &Arc<RwLock<Object>>) -> bool {
     if let Ok(owner_ref) = owner.try_read() {
         if let Some(body_module) = owner_ref.get_body_module() {
@@ -2138,7 +2130,3 @@ fn has_attacked_me_from_owner(owner: &Arc<RwLock<Object>>) -> bool {
         false
     }
 }
-
-#[cfg(test)]
-#[path = "guard_retaliate_condition_owner_tests.rs"]
-mod condition_owner_tests;

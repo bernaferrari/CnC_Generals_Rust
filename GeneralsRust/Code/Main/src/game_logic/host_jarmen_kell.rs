@@ -1,6 +1,5 @@
 //! Host GLA Jarmen Kell residual combat polish (sniper rifle + AP Bullets).
 //!
-//! Residual slice (playability):
 //! - `GLAInfantryJarmenKell` / Chem_/Demo_/Slth_/GC_* / TestJarmenKell spawn with
 //!   PRIMARY `GLAJarmenKellRifle` (dmg **180** / range **225** / Delay **1000**ms
 //!   → 30 frames). DamageType SNIPER residual (intended-only; radius **0**).
@@ -10,7 +9,6 @@
 //!   (`SnipeVehicle` / DAMAGE_KILLPILOT → unmanned) — residual weapon peel here.
 //! - Combat Cycle rider sniper residual remains host_combat_cycle (not re-opened).
 //!
-//! Wave 57 residual pack (retail INI honesty):
 //! - Sniper residual: PrimaryDamage **180**, AttackRange **225**, Delay **1000**ms → **30**f,
 //!   DamageType **SNIPER**, PrimaryDamageRadius **0**, ClipSize **0**, FireSound
 //!   **JarmenKellWeapon**, FireFX **WeaponFX_GenericMachineGunFire**
@@ -23,10 +21,8 @@
 //!   Forbidden **ATTACKING**, OrderIdleEnemiesToAttackMeUponReveal **Yes**
 //! - Body residual: MaxHealth **200**, VisionRange **200**, ShroudClearingRange **400**,
 //!   BuildCost **1500**
-//! - Biker sniper residual honesty (fail-closed infantry path stays 1000ms):
 //!   `GLABikerKellSniperRifle` Delay **750**ms → **23**f (not auto-applied on foot)
 //!
-//! Fail-closed honesty:
 //! - SECONDARY AutoChooseSources=NONE is honored by the live chooser
 //! - Not full StealthUpdate / Camouflage / Science prereq residual matrix
 //! - Not full biker sniper Delay 750ms when dismounted (infantry stays 1000ms)
@@ -68,7 +64,6 @@ pub const JARMEN_PILOT_SNIPE_CLIP_SIZE: u32 = 1;
 #[cfg(test)]
 pub const JARMEN_PILOT_SNIPE_CLIP_RELOAD_FRAMES: u32 = 900;
 
-// --- Biker sniper residual honesty (fail-closed; not applied on foot) ---
 
 // --- Body / vision residual ---
 
@@ -186,7 +181,6 @@ pub fn jarmen_kell_weapon(has_ap: bool) -> Weapon {
     }
 }
 
-/// (damage, range, delay_frames) for pilot-snipe residual weapon honesty.
 #[cfg(test)]
 pub fn jarmen_pilot_snipe_weapon_stats() -> (f32, f32, u32) {
     (

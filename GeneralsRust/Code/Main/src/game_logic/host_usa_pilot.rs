@@ -1,6 +1,5 @@
 //! Host USA Pilot residual (eject recrew of unmanned vehicles + EjectPilotDie).
 //!
-//! Residual slice (playability):
 //! - `AmericaInfantryPilot` / AirF_ / CINE_ / TestPilot enter unmanned ground
 //!   vehicles (DISABLED_UNMANNED residual from Jarmen Kell snipe / neutron) →
 //!   recrew: clear unmanned, transfer team to pilot's team, transfer pilot
@@ -35,7 +34,6 @@
 //!   fudge start height so the chute can open (C++ ParachuteContain update).
 //! - **FreeFallDamage residual**: when chute is destroyed mid-air while
 //!   significantly above terrain, rider takes **FreeFallDamagePercent 0.5**
-//!   max-health residual (DAMAGE_FALLING / DEATH_SPLATTED honesty).
 //! - **Pitch/roll sway residual** (AmericaParachute ParachuteContain +
 //!   ParachuteLocomotor): while chute open, spring-damper pitch/roll residual
 //!   with PitchRateMax/RollRateMax **60** deg/s → **π/90** rad/frame seed band,
@@ -58,7 +56,6 @@
 //! - **PilotFindVehicle PartitionFilterPlayer residual**: same controlling
 //!   player / host Neutral unmanned with matching `unmanned_owner_team`.
 //!
-//! Wave 61 residual pack (retail AmericaInfantry.ini / OCL / AmericaParachute honesty):
 //! - Pilot body: MaxHealth **100**, VisionRange **150**, ShroudClearingRange **300**,
 //!   StartingLevel **VETERAN**, TransportSlotCount **1**, Mass **5**
 //! - Ejection OCL residual: InvulnerableTime **2000**ms → **60**f, InheritsVeterancy,
@@ -72,7 +69,6 @@
 //!   ScanRate **1000**ms → **30**f, ScanRange **300**, MinHealth **0.5**;
 //!   AutoFindHealing ScanRate **1000**ms, NeverHeal **0.85**, AlwaysHeal **0.25**
 //!
-//! Fail-closed honesty:
 //! - Not full W3D pristine bone extract / DeliverPayload cargo plane path
 //!   (PARA_COG host offset + calcSwayMtx residual closed 2026-07-13)
 //! - AutoFindHealingUpdate AlwaysHeal busy-interrupt path is **dead code in retail
@@ -134,7 +130,6 @@ pub const AUTO_FIND_HEALING_NEVER_HEAL: f32 = 0.85;
 ///
 /// **Dead code in retail C++**: `update()` early-returns when `!ai->isIdle()`
 /// before the AlwaysHeal branch is reached. Host residual keeps the constant for
-/// honesty and intentionally does **not** implement busy-interrupt (parity with
 /// unreachable retail path).
 #[cfg(test)]
 pub const AUTO_FIND_HEALING_ALWAYS_HEAL: f32 = 0.25;
@@ -175,10 +170,6 @@ pub const PARACHUTE_OPEN_DIST: f32 = 100.0;
 /// Fail-closed: not full locomotor path matrix.
 pub const PARACHUTE_LANDING_OVERRIDE_SPEED: f32 = 8.0;
 
-// --- Wave 61 pilot body residual (AmericaInfantryPilot) ---
-
-// --- Wave 61 OCL_EjectPilot force residual ---
-
 /// Retail ParachuteContainModuleData default FreeFallDamagePercent (0.5).
 /// AmericaParachute INI does not override → 50% max health residual on chute die.
 pub const FREE_FALL_DAMAGE_PERCENT: f32 = 0.5;
@@ -192,7 +183,6 @@ pub const PILOT_PARACHUTE_OPEN_AUDIO: &str = "ParachuteOpen";
 /// Residual audio when air-ejected pilot lands (host of parachute open residual).
 pub const PILOT_PARACHUTE_LAND_AUDIO: &str = "ParadropLanding";
 
-/// Residual audio honesty when FreeFallDamage residual applies (splat path).
 pub const PILOT_FREE_FALL_DAMAGE_AUDIO: &str = "BodyFallGeneric";
 
 // --- AmericaParachute pitch/roll sway residual (ParachuteContain + ParachuteLocomotor) ---
@@ -870,7 +860,6 @@ pub fn merged_recrew_veterancy(
     }
 }
 
-/// Host residual honesty counters for USA Pilot recrew + EjectPilotDie.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostUsaPilotRegistry {
     /// Successful unmanned-vehicle recrews (pilot consumed).

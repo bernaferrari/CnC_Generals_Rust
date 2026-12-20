@@ -67,11 +67,8 @@ impl HostAiAttitude {
     }
 }
 
-/// C++ MAA_Affect_Range_IgnoreAll residual bit honesty (for presentation/debug).
 pub const MAA_AFFECT_RANGE_IGNORE_ALL: u32 = 0x0000_0010;
-/// C++ MAA_Affect_Range_WaitForAttack residual bit honesty.
 pub const MAA_AFFECT_RANGE_WAIT_FOR_ATTACK: u32 = 0x0000_0020;
-/// C++ MAA_Action_Ok residual bit honesty.
 pub const MAA_ACTION_OK: u32 = 0x0000_0001;
 
 /// C++ `getMoodMatrixActionAdjustment(MM_Action_Idle)` residual for AI controllers.

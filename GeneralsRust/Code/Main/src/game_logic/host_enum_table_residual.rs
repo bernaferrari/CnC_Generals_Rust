@@ -2,7 +2,6 @@
 //!
 //! Freezes C++ ordered name tables used by INI parsers and save/load:
 //!
-//! Wave 82:
 //! - DamageTypeFlags::s_bitNameList (Damage.cpp) — DAMAGE_NUM_TYPES **38**
 //! - TheDeathNames (Damage.h DEFINE_DEATH_NAMES) — DEATH_NUM_TYPES **21**
 //! - ModelConditionFlags::s_bitNameList (BitFlags.cpp) — MODELCONDITION_COUNT **117**
@@ -10,7 +9,6 @@
 //! - TheWeaponBonusNames (Weapon.h, ALLOW_DEMORALIZE off) — COUNT **27**
 //! - ObjectStatusMaskType::s_bitNameList (ObjectStatusTypes.cpp) — COUNT **45**
 //!
-//! Wave 84:
 //! - KindOfMaskType::s_bitNameList (KindOf.cpp) — KINDOF_COUNT **116** (ALLOW_SURRENDER off)
 //! - TheWeaponSlotTypeNames (WeaponSet.h) — WEAPONSLOT_COUNT **3**
 //! - TheVeterancyNames (GameCommon.cpp) — LEVEL_COUNT **4**
@@ -23,7 +21,6 @@
 //! - Not full W3D MODELCONDITION anim draw matrix
 //! - Not full ObjectStatus Xfer rebind / StatusBitsUpgrade matrix
 //! - Not full KindOf mask runtime / WeaponSet fire matrix / Geometry collision
-//! - Shell `playable_claim` stays false; network deferred
 
 use game_engine::common::bit_flags::ModelConditionFlags;
 
@@ -1525,7 +1522,6 @@ mod tests {
 }
 
 // ===========================================================================
-// Wave 84: KindOf / WeaponSlot / Veterancy / Relationship / Geometry / Shadow
 // ===========================================================================
 //
 // Freezes additional C++ ordered name tables used by INI parsers and save/load:
@@ -1543,7 +1539,6 @@ mod tests {
 // - Not full relationship matrix Player/Team wiring
 // - Not full GeometryInfo collision / partition residual
 // - Not full Shadow volume/decal GPU draw residual
-// - Shell `playable_claim` stays false; network deferred
 
 // ---------------------------------------------------------------------------
 // KindOf residual bit-name table (KindOf.cpp; ALLOW_SURRENDER off)

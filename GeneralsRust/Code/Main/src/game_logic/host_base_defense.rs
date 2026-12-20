@@ -1,6 +1,5 @@
 //! Host base-defense structure residual (Patriot / Gattling / Stinger auto-fire).
 //!
-//! Residual slice (playability):
 //! - Base defenses (USA Patriot, China Gattling Cannon, GLA Stinger Site,
 //!   GLA Tunnel Network gun, and `FSBaseDefense` structures) auto-acquire and
 //!   damage nearby enemies while Idle without a manual `AttackObject` / player
@@ -48,7 +47,6 @@
 //!   (C++ `LaserUpdate::updateStartPos` / `updateEndPos` without bone matrix).
 //!   Dead/missing target applies PunchThroughScalar **1.3** residual (end =
 //!   start + (end−start)×scalar) then clears target id. W3DLaserDraw
-//!   residual honesty: NumBeams **1**, ScrollRate **-0.25**, ArcHeight **30**,
 //!   InnerBeamWidth **4**, Segments **20**; host advances scroll residual by
 //!   ScrollRate each frame while active.
 //!
@@ -85,7 +83,6 @@
 //!   `LaserSegmentUpload` packs interleaved vertices for WGPU. Fail-closed: not
 //!   live SegLineRenderer queue write / texture sample.
 //!
-//! Fail-closed honesty:
 //! - Patriot ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
 //! - Stinger ScatterRadiusVsInfantry **10** runs through authored weapon scatter, not hull fire
 //! - Not full WeaponSet PRIMARY/SECONDARY/TERTIARY chooser beyond air/ground residual
@@ -151,10 +148,8 @@ pub const PATRIOT_CLIP_RELOAD_FRAMES: u32 = 60;
 pub const PATRIOT_SCATTER_RADIUS_VS_INFANTRY: f32 = 10.0;
 /// Residual fire audio for Patriot.
 pub const PATRIOT_FIRE_AUDIO: &str = "PatriotBatteryWeapon";
-/// Residual Laser General Patriot fire audio honesty.
 pub const LAZR_PATRIOT_FIRE_AUDIO: &str = "Lazr_WeaponFX_LaserCrusader";
 
-// --- AmericaPatriotBattery body residual (FactionBuilding.ini Wave 75) ---
 
 // --- AssistedTargetingUpdate residual (Patriot ModuleTag_07) ---
 /// Retail PatriotMissileWeapon / Air `RequestAssistRange`.
@@ -169,11 +164,9 @@ pub const PATRIOT_ASSIST_DAMAGE: f32 = 25.0;
 pub const LAZR_PATRIOT_ASSIST_DAMAGE: f32 = 35.0;
 /// Retail assist DelayBetweenShots 250ms → 8 frames @ 30 FPS.
 pub const PATRIOT_ASSIST_DELAY_FRAMES: u32 = 8;
-/// Retail assist ClipReloadTime 1000ms → 30 frames residual honesty.
 pub const PATRIOT_ASSIST_CLIP_RELOAD_FRAMES: u32 = 30;
 /// Retail PatriotMissileAssistWeapon `ClipSize`.
 pub const PATRIOT_ASSIST_WEAPON_CLIP_SIZE: u32 = 4;
-/// Retail assist weapon template names (honesty / docs).
 pub const PATRIOT_ASSIST_WEAPON: &str = "PatriotMissileAssistWeapon";
 pub const LAZR_PATRIOT_ASSIST_WEAPON: &str = "Lazr_PatriotMissileAssistWeapon";
 pub const SUPW_PATRIOT_ASSIST_WEAPON: &str = "SupW_PatriotMissileAssistWeapon";
@@ -340,7 +333,6 @@ pub fn patriot_laser_arc_peak_boost(arc_height: f32) -> f32 {
     patriot_laser_arc_z_boost(0.5, arc_height)
 }
 
-// --- W3DLaserDraw texture / Line3D residual honesty (math path, not GPU) ---
 
 /// Retail PatriotBinaryDataStream W3DLaserDraw Texture residual.
 #[cfg(test)]
@@ -569,13 +561,11 @@ pub const STINGER_AIR_RANGE: f32 = 400.0;
 pub const STINGER_SCATTER_RADIUS_VS_INFANTRY: f32 = 10.0;
 /// Retail ClipReloadTime 2000ms → 60 frames @ 30 FPS (ClipSize=1).
 pub const STINGER_RELOAD_FRAMES: u32 = 60;
-/// Retail SpawnBehavior SpawnNumber for residual honesty (not full spawn).
 #[cfg(test)]
 pub const STINGER_SPAWN_NUMBER: u32 = 3;
 /// Retail GLAInfantryStingerSoldier MaxHealth residual.
 pub const STINGER_SOLDIER_MAX_HEALTH: f32 = 100.0;
 
-// --- GLAStingerSite body residual (FactionBuilding.ini Wave 75) ---
 /// Residual fire audio for Stinger residual shots.
 pub const STINGER_FIRE_AUDIO: &str = "StingerMissileWeapon";
 /// Retail Upgrade_GLAAPRockets WeaponBonus DAMAGE 125%.
@@ -1064,7 +1054,6 @@ pub fn patriot_ground_weapon_for_template(
         },
         min_range: 0.0,
         // Fail-closed: effective cadence ≈ clip reload (ClipSize residual not full matrix).
-        // Lazr ClipSize=3 residual collapses to same clip-reload honesty as stock.
         reload_time: delay_frames_to_reload_secs(PATRIOT_DELAY_FRAMES),
         last_fire_time: 0.0,
         last_fire_frame: 0,
@@ -1179,7 +1168,6 @@ pub fn patriot_assist_damage_for_template(
     }
 }
 
-/// Residual assist weapon name honesty for a Patriot template family.
 #[cfg(test)]
 pub fn patriot_assist_weapon_name_for_template(
     template_name: &str,
@@ -2098,7 +2086,6 @@ mod tests {
         assert!((e_last.0 - 100.0).abs() < 0.5);
         assert!((e_last.2 - 10.0).abs() < 0.5); // end arc boost ~0
 
-        // W3DLaserDraw texture / tile residual honesty.
         assert_eq!(PATRIOT_LASER_TEXTURE, "EXBinaryStream32.tga");
         assert!(PATRIOT_LASER_TILE);
         assert!((PATRIOT_LASER_TILING_SCALAR - 0.25).abs() < 0.001);

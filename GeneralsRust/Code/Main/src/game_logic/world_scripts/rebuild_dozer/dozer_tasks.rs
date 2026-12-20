@@ -298,9 +298,11 @@ impl GameLogic {
                 generals_sim::dozer::DozerTask::Build,
             )?;
         }
+        #[cfg(test)] {
         self.dozer_cancel_task_events = self
             .dozer_cancel_task_events
             .saturating_add(ids.len() as u32);
+        }
         Ok(())
     }
 
@@ -427,7 +429,7 @@ impl GameLogic {
             // C++ privateResumeConstruction → newTask BUILD (stores ACTION dock).
             let _ = self.dozer_new_task_build(dozer_id, structure_id)?;
 
-            self.resume_construction_events = self.resume_construction_events.saturating_add(1);
+            #[cfg(test)] { self.resume_construction_events = self.resume_construction_events.saturating_add(1); }
             {
                 self.update_actively_constructing_model_conditions();
             }
@@ -437,7 +439,7 @@ impl GameLogic {
     }
 
     pub(in crate::game_logic) fn record_dozer_repair_complete(&mut self) {
-        self.repair_complete_events = self.repair_complete_events.saturating_add(1);
+        #[cfg(test)] { self.repair_complete_events = self.repair_complete_events.saturating_add(1); }
     }
 
     /// C++ `DozerAIUpdate::getBoredRange` (DozerAIUpdate.cpp:2305-2312).
@@ -710,7 +712,7 @@ impl GameLogic {
                 if !self.dozer_new_task_repair(id, target_id)? {
                     continue;
                 }
-                self.dozer_bored_repair_events = self.dozer_bored_repair_events.saturating_add(1);
+                #[cfg(test)] { self.dozer_bored_repair_events = self.dozer_bored_repair_events.saturating_add(1); }
                 continue;
             }
 
@@ -730,8 +732,10 @@ impl GameLogic {
                 if self.apply_engagement_decision_aware(id, mine_id) {
                     // Approach residual — attack resolution happens in combat update.
                     self.path_approach_with_state(id, mine_pos, AIState::Attacking);
+                    #[cfg(test)] {
                     self.dozer_bored_mine_clear_events =
                         self.dozer_bored_mine_clear_events.saturating_add(1);
+                    }
                 }
             }
         }

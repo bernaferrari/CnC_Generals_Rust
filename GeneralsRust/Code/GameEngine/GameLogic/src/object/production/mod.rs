@@ -7,7 +7,6 @@
 pub mod construction;
 pub mod dock_update;
 pub mod prerequisite_checker;
-pub mod prison_dock;
 pub mod production_update;
 pub mod production_update_complete;
 pub mod queue;
@@ -36,7 +35,6 @@ pub use dock_update::{
     SupplyCenterDockUpdate, SupplyCenterDockUpdateData, SupplyCenterDockUpdateModule,
 };
 pub use prerequisite_checker::{CanMakeType, PlayerBuildState, Prerequisite, PrerequisiteChecker};
-pub use prison_dock::{PrisonDockUpdate, PrisonDockUpdateData, PrisonDockUpdateModule};
 pub use production_update::{ProductionUpdate, ProductionUpdateData};
 pub use production_update_complete::{
     ProductionUpdateComplete, ProductionUpdateModuleData, QuantityModifier,

@@ -55,19 +55,23 @@ impl GameLogic {
 
     /// Record a successful dozer structure Repair command acceptance.
     pub fn record_structure_repair_residual_command(&mut self) {
+        #[cfg(test)] {
         self.repair_residual_structure_commands =
             self.repair_residual_structure_commands.saturating_add(1);
+        }
     }
 
     /// Record a structure HP heal tick from dozer Repairing residual.
     pub fn record_structure_repair_residual_heal(&mut self) {
+        #[cfg(test)] {
         self.repair_residual_structure_heals =
             self.repair_residual_structure_heals.saturating_add(1);
+        }
     }
 
     /// Record a vehicle/aircraft pad heal tick from SeekingRepair residual.
     pub fn record_vehicle_repair_residual_heal(&mut self) {
-        self.repair_residual_vehicle_heals = self.repair_residual_vehicle_heals.saturating_add(1);
+        #[cfg(test)] { self.repair_residual_vehicle_heals = self.repair_residual_vehicle_heals.saturating_add(1); }
     }
 
     #[cfg(test)]
@@ -84,12 +88,12 @@ impl GameLogic {
 
     /// Record an ambulance radius AutoHeal infantry HP tick.
     pub fn record_ambulance_residual_heal(&mut self) {
-        self.heal_residual_ambulance_heals = self.heal_residual_ambulance_heals.saturating_add(1);
+        #[cfg(test)] { self.heal_residual_ambulance_heals = self.heal_residual_ambulance_heals.saturating_add(1); }
     }
 
     /// Record a HealContain occupant HP tick.
     pub fn record_heal_pad_residual_heal(&mut self) {
-        self.heal_residual_heal_pad_heals = self.heal_residual_heal_pad_heals.saturating_add(1);
+        #[cfg(test)] { self.heal_residual_heal_pad_heals = self.heal_residual_heal_pad_heals.saturating_add(1); }
     }
 
     #[cfg(test)]
@@ -105,11 +109,11 @@ impl GameLogic {
     }
 
     pub(in crate::game_logic) fn record_propaganda_residual_heal(&mut self) {
-        self.propaganda_residual_heals = self.propaganda_residual_heals.saturating_add(1);
+        #[cfg(test)] { self.propaganda_residual_heals = self.propaganda_residual_heals.saturating_add(1); }
     }
 
     pub(in crate::game_logic) fn record_propaganda_residual_buff(&mut self) {
-        self.propaganda_residual_buffs = self.propaganda_residual_buffs.saturating_add(1);
+        #[cfg(test)] { self.propaganda_residual_buffs = self.propaganda_residual_buffs.saturating_add(1); }
     }
 
     #[cfg(test)]

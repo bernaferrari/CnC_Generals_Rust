@@ -279,15 +279,6 @@ impl UnitAiStateLoan<'_, '_> {
             }
         }
 
-        // C++ POWTruckAIUpdate::aiDoCommand: any CMD_FROM_PLAYER first
-        // aiIdle(CMD_FROM_AI) + setTask(WAITING), then the new command.
-        #[cfg(feature = "allow_surrender")]
-        if command.cmd_source == crate::ai::CommandSourceType::FromPlayer {
-            if let Some(pow_ai) = self.runtime.components.pow_truck_ai.as_mut() {
-                pow_ai.on_player_command();
-            }
-        }
-
         // C++ privateCommandButton changes AI order/source only when its
         // validated button dispatches an actual command. Null, unmatched,
         // unsupported and projectile buttons leave movement state intact.
@@ -1269,43 +1260,6 @@ impl UnitAiStateLoan<'_, '_> {
                         self.runtime.dock_machine = Some(dock_machine);
                         self.finish_command_worker_side_effects();
                         return Ok(());
-                    }
-                }
-            }
-            #[cfg(feature = "allow_surrender")]
-            crate::ai::AiCommandType::PickUpPrisoner => {
-                if let Some(prisoner_id) = command.obj {
-                    if self.runtime.components.pow_truck_ai.is_some() {
-                        // Resolve every fallible value before taking the
-                        // component so an early return cannot detach it.
-                        let owner_id = guard.get_id()?;
-                        if let Some(mut pow_ai) = self.runtime.components.pow_truck_ai.take() {
-                            let _ = pow_ai.handle_pick_up_prisoner_with_runtime(
-                                owner_id,
-                                prisoner_id,
-                                command.cmd_source,
-                                self,
-                                native_driver,
-                            );
-                            self.runtime.components.pow_truck_ai = Some(pow_ai);
-                        }
-                    }
-                }
-            }
-            #[cfg(feature = "allow_surrender")]
-            crate::ai::AiCommandType::ReturnPrisoners => {
-                if self.runtime.components.pow_truck_ai.is_some() {
-                    // See PickUpPrisoner: owner lookup must precede `take()`.
-                    let owner_id = guard.get_id()?;
-                    if let Some(mut pow_ai) = self.runtime.components.pow_truck_ai.take() {
-                        let _ = pow_ai.handle_return_prisoners_with_runtime(
-                            owner_id,
-                            command.obj,
-                            command.cmd_source,
-                            self,
-                            native_driver,
-                        );
-                        self.runtime.components.pow_truck_ai = Some(pow_ai);
                     }
                 }
             }

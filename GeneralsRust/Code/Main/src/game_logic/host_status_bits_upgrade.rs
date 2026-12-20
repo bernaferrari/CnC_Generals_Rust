@@ -273,7 +273,6 @@ pub fn peel_applies_to_template(peel: &StatusBitsUpgradePeel, template_name: &st
     }
 }
 
-/// Registry / honesty counters.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostStatusBitsUpgradeRegistry {
     pub applies: u32,

@@ -1,6 +1,5 @@
 //! Host GLA Worker residual (WorkerShoes upgrade speed + supply boost).
 //!
-//! Residual slice (playability):
 //! - `GLAInfantryWorker` / Chem_/Slth_/GC_* / GLA_Worker / TestWorker:
 //!   - Construction / repair / mine-clear already residual via host_repair /
 //!     host_mines / Gathering (not re-opened here).
@@ -8,14 +7,12 @@
 //!   - LocomotorSetUpgrade → WorkerShoesLocomotor Speed **30** (from FastHuman **25**)
 //!   - WorkerAIUpdate UpgradedSupplyBoost **8** cash per drop-off when shoes unlocked
 //!
-//! Wave 63 residual pack (retail INI honesty):
 //! - Shoes residual: FastHuman **25** → WorkerShoes **30**, UpgradedSupplyBoost **8**.
 //! - Body residual: MaxHealth **100**, Vision **100**, Shroud **200**, BuildCost **200**,
 //!   BuildTime **3**s → **90**f, TransportSlotCount **1**.
 //! - Supply residual: MaxBoxes **1**, SupplyCenterActionDelay **150**ms → **5**f,
 //!   mine-disarm weapon residual name **WorkerMineDisarmingWeapon**.
 //!
-//! Fail-closed honesty:
 //! - Not full WorkerAIUpdate BoredTime/Range auto-task matrix
 //! - Not full SupplyWarehouseActionDelay / SupplyCenterActionDelay timing matrix
 //! - Not full fake-building CommandSetUpgrade residual
@@ -153,7 +150,6 @@ pub fn worker_shoes_voice_upgrade_complete(
         .any(|n| is_worker_shoes_upgrade_name(n.as_ref()))
 }
 
-/// Host residual honesty counters for GLA Worker residual.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostGlaWorkerRegistry {
     /// Workers that received WorkerShoes speed residual.

@@ -48,17 +48,6 @@ pub use game_engine::common::thing::module::{HordeUpdateInterface, PowerPlantUpd
 
 pub use game_engine::common::thing::module::RailedTransportDockUpdateInterface;
 
-pub trait POWTruckAIUpdateInterface: Send + Sync {
-    fn set_task(
-        &mut self,
-        task: crate::pow_truck_ai_update::POWTruckTask,
-        task_object: Option<ObjectID>,
-    );
-    fn get_current_task(&self) -> crate::pow_truck_ai_update::POWTruckTask;
-    fn load_prisoner(&mut self, prisoner: ObjectID);
-    fn unload_prisoners_to_prison(&mut self, prison_id: ObjectID);
-}
-
 pub trait HackInternetAIUpdateInterface: Send + Sync {
     fn is_hacking(&self) -> bool;
     fn is_hacking_packing_or_unpacking(&self) -> bool;

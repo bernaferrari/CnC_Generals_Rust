@@ -1,6 +1,5 @@
 //! Host GLA Terrorist residual (TerroristSuicideWeapon + SuicideDynamitePack).
 //!
-//! Residual slice (playability):
 //! - `GLAInfantryTerrorist` / Chem_/Demo_/Slth_/GC_* variants spawn with PRIMARY
 //!   `TerroristSuicideWeapon` (self-kill trigger residual; AttackRange residual **5**
 //!   matching SuicideDynamitePack AttackRange for host close-range detonation).
@@ -12,7 +11,6 @@
 //!   - Demo: `Demo_SuicideDynamitePack` Primary **700**/r**18** + Secondary **300**/r**50**
 //! - Damage nearby combatants, destroy self (FireWeaponWhenDead + SUICIDED residual).
 //!
-//! Wave 60 residual pack (retail INI honesty):
 //! - Trigger residual: `TerroristSuicideWeapon` AttackRange **1**, PrimaryDamage **999999**,
 //!   LeechRangeWeapon **Yes**, ClipSize **1**, AutoReloadsClip **No**,
 //!   DamageDealtAtSelfPosition **Yes**, DamageType **EXPLOSION**, DeathType **SUICIDED**.
@@ -23,9 +21,7 @@
 //! - Chem/Demo profile residual: Gamma primary **600**, Demo primary **700**,
 //!   Demo FireFX **WeaponFX_DemoSuicideDynamitePackDetonation**.
 //! - Body residual: MaxHealth **120**, Vision **150**, Shroud **200**, BuildCost **200**.
-//! - ConvertToCarBomb residual name honesty (full convert closed in host_car_bomb).
 //!
-//! Fail-closed honesty:
 //! - Not full ConvertToCarBombCrateCollide matrix (separate host_car_bomb residual)
 //! - Not full SlowDeath SUICIDED fling / OCL poison particle bone matrix
 //! - Not Demo_SuicideDynamitePackPlusFire SUICIDED path for non-terrorists

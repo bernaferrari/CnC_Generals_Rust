@@ -1,15 +1,11 @@
 //! Host America Tomahawk Launcher residual (long-range dual-radius missile).
 //!
-//! Residual slice (playability):
 //! - `AmericaVehicleTomahawk` / `USA_Tomahawk` / variants spawn with PRIMARY
 //!   `TomahawkMissileWeapon` (PrimaryDamage **150** / radius **10** +
 //!   SecondaryDamage **50** / radius **25**, AttackRange **350**,
 //!   MinimumAttackRange **100**, ClipReload **7000**ms → 210 frames).
 //! - Fire residual: dual-radius splash (intended + primary/secondary rings).
-//! - PreAttackDelay **250**ms residual honesty (recorded; not full PER_SHOT anim lock).
 //!
-//! Wave 58 residual pack (retail AmericaVehicle.ini / Weapon.ini / WeaponObjects.ini /
-//! Locomotor.ini honesty):
 //! - Missile loft: FuelLifetime **4000**ms → **120**f, InitialVelocity **50**,
 //!   DistanceToTravelBeforeTurning **80**, DistanceToTargetBeforeDiving **100**,
 //!   DistanceToTargetForLock **10**, PreferredHeight **120**, PreferredHeightDamping **0.7**
@@ -22,7 +18,6 @@
 //! - Body MaxHealth **180**, VisionRange **180**, ShroudClearingRange **200**,
 //!   BuildCost **1200**, TomahawkLocomotor Speed **30**
 //!
-//! Fail-closed honesty:
 //! - TomahawkMissile projectile lob residual closed (MissileAI peels + impact splash)
 //! - ScatterRadiusVsInfantry **20** residual miss cone closed (deterministic aim offset)
 //! - Not full CapableOfFollowingWaypoints multi-leg path matrix
@@ -62,7 +57,6 @@ pub const TOMAHAWK_SCATTER_VS_INFANTRY: f32 = 20.0;
 pub const TOMAHAWK_CLIP_SIZE: u32 = 1;
 /// Retail ClipReloadTime 7000ms → 210 frames @ 30 FPS.
 pub const TOMAHAWK_RELOAD_FRAMES: u32 = 210;
-/// Retail PreAttackDelay 250ms → 8 frames @ 30 FPS (honesty residual).
 pub const TOMAHAWK_PRE_ATTACK_FRAMES: u32 = 8;
 /// Residual projectile speed (TomahawkMissileLocomotor Speed = 200).
 pub const TOMAHAWK_PROJECTILE_SPEED: f32 = 200.0;
@@ -169,7 +163,6 @@ pub fn tomahawk_damage_at(distance_from_impact: f32) -> f32 {
     }
 }
 
-/// Residual composite loft frames: fuel lifetime honesty (fail-closed; not full
 /// DistanceToTravelBeforeTurning / dive physics).
 #[cfg(test)]
 pub fn tomahawk_loft_composite_frames() -> u32 {
@@ -182,7 +175,6 @@ pub fn tomahawk_range_legal(distance: f32) -> bool {
     distance >= TOMAHAWK_MIN_RANGE && distance <= TOMAHAWK_RANGE
 }
 
-// --- Wave 58 residual honesty packs ---
 /// Apply TomahawkMissileWeapon ScatterRadiusVsInfantry residual to aim.
 #[cfg(test)]
 pub fn tomahawk_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {

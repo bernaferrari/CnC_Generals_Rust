@@ -557,15 +557,6 @@ impl UnitAIUpdate {
             }
         }
 
-        #[cfg(feature = "allow_surrender")]
-        if let Some(mut pow_ai) = self.runtime.components.pow_truck_ai.take() {
-            let owner_id = get_unit_arc(self.runtime.unit_id)
-                .and_then(|unit| unit.read().ok().map(|guard| guard.get_id()))
-                .unwrap_or(crate::common::INVALID_ID);
-            let _ = pow_ai.update(owner_id, self);
-            self.runtime.components.pow_truck_ai = Some(pow_ai);
-        }
-
         if let Some(mut railed_ai) = self.runtime.components.railed_transport_ai.take() {
             let _ = railed_ai.update(self);
             self.runtime.components.railed_transport_ai = Some(railed_ai);

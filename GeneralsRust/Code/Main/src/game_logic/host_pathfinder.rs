@@ -1,6 +1,5 @@
 //! Host America Pathfinder residual (innate stealth + stealth detector + sniper).
 //!
-//! Residual slice (playability):
 //! - Pathfinder is always a stealth detector residual (`StealthDetectorUpdate`;
 //!   DetectionRange unset → VisionRange = **200**).
 //! - Innate stealth (`StealthUpdate InnateStealth = Yes`) from spawn.
@@ -8,7 +7,6 @@
 //! - Uncloaks while moving; re-cloaks immediately when stopped (StealthDelay = 0).
 //! - PRIMARY `USAPathfinderSniperRifle` (100 dmg / 300 range / 2000 ms).
 //!
-//! Wave 54 residual pack (retail INI honesty):
 //! - SCIENCE_Pathfinder prereq gate residual (SCIENCE_AMERICA + SCIENCE_Rank3)
 //! - StealthUpdate: StealthDelay **0**, InnateStealth **Yes**, Forbidden **MOVING**,
 //!   FriendlyOpacityMin **30%**, Max **80%**, PulseFrequency **500**ms → **15**f,
@@ -20,7 +18,6 @@
 //! - Sniper AP upgrade WeaponBonus DAMAGE **125%** residual
 //! - No pack/unpack (not a SpecialAbility unit residual)
 //!
-//! Fail-closed honesty:
 //! - Not full StealthUpdate pulse / FriendlyOpacity drawable interleave
 //! - Not full IR detector FX / CanDetectWhileGarrisoned matrix beyond residual flags
 //! - Not full SCIENCE purchase UI / command-button prereq graph
@@ -48,7 +45,6 @@ pub const PATHFINDER_AP_DAMAGE_MULT: f32 = 1.25;
 #[cfg(test)]
 pub const PATHFINDER_HAS_PACK_UNPACK: bool = false;
 
-// --- Wave 81 residual deepen (AmericaInfantry.ini Pathfinder body / locomotor) ---
 
 // AutoFindHealingUpdate residual (ModuleTag_04)
 

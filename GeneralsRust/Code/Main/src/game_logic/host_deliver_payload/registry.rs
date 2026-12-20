@@ -10,7 +10,6 @@ pub enum HostDeliverPayloadKind {
     /// America Supply Drop Zone crate cargo plane residual
     /// (`OCL_AmericaSupplyDropZoneCrateDrop`).
     SupplyDropZoneCrate,
-    /// America Paradrop cargo-plane DeliverPayload residual honesty
     /// (`SUPERWEAPON_Paradrop*`). Infantry spawn is owned by host_paradrop.
     AmericaParadrop,
     /// OCLSpecialPower DeliverPayload bomb residual (Daisy/MOAB/A10/Leaflet bomb path).
@@ -66,7 +65,6 @@ impl HostDeliverPayloadKind {
         }
     }
 
-    /// Retail transport template name residual honesty.
     pub fn transport_template(self) -> &'static str {
         match self {
             HostDeliverPayloadKind::SupplyDropZoneCrate => SUPPLY_DROP_CARGO_TRANSPORT,
@@ -76,7 +74,6 @@ impl HostDeliverPayloadKind {
         }
     }
 
-    /// PutInContainer residual honesty (parachute container name).
     pub fn put_in_container(self) -> &'static str {
         match self {
             HostDeliverPayloadKind::SupplyDropZoneCrate => SUPPLY_DROP_PUT_IN_CONTAINER,
@@ -135,7 +132,6 @@ impl HostDeliverPayloadKind {
         }
     }
 
-    /// MaxAttempts residual honesty.
     pub fn max_attempts(self) -> u32 {
         match self {
             HostDeliverPayloadKind::SupplyDropZoneCrate => SUPPLY_DROP_MAX_ATTEMPTS,
@@ -145,7 +141,6 @@ impl HostDeliverPayloadKind {
         }
     }
 
-    /// PreOpenDistance residual honesty.
     pub fn pre_open_distance(self) -> f32 {
         match self {
             HostDeliverPayloadKind::SupplyDropZoneCrate => SUPPLY_DROP_PRE_OPEN_DISTANCE,
@@ -155,7 +150,6 @@ impl HostDeliverPayloadKind {
         }
     }
 
-    /// DeliveryDistance residual honesty.
     pub fn delivery_distance(self) -> f32 {
         match self {
             HostDeliverPayloadKind::SupplyDropZoneCrate => SUPPLY_DROP_DELIVERY_DISTANCE,
@@ -247,9 +241,7 @@ pub struct HostDeliverPayloadMission {
     /// Frame when last payload item is due (stagger complete).
     pub complete_frame: u32,
     pub phase: HostDeliverPayloadPhase,
-    /// Transport template residual honesty (`AmericaJetCargoPlane`).
     pub transport_template: String,
-    /// PutInContainer residual honesty.
     pub put_in_container: String,
     /// Payload template used (or intended) for spawned units.
     pub payload_template: String,
@@ -265,11 +257,8 @@ pub struct HostDeliverPayloadMission {
     pub spawned_payload_ids: Vec<ObjectId>,
     /// BuildingPickup residual cash credited on complete (supply crates).
     pub cash_credited: u32,
-    /// MaxAttempts residual honesty.
     pub max_attempts: u32,
-    /// PreOpenDistance residual honesty.
     pub pre_open_distance: f32,
-    /// DeliveryDistance residual honesty.
     pub delivery_distance: f32,
 }
 
@@ -337,13 +326,9 @@ pub struct HostDeliverPayloadRegistry {
     completed_this_frame: Vec<u32>,
     activated_this_frame: Vec<u32>,
     items_spawned_this_frame: Vec<(u32, ObjectId)>,
-    /// Total cargo flights queued (honesty).
     pub flights_queued: u32,
-    /// Total payload objects spawned across all missions (honesty).
     pub payload_spawned_total: u32,
-    /// Total BuildingPickup residual cash credited via cargo path (honesty).
     pub cash_credited_total: u32,
-    /// Total DropDelay stagger item events (honesty).
     pub stagger_items_total: u32,
     /// AmericaCrateParachute residual chute-open events (OpenDist freefall).
     pub crate_parachute_opens: u32,
@@ -353,25 +338,15 @@ pub struct HostDeliverPayloadRegistry {
     pub parachute_directly_overrides: u32,
     /// Open-chute XZ steps toward DeliverPayload target residual.
     pub parachute_directly_steps: u32,
-    /// CreateAtEdge residual edge-spawn events (honesty).
     pub create_at_edge_spawns: u32,
-    /// DeliveryDistance band entries observed (honesty).
     pub delivery_band_entries: u32,
-    /// Door open residual events (honesty).
     pub door_open_events: u32,
-    /// AmericaCrateParachute bone attach presentation builds (honesty).
     pub crate_bone_attach_builds: u32,
-    /// ConsiderNewApproach residual entries (honesty).
     pub reapproach_events: u32,
-    /// RecoverFromOffMap residual entries (honesty).
     pub off_map_recover_events: u32,
-    /// HeadOffMap residual entries (honesty).
     pub head_off_map_events: u32,
-    /// DropVariance residual apply events (honesty; includes zero-variance supply path).
     pub drop_variance_applies: u32,
-    /// VisiblePayload residual rack drop events (honesty).
     pub visible_payload_drops: u32,
-    /// VisiblePayload residual intervals completed (honesty).
     pub visible_payload_intervals: u32,
 }
 
@@ -781,7 +756,6 @@ impl HostDeliverPayloadRegistry {
         }
     }
 
-    /// Build AmericaCrateParachute bone attach residual presentation and record honesty.
     pub fn build_crate_parachute_attach(
         &mut self,
         para_pos: (f32, f32, f32),
@@ -1020,7 +994,6 @@ impl HostDeliverPayloadRegistry {
         }
     }
 
-    /// AmericaCrateParachute residual honesty (OpenDist chute open observed).
     pub fn record_crate_parachute_open(&mut self) {
         self.crate_parachute_opens = self.crate_parachute_opens.saturating_add(1);
     }
@@ -1037,7 +1010,6 @@ impl HostDeliverPayloadRegistry {
         self.parachute_directly_steps = self.parachute_directly_steps.saturating_add(1);
     }
 
-    /// Apply DropVariance residual to a drop position and record honesty.
     ///
     /// Supply Drop Zone uses zero variance (identity). ClusterMines / CarpetBomb
     /// OCL residual samples axes with variance **> 0**.
@@ -1053,7 +1025,6 @@ impl HostDeliverPayloadRegistry {
         apply_drop_variance_residual(pos, variance, sample_x, sample_y, sample_z)
     }
 
-    /// Run one VisiblePayload residual drop interval on a rack and record honesty.
     pub fn record_visible_payload_interval(
         &mut self,
         rack: &mut HostVisiblePayloadRack,

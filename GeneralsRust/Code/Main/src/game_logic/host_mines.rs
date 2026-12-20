@@ -1,6 +1,5 @@
 //! Host mine / demo-trap / demo-charge residual.
 //!
-//! Residual slice (playability):
 //! - Place land mines (ChinaStandardMine / ClusterMines special power residual)
 //! - Place GLA demo traps (proximity detonation when enemies enter range)
 //!   - Standard: `DemoTrapDetonationWeapon` Primary **600**/r**25** + Secondary **400**/r**50**
@@ -22,7 +21,6 @@
 //!   - TriggerDetonationRange **40**, DetonateWhenKilled **Yes**,
 //!     AutoDetonationWithFriendsInvolved **Yes**, DestructionDelay **1000**ms → **30**f
 //!
-//! Wave 51 residual pack (retail INI honesty):
 //! - DozerMineDisarmingWeapon: AttackRange **5**, PreAttackDelay **1200**ms → **36**f,
 //!   ClipReloadTime **4000**ms → **120**f, ContinueAttackRange **100**
 //! - WorkerMineDisarmingWeapon: AttackRange **5**, PreAttackDelay **1000**ms → **30**f,
@@ -1065,7 +1063,6 @@ pub const CLUSTER_MINES_OCL_TRANSPORT: &str = "ChinaJetCargoPlane";
 pub const CLUSTER_MINES_BOMB_TEMPLATE: &str = "ClusterMinesBomb";
 pub const CLUSTER_MINES_MINE_TEMPLATE: &str = "ChinaClusterMine";
 
-// --- Wave 78: ClusterMines DeliveryDecal / ViewObject / science residual deepen ---
 /// ViewObjectDuration 30000ms → 900 frames @ 30 FPS.
 pub const CLUSTER_MINES_VIEW_OBJECT_DURATION_FRAMES: u32 = 900;
 /// Retail SuperweaponClusterMines ViewObjectRange residual.

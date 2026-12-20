@@ -4,7 +4,7 @@ use super::*;
 use generals_sim::weapon::WeaponSlotType;
 
 impl GameLogic {
-    /// Wave 233: set order target (records host attack/order log residual).
+    /// Set order target (records host attack/order log).
     pub fn unit_command_set_order_target(
         &mut self,
         id: ObjectId,
@@ -35,7 +35,7 @@ impl GameLogic {
         true
     }
 
-    /// Wave 233: stop moving then set order target (enter/gather/dock residual).
+    /// Stop moving then set order target (enter/gather/dock).
     pub fn unit_command_stop_moving_order_target(
         &mut self,
         id: ObjectId,
@@ -144,7 +144,7 @@ impl GameLogic {
         true
     }
 
-    /// Wave 233: set AI attitude residual.
+    /// Set AI attitude.
     pub fn unit_command_set_ai_attitude(
         &mut self,
         id: ObjectId,
@@ -160,7 +160,7 @@ impl GameLogic {
         true
     }
 
-    /// Wave 233: building orientation stamp after under-construction create.
+    /// Building orientation stamp after under-construction create.
     pub fn unit_command_set_orientation(&mut self, id: ObjectId, orientation: f32) -> bool {
         let Some(unit) = self.objects.get_mut(&id) else {
             return false;
@@ -228,7 +228,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Wave 233: return-supplies order target + ReturningResources state.
+    /// Return-supplies order target + ReturningResources state.
     pub fn unit_command_return_supplies(&mut self, id: ObjectId, supply_center: ObjectId) -> bool {
         self.unit_command_return_supplies_with_bones(id, supply_center, None)
     }
@@ -397,7 +397,7 @@ impl GameLogic {
         Ok(true)
     }
 
-    /// Wave 233: waypoint-path prep — stop attack and clear guard anchors.
+    /// Waypoint-path prep — stop attack and clear guard anchors.
     pub fn unit_command_waypoint_path_prep(&mut self, id: ObjectId, as_team: bool) -> bool {
         self.drop_jet_targeters_on_attack_exit(id);
         let Some(unit) = self.objects.get_mut(&id) else {
@@ -426,7 +426,7 @@ impl GameLogic {
         true
     }
 
-    /// Wave 233: remove occupant from container (enter/exit residual).
+    /// Remove occupant from container (enter/exit).
     pub fn unit_command_remove_occupant(
         &mut self,
         container_id: ObjectId,
@@ -513,7 +513,7 @@ impl GameLogic {
         }
     }
 
-    /// Wave 233: exit-unit drop residual (position/contain/target/ai).
+    /// Exit-unit drop (position/contain/target/ai).
     /// C++ OpenContain::exitObjectViaDoor walks ExitStart/End; TransportContain
     /// onRemoving applies GoAggressiveOnExit. Garrison keeps drop_position.
     /// TunnelContain does not override exitObjectViaDoor — execute_exit must
@@ -644,7 +644,7 @@ impl GameLogic {
         true
     }
 
-    /// Wave 233: mine-clearing weapon-set detail residual.
+    /// Mine-clearing weapon-set detail.
     pub fn unit_command_set_mine_clearing_detail(&mut self, id: ObjectId, enabled: bool) -> bool {
         let Some(unit) = self.objects.get_mut(&id) else {
             return false;
@@ -653,7 +653,7 @@ impl GameLogic {
         true
     }
 
-    /// Wave 233: evacuate-on-stop pending flags residual.
+    /// Evacuate-on-stop pending flags.
     pub fn unit_command_set_pending_evacuate(
         &mut self,
         id: ObjectId,
@@ -720,7 +720,7 @@ impl GameLogic {
         true
     }
 
-    /// Wave 233: order target + Entering state (deploy-to-garrison residual).
+    /// Order target + Entering state (deploy-to-garrison).
     pub fn unit_command_order_enter(&mut self, id: ObjectId, target_id: ObjectId) -> bool {
         if self.unit_refuses_ai_orders(id) {
             return false;
@@ -746,7 +746,7 @@ impl GameLogic {
         true
     }
 
-    /// Wave 233: set weapon-set flag residual.
+    /// Set weapon-set flag.
     pub fn unit_command_set_weapon_set_flag(
         &mut self,
         id: ObjectId,
@@ -770,7 +770,7 @@ impl GameLogic {
         true
     }
 
-    /// Wave 233: surrender residual.
+    /// Set surrendered state.
     pub fn unit_command_set_surrendered(&mut self, id: ObjectId, surrendered: bool) -> bool {
         let Some(unit) = self.objects.get_mut(&id) else {
             return false;
@@ -785,7 +785,7 @@ impl GameLogic {
         true
     }
 
-    /// Wave 233: set AI state if alive.
+    /// Set AI state if alive.
     pub fn unit_command_set_ai_state(
         &mut self,
         id: ObjectId,
@@ -830,7 +830,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Wave 233: weapon fire at object/location residual.
+    /// Weapon fire at object/location.
     pub fn unit_command_fire_weapon(
         &mut self,
         id: ObjectId,
@@ -887,7 +887,7 @@ impl GameLogic {
         }
     }
 
-    /// Wave 233: infantry go-prone residual.
+    /// Infantry go-prone.
     pub fn unit_command_go_prone(&mut self, id: ObjectId, prone_secs: f32) -> bool {
         if self.unit_refuses_ai_orders(id) {
             return false;
@@ -913,7 +913,7 @@ impl GameLogic {
         true
     }
 
-    /// Wave 233: emoticon residual.
+    /// Set emoticon.
     pub fn unit_command_set_emoticon(
         &mut self,
         id: ObjectId,
@@ -931,7 +931,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Wave 233: weapon lock residual.
+    /// Set weapon lock.
     /// Unbound fixture lane only: PRIMARY=detonate, SECONDARY=proximity,
     /// TERTIARY=manual. Admitted DemoTrapUpdate modules observe the real
     /// selected slot on their next scheduled update instead.
@@ -985,7 +985,7 @@ impl GameLogic {
         Ok(locked)
     }
 
-    /// Wave 233: release weapon lock residual.
+    /// Release weapon lock.
     pub fn unit_command_release_weapon_lock(
         &mut self,
         id: ObjectId,
@@ -1002,7 +1002,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Wave 233: switch weapons residual.
+    /// Switch weapons.
     pub fn unit_command_switch_weapons(&mut self, id: ObjectId) -> bool {
         let Some(unit) = self.objects.get_mut(&id) else {
             return false;
@@ -1088,7 +1088,7 @@ impl GameLogic {
         true
     }
 
-    /// Wave 233: queue upgrade on producer building residual.
+    /// Queue upgrade on producer building.
     pub fn unit_command_building_add_upgrade_to_queue(
         &mut self,
         id: ObjectId,
@@ -1148,7 +1148,7 @@ impl GameLogic {
             .unwrap_or(true)
     }
 
-    /// Wave 233: remove upgrade entry from producer production queue.
+    /// Remove upgrade entry from producer production queue.
     pub fn unit_command_building_remove_upgrade_from_queue(
         &mut self,
         id: ObjectId,
@@ -1256,14 +1256,13 @@ impl GameLogic {
         false
     }
 
-    /// Wave 227: world position probe without exposing `&Object` to engine dual-read paths.
+    /// World position probe without exposing `&Object`.
     #[inline]
     pub fn object_position(&self, id: ObjectId) -> Option<glam::Vec3> {
         self.objects.get(&id).map(|o| o.get_position())
     }
 
-    /// Wave 224: host residual — force-complete an under-construction structure
-    /// (train/construct producer path). Authority mutation owned by GameLogic.
+    /// Force-complete an under-construction structure (train/construct producer path).
     /// C++ completion (DozerAIUpdate.cpp:536-561 / BuildAssistant.cpp:361-418)
     /// never writes max health; persist scaffold damage.
     pub fn force_complete_construction(&mut self, id: ObjectId) -> bool {
@@ -1275,8 +1274,7 @@ impl GameLogic {
         true
     }
 
-    /// Wave 224: host residual — ensure barracks `building_data` for force-picked
-    /// producers so production queue identity is honest without engine dual-scan.
+    /// Ensure barracks `building_data` for force-picked producers.
     pub fn ensure_barracks_building_data(&mut self, id: ObjectId) -> bool {
         let Some(obj) = self.objects.get_mut(&id) else {
             return false;
@@ -1289,18 +1287,15 @@ impl GameLogic {
                 .unwrap_or(true);
         let name_ok = obj.template_name.to_ascii_lowercase().contains("barracks")
             || obj.is_kind_of(KindOf::FSBarracks);
-        // Wave 834: also accept force-complete residual producers that already
-        // look like infantry factories (Barracks building_type stamp only).
         if need_bd && name_ok {
-            // Mirror engine residual: stamp Barracks building_data when missing/mismatched.
+            // Stamp Barracks building_data when missing/mismatched.
             obj.building_data = Some(BuildingData::new(BuildingType::Barracks));
             return true;
         }
         false
     }
 
-    /// Wave 834: force-stamp Barracks building_data for auto_target train residual
-    /// when the producer is already known (host spawn / force-complete path).
+    /// Force-stamp Barracks building_data when the producer is already known.
     pub fn force_ensure_barracks_building_data(&mut self, id: ObjectId) -> bool {
         let Some(obj) = self.objects.get_mut(&id) else {
             return false;
@@ -1311,7 +1306,7 @@ impl GameLogic {
         true
     }
 
-    /// Wave 225: clear movement path / target on a unit (host residual).
+    /// Clear movement path / target on a unit.
     pub fn clear_unit_movement_path(&mut self, id: ObjectId) -> bool {
         let Some(obj) = self.objects.get_mut(&id) else {
             return false;
@@ -1325,7 +1320,7 @@ impl GameLogic {
         true
     }
 
-    /// Wave 225: adjust guard radius residual on a unit. Returns new radius when applied.
+    /// Adjust guard radius on a unit. Returns new radius when applied.
     pub fn adjust_unit_guard_radius(&mut self, id: ObjectId, delta: f32) -> Option<f32> {
         let obj = self.objects.get_mut(&id)?;
         let guarding = matches!(

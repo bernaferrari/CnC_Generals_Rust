@@ -1,12 +1,9 @@
 //! Host America Comanche combat residual (20mm + anti-tank + rocket pods).
 //!
-//! Residual slice (playability):
 //! - PRIMARY `Comanche20mmCannonWeapon` residual: PrimaryDamage **6** / radius **0**
 //!   (intended-only), range **200**, Delay **100**ms → 3 frames. AntiAirborneInfantry
-//!   residual (can_target_air honesty for infantry AA residual).
 //! - SECONDARY `ComancheAntiTankMissileWeapon` residual at spawn:
 //!   Primary **50**/r**5** + Secondary **30**/r**25**, range **200**,
-//!   Delay **500**ms → 15 frames, ClipSize **4** honesty (ClipReload 15000ms fail-closed).
 //! - `Upgrade_ComancheRocketPods` research equips the real TERTIARY
 //!   `ComancheRocketPodWeapon` while preserving the SECONDARY anti-tank missile:
 //!   Primary **30**/r**5** + Secondary **10**/r**40**, ClipSize **20**, Delay **200**ms,
@@ -16,7 +13,6 @@
 //!   FIRE_WEAPON at position (NEED_TARGET_POS); host residual uses tertiary
 //!   slot + AttackingGround / active_weapon_slot lock.
 //!
-//! Fail-closed honesty:
 //! - Not full WeaponSet condition/auto-choose matrix beyond explicit primary,
 //!   secondary, and tertiary host slots
 //! - ComancheRocketPodRocket projectile + ScatterTarget offset residual closed
@@ -66,7 +62,6 @@ pub const COMANCHE_AT_SECONDARY_RADIUS: f32 = 25.0;
 pub const COMANCHE_AT_RANGE: f32 = 200.0;
 /// Retail DelayBetweenShots 500ms → 15 frames @ 30 FPS.
 pub const COMANCHE_AT_DELAY_FRAMES: u32 = 15;
-/// Retail ClipSize honesty.
 pub const COMANCHE_AT_CLIP_SIZE: u32 = 4;
 /// Retail ClipReloadTime 15000ms in seconds.
 pub const COMANCHE_AT_CLIP_RELOAD_SECS: f32 = 15.0;
@@ -195,7 +190,6 @@ pub fn comanche_cannon_weapon() -> Weapon {
         ammo: None,
         clip_size: 0,
         clip_reload_time: 0.0,
-        // Retail AntiAirborneInfantry = Yes (infantry AA residual honesty).
         can_target_air: true,
         can_target_ground: true,
         projectile_speed: 999_999.0,
@@ -421,7 +415,6 @@ mod tests {
         assert!(!in_radius_2d((0.0, 0.0), (50.0, 0.0), 40.0));
     }
 
-    /// Wave 49: ClipSize **20** + ScatterTargetScalar **50** residual honesty.
     #[test]
     fn comanche_rocket_pod_scatter_clip_behavior() {
         assert_eq!(ROCKET_POD_CLIP_SIZE, 20);

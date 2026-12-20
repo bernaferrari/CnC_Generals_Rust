@@ -1081,6 +1081,56 @@ mod in_game_ui_eva_ownership_tests {
         assert!(TheInGameUI::take_world_animations(None).is_empty());
     }
 
+    fn format_cpp_integer_template(template: &str, amount: u32) -> Option<String> {
+        let amount = amount.to_string();
+        let mut output = String::with_capacity(template.len() + amount.len());
+        let mut chars = template.chars().peekable();
+        let mut replaced = false;
+
+        while let Some(ch) = chars.next() {
+            if ch != '%' {
+                output.push(ch);
+                continue;
+            }
+
+            if matches!(chars.peek(), Some('%')) {
+                chars.next();
+                output.push('%');
+                continue;
+            }
+
+            let mut specifier = String::from("%");
+            while let Some(next) = chars.next() {
+                specifier.push(next);
+                if matches!(next, 'd' | 'i' | 'u') {
+                    output.push_str(&amount);
+                    replaced = true;
+                    break;
+                }
+                if !matches!(next, '-' | '+' | ' ' | '#' | '0' | '1'..='9' | '.') {
+                    output.push_str(&specifier);
+                    break;
+                }
+            }
+        }
+
+        replaced.then_some(output)
+    }
+
+    fn format_cash_template(template: &str, amount: u32, fallback_prefix: &str) -> String {
+        format_cpp_integer_template(template, amount)
+            .unwrap_or_else(|| format!("{fallback_prefix}${amount}"))
+    }
+
+    /// `GUI:AddCash` from TheGameText of the engine that owns `object`.
+    fn format_add_cash(object: &crate::object::Object, amount: u32) -> String {
+        format_cash_template(
+            &TheGameText::fetch_for(object, "GUI:AddCash"),
+            amount,
+            "+",
+        )
+    }
+
     #[test]
     fn object_text_messages_and_floating_text_use_its_own_world() {
         // C++ TheGameText / TheInGameUI of the engine that owns the Object,
@@ -1106,7 +1156,7 @@ mod in_game_ui_eva_ownership_tests {
         );
         with_world_services(&b, || {
             assert_eq!(
-                crate::object::collide::crate_collide::format_add_cash(&object, 5),
+                format_add_cash(&object, 5),
                 "A+$5"
             );
             TheInGameUI::display_message_for(&object, "owned");

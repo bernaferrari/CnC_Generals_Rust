@@ -2,7 +2,6 @@
 //! capture building / power plant energy / command center.
 //!
 //! Host-testable INI residual packs for core base-economy structures and the
-//! production/capture loops that make skirmish playable. Orthogonal to Wave 82
 //! enum tables.
 //!
 //! Sources (retail ZH INI):
@@ -27,7 +26,6 @@
 //! - Not full CaptureBuilding BinaryDataStream / ActionManager edge matrix
 //! - Not full PowerPlantUpgrade model-condition rod draw / OverchargeBehavior
 //! - Not full CommandCenter radar-extend / PreorderCreate / grant-upgrade radar
-//! - Shell `playable_claim` stays false; network deferred
 
 use crate::game_logic::buildings::DEFAULT_PRODUCTION_QUEUE_LIMIT;
 
@@ -533,7 +531,6 @@ pub const COMMAND_CENTER_HEAL_RANGE: f32 = 500.0;
 #[cfg(test)]
 pub const COMMAND_CENTER_HEAL_AMOUNT_PER_FRAME: f32 = 0.01;
 
-/// KindOf residual token honesty for command centers.
 #[cfg(test)]
 pub const COMMAND_CENTER_KINDOF_TOKENS: &[&str] = &[
     "STRUCTURE",

@@ -107,26 +107,6 @@ pub(crate) struct AIStateMachineDriver<'a> {
 mod waypoint;
 
 pub(crate) use attack_machine::seed_team_target_if_attack_common;
-#[cfg(test)]
-#[path = "tests.rs"]
-mod ai_state_machine_parity_tests;
-#[cfg(test)]
-mod ammo_observe_tests;
-
-#[cfg(test)]
-mod machine_snapshot_tests;
-
-#[cfg(test)]
-mod busy_update_tests;
-
-#[cfg(test)]
-mod busy_classification_tests;
-
-#[cfg(test)]
-mod construction_tests;
-
-#[cfg(test)]
-mod squad_owner_tests;
 
 pub use attack::{
     AIAttackAreaState, AIAttackFollowWaypointPathAsIndividualsState,

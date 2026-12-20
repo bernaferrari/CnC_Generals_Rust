@@ -66,8 +66,10 @@ impl GameLogic {
                         .map(|shooter| shooter.is_helix_transport)
                         .unwrap_or(false)
                 {
+                    #[cfg(test)] {
                     self.helix_minigun_residual_units_hit =
                         self.helix_minigun_residual_units_hit.saturating_add(1);
+                    }
                 }
                 if result.destroyed {
                     log::debug!(

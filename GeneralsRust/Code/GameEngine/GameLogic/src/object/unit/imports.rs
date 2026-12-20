@@ -48,8 +48,6 @@ pub(super) use crate::object::{Object, TriggerInfo};
 pub(super) use crate::path::{PATHFIND_CELL_SIZE_F, PATHFIND_CLOSE_ENOUGH, PathfindMap, Waypoint};
 pub(super) use crate::physics::GRAVITY;
 pub(super) use crate::player::PlayerIndex;
-#[cfg(feature = "allow_surrender")]
-pub(super) use crate::pow_truck_ai_update::{POWTruckAIUpdate, POWTruckAIUpdateData};
 pub(super) use crate::supply_system::{SupplyTruckAIUpdate, WorkerAIUpdate};
 pub(super) use crate::team::Team;
 pub(super) use crate::upgrade::center::get_upgrade_center;

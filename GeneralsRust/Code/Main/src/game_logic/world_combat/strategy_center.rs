@@ -290,8 +290,10 @@ impl GameLogic {
                 if turret_enabled {
                     self.notify_turret_fired(defense_id);
                 }
+                #[cfg(test)] {
                 self.base_defense_residual_fires =
                     self.base_defense_residual_fires.saturating_add(1);
+                }
                 // C++ continuous fire lives on the weapon discharge itself, so
                 // the authored-rule path must ramp the structure gattling too
                 // (GattlingWeaponFire applies on every accepted shot).
@@ -304,11 +306,15 @@ impl GameLogic {
                 }
                 if is_patriot {
                     if target_is_air {
+                        #[cfg(test)] {
                         self.patriot_residual_aa_fires =
                             self.patriot_residual_aa_fires.saturating_add(1);
+                        }
                     } else {
+                        #[cfg(test)] {
                         self.patriot_residual_ground_fires =
                             self.patriot_residual_ground_fires.saturating_add(1);
+                        }
                     }
                 }
             }
@@ -554,15 +560,17 @@ impl GameLogic {
             );
         }
 
-        self.base_defense_residual_fires = self.base_defense_residual_fires.saturating_add(1);
+        #[cfg(test)] { self.base_defense_residual_fires = self.base_defense_residual_fires.saturating_add(1); }
 
         // Per-structure residual honesty counters.
         if is_patriot {
             if slot == air_slot {
-                self.patriot_residual_aa_fires = self.patriot_residual_aa_fires.saturating_add(1);
+                #[cfg(test)] { self.patriot_residual_aa_fires = self.patriot_residual_aa_fires.saturating_add(1); }
             } else {
+                #[cfg(test)] {
                 self.patriot_residual_ground_fires =
                     self.patriot_residual_ground_fires.saturating_add(1);
+                }
             }
         }
         if is_tunnel {
@@ -623,8 +631,10 @@ impl GameLogic {
             return Ok(());
         }
 
+        #[cfg(test)] {
         self.patriot_assist_residual_requests =
             self.patriot_assist_residual_requests.saturating_add(1);
+        }
 
         // C++ Weapon.cpp:2865–2893 checks the distance to the requester.
         // The AI attack owns the distance to the eventual victim.
@@ -692,8 +702,10 @@ impl GameLogic {
                 assist,
                 assistant_laser,
             ));
+            #[cfg(test)] {
             self.patriot_assist_residual_accepts =
                 self.patriot_assist_residual_accepts.saturating_add(1);
+            }
             // The original creates the feedback before the incoming shot
             // can kill the victim or another request can replace the order.
             self.spawn_assist_feedback(assistant_id, requester_id, victim_id, effects)?;
@@ -829,12 +841,15 @@ impl GameLogic {
                 presentation_effects,
             ).unwrap_or(false);
             if attacked {
+                #[cfg(test)] {
                 self.base_defense_residual_fires =
                     self.base_defense_residual_fires.saturating_add(1);
+                }
             }
         }
     }
 
+    #[cfg(test)]
     /// Residual honesty counter: base-defense auto-fire residual shots.
     pub fn base_defense_residual_fires(&self) -> u32 {
         self.base_defense_residual_fires
@@ -916,7 +931,7 @@ impl GameLogic {
             expires_at: expires,
         }));
         let _ = to_id;
-        self.weapon_laser_beams_spawned = self.weapon_laser_beams_spawned.saturating_add(1);
+        #[cfg(test)] { self.weapon_laser_beams_spawned = self.weapon_laser_beams_spawned.saturating_add(1); }
         Some(bid)
     }
 
@@ -1162,8 +1177,10 @@ impl GameLogic {
                                             .with_priority(160),
                                     );
                                 }
+                                #[cfg(test)] {
                                 self.point_defense_residual_intercepts =
                                     self.point_defense_residual_intercepts.saturating_add(1);
+                                }
                             }
                             // PointDefenseLaserUpdate.cpp:192-198 assigns the reload
                             // after fireWeapon even when WeaponTemplate::fireWeaponTemplate
@@ -1203,26 +1220,31 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// Residual honesty counter: PDL intercept residual shots.
     pub fn point_defense_residual_intercepts(&self) -> u32 {
         self.point_defense_residual_intercepts
     }
 
+    #[cfg(test)]
     /// Residual honesty counter: neutron shell blasts.
     pub fn neutron_shell_residual_blasts(&self) -> u32 {
         self.neutron_shell_residual_blasts
     }
 
+    #[cfg(test)]
     /// Residual honesty counter: rocket-pod area attacks.
     pub fn comanche_rocket_pod_residual_area_attacks(&self) -> u32 {
         self.comanche_rocket_pod_residual_area_attacks
     }
 
+    #[cfg(test)]
     /// Residual honesty counter: Sentry auto-fire residual shots.
     pub fn sentry_drone_residual_auto_fires(&self) -> u32 {
         self.sentry_drone_residual_auto_fires
     }
 
+    #[cfg(test)]
     /// Residual honesty counter: Sentry detector residual reveals.
     pub fn sentry_drone_residual_detects(&self) -> u32 {
         self.sentry_drone_residual_detects

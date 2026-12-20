@@ -681,7 +681,6 @@ pub struct HostUpgradeResearch {
     pub units_affected: u32,
     /// Producer building (optional residual).
     pub source_object: Option<ObjectId>,
-    /// Wave 79: cash supplies paid at QueueUpgrade (retail cost residual application).
     #[serde(default)]
     pub build_cost_paid: u32,
     /// Resolved Upgrade.ini BuildTime → frames for this queued research.
@@ -698,7 +697,6 @@ fn default_residual_research_frames() -> u32 {
     1
 }
 
-/// Host registry of upgrade research queue/complete for honesty + residual apply.
 #[derive(Debug, Clone, Default)]
 pub struct HostUpgradeRegistry {
     next_id: u32,
@@ -839,7 +837,6 @@ impl HostUpgradeRegistry {
         id
     }
 
-    /// Wave 79: record actual cash paid at QueueUpgrade (retail cost application).
     pub fn set_build_cost_paid(&mut self, name: &str, player_id: u32, cost: u32) {
         let key = (player_id, normalize_upgrade_identity(name));
         if let Some(&id) = self.pending_index.get(&key) {

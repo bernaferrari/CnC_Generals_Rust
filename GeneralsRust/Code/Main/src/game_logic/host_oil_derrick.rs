@@ -90,7 +90,7 @@ pub(crate) fn auto_deposit_values(
     legacy_fallback: AutoDepositValues,
 ) -> AutoDepositValues {
     let Some(data) = template.authored_module_data::<
-        gamelogic::object::behavior::AutoDepositUpdateModuleData,
+        generals_sim::object::auto_deposit_update::AutoDepositUpdateModuleData,
     >("AutoDepositUpdate") else {
         return legacy_fallback;
     };
@@ -112,7 +112,7 @@ pub(crate) fn auto_deposit_upgraded_supply_boost(
     mut has_upgrade: impl FnMut(&str) -> bool,
 ) -> i32 {
     if let Some(data) = template.authored_module_data::<
-        gamelogic::object::behavior::AutoDepositUpdateModuleData,
+        generals_sim::object::auto_deposit_update::AutoDepositUpdateModuleData,
     >("AutoDepositUpdate") {
         return data
             .upgrade_boost

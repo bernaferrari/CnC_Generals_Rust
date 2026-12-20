@@ -1,19 +1,15 @@
 //! Host China Overlord / Emperor main gun residual (dual-radius shell + Uranium).
 //!
-//! Residual slice (playability):
 //! - `ChinaTankOverlord` / general variants + `Tank_ChinaTankEmperor` spawn with
 //!   PRIMARY `OverlordTankGun` (PrimaryDamage **80** / radius **5** +
 //!   SecondaryDamage **20** / radius **10**, AttackRange **175**,
-//!   ClipReload **2000**ms → 60 frames; ClipSize **2** honesty).
 //! - Fire residual: dual-radius splash (intended + primary/secondary rings).
 //! - Uranium Shells PLAYER_UPGRADE residual (`Upgrade_ChinaUraniumShells`):
 //!   WeaponBonus DAMAGE **125%** on primary + secondary rings (100 / 25).
 //! - Portable gattling addon residual remains exclusive fire path when installed
 //!   (host_overlord_addons); primary damage still reads weapon residual.
 //!
-//! Wave 63 residual pack (retail INI honesty):
 //! - Gun residual: Primary **80**/r**5** + Secondary **20**/r**10**, range **175**,
-//!   ClipSize **2**, DelayBetweenShots **300**ms → **9**f (honesty),
 //!   ClipReload **2000**ms → **60**f, ScatterRadiusVsInfantry **10**,
 //!   DamageType **ARMOR_PIERCING**, Projectile **OverlordTankShell**,
 //!   FireFX **WeaponFX_GenericTankGunNoTracer**,
@@ -21,10 +17,8 @@
 //! - Uranium residual: Upgrade_ChinaUraniumShells DAMAGE **125%** → **100**/**25**.
 //! - Body residual: MaxHealth **1100**, Vision **150**, Shroud **200**, BuildCost **2000**,
 //!   BuildTime **20**s → **600**f, TransportSlotCount **3**.
-//! - Nuclear Tanks residual name honesty: Upgrade_ChinaNuclearTanks +
 //!   NuclearTankDeathWeapon (fail-closed not full death weapon matrix).
 //!
-//! Fail-closed honesty:
 //! - Not full ClipSize=2 DelayBetweenShots 300ms dual-volley cadence matrix
 //! - OverlordTankShell DumbProjectile Bezier flight residual closed
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
@@ -48,9 +42,7 @@ pub const OVERLORD_TANK_GUN: &str = "OverlordTankGun";
 pub const TANK_OVERLORD_TANK_GUN: &str = "Tank_OverlordTankGun";
 /// Retail Upgrade_ChinaUraniumShells (WeaponBonusUpgrade → PLAYER_UPGRADE).
 pub const UPGRADE_CHINA_URANIUM_SHELLS: &str = "Upgrade_ChinaUraniumShells";
-/// Retail Upgrade_ChinaNuclearTanks residual name honesty.
 pub const UPGRADE_CHINA_NUCLEAR_TANKS: &str = "Upgrade_ChinaNuclearTanks";
-/// Retail NuclearTankDeathWeapon residual name honesty.
 pub const NUCLEAR_TANK_DEATH_WEAPON: &str = "NuclearTankDeathWeapon";
 
 /// Retail PrimaryDamage base.
@@ -66,13 +58,10 @@ pub const OVERLORD_SECONDARY_RADIUS: f32 = 10.0;
 /// Retail AttackRange.
 pub const OVERLORD_RANGE: f32 = 175.0;
 /// Retail ClipReloadTime 2000ms → 60 frames @ 30 FPS (sustained fire residual).
-/// ClipSize=2 / DelayBetweenShots 300ms dual-volley cadence is honesty-only.
 pub const OVERLORD_RELOAD_FRAMES: u32 = 60;
-/// Retail ClipSize residual honesty.
 pub const OVERLORD_CLIP_SIZE: u32 = 2;
 /// Retail WeaponSpeed residual (shell flight residual; host hits residual-instant).
 pub const OVERLORD_PROJECTILE_SPEED: f32 = 300.0;
-/// Retail ScatterRadiusVsInfantry residual (honesty only).
 #[cfg(test)]
 pub const OVERLORD_SCATTER_VS_INFANTRY: f32 = 10.0;
 
@@ -180,7 +169,6 @@ pub fn overlord_gun_weapon(has_uranium: bool) -> Weapon {
         reload_time: delay_frames_to_reload_secs(OVERLORD_RELOAD_FRAMES),
         last_fire_time: 0.0,
         last_fire_frame: 0,
-        // ClipSize honesty residual (not full dual-shot cadence).
         ammo: Some(OVERLORD_CLIP_SIZE),
         clip_size: 0,
         clip_reload_time: 0.0,
@@ -216,7 +204,6 @@ pub fn overlord_damage_at(distance_from_impact: f32, has_uranium: bool) -> f32 {
     }
 }
 
-// --- Wave 63 residual honesty packs ---
 /// Apply OverlordTankGun ScatterRadiusVsInfantry residual to aim.
 #[cfg(test)]
 pub fn overlord_scatter_aim(

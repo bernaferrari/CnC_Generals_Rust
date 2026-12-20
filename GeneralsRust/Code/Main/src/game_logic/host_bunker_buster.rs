@@ -1,6 +1,5 @@
 //! Host America Bunker Buster residual (Stealth Fighter + Upgrade_AmericaBunkerBusters).
 //!
-//! Residual slice (playability):
 //! - `Upgrade_AmericaBunkerBusters` research tags residual Stealth Fighters
 //!   (C++ BunkerBusterBehavior::UpgradeRequired on StealthJetMissile).
 //! - Combat impact on a structure with residual bunker-buster capability:
@@ -10,7 +9,6 @@
 //! - Optional KILL_GARRISONED residual (MicrowaveTankBuildingClearer style):
 //!   kill `floor(damage)` occupants without requiring the upgrade.
 //!
-//! Wave 66 residual pack (retail AmericaAir.ini / Weapon.ini / WeaponObjects.ini):
 //! - Missile residual: StealthJetMissileWeapon PrimaryDamage **100** / radius **5** /
 //!   range **220** / min **60** / Delay **200**ms → **6**f / ClipSize **2** /
 //!   ClipReload **8000**ms → **240**f / DamageType STEALTHJET_MISSILES.
@@ -20,7 +18,6 @@
 //! - Stealth Fighter body residual: MaxHealth **120**, Vision **180**, Shroud **300**,
 //!   BuildCost **1600**, BuildTime **25**s → **750**f, SCIENCE_StealthFighter.
 //!
-//! Fail-closed honesty:
 //! - Not full BunkerBusterBehavior seismic sim path
 //! - StealthJetMissile projectile residual closed via host_stealth_fighter spawn path
 //! - Not full MissileAIUpdate seeker / crash-through bone FX matrix
@@ -177,7 +174,6 @@ pub fn kill_garrisoned_count(damage_amount: f32, contained_count: usize) -> usiz
     kills.min(contained_count)
 }
 
-/// Host residual honesty counters for bunker buster / kill-garrisoned.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostBunkerBusterRegistry {
     /// Successful bunker-buster residual impacts (upgrade path).

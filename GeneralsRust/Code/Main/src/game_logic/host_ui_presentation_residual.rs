@@ -1,7 +1,6 @@
 //! Wave 91 residual peels: Tooltip / HelpBox / Message / EVA / Video names /
 //! mission briefing residual.
 //!
-//! Orthogonal UI presentation residual packs for host honesty. Freezes retail
 //! ZH INI + C++ residual constants used by mouse tooltips, ControlBar help box
 //! (ControlBarPopupDescription), in-game messages, EVA speech enum, Video.ini
 //! name tables (not codec), and Campaign.ini mission briefing residual.
@@ -21,7 +20,6 @@
 //! - Not full Eva speech Miles playback residual
 //! - Not full Bink video codec / stream decode residual
 //! - Not full LoadScreen objective GPU / briefing voice playback residual
-//! - Shell `playable_claim` stays false; network deferred
 
 // ---------------------------------------------------------------------------
 // Shared logic-frame residual

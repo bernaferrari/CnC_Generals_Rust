@@ -1,6 +1,5 @@
 //! Host America Microwave Tank residual (disable buildings + clear garrison).
 //!
-//! Residual slice (playability):
 //! - AmericaTankMicrowave / *Microwave* residual sources continuously subdue
 //!   enemy/neutral structures they are actively attacking within residual
 //!   MicrowaveTankBuildingDisabler AttackRange **200** (SUBDUAL_BUILDING →
@@ -10,7 +9,6 @@
 //!   is applied via the existing combat path (`host_bunker_buster` clearer
 //!   residual): floor(damage) occupants killed, no structure HP damage.
 //!
-//! Wave 55 residual pack (retail Weapon.ini honesty):
 //! - Cook radius residual: BuildingDisabler AttackRange **200**, clearer **125**,
 //!   Emitter self-field PrimaryDamageRadius **100** / dmg **8**
 //! - Disable residual: PrimaryDamage **50** SUBDUAL_BUILDING, Delay **100**ms → **3**f,
@@ -20,7 +18,6 @@
 //! - Weapon residual: clearer PrimaryDamage **1** KILL_GARRISONED, Delay **100**ms,
 //!   emitter Delay **250**ms → **8**f, DamageType MICROWAVE / DeathType BURNED
 //!
-//! Fail-closed honesty:
 //! - MicrowaveDisableStream laser attach residual closed (LaserName + WEAPON02 bone)
 //! - Not full vehicle disabler (retail WeaponSet has VehicleDisabler commented out)
 //! - Not network microwave replication (network deferred)
@@ -203,7 +200,6 @@ pub fn microwave_emitter_damage_at(distance: f32) -> f32 {
     }
 }
 
-/// Host residual honesty counters for microwave tank.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostMicrowaveRegistry {
     /// Times residual applied DISABLED_SUBDUED to a structure (new grants).
@@ -212,17 +208,11 @@ pub struct HostMicrowaveRegistry {
     pub disable_ticks: u32,
     /// Structures currently cooked at last update (diagnostic).
     pub currently_disabled: u32,
-    /// Wave 55: residual disabler weapon pulses booked.
     pub disable_weapon_pulses: u32,
-    /// Wave 55: residual clearer shots booked.
     pub clear_shots: u32,
-    /// Wave 55: residual emitter field ticks booked.
     pub emitter_ticks: u32,
-    /// Wave residual: MicrowaveDisableStream laser beams spawned.
     pub laser_beams_spawned: u32,
-    /// Wave residual: emitter field damage applications.
     pub emitter_damage_applications: u32,
-    /// Wave 55: ally filter rejections (would-be ally cook blocked).
     pub ally_filter_rejects: u32,
 }
 

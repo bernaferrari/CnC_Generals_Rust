@@ -109,8 +109,10 @@ impl GameLogic {
                 self.frame,
                 LASER_GUIDED_BEAM_LIFETIME_FRAMES,
             ));
+        #[cfg(test)] {
         self.missile_defender_laser_beams_spawned =
             self.missile_defender_laser_beams_spawned.saturating_add(1);
+        }
         Some(bid)
     }
 
@@ -445,9 +447,11 @@ impl GameLogic {
                 }
                 let _ = self.engage_target_decision_aware(object_id, channel.target_id);
             }
+            #[cfg(test)] {
             self.missile_defender_residual_laser_specials = self
                 .missile_defender_residual_laser_specials
                 .saturating_add(1);
+            }
             // PersistentPrepTime 500ms keeps the beam and re-triggers.
             let mut persist = crate::game_logic::host_hero_abilities::LeftoverSaChannel::new(
                 LeftoverSaKind::LaserGuided,
@@ -862,9 +866,11 @@ impl GameLogic {
             let _ = self.mark_object_for_destruction_with_effects(id, killer, presentation_effects);
         }
 
+        #[cfg(test)] {
         self.comanche_rocket_pod_residual_area_attacks = self
             .comanche_rocket_pod_residual_area_attacks
             .saturating_add(1);
+        }
 
         self.queue_audio_event(
             AudioEventRequest::new(ROCKET_POD_AUDIO)
@@ -1011,8 +1017,10 @@ impl GameLogic {
             self.stop_attack_decision_aware(sentry_id);
         }
 
+        #[cfg(test)] {
         self.sentry_drone_residual_auto_fires =
             self.sentry_drone_residual_auto_fires.saturating_add(1);
+        }
         Ok(())
     }
 
@@ -1228,16 +1236,22 @@ impl GameLogic {
         // Object::giveUpgrade's job before the creation module fires.
         match kind {
             SlaveDroneKind::Scout => {
+                #[cfg(test)] {
                 self.scout_drone_residual_attaches =
                     self.scout_drone_residual_attaches.saturating_add(1);
+                }
             }
             SlaveDroneKind::Hellfire => {
+                #[cfg(test)] {
                 self.hellfire_drone_residual_attaches =
                     self.hellfire_drone_residual_attaches.saturating_add(1);
+                }
             }
             SlaveDroneKind::Battle => {
+                #[cfg(test)] {
                 self.battle_drone_residual_attaches =
                     self.battle_drone_residual_attaches.saturating_add(1);
+                }
             }
         }
 

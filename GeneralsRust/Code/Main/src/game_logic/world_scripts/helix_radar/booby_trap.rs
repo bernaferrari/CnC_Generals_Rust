@@ -175,7 +175,7 @@ impl GameLogic {
                         .name
                         .as_str()
                         .eq_ignore_ascii_case("StickyBombUpdate")
-                        && module.data.is::<gamelogic::object::behavior::StickyBombUpdateModuleData>()
+                        && module.data.is::<generals_sim::object::sticky_bomb_update::StickyBombUpdateModuleData>()
                 })
             })
     }
@@ -199,7 +199,7 @@ impl GameLogic {
                 }
                 let guard = module.data.read();
                 let data = guard
-                    .downcast_ref::<gamelogic::object::behavior::StickyBombUpdateModuleData>()?;
+                    .downcast_ref::<generals_sim::object::sticky_bomb_update::StickyBombUpdateModuleData>()?;
                 Some((
                     data.geometry_based_damage_weapon_name.clone(),
                     data.geometry_based_damage_fx.clone(),
@@ -426,7 +426,7 @@ impl GameLogic {
                         .eq_ignore_ascii_case("StickyBombUpdate"))
                     .then(|| {
                         module.data.read()
-                            .downcast_ref::<gamelogic::object::behavior::StickyBombUpdateModuleData>()
+                            .downcast_ref::<generals_sim::object::sticky_bomb_update::StickyBombUpdateModuleData>()
                             .map(|data| data.offset_z)
                     })
                     .flatten()

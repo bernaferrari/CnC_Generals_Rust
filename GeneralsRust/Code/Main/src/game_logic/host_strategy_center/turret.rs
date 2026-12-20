@@ -16,7 +16,6 @@ pub const STRATEGY_CENTER_GUN_RANGE: f32 = 400.0;
 pub const STRATEGY_CENTER_GUN_MIN_RANGE: f32 = 100.0;
 /// Retail StrategyCenterGun DelayBetweenShots 7000ms → 210 frames @ 30 FPS.
 pub const STRATEGY_CENTER_GUN_DELAY_FRAMES: u32 = 210;
-/// Residual projectile speed (WeaponSpeed 150 residual honesty).
 pub const STRATEGY_CENTER_GUN_PROJECTILE_SPEED: f32 = 150.0;
 
 /// Host residual Bombardment turret recenter wait before pack (1 second @ 30 FPS).
