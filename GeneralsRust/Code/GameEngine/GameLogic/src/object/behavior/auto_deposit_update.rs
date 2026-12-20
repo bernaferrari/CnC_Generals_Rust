@@ -24,50 +24,7 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-// Upgrade pair structure for supply boost. Matches C++ lines 47-76
-#[derive(Clone, Debug)]
-pub struct UpgradePair {
-    pub upgrade_type: AsciiString,
-    pub boost_amount: Int,
-}
-
-/// AutoDepositUpdateModuleData - Configuration for auto deposit behavior
-/// Matches C++ AutoDepositUpdate.cpp (module data structure)
-#[derive(Clone, Debug)]
-pub struct AutoDepositUpdateModuleData {
-    pub base: BehaviorModuleData,
-    /// Frames between deposits. Matches C++ AutoDepositUpdate.cpp
-    pub deposit_frame: UnsignedInt,
-    /// Amount to deposit each time. Matches C++ line 143
-    pub deposit_amount: Int,
-    /// Bonus awarded on initial capture. Matches C++ lines 99-117
-    pub initial_capture_bonus: Int,
-    /// Whether this is actual money or just a counter. Matches C++ line 145
-    pub is_actual_money: Bool,
-    /// List of upgrade pairs that boost supply. Matches C++ lines 195-218
-    pub upgrade_boost: Vec<UpgradePair>,
-}
-
-impl Default for AutoDepositUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            deposit_frame: 0,
-            deposit_amount: 0,
-            initial_capture_bonus: 0,
-            is_actual_money: true,
-            upgrade_boost: Vec::new(),
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(AutoDepositUpdateModuleData, base);
-
-impl AutoDepositUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, AUTO_DEPOSIT_UPDATE_FIELDS)
-    }
-}
+pub use generals_sim::object::auto_deposit_update::{AutoDepositUpdateModuleData, UpgradePair};
 
 /// AutoDepositUpdate - Automatically deposits resources over time
 ///
@@ -418,106 +375,8 @@ impl Module for AutoDepositUpdateModule {
     }
 }
 
+#[cfg(test)]
 use super::behavior_module::parse_ini_duration_frames as parse_duration_frames;
-
-fn parse_deposit_timing(
-    _ini: &mut INI,
-    data: &mut AutoDepositUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.deposit_frame = parse_duration_frames(tokens)?;
-    Ok(())
-}
-
-fn parse_deposit_amount(
-    _ini: &mut INI,
-    data: &mut AutoDepositUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.deposit_amount = INI::parse_int(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn parse_initial_capture_bonus(
-    _ini: &mut INI,
-    data: &mut AutoDepositUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.initial_capture_bonus = INI::parse_int(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn parse_actual_money(
-    _ini: &mut INI,
-    data: &mut AutoDepositUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.is_actual_money = INI::parse_bool(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn parse_upgrade_boost(
-    _ini: &mut INI,
-    data: &mut AutoDepositUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let mut parts: Vec<&str> = Vec::new();
-    for token in tokens {
-        if *token == "=" {
-            continue;
-        }
-        for part in token.split(':') {
-            if !part.is_empty() {
-                parts.push(part);
-            }
-        }
-    }
-
-    let mut iter = parts.into_iter();
-
-    let first_key = iter.next().ok_or(INIError::InvalidData)?;
-    if !first_key.eq_ignore_ascii_case("UpgradeType") {
-        return Err(INIError::InvalidData);
-    }
-    let upgrade_type = AsciiString::from(iter.next().ok_or(INIError::InvalidData)?);
-
-    let second_key = iter.next().ok_or(INIError::InvalidData)?;
-    if !second_key.eq_ignore_ascii_case("Boost") {
-        return Err(INIError::InvalidData);
-    }
-    let boost_amount = INI::parse_int(iter.next().ok_or(INIError::InvalidData)?)?;
-
-    data.upgrade_boost.push(UpgradePair {
-        upgrade_type,
-        boost_amount,
-    });
-    Ok(())
-}
-
-use super::behavior_module::required_ini_value as required_value;
-
-const AUTO_DEPOSIT_UPDATE_FIELDS: &[FieldParse<AutoDepositUpdateModuleData>] = &[
-    FieldParse {
-        token: "DepositTiming",
-        parse: parse_deposit_timing,
-    },
-    FieldParse {
-        token: "DepositAmount",
-        parse: parse_deposit_amount,
-    },
-    FieldParse {
-        token: "InitialCaptureBonus",
-        parse: parse_initial_capture_bonus,
-    },
-    FieldParse {
-        token: "ActualMoney",
-        parse: parse_actual_money,
-    },
-    FieldParse {
-        token: "UpgradedBoost",
-        parse: parse_upgrade_boost,
-    },
-];
 
 fn format_add_cash(
     world: Option<&Arc<crate::system::engine_stores::WorldServices>>,
@@ -571,11 +430,12 @@ mod tests {
         let mut data = AutoDepositUpdateModuleData::default();
         let mut ini = INI::new();
 
-        parse_deposit_timing(&mut ini, &mut data, &["=", "1.5s"]).expect("deposit timing");
-        parse_deposit_amount(&mut ini, &mut data, &["=", "-25"]).expect("deposit amount");
-        parse_initial_capture_bonus(&mut ini, &mut data, &["=", "100"]).expect("capture bonus");
-        parse_actual_money(&mut ini, &mut data, &["=", "no"]).expect("actual money");
-        parse_upgrade_boost(
+        let fields = generals_sim::object::auto_deposit_update::AUTO_DEPOSIT_UPDATE_FIELDS;
+        (fields[0].parse)(&mut ini, &mut data, &["=", "1.5s"]).expect("deposit timing");
+        (fields[1].parse)(&mut ini, &mut data, &["=", "-25"]).expect("deposit amount");
+        (fields[2].parse)(&mut ini, &mut data, &["=", "100"]).expect("capture bonus");
+        (fields[3].parse)(&mut ini, &mut data, &["=", "no"]).expect("actual money");
+        (fields[4].parse)(
             &mut ini,
             &mut data,
             &["=", "UpgradeType:UpgradeSupplyLines", "Boost:50"],
@@ -601,10 +461,11 @@ mod tests {
         let mut data = AutoDepositUpdateModuleData::default();
         let mut ini = INI::new();
 
-        let err = parse_actual_money(&mut ini, &mut data, &["maybe"]).expect_err("invalid bool");
+        let fields = generals_sim::object::auto_deposit_update::AUTO_DEPOSIT_UPDATE_FIELDS;
+        let err = (fields[3].parse)(&mut ini, &mut data, &["maybe"]).expect_err("invalid bool");
         assert!(matches!(err, INIError::InvalidData));
 
-        let err = parse_upgrade_boost(
+        let err = (fields[4].parse)(
             &mut ini,
             &mut data,
             &["=", "Boost:50", "UpgradeType:UpgradeSupplyLines"],

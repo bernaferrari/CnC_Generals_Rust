@@ -24,69 +24,7 @@ fn dual_world_registry_unavailable() -> bool {
     OBJECT_REGISTRY.is_empty()
 }
 
-#[derive(Clone, Debug)]
-pub struct HijackerUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub attach_to_bone: String,
-    pub parachute_name: String,
-}
-
-impl Default for HijackerUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            attach_to_bone: String::new(),
-            parachute_name: String::new(),
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(HijackerUpdateModuleData, base);
-
-impl HijackerUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, HIJACKER_UPDATE_FIELDS)
-    }
-}
-
-fn parse_attach_to_target_bone(
-    _ini: &mut INI,
-    data: &mut HijackerUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.attach_to_bone = token.to_string();
-    Ok(())
-}
-
-fn parse_parachute_name(
-    _ini: &mut INI,
-    data: &mut HijackerUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.parachute_name = token.to_string();
-    Ok(())
-}
-
-const HIJACKER_UPDATE_FIELDS: &[FieldParse<HijackerUpdateModuleData>] = &[
-    FieldParse {
-        token: "AttachToTargetBone",
-        parse: parse_attach_to_target_bone,
-    },
-    FieldParse {
-        token: "ParachuteName",
-        parse: parse_parachute_name,
-    },
-];
+pub use generals_sim::object::hijacker_update::HijackerUpdateModuleData;
 
 pub struct HijackerUpdate {
     object_id: ObjectID,

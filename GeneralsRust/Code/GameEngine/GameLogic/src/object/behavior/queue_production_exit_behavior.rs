@@ -48,47 +48,7 @@ pub type ExitDoorType = i32;
 pub const DOOR_1: ExitDoorType = 0;
 pub const DOOR_NONE_AVAILABLE: ExitDoorType = -1;
 
-/// Queue Production Exit Module Data (configuration)
-/// Matches C++ QueueProductionExitUpdateModuleData
-#[derive(Debug, Clone)]
-pub struct QueueProductionExitModuleData {
-    pub base: BehaviorModuleData,
-    /// Unit creation point in model space (relative to building)
-    pub unit_create_point: Coord3D,
-    /// Natural rally point in model space
-    pub natural_rally_point: Coord3D,
-    /// Delay between unit exits (in frames)
-    pub exit_delay: u32,
-    /// Initial burst count (units that can exit rapidly at start)
-    pub initial_burst: u32,
-    /// Allow airborne creation (units spawn in air)
-    pub allow_airborne_creation: bool,
-}
-
-impl QueueProductionExitModuleData {
-    pub fn new() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            unit_create_point: Coord3D::new(0.0, 0.0, 0.0),
-            natural_rally_point: Coord3D::new(0.0, 0.0, 0.0),
-            exit_delay: 0,
-            initial_burst: 0,
-            allow_airborne_creation: false,
-        }
-    }
-
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, QUEUE_PRODUCTION_EXIT_FIELDS)
-    }
-}
-
-impl Default for QueueProductionExitModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(QueueProductionExitModuleData, base);
+pub use generals_sim::object::production_exit::QueueProductionExitModuleData;
 
 /// Queue Production Exit Behavior Module
 /// Matches C++ QueueProductionExitUpdate class
@@ -784,94 +744,6 @@ impl Module for QueueProductionExitBehaviorModule {
         Some(self.behavior_mut())
     }
 }
-
-fn parse_coord3d(tokens: &[&str]) -> Result<Coord3D, INIError> {
-    let (x, y, z) = INI::parse_coord_3d(tokens)?;
-    Ok(Coord3D::new(x, y, z))
-}
-
-fn parse_unit_create_point(
-    _ini: &mut INI,
-    data: &mut QueueProductionExitModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.unit_create_point = parse_coord3d(tokens)?;
-    Ok(())
-}
-
-fn parse_natural_rally_point(
-    _ini: &mut INI,
-    data: &mut QueueProductionExitModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.natural_rally_point = parse_coord3d(tokens)?;
-    Ok(())
-}
-
-fn parse_exit_delay(
-    _ini: &mut INI,
-    data: &mut QueueProductionExitModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|t| *t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.exit_delay = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-fn parse_initial_burst(
-    _ini: &mut INI,
-    data: &mut QueueProductionExitModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|t| *t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.initial_burst = INI::parse_unsigned_int(token)?;
-    Ok(())
-}
-
-fn parse_allow_airborne_creation(
-    _ini: &mut INI,
-    data: &mut QueueProductionExitModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|t| *t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.allow_airborne_creation = INI::parse_bool(token)?;
-    Ok(())
-}
-
-const QUEUE_PRODUCTION_EXIT_FIELDS: &[FieldParse<QueueProductionExitModuleData>] = &[
-    FieldParse {
-        token: "UnitCreatePoint",
-        parse: parse_unit_create_point,
-    },
-    FieldParse {
-        token: "NaturalRallyPoint",
-        parse: parse_natural_rally_point,
-    },
-    FieldParse {
-        token: "ExitDelay",
-        parse: parse_exit_delay,
-    },
-    FieldParse {
-        token: "InitialBurst",
-        parse: parse_initial_burst,
-    },
-    FieldParse {
-        token: "AllowAirborneCreation",
-        parse: parse_allow_airborne_creation,
-    },
-];
 
 #[cfg(test)]
 mod tests {

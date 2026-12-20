@@ -24,37 +24,7 @@ use game_engine::common::thing::module::{
 use std::any::Any;
 use std::sync::{Arc, RwLock};
 
-/// Module data for DefaultProductionExitUpdate.
-#[derive(Debug, Clone)]
-pub struct DefaultProductionExitModuleData {
-    pub base: BehaviorModuleData,
-    pub unit_create_point: Coord3D,
-    pub natural_rally_point: Coord3D,
-    pub use_spawn_rally_point: Bool,
-}
-
-impl DefaultProductionExitModuleData {
-    pub fn new() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            unit_create_point: Coord3D::new(0.0, 0.0, 0.0),
-            natural_rally_point: Coord3D::new(0.0, 0.0, 0.0),
-            use_spawn_rally_point: false,
-        }
-    }
-
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, DEFAULT_PRODUCTION_EXIT_FIELDS)
-    }
-}
-
-impl Default for DefaultProductionExitModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(DefaultProductionExitModuleData, base);
+pub use generals_sim::object::production_exit::DefaultProductionExitModuleData;
 
 /// DefaultProductionExitUpdate behavior.
 #[derive(Debug)]
@@ -437,62 +407,6 @@ impl Module for DefaultProductionExitBehaviorModule {
         Some(self.behavior_mut())
     }
 }
-
-fn parse_coord3d(tokens: &[&str]) -> Result<Coord3D, INIError> {
-    let values: Vec<&str> = tokens.iter().copied().filter(|t| *t != "=").collect();
-    // C++ field table delegates to INI::parseCoord3D, not three scanReal
-    // calls: authored values have X:/Y:/Z: labels.
-    let (x, y, z) = INI::parse_coord_3d(&values)?;
-    Ok(Coord3D::new(x, y, z))
-}
-
-fn parse_unit_create_point(
-    _ini: &mut INI,
-    data: &mut DefaultProductionExitModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.unit_create_point = parse_coord3d(tokens)?;
-    Ok(())
-}
-
-fn parse_natural_rally_point(
-    _ini: &mut INI,
-    data: &mut DefaultProductionExitModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.natural_rally_point = parse_coord3d(tokens)?;
-    Ok(())
-}
-
-fn parse_use_spawn_rally_point(
-    _ini: &mut INI,
-    data: &mut DefaultProductionExitModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|t| *t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.use_spawn_rally_point = INI::parse_bool(token)?;
-    Ok(())
-}
-
-const DEFAULT_PRODUCTION_EXIT_FIELDS: &[FieldParse<DefaultProductionExitModuleData>] = &[
-    FieldParse {
-        token: "UnitCreatePoint",
-        parse: parse_unit_create_point,
-    },
-    FieldParse {
-        token: "NaturalRallyPoint",
-        parse: parse_natural_rally_point,
-    },
-    FieldParse {
-        token: "UseSpawnRallyPoint",
-        parse: parse_use_spawn_rally_point,
-    },
-];
-
 
 #[cfg(test)]
 mod tests {

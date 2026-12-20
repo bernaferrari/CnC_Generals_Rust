@@ -20,37 +20,7 @@ use game_engine::common::thing::module::{
 use std::any::Any;
 use std::sync::{Arc, RwLock};
 
-/// Module data for SupplyCenterProductionExitUpdate.
-#[derive(Debug, Clone)]
-pub struct SupplyCenterProductionExitModuleData {
-    pub base: BehaviorModuleData,
-    pub unit_create_point: Coord3D,
-    pub natural_rally_point: Coord3D,
-    pub grant_temporary_stealth_frames: UnsignedInt,
-}
-
-impl SupplyCenterProductionExitModuleData {
-    pub fn new() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            unit_create_point: Coord3D::new(0.0, 0.0, 0.0),
-            natural_rally_point: Coord3D::new(0.0, 0.0, 0.0),
-            grant_temporary_stealth_frames: 0,
-        }
-    }
-
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, SUPPLY_CENTER_PRODUCTION_EXIT_FIELDS)
-    }
-}
-
-impl Default for SupplyCenterProductionExitModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(SupplyCenterProductionExitModuleData, base);
+pub use generals_sim::object::production_exit::SupplyCenterProductionExitModuleData;
 
 /// SupplyCenterProductionExitUpdate behavior.
 #[derive(Debug)]
@@ -440,61 +410,6 @@ impl Module for SupplyCenterProductionExitBehaviorModule {
     }
 }
 
-fn parse_coord3d(tokens: &[&str]) -> Result<Coord3D, INIError> {
-    // SupplyCenterProductionExitUpdate.h:31-40 uses INI::parseCoord3D,
-    // preserving the authored local X/Y/Z axes for both exit points.
-    let (x, y, z) = INI::parse_coord_3d_ordered(tokens)?;
-    Ok(Coord3D::new(x, y, z))
-}
-
-fn parse_unit_create_point(
-    _ini: &mut INI,
-    data: &mut SupplyCenterProductionExitModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.unit_create_point = parse_coord3d(tokens)?;
-    Ok(())
-}
-
-fn parse_natural_rally_point(
-    _ini: &mut INI,
-    data: &mut SupplyCenterProductionExitModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.natural_rally_point = parse_coord3d(tokens)?;
-    Ok(())
-}
-
-fn parse_grant_temporary_stealth(
-    _ini: &mut INI,
-    data: &mut SupplyCenterProductionExitModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|t| *t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.grant_temporary_stealth_frames = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-const SUPPLY_CENTER_PRODUCTION_EXIT_FIELDS: &[FieldParse<SupplyCenterProductionExitModuleData>] = &[
-    FieldParse {
-        token: "UnitCreatePoint",
-        parse: parse_unit_create_point,
-    },
-    FieldParse {
-        token: "NaturalRallyPoint",
-        parse: parse_natural_rally_point,
-    },
-    FieldParse {
-        token: "GrantTemporaryStealth",
-        parse: parse_grant_temporary_stealth,
-    },
-];
-
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -504,11 +419,13 @@ mod tests {
         let mut data = SupplyCenterProductionExitModuleData::default();
         let mut ini = INI::new();
 
-        parse_grant_temporary_stealth(&mut ini, &mut data, &["=", "500ms"])
+        let fields =
+            generals_sim::object::production_exit::SUPPLY_CENTER_PRODUCTION_EXIT_FIELDS;
+        (fields[2].parse)(&mut ini, &mut data, &["=", "500ms"])
             .expect("duration parse should succeed");
         assert_eq!(data.grant_temporary_stealth_frames, 15);
 
-        parse_grant_temporary_stealth(&mut ini, &mut data, &["=", "1000ms"])
+        (fields[2].parse)(&mut ini, &mut data, &["=", "1000ms"])
             .expect("duration parse should succeed");
         assert_eq!(data.grant_temporary_stealth_frames, 30);
     }
