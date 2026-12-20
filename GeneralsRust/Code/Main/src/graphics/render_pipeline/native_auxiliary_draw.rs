@@ -56,7 +56,9 @@ impl RenderPipeline {
                 let state = poses
                     .drawable_visual_states
                     .get_mut(&(owner, index))
-                    .unwrap();
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("auxiliary Draw module missing after condition install")
+                    })?;
                 let pose = match &mut state.installed_draw_pose {
                     InstalledDrawObject::NoRenderObject => continue,
                     InstalledDrawObject::AwaitingAdmission => {
@@ -101,7 +103,9 @@ impl RenderPipeline {
                 .native_draw_world
                 .drawable_visual_states
                 .get_mut(&(owner, index))
-                .unwrap();
+                .ok_or_else(|| {
+                    anyhow::anyhow!("auxiliary Draw module missing during item collection")
+                })?;
             let sampled = state
                 .admit_parent_render_hierarchy(sync)
                 .map_err(|error| anyhow::anyhow!("auxiliary render hierarchy: {error:?}"))?;

@@ -34,7 +34,13 @@ impl RecoveryMarker {
 
     fn publish(&self) -> std::io::Result<()> {
         use std::io::Write;
-        let mut pending = tempfile::NamedTempFile::new_in(self.path.parent().unwrap())?;
+        let parent = self.path.parent().ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "recovery path has no parent",
+            )
+        })?;
+        let mut pending = tempfile::NamedTempFile::new_in(parent)?;
         pending.write_all(self.receipt.as_bytes())?;
         pending.as_file().sync_all()?;
         pending.persist(&self.path)?;

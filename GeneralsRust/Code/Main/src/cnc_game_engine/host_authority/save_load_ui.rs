@@ -504,8 +504,12 @@ impl CnCGameEngine {
         // Exercise the actual native admission boundary, not a second selector.
         game_engine::common::ini::ensure_player_templates_loaded();
         let store = game_engine::common::rts::player_template::get_player_template_store();
-        let usa = store.find_template_index("FactionAmerica").unwrap() as i32;
-        let gla = store.find_template_index("FactionGLA").unwrap() as i32;
+        let usa = store
+            .find_template_index("FactionAmerica")
+            .ok_or("missing FactionAmerica template")? as i32;
+        let gla = store
+            .find_template_index("FactionGLA")
+            .ok_or("missing FactionGLA template")? as i32;
         drop(store);
         {
             let setup_handle = self.game_client.skirmish_setup();
@@ -518,7 +522,9 @@ impl CnCGameEngine {
             gi.set_seed(713);
             gi.set_starting_cash(19000);
             for (i, tpl, ip) in [(0, usa, 1), (1, gla, 2)] {
-                let slot = gi.get_slot_mut(i).unwrap();
+                let slot = gi
+                    .get_slot_mut(i)
+                    .ok_or_else(|| format!("missing skirmish slot {i}"))?;
                 slot.set_state(
                     game_client::gui::skirmish_setup::SlotState::Player,
                     format!("Owner Human {i}"),

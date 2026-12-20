@@ -149,12 +149,14 @@ impl Draft {
                     rows: vec![],
                 });
             }
-            sections.last_mut().unwrap().rows.push(OptionsRow {
-                index: controls.len(),
-                compact: matches!(control, MenuControl::Action { checkbox: true, .. }),
-                caption,
-                hint: None,
-            });
+            if let Some(section) = sections.last_mut() {
+                section.rows.push(OptionsRow {
+                    index: controls.len(),
+                    compact: matches!(control, MenuControl::Action { checkbox: true, .. }),
+                    caption,
+                    hint: None,
+                });
+            }
             controls.push(control);
         };
         let slider = |id: &str, text: String, min, max, value: i32| {
@@ -512,7 +514,9 @@ impl CnCGameEngine {
         if layout != LAYOUT {
             return Ok(true);
         }
-        let draft = host.native_options.as_mut().unwrap();
+        let Some(draft) = host.native_options.as_mut() else {
+            return Ok(false);
+        };
         match action {
             MenuAction::Select { name, index } if name.starts_with("GPUI:") => {
                 if draft.advanced.is_none() {
@@ -523,12 +527,9 @@ impl CnCGameEngine {
                             self.ui_manager.options_preferences_mut(),
                             host.pending_modern_camera,
                         );
-                        host.native_options
-                            .as_mut()
-                            .unwrap()
-                            .values
-                            .base
-                            .alternate_mouse = right;
+                        if let Some(draft) = host.native_options.as_mut() {
+                            draft.values.base.alternate_mouse = right;
+                        }
                     }
                 }
             }
@@ -545,8 +546,10 @@ impl CnCGameEngine {
             MenuAction::Press(name) => {
                 match (draft.advanced.is_some(), name.strip_prefix(PREFIX)) {
                     (true, Some("ButtonAdvanceBack")) => {
-                        draft.values = draft.advanced.take().unwrap();
-                        draft.values.base.detail_index = draft.previous_detail;
+                        if let Some(previous) = draft.advanced.take() {
+                            draft.values = previous;
+                            draft.values.base.detail_index = draft.previous_detail;
+                        }
                     }
                     (true, Some("ButtonAdvanceAccept")) => draft.advanced = None,
                     (false, Some("ButtonDefaults")) => {

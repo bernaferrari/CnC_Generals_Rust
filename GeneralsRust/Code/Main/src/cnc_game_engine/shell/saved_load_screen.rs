@@ -312,7 +312,10 @@ impl CnCGameEngine {
                 percent: 0,
             });
         }
-        self.gpui_menu.as_mut().unwrap().native_loading = Some(MenuScreen {
+        let Some(host) = self.gpui_menu.as_mut() else {
+            return false;
+        };
+        host.native_loading = Some(MenuScreen {
             layout: layout.to_owned(),
             controls,
             shell_backdrop: None,
@@ -347,11 +350,9 @@ impl CnCGameEngine {
             self.with_receiving_load_screen_audio(|runtime| {
                 game_client::gui::load_screen::end_windowless_mission_load(kind, runtime)
             });
-            self.gpui_menu
-                .as_mut()
-                .unwrap()
-                .loading_video
-                .capture_native(kind, None);
+            if let Some(host) = self.gpui_menu.as_mut() {
+                host.loading_video.capture_native(kind, None);
+            }
         } else if screen.layout == "multiplayerloadscreen.wnd" {
             self.with_receiving_load_screen_audio(|runtime| {
                 game_client::gui::load_screen::end_windowless_multiplayer_load(runtime)

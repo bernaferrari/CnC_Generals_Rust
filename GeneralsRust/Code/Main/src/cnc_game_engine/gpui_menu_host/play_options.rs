@@ -344,7 +344,7 @@ impl Default for PlayOptions {
             indices: std::array::from_fn(|index| {
                 let choice = &SETTINGS[index];
                 if choice.key == "AutosaveMinutes" {
-                    choice.values.iter().position(|v| *v == 5).unwrap()
+                    choice.values.iter().position(|v| *v == 5).unwrap_or(0)
                 } else { 0 }
             }),
             letters: *b"abcdefghijklmnopqrstuvwxyz",
@@ -376,7 +376,7 @@ impl PlayOptions {
         }
         p.set_string(
             "ModernLetterKeys",
-            String::from_utf8(self.letters.to_vec()).unwrap(),
+            String::from_utf8_lossy(&self.letters).into_owned(),
         );
     }
     pub(super) fn value(&self, key: &str) -> i32 {
@@ -398,12 +398,8 @@ impl PlayOptions {
             .strip_prefix("Letter")
             .and_then(|s| s.parse::<usize>().ok())
             .filter(|&i| i < 26 && index < 26)
+            && let Some(other) = self.letters.iter().position(|&k| k == b'a' + index as u8)
         {
-            let other = self
-                .letters
-                .iter()
-                .position(|&k| k == b'a' + index as u8)
-                .unwrap();
             self.letters.swap(old, other);
             return true;
         }

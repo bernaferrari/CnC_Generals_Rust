@@ -41,12 +41,14 @@ impl Hud {
             && let Some(back) = info.find_child_window("ControlBar.wnd:ButtonCancel")
         {
             let back = Rect::from_window(&back.borrow());
-            let left = self
+            let Some(left) = self
                 .observer_stats
                 .iter()
                 .map(|label| label.bounds.0)
                 .min()
-                .unwrap();
+            else {
+                return;
+            };
             let width = back.0 - left - back.2 / 6;
             if width < 4 {
                 return;

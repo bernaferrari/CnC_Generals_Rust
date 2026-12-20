@@ -898,7 +898,9 @@ impl CnCGameEngine {
                                     *team = format!("{} {team}", roster.headings[2]);
                                 }
                             }
-                            let close = root.find_child_window("Diplomacy.wnd:ButtonHide").unwrap();
+                            let Some(close) = root.find_child_window("Diplomacy.wnd:ButtonHide") else {
+                                continue;
+                            };
                             let weak = std::rc::Rc::downgrade(handle);
                             let (cx, cy) = close.borrow().get_position();
                             let local = Rect(cx, cy, roster.close.2, roster.close.3);
@@ -1034,7 +1036,9 @@ impl CnCGameEngine {
                 if let Some(geometry) = resize {
                     layout.apply(self, &geometry);
                 }
-                self.gpui_menu.as_mut().unwrap().roster_layout = Some(layout);
+                if let Some(host) = self.gpui_menu.as_mut() {
+                    host.roster_layout = Some(layout);
+                }
             }
         }
         changed

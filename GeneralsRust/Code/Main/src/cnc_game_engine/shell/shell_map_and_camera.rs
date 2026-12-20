@@ -369,9 +369,9 @@ impl CnCGameEngine {
                 .and_then(|pres| pres.world_env.sample_camera_terrain_height(x, z))
                 .or(Some(fallback_ground_height))
         };
-        let center = sample(terrain_target.x, terrain_target.z).unwrap();
-        let terrain_height_max =
-            super::camera_height::height_around(terrain_target, sample).unwrap();
+        let center = sample(terrain_target.x, terrain_target.z).unwrap_or(fallback_ground_height);
+        let terrain_height_max = super::camera_height::height_around(terrain_target, sample)
+            .unwrap_or(fallback_ground_height);
         (
             if center > 120.0 { 120.0 } else { center },
             terrain_height_max,

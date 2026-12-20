@@ -174,7 +174,9 @@ impl Frames {
                 }
                 Ok(Err(error)) => return Err(format!("GPUI GPU mapping: {error}")),
             }
-            let frame = self.pending.pop_front().unwrap();
+            let Some(frame) = self.pending.pop_front() else {
+                break;
+            };
             if (frame.width, frame.height) != (extent.width, extent.height) {
                 frame.buffer.unmap();
                 continue;

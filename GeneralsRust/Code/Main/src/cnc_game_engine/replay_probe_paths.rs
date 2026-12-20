@@ -109,7 +109,9 @@ pub fn prepare_replay_probe_private_paths(root: &Path, source: &Path) -> anyhow:
     // No path/config rewriting changes the native camera scenario.
     for (path, text) in sources {
         let destination = root.join("cwd").join(path);
-        std::fs::create_dir_all(destination.parent().unwrap())?;
+        if let Some(parent) = destination.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
         std::fs::write(destination, text)?;
     }
     {

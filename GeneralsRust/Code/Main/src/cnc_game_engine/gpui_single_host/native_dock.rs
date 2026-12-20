@@ -329,17 +329,24 @@ impl DockHousing {
             team,
             dock.card,
         );
-        if self.image.as_ref().is_none_or(|(old, _)| *old != key) {
-            if let Some((_, old)) = self.image.take() {
-                let _ = window.drop_image(old);
+        let cached = self
+            .image
+            .as_ref()
+            .filter(|(old, _)| *old == key)
+            .map(|(_, image)| image.clone());
+        let image = match cached {
+            Some(image) => image,
+            None => {
+                if let Some((_, old)) = self.image.take() {
+                    let _ = window.drop_image(old);
+                }
+                let pixels = dock_pixels(dock, team, scale);
+                let image = Arc::new(gpui::RenderImage::new([image::Frame::new(pixels)]));
+                self.image = Some((key, image.clone()));
+                image
             }
-            let pixels = dock_pixels(dock, team, scale);
-            self.image = Some((
-                key,
-                Arc::new(gpui::RenderImage::new([image::Frame::new(pixels)])),
-            ));
-        }
-        gpui::img(self.image.as_ref().unwrap().1.clone())
+        };
+        gpui::img(image)
             .absolute()
             .top(px(-HEADROOM))
             .left_0()

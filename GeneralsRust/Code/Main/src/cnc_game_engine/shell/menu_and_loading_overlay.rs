@@ -479,7 +479,9 @@ impl CnCGameEngine {
                     game_client::gui::load_screen::mission_movie_frame(kind, runtime)
                 })
             };
-            self.gpui_menu.as_mut().unwrap().loading_video.capture_native(kind, frame);
+            if let Some(host) = self.gpui_menu.as_mut() {
+                host.loading_video.capture_native(kind, frame);
+            }
         }
         Ok(finished)
     }

@@ -184,7 +184,11 @@ impl CnCGameEngine {
             })
             .ok_or("Score report requires the receiving shell")?;
         self.reset_native_navigation();
-        self.gpui_menu.as_mut().unwrap().score = Some(Report {
+        let host = self
+            .gpui_menu
+            .as_mut()
+            .ok_or("Score report requires the GPUI menu host")?;
+        host.score = Some(Report {
             summary,
             replay: if snapshot.is_single_player == Some(true)
                 || snapshot.replay_multiplayer.is_some()
@@ -349,7 +353,9 @@ impl CnCGameEngine {
             ));
             return Ok(true);
         }
-        self.gpui_menu.as_mut().unwrap().score = None;
+        if let Some(host) = self.gpui_menu.as_mut() {
+            host.score = None;
+        }
         self.set_runtime_host_ui_screen_override(None);
         self.with_receiving_menu_effects(|effects| native::leave(effects, advance))?;
         if !advance {

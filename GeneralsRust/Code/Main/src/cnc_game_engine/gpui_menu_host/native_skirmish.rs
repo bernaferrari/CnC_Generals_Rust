@@ -411,7 +411,9 @@ impl Setup {
             return;
         };
         if favorite {
-            let id = self.map(sel).unwrap().id.clone();
+            let Some(id) = self.map(sel).map(|map| map.id.clone()) else {
+                return;
+            };
             if !self.library.favorites.remove(&id) {
                 self.library.favorites.insert(id);
             }
@@ -436,7 +438,9 @@ impl Setup {
                 button(name, label, Some(collection == gallery.collection), true)
             }));
             for (index, sel) in self.entries(gallery.collection).into_iter().enumerate() {
-                let map = self.map(sel).unwrap();
+                let Some(map) = self.map(sel) else {
+                    continue;
+                };
                 controls.push(MenuControl::MapTile {
                     action: MenuAction::Select {
                         name: MAPS.into(),
@@ -495,7 +499,9 @@ impl Setup {
                 let Some(slot) = lobby.get_slot(i) else {
                     continue;
                 };
-                let names = options::skirmish_slot_combo_control_names(i).unwrap();
+                let Some(names) = options::skirmish_slot_combo_control_names(i) else {
+                    continue;
+                };
                 let values = [
                     slot.get_state() as i32,
                     slot.get_color(),

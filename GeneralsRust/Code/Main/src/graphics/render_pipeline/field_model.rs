@@ -60,7 +60,11 @@ impl<'a> Scene<'a> {
 }
 
 fn vector(b: &[u8]) -> Option<[f32; 3]> {
-    let [x, y, z] = [0, 4, 8].map(|i| f32::from_le_bytes(b[i..i + 4].try_into().unwrap()));
+    let [x, y, z] = [
+        f32::from_le_bytes(b.get(0..4)?.try_into().ok()?),
+        f32::from_le_bytes(b.get(4..8)?.try_into().ok()?),
+        f32::from_le_bytes(b.get(8..12)?.try_into().ok()?),
+    ];
     // glTF is right handed, the renderer uses positive Z for local left.
     [x, y, z]
         .iter()

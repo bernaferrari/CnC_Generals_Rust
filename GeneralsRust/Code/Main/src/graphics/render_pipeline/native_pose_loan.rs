@@ -257,10 +257,11 @@ impl NativeInstalledPoseLoan<'_> {
         }) {
             return Err("Client binding did not reach actual native constructor owner");
         }
-        self.native_drawable_lifetimes
+        let lifetime = self
+            .native_drawable_lifetimes
             .get_mut(&NativeDrawOwnerId::Actor(identity.object_id()))
-            .unwrap()
-            .binding = Some(key);
+            .ok_or("Client binding has no actual native Drawable constructor")?;
+        lifetime.binding = Some(key);
         for module in modules {
             if let Some(state) = self.drawable_visual_states.get_mut(&(owner, *module)) {
                 state.native_client_binding = Some(key);

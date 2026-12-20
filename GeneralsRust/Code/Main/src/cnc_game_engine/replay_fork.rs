@@ -80,12 +80,21 @@ pub(super) fn playable_replay_slots(world: &GameLogic) -> Result<Vec<u32>, Strin
         }
     }
     if let Some(first) = playable.first().copied() {
-        let team = world.get_player(first).unwrap().alliance_team;
-        if playable
-            .iter()
-            .skip(1)
-            .any(|&id| team < 0 || world.get_player(id).unwrap().alliance_team != team)
-        {
+        let team = world
+            .get_player(first)
+            .ok_or("The replay roster is incomplete.")?
+            .alliance_team;
+        let mut opposing = false;
+        for &id in playable.iter().skip(1) {
+            let player = world
+                .get_player(id)
+                .ok_or("The replay roster is incomplete.")?;
+            if team < 0 || player.alliance_team != team {
+                opposing = true;
+                break;
+            }
+        }
+        if opposing {
             if let Some(local) = admission.local_slot
                 && let Some(position) = playable.iter().position(|id| *id == local)
             {
@@ -141,13 +150,15 @@ pub(super) fn take_control(
     crate::skirmish_config::saved_admission::sync_fork_controllers(world);
     for id in playable {
         let human = id == local;
-        let faction = world.get_player(id).unwrap().team;
         if human {
             world.ai_manager.ai_players.remove(&id);
         } else if world.ai_manager_contains_player(id) {
             world.set_ai_difficulty(id, difficulty);
             world.set_ai_active(id, true);
         } else {
+            let Some(faction) = world.get_player(id).map(|player| player.team) else {
+                continue;
+            };
             world.add_ai_opponent(id, faction, difficulty);
             if let Some(mut ai) = world.ai_manager.ai_players.remove(&id) {
                 ai.adopt_replay_base(world);

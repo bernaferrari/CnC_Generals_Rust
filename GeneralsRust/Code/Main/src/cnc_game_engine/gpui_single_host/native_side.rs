@@ -503,16 +503,23 @@ impl Housing {
         let scale = window.scale_factor();
         let dimensions = [side.width, side.cash_y, side.grid_y(), side.grid_h, scale];
         let key = (dimensions.map(f32::to_bits), side.team);
-        if self.image.as_ref().is_none_or(|(old, _)| *old != key) {
-            if let Some((_, old)) = self.image.take() {
-                let _ = window.drop_image(old);
+        let cached = self
+            .image
+            .as_ref()
+            .filter(|(old, _)| *old == key)
+            .map(|(_, image)| image.clone());
+        let image = match cached {
+            Some(image) => image,
+            None => {
+                if let Some((_, old)) = self.image.take() {
+                    let _ = window.drop_image(old);
+                }
+                let pixels = housing_pixels(side, scale);
+                let image = Arc::new(gpui::RenderImage::new([image::Frame::new(pixels)]));
+                self.image = Some((key, image.clone()));
+                image
             }
-            let pixels = housing_pixels(side, scale);
-            self.image = Some((
-                key,
-                Arc::new(gpui::RenderImage::new([image::Frame::new(pixels)])),
-            ));
-        }
+        };
         div()
             .absolute()
             .top_0()
@@ -522,7 +529,7 @@ impl Housing {
             .border_b_1()
             .border_color(rgba(Console::for_team(side.team).rim))
             .child(
-                gpui::img(self.image.as_ref().unwrap().1.clone())
+                gpui::img(image)
                     .absolute()
                     .top_0()
                     .w_full()

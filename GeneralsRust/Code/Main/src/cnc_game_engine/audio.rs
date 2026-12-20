@@ -2,7 +2,7 @@
 use super::*;
 use rodio::buffer::SamplesBuffer;
 
-const TONE_SAMPLE_RATE: rodio::SampleRate = rodio::SampleRate::new(44_100).unwrap();
+const TONE_SAMPLE_RATE: rodio::SampleRate = rodio::SampleRate::new(44_100).expect("44_100 is non-zero");
 
 impl CnCGameEngine {
     /// Move full resolved GameLogic requests into this engine's AudioManager

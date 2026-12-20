@@ -36,8 +36,8 @@ fn roster_row(
     } else {
         player.name.clone()
     };
-    let side = if player.side.contains(':') {
-        translate(&player.side, player.side.split_once(':').unwrap().1)
+    let side = if let Some((_, suffix)) = player.side.split_once(':') {
+        translate(&player.side, suffix)
     } else {
         player.side.clone()
     };

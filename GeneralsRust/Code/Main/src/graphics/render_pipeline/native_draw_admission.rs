@@ -694,20 +694,18 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
         ) {
             RenderModelLoadResult::Ready(model) => model,
             _ => {
-                self.drawable_visual_states
-                    .get_mut(&(owner, index))
-                    .unwrap()
-                    .installed_draw_pose = InstalledDrawObject::AwaitingAdmission;
+                if let Some(state) = self.drawable_visual_states.get_mut(&(owner, index)) {
+                    state.installed_draw_pose = InstalledDrawObject::AwaitingAdmission;
+                }
                 return;
             }
         };
         let Some(identity) = super::pipeline_drawable_state::frozen_visual_identity_for_draw_model(
             &template, &selected,
         ) else {
-            self.drawable_visual_states
-                .get_mut(&(owner, index))
-                .unwrap()
-                .installed_draw_pose = InstalledDrawObject::AwaitingAdmission;
+            if let Some(state) = self.drawable_visual_states.get_mut(&(owner, index)) {
+                state.installed_draw_pose = InstalledDrawObject::AwaitingAdmission;
+            }
             return;
         };
         let binding = identity.animation.as_ref().and_then(|animation| {
@@ -717,10 +715,9 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
                 &animation.hierarchy_animation,
             )
         });
-        let state = self
-            .drawable_visual_states
-            .get_mut(&(owner, index))
-            .unwrap();
+        let Some(state) = self.drawable_visual_states.get_mut(&(owner, index)) else {
+            return;
+        };
         let retain = match &state.installed_draw_pose {
             InstalledDrawObject::Ready(pose) => {
                 Arc::ptr_eq(&pose.model, &model)
