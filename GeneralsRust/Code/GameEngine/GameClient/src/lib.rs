@@ -72,6 +72,8 @@ pub mod video_buffer;
 pub mod video_player;
 pub mod video_stream;
 pub mod view;
+pub mod w3d_convert;
+pub mod w3d_poly;
 pub mod w3d_web_browser;
 pub mod water;
 

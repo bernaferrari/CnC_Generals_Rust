@@ -42,6 +42,7 @@ pub mod action_manager;
 pub mod energy;
 pub mod handicap;
 pub mod handles;
+pub mod mission_stats;
 pub mod money;
 pub mod multiplayer_rankings;
 pub mod player;
