@@ -23,25 +23,7 @@ fn dual_world_registry_unavailable() -> bool {
     false
 }
 
-#[derive(Clone, Debug)]
-pub struct ProductionUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub max_queue_entries: Int,
-    pub quantity_modifier: Vec<f32>,
-}
-
-impl Default for ProductionUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            max_queue_entries: 5,
-            quantity_modifier: vec![1.0],
-        }
-    }
-}
-
-
-crate::impl_legacy_module_data_via_base!(ProductionUpdateModuleData, base);
+pub use generals_sim::object::production_update::ProductionUpdateModuleData;
 
 #[derive(Debug, Clone)]
 pub struct ProductionQueueEntry {

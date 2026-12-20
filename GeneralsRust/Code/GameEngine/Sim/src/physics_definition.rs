@@ -2,7 +2,58 @@
 
 use crate::time::LOGIC_FRAME_TIMESTEP;
 use game_engine::common::ascii_string::AsciiString;
+use game_engine::common::global_data;
 use game_engine::common::ini::{INI, INIError};
+use game_engine::common::thing::module::{ModuleData, NameKeyType};
+
+/// Reads the active global gravity value used as the default for PhysicsBehavior INI parsing.
+pub fn physics_ini_gravity() -> f32 {
+    global_data::read_safe()
+        .map(|data| data.gravity)
+        .unwrap_or(-1.0)
+}
+
+/// Authored module data wrapper for `PhysicsBehaviorDefinition`.
+#[derive(Clone, Debug)]
+pub struct PhysicsBehaviorModuleData {
+    pub module_tag_name_key: NameKeyType,
+    pub definition: PhysicsBehaviorDefinition,
+}
+
+impl Default for PhysicsBehaviorModuleData {
+    fn default() -> Self {
+        Self {
+            module_tag_name_key: 0,
+            definition: PhysicsBehaviorDefinition::with_gravity(physics_ini_gravity()),
+        }
+    }
+}
+
+impl ModuleData for PhysicsBehaviorModuleData {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
+        self.module_tag_name_key = key;
+    }
+
+    fn get_module_tag_name_key(&self) -> NameKeyType {
+        self.module_tag_name_key
+    }
+}
+
+impl PhysicsBehaviorModuleData {
+    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        ini.init_from_ini_with_fields_intercept(
+            &mut self.definition,
+            &[],
+            |_, definition, field, tokens| {
+                definition.parse_ini_tokens(field, tokens, physics_ini_gravity)
+            },
+        )
+    }
+}
 
 const DEFAULT_MASS: f32 = 1.0;
 const DEFAULT_SHOCK_YAW: f32 = 0.05;

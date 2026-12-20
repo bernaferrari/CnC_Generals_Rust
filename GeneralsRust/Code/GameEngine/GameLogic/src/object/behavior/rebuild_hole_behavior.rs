@@ -44,82 +44,9 @@ fn dual_world_registry_unavailable() -> bool {
 // Module data
 // ============================================================================
 
-#[derive(Debug, Clone)]
-pub struct RebuildHoleBehaviorModuleData {
-    pub base: BehaviorModuleData,
-    pub worker_template_name: AsciiString,
-    pub worker_respawn_delay: UnsignedInt,
-    pub hole_health_regen_percent_per_second: Real,
-}
-
-impl Default for RebuildHoleBehaviorModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            worker_template_name: AsciiString::default(),
-            worker_respawn_delay: 0,
-            hole_health_regen_percent_per_second: 0.1,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(RebuildHoleBehaviorModuleData, base);
-
-impl RebuildHoleBehaviorModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, REBUILD_HOLE_FIELDS)
-    }
-}
-
-fn first_value_token<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
-
-fn parse_ascii_string_field(
-    setter: &mut dyn FnMut(AsciiString),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = first_value_token(tokens)?;
-    setter(AsciiString::from(&INI::parse_ascii_string(token)?));
-    Ok(())
-}
-
-fn parse_duration_real_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
-    let token = first_value_token(tokens)?;
-    Ok(INI::parse_duration_real(token)? as UnsignedInt)
-}
-
-fn parse_percent_to_real(tokens: &[&str]) -> Result<Real, INIError> {
-    let token = first_value_token(tokens)?;
-    INI::parse_percent_to_real(token)
-}
-
-const REBUILD_HOLE_FIELDS: &[FieldParse<RebuildHoleBehaviorModuleData>] = &[
-    FieldParse {
-        token: "WorkerObjectName",
-        parse: |_, data, tokens| {
-            parse_ascii_string_field(&mut |value| data.worker_template_name = value, tokens)
-        },
-    },
-    FieldParse {
-        token: "WorkerRespawnDelay",
-        parse: |_, data, tokens| {
-            data.worker_respawn_delay = parse_duration_real_frames(tokens)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "HoleHealthRegen%PerSecond",
-        parse: |_, data, tokens| {
-            data.hole_health_regen_percent_per_second = parse_percent_to_real(tokens)?;
-            Ok(())
-        },
-    },
-];
+pub use generals_sim::object::rebuild_hole_behavior::RebuildHoleBehaviorModuleData;
+#[cfg(test)]
+use generals_sim::object::rebuild_hole_behavior::parse_duration_real_frames;
 
 // ============================================================================
 // Behavior implementation

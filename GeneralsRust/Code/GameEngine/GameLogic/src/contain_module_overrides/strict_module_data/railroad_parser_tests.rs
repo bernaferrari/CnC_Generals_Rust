@@ -70,21 +70,14 @@ fn strict_railroad_behavior_reads_physics_and_leaf_fields_in_one_owned_block() {
     assert_eq!(data.friction, 0.995);
     assert_eq!(data.wait_at_station_time, 300);
 
-    // ModuleData's key remains one canonical value through Railroad's
-    // Physics -> Behavior -> Base metadata chain; no tag is interned here.
+    // ModuleData's key remains one canonical value through Railroad -> Physics
+    // (PhysicsBehaviorModuleData owns module_tag_name_key directly in Sim).
     assert_eq!(EngineModuleData::get_module_tag_name_key(data), 0);
     let mut tagged = RailroadBehaviorModuleData::clone(data);
     EngineModuleData::set_module_tag_name_key(&mut tagged, 73);
     assert_eq!(EngineModuleData::get_module_tag_name_key(&tagged), 73);
     assert_eq!(EngineModuleData::get_module_tag_name_key(&tagged.base), 73);
-    assert_eq!(
-        EngineModuleData::get_module_tag_name_key(&tagged.base.base),
-        73
-    );
-    assert_eq!(
-        EngineModuleData::get_module_tag_name_key(&tagged.base.base.base),
-        73
-    );
+    assert_eq!(tagged.base.module_tag_name_key, 73);
 
     let mut factory = catalog();
     let defaults = parse(

@@ -120,38 +120,7 @@ const INVALID_VEL_MAG: Real = -1.0;
 const MIN_ANGLE_TAN: Real = 3.0;
 const TINY_DELTA: Real = 0.01;
 
-#[derive(Clone, Debug)]
-pub struct PhysicsBehaviorModuleData {
-    pub base: BehaviorModuleData,
-    pub definition: PhysicsBehaviorDefinition,
-}
-
-crate::impl_behavior_module_data_via_base!(PhysicsBehaviorModuleData, base);
-
-pub(crate) fn physics_ini_gravity() -> Real {
-    global_data::read_safe()
-        .map(|data| data.gravity)
-        .unwrap_or(-1.0)
-}
-
-impl Default for PhysicsBehaviorModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            definition: PhysicsBehaviorDefinition::with_gravity(physics_ini_gravity()),
-        }
-    }
-}
-
-impl PhysicsBehaviorModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields_intercept(
-            &mut self.definition,
-            &[],
-            |_, definition, field, tokens| definition.parse_ini_tokens(field, tokens, physics_ini_gravity),
-        )
-    }
-}
+pub use generals_sim::physics_definition::{PhysicsBehaviorModuleData, physics_ini_gravity};
 
 #[derive(Debug, Clone)]
 struct PhysicsBehaviorState {
