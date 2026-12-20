@@ -2,10 +2,10 @@
 //! Author: EA Pacific (C++ version) | Rust conversion: 2025
 
 use crate::ai::integration::with_ai_integration_mut;
-use crate::common::{AsciiString, Coord3D, ICoord2D, INVALID_ID, Matrix3D, ModuleData, ObjectID, Real, UnsignedInt};
+use crate::common::{AsciiString, Coord3D, ICoord2D, INVALID_ID, Matrix3D, ObjectID, Real, UnsignedInt};
 use crate::damage::{DamageInfo, DamageInfoInput, DamageType, DeathType, HUGE_DAMAGE_AMOUNT};
 use crate::effects::FXList;
-use crate::helpers::{TheFXListStore, TheGameLogic, TheThingFactory};
+use crate::helpers::{TheGameLogic, TheThingFactory};
 use crate::modules::UpdateSleepTime;
 use crate::modules::{
     BehaviorModuleInterface, CollideModuleInterface, PhysicsBehaviorExt, ToppleControlInterface,
@@ -13,10 +13,9 @@ use crate::modules::{
 };
 use crate::object::DrawableArcExt;
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::path::{PATHFIND_CELL_SIZE_F, PathfindLayerEnum, grid_to_world, world_to_grid};
 use crate::scripting::engine::get_script_engine;
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::INI;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{
     Module, ModuleData as EngineModuleData, NameKeyType, Object as ModuleObject,
@@ -39,185 +38,9 @@ pub const TOPPLE_OPTIONS_NONE: u32 = 0x0000_0000;
 pub const TOPPLE_OPTIONS_NO_BOUNCE: u32 = 0x0000_0001;
 pub const TOPPLE_OPTIONS_NO_FX: u32 = 0x0000_0002;
 
-#[derive(Clone, Debug)]
-pub struct ToppleUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub topple_fx: Option<FXList>,
-    pub bounce_fx: Option<FXList>,
-    pub stump_name: AsciiString,
-    pub initial_velocity_percent: Real,
-    pub initial_accel_percent: Real,
-    pub bounce_velocity_percent: Real,
-    pub kill_when_toppled: bool,
-    pub kill_when_start_toppled: bool,
-    pub kill_stump_when_toppled: bool,
-    pub topple_left_or_right_only: bool,
-    pub reorient_toppled_rubble: bool,
-}
+pub use generals_sim::object::topple_update::ToppleUpdateModuleData;
 
-impl Default for ToppleUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            topple_fx: None,
-            bounce_fx: None,
-            stump_name: AsciiString::new(),
-            initial_velocity_percent: 0.2,
-            initial_accel_percent: 0.01,
-            bounce_velocity_percent: 0.3,
-            kill_when_toppled: true,
-            kill_when_start_toppled: false,
-            kill_stump_when_toppled: false,
-            topple_left_or_right_only: false,
-            reorient_toppled_rubble: false,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(ToppleUpdateModuleData, base);
-
-impl ToppleUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, TOPPLE_UPDATE_FIELDS)
-    }
-}
-
-fn parse_fx_list(data_field: &mut Option<FXList>, tokens: &[&str]) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    if token.eq_ignore_ascii_case("NONE") {
-        *data_field = None;
-        return Ok(());
-    }
-    *data_field = TheFXListStore::find_fx_list(token);
-    Ok(())
-}
-
-fn parse_topple_fx(
-    _ini: &mut INI,
-    data: &mut ToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_fx_list(&mut data.topple_fx, tokens)
-}
-
-fn parse_bounce_fx(
-    _ini: &mut INI,
-    data: &mut ToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_fx_list(&mut data.bounce_fx, tokens)
-}
-
-fn parse_stump_name(
-    _ini: &mut INI,
-    data: &mut ToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    data.stump_name = AsciiString::from(token);
-    Ok(())
-}
-
-use super::behavior_module::required_ini_value as required_value;
-
-use super::behavior_module::parse_ini_bool_field as parse_bool_field;
-
-fn parse_percent_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(Real),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_percent_to_real(token)?);
-    Ok(())
-}
-
-const TOPPLE_UPDATE_FIELDS: &[FieldParse<ToppleUpdateModuleData>] = &[
-    FieldParse {
-        token: "ToppleFX",
-        parse: parse_topple_fx,
-    },
-    FieldParse {
-        token: "BounceFX",
-        parse: parse_bounce_fx,
-    },
-    FieldParse {
-        token: "StumpName",
-        parse: parse_stump_name,
-    },
-    FieldParse {
-        token: "KillWhenStartToppling",
-        parse: |ini, data, tokens| {
-            parse_bool_field(
-                ini,
-                &mut |value| data.kill_when_start_toppled = value,
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "KillWhenFinishedToppling",
-        parse: |ini, data, tokens| {
-            parse_bool_field(ini, &mut |value| data.kill_when_toppled = value, tokens)
-        },
-    },
-    FieldParse {
-        token: "KillStumpWhenToppled",
-        parse: |ini, data, tokens| {
-            parse_bool_field(
-                ini,
-                &mut |value| data.kill_stump_when_toppled = value,
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "ToppleLeftOrRightOnly",
-        parse: |ini, data, tokens| {
-            parse_bool_field(
-                ini,
-                &mut |value| data.topple_left_or_right_only = value,
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "ReorientToppledRubble",
-        parse: |ini, data, tokens| {
-            parse_bool_field(
-                ini,
-                &mut |value| data.reorient_toppled_rubble = value,
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "InitialVelocityPercent",
-        parse: |ini, data, tokens| {
-            parse_percent_field(
-                ini,
-                &mut |value| data.initial_velocity_percent = value,
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "InitialAccelPercent",
-        parse: |ini, data, tokens| {
-            parse_percent_field(ini, &mut |value| data.initial_accel_percent = value, tokens)
-        },
-    },
-    FieldParse {
-        token: "BounceVelocityPercent",
-        parse: |ini, data, tokens| {
-            parse_percent_field(
-                ini,
-                &mut |value| data.bounce_velocity_percent = value,
-                tokens,
-            )
-        },
-    },
-];
+impl crate::common::types::ModuleData for ToppleUpdateModuleData {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ToppleState {
@@ -475,7 +298,7 @@ impl ToppleUpdate {
 
         obj.set_model_condition_state(crate::common::ModelConditionFlags::TOPPLED);
         if let Some(fx) = &data.topple_fx {
-            let _ = fx.do_fx_obj(object_arc, None);
+            let _ = FXList::new(fx.as_str()).do_fx_obj(object_arc, None);
         }
 
         if !data.stump_name.is_empty() {
@@ -600,7 +423,7 @@ impl UpdateModuleInterface for ToppleUpdate {
                 let no_fx = (self.options & TOPPLE_OPTIONS_NO_FX) != 0;
                 if !no_fx {
                     if let Some(fx) = &data.bounce_fx {
-                        let _ = fx.do_fx_obj(&object_arc, None);
+                        let _ = FXList::new(fx.as_str()).do_fx_obj(&object_arc, None);
                     }
                 }
             }
@@ -852,6 +675,10 @@ pub fn topple_update_module_factory(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use game_engine::common::ini::INIError;
+    use generals_sim::object::topple_update::{
+        parse_bool_field, parse_fx_list, parse_percent_field, parse_stump_name,
+    };
 
     #[test]
     fn topple_update_defaults_match_cpp_constructor() {

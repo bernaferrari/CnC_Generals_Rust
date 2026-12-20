@@ -9,20 +9,18 @@ use std::any::Any;
 use std::sync::{Arc, RwLock, Weak};
 
 use crate::common::{
-    AsciiString, Bool, DisabledMaskType, KindOf, LOGICFRAMES_PER_SECOND, ModuleData, ObjectID,
+    AsciiString, Bool, DisabledMaskType, KindOf, LOGICFRAMES_PER_SECOND, ObjectID,
     ObjectStatusTypes, Real, Relationship, UnsignedInt, WeaponBonusConditionFlags,
     WeaponBonusConditionType,
 };
 use crate::effects::FXList;
-use crate::helpers::{TheFXListStore, TheGameLogic, ThePartitionManager};
+use crate::helpers::{TheGameLogic, ThePartitionManager};
 use crate::modules::{
     BehaviorModuleInterface, DieModuleInterface, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object;
-use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::player::{Player, player_list};
 use crate::upgrade::{UpgradeTemplate, UpgradeType, center::get_upgrade_center};
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 
@@ -32,161 +30,9 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-/// Configuration data for propaganda tower behavior module
-#[derive(Debug, Clone)]
-pub struct PropagandaTowerBehaviorModuleData {
-    pub base: BehaviorModuleData,
-    /// Radius of scan area
-    pub scan_radius: Real,
-    /// How frequently we do an update scan (in frames)
-    pub scan_delay_in_frames: UnsignedInt,
-    /// How much % of max health we heal per second
-    pub auto_heal_percent_per_second: Real,
-    /// Different percent to use for healing if upgraded
-    pub upgraded_auto_heal_percent_per_second: Real,
-    /// FX list to play when scan is updated
-    pub pulse_fx: Option<FXList>,
-    /// Upgrade required to use the upgraded pulse FX
-    pub upgrade_required: AsciiString,
-    /// FX list to play for pulse when upgraded
-    pub upgraded_pulse_fx: Option<FXList>,
-    /// Allow effect to affect ourselves
-    pub affects_self: Bool,
-}
+pub use generals_sim::object::propaganda_tower_behavior::PropagandaTowerBehaviorModuleData;
 
-impl Default for PropagandaTowerBehaviorModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            scan_radius: 1.0,
-            scan_delay_in_frames: 100,
-            auto_heal_percent_per_second: 0.01,
-            upgraded_auto_heal_percent_per_second: 0.02,
-            pulse_fx: None,
-            upgrade_required: AsciiString::from(""),
-            upgraded_pulse_fx: None,
-            affects_self: false,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(PropagandaTowerBehaviorModuleData, base);
-
-impl PropagandaTowerBehaviorModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, PROPAGANDA_TOWER_FIELDS)
-    }
-}
-
-fn parse_radius(
-    _ini: &mut INI,
-    data: &mut PropagandaTowerBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.scan_radius = INI::parse_real(required_value(tokens)?)?;
-    Ok(())
-}
-
-use super::behavior_module::required_ini_value as required_value;
-
-fn parse_delay_between_updates(
-    _ini: &mut INI,
-    data: &mut PropagandaTowerBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.scan_delay_in_frames = INI::parse_duration_unsigned_int(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn parse_heal_percent_each_second(
-    _ini: &mut INI,
-    data: &mut PropagandaTowerBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.auto_heal_percent_per_second = INI::parse_percent_to_real(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn parse_upgraded_heal_percent_each_second(
-    _ini: &mut INI,
-    data: &mut PropagandaTowerBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.upgraded_auto_heal_percent_per_second =
-        INI::parse_percent_to_real(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn parse_pulse_fx(
-    _ini: &mut INI,
-    data: &mut PropagandaTowerBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.pulse_fx = TheFXListStore::find_fx_list(required_value(tokens)?);
-    Ok(())
-}
-
-fn parse_upgrade_required(
-    _ini: &mut INI,
-    data: &mut PropagandaTowerBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.upgrade_required = AsciiString::from(required_value(tokens)?);
-    Ok(())
-}
-
-fn parse_upgraded_pulse_fx(
-    _ini: &mut INI,
-    data: &mut PropagandaTowerBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.upgraded_pulse_fx = TheFXListStore::find_fx_list(required_value(tokens)?);
-    Ok(())
-}
-
-fn parse_affects_self(
-    _ini: &mut INI,
-    data: &mut PropagandaTowerBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.affects_self = INI::parse_bool(required_value(tokens)?)?;
-    Ok(())
-}
-
-const PROPAGANDA_TOWER_FIELDS: &[FieldParse<PropagandaTowerBehaviorModuleData>] = &[
-    FieldParse {
-        token: "Radius",
-        parse: parse_radius,
-    },
-    FieldParse {
-        token: "DelayBetweenUpdates",
-        parse: parse_delay_between_updates,
-    },
-    FieldParse {
-        token: "HealPercentEachSecond",
-        parse: parse_heal_percent_each_second,
-    },
-    FieldParse {
-        token: "UpgradedHealPercentEachSecond",
-        parse: parse_upgraded_heal_percent_each_second,
-    },
-    FieldParse {
-        token: "PulseFX",
-        parse: parse_pulse_fx,
-    },
-    FieldParse {
-        token: "UpgradeRequired",
-        parse: parse_upgrade_required,
-    },
-    FieldParse {
-        token: "UpgradedPulseFX",
-        parse: parse_upgraded_pulse_fx,
-    },
-    FieldParse {
-        token: "AffectsSelf",
-        parse: parse_affects_self,
-    },
-];
+impl crate::common::types::ModuleData for PropagandaTowerBehaviorModuleData {}
 
 /// Propaganda tower behavior module that provides area-of-effect bonuses
 pub struct PropagandaTowerBehavior {
@@ -420,7 +266,7 @@ impl PropagandaTowerBehavior {
                         crate::object::registry::OBJECT_REGISTRY.get_object(self.object_id)
                     })
                 {
-                    let _ = fx.do_fx_obj(&tower_arc, None);
+                    let _ = FXList::new(fx.as_str()).do_fx_obj(&tower_arc, None);
                 }
             }
         }
@@ -702,6 +548,11 @@ impl Module for PropagandaTowerBehaviorModule {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use game_engine::common::ini::{INI, INIError};
+    use generals_sim::object::propaganda_tower_behavior::{
+        parse_affects_self, parse_delay_between_updates, parse_heal_percent_each_second,
+        parse_radius, parse_upgrade_required, parse_upgraded_heal_percent_each_second,
+    };
 
     #[test]
     fn propaganda_tower_fields_use_cpp_ini_token_handling() {

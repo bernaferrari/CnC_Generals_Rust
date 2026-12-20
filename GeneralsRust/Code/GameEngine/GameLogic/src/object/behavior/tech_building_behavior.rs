@@ -6,14 +6,12 @@
 //! Original Author: Colin Day, October 2002
 //! Rust conversion: 2025
 
-use crate::common::{Bool, ModuleData, ObjectID, UnsignedInt};
-use crate::helpers::{TheFXListStore, TheGameLogic};
+use crate::common::{Bool, ObjectID, UnsignedInt};
+use crate::helpers::TheGameLogic;
 use crate::modules::{
     BehaviorModuleInterface, DieModuleInterface, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object;
-use crate::object::behavior::behavior_module::{BehaviorModuleData};
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::any::Any;
@@ -30,72 +28,9 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-/// Module data for TechBuildingBehavior
-#[derive(Debug, Clone)]
-pub struct TechBuildingBehaviorModuleData {
-    pub base: BehaviorModuleData,
-    /// FXList to play when building is owned and updated
-    pub pulse_fx: Option<FXList>,
-    /// How frequently to play the pulse FX
-    pub pulse_fx_rate: UnsignedInt,
-}
+pub use generals_sim::object::tech_building_behavior::TechBuildingBehaviorModuleData;
 
-impl TechBuildingBehaviorModuleData {
-    pub fn new() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            pulse_fx: None,
-            pulse_fx_rate: 0,
-        }
-    }
-}
-
-impl Default for TechBuildingBehaviorModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(TechBuildingBehaviorModuleData, base);
-
-impl TechBuildingBehaviorModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, TECH_BUILDING_BEHAVIOR_FIELDS)
-    }
-}
-
-fn parse_pulse_fx(
-    _ini: &mut INI,
-    data: &mut TechBuildingBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    data.pulse_fx = TheFXListStore::find_fx_list(token);
-    Ok(())
-}
-
-fn parse_pulse_fx_rate(
-    _ini: &mut INI,
-    data: &mut TechBuildingBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    data.pulse_fx_rate = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-use super::behavior_module::required_ini_value as required_value;
-
-const TECH_BUILDING_BEHAVIOR_FIELDS: &[FieldParse<TechBuildingBehaviorModuleData>] = &[
-    FieldParse {
-        token: "PulseFX",
-        parse: parse_pulse_fx,
-    },
-    FieldParse {
-        token: "PulseFXRate",
-        parse: parse_pulse_fx_rate,
-    },
-];
+impl crate::common::types::ModuleData for TechBuildingBehaviorModuleData {}
 
 /// Main TechBuildingBehavior implementation
 #[derive(Debug)]
@@ -218,7 +153,7 @@ impl UpdateModuleInterface for TechBuildingBehavior {
         if let Some(pulse_fx) = &data.pulse_fx {
             if data.pulse_fx_rate > 0 && captured {
                 // Play the pulse FX
-                pulse_fx.do_fx_obj_ids(self.get_object_id(), None, None)?;
+                FXList::new(pulse_fx.as_str()).do_fx_obj_ids(self.get_object_id(), None, None)?;
                 return Ok(UpdateSleepTime::from_u32(data.pulse_fx_rate));
             }
         }
@@ -335,6 +270,8 @@ impl Module for TechBuildingBehaviorModule {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use game_engine::common::ini::{INI, INIError};
+    use generals_sim::object::tech_building_behavior::{parse_pulse_fx, parse_pulse_fx_rate};
 
     #[test]
     fn test_module_data_creation() {
