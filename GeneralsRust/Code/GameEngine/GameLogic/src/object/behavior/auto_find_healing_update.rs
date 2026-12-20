@@ -21,34 +21,7 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-#[derive(Clone, Debug)]
-pub struct AutoFindHealingUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub scan_frames: UnsignedInt,
-    pub scan_range: Real,
-    pub never_heal: Real,
-    pub always_heal: Real,
-}
-
-impl Default for AutoFindHealingUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            scan_frames: 0,
-            scan_range: 0.0,
-            never_heal: 0.95,
-            always_heal: 0.25,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(AutoFindHealingUpdateModuleData, base);
-
-impl AutoFindHealingUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, AUTO_FIND_HEALING_UPDATE_FIELDS)
-    }
-}
+pub use generals_sim::object::auto_find_healing_update::AutoFindHealingUpdateModuleData;
 
 pub struct AutoFindHealingUpdate {
     object_id: ObjectID,
@@ -278,62 +251,8 @@ impl Module for AutoFindHealingUpdateModule {
 
 use super::behavior_module::required_ini_value as required_value;
 
+#[cfg(test)]
 use super::behavior_module::parse_ini_duration_frames as parse_duration_frames;
-
-fn parse_scan_rate(
-    _ini: &mut INI,
-    data: &mut AutoFindHealingUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.scan_frames = parse_duration_frames(tokens)?;
-    Ok(())
-}
-
-fn parse_scan_range(
-    _ini: &mut INI,
-    data: &mut AutoFindHealingUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.scan_range = INI::parse_real(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn parse_never_heal(
-    _ini: &mut INI,
-    data: &mut AutoFindHealingUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.never_heal = INI::parse_real(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn parse_always_heal(
-    _ini: &mut INI,
-    data: &mut AutoFindHealingUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.always_heal = INI::parse_real(required_value(tokens)?)?;
-    Ok(())
-}
-
-const AUTO_FIND_HEALING_UPDATE_FIELDS: &[FieldParse<AutoFindHealingUpdateModuleData>] = &[
-    FieldParse {
-        token: "ScanRate",
-        parse: parse_scan_rate,
-    },
-    FieldParse {
-        token: "ScanRange",
-        parse: parse_scan_range,
-    },
-    FieldParse {
-        token: "NeverHeal",
-        parse: parse_never_heal,
-    },
-    FieldParse {
-        token: "AlwaysHeal",
-        parse: parse_always_heal,
-    },
-];
 
 #[cfg(test)]
 mod tests {
@@ -352,10 +271,11 @@ mod tests {
         let mut ini = INI::new();
         let mut data = AutoFindHealingUpdateModuleData::default();
 
-        parse_scan_rate(&mut ini, &mut data, &["=", "1500ms"]).expect("scan rate");
-        parse_scan_range(&mut ini, &mut data, &["=", "125.5"]).expect("scan range");
-        parse_never_heal(&mut ini, &mut data, &["=", "0.8"]).expect("never heal");
-        parse_always_heal(&mut ini, &mut data, &["=", "0.2"]).expect("always heal");
+        let fields = generals_sim::object::auto_find_healing_update::AUTO_FIND_HEALING_UPDATE_FIELDS;
+        (fields[0].parse)(&mut ini, &mut data, &["=", "1500ms"]).expect("scan rate");
+        (fields[1].parse)(&mut ini, &mut data, &["=", "125.5"]).expect("scan range");
+        (fields[2].parse)(&mut ini, &mut data, &["=", "0.8"]).expect("never heal");
+        (fields[3].parse)(&mut ini, &mut data, &["=", "0.2"]).expect("always heal");
 
         assert_eq!(data.scan_frames, 45);
         assert!((data.scan_range - 125.5).abs() < f32::EPSILON);

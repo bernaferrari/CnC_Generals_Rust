@@ -19,38 +19,7 @@ use std::sync::{Arc, RwLock, Weak};
 
 
 
-#[derive(Clone, Debug)]
-pub struct PointDefenseLaserUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub weapon_template: String,
-    pub primary_target_kind_of: KindOfMaskType,
-    pub secondary_target_kind_of: KindOfMaskType,
-    pub scan_rate: UnsignedInt,
-    pub scan_range: Real,
-    pub velocity_factor: Real,
-}
-
-impl Default for PointDefenseLaserUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            weapon_template: String::new(),
-            primary_target_kind_of: 0,
-            secondary_target_kind_of: 0,
-            scan_rate: 0,
-            scan_range: 0.0,
-            velocity_factor: 0.0,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(PointDefenseLaserUpdateModuleData, base);
-
-impl PointDefenseLaserUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, POINT_DEFENSE_LASER_UPDATE_FIELDS)
-    }
-}
+pub use generals_sim::object::point_defense_laser_update::PointDefenseLaserUpdateModuleData;
 
 pub struct PointDefenseLaserUpdate {
     object_id: ObjectID,
@@ -62,91 +31,6 @@ pub struct PointDefenseLaserUpdate {
     next_shot_available_in_frames: i32,
     in_range: Bool,
 }
-
-fn parse_weapon_template(
-    _ini: &mut INI,
-    data: &mut PointDefenseLaserUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.weapon_template = required_value(tokens)?.to_string();
-    Ok(())
-}
-
-use super::behavior_module::required_ini_value as required_value;
-
-fn parse_primary_target_types(
-    _ini: &mut INI,
-    data: &mut PointDefenseLaserUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.primary_target_kind_of =
-        generals_sim::kind_of::classic::parse_kind_of_mask(tokens);
-    Ok(())
-}
-
-fn parse_secondary_target_types(
-    _ini: &mut INI,
-    data: &mut PointDefenseLaserUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.secondary_target_kind_of =
-        generals_sim::kind_of::classic::parse_kind_of_mask(tokens);
-    Ok(())
-}
-
-fn parse_scan_rate(
-    _ini: &mut INI,
-    data: &mut PointDefenseLaserUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.scan_rate = INI::parse_duration_unsigned_int(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn parse_scan_range(
-    _ini: &mut INI,
-    data: &mut PointDefenseLaserUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.scan_range = INI::parse_real(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn parse_velocity_factor(
-    _ini: &mut INI,
-    data: &mut PointDefenseLaserUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.velocity_factor = INI::parse_real(required_value(tokens)?)?;
-    Ok(())
-}
-
-const POINT_DEFENSE_LASER_UPDATE_FIELDS: &[FieldParse<PointDefenseLaserUpdateModuleData>] = &[
-    FieldParse {
-        token: "WeaponTemplate",
-        parse: parse_weapon_template,
-    },
-    FieldParse {
-        token: "PrimaryTargetTypes",
-        parse: parse_primary_target_types,
-    },
-    FieldParse {
-        token: "SecondaryTargetTypes",
-        parse: parse_secondary_target_types,
-    },
-    FieldParse {
-        token: "ScanRate",
-        parse: parse_scan_rate,
-    },
-    FieldParse {
-        token: "ScanRange",
-        parse: parse_scan_range,
-    },
-    FieldParse {
-        token: "PredictTargetVelocityFactor",
-        parse: parse_velocity_factor,
-    },
-];
 
 impl PointDefenseLaserUpdate {
     pub fn new(
@@ -588,11 +472,12 @@ mod tests {
         let mut data = PointDefenseLaserUpdateModuleData::default();
         let mut ini = INI::new();
 
-        parse_weapon_template(&mut ini, &mut data, &["=", "PointDefenseLaser"])
+        let fields = generals_sim::object::point_defense_laser_update::POINT_DEFENSE_LASER_UPDATE_FIELDS;
+        (fields[0].parse)(&mut ini, &mut data, &["=", "PointDefenseLaser"])
             .expect("weapon template");
-        parse_scan_rate(&mut ini, &mut data, &["=", "1000ms"]).expect("scan rate");
-        parse_scan_range(&mut ini, &mut data, &["=", "250.5f"]).expect("scan range");
-        parse_velocity_factor(&mut ini, &mut data, &["=", "0.75f"]).expect("velocity factor");
+        (fields[3].parse)(&mut ini, &mut data, &["=", "1000ms"]).expect("scan rate");
+        (fields[4].parse)(&mut ini, &mut data, &["=", "250.5f"]).expect("scan range");
+        (fields[5].parse)(&mut ini, &mut data, &["=", "0.75f"]).expect("velocity factor");
 
         assert_eq!(data.weapon_template, "PointDefenseLaser");
         assert_eq!(data.scan_rate, 30);
@@ -605,10 +490,11 @@ mod tests {
         let mut data = PointDefenseLaserUpdateModuleData::default();
         let mut ini = INI::new();
 
-        let err = parse_scan_rate(&mut ini, &mut data, &["="]).expect_err("missing duration");
+        let fields = generals_sim::object::point_defense_laser_update::POINT_DEFENSE_LASER_UPDATE_FIELDS;
+        let err = (fields[3].parse)(&mut ini, &mut data, &["="]).expect_err("missing duration");
         assert!(matches!(err, INIError::InvalidData));
 
-        let err = parse_scan_range(&mut ini, &mut data, &["="]).expect_err("missing real");
+        let err = (fields[4].parse)(&mut ini, &mut data, &["="]).expect_err("missing real");
         assert!(matches!(err, INIError::InvalidData));
     }
 

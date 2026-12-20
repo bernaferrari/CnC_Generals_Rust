@@ -29,92 +29,7 @@ use game_engine::common::rts::AsciiString;
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::any::Any;
 
-/// Module data for SupplyWarehouseCripplingBehavior
-#[derive(Debug, Clone)]
-pub struct SupplyWarehouseCripplingBehaviorModuleData {
-    pub base: BehaviorModuleData,
-    /// Time since last damage until I can start to heal
-    pub self_heal_suppression: UnsignedInt,
-    /// Once I am okay to heal, how often to do so
-    pub self_heal_delay: UnsignedInt,
-    /// And how much to heal
-    pub self_heal_amount: Real,
-}
-
-impl SupplyWarehouseCripplingBehaviorModuleData {
-    pub fn new() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            self_heal_suppression: 0,
-            self_heal_delay: 0,
-            self_heal_amount: 0.0,
-        }
-    }
-
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, SUPPLY_WAREHOUSE_CRIPPLING_FIELDS)
-    }
-}
-
-impl Default for SupplyWarehouseCripplingBehaviorModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(SupplyWarehouseCripplingBehaviorModuleData, base);
-
-fn parse_self_heal_suppression(
-    _ini: &mut INI,
-    data: &mut SupplyWarehouseCripplingBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.self_heal_suppression = INI::parse_duration_unsigned_int(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn parse_self_heal_delay(
-    _ini: &mut INI,
-    data: &mut SupplyWarehouseCripplingBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.self_heal_delay = INI::parse_duration_unsigned_int(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn parse_self_heal_amount(
-    _ini: &mut INI,
-    data: &mut SupplyWarehouseCripplingBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.self_heal_amount = INI::parse_real(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn required_value<'a>(tokens: &'a [&str]) -> Result<&'a str, INIError> {
-    match tokens {
-        ["=", value, ..] => Ok(*value),
-        [value, ..] if *value != "=" => Ok(*value),
-        _ => Err(INIError::InvalidData),
-    }
-}
-
-const SUPPLY_WAREHOUSE_CRIPPLING_FIELDS: &[FieldParse<
-    SupplyWarehouseCripplingBehaviorModuleData,
->] = &[
-    FieldParse {
-        token: "SelfHealSupression",
-        parse: parse_self_heal_suppression,
-    },
-    FieldParse {
-        token: "SelfHealDelay",
-        parse: parse_self_heal_delay,
-    },
-    FieldParse {
-        token: "SelfHealAmount",
-        parse: parse_self_heal_amount,
-    },
-];
+pub use generals_sim::object::supply_warehouse_crippling_behavior::SupplyWarehouseCripplingBehaviorModuleData;
 
 /// Main SupplyWarehouseCripplingBehavior implementation
 #[derive(Debug)]
@@ -436,9 +351,10 @@ mod tests {
         let mut ini = INI::new();
         let mut data = SupplyWarehouseCripplingBehaviorModuleData::default();
 
-        parse_self_heal_suppression(&mut ini, &mut data, &["=", "1000ms"]).unwrap();
-        parse_self_heal_delay(&mut ini, &mut data, &["=", "2s"]).unwrap();
-        parse_self_heal_amount(&mut ini, &mut data, &["=", "15.5"]).unwrap();
+        let fields = generals_sim::object::supply_warehouse_crippling_behavior::SUPPLY_WAREHOUSE_CRIPPLING_FIELDS;
+        (fields[0].parse)(&mut ini, &mut data, &["=", "1000ms"]).unwrap();
+        (fields[1].parse)(&mut ini, &mut data, &["=", "2s"]).unwrap();
+        (fields[2].parse)(&mut ini, &mut data, &["=", "15.5"]).unwrap();
 
         assert_eq!(
             data.self_heal_suppression,
@@ -456,9 +372,10 @@ mod tests {
         let mut ini = INI::new();
         let mut data = SupplyWarehouseCripplingBehaviorModuleData::default();
 
-        let suppression_err = parse_self_heal_suppression(&mut ini, &mut data, &["="]).unwrap_err();
-        let delay_err = parse_self_heal_delay(&mut ini, &mut data, &["="]).unwrap_err();
-        let amount_err = parse_self_heal_amount(&mut ini, &mut data, &["="]).unwrap_err();
+        let fields = generals_sim::object::supply_warehouse_crippling_behavior::SUPPLY_WAREHOUSE_CRIPPLING_FIELDS;
+        let suppression_err = (fields[0].parse)(&mut ini, &mut data, &["="]).unwrap_err();
+        let delay_err = (fields[1].parse)(&mut ini, &mut data, &["="]).unwrap_err();
+        let amount_err = (fields[2].parse)(&mut ini, &mut data, &["="]).unwrap_err();
 
         assert!(matches!(suppression_err, INIError::InvalidData));
         assert!(matches!(delay_err, INIError::InvalidData));
