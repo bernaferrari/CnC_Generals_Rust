@@ -154,7 +154,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
             view: Some(&mut receiver),
             ..Default::default()
 })
-        .unwrap_err()
+        .expect_err("expected terminal-load retirement rejection")
         .to_string();
     assert_eq!(
         receiver.calls.len(),
@@ -183,7 +183,10 @@ pub(crate) fn run() -> anyhow::Result<()> {
         GameState::InGame,
         HostLoadFailure::Committed(first_error.clone()),
     );
-    assert_eq!(result.unwrap_err(), first_error);
+    assert_eq!(
+        result.expect_err("expected committed terminal-load failure"),
+        first_error
+    );
     assert_eq!(engine.current_state, GameState::Exiting);
     assert!(engine.is_quitting());
     assert_eq!(engine.game_logic.get_frame(), 73, "no logical reset");
@@ -195,12 +198,14 @@ pub(crate) fn run() -> anyhow::Result<()> {
         .game_logic
         .objects
         .failed_retirement_object()
-        .unwrap();
+        .ok_or_else(|| anyhow::anyhow!("missing retained failed retirement object"))?;
     assert_eq!(std::ptr::from_ref(retained), retained_address);
     assert_eq!(retained.id, failed_id);
     assert_eq!(retained.visual_object_generation, generation);
     assert!(Arc::ptr_eq(
-        &token.upgrade().unwrap(),
+        &token
+            .upgrade()
+            .ok_or_else(|| anyhow::anyhow!("retained failed retirement token was dropped"))?,
         &retained.visual_draw_identity_token
     ));
     // The typed failed-owner state, not an English error prefix, selects the
@@ -211,7 +216,10 @@ pub(crate) fn run() -> anyhow::Result<()> {
         GameState::Paused,
         HostLoadFailure::Staging("unrelated staged error wording".into()),
     );
-    assert_eq!(again.unwrap_err(), "unrelated staged error wording");
+    assert_eq!(
+        again.expect_err("expected staging rejection while failed owner is retained"),
+        "unrelated staged error wording"
+    );
     assert_eq!(engine.current_state, GameState::Exiting);
     assert_eq!(engine.game_logic.get_frame(), 73);
     let retry = engine
@@ -220,7 +228,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
             view: Some(&mut receiver),
             ..Default::default()
 })
-        .unwrap_err()
+        .expect_err("expected cached terminal-load rejection on retry")
         .to_string();
     assert_eq!(retry, first_error);
     assert_eq!(
@@ -234,7 +242,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
                 .game_logic
                 .objects
                 .failed_retirement_object()
-                .unwrap()
+                .ok_or_else(|| anyhow::anyhow!("missing retained failed retirement object"))?
         ),
         retained_address
     );
@@ -263,7 +271,10 @@ pub(crate) fn run() -> anyhow::Result<()> {
         GameState::InGame,
         HostLoadFailure::Staging("detached candidate staging rejection".into()),
     );
-    assert_eq!(staged.unwrap_err(), "detached candidate staging rejection");
+    assert_eq!(
+        staged.expect_err("expected detached candidate staging rejection"),
+        "detached candidate staging rejection"
+    );
     assert_eq!(
         engine.current_state,
         GameState::InGame,
@@ -280,7 +291,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
         HostLoadFailure::Committed("detached candidate postcommit rejection".into()),
     );
     assert_eq!(
-        committed.unwrap_err(),
+        committed.expect_err("expected detached candidate postcommit rejection"),
         "detached candidate postcommit rejection"
     );
     assert_eq!(
@@ -338,21 +349,27 @@ pub(crate) fn run() -> anyhow::Result<()> {
         assert_eq!(engine.game_logic.logic_random.seed_words(), seed);
         assert_eq!(engine.game_logic.get_objects().registered_len(), 1);
         assert_eq!(engine.selected_objects, vec![live_id]);
+        let Some(live_upgraded) = live_token.upgrade() else {
+            panic!("live object visual draw identity token was dropped");
+        };
         assert!(Arc::ptr_eq(
-            &live_token.upgrade().unwrap(),
+            &live_upgraded,
             &engine.game_logic.objects[&live_id].visual_draw_identity_token
         ));
+        drop(live_upgraded);
         assert!(
             token.upgrade().is_some(),
             "retained failed pair remains owned"
         );
         assert!(engine.rejected_native_worlds.validate_admission().is_err());
         assert!(engine.game_logic.object_retirement_error().is_none());
-        assert_eq!(
-            generals_save::codec::encode(&engine.game_logic.pending_object_removal_snapshot())
-                .unwrap(),
-            pending
-        );
+        let encoded_pending = match generals_save::codec::encode(
+            &engine.game_logic.pending_object_removal_snapshot(),
+        ) {
+            Ok(bytes) => bytes,
+            Err(error) => panic!("encode pending object removal snapshot: {error}"),
+        };
+        assert_eq!(encoded_pending, pending);
         assert_eq!(
             engine.runtime_host_ui_screen_override.as_deref(),
             Some("RetainedOwnerSentinel")
@@ -401,7 +418,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
     let rejection = engine
         .rejected_native_worlds
         .validate_admission()
-        .unwrap_err();
+        .expect_err("expected retained candidate admission rejection");
     assert_eq!(
         engine.host_start_game_from_command_phase(HostStartRequest::without_player_template(
             GameMode::Skirmish,

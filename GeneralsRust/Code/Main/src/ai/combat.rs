@@ -441,62 +441,64 @@ impl AIPlayer {
             let Some(members) = instances.get(&key) else {
                 continue;
             };
-            for (caster, power, template_name, sneak, reference_object) in members.iter().cloned() {
-                let cluster = matches!(
-                    power,
-                    crate::command_system::SpecialPowerType::ClusterMines
-                        | crate::command_system::SpecialPowerType::NukeDrop
-                );
-                let location = if cluster {
-                    self.compute_cluster_mines_target(game_logic, enemy_player_id)
-                } else {
-                    let mut radius = 50.0;
-                    let cursor = Self::radius_cursor_for_power(&power, &template_name);
-                    if cursor > radius {
-                        radius = cursor;
-                    }
-                    self.compute_superweapon_target(game_logic, enemy_player_id, radius, !sneak)
-                };
-                let mut location = if let Some(location) = location {
-                    location
-                } else {
-                    // C++ break at 4207 is unconditional once a ready module
-                    // is found: a failed target search ends this team
-                    // instance's attempt but never the outer instance loop.
-                    break;
-                };
-                if sneak {
-                    let ref_template = reference_object
-                        .as_deref()
-                        .unwrap_or(crate::game_logic::GLA_SNEAK_TUNNEL_TEMPLATE);
-                    if let Some(legal) = self.calc_closest_construction_zone_location(
-                        game_logic,
-                        ref_template,
-                        location,
-                    ) {
-                        location = legal;
-                    } else {
-                        break;
-                    }
+            let Some((caster, power, template_name, sneak, reference_object)) =
+                members.iter().cloned().next()
+            else {
+                continue;
+            };
+            let cluster = matches!(
+                power,
+                crate::command_system::SpecialPowerType::ClusterMines
+                    | crate::command_system::SpecialPowerType::NukeDrop
+            );
+            let location = if cluster {
+                self.compute_cluster_mines_target(game_logic, enemy_player_id)
+            } else {
+                let mut radius = 50.0;
+                let cursor = Self::radius_cursor_for_power(&power, &template_name);
+                if cursor > radius {
+                    radius = cursor;
                 }
-                if location.length_squared() > 0.0 {
-                    game_logic.queue_command(crate::command_system::GameCommand {
-                        command_type: crate::command_system::CommandType::DoSpecialPower {
-                            power_type: power,
-                            target: crate::command_system::PowerTarget::Location(location),
-                        },
-                        player_id: self.player_id,
-                        command_id: 0,
-                        timestamp: std::time::SystemTime::now(),
-                        selected_units: vec![caster],
-                        modifier_keys: crate::command_system::ModifierKeys::default(),
-                    });
-                    self.activity_count = self.activity_count.saturating_add(1);
+                self.compute_superweapon_target(game_logic, enemy_player_id, radius, !sneak)
+            };
+            let mut location = if let Some(location) = location {
+                location
+            } else {
+                // C++ break at 4207 is unconditional once a ready module
+                // is found: a failed target search ends this team
+                // instance's attempt but never the outer instance loop.
+                continue;
+            };
+            if sneak {
+                let ref_template = reference_object
+                    .as_deref()
+                    .unwrap_or(crate::game_logic::GLA_SNEAK_TUNNEL_TEMPLATE);
+                if let Some(legal) = self.calc_closest_construction_zone_location(
+                    game_logic,
+                    ref_template,
+                    location,
+                ) {
+                    location = legal;
+                } else {
+                    continue;
                 }
-                // C++ break at 4207: one attempt per team instance with its
-                // first ready module; the outer team-instance loops continue.
-                break;
             }
+            if location.length_squared() > 0.0 {
+                game_logic.queue_command(crate::command_system::GameCommand {
+                    command_type: crate::command_system::CommandType::DoSpecialPower {
+                        power_type: power,
+                        target: crate::command_system::PowerTarget::Location(location),
+                    },
+                    player_id: self.player_id,
+                    command_id: 0,
+                    timestamp: std::time::SystemTime::now(),
+                    selected_units: vec![caster],
+                    modifier_keys: crate::command_system::ModifierKeys::default(),
+                });
+                self.activity_count = self.activity_count.saturating_add(1);
+            }
+            // C++ break at 4207: one attempt per team instance with its
+            // first ready module; the outer team-instance loops continue.
         }
     }
 

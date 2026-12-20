@@ -18,7 +18,17 @@ fn fixture(world: &mut GameLogic, suffix: &str, cap: i32, second_points: u32) ->
     let mut store = ScienceStore::new_owned();
     store.load_from_sources(&[("fixture-science.ini", ini.as_bytes(), false)])?;
     let facts = Arc::new(ScienceNameFacts::from_store(&store));
-    let ids = [facts.science(&names[0]).unwrap(), facts.science(&names[1]).unwrap(), facts.science(&names[2]).unwrap()];
+    let ids = [
+        facts
+            .science(&names[0])
+            .ok_or_else(|| anyhow::anyhow!("missing fixture science {}", names[0]))?,
+        facts
+            .science(&names[1])
+            .ok_or_else(|| anyhow::anyhow!("missing fixture science {}", names[1]))?,
+        facts
+            .science(&names[2])
+            .ok_or_else(|| anyhow::anyhow!("missing fixture science {}", names[2]))?,
+    ];
     let content = crate::assets::ReceivingObjectContent::from_sources_with_sciences(Vec::<(String, String)>::new(), facts).map_err(anyhow::Error::msg)?;
     world.admit_receiving_module_content(content).map_err(anyhow::Error::msg)?;
     let mut gameplay = world.world_services.common().ini.gameplay_defs.write();
@@ -32,6 +42,7 @@ fn fixture(world: &mut GameLogic, suffix: &str, cap: i32, second_points: u32) ->
         ranks.add_rank(rank)?;
     }
     drop(ranks);
+    drop(gameplay);
     world.clear_all_players();
     world.add_player(Player::new(0, Team::USA, suffix, true).with_script_identity(suffix));
     assert!(world.select_local_player(Some(0)));
@@ -44,9 +55,10 @@ fn press(engine: &mut CnCGameEngine, letter: char, code: KeyCode) -> anyhow::Res
 }
 
 fn acquired(world: &GameLogic) -> Vec<i32> {
-    world
-        .script_interpreter()
-        .unwrap()
+    let Some(interpreter) = world.script_interpreter() else {
+        panic!("missing script interpreter");
+    };
+    interpreter
         .events()
         .snapshot()
         .acquired_sciences[0]
@@ -54,8 +66,22 @@ fn acquired(world: &GameLogic) -> Vec<i32> {
 }
 
 fn state(world: &GameLogic) -> (u32, i32, i32) {
-    let p = world.get_player(0).unwrap();
+    let Some(p) = world.get_player(0) else {
+        panic!("missing player 0");
+    };
     (p.rank_level, p.skill_points, p.science_purchase_points)
+}
+
+fn player_0(world: &GameLogic) -> anyhow::Result<&Player> {
+    world
+        .get_player(0)
+        .ok_or_else(|| anyhow::anyhow!("missing player 0"))
+}
+
+fn player_0_mut(world: &mut GameLogic) -> anyhow::Result<&mut Player> {
+    world
+        .get_player_mut(0)
+        .ok_or_else(|| anyhow::anyhow!("missing player 0"))
 }
 
 /// Execute a real TeamFactory on-create subroutine through the native map loan.
@@ -116,7 +142,7 @@ fn on_create_rank_down(engine: &mut CnCGameEngine, base_science: i32) -> anyhow:
     });
     assert!(accepted);
     assert_eq!(state(&engine.game_logic), (1, 0, 2));
-    assert_eq!(engine.game_logic.get_player(0).unwrap().general_name, "Alpha General");
+    assert_eq!(player_0(&engine.game_logic)?.general_name, "Alpha General");
     assert_eq!(acquired(&engine.game_logic), vec![base_science, base_science]);
     drop(attempt);
     drop(rank_ui);
@@ -166,7 +192,11 @@ pub(super) fn run() -> anyhow::Result<()> {
     ] {
         let path = root.join(file);
         std::fs::write(&path, format!("SCIENCE:GeneralName\n\"{label}\"\nEND\n"))?;
-        let mut text = engine.game_client.game_text_store().write().unwrap();
+        let mut text = engine
+            .game_client
+            .game_text_store()
+            .write()
+            .map_err(|error| anyhow::anyhow!("game text store lock: {error}"))?;
         // C++ resolves CSF before map.str. This fixture intentionally uses
         // independent empty base catalogs so its map-only labels are selected.
         *text = game_client::game_text::GameText::default();
@@ -174,11 +204,11 @@ pub(super) fn run() -> anyhow::Result<()> {
             .map_err(|error| anyhow::anyhow!("map text: {error}"))?;
         assert_eq!(text.fetch_owned("SCIENCE:GeneralName"), label);
         drop(text);
-        engine.game_logic.get_player_mut(0).unwrap().general_name = previous.into();
+        player_0_mut(&mut engine.game_logic)?.general_name = previous.into();
     }
-    foreign.get_player_mut(0).unwrap().general_name = "Foreign General".into();
-    assert_eq!(a.game_logic.get_player(0).unwrap().general_name, "Old Alpha");
-    assert_eq!(b.game_logic.get_player(0).unwrap().general_name, "Old Beta");
+    player_0_mut(&mut foreign)?.general_name = "Foreign General".into();
+    assert_eq!(player_0(&a.game_logic)?.general_name, "Old Alpha");
+    assert_eq!(player_0(&b.game_logic)?.general_name, "Old Beta");
     let foreign_services = Arc::clone(&foreign.world_services);
     gamelogic::system::engine_stores::with_world_services(&foreign_services, || -> anyhow::Result<()> {
         for engine in [&mut a, &mut b] {
@@ -203,15 +233,15 @@ pub(super) fn run() -> anyhow::Result<()> {
         press(&mut a, 'p', KeyCode::KeyP)?;
         assert_eq!(state(&a.game_logic), (2, 137, 8));
         press(&mut a, 'g', KeyCode::KeyG)?;
-        assert!(a.game_logic.get_player(0).unwrap().unlocked_sciences.contains("SCIENCE_Alpha_Extra"));
-        assert!(!a.game_logic.get_player(0).unwrap().unlocked_sciences.contains("SCIENCE_Beta_Extra"));
+        assert!(player_0(&a.game_logic)?.unlocked_sciences.contains("SCIENCE_Alpha_Extra"));
+        assert!(!player_0(&a.game_logic)?.unlocked_sciences.contains("SCIENCE_Beta_Extra"));
         assert_eq!(acquired(&a.game_logic), vec![ids_a[1], ids_a[2]]);
         press(&mut a, 'd', KeyCode::KeyD)?;
         assert_eq!(state(&a.game_logic), (1, 0, 2));
-        assert_eq!(a.game_logic.get_player(0).unwrap().general_name, "Alpha General");
-        assert_eq!(b.game_logic.get_player(0).unwrap().general_name, "Old Beta");
-        assert_eq!(foreign.get_player(0).unwrap().general_name, "Foreign General");
-        let player = a.game_logic.get_player(0).unwrap();
+        assert_eq!(player_0(&a.game_logic)?.general_name, "Alpha General");
+        assert_eq!(player_0(&b.game_logic)?.general_name, "Old Beta");
+        assert_eq!(player_0(&foreign)?.general_name, "Foreign General");
+        let player = player_0(&a.game_logic)?;
         assert!(player.unlocked_sciences.contains("SCIENCE_Alpha_Base"));
         assert!(!player.unlocked_sciences.contains("SCIENCE_Alpha_Rank"));
         assert!(!player.unlocked_sciences.contains("SCIENCE_Alpha_Extra"));
@@ -228,9 +258,9 @@ pub(super) fn run() -> anyhow::Result<()> {
         assert_eq!(acquired(&b.game_logic), vec![ids_b[1], ids_b[2]]);
         press(&mut b, 'd', KeyCode::KeyD)?;
         assert_eq!(state(&b.game_logic), (2, 137, 15));
-        assert_eq!(b.game_logic.get_player(0).unwrap().general_name, "Beta General");
-        assert_eq!(a.game_logic.get_player(0).unwrap().general_name, "Alpha General");
-        assert_eq!(foreign.get_player(0).unwrap().general_name, "Foreign General");
+        assert_eq!(player_0(&b.game_logic)?.general_name, "Beta General");
+        assert_eq!(player_0(&a.game_logic)?.general_name, "Alpha General");
+        assert_eq!(player_0(&foreign)?.general_name, "Foreign General");
         assert_eq!(
             acquired(&b.game_logic),
             vec![ids_b[1], ids_b[2], ids_b[0], ids_b[0], ids_b[1]]
@@ -240,17 +270,17 @@ pub(super) fn run() -> anyhow::Result<()> {
         assert!(foreign.take_eva_requests().is_empty());
         assert_eq!(state(&foreign), (1, 0, 0));
         assert!(acquired(&foreign).is_empty());
-        assert!(!foreign.get_player(0).unwrap().unlocked_sciences.contains("SCIENCE_Foreign_Extra"));
+        assert!(!player_0(&foreign)?.unlocked_sciences.contains("SCIENCE_Foreign_Extra"));
         assert_ne!(ids_f[0], -1);
         let messages = a.game_client.in_game_ui_subsystem_mut().expect("in-game UI").drain_hud_messages();
         for expected in ["Adding a RankLevel", "Adding a SciencePurchasePoint", "Granting all sciences!", "Subtracting a RankLevel"] {
             assert!(messages.iter().any(|m| m == expected), "missing HUD message {expected}: {messages:?}");
         }
         press(&mut a, 'u', KeyCode::KeyU)?;
-        a.game_logic.get_player_mut(0).unwrap().general_name = "Before on-create".into();
+        player_0_mut(&mut a.game_logic)?.general_name = "Before on-create".into();
         on_create_rank_down(&mut a, ids_a[0])?;
-        assert_eq!(b.game_logic.get_player(0).unwrap().general_name, "Beta General");
-        assert_eq!(foreign.get_player(0).unwrap().general_name, "Foreign General");
+        assert_eq!(player_0(&b.game_logic)?.general_name, "Beta General");
+        assert_eq!(player_0(&foreign)?.general_name, "Foreign General");
         a.game_logic.reset();
         assert_eq!(a.game_logic.rank_level_limit(), 1000);
         assert!(acquired(&a.game_logic).is_empty());

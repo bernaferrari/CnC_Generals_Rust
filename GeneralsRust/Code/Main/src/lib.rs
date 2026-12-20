@@ -14,6 +14,7 @@
 #![allow(ambiguous_glob_reexports)]
 #![allow(unused_doc_comments)]
 #![cfg_attr(test, deny(unnameable_test_items))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
 //! Command & Conquer Generals Main Application Module
 //!

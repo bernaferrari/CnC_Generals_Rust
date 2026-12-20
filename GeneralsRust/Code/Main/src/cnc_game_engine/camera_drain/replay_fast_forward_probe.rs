@@ -196,10 +196,10 @@ fn run_engine_replay_batch(
     let live_queue = &engine
         .game_logic
         .host_object(producer_id)
-        .unwrap()
+        .expect("live producer object")
         .building_data
         .as_ref()
-        .unwrap()
+        .expect("live producer building data")
         .production_queue;
     assert_eq!(
         producer.production_queue[0],
@@ -224,7 +224,7 @@ fn source_command_phase_engine_witness(engine: &mut CnCGameEngine) {
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
+            .expect("system clock after Unix epoch")
             .as_nanos()
     ));
     std::fs::create_dir_all(&directory).expect("owned source command inputs");
@@ -318,7 +318,11 @@ fn source_command_phase_engine_witness(engine: &mut CnCGameEngine) {
         selected_map.append_integer_argument(value);
     }
     selected_map.set_owned_new_game_map("Maps/RejectedTransition".into());
-    assert!(!engine.prepare_receiving_source_new_game(&selected_map).unwrap());
+    assert!(
+        !engine
+            .prepare_receiving_source_new_game(&selected_map)
+            .expect("prepare rejected skirmish map without error")
+    );
     assert_eq!(engine.application_map_fallback, prior_map_fallback);
     assert_eq!(engine.game_logic.logic_base_seed, prior_base_seed);
     assert_eq!(engine.game_logic.logic_random.seed_words(), prior_rng_words);
@@ -352,7 +356,7 @@ fn source_command_phase_engine_witness(engine: &mut CnCGameEngine) {
         engine
             .game_logic
             .script_interpreter()
-            .unwrap()
+            .expect("script interpreter after rejected replay frame")
             .frame()
             .difficulty,
         generals_game_domain::AIDifficulty::Easy
@@ -448,13 +452,20 @@ fn source_command_phase_engine_witness(engine: &mut CnCGameEngine) {
         pending.request.map, shell_map,
         "never replace source Shell map with Defcon6"
     );
-    assert_eq!(pending.request.recorder_dispatch.unwrap().rank_points, 71);
+    assert_eq!(
+        pending
+            .request
+            .recorder_dispatch
+            .expect("pending recorder dispatch")
+            .rank_points,
+        71
+    );
     assert_eq!(pending.request.difficulty_code, Some(2));
     assert_eq!(
         engine
             .game_logic
             .script_interpreter()
-            .unwrap()
+            .expect("script interpreter after prepared shell new game")
             .frame()
             .difficulty,
         generals_game_domain::AIDifficulty::Hard
@@ -520,7 +531,7 @@ fn source_command_phase_engine_witness(engine: &mut CnCGameEngine) {
         engine
             .game_logic
             .script_interpreter()
-            .unwrap()
+            .expect("script interpreter after rejected background frame")
             .frame()
             .difficulty,
         generals_game_domain::AIDifficulty::Easy
@@ -528,7 +539,10 @@ fn source_command_phase_engine_witness(engine: &mut CnCGameEngine) {
     assert!(engine.pending_match_start.is_none());
     assert!(engine.source_new_game_background.is_none());
     assert!(
-        invalid_weak.unwrap().upgrade().is_none(),
+        invalid_weak
+            .expect("weak reference to invalid background layout")
+            .upgrade()
+            .is_none(),
         "failed actual background removed from receiving manager"
     );
     let global = game_engine::common::global_data::read();
@@ -761,7 +775,9 @@ fn source_shell_load_engine_witness(
         engine
             .game_logic
             .script_interpreter()
-            .unwrap()
+            .ok_or_else(|| anyhow::anyhow!(
+                "actual map script interpreter unavailable after Shell load"
+            ))?
             .frame()
             .difficulty,
         generals_game_domain::AIDifficulty::Hard,
@@ -1145,7 +1161,7 @@ fn actual_team_failure_stops_native_shell_and_fast_forward(engine: &mut CnCGameE
         .game_logic
         .team_factory
         .lock()
-        .unwrap()
+        .expect("team factory lock for DriverFailureTeam")
         .init_team_owned(
             "DriverFailureTeam".into(),
             "DriverFailureOwner".into(),
@@ -1153,15 +1169,15 @@ fn actual_team_failure_stops_native_shell_and_fast_forward(engine: &mut CnCGameE
             Some(&dict),
             Some(14),
         )
-        .unwrap();
+        .expect("initialize DriverFailureTeam");
     fn count(name: &str) -> ScriptAction {
         let mut action = ScriptAction::new(ScriptActionType::IncrementCounter);
         action
             .add_parameter(Parameter::with_int(ParameterType::Int, 1))
-            .unwrap();
+            .expect("add increment amount parameter");
         action
             .add_parameter(Parameter::with_string(ParameterType::Counter, name.into()))
-            .unwrap();
+            .expect("add counter name parameter");
         action
     }
     fn create() -> ScriptAction {
@@ -1175,7 +1191,9 @@ fn actual_team_failure_stops_native_shell_and_fast_forward(engine: &mut CnCGameE
             ),
             Parameter::with_real(ParameterType::Angle, 0.),
         ] {
-            action.add_parameter(parameter).unwrap();
+            action
+                .add_parameter(parameter)
+                .expect("add CreateObject parameter");
         }
         action
     }
@@ -1187,10 +1205,10 @@ fn actual_team_failure_stops_native_shell_and_fast_forward(engine: &mut CnCGameE
             ParameterType::Team,
             "DriverFailureTeam".into(),
         ))
-        .unwrap();
+        .expect("add TeamSetAttitude team parameter");
     invalid
         .add_parameter(Parameter::with_int(ParameterType::Int, 999))
-        .unwrap();
+        .expect("add TeamSetAttitude attitude parameter");
     let mut child = create();
     child.next_action = Some(Box::new(invalid));
     let mut visit = count("DriverFailureVisits");
@@ -1207,7 +1225,9 @@ fn actual_team_failure_stops_native_shell_and_fast_forward(engine: &mut CnCGameE
         Parameter::with_int(ParameterType::Comparison, 2),
         Parameter::with_int(ParameterType::Int, 0),
     ] {
-        condition.add_parameter(parameter).unwrap();
+        condition
+            .add_parameter(parameter)
+            .expect("add Counter condition parameter");
     }
     let mut branch = OrCondition::new();
     branch.set_first_and_condition(Some(Box::new(condition)));
@@ -1219,13 +1239,16 @@ fn actual_team_failure_stops_native_shell_and_fast_forward(engine: &mut CnCGameE
     let mut list = ScriptList::new();
     list.append_script(Box::new(on_create));
     list.append_script(Box::new(scheduled));
-    let mut interpreter = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let mut interpreter = gamelogic::scripting::engine::ScriptEngine::new_in_published_world()
+        .expect("script engine in published world");
     for counter in ["DriverFailureVisits", "DriverFailureTrigger"] {
-        interpreter.set_counter(counter, 0).unwrap();
+        interpreter
+            .set_counter(counter, 0)
+            .expect("initialize driver failure counter");
     }
     interpreter
         .set_script_list_for_player(0, Some(Box::new(list)))
-        .unwrap();
+        .expect("install driver failure script list for player 0");
     engine.game_logic.install_owned_script_engine(interpreter);
     let frame = engine.game_logic.get_frame();
     let old_ids = engine
@@ -1243,7 +1266,7 @@ fn actual_team_failure_stops_native_shell_and_fast_forward(engine: &mut CnCGameE
     engine.game_paused = false;
     let error = engine
         .host_run_ingame_logic_presentation_frame(4. / 30.)
-        .unwrap_err();
+        .expect_err("first offered fast-forward step must fail on invalid team attitude");
     assert!(
         error.contains("attitude") && error.contains("999"),
         "{error}"
@@ -1262,14 +1285,25 @@ fn actual_team_failure_stops_native_shell_and_fast_forward(engine: &mut CnCGameE
         .game_logic
         .team_factory
         .lock()
-        .unwrap()
+        .expect("team factory lock after driver failure")
         .instances()
         .snapshot()
         .into_iter()
-        .find(|team| team.read().unwrap().get_name().as_str() == "DriverFailureTeam")
-        .unwrap();
-    let identity = team.read().unwrap().get_id();
-    assert!(team.read().unwrap().creation_failure().is_some());
+        .find(|team| {
+            team.read()
+                .expect("read team instance for name check")
+                .get_name()
+                .as_str()
+                == "DriverFailureTeam"
+        })
+        .expect("DriverFailureTeam instance");
+    let identity = team.read().expect("read DriverFailureTeam id").get_id();
+    assert!(
+        team.read()
+            .expect("read DriverFailureTeam creation failure")
+            .creation_failure()
+            .is_some()
+    );
     let births = engine
         .game_logic
         .host_objects()
@@ -1285,7 +1319,7 @@ fn actual_team_failure_stops_native_shell_and_fast_forward(engine: &mut CnCGameE
     let binding = engine
         .game_client
         .presentation_direct_drawable_state(engine.host_direct_visual_world_epoch, births[0].0)
-        .unwrap()
+        .expect("native binding for nested factory birth")
         .binding_key;
     let count_before = engine.game_logic.host_objects().registered_len();
     assert!(engine.host_update_shell_with_budget(1. / 30., 4).is_err());
@@ -1298,7 +1332,7 @@ fn actual_team_failure_stops_native_shell_and_fast_forward(engine: &mut CnCGameE
         engine
             .game_client
             .presentation_direct_drawable_state(engine.host_direct_visual_world_epoch, births[0].0)
-            .unwrap()
+            .expect("native binding preserved after failed shell update")
             .binding_key,
         binding
     );
@@ -1306,18 +1340,21 @@ fn actual_team_failure_stops_native_shell_and_fast_forward(engine: &mut CnCGameE
         .game_logic
         .team_factory
         .lock()
-        .unwrap()
+        .expect("team factory lock for identity lookup")
         .instances()
         .find_by_id(identity)
-        .unwrap();
+        .expect("DriverFailureTeam found by identity");
     assert!(std::sync::Arc::ptr_eq(&same, &team));
-    let interpreter = engine.game_logic.script_interpreter().unwrap();
+    let interpreter = engine
+        .game_logic
+        .script_interpreter()
+        .expect("script interpreter after driver failure");
     assert_eq!(
         interpreter
             .frame()
             .variables
             .counter("DriverFailureVisits")
-            .unwrap()
+            .expect("DriverFailureVisits counter")
             .value,
         1
     );
@@ -1326,7 +1363,7 @@ fn actual_team_failure_stops_native_shell_and_fast_forward(engine: &mut CnCGameE
             .frame()
             .variables
             .counter("DriverFailureTrigger")
-            .unwrap()
+            .expect("DriverFailureTrigger counter")
             .value,
         1
     );
@@ -1373,8 +1410,10 @@ fn visual_physics_display_witness(engine: &mut CnCGameEngine) -> anyhow::Result<
         Ok(())
     };
     let move_car = |world: &mut GameLogic, id: ObjectId| {
-        let binding = world.resolve_receiving_locomotor(LOCOMOTOR).unwrap();
-        let car = world.host_object_mut(id).unwrap();
+        let binding = world
+            .resolve_receiving_locomotor(LOCOMOTOR)
+            .expect("receiving locomotor binding");
+        let car = world.host_object_mut(id).expect("host vehicle object");
         apply_host_locomotor_binding(car, &binding);
         car.movement.velocity = Vec3::X * car.movement.max_speed;
         car.set_ground_height_residual(0., false);
