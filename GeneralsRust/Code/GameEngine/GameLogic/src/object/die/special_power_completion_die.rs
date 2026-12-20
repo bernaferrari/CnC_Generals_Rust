@@ -35,58 +35,24 @@ impl Default for SpecialPowerCompletionDieModuleData {
 }
 
 
-impl crate::common::LegacyModuleData for SpecialPowerCompletionDieModuleData {
+impl game_engine::common::thing::module::ModuleData for SpecialPowerCompletionDieModuleData {
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
 
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: crate::common::NameKeyType) {
+    fn set_module_tag_name_key(&mut self, key: game_engine::common::thing::module::NameKeyType) {
         game_engine::common::thing::module::ModuleData::set_module_tag_name_key(
             &mut self.base,
             key,
         );
     }
 
-    fn get_module_tag_name_key(&self) -> crate::common::NameKeyType {
-        game_engine::common::thing::module::ModuleData::get_module_tag_name_key(&self.base)
-    }
-}
-
-impl game_engine::common::thing::module::ModuleData for SpecialPowerCompletionDieModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        crate::common::LegacyModuleData::as_any(self)
-    }
-
-    fn set_module_tag_name_key(&mut self, key: game_engine::common::thing::module::NameKeyType) {
-        crate::common::LegacyModuleData::set_module_tag_name_key(self, key);
-    }
-
     fn get_module_tag_name_key(&self) -> game_engine::common::thing::module::NameKeyType {
-        crate::common::LegacyModuleData::get_module_tag_name_key(self)
-    }
-
-    fn is_ai_module_data(&self) -> bool {
-        crate::common::LegacyModuleData::is_ai_module_data(self)
-    }
-
-    fn get_as_w3d_model_draw_module_data(&self) -> Option<&dyn std::any::Any> {
-        crate::common::LegacyModuleData::get_as_w3d_model_draw_module_data(self)
-    }
-
-    fn get_as_w3d_tree_draw_module_data(&self) -> Option<&dyn std::any::Any> {
-        crate::common::LegacyModuleData::get_as_w3d_tree_draw_module_data(self)
+        game_engine::common::thing::module::ModuleData::get_module_tag_name_key(&self.base)
     }
 
     fn get_special_power_completion_template(&self) -> Option<&str> {
         self.special_power_template.as_deref()
-    }
-
-    fn get_minimum_required_game_lod(&self) -> game_engine::thing::StaticGameLodLevel {
-        crate::common::LegacyModuleData::get_minimum_required_game_lod(self)
     }
 }
 

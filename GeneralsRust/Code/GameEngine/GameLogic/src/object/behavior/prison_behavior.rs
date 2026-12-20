@@ -12,7 +12,7 @@ use game_engine::common::rts::AsciiString;
 use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
 
 use crate::common::audio::TimeOfDay;
-use crate::common::{Bool, Coord3D, DisabledType, INVALID_ID, LegacyModuleData, ObjectID, Real};
+use crate::common::{Bool, Coord3D, DisabledType, INVALID_ID, ObjectID, Real};
 use crate::helpers::{TheGameClient, TheGlobalData};
 use crate::modules::{
     BehaviorModuleInterface, ContainModuleInterface, ContainWant, UpdateModuleInterface,

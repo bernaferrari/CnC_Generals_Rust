@@ -6,7 +6,7 @@
 //! Rust conversion: 2025
 
 use crate::common::{
-    AsciiString, Coord3D, CoordOrigin, LegacyModuleData as RealLegacyModuleData, ModuleData,
+    AsciiString, Coord3D, CoordOrigin, ModuleData,
     ObjectID, RadiusDecal, RadiusDecalTemplate, Real, UnsignedInt, SHADOW_NAMES,
 };
 use crate::helpers::TheGameLogic;
@@ -154,12 +154,8 @@ impl DynamicShroudClearingRangeUpdateModuleData {
 }
 
 
-impl RealLegacyModuleData for DynamicShroudClearingRangeUpdateModuleData {
+impl EngineModuleData for DynamicShroudClearingRangeUpdateModuleData {
     fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
         self
     }
 
@@ -169,26 +165,6 @@ impl RealLegacyModuleData for DynamicShroudClearingRangeUpdateModuleData {
 
     fn get_module_tag_name_key(&self) -> NameKeyType {
         EngineModuleData::get_module_tag_name_key(&self.base)
-    }
-
-    fn get_dynamic_shroud_clearing_range_update_config(
-        &self,
-    ) -> Option<DynamicShroudClearingRangeUpdateConfig> {
-        Some(self.to_config())
-    }
-}
-
-impl EngineModuleData for DynamicShroudClearingRangeUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        RealLegacyModuleData::set_module_tag_name_key(self, key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        RealLegacyModuleData::get_module_tag_name_key(self)
     }
 
     fn get_dynamic_shroud_clearing_range_update_config(
@@ -682,12 +658,11 @@ impl DynamicShroudClearingRangeUpdateFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::LegacyModuleData as RealLegacyModuleData;
 
     #[test]
     fn dynamic_shroud_config_preserves_ini_fields() {
         let mut data = DynamicShroudClearingRangeUpdateModuleData::default();
-        RealLegacyModuleData::set_module_tag_name_key(&mut data, 0xCAFE);
+        EngineModuleData::set_module_tag_name_key(&mut data, 0xCAFE);
         data.shrink_delay = 30;
         data.shrink_time = 45;
         data.grow_delay = 10;
@@ -710,7 +685,7 @@ mod tests {
             DynamicShroudClearingRangeUpdateModuleData::from_config(data.to_config(), 0xBEEF);
 
         assert_eq!(
-            RealLegacyModuleData::get_module_tag_name_key(&rebuilt),
+            EngineModuleData::get_module_tag_name_key(&rebuilt),
             0xBEEF
         );
         assert_eq!(rebuilt.shrink_delay, 30);

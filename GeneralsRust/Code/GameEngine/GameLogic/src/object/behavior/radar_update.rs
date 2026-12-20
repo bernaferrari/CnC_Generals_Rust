@@ -4,7 +4,7 @@
 //! Author: Colin Day, April 2002 (C++ version)
 //! Rust conversion: 2025
 
-use crate::common::{AsciiString, Bool, LegacyModuleData, ModuleData, NameKeyType, Real, UnsignedInt};
+use crate::common::{AsciiString, Bool, ModuleData, NameKeyType, Real, UnsignedInt};
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::Object as GameObject;
 use game_engine::common::ini::{INI, INIError};
@@ -16,20 +16,6 @@ use generals_sim::object::radar_extension::RadarExtension;
 use std::sync::{Arc, RwLock};
 
 pub use generals_sim::object::radar_extension::RadarUpdateModuleData;
-
-impl LegacyModuleData for RadarUpdateModuleData {
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        EngineModuleData::set_module_tag_name_key(self, key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        EngineModuleData::get_module_tag_name_key(self)
-    }
-
-    fn get_radar_update_config(&self) -> Option<RadarUpdateConfig> {
-        Some(self.to_config())
-    }
-}
 
 impl crate::common::types::ModuleData for RadarUpdateModuleData {
     fn get_radar_update_config(&self) -> Option<RadarUpdateConfig> {

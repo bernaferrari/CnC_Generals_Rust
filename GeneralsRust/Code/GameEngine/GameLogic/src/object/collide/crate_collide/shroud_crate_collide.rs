@@ -5,7 +5,7 @@
 //! Desc: A crate that clears the shroud for the picker-upper
 
 use super::*;
-use crate::common::{LegacyModuleData, kindof_from_name};
+use crate::common::kindof_from_name;
 use crate::helpers::TheAudio;
 use crate::object::collide::crate_collide::crate_collide::CrateCollide as LegacyCrateCollide;
 use crate::object::collide::*;
@@ -77,24 +77,6 @@ impl ShroudCrateCollideModuleData {
             module_tag_name_key,
             crate_data,
         }
-    }
-}
-
-impl LegacyModuleData for ShroudCrateCollideModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-
-    fn get_shroud_crate_collide_config(&self) -> Option<ShroudCrateCollideConfig> {
-        Some(self.to_config())
     }
 }
 
@@ -233,7 +215,7 @@ mod tests {
     #[test]
     fn shroud_crate_config_preserves_base_crate_fields() {
         let mut data = ShroudCrateCollideModuleData::default();
-        LegacyModuleData::set_module_tag_name_key(&mut data, 0xCAFE);
+        ModuleData::set_module_tag_name_key(&mut data, 0xCAFE);
         data.crate_data.required_kind_of = KindOf::Vehicle.cpp_mask();
         data.crate_data.forbidden_kind_of = KindOf::Aircraft.cpp_mask();
         data.crate_data.is_forbid_owner_player = true;
@@ -248,7 +230,7 @@ mod tests {
 
         let rebuilt = ShroudCrateCollideModuleData::from_config(data.to_config(), 0xBEEF);
 
-        assert_eq!(LegacyModuleData::get_module_tag_name_key(&rebuilt), 0xBEEF);
+        assert_eq!(ModuleData::get_module_tag_name_key(&rebuilt), 0xBEEF);
         assert_eq!(
             rebuilt.crate_data.required_kind_of,
             data.crate_data.required_kind_of

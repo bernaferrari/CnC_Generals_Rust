@@ -12,7 +12,7 @@ use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::rts::AsciiString;
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataView, NameKeyType};
 
-use crate::common::{GameError, INVALID_ID, LegacyModuleData, ObjectID};
+use crate::common::{GameError, INVALID_ID, ObjectID};
 use crate::helpers::TheGameLogic;
 use crate::modules::{
     BehaviorModuleInterface, CollideModuleInterface, ContainModuleInterface, ContainWant,

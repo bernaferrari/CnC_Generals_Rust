@@ -51,7 +51,7 @@ impl SquishCollideModuleData {
     }
 }
 
-impl crate::common::LegacyModuleData for SquishCollideModuleData {
+impl ModuleData for SquishCollideModuleData {
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
