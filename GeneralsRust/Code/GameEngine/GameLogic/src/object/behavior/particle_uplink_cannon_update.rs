@@ -2,7 +2,7 @@
 //! Author: EA Pacific (C++ version) | Rust conversion: 2025
 
 use crate::command_button::CommandButton;
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::common::{
     AsciiString, Bool, Coord3D, DisabledMaskType, DisabledType, DrawableID, LOGICFRAMES_PER_SECOND,
     Matrix3D, ModelConditionFlags, ObjectID, ObjectShroudStatus, ObjectStatusTypes,
@@ -157,10 +157,10 @@ impl ParticleUplinkCannonUpdate {
         });
         let specific_data = module_data.read();
         let outer_count = specific_data.outer_effect_num_bones as usize;
-        let powerup_sound = AudioEventRts::new(specific_data.powerup_sound_name.as_str());
-        let unpack_to_ready_sound = AudioEventRts::new(specific_data.unpack_to_ready_sound_name.as_str());
-        let firing_to_idle_sound = AudioEventRts::new(specific_data.firing_to_idle_sound_name.as_str());
-        let annihilation_sound = AudioEventRts::new(specific_data.annihilation_sound_name.as_str());
+        let powerup_sound = AudioEventRts::with_event_name(specific_data.powerup_sound_name.as_str());
+        let unpack_to_ready_sound = AudioEventRts::with_event_name(specific_data.unpack_to_ready_sound_name.as_str());
+        let firing_to_idle_sound = AudioEventRts::with_event_name(specific_data.firing_to_idle_sound_name.as_str());
+        let annihilation_sound = AudioEventRts::with_event_name(specific_data.annihilation_sound_name.as_str());
         drop(specific_data);
 
         Ok(Self {
@@ -408,7 +408,9 @@ impl ParticleUplinkCannonUpdate {
         }
 
         event.set_object_id(object_id);
-        event.set_position(&(position.x, position.y, position.z));
+        event.set_position(&game_engine::common::system::geometry::Coord3D::new(
+            position.x, position.y, position.z,
+        ));
 
         if let Some(audio) = audio {
             let handle = audio.add_audio_event(event);
@@ -1540,13 +1542,13 @@ impl BehaviorModuleInterface for ParticleUplinkCannonUpdate {
 
         let data = self.module_data.read();
         self.powerup_sound
-            .set_event_name(data.powerup_sound_name.as_str());
+            .set_event_name(data.powerup_sound_name.to_string());
         self.unpack_to_ready_sound
-            .set_event_name(data.unpack_to_ready_sound_name.as_str());
+            .set_event_name(data.unpack_to_ready_sound_name.to_string());
         self.firing_to_idle_sound
-            .set_event_name(data.firing_to_idle_sound_name.as_str());
+            .set_event_name(data.firing_to_idle_sound_name.to_string());
         self.annihilation_sound
-            .set_event_name(data.annihilation_sound_name.as_str());
+            .set_event_name(data.annihilation_sound_name.to_string());
 
         // SpecialPowerModule lookup remains lazy through Object::with_special_power_module_mut_by_name.
         Ok(())

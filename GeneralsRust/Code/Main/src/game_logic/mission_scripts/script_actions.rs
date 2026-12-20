@@ -52,10 +52,10 @@ impl MissionScriptActionHandler {
             AHSV_STOP_THE_MUSIC
         });
 
-        let mut event = gamelogic::common::audio::AudioEventRts::new(track);
+        let mut event = game_engine::common::audio::AudioEventRts::with_event_name(track);
         event.set_should_fade(fade_in);
         if let Some(player_index) = self.hooks.script_local_player_index() {
-            event.set_player_index(player_index);
+            event.set_player_index(player_index as i32);
         }
         let _handle = audio.add_audio_event(&event);
     }
@@ -67,11 +67,11 @@ impl MissionScriptActionHandler {
         let Some(audio) = self.the_audio() else {
             return 0;
         };
-        let mut event = gamelogic::common::audio::AudioEventRts::new(name);
+        let mut event = game_engine::common::audio::AudioEventRts::with_event_name(name);
         event.set_is_logical_audio(true);
         event.set_uninterruptable(!allow_overlap);
         if let Some(player_index) = self.hooks.script_local_player_index() {
-            event.set_player_index(player_index);
+            event.set_player_index(player_index as i32);
         }
         audio.add_audio_event(&event)
     }
@@ -82,7 +82,7 @@ impl MissionScriptActionHandler {
         let Some(audio) = self.the_audio() else {
             return 0;
         };
-        let mut event = gamelogic::common::audio::AudioEventRts::new(name);
+        let mut event = game_engine::common::audio::AudioEventRts::with_event_name(name);
         event.set_object_id(object_id);
         event.set_is_logical_audio(true);
         audio.add_audio_event(&event)

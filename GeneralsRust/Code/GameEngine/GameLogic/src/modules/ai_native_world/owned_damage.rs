@@ -15,9 +15,9 @@ struct PreparedDamage {
     controller: Option<Arc<RwLock<crate::player::Player>>>,
     repulsable: bool,
     sounds: (
-        crate::common::audio::AudioEventRts,
-        crate::common::audio::AudioEventRts,
-        crate::common::audio::AudioEventRts,
+        game_engine::common::audio::AudioEventRts,
+        game_engine::common::audio::AudioEventRts,
+        game_engine::common::audio::AudioEventRts,
     ),
     candidate: DamageInfo,
     observations: OwnedDamageObservation,
@@ -185,7 +185,7 @@ impl BorrowedAiWorld<'_> {
                 let mut sound = match outcome.transition.damage_state {
                     BodyDamageType::Damaged => sounds.0,
                     BodyDamageType::ReallyDamaged => sounds.1,
-                    _ => crate::common::audio::AudioEventRts::default(),
+                    _ => game_engine::common::audio::AudioEventRts::default(),
                 };
                 if !sound.get_event_name().is_empty() {
                     sound.set_object_id(id);
@@ -202,7 +202,11 @@ impl BorrowedAiWorld<'_> {
                 if !fear.get_event_name().is_empty() {
                     fear.set_object_id(id);
                     let position = *crate::read_or_recover(owner).get_position();
-                    fear.set_position(&(position.x, position.y, position.z));
+                    fear.set_position(&game_engine::common::system::geometry::Coord3D::new(
+                        position.x,
+                        position.y,
+                        position.z,
+                    ));
                     let _ = self.add_audio_event(&fear);
                 }
             }

@@ -30,7 +30,7 @@ pub use drawable_extensions::{DrawableArcExt, DrawableExt, ProjectileLaunchOffse
 pub use drawable_render_owner::DrawableRenderOwner;
 
 use crate::common::ObjectID;
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::common::audio::TimeOfDay;
 use crate::common::*;
 use crate::effects::FXList;

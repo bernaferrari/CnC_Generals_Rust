@@ -129,9 +129,11 @@ impl Object {
         if sound_name.is_empty() {
             return;
         }
-        let mut event = crate::common::audio::AudioEventRts::new(sound_name);
+        let mut event = game_engine::common::audio::AudioEventRts::with_event_name(&sound_name);
         let pos = self.get_position();
-        event.set_position(&(pos.x, pos.y, pos.z));
+        event.set_position(&game_engine::common::system::geometry::Coord3D::new(
+            pos.x, pos.y, pos.z,
+        ));
         audio.add_audio_event(&event);
     }
 

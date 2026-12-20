@@ -96,7 +96,7 @@ fn canonical_audio_deadlines_wrap_like_cpp_unsigned_frames() {
     wav.extend_from_slice(&1600_u32.to_le_bytes());
     wav.resize(1644, 0);
     std::fs::write(filename, wav).unwrap();
-    let leftover = crate::common::audio::AudioEventRts::new(name);
+    let leftover = AudioEventRts::with_event_name(name);
     assert_eq!(
         TheAudio::of(&crate::system::engine_stores::active_services()).get_audio_length_ms(&leftover),
         100.0

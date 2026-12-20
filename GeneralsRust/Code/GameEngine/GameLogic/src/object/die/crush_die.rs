@@ -5,7 +5,7 @@
 //! Rust conversion: 2025
 
 use super::{DieModule, DieModuleInterface};
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::damage::{DamageInfo, DamageType};
 use crate::helpers::TheAudio;
 use crate::object::Object;
@@ -155,7 +155,7 @@ impl CrushDie {
         }
 
         if let Some(audio) = TheAudio::of_object(_object) {
-            let mut crush_sound = AudioEventRts::new(sound_name.as_str());
+            let mut crush_sound = AudioEventRts::with_event_name(sound_name.as_str());
             crush_sound.set_object_id(_object.get_id());
             let handle = audio.add_audio_event(&crush_sound);
             crush_sound.set_playing_handle(handle);

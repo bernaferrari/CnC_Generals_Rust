@@ -270,7 +270,7 @@ impl MoneyCrateCollide {
     fn money_audio_event_for(
         audio: &TheAudio,
         other: &dyn GameObject,
-    ) -> crate::common::audio::AudioEventRts {
+    ) -> game_engine::common::audio::AudioEventRts {
         let mut audio_event = audio.misc_audio().crate_money.clone();
         audio_event.set_object_id(other.get_id());
         audio_event
@@ -365,8 +365,12 @@ mod tests {
         let world = crate::system::engine_stores::new_world_services();
         let event = MoneyCrateCollide::money_audio_event_for(&TheAudio::of(&world), &collector);
 
-        assert_eq!(event.object_id, 12_345);
-        assert!(event.position.is_none());
+        assert_eq!(event.owner_type, game_engine::common::audio::OwnerType::Object);
+        assert_eq!(event.get_object_id(), 12_345);
+        assert_eq!(
+            event.position_of_audio,
+            game_engine::common::system::geometry::Coord3D::ZERO
+        );
     }
 
     #[test]

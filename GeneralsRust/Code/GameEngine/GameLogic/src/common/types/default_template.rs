@@ -32,52 +32,52 @@ pub struct DefaultThingTemplate {
     armor_template_sets: Vec<ArmorTemplateSet>,
 
     // --- Audio: per-unit sounds / FX (key = condition name) ---
-    per_unit_sounds: HashMap<String, crate::common::audio::AudioEventRts>,
-    per_unit_fx: HashMap<String, crate::common::audio::AudioEventRts>,
+    per_unit_sounds: HashMap<String, game_engine::common::audio::AudioEventRts>,
+    per_unit_fx: HashMap<String, game_engine::common::audio::AudioEventRts>,
 
     // --- Audio: voice events (TTAUDIO_voice*) ---
-    voice_select: crate::common::audio::AudioEventRts,
-    voice_group_select: crate::common::audio::AudioEventRts,
-    voice_move: crate::common::audio::AudioEventRts,
-    voice_attack: crate::common::audio::AudioEventRts,
-    voice_enter: crate::common::audio::AudioEventRts,
-    voice_fear: crate::common::audio::AudioEventRts,
-    voice_select_elite: crate::common::audio::AudioEventRts,
-    voice_created: crate::common::audio::AudioEventRts,
-    voice_task_unable: crate::common::audio::AudioEventRts,
-    voice_task_complete: crate::common::audio::AudioEventRts,
-    voice_meet_enemy: crate::common::audio::AudioEventRts,
-    voice_garrison: crate::common::audio::AudioEventRts,
-    voice_defect: crate::common::audio::AudioEventRts,
-    voice_attack_special: crate::common::audio::AudioEventRts,
-    voice_attack_air: crate::common::audio::AudioEventRts,
-    voice_guard: crate::common::audio::AudioEventRts,
+    voice_select: game_engine::common::audio::AudioEventRts,
+    voice_group_select: game_engine::common::audio::AudioEventRts,
+    voice_move: game_engine::common::audio::AudioEventRts,
+    voice_attack: game_engine::common::audio::AudioEventRts,
+    voice_enter: game_engine::common::audio::AudioEventRts,
+    voice_fear: game_engine::common::audio::AudioEventRts,
+    voice_select_elite: game_engine::common::audio::AudioEventRts,
+    voice_created: game_engine::common::audio::AudioEventRts,
+    voice_task_unable: game_engine::common::audio::AudioEventRts,
+    voice_task_complete: game_engine::common::audio::AudioEventRts,
+    voice_meet_enemy: game_engine::common::audio::AudioEventRts,
+    voice_garrison: game_engine::common::audio::AudioEventRts,
+    voice_defect: game_engine::common::audio::AudioEventRts,
+    voice_attack_special: game_engine::common::audio::AudioEventRts,
+    voice_attack_air: game_engine::common::audio::AudioEventRts,
+    voice_guard: game_engine::common::audio::AudioEventRts,
 
     // --- Audio: sound events (TTAUDIO_sound*) ---
-    sound_move_start: crate::common::audio::AudioEventRts,
-    sound_move_start_damaged: crate::common::audio::AudioEventRts,
-    sound_move_loop: crate::common::audio::AudioEventRts,
-    sound_move_loop_damaged: crate::common::audio::AudioEventRts,
-    sound_ambient: crate::common::audio::AudioEventRts,
-    sound_ambient_damaged: crate::common::audio::AudioEventRts,
-    sound_ambient_really_damaged: crate::common::audio::AudioEventRts,
-    sound_ambient_rubble: crate::common::audio::AudioEventRts,
-    sound_stealth_on: crate::common::audio::AudioEventRts,
-    sound_stealth_off: crate::common::audio::AudioEventRts,
-    sound_created: crate::common::audio::AudioEventRts,
-    sound_on_damaged: crate::common::audio::AudioEventRts,
-    sound_on_really_damaged: crate::common::audio::AudioEventRts,
-    sound_enter: crate::common::audio::AudioEventRts,
-    sound_exit: crate::common::audio::AudioEventRts,
-    sound_promoted_veteran: crate::common::audio::AudioEventRts,
-    sound_promoted_elite: crate::common::audio::AudioEventRts,
-    sound_promoted_hero: crate::common::audio::AudioEventRts,
-    sound_falling: crate::common::audio::AudioEventRts,
+    sound_move_start: game_engine::common::audio::AudioEventRts,
+    sound_move_start_damaged: game_engine::common::audio::AudioEventRts,
+    sound_move_loop: game_engine::common::audio::AudioEventRts,
+    sound_move_loop_damaged: game_engine::common::audio::AudioEventRts,
+    sound_ambient: game_engine::common::audio::AudioEventRts,
+    sound_ambient_damaged: game_engine::common::audio::AudioEventRts,
+    sound_ambient_really_damaged: game_engine::common::audio::AudioEventRts,
+    sound_ambient_rubble: game_engine::common::audio::AudioEventRts,
+    sound_stealth_on: game_engine::common::audio::AudioEventRts,
+    sound_stealth_off: game_engine::common::audio::AudioEventRts,
+    sound_created: game_engine::common::audio::AudioEventRts,
+    sound_on_damaged: game_engine::common::audio::AudioEventRts,
+    sound_on_really_damaged: game_engine::common::audio::AudioEventRts,
+    sound_enter: game_engine::common::audio::AudioEventRts,
+    sound_exit: game_engine::common::audio::AudioEventRts,
+    sound_promoted_veteran: game_engine::common::audio::AudioEventRts,
+    sound_promoted_elite: game_engine::common::audio::AudioEventRts,
+    sound_promoted_hero: game_engine::common::audio::AudioEventRts,
+    sound_falling: game_engine::common::audio::AudioEventRts,
 }
 
 impl DefaultThingTemplate {
     pub fn new(name: String) -> Self {
-        let audio_default = crate::common::audio::AudioEventRts::default;
+        let audio_default = game_engine::common::audio::AudioEventRts::default;
         Self {
             name: AsciiString::from(&name),
             geometry_info: GeometryInfo::default(),
@@ -173,14 +173,14 @@ impl DefaultThingTemplate {
     pub fn set_per_unit_sound(
         &mut self,
         name: impl Into<String>,
-        sound: crate::common::audio::AudioEventRts,
+        sound: game_engine::common::audio::AudioEventRts,
     ) {
         self.per_unit_sounds.insert(name.into(), sound);
     }
 
     /// Helper: set a voice field from an INI string value.
     fn set_voice_from_ini(&mut self, field: &str, value: &str) {
-        let audio = crate::common::audio::AudioEventRts::new(value);
+        let audio = game_engine::common::audio::AudioEventRts::with_event_name(value);
         match field {
             "VoiceSelect" => self.voice_select = audio,
             "VoiceGroupSelect" => self.voice_group_select = audio,
@@ -204,7 +204,7 @@ impl DefaultThingTemplate {
 
     /// Helper: set a sound field from an INI string value.
     fn set_sound_from_ini(&mut self, field: &str, value: &str) {
-        let audio = crate::common::audio::AudioEventRts::new(value);
+        let audio = game_engine::common::audio::AudioEventRts::with_event_name(value);
         match field {
             "SoundMoveStart" => self.sound_move_start = audio,
             "SoundMoveStartDamaged" => self.sound_move_start_damaged = audio,
@@ -478,19 +478,19 @@ impl ThingTemplate for DefaultThingTemplate {
         &self.command_set_string
     }
 
-    fn get_per_unit_sound(&self, name: &str) -> Option<crate::common::audio::AudioEventRts> {
+    fn get_per_unit_sound(&self, name: &str) -> Option<game_engine::common::audio::AudioEventRts> {
         self.per_unit_sounds.get(name).cloned()
     }
 
-    fn get_voice_attack(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_attack(&self) -> game_engine::common::audio::AudioEventRts {
         self.voice_attack.clone()
     }
 
-    fn get_voice_attack_special(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_attack_special(&self) -> game_engine::common::audio::AudioEventRts {
         self.voice_attack_special.clone()
     }
 
-    fn get_voice_attack_air(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_attack_air(&self) -> game_engine::common::audio::AudioEventRts {
         self.voice_attack_air.clone()
     }
 
@@ -626,121 +626,121 @@ impl ThingTemplate for DefaultThingTemplate {
         self.energy_bonus
     }
 
-    fn get_per_unit_fx(&self, name: &str) -> Option<crate::common::audio::AudioEventRts> {
+    fn get_per_unit_fx(&self, name: &str) -> Option<game_engine::common::audio::AudioEventRts> {
         self.per_unit_fx.get(name).cloned()
     }
 
     // --- Voice events ---
-    fn get_voice_select(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_select(&self) -> game_engine::common::audio::AudioEventRts {
         self.voice_select.clone()
     }
 
-    fn get_voice_group_select(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_group_select(&self) -> game_engine::common::audio::AudioEventRts {
         self.voice_group_select.clone()
     }
 
-    fn get_voice_move(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_move(&self) -> game_engine::common::audio::AudioEventRts {
         self.voice_move.clone()
     }
 
-    fn get_voice_enter(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_enter(&self) -> game_engine::common::audio::AudioEventRts {
         self.voice_enter.clone()
     }
 
-    fn get_voice_fear(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_fear(&self) -> game_engine::common::audio::AudioEventRts {
         self.voice_fear.clone()
     }
 
-    fn get_voice_select_elite(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_select_elite(&self) -> game_engine::common::audio::AudioEventRts {
         self.voice_select_elite.clone()
     }
 
-    fn get_voice_created(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_created(&self) -> game_engine::common::audio::AudioEventRts {
         self.voice_created.clone()
     }
 
-    fn get_voice_task_unable(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_task_unable(&self) -> game_engine::common::audio::AudioEventRts {
         self.voice_task_unable.clone()
     }
 
-    fn get_voice_task_complete(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_task_complete(&self) -> game_engine::common::audio::AudioEventRts {
         self.voice_task_complete.clone()
     }
 
-    fn get_voice_meet_enemy(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_meet_enemy(&self) -> game_engine::common::audio::AudioEventRts {
         self.voice_meet_enemy.clone()
     }
 
-    fn get_voice_garrison(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_garrison(&self) -> game_engine::common::audio::AudioEventRts {
         self.voice_garrison.clone()
     }
 
-    fn get_voice_defect(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_defect(&self) -> game_engine::common::audio::AudioEventRts {
         self.voice_defect.clone()
     }
 
-    fn get_voice_guard(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_guard(&self) -> game_engine::common::audio::AudioEventRts {
         self.voice_guard.clone()
     }
 
     // --- Sound events ---
-    fn get_sound_move_start(&self) -> crate::common::audio::AudioEventRts {
+    fn get_sound_move_start(&self) -> game_engine::common::audio::AudioEventRts {
         self.sound_move_start.clone()
     }
 
-    fn get_sound_move_start_damaged(&self) -> crate::common::audio::AudioEventRts {
+    fn get_sound_move_start_damaged(&self) -> game_engine::common::audio::AudioEventRts {
         self.sound_move_start_damaged.clone()
     }
 
-    fn get_sound_move_loop(&self) -> crate::common::audio::AudioEventRts {
+    fn get_sound_move_loop(&self) -> game_engine::common::audio::AudioEventRts {
         self.sound_move_loop.clone()
     }
 
-    fn get_sound_move_loop_damaged(&self) -> crate::common::audio::AudioEventRts {
+    fn get_sound_move_loop_damaged(&self) -> game_engine::common::audio::AudioEventRts {
         self.sound_move_loop_damaged.clone()
     }
 
-    fn get_sound_stealth_on(&self) -> crate::common::audio::AudioEventRts {
+    fn get_sound_stealth_on(&self) -> game_engine::common::audio::AudioEventRts {
         self.sound_stealth_on.clone()
     }
 
-    fn get_sound_stealth_off(&self) -> crate::common::audio::AudioEventRts {
+    fn get_sound_stealth_off(&self) -> game_engine::common::audio::AudioEventRts {
         self.sound_stealth_off.clone()
     }
 
-    fn get_sound_created(&self) -> crate::common::audio::AudioEventRts {
+    fn get_sound_created(&self) -> game_engine::common::audio::AudioEventRts {
         self.sound_created.clone()
     }
 
-    fn get_sound_on_damaged(&self) -> crate::common::audio::AudioEventRts {
+    fn get_sound_on_damaged(&self) -> game_engine::common::audio::AudioEventRts {
         self.sound_on_damaged.clone()
     }
 
-    fn get_sound_on_really_damaged(&self) -> crate::common::audio::AudioEventRts {
+    fn get_sound_on_really_damaged(&self) -> game_engine::common::audio::AudioEventRts {
         self.sound_on_really_damaged.clone()
     }
 
-    fn get_sound_enter(&self) -> crate::common::audio::AudioEventRts {
+    fn get_sound_enter(&self) -> game_engine::common::audio::AudioEventRts {
         self.sound_enter.clone()
     }
 
-    fn get_sound_exit(&self) -> crate::common::audio::AudioEventRts {
+    fn get_sound_exit(&self) -> game_engine::common::audio::AudioEventRts {
         self.sound_exit.clone()
     }
 
-    fn get_sound_promoted_veteran(&self) -> crate::common::audio::AudioEventRts {
+    fn get_sound_promoted_veteran(&self) -> game_engine::common::audio::AudioEventRts {
         self.sound_promoted_veteran.clone()
     }
 
-    fn get_sound_promoted_elite(&self) -> crate::common::audio::AudioEventRts {
+    fn get_sound_promoted_elite(&self) -> game_engine::common::audio::AudioEventRts {
         self.sound_promoted_elite.clone()
     }
 
-    fn get_sound_promoted_hero(&self) -> crate::common::audio::AudioEventRts {
+    fn get_sound_promoted_hero(&self) -> game_engine::common::audio::AudioEventRts {
         self.sound_promoted_hero.clone()
     }
 
-    fn get_sound_falling(&self) -> crate::common::audio::AudioEventRts {
+    fn get_sound_falling(&self) -> game_engine::common::audio::AudioEventRts {
         self.sound_falling.clone()
     }
 }

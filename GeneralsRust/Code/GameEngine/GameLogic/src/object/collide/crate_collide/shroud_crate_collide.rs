@@ -113,7 +113,7 @@ impl ShroudCrateCollide {
 
         if let Some(audio) = other.owning_audio() {
             let mut event = audio.misc_audio().crate_shroud.clone();
-            event.object_id = other.get_id();
+            event.set_object_id(other.get_id());
             audio.add_misc_audio_event(&event);
         }
 

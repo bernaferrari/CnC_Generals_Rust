@@ -174,7 +174,7 @@ impl ConvertToHijackedVehicleCrateCollide {
 
         // Play hijack driver audio (event name from C++ data).
         if let Some(audio) = hijacker_audio {
-            let mut event = crate::common::audio::AudioEventRts::new("HijackDriver");
+            let mut event = game_engine::common::audio::AudioEventRts::with_event_name("HijackDriver");
             event.set_object_id(hijacker_id);
             audio.add_audio_event(&event);
         }

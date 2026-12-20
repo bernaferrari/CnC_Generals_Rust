@@ -626,9 +626,12 @@ impl SimpleObject {
             if let Ok(base_guard) = base_arc.read() {
                 let pos = *base_guard.get_position();
                 if let Some(audio) = crate::helpers::TheAudio::of_object(&base_guard) {
-                    let mut event = crate::common::audio::AudioEventRts::new(sound);
+                    let mut event =
+                        game_engine::common::audio::AudioEventRts::with_event_name(sound);
                     event.set_object_id(base_guard.get_id() as u32);
-                    event.set_position(&(pos.x, pos.y, pos.z));
+                    event.set_position(&game_engine::common::system::geometry::Coord3D::new(
+                        pos.x, pos.y, pos.z,
+                    ));
                     let _ = audio.add_audio_event(&event);
                 }
             }

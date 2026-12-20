@@ -49,7 +49,7 @@ fn eva_latch_order_enabled_clear_disabled_admission_and_early_frames() {
     update(&mut eva, 2);
     assert_eq!(eva.checks.len(), 1);
     assert_eq!(eva.checks[0].eva_info, EvaMessage::UpgradeComplete);
-    assert_eq!(eva.eva_speech.player_index, Some(7));
+    assert_eq!(eva.eva_speech.player_index, 7);
     assert_eq!(eva.eva_speech.get_event_name(), "ChinaUPGRADECOMPLETE");
     eva.set_should_play(EvaMessage::GeneralLevelUp);
     eva.set_enabled(true);

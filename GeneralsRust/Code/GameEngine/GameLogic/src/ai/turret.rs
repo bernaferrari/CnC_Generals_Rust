@@ -1,6 +1,6 @@
 use crate::ai::object_registry::get_legacy_object;
 use crate::attack::{AbleToAttackType, CanAttackResult};
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::common::coord::*;
 use crate::common::types::ModelConditionFlags;
 use crate::common::*;
@@ -217,7 +217,7 @@ impl TurretAI {
                 guard.get_template().get_per_unit_sound("TurretMoveLoop")
             })
             .flatten()
-            .unwrap_or_else(|| AudioEventRts::new(""));
+            .unwrap_or_else(|| AudioEventRts::with_event_name(""));
         Self {
             owner_id,
             current_target: None,

@@ -626,8 +626,10 @@ impl SlavedUpdate {
         if let Some(audio) = TheAudio::of_object(&object) {
             let name = audio.misc_audio_ini().repair_sparks.playable_event_name().to_string();
             if !name.is_empty() {
-                let mut sound = crate::common::audio::AudioEventRts::new(name.as_str());
-                sound.set_position(&(pos.x, pos.y, pos.z));
+                let mut sound = game_engine::common::audio::AudioEventRts::with_event_name(name.as_str());
+                sound.set_position(&game_engine::common::system::geometry::Coord3D::new(
+                    pos.x, pos.y, pos.z,
+                ));
                 audio.add_audio_event(&sound);
             }
         }

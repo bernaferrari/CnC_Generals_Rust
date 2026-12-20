@@ -3,7 +3,7 @@
 // Author: Rust Port
 // Desc: Handles processing of unit special abilities.
 
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::common::{AsciiString, Coord3D};
 
 // use game_engine::ini::IniField;
@@ -627,7 +627,7 @@ impl SpecialAbilityUpdate {
             if let Some(audio) = self.audio.clone() {
                 let object_id = self.get_object_id();
                 if object_id != INVALID_ID {
-                    let mut event = AudioEventRts::new(sound_name.as_str());
+                    let mut event = AudioEventRts::with_event_name(sound_name.as_str());
                     event.set_object_id(object_id);
                     let handle = audio.add_audio_event(&event);
                     event.set_playing_handle(handle);
@@ -724,7 +724,7 @@ impl SpecialAbilityUpdate {
                                         .playable_event_name()
                                         .to_string();
                                     if !sound_name.is_empty() {
-                                        let mut event = AudioEventRts::new(sound_name);
+                                        let mut event = AudioEventRts::with_event_name(&sound_name);
                                         event.set_object_id(self.target_id);
                                         audio.add_audio_event(&event);
                                     }
@@ -790,7 +790,7 @@ impl SpecialAbilityUpdate {
             if let Some(audio) = self.audio.clone() {
                 let object_id = self.get_object_id();
                 if object_id != INVALID_ID {
-                    let mut event = AudioEventRts::new(sound_name.as_str());
+                    let mut event = AudioEventRts::with_event_name(sound_name.as_str());
                     event.set_object_id(object_id);
                     audio.add_audio_event(&event);
                 }
@@ -1387,7 +1387,7 @@ impl SpecialAbilityUpdate {
         if let Some(sound_name) = self.module_data.read().pack_sound.as_ref() {
             if let Some(audio) = self.audio.clone() {
                 if owner_id != INVALID_ID {
-                    let mut event = AudioEventRts::new(sound_name.as_str());
+                    let mut event = AudioEventRts::with_event_name(sound_name.as_str());
                     event.set_object_id(owner_id);
                     let handle = audio.add_audio_event(&event);
                     event.set_playing_handle(handle);
@@ -1429,7 +1429,7 @@ impl SpecialAbilityUpdate {
         if let Some(sound_name) = self.module_data.read().unpack_sound.as_ref() {
             if let Some(audio) = self.audio.clone() {
                 if owner_id != INVALID_ID {
-                    let mut event = AudioEventRts::new(sound_name.as_str());
+                    let mut event = AudioEventRts::with_event_name(sound_name.as_str());
                     event.set_object_id(owner_id);
                     let handle = audio.add_audio_event(&event);
                     event.set_playing_handle(handle);

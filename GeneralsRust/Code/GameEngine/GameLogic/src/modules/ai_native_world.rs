@@ -1296,17 +1296,20 @@ impl AiWorld for BorrowedAiWorld<'_> {
     fn maintain_contained_partition(&mut self, passenger: &mut Object, garrisonable: bool) {
         self.maintain_partition(passenger, garrisonable);
     }
-    fn add_audio_event(&mut self, event: &crate::common::audio::AudioEventRts) -> u32 {
-        let index = self
-            .object(event.object_id)
-            .and_then(|object| object.read().ok()?.controlling_player_id_from_pin().ok()?)
-            .map(|index| index as Int)
-            .unwrap_or(-1);
+    fn add_audio_event(&mut self, event: &game_engine::common::audio::AudioEventRts) -> u32 {
+        let index = if event.owner_type == game_engine::common::audio::OwnerType::Object {
+            self.object(event.object_id)
+                .and_then(|object| object.read().ok()?.controlling_player_id_from_pin().ok()?)
+                .map(|index| index as Int)
+        } else {
+            None
+        }
+        .unwrap_or(-1);
         let locality = game_engine::common::audio::AudioSubmissionLocality::from_resolver(
             index,
             self.services.audio_locality,
         );
-        let mut engine_event = crate::helpers::leftover_event_to_engine(event);
+        let mut engine_event = event.clone();
         if let Some(info) = self
             .services
             .audio
@@ -1321,7 +1324,7 @@ impl AiWorld for BorrowedAiWorld<'_> {
     fn remove_audio_event(&mut self, handle: u32) {
         self.services.audio.remove_audio_event(handle);
     }
-    fn play_containment_sound(&mut self, event: &crate::common::audio::AudioEventRts) {
+    fn play_containment_sound(&mut self, event: &game_engine::common::audio::AudioEventRts) {
         let _ = self.add_audio_event(event);
     }
     fn above_terrain(&self, object: &Object) -> Result<bool, String> {

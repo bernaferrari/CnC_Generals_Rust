@@ -390,7 +390,7 @@ impl GameLogic {
         };
         {
             let audio = gamelogic::helpers::TheAudio::of(&self.world_services);
-            let mut event = gamelogic::common::audio::AudioEventRts::new(sound);
+            let mut event = game_engine::common::audio::AudioEventRts::with_event_name(sound);
             event.set_object_id(id.0);
             event.set_is_logical_audio(true);
             let _ = audio.add_audio_event(&event);

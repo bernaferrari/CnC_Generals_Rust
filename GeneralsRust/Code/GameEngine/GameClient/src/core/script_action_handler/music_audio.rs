@@ -15,10 +15,10 @@ impl MusicAudioRecipient for &TheAudio {
         TheAudio::remove_audio_event(self, handle);
     }
     fn add_track(&mut self, track: &str, fade_in: bool, player: Option<u32>) -> u32 {
-        let mut event = AudioEventRts::new(track);
+        let mut event = AudioEventRts::with_event_name(track);
         event.set_should_fade(fade_in);
         if let Some(player) = player {
-            event.set_player_index(player);
+            event.set_player_index(player as i32);
         }
         TheAudio::add_audio_event(self, &event)
     }

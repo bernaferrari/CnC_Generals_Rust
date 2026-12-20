@@ -1,7 +1,7 @@
 //! OpenContain module configuration re-exports and leftover module sound helpers.
 
 use super::super::ContainerIniParse;
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::common::{ObjectID, UnsignedInt};
 use crate::helpers::TheAudio;
 use game_engine::common::ini::INIError;
@@ -29,7 +29,7 @@ fn leftover_play_contain_module_sound(
     if now == *last_frame {
         return;
     }
-    let mut event = AudioEventRts::new(name);
+    let mut event = AudioEventRts::with_event_name(name);
     if object_id != 0 {
         event.set_object_id(object_id);
     }

@@ -121,7 +121,7 @@ impl<'a> PlayerMoneyMut<'a> {
         } else {
             misc.money_withdraw
         };
-        event.set_player_index(self.player.money.player_index as u32);
+        event.set_player_index(self.player.money.player_index);
         let locality = match self.locality {
             Some(locality) => locality,
             None => {

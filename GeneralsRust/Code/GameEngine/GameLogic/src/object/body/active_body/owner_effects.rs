@@ -23,7 +23,7 @@ pub(super) fn record_cleared_garrison_for_object(victim: &Object) {
 
 pub(super) fn play_object_template_sound(
     owner: &Object,
-    mut event: crate::common::audio::AudioEventRts,
+    mut event: game_engine::common::audio::AudioEventRts,
 ) {
     if event.get_event_name().is_empty() {
         return;
@@ -40,9 +40,11 @@ pub(super) fn play_voice_fear(owner: &Object) {
         return;
     }
     let pos = *owner.get_position();
-    event.set_position(&(pos.x, pos.y, pos.z));
+    event.set_position(&game_engine::common::system::geometry::Coord3D::new(
+        pos.x, pos.y, pos.z,
+    ));
     if let Some(index) = owner.with_controlling_player(|guard| guard.get_player_index()) {
-        event.set_player_index(index as u32);
+        event.set_player_index(index);
     }
     if let Some(audio) = TheAudio::of_object(owner) {
         audio.add_audio_event(&event);

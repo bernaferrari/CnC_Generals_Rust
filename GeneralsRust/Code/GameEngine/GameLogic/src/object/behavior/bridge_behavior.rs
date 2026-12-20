@@ -434,14 +434,14 @@ impl BridgeBehavior {
         if name.is_empty() {
             return;
         }
-        let mut rts_event = crate::common::audio::AudioEventRts::new(name);
+        let mut rts_event = game_engine::common::audio::AudioEventRts::with_event_name(name);
         if let Ok(object_id) = self.with_object(|guard| guard.get_id()) {
             if object_id != OBJECT_INVALID_ID {
                 rts_event.set_object_id(object_id);
             }
         }
         if event.player_index >= 0 {
-            rts_event.set_player_index(event.player_index as u32);
+            rts_event.set_player_index(event.player_index);
         }
         audio.add_audio_event(&rts_event);
     }

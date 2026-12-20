@@ -657,7 +657,7 @@ mod radius_cursor_port_tests {
         template.add_kind_of(KindOf::AlwaysVisible);
         template.set_per_unit_sound(
             "VoiceMove",
-            crate::common::audio::AudioEventRts::with_event_name(event_name),
+            game_engine::common::audio::AudioEventRts::with_event_name(event_name),
         );
         let object = Arc::new(RwLock::new(crate::object::Object::new_raw(
             Arc::new(template),

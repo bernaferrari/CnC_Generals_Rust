@@ -155,7 +155,11 @@ impl StickyBombUpdate {
                     if let Some(sound) = created {
                         if let Some(audio) = audio {
                             let mut event = sound;
-                            event.set_position(&(pos.x, pos.y, pos.z));
+                            event.set_position(
+                                &game_engine::common::system::geometry::Coord3D::new(
+                                    pos.x, pos.y, pos.z,
+                                ),
+                            );
                             audio.add_audio_event(&event);
                         }
                     }

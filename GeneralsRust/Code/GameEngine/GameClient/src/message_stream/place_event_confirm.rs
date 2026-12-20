@@ -6,7 +6,7 @@ use super::game_message::Coord3D;
 use crate::eva::EvaMessage;
 use crate::helpers::PendingSpecialPower;
 use game_engine::common::system::build_assistant::CanMakeType as BuildCanMakeType;
-use gamelogic::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use generals_sim::kind_of::classic::KindOf;
 use glam::Vec3 as LogicCoord3D;
 use gamelogic::helpers::{TheAudio, TheThingFactory};
@@ -156,10 +156,10 @@ pub fn play_illegal_place_feedback(builder: &Object) {
         let mut voice = builder
             .get_template()
             .get_per_unit_sound("VoiceNoBuild")
-            .unwrap_or_else(|| AudioEventRts::new("VoiceNoBuild"));
+            .unwrap_or_else(|| AudioEventRts::with_event_name("VoiceNoBuild"));
         voice.set_object_id(builder.get_id());
         let _ = audio.add_audio_event(&voice);
-        let no_can_do = AudioEventRts::new("NoCanDoSound");
+        let no_can_do = AudioEventRts::with_event_name("NoCanDoSound");
         let _ = audio.add_audio_event(&no_can_do);
     }
 }

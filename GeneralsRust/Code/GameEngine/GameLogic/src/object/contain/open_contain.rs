@@ -9,7 +9,7 @@ use generals_sim::containment_exit::ExitPathCursor;
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock, Weak};
 
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::common::{
     Coord3D, GameResult, KindOf, MODELCONDITION_DOOR_1_CLOSING, MODELCONDITION_DOOR_1_OPENING,
     ModelConditionFlags, ObjectID, PlayerMaskType, UnsignedInt,

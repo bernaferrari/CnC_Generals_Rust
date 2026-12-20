@@ -1,7 +1,7 @@
 //! Deliver simulation media actions through the receiving driver or installed callback.
 
 use super::ScriptActionDispatcher;
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::helpers::TheAudio;
 use crate::scripting::engine::ScriptEngine;
 use generals_game_domain::audio::AudioAffect;
@@ -117,7 +117,7 @@ impl ScriptMediaWorld for MediaWorld<'_, '_> {
                 } else if let (Some(id), Some(audio)) =
                     (self.named_sound_source(&unit), self.standalone_audio())
                 {
-                    let mut event = AudioEventRts::new(sound.as_str());
+                    let mut event = AudioEventRts::with_event_name(sound.as_str());
                     event.set_object_id(id);
                     event.set_is_logical_audio(true);
                     let _ = audio.add_audio_event(&event);

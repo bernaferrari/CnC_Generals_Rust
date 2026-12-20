@@ -524,7 +524,7 @@ impl Object {
                     VeterancyLevel::Veteran => self.get_template().get_sound_promoted_veteran(),
                     VeterancyLevel::Elite => self.get_template().get_sound_promoted_elite(),
                     VeterancyLevel::Heroic => self.get_template().get_sound_promoted_hero(),
-                    _ => crate::common::audio::AudioEventRts::default(),
+                    _ => game_engine::common::audio::AudioEventRts::default(),
                 };
                 sound.set_object_id(self.id as u32);
                 if let Some(audio) = crate::helpers::TheAudio::of_object(self) {

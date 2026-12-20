@@ -3,7 +3,7 @@
 //! Handles the multi-stage airborne jet death sequence: initial effects,
 //! falling/rolling, ground impact, and final blow-up.
 
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::common::{AsciiString, Bool, INVALID_ID, KindOf, ObjectID, ObjectStatusMaskType, ObjectStatusTypes, PathfindLayerEnum, Real, TheGameLogic, UnsignedInt};
 use crate::damage::DamageInfo;
 use crate::effects::ObjectCreationList;
@@ -57,7 +57,7 @@ impl JetSlowDeathBehavior {
             timer_death_frame: 0,
             timer_on_ground_frame: 0,
             roll_rate: 0.0,
-            death_loop_sound: AudioEventRts::new(""),
+            death_loop_sound: AudioEventRts::default(),
             slow_death_activated: false,
         }
     }
@@ -140,7 +140,7 @@ impl JetSlowDeathBehavior {
                 data.fx_initial_death.clone(),
                 data.ocl_initial_death.clone(),
                 (!data.death_loop_sound.is_empty())
-                    .then(|| AudioEventRts::new(data.death_loop_sound.as_str())),
+                    .then(|| AudioEventRts::with_event_name(data.death_loop_sound.as_str())),
             )
         };
         self.do_fx(fx_initial_death.as_deref(), &object);

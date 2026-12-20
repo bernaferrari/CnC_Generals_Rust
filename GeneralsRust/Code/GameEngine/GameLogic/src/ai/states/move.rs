@@ -1,6 +1,6 @@
 #![allow(deprecated, unused_imports, dead_code)]
 
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::modules::ai_state_runtime::AiStateRuntime;
 use crate::modules::ai_world::AiWorld;
 

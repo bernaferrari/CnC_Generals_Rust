@@ -147,13 +147,13 @@ pub fn leftover_world_sfx_event(
     event_name: &str,
     position_host_yup: Option<(f32, f32, f32)>,
     object_id: Option<u32>,
-) -> gamelogic::common::audio::AudioEventRts {
-    let mut event = gamelogic::common::audio::AudioEventRts::new(event_name);
+) -> game_engine::common::audio::AudioEventRts {
+    let mut event = game_engine::common::audio::AudioEventRts::with_event_name(event_name);
     if let Some(id) = object_id.filter(|&id| id != 0) {
         event.set_object_id(id);
     } else if let Some((x, y, z)) = position_host_yup {
         let leftover = game_engine::common::system::geometry::host_yup_to_cpp_zup(x, y, z);
-        event.set_position(&(leftover.x, leftover.y, leftover.z));
+        event.set_position(&leftover);
     }
     event
 }
@@ -1361,28 +1361,32 @@ mod tests {
 
     #[test]
     fn leftover_world_sfx_event_keeps_host_pose_as_cpp_z_up() {
-        use gamelogic::common::audio::LeftoverAudioOwner;
+        use game_engine::common::audio::{Coord3D, OwnerType};
         let event = leftover_world_sfx_event("Explosion", Some((10.0, 4.0, 20.0)), None);
-        assert_eq!(event.owner_type, LeftoverAudioOwner::Positional);
-        assert_eq!(event.position, Some((10.0, 20.0, 4.0)));
+        assert_eq!(event.owner_type, OwnerType::Positional);
+        assert_eq!(
+            event.get_position().copied(),
+            Some(Coord3D::new(10.0, 20.0, 4.0))
+        );
         let ui = leftover_world_sfx_event("GUIClick", None, None);
-        assert_eq!(ui.owner_type, LeftoverAudioOwner::Invalid);
-        assert!(ui.position.is_none());
+        assert_eq!(ui.owner_type, OwnerType::Invalid);
+        assert!(ui.get_position().is_none());
     }
 
     #[test]
     fn leftover_world_sfx_event_stamps_object_id_as_owner() {
-        use gamelogic::common::audio::LeftoverAudioOwner;
+        use game_engine::common::audio::{Coord3D, OwnerType};
         let event = leftover_world_sfx_event("VoiceSelect", Some((10.0, 4.0, 20.0)), Some(42));
-        assert_eq!(event.owner_type, LeftoverAudioOwner::Object);
+        assert_eq!(event.owner_type, OwnerType::Object);
         assert_eq!(event.object_id, 42);
-        assert!(
-            event.position.is_none(),
+        assert_eq!(
+            event.position_of_audio,
+            Coord3D::ZERO,
             "C++ setPosition is a no-op once owner is OT_Object"
         );
         let zero = leftover_world_sfx_event("Explosion", Some((10.0, 4.0, 20.0)), Some(0));
-        assert_eq!(zero.owner_type, LeftoverAudioOwner::Positional);
-        assert_eq!(zero.object_id, 0);
+        assert_eq!(zero.owner_type, OwnerType::Positional);
+        assert_eq!(zero.object_id, u32::MAX);
     }
 
     #[test]

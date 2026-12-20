@@ -2,7 +2,7 @@
 //! Author: Kris Morness, September 2002 (C++ version) | Rust conversion: 2025
 
 use crate::object::ObjectDeletionServices;
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::common::{
     AsciiString, CommandSourceType, Coord3D, DisabledType, ModelConditionFlag, ObjectID,
     SpecialPowerTemplateId, TurretType, UnsignedInt,
@@ -61,7 +61,7 @@ fn named_audio_event(name: &str) -> AudioEventRts {
     if name.is_empty() {
         AudioEventRts::default()
     } else {
-        AudioEventRts::new(name)
+        AudioEventRts::with_event_name(name)
     }
 }
 
@@ -80,7 +80,9 @@ fn play_announcement_audio(audio: Option<&TheAudio>, event: &mut AudioEventRts, 
     if event.get_event_name().is_empty() {
         return;
     }
-    event.set_position(&(position.x, position.y, position.z));
+    event.set_position(&game_engine::common::system::geometry::Coord3D::new(
+        position.x, position.y, position.z,
+    ));
     if let Some(audio) = audio {
         audio.add_audio_event(event);
     }

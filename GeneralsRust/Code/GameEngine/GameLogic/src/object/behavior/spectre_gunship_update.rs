@@ -4,7 +4,7 @@
 use crate::ai::CommandSourceType;
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::command_button::CommandButton;
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::common::types::Relationship;
 use crate::common::{
     AsciiString, Coord3D, CoordOrigin, DisabledMaskType, DisabledType, GameLogicRandomValue,

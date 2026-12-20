@@ -321,7 +321,9 @@ impl CrateCollide {
                 _ => misc_audio.sabotage_shut_down_building.clone(),
             };
             let position = other.get_position();
-            sound_to_play.set_position(&(position.x, position.y, position.z));
+            sound_to_play.set_position(&game_engine::common::system::geometry::Coord3D::new(
+                position.x, position.y, position.z,
+            ));
             audio.add_audio_event(&sound_to_play);
         }
 

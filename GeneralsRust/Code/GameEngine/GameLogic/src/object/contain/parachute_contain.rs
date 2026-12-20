@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, RwLock, Weak};
 use super::{ContainerIniParse, ContainerInterface};
 use generals_sim::pathfinding::PathfindCellType;
 use crate::ai::the_ai;
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::common::{
     CommandSourceType, Coord3D, DisabledType, GameResult, KindOf, LocomotorSetType, Matrix3D,
     ModelConditionFlags, ObjectID, ObjectStatusMaskType, PathfindLayerEnum, PlayerMaskType,
@@ -618,7 +618,7 @@ impl ParachuteContain {
                         );
                         self.need_to_update_rider_bones = true;
                         if let Some(sound) = &self.module_data.read().parachute_open_sound {
-                            let mut event = AudioEventRts::new(sound.as_str());
+                            let mut event = AudioEventRts::with_event_name(sound.as_str());
                             event.set_object_id(rider_guard.get_id());
                             if let Some(audio) = TheAudio::of_object(&rider_guard) {
                                 audio.add_audio_event(&event);

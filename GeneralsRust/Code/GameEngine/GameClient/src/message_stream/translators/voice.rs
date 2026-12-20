@@ -1,7 +1,7 @@
 //! C++ `pickAndPlayUnitVoiceResponse` (CommandXlat.cpp:271-731).
 
 use super::*;
-use gamelogic::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use generals_game_domain::primitives::CrushSquishTestType;
 
 #[derive(Debug, Clone, Default)]

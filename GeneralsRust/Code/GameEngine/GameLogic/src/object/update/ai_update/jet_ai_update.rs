@@ -8,7 +8,7 @@ use std::sync::{Arc, RwLock};
 use crate::ai::states::AICommandParmsStorage;
 use crate::ai::states::AIStateMachineDriver;
 use crate::ai::{AiCommandParams, AiCommandType};
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::common::{
     AsciiString, Bool, Coord3D, DrawableID, INVALID_ID, KindOf, LocomotorSetType, Matrix3D,
     ModelConditionFlags, ObjectID, ObjectStatusMaskType, ObjectStatusTypes, Real, UnsignedInt,
@@ -825,10 +825,14 @@ impl JetStateMachine {
                             // C++ JetTakeoffOrLandingState::update touchdown (JetAIUpdate.cpp:818-836)
                             if pos.z - 0.25 <= ground_z {
                                 if let Some(audio) = jet_ai.audio.clone() {
-                                    let mut sound = AudioEventRts::new(
+                                    let mut sound = AudioEventRts::with_event_name(
                                         audio.misc_audio_ini().aircraft_wheel_screech.playable_event_name(),
                                     );
-                                    sound.set_position(&(pos.x, pos.y, pos.z));
+                                    sound.set_position(
+                                        &game_engine::common::system::geometry::Coord3D::new(
+                                            pos.x, pos.y, pos.z,
+                                        ),
+                                    );
                                     audio.add_audio_event(&sound);
                                 }
                                 self.landing_sound_played = true;
@@ -1339,7 +1343,7 @@ impl JetAIUpdate {
             data,
             producer_location: AircraftProducerLocation::default(),
             most_recent_command: Self::default_command_storage(),
-            afterburner_sound: AudioEventRts::new(""),
+            afterburner_sound: AudioEventRts::default(),
             afterburners_on: false,
             attack_loco_expire_frame: 0,
             attackers_miss_expire_frame: 0,
@@ -2181,7 +2185,7 @@ impl JetAIUpdate {
 
         if last_phase && !this_phase {
             if let Some(audio) = self.audio.clone() {
-                let mut lockon_sound = AudioEventRts::new(
+                let mut lockon_sound = AudioEventRts::with_event_name(
                     audio.misc_audio_ini().lockon_tick_sound.playable_event_name(),
                 );
                 lockon_sound.set_object_id(self.object_id);

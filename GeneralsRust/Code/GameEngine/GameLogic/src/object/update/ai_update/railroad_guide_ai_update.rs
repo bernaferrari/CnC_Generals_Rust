@@ -5,7 +5,7 @@
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
 use crate::ai::the_ai;
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::common::{
     AsciiString, Bool, Coord3D, FROM_CENTER_2D, INVALID_ID, INVALID_WAYPOINT_ID, Int,
     ModelConditionFlags, ObjectID, Real, WaypointID,
@@ -356,9 +356,9 @@ impl RailroadBehavior {
             .downcast_ref::<RailroadBehaviorModuleData>()
             .ok_or("Invalid module data")?;
 
-        let mut running_sound = AudioEventRts::new(specific_data.running_sound.as_str());
-        let mut clickety_clack_sound = AudioEventRts::new(specific_data.clickety_clack_sound.as_str());
-        let mut whistle_sound = AudioEventRts::new(specific_data.whistle_sound.as_str());
+        let mut running_sound = AudioEventRts::with_event_name(specific_data.running_sound.as_str());
+        let mut clickety_clack_sound = AudioEventRts::with_event_name(specific_data.clickety_clack_sound.as_str());
+        let mut whistle_sound = AudioEventRts::with_event_name(specific_data.whistle_sound.as_str());
 
         let mut audio = None;
         if let Ok(obj_guard) = object.read() {
@@ -482,13 +482,13 @@ impl RailroadBehavior {
             let data_guard = self.module_data.read();
             let data = data_guard.downcast_ref::<RailroadBehaviorModuleData>().expect("RailroadBehavior data type");
             if victim.is_kind_of(crate::common::KindOf::Infantry) {
-                impact = AudioEventRts::new(data.meaty_impact_default_sound.as_str());
+                impact = AudioEventRts::with_event_name(data.meaty_impact_default_sound.as_str());
             } else if victim.is_kind_of(crate::common::KindOf::HugeVehicle)
                 || victim.is_kind_of(crate::common::KindOf::Structure)
             {
-                impact = AudioEventRts::new(data.big_metal_impact_default_sound.as_str());
+                impact = AudioEventRts::with_event_name(data.big_metal_impact_default_sound.as_str());
             } else if victim.is_kind_of(crate::common::KindOf::Vehicle) {
-                impact = AudioEventRts::new(data.small_metal_impact_default_sound.as_str());
+                impact = AudioEventRts::with_event_name(data.small_metal_impact_default_sound.as_str());
             }
         }
 
@@ -499,7 +499,11 @@ impl RailroadBehavior {
         let mut vel = NORMAL_VEL_Z;
         let mut mass = NORMAL_MASS;
 
-        impact.set_position(&(impact_position.x, impact_position.y, impact_position.z));
+        impact.set_position(&game_engine::common::system::geometry::Coord3D::new(
+            impact_position.x,
+            impact_position.y,
+            impact_position.z,
+        ));
 
         if let Some(physics) = victim.get_physics() {
             let phys_guard = crate::unwrap_lock_result(physics.access());
@@ -508,7 +512,9 @@ impl RailroadBehavior {
             vel *= 0.5;
             mass *= 0.5;
             let pos = victim.get_position();
-            impact.set_position(&(pos.x, pos.y, pos.z));
+            impact.set_position(&game_engine::common::system::geometry::Coord3D::new(
+                pos.x, pos.y, pos.z,
+            ));
         }
 
         vel = vel.clamp(0.0, NORMAL_VEL_Z);
@@ -520,7 +526,7 @@ impl RailroadBehavior {
 
         if let Some(player) = victim.get_controlling_player() {
             if let Ok(player_guard) = player.read() {
-                impact.set_player_index(player_guard.get_player_index() as u32);
+                impact.set_player_index(player_guard.get_player_index());
             }
         }
 
@@ -1258,7 +1264,11 @@ impl RailroadBehavior {
                                         self.with_object(|obj_guard| *obj_guard.get_position())
                                     {
                                         self.clickety_clack_sound
-                                            .set_position(&(pos.x, pos.y, pos.z));
+                                            .set_position(
+                                                &game_engine::common::system::geometry::Coord3D::new(
+                                                    pos.x, pos.y, pos.z,
+                                                ),
+                                            );
                                         self.clickety_clack_sound
                                             .set_volume(self.conductor_pull_info.speed / 10.0);
                                     }

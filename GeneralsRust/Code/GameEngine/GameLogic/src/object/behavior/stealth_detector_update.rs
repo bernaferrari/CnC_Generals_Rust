@@ -55,8 +55,8 @@ fn play_misc_stealth_sound(audio: Option<TheAudio>, discovered: bool, player_ind
     if name.is_empty() {
         return;
     }
-    let mut event = crate::common::audio::AudioEventRts::new(&name);
-    event.set_player_index(player_index as u32);
+    let mut event = game_engine::common::audio::AudioEventRts::with_event_name(&name);
+    event.set_player_index(player_index);
     audio.add_audio_event(&event);
 }
 
@@ -678,7 +678,9 @@ impl UpdateModuleInterface for StealthDetectorUpdate {
                     if let Some(sound_name) = ping_sound.as_ref() {
                         if let Some(audio) = TheAudio::of_object(&obj) {
                             let mut event =
-                                crate::common::audio::AudioEventRts::new(sound_name.clone());
+                                game_engine::common::audio::AudioEventRts::with_event_name(
+                                    sound_name.as_str(),
+                                );
                             event.set_object_id(obj.get_id());
                             audio.add_audio_event(&event);
                         }

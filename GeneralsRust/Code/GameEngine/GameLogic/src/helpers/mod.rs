@@ -7,7 +7,7 @@
 
 use crate::ai::object_registry::{register_legacy_object, unregister_legacy_object};
 use crate::common::Matrix3D;
-use crate::common::audio::{AudioEventRts, LeftoverAudioOwner, TimeOfDay};
+use crate::common::audio::TimeOfDay;
 use crate::common::types::{
     EmissionVolumeType, FXListManagerInterface, ParticleSystemManagerInterface,
 };
@@ -39,8 +39,7 @@ use game_engine::common::audio::game_sounds::{
     AudioShroudResolver, register_audio_shroud_resolver,
 };
 use game_engine::common::audio::{
-    AudioEventRts as EngineAudioEventRts,
-    Coord3D as EngineCoord3D, TimeOfDay as EngineTimeOfDay,
+    AudioEventRts, Coord3D as EngineCoord3D, OwnerType, TimeOfDay as EngineTimeOfDay,
 };
 use generals_game_domain::audio::AudioAffect as EngineAudioAffect;
 use game_engine::common::game_engine::get_game_engine;

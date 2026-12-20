@@ -408,10 +408,15 @@ impl Drawable {
 
         self.stop_ambient_sound();
 
-        let mut audio_event = AudioEventRts::new(event_name);
-        audio_event.set_drawable_id(self.drawable_id);
+        let mut audio_event = AudioEventRts::with_event_name(&event_name);
+        audio_event.set_drawable_id_override(self.drawable_id);
         audio_event.set_object_id(object.get_id());
-        audio_event.set_time_of_day(time_of_day);
+        audio_event.set_time_of_day(match time_of_day {
+            TimeOfDay::Morning => game_engine::common::audio::TimeOfDay::Morning,
+            TimeOfDay::Evening => game_engine::common::audio::TimeOfDay::Evening,
+            TimeOfDay::Night => game_engine::common::audio::TimeOfDay::Night,
+            TimeOfDay::Day => game_engine::common::audio::TimeOfDay::Day,
+        });
 
         if let Some(audio) = TheAudio::of_object(object) {
             self.ambient_sound_handle = audio.add_audio_event_for_owner(&audio_event, object);

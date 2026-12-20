@@ -12,7 +12,7 @@ use crate::modules::{
     BehaviorModule, BehaviorModuleInterface,
     SpecialPowerModuleInterface as EngineSpecialPowerModuleInterface,
 };
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::object::special_power_interface_cast::module_special_power_update_interface;
 use crate::object::special_power_template::SpecialPowerTemplate;
 use crate::object::special_power_template::find_or_create_special_power_template;
@@ -742,14 +742,16 @@ impl SpecialPowerModule {
             let audio = crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
                 .and_then(|owner| owner.read().ok().and_then(|guard| TheAudio::of_object(&guard)));
             if let Some(audio) = audio {
-                let mut audio_event = AudioEventRts::new(template.get_initiate_sound());
+                let mut audio_event = AudioEventRts::with_event_name(template.get_initiate_sound());
                 audio_event.set_object_id(self.owner_object_id);
                 audio.add_audio_event(&audio_event);
 
                 if let Some(pos) = location {
                     let mut sound_at_location =
-                        AudioEventRts::new(template.get_initiate_at_target_sound());
-                    let audio_pos = (pos.x, pos.y, pos.z);
+                        AudioEventRts::with_event_name(template.get_initiate_at_target_sound());
+                    let audio_pos = game_engine::common::system::geometry::Coord3D::new(
+                        pos.x, pos.y, pos.z,
+                    );
                     sound_at_location.set_position(&audio_pos);
                     if let Some(owner) =
                         crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
@@ -757,7 +759,7 @@ impl SpecialPowerModule {
                         if let Ok(owner_guard) = owner.read() {
                             owner_guard.with_controlling_player(|player_guard| {
                                 sound_at_location.set_player_index(
-                                    player_guard.get_player_index().max(0) as u32,
+                                    player_guard.get_player_index().max(0),
                                 );
                             });
                         }
@@ -1124,7 +1126,7 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
     }
 
     fn get_initiate_sound(&self) -> AudioEventRts {
-        AudioEventRts::new(self.module_data.read().initiate_sound.as_str())
+        AudioEventRts::with_event_name(self.module_data.read().initiate_sound.as_str())
     }
 
     fn is_script_only(&self) -> bool {

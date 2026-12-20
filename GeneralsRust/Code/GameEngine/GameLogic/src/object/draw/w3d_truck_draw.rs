@@ -55,8 +55,8 @@ pub struct W3DTruckDraw {
     mid_rear_wheel_rotation: Real,
     cur_cab_rotation: Real,
     cur_trailer_rotation: Real,
-    landing_sound: Option<crate::common::audio::AudioEventRts>,
-    powerslide_sound: Option<crate::common::audio::AudioEventRts>,
+    landing_sound: Option<game_engine::common::audio::AudioEventRts>,
+    powerslide_sound: Option<game_engine::common::audio::AudioEventRts>,
     powerslide_handle: u32,
     last_live_speed: Real,
 }
@@ -152,8 +152,8 @@ impl W3DTruckDraw {
         powerslide: Option<&str>,
     ) {
         self.base.on_object_created();
-        self.landing_sound = landing.map(crate::common::audio::AudioEventRts::new);
-        self.powerslide_sound = powerslide.map(crate::common::audio::AudioEventRts::new);
+        self.landing_sound = landing.map(game_engine::common::audio::AudioEventRts::with_event_name);
+        self.powerslide_sound = powerslide.map(game_engine::common::audio::AudioEventRts::with_event_name);
     }
 
     /// Bind `TruckLandingSound` / `TruckPowerslideSound` from leftover ThingFactory.
@@ -177,7 +177,7 @@ impl W3DTruckDraw {
             if let Some(sound) = template.get_per_unit_sound(&String::from("TruckLandingSound")) {
                 let name = sound.get_event_name();
                 if !name.is_empty() {
-                    self.landing_sound = Some(crate::common::audio::AudioEventRts::new(name));
+                    self.landing_sound = Some(game_engine::common::audio::AudioEventRts::with_event_name(name));
                 }
             }
         }
@@ -186,7 +186,7 @@ impl W3DTruckDraw {
             {
                 let name = sound.get_event_name();
                 if !name.is_empty() {
-                    self.powerslide_sound = Some(crate::common::audio::AudioEventRts::new(name));
+                    self.powerslide_sound = Some(game_engine::common::audio::AudioEventRts::with_event_name(name));
                 }
             }
         }

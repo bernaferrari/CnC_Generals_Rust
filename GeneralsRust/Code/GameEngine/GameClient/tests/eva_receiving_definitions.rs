@@ -62,14 +62,14 @@ fn each_client_owns_an_independent_eva_speaker() {
 }
 
 #[derive(Default)]
-struct CapturedSpeech(Vec<(String, Option<u32>)>);
+struct CapturedSpeech(Vec<(String, i32)>);
 
 impl EvaPlayback for CapturedSpeech {
     fn is_playing(&mut self, _handle: u32) -> bool {
         false
     }
 
-    fn play_speech(&mut self, event: &gamelogic::common::audio::AudioEventRts) -> u32 {
+    fn play_speech(&mut self, event: &game_engine::common::audio::AudioEventRts) -> u32 {
         self.0.push((event.event_name.clone(), event.player_index));
         1000 + self.0.len() as u32
     }
@@ -94,9 +94,9 @@ fn speakers_borrow_their_own_playback_and_sound_selection() {
     first.set_should_play(EvaMessage::InsufficientFunds);
     second.set_should_play(EvaMessage::InsufficientFunds);
     first.update_with_playback(&context(2), &mut first_speech, &mut |lo, _| lo);
-    assert_eq!(first_speech.0, [("FirstVoice".into(), Some(2))]);
+    assert_eq!(first_speech.0, [("FirstVoice".into(), 2)]);
     assert!(second_speech.0.is_empty());
     second.update_with_playback(&context(8), &mut second_speech, &mut |_, hi| hi);
-    assert_eq!(second_speech.0, [("SecondVoice".into(), Some(8))]);
+    assert_eq!(second_speech.0, [("SecondVoice".into(), 8)]);
     assert_eq!(first_speech.0.len(), 1);
 }

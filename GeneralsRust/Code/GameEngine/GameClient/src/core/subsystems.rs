@@ -818,7 +818,8 @@ impl InGameUISubsystem {
         let Some(audio) = self.the_audio() else {
             return;
         };
-        let event = gamelogic::common::audio::AudioEventRts::new("MilitarySubtitlesTyping");
+        let event =
+            game_engine::common::audio::AudioEventRts::with_event_name("MilitarySubtitlesTyping");
         for _ in 0..typed {
             let _ = audio.add_audio_event(&event);
         }

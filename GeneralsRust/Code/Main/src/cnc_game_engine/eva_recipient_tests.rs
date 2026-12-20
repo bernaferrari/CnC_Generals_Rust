@@ -229,7 +229,7 @@ fn authored_names_share_native_order_and_cooldown_with_typed_requests() {
     struct Speech(Vec<String>);
     impl EvaPlayback for Speech {
         fn is_playing(&mut self, _: u32) -> bool { false }
-        fn play_speech(&mut self, event: &gamelogic::common::audio::AudioEventRts) -> u32 {
+        fn play_speech(&mut self, event: &game_engine::common::audio::AudioEventRts) -> u32 {
             self.0.push(event.event_name.clone());
             0
         }

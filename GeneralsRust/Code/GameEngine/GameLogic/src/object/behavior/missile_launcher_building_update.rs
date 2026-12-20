@@ -4,7 +4,7 @@
 //! special power readiness (e.g. Scud Storm, Nuclear Missile).
 //! Author: Matthew D. Campbell, April 2002 (C++ version)
 
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::common::types::{
     MODELCONDITION_DOOR_1_CLOSING, MODELCONDITION_DOOR_1_OPENING,
     MODELCONDITION_DOOR_1_WAITING_OPEN, MODELCONDITION_DOOR_1_WAITING_TO_CLOSE,

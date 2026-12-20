@@ -2,7 +2,7 @@
 //! Author: EA Pacific (C++ version) | Rust conversion: 2025
 
 use crate::ai::{AiCommandParams, AiCommandType, CommandSourceType};
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::common::{Coord2D, Coord3D, GameLogicRandomValue, LOGICFRAMES_PER_SECOND, Matrix3D, ModelConditionFlags, ObjectID, Real, UnsignedInt};
 use crate::damage::{DamageInfo, DamageInfoInput, DamageType, DeathType};
 use crate::helpers::{
@@ -193,7 +193,7 @@ impl WaveGuideUpdate {
             return false;
         };
 
-        let looping_sound = AudioEventRts::new(self.module_data.read().looping_sound.as_str());
+        let looping_sound = AudioEventRts::with_event_name(self.module_data.read().looping_sound.as_str());
         let _ = leftover_play_wave_guide_audio_event(looping_sound, &waveguide);
 
         let terrain = crate::terrain::get_terrain_logic();
@@ -673,7 +673,7 @@ impl UpdateModuleInterface for WaveGuideUpdate {
             && leftover_wave_guide_splash_roll(self.module_data.read().random_splash_sound_frequency)
         {
             let random_splash_sound =
-                AudioEventRts::new(self.module_data.read().random_splash_sound.as_str());
+                AudioEventRts::with_event_name(self.module_data.read().random_splash_sound.as_str());
             let _ = leftover_play_wave_guide_audio_event(random_splash_sound, &waveguide);
         }
 

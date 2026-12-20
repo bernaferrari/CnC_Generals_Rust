@@ -4,7 +4,7 @@
 use game_engine::common::ini::{
     FieldParse, INI, INIError, INILoadType, INIResult, register_block_parser,
 };
-use gamelogic::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use gamelogic::helpers::{TheAudio, TheEva as LogicEva};
 use generals_sim::eva::EvaEvent as LogicEvaEvent;
 
@@ -935,7 +935,7 @@ impl Eva {
         self.played_count = self.played_count.saturating_add(1);
 
         self.checks[best_index].time_for_next_check = current_frame + frames_between_checks;
-        self.eva_speech.set_player_index(player_index);
+        self.eva_speech.set_player_index(player_index as i32);
 
         let handle = playback.play_speech(&self.eva_speech);
         self.eva_speech.set_playing_handle(handle);

@@ -114,7 +114,7 @@ impl OpenContain {
         if self.last_unload_sound_frame != world.frame() {
             let name = self.module_data.read().exit_sound.clone();
             if let Some(name) = name {
-                let mut event = AudioEventRts::new(&name);
+                let mut event = AudioEventRts::with_event_name(&name);
                 event.set_object_id(self.object_id);
                 world.play_containment_sound(&event);
             }

@@ -158,7 +158,10 @@ impl Object {
                                 }
                             }
                             .to_string();
-                            let mut event = crate::common::audio::AudioEventRts::new(sound_name);
+                            let mut event =
+                                game_engine::common::audio::AudioEventRts::with_event_name(
+                                    &sound_name,
+                                );
                             event.set_object_id(object_id);
                             audio.add_audio_event(&event);
                         }

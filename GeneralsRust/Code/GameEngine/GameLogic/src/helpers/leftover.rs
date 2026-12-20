@@ -688,9 +688,9 @@ pub(crate) fn radar_notify_audio_event_for_world(
     if resolved.is_empty() || resolved.eq_ignore_ascii_case("NoSound") {
         return None;
     }
-    let mut event = AudioEventRts::new(&resolved);
+    let mut event = AudioEventRts::with_event_name(&resolved);
     if player_index >= 0 {
-        event.set_player_index(player_index as u32);
+        event.set_player_index(player_index);
     }
     Some(event)
 }

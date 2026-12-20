@@ -102,7 +102,8 @@ impl Object {
                 .defector_timer_tick_sound
                 .playable_event_name()
                 .to_string();
-            let mut event = crate::common::audio::AudioEventRts::new(sound_name);
+            let mut event =
+                game_engine::common::audio::AudioEventRts::with_event_name(&sound_name);
             event.set_object_id(self.id);
             audio.add_audio_event(&event);
         }

@@ -3,7 +3,7 @@
 use std::sync::{Arc, RwLock};
 
 use super::OpenContain;
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::common::{CommandSourceType, GameResult, KindOf, ObjectID, ThingTemplate};
 use crate::damage::DamageInfo;
 use crate::error::GameLogicError as GameError;

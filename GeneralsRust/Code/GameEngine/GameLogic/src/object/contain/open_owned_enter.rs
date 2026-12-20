@@ -136,7 +136,7 @@ impl OpenContain {
             let name = self.module_data.read().enter_sound.clone();
             if let Some(name) = name {
                 if leftover_contain_sound_name_is_playable(&name) {
-                    let mut event = AudioEventRts::new(&name);
+                    let mut event = AudioEventRts::with_event_name(&name);
                     event.set_object_id(self.object_id);
                     world.play_containment_sound(&event);
                 }

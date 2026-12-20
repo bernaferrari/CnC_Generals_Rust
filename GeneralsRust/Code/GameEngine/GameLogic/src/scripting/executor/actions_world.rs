@@ -88,14 +88,15 @@ impl ScriptActionDispatcher<'_> {
         }
 
         if !audio_to_play.is_empty() {
-            let mut audio_event = crate::common::audio::AudioEventRts::new(audio_to_play.as_str());
+            let mut audio_event =
+                game_engine::common::audio::AudioEventRts::with_event_name(audio_to_play.as_str());
             if let Some(local_player) = player_list()
                 .read()
                 .ok()
                 .and_then(|list| list.get_local_player().cloned())
             {
                 if let Ok(local_guard) = local_player.read() {
-                    audio_event.set_player_index(local_guard.get_player_index() as u32);
+                    audio_event.set_player_index(local_guard.get_player_index());
                 }
             }
             if let Some(audio) = self.the_audio() {

@@ -47,8 +47,8 @@ pub(crate) fn play_command_button_unit_specific_sound(
     if name.is_empty() {
         return;
     }
-    let mut sound = gamelogic::common::audio::AudioEventRts::new(name);
-    sound.set_player_index(player_index as u32);
+    let mut sound = game_engine::common::audio::AudioEventRts::with_event_name(name);
+    sound.set_player_index(player_index);
     let _ = audio.add_audio_event(&sound);
 }
 

@@ -209,7 +209,7 @@ impl FiringTracker {
             if needs_restart {
                 let sound = template.fire_sound.clone();
                 if !sound.is_empty() {
-                    let mut event = AudioEventRts::new(sound.name().to_string());
+                    let mut event = AudioEventRts::with_event_name(sound.name());
                     event.set_object_id(self.object_id);
                     if let Some(audio) = TheAudio::of_object(owner_guard) {
                         self.audio_handle = audio.add_audio_event(&event);
@@ -222,7 +222,7 @@ impl FiringTracker {
         } else {
             let sound = template.fire_sound.clone();
             if !sound.is_empty() {
-                let mut event = AudioEventRts::new(sound.name().to_string());
+                let mut event = AudioEventRts::with_event_name(sound.name());
                 event.set_object_id(self.object_id);
                 if let Some(audio) = TheAudio::of_object(owner_guard) {
                     audio.add_audio_event(&event);

@@ -733,9 +733,11 @@ impl LegacyGenericObjectCreation for GenericObjectCreationNugget {
                 physics.set_extra_bounciness(self.extra_bounciness);
                 physics.set_extra_friction(self.extra_friction);
                 physics.set_allow_bouncing(true);
-                physics.set_bounce_sound(Some(crate::common::audio::AudioEventRts::new(
-                    &self.bounce_sound,
-                )));
+                physics.set_bounce_sound(Some(
+                    game_engine::common::audio::AudioEventRts::with_event_name(
+                        &self.bounce_sound,
+                    ),
+                ));
 
                 let (force, [yaw, roll, pitch]) =
                     self.draw_flight(|lo, hi| ctx.game_logic.random_value_real(lo, hi));
@@ -939,7 +941,8 @@ fn play_ocl_fade_sound(
     else {
         return;
     };
-    let mut fade_event = crate::common::audio::AudioEventRts::new(fade_sound_name);
+    let mut fade_event =
+        game_engine::common::audio::AudioEventRts::with_event_name(fade_sound_name);
     if let Some(src) = source_obj {
         fade_event.set_object_id(src.get_id());
     }

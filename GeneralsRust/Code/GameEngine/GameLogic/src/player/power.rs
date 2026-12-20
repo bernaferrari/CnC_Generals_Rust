@@ -270,9 +270,13 @@ impl OwnedPowerBrownout<'_> {
                 };
                 let name = info.playable_event_name();
                 if !name.is_empty() {
-                    let mut event = crate::common::audio::AudioEventRts::new(name.to_string());
+                    let mut event = AudioEventRts::with_event_name(name);
                     let position = object.get_position();
-                    event.set_position(&(position.x, position.y, position.z));
+                    event.set_position(&game_engine::common::system::geometry::Coord3D::new(
+                        position.x,
+                        position.y,
+                        position.z,
+                    ));
                     world.add_audio_event(&event);
                 }
             }

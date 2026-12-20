@@ -73,20 +73,22 @@ impl EjectPilotDie {
         };
 
         let position = dying_object.get_position();
-        let pos_tuple = (position.x, position.y, position.z);
+        let audio_pos = game_engine::common::system::geometry::Coord3D::new(
+            position.x, position.y, position.z,
+        );
         let template = dying_object.get_template();
 
         if let Some(mut voice) = template.get_per_unit_sound("VoiceEject") {
-            voice.set_position(&pos_tuple);
+            voice.set_position(&audio_pos);
             let player_index = dying_object
-                .with_controlling_player(|player_guard| player_guard.get_player_index() as u32);
+                .with_controlling_player(|player_guard| player_guard.get_player_index());
             match player_index {
                 Some(player_index) => voice.set_player_index(player_index),
                 None => {
                     // C++ setPlayerIndex requires the controlling player.
                     // SoundEject below does not.
                     if let Some(mut sound) = template.get_per_unit_sound("SoundEject") {
-                        sound.set_position(&pos_tuple);
+                        sound.set_position(&audio_pos);
                         audio.add_audio_event(&sound);
                     }
                     return;
@@ -96,7 +98,7 @@ impl EjectPilotDie {
         }
 
         if let Some(mut sound) = template.get_per_unit_sound("SoundEject") {
-            sound.set_position(&pos_tuple);
+            sound.set_position(&audio_pos);
             audio.add_audio_event(&sound);
         }
     }

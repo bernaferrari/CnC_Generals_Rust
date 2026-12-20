@@ -67,7 +67,7 @@ impl ThingTemplate for EntryTemplate {
     fn get_behavior_module_info(&self) -> &[TemplateModuleInfo] {
         &self.modules
     }
-    fn get_sound_move_loop(&self) -> crate::common::audio::AudioEventRts {
+    fn get_sound_move_loop(&self) -> game_engine::common::audio::AudioEventRts {
         self.base.get_sound_move_loop()
     }
 }

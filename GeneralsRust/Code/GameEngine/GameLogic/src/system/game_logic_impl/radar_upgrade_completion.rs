@@ -18,7 +18,7 @@ pub struct OwnedUpgradeCompletionServices<'a> {
     pub upgrades: &'a UpgradeCenter,
     pub scripts: &'a mut crate::scripting::engine::ScriptEngine,
     pub radar: &'a mut dyn RadarEdgeServices,
-    pub audio: &'a mut dyn FnMut(&crate::common::audio::AudioEventRts),
+    pub audio: &'a mut dyn FnMut(&game_engine::common::audio::AudioEventRts),
 }
 
 impl UpgradeCompletionServices for OwnedUpgradeCompletionServices<'_> {
@@ -128,7 +128,8 @@ impl UpgradeCompletionServices for OwnedUpgradeCompletionServices<'_> {
             upgrade.get_research_sound(),
             upgrade.get_unit_specific_sound(),
         ] {
-            let mut sound = crate::common::audio::AudioEventRts::new(event.event_name.clone());
+            let mut sound =
+                game_engine::common::audio::AudioEventRts::with_event_name(&event.event_name);
             if !sound.get_event_name().is_empty() {
                 sound.set_object_id(object_id);
                 (self.audio)(&sound);

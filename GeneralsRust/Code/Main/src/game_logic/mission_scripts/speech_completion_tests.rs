@@ -57,7 +57,7 @@ pub(super) fn isolated(module: &str, test: &str, run: impl FnOnce()) {
 }
 
 fn unknown_speech(hooks: &Arc<MissionScriptHooks>, name: &str) -> MissionScriptActionHandler {
-    let event = gamelogic::common::audio::AudioEventRts::new(name);
+    let event = game_engine::common::audio::AudioEventRts::with_event_name(name);
     assert_eq!(
         gamelogic::helpers::TheAudio::of(&gamelogic::system::engine_stores::active_services())
             .get_audio_length_ms(&event),

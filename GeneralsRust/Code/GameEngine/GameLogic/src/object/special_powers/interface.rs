@@ -9,7 +9,7 @@ use crate::modules::SpecialPowerModuleInterface as EngineSpecialPowerModuleInter
 use crate::object::special_power_module::{
     SpecialPowerCommandOptions, SpecialPowerModule, SpecialPowerModuleInterface, Waypoint,
 };
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::object::special_power_template::SpecialPowerTemplate;
 use std::sync::Arc;
 
@@ -133,7 +133,7 @@ macro_rules! impl_special_power_subclass {
 
             fn get_initiate_sound(
                 &self,
-            ) -> $crate::common::audio::AudioEventRts {
+            ) -> game_engine::common::audio::AudioEventRts {
                 $crate::object::special_power_module::SpecialPowerModuleInterface::get_initiate_sound(
                     &self.base_module,
                 )

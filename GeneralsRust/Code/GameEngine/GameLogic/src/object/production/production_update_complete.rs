@@ -1322,16 +1322,17 @@ impl ProductionUpdateComplete {
                         player_guard.get_score_keeper_mut().add_money_spent(cost);
                     }
                     if let Some(audio) = owner.read().ok().and_then(|guard| TheAudio::of_object(&guard)) {
-                        let mut sound = crate::common::audio::AudioEventRts::new(
-                            upgrade.get_research_sound().event_name.clone(),
+                        let mut sound = game_engine::common::audio::AudioEventRts::with_event_name(
+                            upgrade.get_research_sound().event_name.as_str(),
                         );
                         if !sound.get_event_name().is_empty() {
                             sound.set_object_id(self.owner_id);
                             audio.add_audio_event(&sound);
                         }
-                        let mut unit_sound = crate::common::audio::AudioEventRts::new(
-                            upgrade.get_unit_specific_sound().event_name.clone(),
-                        );
+                        let mut unit_sound =
+                            game_engine::common::audio::AudioEventRts::with_event_name(
+                                upgrade.get_unit_specific_sound().event_name.as_str(),
+                            );
                         if !unit_sound.get_event_name().is_empty() {
                             unit_sound.set_object_id(self.owner_id);
                             audio.add_audio_event(&unit_sound);

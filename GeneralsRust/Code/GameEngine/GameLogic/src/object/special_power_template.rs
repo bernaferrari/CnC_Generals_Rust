@@ -680,34 +680,32 @@ mod tests {
 
     #[test]
     fn test_audio_event() {
-        use crate::common::audio::AudioEventRts;
-        let mut event = AudioEventRts::new("TestSound");
+        use game_engine::common::audio::{AudioEventRts, OwnerType};
+        use game_engine::common::system::geometry::Coord3D;
+        let mut event = AudioEventRts::with_event_name("TestSound");
         event.set_object_id(42);
-        event.set_position(&(100.0, 200.0, 50.0));
+        event.set_position(&Coord3D::new(100.0, 200.0, 50.0));
         event.set_player_index(1);
 
         assert_eq!(event.event_name, "TestSound");
         assert_eq!(event.object_id, 42);
         // C++ AudioEventRTS.cpp:529-567 rejects changing the owner kind.
-        assert_eq!(event.position, None);
-        assert_eq!(
-            event.owner_type,
-            crate::common::audio::LeftoverAudioOwner::Object
-        );
-        assert_eq!(event.player_index, Some(1));
+        assert_eq!(event.position_of_audio, Coord3D::ZERO);
+        assert_eq!(event.owner_type, OwnerType::Object);
+        assert_eq!(event.player_index, 1);
 
-        let mut positional = AudioEventRts::new("TestSound");
-        positional.set_position(&(100.0, 200.0, 50.0));
+        let mut positional = AudioEventRts::with_event_name("TestSound");
+        positional.set_position(&Coord3D::new(100.0, 200.0, 50.0));
         positional.set_object_id(42);
         positional.set_player_index(1);
         assert_eq!(positional.event_name, "TestSound");
-        assert_eq!(positional.position, Some((100.0, 200.0, 50.0)));
-        assert_eq!(positional.object_id, 0);
         assert_eq!(
-            positional.owner_type,
-            crate::common::audio::LeftoverAudioOwner::Positional
+            positional.get_position().copied(),
+            Some(Coord3D::new(100.0, 200.0, 50.0))
         );
-        assert_eq!(positional.player_index, Some(1));
+        assert_eq!(positional.object_id, u32::MAX);
+        assert_eq!(positional.owner_type, OwnerType::Positional);
+        assert_eq!(positional.player_index, 1);
     }
 
     #[test]

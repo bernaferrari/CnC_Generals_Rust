@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use crate::action_manager::ActionManager;
 use crate::ai::CommandSourceType;
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::common::{
     AsciiString, Bool, Coord3D, INVALID_ID, Int, KindOf, MODELCONDITION_ACTIVELY_CONSTRUCTING,
     ModelConditionFlags, ObjectID, Real, SECONDS_PER_LOGICFRAME_REAL,

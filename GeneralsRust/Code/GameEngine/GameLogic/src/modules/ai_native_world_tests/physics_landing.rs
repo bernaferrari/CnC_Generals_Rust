@@ -148,7 +148,9 @@ fn game_config(
     physics
         .access()
         .unwrap()
-        .set_bounce_sound(Some(crate::common::audio::AudioEventRts::new(SOUND)));
+        .set_bounce_sound(Some(
+            game_engine::common::audio::AudioEventRts::with_event_name(SOUND),
+        ));
     game
 }
 

@@ -458,7 +458,7 @@ impl InGameUI {
             delay_frames,
         ) {
             if let Some(audio) = audio {
-                let event = AudioEventRts::new("MilitarySubtitlesTyping");
+                let event = AudioEventRts::with_event_name("MilitarySubtitlesTyping");
                 let _ = audio.add_audio_event(&event);
             }
         }

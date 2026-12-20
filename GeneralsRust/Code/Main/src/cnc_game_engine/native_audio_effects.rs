@@ -179,18 +179,18 @@ impl game_client::eva::EvaPlayback for NativeEvaPlayback<'_> {
         })
     }
 
-    fn play_speech(&mut self, event: &gamelogic::common::audio::AudioEventRts) -> u32 {
+    fn play_speech(&mut self, event: &AudioEventRts) -> u32 {
         let Some(service) = self.service.as_mut() else {
             return 0;
         };
         // EVA owns a non-positional speech event; its player and flags are
         // copied into the receiving device's event without a global resolver.
         let mut speech = AudioEventRts::with_event_name(event.get_event_name());
-        if let Some(player) = event.player_index {
-            speech.set_player_index(player as i32);
+        if event.player_index >= 0 {
+            speech.set_player_index(event.player_index);
         }
         speech.set_should_fade(event.should_fade());
-        speech.set_is_logical_audio(event.is_logical_audio());
+        speech.set_is_logical_audio(event.get_is_logical_audio());
         speech.set_uninterruptable(event.is_uninterruptable());
         speech.admit_instance(service.instance);
         if event.has_caller_volume() {

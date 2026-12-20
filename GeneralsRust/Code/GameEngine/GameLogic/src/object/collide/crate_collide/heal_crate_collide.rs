@@ -61,7 +61,9 @@ impl HealCrateCollide {
         if let Some(audio) = other.owning_audio() {
             let position = other.get_position();
             let mut audio_event = audio.misc_audio().crate_heal.clone();
-            audio_event.set_position(&(position.x, position.y, position.z));
+            audio_event.set_position(&game_engine::common::system::geometry::Coord3D::new(
+                position.x, position.y, position.z,
+            ));
             audio.add_audio_event(&audio_event);
         }
     }

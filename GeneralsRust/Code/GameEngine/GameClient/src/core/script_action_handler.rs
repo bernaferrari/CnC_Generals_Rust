@@ -11,7 +11,7 @@ use crate::terrain::TerrainVisual;
 use crate::terrain::terrain_visual::get_terrain_visual;
 use game_engine::common::system::radar::get_radar_system;
 use generals_sim::GameLogicResult;
-use gamelogic::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use generals_game_domain::primitives::ObjectID;
 use gamelogic::helpers::TheAudio;
 use generals_sim::scripting::presentation::ScriptActionHandler;
@@ -709,11 +709,11 @@ impl GameClientScriptActionHandler {
             .and_then(|port| port.local_player_index())
             .and_then(|index| (index >= 0).then_some(index as u32));
         if let Some(audio) = ui.the_audio() {
-            let mut event = AudioEventRts::new(name);
+            let mut event = AudioEventRts::with_event_name(name);
             event.set_is_logical_audio(true);
             event.set_uninterruptable(!allow_overlap);
             if let Some(player_index) = player_index {
-                event.set_player_index(player_index);
+                event.set_player_index(player_index as i32);
             }
             let handle = audio.add_audio_event(&event);
             with_script_runtime(|state| track_audio_handle(&mut state.speech_waits, name, handle));
@@ -761,10 +761,10 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
 
     fn play_sound_effect(&self, name: &str) -> GameLogicResult<()> {
         if let Some(audio) = self.the_audio() {
-            let mut event = AudioEventRts::new(name);
+            let mut event = AudioEventRts::with_event_name(name);
             event.set_is_logical_audio(true);
             if let Some(player_index) = self.local_player_index() {
-                event.set_player_index(player_index);
+                event.set_player_index(player_index as i32);
             }
             let handle = audio.add_audio_event(&event);
             with_script_runtime(|state| track_audio_handle(&mut state.audio_waits, name, handle));
@@ -774,11 +774,11 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
 
     fn play_sound_effect_at(&self, name: &str, x: f32, y: f32, z: f32) -> GameLogicResult<()> {
         if let Some(audio) = self.the_audio() {
-            let mut event = AudioEventRts::new(name);
-            event.set_position(&(x, y, z));
+            let mut event = AudioEventRts::with_event_name(name);
+            event.set_position(&game_engine::common::system::geometry::Coord3D::new(x, y, z));
             event.set_is_logical_audio(true);
             if let Some(player_index) = self.local_player_index() {
-                event.set_player_index(player_index);
+                event.set_player_index(player_index as i32);
             }
             let handle = audio.add_audio_event(&event);
             with_script_runtime(|state| track_audio_handle(&mut state.audio_waits, name, handle));
@@ -1223,7 +1223,7 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
             return Ok(());
         };
         if let Some(audio) = self.the_audio() {
-            let mut event = AudioEventRts::new(sound);
+            let mut event = AudioEventRts::with_event_name(sound);
             event.set_object_id(object_id);
             event.set_is_logical_audio(true);
             let handle = audio.add_audio_event(&event);

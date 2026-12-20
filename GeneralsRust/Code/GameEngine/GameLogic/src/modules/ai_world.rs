@@ -175,7 +175,7 @@ pub trait AiWorld {
     ) -> crate::object::contain::open_contain::ObjectRelationship;
     /// An admitted native sink returns its real handle (including no-device 0).
     /// Output delivery cannot turn a valid movement transition into failure.
-    fn add_audio_event(&mut self, event: &crate::common::audio::AudioEventRts) -> u32;
+    fn add_audio_event(&mut self, event: &game_engine::common::audio::AudioEventRts) -> u32;
     fn remove_audio_event(&mut self, handle: u32);
     fn layer_for_destination(&self, position: &Coord3D) -> Result<PathfindLayerEnum, String>;
     fn set_object_position(
@@ -491,7 +491,7 @@ pub trait AiWorld {
         passenger: &mut Object,
         container_garrisonable: bool,
     );
-    fn play_containment_sound(&mut self, event: &crate::common::audio::AudioEventRts);
+    fn play_containment_sound(&mut self, event: &game_engine::common::audio::AudioEventRts);
 }
 
 /// Resolve virtual Overlord forwarding before borrowing the physical module.

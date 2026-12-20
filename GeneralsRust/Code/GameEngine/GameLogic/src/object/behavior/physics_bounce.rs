@@ -111,7 +111,7 @@ pub(super) fn test_stunned_unit_for_destruction(
 /// Volume shaping under FIX_AUDIO is not compiled in retail C++; we still play the event.
 pub(super) fn do_bounce_sound(
     obj: &GameObject,
-    bounce_sound: Option<&crate::common::audio::AudioEventRts>,
+    bounce_sound: Option<&game_engine::common::audio::AudioEventRts>,
     prev_pos: Coord3D,
     mass: Real,
 ) {

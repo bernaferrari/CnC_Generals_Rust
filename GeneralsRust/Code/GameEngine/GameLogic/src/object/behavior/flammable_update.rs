@@ -140,7 +140,7 @@ impl FlammableUpdate {
         mut random: Option<&mut dyn game_engine::common::common_services::LogicRandom>,
     ) -> Result<Option<UpdateSleepTime>, String> {
         let owner_audio = self.audio.clone();
-        let mut audio = |event: &crate::common::audio::AudioEventRts| {
+        let mut audio = |event: &game_engine::common::audio::AudioEventRts| {
             owner_audio.as_ref().map_or(0, |audio| audio.add_audio_event(event))
         };
         let mut spread = |object: &GameObject| -> Result<Option<UnsignedInt>, String> {
@@ -183,7 +183,7 @@ impl FlammableUpdate {
     fn try_to_ignite_with_services_at(
         &mut self,
         frame: UnsignedInt,
-        audio: &mut dyn FnMut(&crate::common::audio::AudioEventRts) -> u32,
+        audio: &mut dyn FnMut(&game_engine::common::audio::AudioEventRts) -> u32,
         spread: &mut dyn FnMut(&GameObject) -> Result<Option<UnsignedInt>, String>,
     ) -> Result<Option<UpdateSleepTime>, String> {
         if self.status != FlammabilityStatus::Normal {
@@ -218,7 +218,7 @@ impl FlammableUpdate {
             )
         };
         let mut event =
-            crate::common::audio::AudioEventRts::new(burning_sound_name.as_str());
+            game_engine::common::audio::AudioEventRts::with_event_name(burning_sound_name.as_str());
         event.set_object_id(self.object_id);
         self.audio_handle = audio(&event);
         if let Ok(object) = owner.try_read() {
@@ -660,7 +660,7 @@ pub(crate) fn ignite_installed_silent_at(
         {
             return Err("named burning sound requires its supplied stop/delete lifetime".into());
         }
-        let mut audio = |_event: &crate::common::audio::AudioEventRts| 0;
+        let mut audio = |_event: &game_engine::common::audio::AudioEventRts| 0;
         let mut start_spread = |object: &GameObject| {
             let Some((control, proxy)) = &spread else {
                 return Ok(None);
@@ -1073,7 +1073,7 @@ mod tests {
             }),
         )
         .expect("flammable");
-        let mut audio = |_event: &crate::common::audio::AudioEventRts| 0;
+        let mut audio = |_event: &game_engine::common::audio::AudioEventRts| 0;
         let mut spread = |_object: &GameObject| Ok::<Option<UnsignedInt>, String>(None);
         flammable
             .try_to_ignite_with_services_at(0, &mut audio, &mut spread)

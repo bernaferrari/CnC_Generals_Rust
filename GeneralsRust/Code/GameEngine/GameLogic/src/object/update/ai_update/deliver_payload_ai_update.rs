@@ -1009,7 +1009,9 @@ impl DeliverPayloadAIUpdate {
                 if let Some(mut sound) = owner_guard.get_template().get_per_unit_sound("StartDive")
                 {
                     let pos = owner_guard.get_position();
-                    sound.set_position(&(pos.x, pos.y, pos.z));
+                    sound.set_position(&game_engine::common::system::geometry::Coord3D::new(
+                        pos.x, pos.y, pos.z,
+                    ));
                     if let Some(audio) = TheAudio::of_object(&owner_guard) {
                         audio.add_audio_event(&sound);
                     }

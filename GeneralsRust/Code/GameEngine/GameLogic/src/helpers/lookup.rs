@@ -33,13 +33,13 @@ impl std::fmt::Debug for EngineThingTemplateAdapter {
 impl EngineThingTemplateAdapter {
     fn convert_audio_event(
         sound: &game_engine::common::audio::audio_event_rts::AudioEventRts,
-    ) -> crate::common::audio::AudioEventRts {
+    ) -> game_engine::common::audio::AudioEventRts {
         let name = if sound.event_name.is_empty() {
             &sound.filename_to_load
         } else {
             &sound.event_name
         };
-        crate::common::audio::AudioEventRts::new(name.clone())
+        game_engine::common::audio::AudioEventRts::with_event_name(name.as_str())
     }
 
     fn convert_module_info(
@@ -193,7 +193,7 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
         self.inner.get_energy_bonus()
     }
 
-    fn get_per_unit_sound(&self, name: &str) -> Option<crate::common::audio::AudioEventRts> {
+    fn get_per_unit_sound(&self, name: &str) -> Option<game_engine::common::audio::AudioEventRts> {
         let key = game_engine::common::rts::AsciiString::from(name);
         self.inner
             .get_per_unit_sound(&key)
@@ -202,31 +202,31 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
 
     // ThingTemplate.cpp:182–185. The Drawable chooses damaged-state fallback
     // after resolving these separate authored slots.
-    fn get_sound_ambient(&self) -> Option<crate::common::audio::AudioEventRts> {
+    fn get_sound_ambient(&self) -> Option<game_engine::common::audio::AudioEventRts> {
         self.inner
             .get_sound_ambient()
             .map(Self::convert_audio_event)
     }
 
-    fn get_sound_ambient_damaged(&self) -> Option<crate::common::audio::AudioEventRts> {
+    fn get_sound_ambient_damaged(&self) -> Option<game_engine::common::audio::AudioEventRts> {
         self.inner
             .get_sound_ambient_damaged()
             .map(Self::convert_audio_event)
     }
 
-    fn get_sound_ambient_really_damaged(&self) -> Option<crate::common::audio::AudioEventRts> {
+    fn get_sound_ambient_really_damaged(&self) -> Option<game_engine::common::audio::AudioEventRts> {
         self.inner
             .get_sound_ambient_really_damaged()
             .map(Self::convert_audio_event)
     }
 
-    fn get_sound_ambient_rubble(&self) -> Option<crate::common::audio::AudioEventRts> {
+    fn get_sound_ambient_rubble(&self) -> Option<game_engine::common::audio::AudioEventRts> {
         self.inner
             .get_sound_ambient_rubble()
             .map(Self::convert_audio_event)
     }
 
-    fn get_voice_attack(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_attack(&self) -> game_engine::common::audio::AudioEventRts {
         self.inner
             .get_voice_attack()
             .map(|sound| {
@@ -235,12 +235,12 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
                 } else {
                     sound.filename_to_load.clone()
                 };
-                crate::common::audio::AudioEventRts::new(event_name)
+                game_engine::common::audio::AudioEventRts::with_event_name(event_name.as_str())
             })
             .unwrap_or_default()
     }
 
-    fn get_voice_attack_special(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_attack_special(&self) -> game_engine::common::audio::AudioEventRts {
         self.inner
             .get_voice_attack_special()
             .map(|sound| {
@@ -249,12 +249,12 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
                 } else {
                     sound.filename_to_load.clone()
                 };
-                crate::common::audio::AudioEventRts::new(event_name)
+                game_engine::common::audio::AudioEventRts::with_event_name(event_name.as_str())
             })
             .unwrap_or_default()
     }
 
-    fn get_voice_attack_air(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_attack_air(&self) -> game_engine::common::audio::AudioEventRts {
         self.inner
             .get_voice_attack_air()
             .map(|sound| {
@@ -263,12 +263,12 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
                 } else {
                     sound.filename_to_load.clone()
                 };
-                crate::common::audio::AudioEventRts::new(event_name)
+                game_engine::common::audio::AudioEventRts::with_event_name(event_name.as_str())
             })
             .unwrap_or_default()
     }
 
-    fn get_voice_created(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_created(&self) -> game_engine::common::audio::AudioEventRts {
         self.inner
             .get_voice_created()
             .map(|sound| {
@@ -277,12 +277,12 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
                 } else {
                     sound.filename_to_load.clone()
                 };
-                crate::common::audio::AudioEventRts::new(event_name)
+                game_engine::common::audio::AudioEventRts::with_event_name(event_name.as_str())
             })
             .unwrap_or_default()
     }
 
-    fn get_voice_task_complete(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_task_complete(&self) -> game_engine::common::audio::AudioEventRts {
         self.inner
             .get_voice_task_complete()
             .map(|sound| {
@@ -291,12 +291,12 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
                 } else {
                     sound.filename_to_load.clone()
                 };
-                crate::common::audio::AudioEventRts::new(event_name)
+                game_engine::common::audio::AudioEventRts::with_event_name(event_name.as_str())
             })
             .unwrap_or_default()
     }
 
-    fn get_voice_defect(&self) -> crate::common::audio::AudioEventRts {
+    fn get_voice_defect(&self) -> game_engine::common::audio::AudioEventRts {
         self.inner
             .get_voice_defect()
             .map(|sound| {
@@ -305,7 +305,7 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
                 } else {
                     sound.filename_to_load.clone()
                 };
-                crate::common::audio::AudioEventRts::new(event_name)
+                game_engine::common::audio::AudioEventRts::with_event_name(event_name.as_str())
             })
             .unwrap_or_default()
     }
@@ -324,7 +324,7 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
             .any(|variation| variation.eq_ignore_ascii_case(other_name.as_str()))
     }
 
-    fn get_sound_move_start(&self) -> crate::common::audio::AudioEventRts {
+    fn get_sound_move_start(&self) -> game_engine::common::audio::AudioEventRts {
         self.inner
             .get_sound_move_start()
             .map(|sound| {
@@ -333,12 +333,12 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
                 } else {
                     sound.filename_to_load.clone()
                 };
-                crate::common::audio::AudioEventRts::new(event_name)
+                game_engine::common::audio::AudioEventRts::with_event_name(event_name.as_str())
             })
             .unwrap_or_default()
     }
 
-    fn get_sound_move_start_damaged(&self) -> crate::common::audio::AudioEventRts {
+    fn get_sound_move_start_damaged(&self) -> game_engine::common::audio::AudioEventRts {
         self.inner
             .get_sound_move_start_damaged()
             .map(|sound| {
@@ -347,12 +347,12 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
                 } else {
                     sound.filename_to_load.clone()
                 };
-                crate::common::audio::AudioEventRts::new(event_name)
+                game_engine::common::audio::AudioEventRts::with_event_name(event_name.as_str())
             })
             .unwrap_or_default()
     }
 
-    fn get_sound_move_loop(&self) -> crate::common::audio::AudioEventRts {
+    fn get_sound_move_loop(&self) -> game_engine::common::audio::AudioEventRts {
         self.inner
             .get_sound_move_loop()
             .map(|sound| {
@@ -361,12 +361,12 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
                 } else {
                     sound.filename_to_load.clone()
                 };
-                crate::common::audio::AudioEventRts::new(event_name)
+                game_engine::common::audio::AudioEventRts::with_event_name(event_name.as_str())
             })
             .unwrap_or_default()
     }
 
-    fn get_sound_move_loop_damaged(&self) -> crate::common::audio::AudioEventRts {
+    fn get_sound_move_loop_damaged(&self) -> game_engine::common::audio::AudioEventRts {
         self.inner
             .get_sound_move_loop_damaged()
             .map(|sound| {
@@ -375,7 +375,7 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
                 } else {
                     sound.filename_to_load.clone()
                 };
-                crate::common::audio::AudioEventRts::new(event_name)
+                game_engine::common::audio::AudioEventRts::with_event_name(event_name.as_str())
             })
             .unwrap_or_default()
     }

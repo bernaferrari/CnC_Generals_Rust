@@ -23,7 +23,7 @@ mod physics_reset;
 pub(crate) use physics_owned_tick::{OwnedLanding, OwnedPhysicsStep, PreparedOwnedPhysicsStep};
 use physics_reset::PhysicsResetWake;
 
-use crate::common::audio::AudioEventRts;
+use game_engine::common::audio::AudioEventRts;
 use crate::common::{AsciiString, Coord3D, DisabledType, KindOf, LOGICFRAMES_PER_SECOND, LocomotorSetType, MODELCONDITION_FREEFALL, MODELCONDITION_SPLATTED, MODELCONDITION_STUNNED, MODELCONDITION_STUNNED_FLAILING, ObjectID, ObjectStatusTypes, Real, SECONDS_PER_LOGICFRAME_REAL, UnsignedInt};
 use crate::damage::{DamageInfo, DamageType, DeathType};
 use crate::helpers::{TheGameLogic, TheTerrainLogic};

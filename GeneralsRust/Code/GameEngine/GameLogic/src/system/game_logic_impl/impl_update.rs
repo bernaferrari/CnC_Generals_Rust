@@ -2077,7 +2077,10 @@ impl GameLogic {
                 if let Some(audio) =
                     self.owning_world_services().map(|world| crate::helpers::TheAudio::of(&world))
                 {
-                    let event = crate::common::audio::AudioEventRts::new("GUIMessageReceived");
+                    let event =
+                        game_engine::common::audio::AudioEventRts::with_event_name(
+                            "GUIMessageReceived",
+                        );
                     audio.add_audio_event(&event);
                 }
             }

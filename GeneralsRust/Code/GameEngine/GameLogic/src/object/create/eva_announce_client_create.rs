@@ -8,7 +8,8 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use crate::common::{AsciiString, UnsignedInt, audio::AudioEventRts};
+use crate::common::{AsciiString, UnsignedInt};
+use game_engine::common::audio::AudioEventRts;
 use crate::helpers::{TheAudio, TheGameLogic};
 use crate::object::create::{CreateModule, CreateModuleData};
 use crate::player::{PLAYER_INDEX_INVALID, player_list};
@@ -162,7 +163,7 @@ impl CreateInterface for EvaAnnounceClientCreate {
             .with_object(object_id, TheAudio::of_object)
             .flatten();
         if let Some(audio) = audio {
-            let mut event_to_play = AudioEventRts::new(event.as_str());
+            let mut event_to_play = AudioEventRts::with_event_name(event.as_str());
             event_to_play.set_object_id(object_id);
             audio.add_audio_event(&event_to_play);
         }
