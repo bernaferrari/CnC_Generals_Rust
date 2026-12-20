@@ -133,12 +133,14 @@ impl GameLogic {
                 } else {
                     None
                 };
-                let row = &mut self
+                let Some(row) = self
                     .ai_manager
                     .ai_players
                     .get_mut(&player)
-                    .unwrap()
-                    .building_queue[row_index];
+                    .and_then(|ai| ai.building_queue.get_mut(row_index))
+                else {
+                    continue;
+                };
                 row.object_id = hole;
                 row.is_built = false;
                 Self::ordinary_row_fields(row)?.object_timestamp = lost_on;
@@ -148,8 +150,12 @@ impl GameLogic {
             }
 
             let (template_name, position, angle, token) = {
-                let ai = self.ai_manager.ai_players.get_mut(&player).unwrap();
-                let row = &mut ai.building_queue[row_index];
+                let Some(ai) = self.ai_manager.ai_players.get_mut(&player) else {
+                    return Ok(());
+                };
+                let Some(row) = ai.building_queue.get_mut(row_index) else {
+                    continue;
+                };
                 let fields = Self::ordinary_row_fields(row)?;
                 if fields.object_timestamp != 0 {
                     if fields.object_timestamp.wrapping_add(rebuild_frames) > frame {

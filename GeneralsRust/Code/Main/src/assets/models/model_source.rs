@@ -37,7 +37,7 @@ pub(super) fn digest(bytes: &[u8]) -> String {
     use std::fmt::Write;
     let mut key = String::with_capacity(64);
     for b in Sha256::digest(bytes).iter() {
-        write!(key, "{b:02x}").unwrap();
+        let _ = write!(key, "{b:02x}");
     }
     key
 }

@@ -153,7 +153,9 @@ impl IniParser {
                 active_armor_set_depth = 0;
                 active_prerequisites = false;
 
-                trace!("Found object: {}", current_object.as_ref().unwrap().name);
+                if let Some(obj) = current_object.as_ref() {
+                    trace!("Found object: {}", obj.name);
+                }
                 continue;
             }
 

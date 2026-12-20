@@ -441,8 +441,18 @@ pub(super) fn next_w3d_chunk<'a>(
         ));
     }
 
-    let chunk_type = u32::from_le_bytes(data[*offset..*offset + 4].try_into().unwrap());
-    let raw_size = u32::from_le_bytes(data[*offset + 4..*offset + 8].try_into().unwrap());
+    let [t0, t1, t2, t3, s0, s1, s2, s3] = data
+        .get(*offset..*offset + 8)
+        .and_then(|bytes| <[u8; 8]>::try_from(bytes).ok())
+        .ok_or_else(|| {
+            anyhow!(
+                "{} has {} trailing bytes without a chunk header",
+                context,
+                data.len().saturating_sub(*offset)
+            )
+        })?;
+    let chunk_type = u32::from_le_bytes([t0, t1, t2, t3]);
+    let raw_size = u32::from_le_bytes([s0, s1, s2, s3]);
     let is_container = (raw_size & 0x8000_0000) != 0;
     let size = (raw_size & 0x7FFF_FFFF) as usize;
     let payload_start = *offset + 8;

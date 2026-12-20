@@ -490,7 +490,13 @@ pub fn breadth_economy_combat() -> BreadthCategoryResult {
             detail: "stealth/detector spawn template admission failed".into(),
         };
     }
-    let stealth_tpl = logic.templates.get_mut("BreadthStealth").unwrap();
+    let Some(stealth_tpl) = logic.templates.get_mut("BreadthStealth") else {
+        return BreadthCategoryResult {
+            category: "economy_combat_variants".into(),
+            ok: false,
+            detail: "BreadthStealth template missing after admission".into(),
+        };
+    };
     stealth_tpl.add_kind_of(KindOf::Attackable);
     stealth_tpl.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         innate_stealth: false,
@@ -498,11 +504,14 @@ pub fn breadth_economy_combat() -> BreadthCategoryResult {
         forbidden_conditions: crate::game_logic::object::StealthForbiddenConditions::FIRING_WEAPON,
         ..Default::default()
     });
-    logic
-        .templates
-        .get_mut("BreadthDetector")
-        .unwrap()
-        .add_kind_of(KindOf::Attackable);
+    let Some(detector_tpl) = logic.templates.get_mut("BreadthDetector") else {
+        return BreadthCategoryResult {
+            category: "economy_combat_variants".into(),
+            ok: false,
+            detail: "BreadthDetector template missing after admission".into(),
+        };
+    };
+    detector_tpl.add_kind_of(KindOf::Attackable);
     let mut stealth_ok = false;
     let stealth_obj = logic.create_object("BreadthStealth", Team::USA, Vec3::new(0.0, 0.0, 20.0));
     if let Some(sid) = stealth_obj {

@@ -21,13 +21,14 @@ pub(crate) fn attach(
     scale: f32,
 ) {
     let art = root.join("art/w3d");
-    std::fs::create_dir_all(&art).unwrap();
+    std::fs::create_dir_all(&art).expect("create bridge fixture art directory");
     std::fs::write(
         art.join("bridgefixture.w3d"),
         model(lateral_bounds, pivot_y),
     )
-    .unwrap();
-    let mut assets = crate::assets::AssetManager::new().unwrap();
+    .expect("write bridge fixture W3D");
+    let mut assets = crate::assets::AssetManager::new()
+        .expect("create bridge fixture AssetManager");
     assets
         .archive_file_system_mut()
         .set_local_search_roots([root.to_owned()]);
@@ -39,7 +40,9 @@ pub(crate) fn attach(
         bridge.bridge_model_name = MODEL.into();
         bridge.bridge_scale = scale;
     }
-    world.admit_terrain_road_definitions(definitions).unwrap();
+    world
+        .admit_terrain_road_definitions(definitions)
+        .expect("admit bridge fixture terrain road definitions");
 }
 
 fn chunk(kind: W3DChunkType, container: bool, data: Vec<u8>) -> Vec<u8> {

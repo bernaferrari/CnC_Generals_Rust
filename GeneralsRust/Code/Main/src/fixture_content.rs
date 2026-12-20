@@ -321,7 +321,10 @@ pub(crate) fn admit_retail_remote_c4_with_actions(game: &mut GameLogic, actions:
     .expect("retail remote C4 object content");
     game.admit_receiving_module_content_with_weapons(
         source,
-        Some(generals_sim::weapon::WeaponCatalog::from_named_definitions(weapons).unwrap()),
+        Some(
+            generals_sim::weapon::WeaponCatalog::from_named_definitions(weapons)
+                .expect("retail remote C4 weapon catalog"),
+        ),
     ).expect("admit retail remote C4 and weapon");
     if !actions.is_empty() {
         game.load_own_command_ini_for_test(actions);
@@ -1049,7 +1052,9 @@ pub(crate) fn set_fixture_health(logic: &mut GameLogic, id: ObjectId, health: f3
     };
     if health > current {
         let body_frame = logic.frame;
-        let (object, observations) = logic.host_object_and_health_events_mut(id).unwrap();
+        let Some((object, observations)) = logic.host_object_and_health_events_mut(id) else {
+            return;
+        };
         object.heal(health - current, observations, body_frame);
     } else {
         logic.set_health_absolute_authority_aware(id, health);

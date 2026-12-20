@@ -2374,17 +2374,22 @@ fn png_lower_half_has_texture_variance(path: &Path) -> bool {
     let mut color = 0u8;
     let mut idat = Vec::new();
     while i + 12 <= data.len() {
-        let ln = u32::from_be_bytes(data[i..i + 4].try_into().unwrap()) as usize;
+        let &[l0, l1, l2, l3, ..] = &data[i..] else {
+            break;
+        };
+        let ln = u32::from_be_bytes([l0, l1, l2, l3]) as usize;
         let typ = &data[i + 4..i + 8];
         if i + 12 + ln > data.len() {
             break;
         }
         let chunk = &data[i + 8..i + 8 + ln];
         match typ {
-            b"IHDR" if chunk.len() >= 10 => {
-                w = u32::from_be_bytes(chunk[0..4].try_into().unwrap());
-                h = u32::from_be_bytes(chunk[4..8].try_into().unwrap());
-                color = chunk[9];
+            b"IHDR" => {
+                if let &[w0, w1, w2, w3, h0, h1, h2, h3, _, c, ..] = chunk {
+                    w = u32::from_be_bytes([w0, w1, w2, w3]);
+                    h = u32::from_be_bytes([h0, h1, h2, h3]);
+                    color = c;
+                }
             }
             b"IDAT" => idat.extend_from_slice(chunk),
             b"IEND" => break,

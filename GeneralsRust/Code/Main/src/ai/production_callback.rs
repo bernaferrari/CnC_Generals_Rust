@@ -363,8 +363,15 @@ impl GameLogic {
                         {
                             continue;
                         }
-                        self.ai_manager.ai_players.get_mut(&owner).unwrap()
-                            .building_queue[index - 1].current_gatherers += 1;
+                        let Some(row) = self
+                            .ai_manager
+                            .ai_players
+                            .get_mut(&owner)
+                            .and_then(|ai| ai.building_queue.get_mut(index - 1))
+                        else {
+                            break;
+                        };
+                        row.current_gatherers += 1;
                         dock(self, unit_id, center);
                     }
                 }

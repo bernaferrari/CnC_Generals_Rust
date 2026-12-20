@@ -33,8 +33,8 @@ fn archive_header(path: &Path) -> Result<(u32, u32, u64), String> {
         }
         _ => return Err("Expected a Zero Hour BIGF archive. Check the file format.".into()),
     }
-    let count = u32::from_be_bytes(header[8..12].try_into().unwrap());
-    let first = u32::from_be_bytes(header[12..16].try_into().unwrap());
+    let count = u32::from_be_bytes([header[8], header[9], header[10], header[11]]);
+    let first = u32::from_be_bytes([header[12], header[13], header[14], header[15]]);
     // Each entry needs two u32s and at least a terminating NUL.
     if count == 0 || u64::from(first) < 16 + 9 * u64::from(count) || u64::from(first) > len {
         return Err("Empty or incomplete BIG directory. Check the download.".into());

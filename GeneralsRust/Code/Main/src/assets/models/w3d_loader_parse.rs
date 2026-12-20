@@ -1633,8 +1633,8 @@ impl W3DLoader {
                     }
 
                     if !name.is_empty() {
+                        debug!("Found material3 name: {}", name);
                         material_name = Some(name);
-                        debug!("Found material3 name: {}", material_name.as_ref().unwrap());
                     }
                 }
                 W3D_CHUNK_MATERIAL3_INFO => {

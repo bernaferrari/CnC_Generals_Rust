@@ -73,22 +73,19 @@ impl GameLogic {
                 )
             };
             let prototype = lock_factory(&self.team_factory).find_team_prototype(&node.name);
-            if any_idle
-                && prototype
+            if any_idle {
+                if let Some(prototype) = prototype
                     .as_ref()
-                    .is_some_and(|prototype| prototype.get_execute_actions_on_create())
-            {
-                let name = prototype
-                    .as_ref()
-                    .unwrap()
-                    .get_production_condition()
-                    .to_string();
-                if self
-                    .script_interpreter()
-                    .and_then(|engine| engine.find_script_clone_by_name(&name))
-                    .is_some_and(|script| script.get_action().is_some())
+                    .filter(|prototype| prototype.get_execute_actions_on_create())
                 {
-                    all_idle = true;
+                    let name = prototype.get_production_condition().to_string();
+                    if self
+                        .script_interpreter()
+                        .and_then(|engine| engine.find_script_clone_by_name(&name))
+                        .is_some_and(|script| script.get_action().is_some())
+                    {
+                        all_idle = true;
+                    }
                 }
             }
             // Original unsigned logic-frame deadline is strict, not >= and

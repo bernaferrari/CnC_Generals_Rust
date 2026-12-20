@@ -329,7 +329,7 @@ async fn run_application(archive_images: Vec<generals_main::assets::archive::Arc
     println!("  (c) 2001-2003 Electronic Arts Inc.");
     println!("  GPL v3 License");
     println!("================================================================================");
-    std::io::stdout().flush().unwrap();
+    let _ = std::io::stdout().flush();
 
     info!("Starting game initialization sequence...");
 
@@ -433,7 +433,7 @@ async fn run_application(archive_images: Vec<generals_main::assets::archive::Arc
     // Subsystem initialization is owned by CnCGameEngine::new(), matching C++ ordering.
     // =========================================================================
     info!("Starting game main loop...");
-    std::io::stdout().flush().unwrap();
+    let _ = std::io::stdout().flush();
 
     // Call GameMain (matching C++ pattern: WinMain -> GameMain)
     let cmd_args = Arc::new(cmd_args);
