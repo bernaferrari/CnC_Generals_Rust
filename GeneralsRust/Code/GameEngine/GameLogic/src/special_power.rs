@@ -2,16 +2,6 @@
 //!
 //! Complete implementation of special powers and superweapons.
 
-// Re-export key types for backward compatibility.
-pub use crate::special_power_module::{
-    ActivationResult, ActivationState, BaikonurLaunchPower, CashBountyPower, CashHackSpecialPower,
-    CleanupAreaPower, CooldownManager, CooldownState, DefectorSpecialPower, DemoralizeSpecialPower,
-    FireWeaponPower, OCLSpecialPower, SpecialPowerFlags, SpecialPowerID, SpecialPowerKind,
-    SpecialPowerModule, SpecialPowerModuleData, SpecialPowerModuleInterface, SpecialPowerRegistry,
-    SpecialPowerStats, SpyVisionSpecialPower, TargetValidator, TargetingInfo, get_player_powers,
-    get_power, get_power_registry, register_power,
-};
-
 use crate::common::*;
 
 /// Special power type (legacy compatibility)
@@ -57,14 +47,4 @@ impl SpecialPowerTemplate {
     pub fn get_name(&self) -> &AsciiString {
         &self.name
     }
-}
-
-/// Initialize the special power system
-pub fn initialize_special_power_system() {
-    crate::special_power_module::initialize();
-}
-
-/// Update all special powers (call every frame)
-pub fn update_special_powers() {
-    crate::special_power_module::update();
 }

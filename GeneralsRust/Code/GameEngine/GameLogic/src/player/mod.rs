@@ -20,8 +20,7 @@ pub(in crate::player) use crate::object::Object;
 pub(in crate::player) use generals_sim::battle_plan::BattlePlanBonuses;
 pub(in crate::player) use crate::object::special_power_template::SpecialPowerTemplate;
 pub(in crate::player) use crate::object_manager::get_object_manager;
-pub(in crate::player) use crate::special_power_module::integration::{FrameCount, PlayerInterface};
-pub(in crate::player) use crate::special_power_module::types::SpecialPowerID;
+pub(in crate::player) use interfaces::{FrameCount, PlayerInterface, SpecialPowerID};
 pub(in crate::player) use crate::squad::Squad;
 pub(in crate::player) use crate::supply_system::ResourceGatheringManager;
 pub(in crate::player) use crate::team::{

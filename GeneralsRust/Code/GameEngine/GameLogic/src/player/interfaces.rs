@@ -1,5 +1,55 @@
 use super::*;
 
+/// Frame counter type for synchronization
+pub(in crate::player) type FrameCount = UnsignedInt;
+
+/// Special power identifier type
+pub(in crate::player) type SpecialPowerID = UnsignedInt;
+
+/// Player interface for special power cooldown management
+/// Matches C++ Player class special power methods
+pub(in crate::player) trait PlayerInterface: Send + Sync {
+    /// Get or start special power ready frame for SharedNSync powers
+    /// Matches C++ player->getOrStartSpecialPowerReadyFrame(template)
+    fn get_or_start_special_power_ready_frame(
+        &mut self,
+        power_id: SpecialPowerID,
+        current_frame: FrameCount,
+    ) -> FrameCount;
+
+    /// Express special power ready frame (set to specific frame)
+    /// Matches C++ player->expressSpecialPowerReadyFrame(template, frame)
+    fn express_special_power_ready_frame(&mut self, power_id: SpecialPowerID, frame: FrameCount);
+
+    /// Reset or start special power ready frame
+    /// Matches C++ player->resetOrStartSpecialPowerReadyFrame(template)
+    fn reset_or_start_special_power_ready_frame(
+        &mut self,
+        power_id: SpecialPowerID,
+        current_frame: FrameCount,
+        reload_time: FrameCount,
+    );
+
+    /// Check if player has specific science
+    /// Matches C++ player->hasScience(science_type)
+    fn has_science(&self, science_name: &str) -> bool;
+
+    /// Get player index
+    fn get_player_index(&self) -> UnsignedInt;
+
+    /// Whether the player builds instantly (debug/free build).
+    fn builds_instantly(&self) -> bool;
+
+    /// Access to player's money interface.
+    fn get_money(&self) -> &dyn MoneyInterface;
+
+    /// Build time modifier (handicap + power).
+    fn get_build_time_modifier(&self) -> f32;
+
+    /// Cost modifier (handicap + cheats).
+    fn get_cost_modifier(&self) -> f32;
+}
+
 impl PlayerInterface for Player {
     fn get_or_start_special_power_ready_frame(
         &mut self,

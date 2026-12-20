@@ -466,9 +466,6 @@ impl GameLogic {
         // PARITY_NOTE: C++ DoT is handled by PoisonedBehavior module updates, not a global manager.
         // The fabricated DotManager/update_dot_effects has been removed.
 
-        // Keep special power timers/cooldowns in sync with the simulation frame.
-        crate::special_power_module::update();
-
         // C++ GameLogic::update does not run ClientUpdateModule / drawable
         // updates. Those belong on GameClient::update (hq-um5t).
 

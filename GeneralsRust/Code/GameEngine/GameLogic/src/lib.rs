@@ -68,7 +68,6 @@ pub use player::PlayerArcExt;
 pub mod object_creation_list;
 pub mod object_manager;
 pub mod pow_truck_ai_update;
-pub mod special_power_module;
 pub mod state_machine;
 pub mod team;
 pub mod template;

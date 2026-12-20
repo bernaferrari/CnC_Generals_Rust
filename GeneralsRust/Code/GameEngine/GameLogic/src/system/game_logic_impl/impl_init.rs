@@ -273,7 +273,6 @@ impl GameLogic {
         crate::system::build_assistant_bridge::install_build_assistant_backend();
         crate::terrain::init_terrain_physics_integration();
 
-        crate::special_power_module::initialize();
         crate::control_bar::register_academy_template_context_provider();
         if let Err(e) = self.refresh_owned_control_bar_bridge() {
             warn!("Control bar bridge initialization failed: {}", e);
@@ -351,7 +350,6 @@ impl GameLogic {
             warn!("Script engine initialization failed during reset: {}", e);
         }
 
-        crate::special_power_module::initialize();
         if let Err(e) = self.refresh_owned_control_bar_bridge() {
             warn!("Control bar bridge refresh failed during reset: {}", e);
         }

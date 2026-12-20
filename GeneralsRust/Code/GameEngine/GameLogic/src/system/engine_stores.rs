@@ -10,7 +10,6 @@
 //! fallback bag. Prefer passing `Arc<WorldServices>` / `EngineStores`.
 use crate::ai::AI;
 use crate::helpers::{ClientVisualState, EvaState, InGameUIState};
-use crate::special_power_module::area_damage::DamageOverTimeField;
 use crate::system::game_logic::RadarUpdate;
 use crate::system::shroud_manager::ShroudManager;
 use crate::system::world_logic_managers::WorldLogicManagers;
@@ -123,17 +122,6 @@ pub struct GhostObjectStores {
     pub w3d_ghost_objects: crate::object::w3d_ghost_object::W3DGhostObjectManager,
 }
 
-/// Special-power runtime managers consolidated under one lock (4 -> 1).
-/// Callers must drop any projected guard before invoking external callbacks
-/// (see `special_power_module::update` for cooldown+snapshot separation).
-pub struct SpecialPowerStores {
-    pub player_money: crate::special_power_module::player_money::PlayerMoneyManager,
-    pub player_science: crate::special_power_module::player_science::PlayerScienceManager,
-    pub special_power_integration:
-        crate::special_power_module::integration::SpecialPowerIntegrationContext,
-    pub special_power_registry: crate::special_power_module::registry::SpecialPowerRegistry,
-}
-
 /// Per-world definition & overlay stores consolidated under one lock (7 -> 1).
 /// Callers must drop guards before calling helpers that may lock another store
 /// (e.g., `parse_object_creation_lists_from_str` runs before locking `ocl_store`).
@@ -202,7 +190,6 @@ pub struct WorldServices {
     /// Headless GameClient ImageCollection when no live client is registered
     /// (type-erased `Arc<RwLock<ImageCollection>>` owned by the GameClient crate).
     client_image_collection: Mutex<Option<std::sync::Arc<dyn std::any::Any + Send + Sync>>>,
-    damage_over_time_fields: Mutex<Vec<DamageOverTimeField>>,
     damage_over_time_next_id: AtomicU32,
     host_script_query: Mutex<crate::scripting::conditions::HostScriptQuerySnapshot>,
     cur_update_module: Mutex<Option<crate::modules::UpdateModulePtr>>,
@@ -217,7 +204,6 @@ pub struct WorldServices {
     named_evac_disposition: Arc<Mutex<std::collections::HashMap<String, u32>>>,
     /// C++ `TheTeamFactory` of this world (Main's GameLogic shares this handle).
     team_factory: crate::team::TeamFactoryHandle,
-    special_powers: Arc<ParkingRwLock<SpecialPowerStores>>,
     def_stores: Arc<ParkingRwLock<WorldDefStores>>,
     /// Lazy default-load attempts belong to this world, including failures.
     armor_defaults_initialized: OnceLock<()>,
@@ -327,7 +313,6 @@ impl WorldServices {
             legacy_object_registry: crate::ai::object_registry::new_legacy_object_registry(),
             main_game_logic: OnceLock::new(),
             client_image_collection: Mutex::new(None),
-            damage_over_time_fields: Mutex::new(Vec::new()),
             damage_over_time_next_id: AtomicU32::new(50000),
             host_script_query: Mutex::new(Default::default()),
             cur_update_module: Mutex::new(None),
@@ -348,15 +333,6 @@ impl WorldServices {
             pending_team_script_events: Mutex::new(Vec::new()),
             named_evac_disposition: Arc::new(Mutex::new(std::collections::HashMap::new())),
             team_factory,
-            special_powers: Arc::new(ParkingRwLock::new(SpecialPowerStores {
-                player_money: crate::special_power_module::player_money::PlayerMoneyManager::new(),
-                player_science:
-                    crate::special_power_module::player_science::PlayerScienceManager::new(),
-                special_power_integration:
-                    crate::special_power_module::integration::SpecialPowerIntegrationContext::new(),
-                special_power_registry:
-                    crate::special_power_module::registry::SpecialPowerRegistry::new(),
-            })),
             def_stores: Arc::new(ParkingRwLock::new(WorldDefStores {
                 weapon_store: None,
                 ocl_store: None,
@@ -645,9 +621,6 @@ impl WorldServices {
             |stores| &mut stores.control_bar_bridge,
         )
     }
-    pub(crate) fn damage_over_time_fields(&self) -> &Mutex<Vec<DamageOverTimeField>> {
-        &self.damage_over_time_fields
-    }
     pub(crate) fn damage_over_time_next_id(&self) -> &AtomicU32 {
         &self.damage_over_time_next_id
     }
@@ -729,54 +702,6 @@ impl WorldServices {
             Arc::clone(&self.players),
             self.team_factory.clone(),
             Arc::clone(&self.object_registry),
-        )
-    }
-    pub(crate) fn player_money(
-        &self,
-    ) -> ProjectedRwLock<
-        SpecialPowerStores,
-        crate::special_power_module::player_money::PlayerMoneyManager,
-    > {
-        ProjectedRwLock::new(
-            Arc::clone(&self.special_powers),
-            |stores| &stores.player_money,
-            |stores| &mut stores.player_money,
-        )
-    }
-    pub(crate) fn player_science(
-        &self,
-    ) -> ProjectedRwLock<
-        SpecialPowerStores,
-        crate::special_power_module::player_science::PlayerScienceManager,
-    > {
-        ProjectedRwLock::new(
-            Arc::clone(&self.special_powers),
-            |stores| &stores.player_science,
-            |stores| &mut stores.player_science,
-        )
-    }
-    pub(crate) fn special_power_integration(
-        &self,
-    ) -> ProjectedRwLock<
-        SpecialPowerStores,
-        crate::special_power_module::integration::SpecialPowerIntegrationContext,
-    > {
-        ProjectedRwLock::new(
-            Arc::clone(&self.special_powers),
-            |stores| &stores.special_power_integration,
-            |stores| &mut stores.special_power_integration,
-        )
-    }
-    pub(crate) fn special_power_registry(
-        &self,
-    ) -> ProjectedRwLock<
-        SpecialPowerStores,
-        crate::special_power_module::registry::SpecialPowerRegistry,
-    > {
-        ProjectedRwLock::new(
-            Arc::clone(&self.special_powers),
-            |stores| &stores.special_power_registry,
-            |stores| &mut stores.special_power_registry,
         )
     }
     pub fn map_string_overlay(
