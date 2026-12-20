@@ -174,7 +174,7 @@ impl WeaponStore {
                 ObjectStatusTypes::new(source.damage_status_type.max(0) as u32);
             let sound = source.effects.sound_effect.as_str().trim();
             if !sound.is_empty() {
-                template.fire_sound = crate::weapon::AudioEventRts::new(sound.to_string());
+                template.fire_sound = generals_sim::weapon::WeaponSound::new(sound.to_string());
             }
             template.reload_type = match source.reload_type {
                 1 => WeaponReloadType::NoReload,

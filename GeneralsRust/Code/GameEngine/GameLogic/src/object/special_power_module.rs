@@ -1396,7 +1396,22 @@ impl SpecialPowerModuleData {
     }
 }
 
-crate::impl_behavior_module_data_via_base!(SpecialPowerModuleData, base);
+impl ModuleData for SpecialPowerModuleData {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn set_module_tag_name_key(
+        &mut self,
+        key: game_engine::common::thing::module::NameKeyType,
+    ) {
+        ModuleData::set_module_tag_name_key(&mut self.base, key);
+    }
+
+    fn get_module_tag_name_key(&self) -> game_engine::common::thing::module::NameKeyType {
+        ModuleData::get_module_tag_name_key(&self.base)
+    }
+}
 
 fn parse_special_power_template_field(
     _ini: &mut INI,

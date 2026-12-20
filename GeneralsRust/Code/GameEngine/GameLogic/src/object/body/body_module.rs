@@ -30,38 +30,7 @@ pub enum ArmorSetType {
 pub type ArmorSetFlags = ArmorSetBitFlags;
 
 /// Configuration data for body modules
-#[derive(Debug, Clone)]
-pub struct BodyModuleData {
-    pub base: BehaviorModuleData,
-}
-
-impl Default for BodyModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-        }
-    }
-}
-
-impl BodyModuleData {
-    pub fn new() -> Self {
-        Self::default()
-    }
-}
-
-impl game_engine::common::thing::module::ModuleData for BodyModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: game_engine::common::thing::module::NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> game_engine::common::thing::module::NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
+pub type BodyModuleData = BehaviorModuleData;
 
 
 /// Result type for body operations

@@ -44,10 +44,19 @@ impl UnpauseSpecialPowerUpgradeModuleData {
     }
 }
 
-crate::impl_legacy_module_data_with_key_field!(
-    UnpauseSpecialPowerUpgradeModuleData,
-    module_tag_name_key
-);
+impl ModuleData for UnpauseSpecialPowerUpgradeModuleData {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
+        self.module_tag_name_key = key;
+    }
+
+    fn get_module_tag_name_key(&self) -> NameKeyType {
+        self.module_tag_name_key
+    }
+}
 
 
 /// Upgrade module that enables/unpauses a special power on the owning object.

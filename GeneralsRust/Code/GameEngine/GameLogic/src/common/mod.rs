@@ -5,7 +5,6 @@ pub mod audio;
 pub mod command;
 pub mod coord;
 pub mod coord_ext;
-mod legacy_module;
 pub mod option_ext;
 pub mod perf_timer;
 pub mod result_ext;
