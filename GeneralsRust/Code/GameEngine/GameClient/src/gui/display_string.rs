@@ -507,7 +507,7 @@ impl DisplayString {
                     DEFAULT_FONT_SIZE,
                     DEFAULT_FONT_BOLD,
                 ))
-                .unwrap()
+                .expect("fallback font should be constructible")
             })
         }))
     }

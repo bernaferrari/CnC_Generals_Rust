@@ -1342,7 +1342,9 @@ owner: Option<&crate::gui::window_manager::WindowManagerOwner>,) {
 
                                         for i in 0..MAX_SLOTS {
                                             let name = &resp.staging_room_player_names[i];
-                                            let slot = info.get_slot_mut(i).unwrap();
+                                            let Some(slot) = info.get_slot_mut(i) else {
+                                                continue;
+                                            };
                                             if name.is_empty() {
                                                 slot.set_state(SlotState::Closed, String::new(), 0);
                                             } else {

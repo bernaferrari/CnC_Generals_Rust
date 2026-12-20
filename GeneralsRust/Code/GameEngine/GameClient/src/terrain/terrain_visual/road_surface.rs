@@ -54,20 +54,16 @@ pub(super) fn conform(
     let cell = |p: f32| (p / scale).floor() as i32 + map.border_size;
     let origin = |i: i32| (i - map.border_size) as f32 * scale;
     let range = |verts: &[RoadVertex], axis: usize, size: u32| {
-        let Some(lo) = verts.iter().map(|v| cell(v.position[axis])).min() else {
-            return 1..=0;
-        };
-        let Some(hi) = verts.iter().map(|v| cell(v.position[axis])).max() else {
-            return 1..=0;
-        };
-        lo.max(0)..=hi.min(size as i32 - 2)
+        let lo = verts.iter().map(|v| cell(v.position[axis])).min()?;
+        let hi = verts.iter().map(|v| cell(v.position[axis])).max()?;
+        let clamped = lo.max(0)..=hi.min(size as i32 - 2);
+        (!clamped.is_empty()).then_some(clamped)
     };
     // Most roads are flat. Keep their compact strips unchanged.
-    let xs = range(vertices, 0, map.width);
-    let zs = range(vertices, 2, map.height);
-    if xs.is_empty() || zs.is_empty() {
+    let (Some(xs), Some(zs)) = (range(vertices, 0, map.width), range(vertices, 2, map.height))
+    else {
         return;
-    }
+    };
     let height = |x: i32, z: i32| map.world_height_at_index(x as u32, z as u32);
     let first = height(*xs.start(), *zs.start());
     if (*zs.start()..=*zs.end() + 1)
@@ -92,13 +88,12 @@ pub(super) fn conform(
         ];
         // A long diagonal can cross a flat base while its bounding box
         // contains hills. Keep one uninterrupted sheet through each flat run.
-        let mut rows = range(&src, 2, map.height).peekable();
+        let Some(mut rows) = range(&src, 2, map.height).map(Iterator::peekable) else {
+            continue;
+        };
         while let Some(z) = rows.next() {
             let flat_height = |z: i32, row: &[RoadVertex]| {
-                let columns = range(row, 0, map.width);
-                if columns.is_empty() {
-                    return None;
-                }
+                let columns = range(row, 0, map.width)?;
                 let h = height(*columns.start(), z);
                 (*columns.start()..=*columns.end() + 1)
                     .all(|x| height(x, z) == h && height(x, z + 1) == h)
@@ -132,7 +127,7 @@ pub(super) fn conform(
                 }
                 continue;
             }
-            for x in range(&row, 0, map.width) {
+            for x in range(&row, 0, map.width).into_iter().flatten() {
                 clip(&row, &mut scratch, |p| p.x - origin(x));
                 clip(&scratch, &mut quad, |p| origin(x + 1) - p.x);
                 if quad.len() < 3 {

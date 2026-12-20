@@ -1418,7 +1418,7 @@ owner: Option<&crate::gui::window_manager::WindowManagerOwner>,) -> WindowMsgHan
             };
             let selected = listbox_selected_profile(&listbox_window.borrow())
                 .map(|(idx, profile, _)| (idx, profile));
-            if selected.is_none() {
+            let Some((selected_index, selected_profile)) = selected else {
                 if let Some(listbox_window) = listbox_chat.as_ref() {
                     if let Some(listbox) = listbox_window.borrow_mut().list_box_mut() {
                         listbox.add_item_with_color(
@@ -1430,9 +1430,7 @@ owner: Option<&crate::gui::window_manager::WindowManagerOwner>,) -> WindowMsgHan
                     }
                 }
                 return WindowMsgHandled::Handled;
-            }
-
-            let (selected_index, selected_profile) = selected.unwrap();
+            };
             let recipient_nick = buddy_names
                 .get(&selected_profile)
                 .cloned()

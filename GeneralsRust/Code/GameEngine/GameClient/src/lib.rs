@@ -22,6 +22,7 @@
 
 #![allow(unused_doc_comments)]
 #![cfg_attr(test, cfg(feature = "internal"))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
 #[cfg(test)]
 mod test_process;

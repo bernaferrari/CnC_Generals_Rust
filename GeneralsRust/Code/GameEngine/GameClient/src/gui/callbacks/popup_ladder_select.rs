@@ -134,12 +134,7 @@ fn text_entry_text(window: &Option<Rc<RefCell<GameWindow>>>) -> String {
 
 fn listbox_mut(window: &Option<Rc<RefCell<GameWindow>>>) -> Option<std::cell::RefMut<'_, ListBox>> {
     let window = window.as_ref()?;
-    let mut guard = window.borrow_mut();
-    if guard.list_box_mut().is_some() {
-        Some(std::cell::RefMut::map(guard, |w| w.list_box_mut().unwrap()))
-    } else {
-        None
-    }
+    std::cell::RefMut::filter_map(window.borrow_mut(), |w| w.list_box_mut()).ok()
 }
 
 fn listbox_selected_ladder_id(window: &Option<Rc<RefCell<GameWindow>>>) -> Option<i32> {
