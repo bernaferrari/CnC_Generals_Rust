@@ -5,178 +5,17 @@
 //! Rust conversion: 2025
 
 use crate::upgrade::modules::upgrade_mux::UpgradeMuxRuntime;
-use super::{DieModule, DieModuleData, DieModuleInterface};
-use crate::common::{AsciiString, Bool, ModuleData, UpgradeMaskType};
+use super::{DieModule, DieModuleInterface};
+use crate::common::UpgradeMaskType;
 use crate::damage::DamageInfo;
 use crate::helpers::{TheFXListStore, TheGameLogic};
 use crate::object::Object;
-use crate::object::die::{
-    parse_die_mux_death_types, parse_die_mux_exempt_status, parse_die_mux_required_status,
-    parse_die_mux_veterancy_levels,
-};
 use crate::upgrade::{UpgradeMask, UpgradeMux};
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use std::sync::{Arc, RwLock};
 
-/// Module data for FXListDie
-/// (Matches C++ FXListDieModuleData)
-#[derive(Debug, Clone)]
-pub struct FXListDieModuleData {
-    pub base: DieModuleData,
-    /// Default death FX to play
-    pub default_death_fx: Option<String>,
-    /// Whether to orient the FX to the object that caused the death
-    pub orient_to_object: Bool,
-    /// Whether the module is initially active (for upgrade system)
-    pub initially_active: Bool,
-    /// Upgrade mux data (trigger/conflict/removal/FX)
-    pub upgrade_mux_data: crate::upgrade::UpgradeMuxData,
-}
+pub use generals_sim::object::die_name_data::FXListDieModuleData;
 
-impl Default for FXListDieModuleData {
-    fn default() -> Self {
-        Self {
-            base: DieModuleData::default(),
-            default_death_fx: None,
-            orient_to_object: true,
-            initially_active: true, // Matches C++ default (Patch 1.02 hack)
-            upgrade_mux_data: crate::upgrade::UpgradeMuxData::default(),
-        }
-    }
-}
-
-
-crate::impl_legacy_module_data_via_base!(FXListDieModuleData, base);
-
-impl FXListDieModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, FX_LIST_DIE_FIELDS)
-    }
-}
-
-use crate::object::behavior::behavior_module::required_ini_value as required_value;
-
-fn value_tokens<'a>(tokens: &'a [&str]) -> impl Iterator<Item = &'a str> + 'a {
-    tokens.iter().copied().filter(|token| *token != "=")
-}
-
-fn parse_starts_active(
-    _ini: &mut INI,
-    data: &mut FXListDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    data.initially_active = INI::parse_bool(token)?;
-    Ok(())
-}
-
-fn parse_death_fx(
-    _ini: &mut INI,
-    data: &mut FXListDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    if token.eq_ignore_ascii_case("None") {
-        data.default_death_fx = None;
-    } else {
-        data.default_death_fx = Some((*token).to_string());
-    }
-    Ok(())
-}
-
-fn parse_orient_to_object(
-    _ini: &mut INI,
-    data: &mut FXListDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    data.orient_to_object = INI::parse_bool(token)?;
-    Ok(())
-}
-
-fn parse_triggered_by(
-    _ini: &mut INI,
-    data: &mut FXListDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    let mut parsed_any = false;
-    for token in value_tokens(tokens) {
-        data.upgrade_mux_data.definition
-            .trigger_upgrade_names
-            .push(AsciiString::from(token));
-        parsed_any = true;
-    }
-    if !parsed_any {
-        return Err(INIError::InvalidData);
-    }
-    Ok(())
-}
-
-fn parse_conflicts_with(
-    _ini: &mut INI,
-    data: &mut FXListDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    let mut parsed_any = false;
-    for token in value_tokens(tokens) {
-        data.upgrade_mux_data.definition
-            .conflicting_upgrade_names
-            .push(AsciiString::from(token));
-        parsed_any = true;
-    }
-    if !parsed_any {
-        return Err(INIError::InvalidData);
-    }
-    Ok(())
-}
-
-fn parse_removes_upgrades(
-    _ini: &mut INI,
-    data: &mut FXListDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    let mut parsed_any = false;
-    for token in value_tokens(tokens) {
-        data.upgrade_mux_data.definition
-            .removal_upgrade_names
-            .push(AsciiString::from(token));
-        parsed_any = true;
-    }
-    if !parsed_any {
-        return Err(INIError::InvalidData);
-    }
-    Ok(())
-}
-
-fn parse_requires_all_triggers(
-    _ini: &mut INI,
-    data: &mut FXListDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    data.upgrade_mux_data.definition.requires_all_triggers = INI::parse_bool(token)?;
-    Ok(())
-}
-
-const FX_LIST_DIE_FIELDS: &[FieldParse<FXListDieModuleData>] = crate::object::die::die_mux_field_parse!(
-    base,
-    "StartsActive" => parse_starts_active,
-    "DeathFX" => parse_death_fx,
-    "OrientToObject" => parse_orient_to_object,
-    "TriggeredBy" => parse_triggered_by,
-    "ConflictsWith" => parse_conflicts_with,
-    "RemovesUpgrades" => parse_removes_upgrades,
-    "RequiresAllTriggers" => parse_requires_all_triggers,
-);
+impl crate::common::types::ModuleData for FXListDieModuleData {}
 
 /// FXListDie - Plays visual and audio effects on death
 ///
@@ -341,6 +180,8 @@ impl crate::modules::UpgradeModuleInterface for FXListDie {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use game_engine::common::ini::INI;
+    use generals_sim::object::die_name_data::FX_LIST_DIE_FIELDS;
 
     fn parse_field(data: &mut FXListDieModuleData, token: &str, values: &[&str]) {
         let field = FX_LIST_DIE_FIELDS

@@ -4,80 +4,16 @@
 //! Original C++ Author: Matthew D. Campbell, May 2002
 //! Rust conversion: 2025
 
-use super::{DieModule, DieModuleData, DieModuleInterface};
+use super::{DieModule, DieModuleInterface};
 use crate::common::{Bool, ObjectID};
 use crate::damage::DamageInfo;
 use crate::object::Object;
-use crate::object::die::{
-    parse_die_mux_death_types, parse_die_mux_exempt_status, parse_die_mux_required_status,
-    parse_die_mux_veterancy_levels,
-};
 use crate::scripting::engine::get_script_engine;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use std::sync::{Arc, RwLock};
 
-/// Module data for SpecialPowerCompletionDie
-/// (Matches C++ SpecialPowerCompletionDieModuleData)
-#[derive(Debug, Clone)]
-pub struct SpecialPowerCompletionDieModuleData {
-    pub base: DieModuleData,
-    /// Name of the special power template associated with this object
-    pub special_power_template: Option<String>,
-}
-
-impl Default for SpecialPowerCompletionDieModuleData {
-    fn default() -> Self {
-        Self {
-            base: DieModuleData::default(),
-            special_power_template: None,
-        }
-    }
-}
-
-
-impl game_engine::common::thing::module::ModuleData for SpecialPowerCompletionDieModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: game_engine::common::thing::module::NameKeyType) {
-        game_engine::common::thing::module::ModuleData::set_module_tag_name_key(
-            &mut self.base,
-            key,
-        );
-    }
-
-    fn get_module_tag_name_key(&self) -> game_engine::common::thing::module::NameKeyType {
-        game_engine::common::thing::module::ModuleData::get_module_tag_name_key(&self.base)
-    }
-
-    fn get_special_power_completion_template(&self) -> Option<&str> {
-        self.special_power_template.as_deref()
-    }
-}
+pub use generals_sim::object::die_name_data::SpecialPowerCompletionDieModuleData;
 
 impl crate::common::types::ModuleData for SpecialPowerCompletionDieModuleData {}
-
-impl SpecialPowerCompletionDieModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, SPECIAL_POWER_COMPLETION_DIE_FIELDS)
-    }
-}
-
-fn parse_special_power_template(
-    _ini: &mut INI,
-    data: &mut SpecialPowerCompletionDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.special_power_template = Some((*token).to_string());
-    Ok(())
-}
-
-const SPECIAL_POWER_COMPLETION_DIE_FIELDS: &[FieldParse<SpecialPowerCompletionDieModuleData>] = crate::object::die::die_mux_field_parse!(
-    base,
-    "SpecialPowerTemplate" => parse_special_power_template,
-);
 
 /// SpecialPowerCompletionDie - Notifies script engine of special power completion
 ///

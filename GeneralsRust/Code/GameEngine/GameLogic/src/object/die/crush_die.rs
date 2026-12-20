@@ -4,90 +4,16 @@
 //! Original C++ Author: Colin Day, November 2001
 //! Rust conversion: 2025
 
-use super::{DieModule, DieModuleData, DieModuleInterface};
-use crate::common::Int;
+use super::{DieModule, DieModuleInterface};
 use crate::common::audio::AudioEventRts;
 use crate::damage::{DamageInfo, DamageType};
 use crate::helpers::TheAudio;
 use crate::object::Object;
-use crate::object::die::{
-    parse_die_mux_death_types, parse_die_mux_exempt_status, parse_die_mux_required_status,
-    parse_die_mux_veterancy_levels,
-};
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use std::sync::{Arc, RwLock};
 
-/// Crush type enumeration - indicates which part was crushed
-/// (Matches C++ CrushEnum)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u32)]
-pub enum CrushEnum {
-    TotalCrush = 0,
-    BackEndCrush = 1,
-    FrontEndCrush = 2,
-    NoCrush = 3,
-}
+pub use generals_sim::object::die_name_data::{CRUSH_COUNT, CrushDieModuleData, CrushEnum};
 
-/// Number of crush types
-pub const CRUSH_COUNT: usize = 4;
-
-/// Module data for CrushDie
-/// (Matches C++ CrushDieModuleData)
-#[derive(Debug, Clone)]
-pub struct CrushDieModuleData {
-    pub base: DieModuleData,
-    /// Sound effects for each crush type
-    pub crush_sounds: [Option<String>; CRUSH_COUNT],
-    /// Percentage chance to play each crush sound (0-100)
-    pub crush_sound_percent: [Int; CRUSH_COUNT],
-}
-
-impl Default for CrushDieModuleData {
-    fn default() -> Self {
-        Self {
-            base: DieModuleData::default(),
-            crush_sounds: [None, None, None, None],
-            crush_sound_percent: [100, 100, 100, 100],
-        }
-    }
-}
-
-
-crate::impl_legacy_module_data_via_base!(CrushDieModuleData, base);
-
-impl CrushDieModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, CRUSH_DIE_FIELDS)
-    }
-}
-
-fn parse_crush_sound(
-    _ini: &mut INI,
-    data: &mut CrushDieModuleData,
-    tokens: &[&str],
-    index: usize,
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    if token.eq_ignore_ascii_case("None") {
-        data.crush_sounds[index] = None;
-    } else {
-        data.crush_sounds[index] = Some((*token).to_string());
-    }
-    Ok(())
-}
-
-fn parse_crush_sound_percent(
-    _ini: &mut INI,
-    data: &mut CrushDieModuleData,
-    tokens: &[&str],
-    index: usize,
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.crush_sound_percent[index] = token.parse::<Int>().map_err(|_| INIError::InvalidData)?;
-    Ok(())
-}
-
-const CRUSH_DIE_FIELDS: &[FieldParse<CrushDieModuleData>] = crate::object::die::die_mux_field_parse!(base);
+impl crate::common::types::ModuleData for CrushDieModuleData {}
 
 /// CrushDie - Handles special death when crushed by vehicles
 ///

@@ -4,87 +4,15 @@
 //! Original C++ Author: Steven Johnson, April 2002
 //! Rust conversion: 2025
 
-use super::{DieModule, DieModuleData, DieModuleInterface};
-use crate::common::UnsignedInt;
+use super::{DieModule, DieModuleInterface};
 use crate::damage::DamageInfo;
 use crate::helpers::{TheGameLogic, TheObjectCreationListStore};
 use crate::object::Object;
-use crate::object::die::{
-    parse_die_mux_death_types, parse_die_mux_exempt_status, parse_die_mux_required_status,
-    parse_die_mux_veterancy_levels,
-};
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use std::sync::{Arc, RwLock};
 
-/// Module data for EjectPilotDie
-/// (Matches C++ EjectPilotDieModuleData)
-#[derive(Debug, Clone)]
-pub struct EjectPilotDieModuleData {
-    pub base: DieModuleData,
-    /// Object creation list for pilot in air (with parachute)
-    pub ocl_in_air: Vec<String>,
-    /// Object creation list for pilot on ground (no parachute)
-    pub ocl_on_ground: Vec<String>,
-    /// Time in milliseconds that the pilot is invulnerable after ejection
-    pub invulnerable_time: UnsignedInt,
-}
+pub use generals_sim::object::die_name_data::EjectPilotDieModuleData;
 
-impl Default for EjectPilotDieModuleData {
-    fn default() -> Self {
-        Self {
-            base: DieModuleData::default(),
-            ocl_in_air: Vec::new(),
-            ocl_on_ground: Vec::new(),
-            invulnerable_time: 0,
-        }
-    }
-}
-
-
-crate::impl_legacy_module_data_via_base!(EjectPilotDieModuleData, base);
-
-impl EjectPilotDieModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, EJECT_PILOT_DIE_FIELDS)
-    }
-}
-
-fn parse_air_creation_list(
-    _ini: &mut INI,
-    data: &mut EjectPilotDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.ocl_in_air = vec![(*token).to_string()];
-    Ok(())
-}
-
-fn parse_ground_creation_list(
-    _ini: &mut INI,
-    data: &mut EjectPilotDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.ocl_on_ground = vec![(*token).to_string()];
-    Ok(())
-}
-
-fn parse_invulnerable_time(
-    _ini: &mut INI,
-    data: &mut EjectPilotDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.invulnerable_time = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-const EJECT_PILOT_DIE_FIELDS: &[FieldParse<EjectPilotDieModuleData>] = crate::object::die::die_mux_field_parse!(
-    base,
-    "AirCreationList" => parse_air_creation_list,
-    "GroundCreationList" => parse_ground_creation_list,
-    "InvulnerableTime" => parse_invulnerable_time,
-);
+impl crate::common::types::ModuleData for EjectPilotDieModuleData {}
 
 /// EjectPilotDie - Ejects pilot from dying vehicle
 ///

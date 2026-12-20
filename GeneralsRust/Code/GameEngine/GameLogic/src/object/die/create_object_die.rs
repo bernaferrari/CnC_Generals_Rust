@@ -4,74 +4,17 @@
 //! Original C++ Author: Michael S. Booth, January 2002
 //! Rust conversion: 2025
 
-use super::{DieModule, DieModuleData, DieModuleInterface};
-use crate::common::{Bool, INVALID_ID};
+use super::{DieModule, DieModuleInterface};
+use crate::common::INVALID_ID;
 use crate::damage::{DamageInfo, DamageType};
 use crate::helpers::TheObjectCreationListStore;
 use crate::modules::{BodyModuleInterface, BodyModuleInterfaceExt};
 use crate::object::Object;
-use crate::object::die::{
-    parse_die_mux_death_types, parse_die_mux_exempt_status, parse_die_mux_required_status,
-    parse_die_mux_veterancy_levels,
-};
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use std::sync::{Arc, RwLock};
 
-/// Module data for CreateObjectDie
-/// (Matches C++ CreateObjectDieModuleData)
-#[derive(Debug, Clone)]
-pub struct CreateObjectDieModuleData {
-    pub base: DieModuleData,
-    /// Object creation list - names of objects to spawn
-    pub ocl: Vec<String>,
-    /// Whether to transfer health from the dying object to the created object
-    pub transfer_previous_health: Bool,
-}
+pub use generals_sim::object::die_name_data::CreateObjectDieModuleData;
 
-impl Default for CreateObjectDieModuleData {
-    fn default() -> Self {
-        Self {
-            base: DieModuleData::default(),
-            ocl: Vec::new(),
-            transfer_previous_health: false,
-        }
-    }
-}
-
-
-crate::impl_legacy_module_data_via_base!(CreateObjectDieModuleData, base);
-
-impl CreateObjectDieModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, CREATE_OBJECT_DIE_FIELDS)
-    }
-}
-
-fn parse_creation_list(
-    _ini: &mut INI,
-    data: &mut CreateObjectDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.ocl = vec![(*token).to_string()];
-    Ok(())
-}
-
-fn parse_transfer_previous_health(
-    _ini: &mut INI,
-    data: &mut CreateObjectDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.transfer_previous_health = INI::parse_bool(token)?;
-    Ok(())
-}
-
-const CREATE_OBJECT_DIE_FIELDS: &[FieldParse<CreateObjectDieModuleData>] = crate::object::die::die_mux_field_parse!(
-    base,
-    "CreationList" => parse_creation_list,
-    "TransferPreviousHealth" => parse_transfer_previous_health,
-);
+impl crate::common::types::ModuleData for CreateObjectDieModuleData {}
 
 /// CreateObjectDie - Creates new objects when this object dies
 ///
