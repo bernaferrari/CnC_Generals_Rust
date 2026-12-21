@@ -179,6 +179,7 @@ def camera_motion(positions):
 def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=False, limit=60, end_tick=None, require_visible=False):
     deadline = time.monotonic() + 90 + warmup / 30
     first = None
+    camera_change_tick = None
     last = None
     elapsed = 0.
     timings = []
@@ -279,6 +280,8 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                             f"Intra-run crowd_digest mismatch at tick {tick_key}: {previous} vs {digest}"
                         )
                     crowd_digests[tick_key] = digest
+                if camera_change_tick is None and status.get("camera_target") != first.get("camera_target"):
+                    camera_change_tick = tick
                 last = status
                 elapsed = now - start
                 done = elapsed >= seconds if end_tick is None else tick >= end_tick
@@ -334,6 +337,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         } if rate("windowed_surface_presents") > 0 else None,
         "displayed_camera_motion": camera_motion(positions),
         "camera_targets": [s.get("camera_target") for s in (first, last)],
+        "camera_change_tick": camera_change_tick,
         "logic_hz": rate("logic_frame"),
         "status_samples": len(timings),
         "frame_budget_ms": period,
@@ -755,6 +759,7 @@ def compare_builds(args):
     builds = {"baseline": args.baseline, "candidate": args.binary}
     runs = {key: [] for key in builds}
     order = []
+    origin = None
     with tempfile.TemporaryDirectory(prefix="world-ab-") as temp:
         # Keep path-dependent asset lookup and process identity the same.
         executable = Path(temp) / ("generals.exe" if os.name == "nt" else "generals")
@@ -770,6 +775,18 @@ def compare_builds(args):
                 result = run_once(launch)
                 if result["ticks"][1] < args.end_tick:
                     raise RuntimeError(f"{key} stopped before tick {args.end_tick}")
+                # crowd_probe spawns relative to the camera. Equal seeds alone
+                # cannot guarantee equal spawn positions or visible geometry.
+                start, end = result["camera_targets"]
+                if not start or not end:
+                    raise RuntimeError(f"{key} missing camera target")
+                if origin is None:
+                    origin = start
+                if start != origin:
+                    raise RuntimeError(f"{key} camera origin changed from {origin} to {start}")
+                if not args.pan and (start != end or result.get("camera_change_tick") is not None):
+                    raise RuntimeError(f"{key} camera moved during a stationary comparison "
+                                       f"at tick {result.get('camera_change_tick')}")
                 runs[key].append(result)
                 order.append(key)
     all_runs = runs["baseline"] + runs["candidate"]

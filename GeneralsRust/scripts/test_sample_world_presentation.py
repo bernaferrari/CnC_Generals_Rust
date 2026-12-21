@@ -35,6 +35,7 @@ class GpuTimingTest(unittest.TestCase):
 class BattleWindowTest(unittest.TestCase):
     def measure(self, seconds, ticks=(24, 25, 26), hidden_at=None, require_visible=False):
         frames = [dict(state="battle", logic_frame=t, windowed_presented_frames=i,
+                       camera_target="1,2,3" if t == 25 else "0,2,3",
                        host_update_ms=t - 15, host_render_ms=12 if t == 25 else 2,
                        host_fixed_logic_ms=t - 20, host_publish_frame_ms=4, host_snapshot_build_ms=3,
                        windowed_surface_presents=i - int(t == hidden_at),
@@ -50,6 +51,8 @@ class BattleWindowTest(unittest.TestCase):
     def test_stop_at_same_battle_phase(self):
         result = self.measure(15)
         self.assertEqual(result["ticks"], [24, 26])
+        self.assertEqual(result["camera_targets"], ["0,2,3", "0,2,3"])
+        self.assertEqual(result["camera_change_tick"], 25)
         self.assertEqual(result["samples"][-1]["tick"], 26)
         self.assertEqual(result["seconds"], 2)
         stages = result["sampled_stages_median_ms"]
@@ -105,13 +108,14 @@ class MatchedBuildTest(unittest.TestCase):
             seen.append(args.binary.read_text())
             self.assertTrue(args.require_visible)
             return {"ticks": [25, 60], "render_size": "3840x2160", "fps": 30,
+                    "camera_targets": ["1,2,3", "1,2,3"],
                     "crowd_digests": {"30": "same", "60": "same"}}
 
         with tempfile.TemporaryDirectory() as tmp:
             a, b = Path(tmp) / "a", Path(tmp) / "b"
             a.write_text("A")
             b.write_text("B")
-            args = argparse.Namespace(baseline=a, binary=b, repeats=2, end_tick=60)
+            args = argparse.Namespace(baseline=a, binary=b, repeats=2, end_tick=60, pan=False)
             with patch("sample_world_presentation.run_once", side_effect=trial):
                 result = compare_builds(args)
             self.assertEqual(result["digest_verification"]["matched_ticks"], [30, 60])
@@ -121,6 +125,27 @@ class MatchedBuildTest(unittest.TestCase):
             self.assertEqual(len(set(paths)), 1)
             self.assertEqual(args.binary, b)
 
+            def drift(launch):
+                return dict(trial(launch), camera_change_tick=45)
+
+            with patch("sample_world_presentation.run_once", side_effect=drift):
+                with self.assertRaisesRegex(RuntimeError, "camera moved.*45"):
+                    compare_builds(args)
+                args.pan = True
+                compare_builds(args)
+                args.pan = False
+
+            def offset(launch):
+                result = trial(launch)
+                if seen[-1] == "B":
+                    result["camera_targets"] = ["1.1,2,3"] * 2
+                return result
+
+            with patch("sample_world_presentation.run_once", side_effect=offset):
+                with self.assertRaisesRegex(RuntimeError, "camera origin changed"):
+                    compare_builds(args)
+
+            seen.clear()
             def divergent(launch):
                 result = trial(launch)
                 result["crowd_digests"]["60"] = seen[-1]
