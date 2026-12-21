@@ -1,7 +1,9 @@
 import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 from sample_world_presentation import (
-    build_budget_table, format_summary, gpu_pass_summary, summarize_runs,
+    build_budget_table, format_summary, gpu_pass_summary, sample, summarize_runs,
 )
 
 
@@ -28,3 +30,26 @@ class GpuTimingTest(unittest.TestCase):
         summary = summarize_runs([{"fps": 60}])
         self.assertNotIn("gpu_pass_intervals", summary)
         self.assertEqual(len(build_budget_table(summary)), 1)
+
+
+class BattleWindowTest(unittest.TestCase):
+    def measure(self, seconds):
+        frames = [dict(state="battle", logic_frame=t, windowed_presented_frames=t,
+                       windowed_surface_presents=t, windowed_occlusion_frames=0,
+                       render_size="3840x2160", present_ms=11, present_period_ms=1000/60)
+                  for t in (24, 25, 26)]
+        with patch("sample_world_presentation.read_status", side_effect=frames), \
+             patch("sample_world_presentation.time.monotonic", side_effect=[0, 1, 2, 3]), \
+             patch("sample_world_presentation.time.sleep"):
+            return sample(Mock(poll=Mock(return_value=None)), Path("."), seconds, 24,
+                          states={"battle"}, end_tick=26)
+
+    def test_stop_at_same_battle_phase(self):
+        result = self.measure(15)
+        self.assertEqual(result["ticks"], [24, 26])
+        self.assertEqual(result["samples"][-1]["tick"], 26)
+        self.assertEqual(result["seconds"], 2)
+
+    def test_partial_battle_is_not_reported_as_complete(self):
+        with self.assertRaisesRegex(TimeoutError, "expected 26"):
+            self.measure(1)

@@ -1,12 +1,17 @@
 """Measure the native shell or a skirmish with an isolated profile and no capture during timing.
 
-Run from GeneralsRust after building the gpui-menu generals binary. The
-window is 1920x1080 logical pixels. Check render_size in the report for
+Run from GeneralsRust. For comparable optimized runs with symbols on macOS,
+use the play profile and the same simulation window for each build.
+
+    cargo build --profile play --locked -p generals_main --bin generals --features gpui-menu,network
+    python3 scripts/sample_world_presentation.py --binary target/play/generals --direct --heartland-shield --extreme-crowd --crowd-4k --no-vsync --gpu-timings --end-tick 300 --repeats 2 --verify-digest
+
+The window is 1920x1080 logical pixels. Check render_size in the report for
 the actual resolution. --crowd-4k requires a 3840x2160 backing surface.
 Presentation samples come from the status file,
 so FPS counts only window surface presents. The runtime counts gaps between
 successful presents even if the status poll misses a frame. Occlusion resets
-the interval and is reported separately. --crowd uses a debug-only skirmish
+the interval and is reported separately. --crowd uses an instrumented skirmish
 fixture and includes the first frames after issuing attack orders. The record
 estimate subtracts begin_frame (including surface acquisition) from WW3D's
 pre-submit timer. It measures CPU wall time, not GPU execution.
@@ -172,7 +177,7 @@ def camera_motion(positions):
     }
 
 
-def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=False, limit=60):
+def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=False, limit=60, end_tick=None):
     deadline = time.monotonic() + 90 + warmup / 30
     first = None
     last = None
@@ -259,7 +264,10 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                     crowd_digests[tick_key] = digest
                 last = status
                 elapsed = now - start
-                if elapsed >= next_sample or elapsed >= seconds:
+                done = elapsed >= seconds if end_tick is None else tick >= end_tick
+                if not done and elapsed >= seconds:
+                    raise TimeoutError(f"Reached tick {tick}, expected {end_tick} within {seconds}s")
+                if elapsed >= next_sample or done:
                     point = {"seconds": round(elapsed, 2), "tick": tick,
                              "camera": status.get("camera_target"),
                              "selected_count": status.get("selected_count"),
@@ -269,7 +277,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                         point["resident_mib"] = resident_mib(process.pid)
                     samples.append(point)
                     next_sample = elapsed + 5.
-                if elapsed >= seconds:
+                if done:
                     if pan:
                         send(directory, "gpui_pointer|right_up|860|420")
                     break
@@ -647,7 +655,8 @@ def run_once(args):
                 if log:
                     # Use a separate reader so sampling never seeks the child's output descriptor.
                     offset = timing_log.stat().st_size
-                report = sample(process, directory, args.seconds, args.warmup, states, args.memory, args.pan, args.limit)
+                report = sample(process, directory, args.seconds, args.warmup, states, args.memory,
+                                args.pan, args.limit, args.end_tick)
                 if args.crowd and not report.get("crowd_digests"):
                     tick, digest = request_crowd_digest(process, directory)
                     report["crowd_digests"] = {str(tick): digest}
@@ -705,6 +714,8 @@ def main():
     parser.add_argument("--binary", type=Path, default=Path("target/debug/generals"))
     parser.add_argument("--limit", type=int, choices=[60, 120, 144], help="default 120 for extreme, 60 otherwise")
     parser.add_argument("--seconds", type=int, default=60)
+    parser.add_argument("--end-tick", type=int,
+                        help="Compare the same battle phase across builds, using --seconds as a timeout")
     parser.add_argument("--warmup", type=int, help="first eligible game tick (24 for extreme, 300 otherwise)")
     parser.add_argument("--surface", type=int, choices=[0, 1, 2], default=2)
     parser.add_argument("--particles", type=int, choices=[0, 1, 2], default=2)
@@ -773,6 +784,8 @@ def main():
         parser.error("capture must name a new file in an existing directory")
     if args.seconds < 1 or args.warmup < 0:
         parser.error("duration must be positive and warmup nonnegative")
+    if args.end_tick is not None and (args.end_tick <= args.warmup or not args.scene):
+        parser.error("--end-tick requires a skirmish map and a tick after warmup")
     if args.repeats == 1:
         report = run_once(args)
         if args.verify_digest:

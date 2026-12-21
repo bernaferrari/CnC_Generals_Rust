@@ -271,6 +271,14 @@ strip = "symbols"
 debug = false
 incremental = false
 
+# Interactive profiling uses release code paths (including Metal bindings)
+# while keeping symbols for sampling and avoiding whole-program relinks.
+[profile.play]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+strip = "none"
+
 [profile.release-with-debug]
 inherits = "release"
 debug = "line-tables-only"
