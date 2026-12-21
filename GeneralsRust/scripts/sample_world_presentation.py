@@ -186,9 +186,10 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     by_tick = {"advanced": [], "unchanged": []}
     worst = {}
     host_peaks = {}
+    allocation_peaks = {}
     # Snapshot construction is nested in publication. Like GPU intervals,
     # these measure where time goes and must not all be added together.
-    update_stages = ("host_fixed_logic_ms", "host_publish_frame_ms", "host_snapshot_build_ms",
+    update_stages = ("host_fixed_logic_ms", "host_submit_wait_ms", "host_publish_frame_ms", "host_snapshot_build_ms",
                      "host_client_shell_ms", "host_hud_and_post_update_ms")
     stages = {key: [] for key in ("host_update_ms", *update_stages, "host_render_ms", "status_build_ms", "present_collect_ms",
                                   "present_terrain_ms", "present_forward_ms",
@@ -260,6 +261,12 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                 # and GPU execution can overlap the CPU.
                 sample_row = {"tick": tick, "frame": int(status["windowed_presented_frames"]),
                               **row, **{k: int(v) for k, v in counters.items() if k.startswith("created_")}}
+                # A burst of allocations can precede the slowest present.
+                # Keep the actual frame and timings for each independent peak.
+                for key in ("created_buffers", "created_buffer_bytes", "created_textures",
+                            "created_samplers", "created_bind_groups", "created_pipelines"):
+                    if sample_row.get(key, 0) > allocation_peaks.get((window, key), {}).get(key, 0):
+                        allocation_peaks[window, key] = sample_row
                 if "host_update_ms" in row and "host_render_ms" in row:
                     cost = row["host_update_ms"] + row["host_render_ms"]
                     if cost > host_peaks.get(window, {}).get("host_ms", -1):
@@ -347,6 +354,9 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         } if draws else None,
         "slowest_stage_samples": worst,
         "peak_host_by_logic_second": list(host_peaks.values()),
+        "peak_allocation_samples": sorted(
+            {row["frame"]: row for row in allocation_peaks.values()}.values(),
+            key=lambda row: row["frame"]),
         "median_by_logic_second": [
             {"start_tick": int(first["logic_frame"]) + 30 * window, "samples": len(rows),
              "surface_fps": window_fps(window),

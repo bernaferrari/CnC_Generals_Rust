@@ -14,6 +14,7 @@ use std::sync::{
 pub(crate) struct RenderMemo {
     armed: AtomicBool,
     pub(super) pending: Mutex<Option<super::render_worker::Pending>>,
+    pub(super) prepared: Mutex<super::render_worker::PreparedViews>,
     unit_inputs: Mutex<Option<Arc<Vec<UnitRenderInput>>>>,
 }
 
@@ -26,6 +27,7 @@ impl RenderMemo {
     pub(crate) fn disarm(&self) {
         self.armed.store(false, Ordering::Relaxed);
         self.pending.lock().take();
+        *self.prepared.lock() = Default::default();
         self.unit_inputs.lock().take();
     }
 

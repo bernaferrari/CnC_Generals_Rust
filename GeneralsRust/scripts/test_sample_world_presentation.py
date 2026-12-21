@@ -37,6 +37,8 @@ class BattleWindowTest(unittest.TestCase):
         frames = [dict(state="battle", logic_frame=t, windowed_presented_frames=i,
                        camera_target="1,2,3" if t == 25 else "0,2,3",
                        host_update_ms=t - 15, host_render_ms=12 if t == 25 else 2,
+                       begin_frame_ms=1, host_submit_wait_ms=t - 24,
+                       render_frame_stats=f"created_buffers={t} created_samplers={26 - t}",
                        host_fixed_logic_ms=t - 20, host_publish_frame_ms=4, host_snapshot_build_ms=3,
                        windowed_surface_presents=i - int(t == hidden_at),
                        windowed_occlusion_frames=3 + int(t == hidden_at),
@@ -71,10 +73,18 @@ class BattleWindowTest(unittest.TestCase):
         self.assertEqual(peak["host_fixed_logic_ms"], 5)
         self.assertEqual(result["slowest_stage_samples"]["host_fixed_logic_ms"]["tick"], 26)
 
+    def test_allocation_peaks_are_independent_of_slowest_present(self):
+        result = self.measure(15)
+        early, late = result["peak_allocation_samples"]
+        self.assertEqual((early["tick"], early["created_samplers"]), (24, 2))
+        self.assertEqual((late["tick"], late["created_buffers"]), (26, 26))
+        self.assertEqual(late["host_submit_wait_ms"], 2)
+
     def test_interpolated_frames_do_not_repeat_last_logic_cost(self):
         result = self.measure(15, ticks=(24, 25, 25, 25, 26))
         self.assertEqual(result["sampled_stages_median_ms"]["host_fixed_logic_ms"], 5.5)
         self.assertEqual(result["status_samples"], 5)
+        self.assertEqual(result["sampled_stages_median_ms"]["host_submit_wait_ms"], 1.5)
 
     def test_partial_battle_is_not_reported_as_complete(self):
         with self.assertRaisesRegex(TimeoutError, "expected 26"):

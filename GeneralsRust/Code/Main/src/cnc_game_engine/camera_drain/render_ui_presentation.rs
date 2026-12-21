@@ -141,11 +141,12 @@ impl CnCGameEngine {
         let runtime_heightmap = self.presentation_runtime_heightmap_for_frame();
         let local_id = self.current_player_id;
         let started = timed.then(Instant::now);
-        let mut frame = crate::presentation_frame::PresentationFrame::try_publish(
+        let mut frame = crate::presentation_frame::PresentationFrame::try_publish_into(
             &mut self.game_logic,
             local_id,
             runtime_heightmap,
             with_victory,
+            self.render_pipeline.vacant_snapshot_storage(),
         )?;
         frame.apply_display_preferences(
             self.modern_setting("ModernHealth", 0),

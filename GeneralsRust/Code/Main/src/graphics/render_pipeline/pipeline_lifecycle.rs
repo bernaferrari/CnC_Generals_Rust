@@ -208,11 +208,21 @@ impl RenderPipeline {
             frame.as_ref().map_or_else(Default::default, |frame| {
                 frame.world_env.object_global_lights
             });
-        self.presentation_frame = frame;
+        let previous = std::mem::replace(&mut self.presentation_frame, frame);
         if let Some(frame) = &self.presentation_frame {
             self.unit_preparation.schedule(frame);
+            // Prioritize the incoming frame. Returning old storage is optional.
+            if let Some(previous) = previous {
+                self.unit_preparation.retire(previous);
+            }
         }
         self.reset_draw_inputs();
+    }
+
+    pub(crate) fn vacant_snapshot_storage(
+        &self,
+    ) -> crate::presentation_frame::render_worker::SnapshotStorage {
+        self.unit_preparation.vacant_storage()
     }
 
     /// Start projection before UI and camera work on render-only wakes.

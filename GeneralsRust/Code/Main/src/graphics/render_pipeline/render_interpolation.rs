@@ -23,14 +23,7 @@ use glam::{Mat4, Quat, Vec3};
 use crate::game_logic::ObjectId;
 use crate::graphics::render_item::{RenderItem, RenderItemOwner};
 
-/// Root identities tracked between consecutive presentation logic frames.
-/// Object and projectile IDs share the gameplay ObjectId space but come from
-/// different render sources, so they stay distinct keys.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum InterpKey {
-    Object(ObjectId),
-    Projectile(ObjectId),
-}
+use crate::presentation_frame::render_worker::InterpKey;
 
 /// Root translation jumps beyond this distance are teleports/spawns/load-ins
 /// and must snap instead of smearing across the gap.
@@ -118,19 +111,10 @@ impl RenderInterpolation {
         let epoch = 0;
         if self.curr_frame != Some(id) || self.world_epoch != epoch {
             self.begin_snapshot(id, epoch);
-            // Same root sources the collector uses: the base object matrix
-            // (not the per-drawable instance matrix) for units and the
-            // projectile world matrix. `gameplay_to_render_transform` is the
-            // identity, so collect's recorded values equal these.
-            let unit_inputs = frame.unit_render_inputs_shared();
-            for u in unit_inputs.iter() {
-                self.curr_roots
-                    .insert(InterpKey::Object(u.id), u.world_matrix());
-            }
-            for p in frame.projectile_render_inputs() {
-                self.curr_roots
-                    .insert(InterpKey::Projectile(p.id), p.world_matrix());
-            }
+            // Projection and root capture share one snapshot. The collector
+            // takes the remaining indices after applying display interpolation.
+            let rows = frame.unit_render_inputs_shared();
+            self.curr_roots = frame.take_render_roots(&rows);
             self.rebuild_moving();
         }
         self.refresh_corrections();

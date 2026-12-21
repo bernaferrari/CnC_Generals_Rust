@@ -107,8 +107,10 @@ impl RenderPipeline {
             .unwrap_or_default();
         // Shadow admission uses the same canonical inputs as the early reads,
         // before specialized meshes and materials modify the collector's rows.
-        let volume_shadow_casters =
-            crate::graphics::selection_renderer::volume_shadow_caster_ids(&unit_inputs);
+        let draw_index = presentation.as_ref()
+            .map(|frame| frame.take_draw_index(&unit_inputs))
+            .unwrap_or_default();
+        let volume_shadow_casters = draw_index.volume;
         self.native_draw_world
             .live_draw_playback
             .retain(|key, _| key.is_alive());
@@ -209,18 +211,9 @@ impl RenderPipeline {
         }
         #[cfg(feature = "game_client")]
         let mut candidates = if let Some(roster) = native_roster {
-            let mut actors = game_engine::common::fast_hash::FxHashMap::with_capacity_and_hasher(
-                unit_inputs.len(),
-                Default::default(),
-            );
-            let mut repeated_id = false;
-            for (index, input) in unit_inputs.iter().enumerate() {
-                if !input.engine_bridged {
-                    repeated_id |= actors.insert(input.id.0, index).is_some();
-                }
-            }
+            let mut actors = draw_index.actors;
             // Preserve which row wins if a compatibility snapshot repeats an ID.
-            if repeated_id {
+            if draw_index.repeated_id {
                 for index in ordered_input_indices() {
                     let input = &unit_inputs[index];
                     if !input.engine_bridged {
@@ -1369,14 +1362,11 @@ impl RenderPipeline {
         #[cfg(feature = "game_client")]
         self.sinking_hulls.finish_draw(self.native_terrain.as_mut());
 
-        // Presentation projectile mesh residual: enqueue model_key instances without
-        // live GameLogic. Fail-closed when W3D missing (trail pack still primary).
+        self.unit_preparation.recycle(unit_inputs);
+        // Flight interpolation includes all projectiles. Only those without
+        // a Drawable owner need a standalone mesh.
         if presentation_unit_pass {
-            let proj_inputs = self
-                .presentation_frame
-                .as_ref()
-                .map(|p| p.standalone_projectile_render_inputs())
-                .unwrap_or_default();
+            let proj_inputs = draw_index.projectiles;
             #[cfg(feature = "game_client")]
             let enhanced_projectile_models = self.forward_pass.field_models.use_replacements(
                 self.presentation_frame

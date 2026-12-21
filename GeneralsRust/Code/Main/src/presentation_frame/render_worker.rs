@@ -1,73 +1,239 @@
 //! A bounded handoff of immutable snapshots. No borrowed world, UI, renderer,
 //! or mutable GPU state crosses threads. The worker and inline fallback use
 //! the same projection, including resident-only draws and disguise selection.
-use super::{PresentationFrame, UnitRenderInput};
+use super::{ObjectId, PresentationFrame, ProjectileRenderInput, UnitRenderInput};
+use game_engine::common::fast_hash::FxHashMap;
+use glam::Mat4;
+use parking_lot::Mutex;
 use std::sync::{
-    Arc, Weak, OnceLock,
+    Arc, Weak,
     mpsc::{SyncSender, sync_channel},
 };
 use std::thread::{self, JoinHandle};
 
 type Rows = Vec<UnitRenderInput>;
 
+/// Root identities tracked between consecutive presentation logic frames.
+/// Object and projectile IDs share the gameplay ObjectId space but come from
+/// different render sources, so they stay distinct keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum InterpKey {
+    Object(ObjectId),
+    Projectile(ObjectId),
+}
+
+pub(crate) type Roots = FxHashMap<InterpKey, Mat4>;
+
+fn render_roots(rows: &[UnitRenderInput], flights: &[ProjectileRenderInput]) -> Roots {
+    let mut roots = Roots::with_capacity_and_hasher(rows.len() + flights.len(), Default::default());
+    for u in rows {
+        roots.insert(InterpKey::Object(u.id), u.world_matrix());
+    }
+    for p in flights {
+        roots.insert(InterpKey::Projectile(p.id), p.world_matrix());
+    }
+    roots
+}
+
+/// These indices describe the canonical rows *before* the client material,
+/// pose and visibility callbacks run. They never hold a live Drawable.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct DrawIndex {
+    pub(crate) volume: std::collections::HashMap<ObjectId, f32>,
+    pub(crate) projectiles: Vec<ProjectileRenderInput>,
+    #[cfg(feature = "game_client")]
+    pub(crate) actors: FxHashMap<u32, usize>,
+    #[cfg(feature = "game_client")]
+    pub(crate) repeated_id: bool,
+}
+
+impl DrawIndex {
+    fn new(rows: &[UnitRenderInput], projectiles: Vec<ProjectileRenderInput>) -> Self {
+        #[cfg(feature = "game_client")]
+        let (actors, repeated_id) = {
+            let mut actors = FxHashMap::with_capacity_and_hasher(rows.len(), Default::default());
+            let mut repeated = false;
+            for (index, row) in rows.iter().enumerate() {
+                if !row.engine_bridged {
+                    repeated |= actors.insert(row.id.0, index).is_some();
+                }
+            }
+            (actors, repeated)
+        };
+        Self {
+            volume: crate::graphics::selection_renderer::volume_shadow_caster_ids(rows),
+            projectiles,
+            #[cfg(feature = "game_client")]
+            actors,
+            #[cfg(feature = "game_client")]
+            repeated_id,
+        }
+    }
+}
+
+/// The early interpolation pass and late scene collection consume different
+/// parts of the same packet, in either order. Neither can take a view twice.
+#[derive(Debug, Default)]
+pub(super) struct PreparedViews {
+    roots: Option<Roots>,
+    index: Option<DrawIndex>,
+}
+
+#[derive(Debug)]
+struct Prepared {
+    rows: Rows,
+    roots: Roots,
+    index: DrawIndex,
+}
+
 #[derive(Debug)]
 pub(super) struct Pending {
     owner: Weak<PresentationFrame>,
-    result: Arc<OnceLock<Rows>>,
+    result: Arc<Mutex<Option<Prepared>>>,
 }
 
 struct Job {
     frame: Weak<PresentationFrame>,
-    reply: Weak<OnceLock<Rows>>,
+    reply: Weak<Mutex<Option<Prepared>>>,
+}
+
+enum Work {
+    Project(Job),
+    Recycle(Rows),
+    Retire(SnapshotStorage),
+}
+
+/// Only these two buffers travel back to the next publisher. No event,
+/// lookup index, frame identity or handle to a live world is recycled.
+#[derive(Default)]
+pub(crate) struct SnapshotStorage {
+    pub(super) objects: Vec<super::RenderableObject>,
+    pub(super) drawables: Vec<super::PresentationDirectHostDrawable>,
+}
+
+impl SnapshotStorage {
+    fn clear(&mut self) {
+        self.drawables.clear();
+        self.objects.clear();
+    }
 }
 
 #[derive(Default)]
 pub(crate) struct UnitPreparation {
-    sender: Option<SyncSender<Job>>,
+    sender: Option<SyncSender<Work>>,
     thread: Option<JoinHandle<()>>,
+    vacant: Arc<Mutex<Option<SnapshotStorage>>>,
+}
+
+fn run(receiver: std::sync::mpsc::Receiver<Work>, vacant: Arc<Mutex<Option<SnapshotStorage>>>) {
+    let mut spare = Vec::new();
+    while let Ok(work) = receiver.recv() {
+        match work {
+            Work::Retire(mut storage) => {
+                storage.clear();
+                let old = vacant.lock().replace(storage);
+                drop(old);
+            }
+            Work::Recycle(mut rows) => {
+                // Destructors for the collector's transient model/animation
+                // handles overlap the forward pass. Keep only one empty arena.
+                rows.clear();
+                spare = rows;
+            }
+            Work::Project(job) => {
+                let expired = || job.reply.strong_count() == 0;
+                if expired() {
+                    continue;
+                }
+                let Some(frame) = job.frame.upgrade() else {
+                    continue;
+                };
+                let Some(rows) = frame.project_unit_rows_into(std::mem::take(&mut spare), expired)
+                else {
+                    continue;
+                };
+                if expired() {
+                    continue;
+                }
+                let flights = frame.projectile_render_inputs();
+                let roots = render_roots(&rows, &flights);
+                if expired() {
+                    continue;
+                }
+                let index = DrawIndex::new(&rows, frame.filter_standalone_projectiles(flights));
+                drop(frame);
+                if let Some(reply) = job.reply.upgrade() {
+                    *reply.lock() = Some(Prepared { rows, roots, index });
+                }
+            }
+        }
+    }
 }
 
 impl UnitPreparation {
     pub(crate) fn schedule(&mut self, frame: &Arc<PresentationFrame>) {
-        // Small scenes stay inline. At most one queued frame, and an expired
-        // frame can be dropped before doing any work.
         if frame.objects.len() < 128 || frame.render_memo.pending.lock().is_some() {
             return;
         }
         if self.sender.is_none() {
-            let (sender, receiver) = sync_channel::<Job>(1);
+            // At most one returned arena and one new projection waiting.
+            let (sender, receiver) = sync_channel(2);
+            let vacant = Arc::clone(&self.vacant);
             let Ok(worker) = thread::Builder::new()
                 .name("Scene preparation".into())
-                .spawn(move || {
-                    while let Ok(job) = receiver.recv() {
-                        // Only upgrade the reply for publication. A late draw, a
-                        // cancelled pass or a replacement frame retires the ticket.
-                        if job.reply.strong_count() == 0 {
-                            continue;
-                        }
-                        if let Some(frame) = job.frame.upgrade() {
-                            let rows = frame.project_unit_rows(|| job.reply.strong_count() == 0);
-                            drop(frame);
-                            if let (Some(rows), Some(reply)) = (rows, job.reply.upgrade()) {
-                                let _ = reply.set(rows);
-                            }
-                        }
-                    }
-                })
+                .spawn(move || run(receiver, vacant))
             else {
                 return;
             };
             self.thread = Some(worker);
             self.sender = Some(sender);
         }
-        let result = Arc::new(OnceLock::new());
+        let result = Arc::new(Mutex::new(None));
         let owner = Arc::downgrade(frame);
         let job = Job {
             frame: owner.clone(),
             reply: Arc::downgrade(&result),
         };
-        if self.sender.as_ref().unwrap().try_send(job).is_ok() {
+        if self
+            .sender
+            .as_ref()
+            .unwrap()
+            .try_send(Work::Project(job))
+            .is_ok()
+        {
             *frame.render_memo.pending.lock() = Some(Pending { owner, result });
+        }
+    }
+
+    pub(crate) fn vacant_storage(&self) -> SnapshotStorage {
+        self.vacant
+            .try_lock()
+            .and_then(|mut slot| slot.take())
+            .unwrap_or_default()
+    }
+
+    /// The host releases the last frame handle here. Readers can keep their
+    /// immutable snapshots for as long as needed, without copies or a fence.
+    pub(crate) fn retire(&self, previous: Arc<PresentationFrame>) {
+        let Some(sender) = &self.sender else { return };
+        if previous.objects.len() < 128 {
+            return;
+        }
+        let Some(previous) = Arc::into_inner(previous) else {
+            return;
+        };
+        let storage = SnapshotStorage {
+            objects: previous.objects.into_unique_rows().unwrap_or_default(),
+            drawables: previous.direct_host_drawables,
+        };
+        let _ = sender.try_send(Work::Retire(storage));
+    }
+
+    pub(crate) fn recycle(&self, rows: Rows) {
+        if rows.capacity() >= 128
+            && let Some(sender) = &self.sender
+        {
+            let _ = sender.try_send(Work::Recycle(rows));
         }
     }
 }
@@ -86,15 +252,28 @@ impl PresentationFrame {
         if !self.render_memo.is_armed() {
             return None;
         }
-        // A copy-on-write edit can move the value to a different allocation.
-        // Never hold a memo lock across the handoff.
         let pending = self.render_memo.pending.lock().take()?;
         if !std::ptr::eq(pending.owner.as_ptr(), self) {
             return None;
         }
-        // Never wait on the prep thread. Taking an unfinished ticket cancels
-        // that projection and the caller computes this same snapshot inline.
-        Arc::try_unwrap(pending.result).ok()?.into_inner()
+        // The producer publishes all products in one operation. A draw that
+        // wins this race computes inline and retires the entire ticket.
+        let ready = pending.result.try_lock()?.take()?;
+        *self.render_memo.prepared.lock() = PreparedViews {
+            roots: Some(ready.roots),
+            index: Some(ready.index),
+        };
+        Some(ready.rows)
+    }
+
+    pub(crate) fn take_render_roots(&self, rows: &[UnitRenderInput]) -> Roots {
+        let roots = self.render_memo.prepared.lock().roots.take();
+        roots.unwrap_or_else(|| render_roots(rows, &self.projectile_render_inputs()))
+    }
+
+    pub(crate) fn take_draw_index(&self, rows: &[UnitRenderInput]) -> DrawIndex {
+        let index = self.render_memo.prepared.lock().index.take();
+        index.unwrap_or_else(|| DrawIndex::new(rows, self.standalone_projectile_render_inputs()))
     }
 }
 
@@ -134,7 +313,27 @@ mod tests {
 
     #[test]
     fn prepared_crowd_matches_inline_including_fallback_and_skipped_rows() {
-        let frame = crowd();
+        let mut frame = crowd();
+        for id in [1, 810, 811] {
+            Arc::make_mut(&mut frame).projectiles.push(
+                crate::presentation_frame::PresentationProjectile {
+                    id: ObjectId(id),
+                    position: Vec3::Y,
+                    velocity: Vec3::X,
+                    target_position: Vec3::Z,
+                    shooter_id: ObjectId(19),
+                    target_id: None,
+                    damage: 1.,
+                    lifetime: 1.,
+                    max_lifetime: 2.,
+                    is_homing: true,
+                    projectile_object_name: "Rocket".into(),
+                    model_key: "Test".into(),
+                    model_hidden: id == 811,
+                    exhaust_name: String::new(),
+                },
+            );
+        }
         let expected = frame.unit_render_inputs();
         let mut worker = UnitPreparation::default();
         worker.schedule(&frame);
@@ -142,7 +341,58 @@ mod tests {
         frame.arm_render_memo();
         drop(worker); // Drain the queue deterministically for the ready path.
         assert_eq!(frame.take_prepared().expect("worker result"), expected);
+        // Empty fallback inputs prove both views were produced by the worker.
+        let roots = frame.take_render_roots(&[]);
+        assert_eq!(
+            roots,
+            render_roots(&expected, &frame.projectile_render_inputs())
+        );
+        assert!(roots.contains_key(&InterpKey::Object(ObjectId(1))));
+        assert!(roots.contains_key(&InterpKey::Projectile(ObjectId(1))));
+        let index = frame.take_draw_index(&[]);
+        assert_eq!(
+            index,
+            DrawIndex::new(&expected, frame.standalone_projectile_render_inputs())
+        );
+        assert_eq!(index.projectiles.len(), 1);
+        assert_eq!(index.projectiles[0].id, ObjectId(810));
         assert!(frame.render_memo.pending.lock().is_none());
+        frame.disarm_render_memo();
+    }
+
+    #[test]
+    fn returned_arenas_are_empty_and_never_reclaim_a_readers_snapshot() {
+        let frame = crowd();
+        let mut worker = UnitPreparation::default();
+        let (tx, rx) = sync_channel(4);
+        worker.sender = Some(tx);
+        let held = crowd();
+        worker.retire(held.clone());
+        assert!(rx.try_recv().is_err());
+        let old_frame = crowd();
+        let old_storage = old_frame.objects.as_ptr();
+        let _ = old_frame.objects.by_id(ObjectId(7)).unwrap();
+        worker.retire(old_frame);
+        let mut rows = frame.unit_render_inputs();
+        rows.reserve(300);
+        let allocation = rows.as_ptr();
+        worker.recycle(rows);
+        worker.schedule(&frame);
+        worker.sender.take();
+        run(rx, worker.vacant.clone());
+        frame.arm_render_memo();
+        let projected = frame.take_prepared().unwrap();
+        assert_eq!(projected.as_ptr(), allocation);
+        assert_eq!(projected, frame.build_unit_render_inputs());
+        let storage = worker.vacant_storage();
+        assert_eq!(storage.objects.as_ptr(), old_storage);
+        assert!(storage.objects.is_empty() && storage.drawables.is_empty());
+        assert_eq!(worker.vacant_storage().objects.capacity(), 0);
+        assert_eq!(held.objects.len(), 140);
+        let shared = held.objects.clone();
+        drop(held);
+        assert!(shared.clone().into_unique_rows().is_none());
+        assert_eq!(shared.by_id(ObjectId(7)).unwrap().position.x, 7.);
         frame.disarm_render_memo();
     }
 
@@ -170,7 +420,13 @@ mod tests {
         rows[90].id = id;
         assert_eq!(rows.by_id(id).unwrap().position.x, 1.);
         assert_eq!(rows.last_by_id(id).unwrap().position.x, 91.);
-        assert_eq!(rows.matching(id, |o| o.position.x > 10.).unwrap().position.x, 91.);
+        assert_eq!(
+            rows.matching(id, |o| o.position.x > 10.)
+                .unwrap()
+                .position
+                .x,
+            91.
+        );
         rows.reverse();
         assert_eq!(rows.by_id(id).unwrap().position.x, 91.);
         rows.retain(|row| row.id != id);
@@ -185,24 +441,27 @@ mod tests {
         use std::time::Instant;
         let mut frame = Arc::unwrap_or_clone(crowd());
         let seed = frame.objects[0].clone();
-        frame.objects = (1..=1024).map(|i| {
-            let mut row = seed.clone();
-            row.id.0 = i;
-            row.command_set_name = format!("CommandSet{}", i % 4);
-            row
-        }).collect();
+        frame.objects = (1..=1024)
+            .map(|i| {
+                let mut row = seed.clone();
+                row.id.0 = i;
+                row.command_set_name = format!("CommandSet{}", i % 4);
+                row
+            })
+            .collect();
         frame.selected = frame.objects.iter().rev().map(|row| row.id).collect();
-        let linear = |frame: &PresentationFrame| {
-            let mut names = Vec::new();
-            for id in frame.selected.clone() {
-                if let Some(o) = frame.objects.iter().find(|o| {
-                    o.id == id && !o.destroyed && !o.sold && !o.unselectable && !o.masked
-                }) {
-                    names.push(o.command_set_name.clone());
+        let linear =
+            |frame: &PresentationFrame| {
+                let mut names = Vec::new();
+                for id in frame.selected.clone() {
+                    if let Some(o) = frame.objects.iter().find(|o| {
+                        o.id == id && !o.destroyed && !o.sold && !o.unselectable && !o.masked
+                    }) {
+                        names.push(o.command_set_name.clone());
+                    }
                 }
-            }
-            names
-        };
+                names
+            };
         assert_eq!(linear(&frame), frame.selected_command_set_names());
         let mut samples = [Vec::new(), Vec::new()];
         for round in 0..31 {
@@ -222,14 +481,17 @@ mod tests {
         for sample in &mut samples {
             sample.sort();
         }
-        eprintln!("1024 selected, median linear {:?}, indexed {:?}", samples[0][15], samples[1][15]);
+        eprintln!(
+            "1024 selected, median linear {:?}, indexed {:?}",
+            samples[0][15], samples[1][15]
+        );
     }
 
     #[test]
     fn stalled_worker_never_blocks_draw_or_publishes_into_the_next_draw() {
         let frame = crowd();
         let expected = frame.build_unit_render_inputs();
-        let ticket = Arc::new(OnceLock::new());
+        let ticket = Arc::new(Mutex::new(None));
         let late = Arc::downgrade(&ticket);
         *frame.render_memo.pending.lock() = Some(Pending {
             owner: Arc::downgrade(&frame),

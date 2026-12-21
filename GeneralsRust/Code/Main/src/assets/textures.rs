@@ -175,6 +175,8 @@ pub struct TextureManager {
     shared: Option<crate::assets::ww3d_asset_manager::SharedRetailContent>,
     /// texture key -> shared archive-entry key for textures adopted/published.
     shared_keys: HashMap<String, String>,
+    /// All archive uploads use the same filter and repeat modes on this device.
+    sampling: Option<(wgpu::Device, wgpu::Sampler)>,
     /// Cache of GPU textures
     gpu_cache: HashMap<String, GPUTexture>,
     /// Default white texture for fallback
@@ -284,6 +286,7 @@ impl TextureManager {
             raw_cache: HashMap::new(),
             shared: crate::assets::ww3d_asset_manager::SharedRetailContent::for_current_application(),
             shared_keys: HashMap::new(),
+            sampling: None,
             gpu_cache: HashMap::new(),
             default_texture_name: "default_white".to_string(),
             missing_assets: Default::default(),
@@ -296,6 +299,7 @@ impl TextureManager {
     /// Initialize with default textures
     pub fn init(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<()> {
         info!("Initializing texture manager");
+        self.prepare_device(device);
 
         // Create default MAGENTA texture for missing textures - MATCHES C++ MissingTexture class
         // C++ code uses 0x7FFF00FF which represents ARGB with:
@@ -366,6 +370,7 @@ impl TextureManager {
         queue: &wgpu::Queue,
         texture_name: &str,
     ) -> Result<&GPUTexture> {
+        self.ensure_device(device, queue)?;
         let texture_key = self.ensure_raw_texture_cached_sync(archive_system, texture_name, None)?;
 
         if texture_key == self.default_texture_name {
@@ -392,7 +397,7 @@ impl TextureManager {
         {
             return Err(anyhow!("Raw texture '{}' is not cached", texture_name));
         }
-        // Return cached texture if available.
+        self.ensure_device(device, queue)?;
         if self.gpu_cache.contains_key(&texture_key) {
             return Ok(self
                 .gpu_cache
@@ -653,6 +658,7 @@ impl TextureManager {
         texture_name: &str,
     ) -> &GPUTexture {
         let texture_key = self.resolved_cache_key_for_lookup(texture_name);
+        self.ensure_device(device, queue).expect("initialize fallback textures");
         let default_key = self.default_texture_name.clone();
 
         // Return cached texture if available
@@ -848,44 +854,69 @@ impl TextureManager {
     }
 
     /// Create GPU texture from raw data
+    fn ensure_device(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<()> {
+        match &self.sampling {
+            Some((owner, _)) if owner != device => return self.init(device, queue),
+            None => self.prepare_device(device),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn prepare_device(&mut self, device: &wgpu::Device) {
+        if let Some((owner, _)) = &self.sampling {
+            if owner == device {
+                return;
+            }
+            // A new device can reuse decoded bytes, never the old GPU views.
+            self.gpu_cache.clear();
+        }
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            address_mode_w: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
+        self.sampling = Some((device.clone(), sampler));
+    }
+
     fn create_gpu_texture(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         raw: &RawTexture,
     ) -> Result<GPUTexture> {
-        if let Some(compression) = raw.dds_compression {
-            let texture = ww3d_renderer_3d::texture_system::upload_dds_levels(
+        let texture = if let Some(compression) = raw.dds_compression {
+            ww3d_renderer_3d::texture_system::upload_dds_levels(
                 device, queue, &raw.name, raw.width, raw.height, raw.dds_levels.len() as u32,
                 compression, |level| raw.dds_level(level),
-            ).map_err(|e| anyhow!("DDS upload for '{}': {e}", raw.name))?;
-            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-            let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-                address_mode_u: wgpu::AddressMode::Repeat,
-                address_mode_v: wgpu::AddressMode::Repeat,
-                address_mode_w: wgpu::AddressMode::Repeat,
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Nearest,
-                mipmap_filter: wgpu::MipmapFilterMode::Nearest,
-                ..Default::default()
-            });
-            return Ok(GPUTexture { texture, view, sampler, width: raw.width, height: raw.height });
-        }
-
-        self.create_gpu_texture_from_rgba(
-            device, queue, &raw.name, raw.width, raw.height, &raw.data,
-        )
+            ).map_err(|e| anyhow!("DDS upload for '{}': {e}", raw.name))?
+        } else {
+            Self::upload_rgba(device, queue, &raw.name, raw.width, raw.height, &raw.data)?
+        };
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let (owner, sampler) = self.sampling.as_ref().expect("prepared texture device");
+        debug_assert_eq!(owner, device);
+        Ok(GPUTexture {
+            texture,
+            view,
+            sampler: sampler.clone(),
+            width: raw.width,
+            height: raw.height,
+        })
     }
 
-    fn create_gpu_texture_from_rgba(
-        &self,
+    fn upload_rgba(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         name: &str,
         width: u32,
         height: u32,
         rgba: &[u8],
-    ) -> Result<GPUTexture> {
+    ) -> Result<wgpu::Texture> {
         let expected_size = (width as usize)
             .saturating_mul(height as usize)
             .saturating_mul(4);
@@ -931,24 +962,7 @@ impl TextureManager {
             texture_size,
         );
 
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            address_mode_w: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Nearest,
-            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
-            ..Default::default()
-        });
-
-        Ok(GPUTexture {
-            texture,
-            view,
-            sampler,
-            width,
-            height,
-        })
+        Ok(texture)
     }
 
     fn parse_tga(&self, data: &[u8], name: String) -> Result<RawTexture> {
@@ -1506,6 +1520,18 @@ mod tests {
         assert_eq!(first.format(), wgpu::TextureFormat::Rgba8Unorm);
         assert_eq!(manager.raw_cache["skin.dds"].data.as_ptr(), blocks);
         assert_eq!(manager.gpu_cache.len(), 1);
+        let sampler = manager.gpu_cache["skin.dds"].sampler.clone();
+        manager.init(&device, &queue).unwrap();
+        assert_eq!(sampler, manager.get_default_texture().sampler);
+        assert_ne!(first, manager.get_default_texture().texture);
+        let other_adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+            .expect("second texture adapter");
+        let (other, other_queue) = pollster::block_on(other_adapter.request_device(&wgpu::DeviceDescriptor::default()))
+            .expect("second texture device");
+        let rebuilt = manager.gpu_texture_for_cached_raw(&other, &other_queue, "skin.dds").unwrap();
+        assert_ne!(first, rebuilt.texture);
+        assert_ne!(sampler, manager.get_default_texture().sampler);
+        assert_eq!(manager.raw_cache["skin.dds"].data.as_ptr(), blocks);
         assert!(manager.gpu_texture_for_cached_raw(&device, &queue, "missing.dds").is_err());
     }
 }

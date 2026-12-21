@@ -69,6 +69,10 @@ impl PartialEq for FrameObjects {
 }
 
 impl FrameObjects {
+    pub(super) fn into_unique_rows(self) -> Option<Vec<RenderableObject>> {
+        std::sync::Arc::into_inner(self.0).map(|published| published.rows)
+    }
+
     fn index_by_id(&self) -> &IdIndex {
         self.0.index.get_or_init(|| {
             let mut index = IdIndex::with_capacity_and_hasher(self.len(), Default::default());

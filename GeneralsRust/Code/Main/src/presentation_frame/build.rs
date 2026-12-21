@@ -438,7 +438,7 @@ impl PresentationFrame {
     /// Completed health and construction receipts are captured in the frame.
     pub fn try_build_from_logic(logic: &mut GameLogic, local_player_id: u32) -> Result<Self, String> {
         let camera_fade = super::camera_fade::freeze_camera_fade(logic)?;
-        let mut frame = Self::freeze_world(logic, local_player_id, None, Vec::new(), camera_fade);
+        let mut frame = Self::freeze_world(logic, local_player_id, None, Vec::new(), camera_fade, Default::default());
         frame.freeze_drawable_status_tints_from_logic(logic);
         Ok(frame)
     }
@@ -451,6 +451,16 @@ impl PresentationFrame {
         runtime_heightmap: Option<std::sync::Arc<PresentationRuntimeHeightmap>>,
         with_victory: bool,
     ) -> Result<Self, String> {
+        Self::try_publish_into(logic, local_player_id, runtime_heightmap, with_victory, Default::default())
+    }
+
+    pub(crate) fn try_publish_into(
+        logic: &mut GameLogic,
+        local_player_id: u32,
+        runtime_heightmap: Option<std::sync::Arc<PresentationRuntimeHeightmap>>,
+        with_victory: bool,
+        storage: super::render_worker::SnapshotStorage,
+    ) -> Result<Self, String> {
         let camera_fade = super::camera_fade::freeze_camera_fade(logic)?;
         // GameLogic.cpp owns victory and killPlayer in the logic step.
         let victory = with_victory.then(|| logic.current_victory_observation());
@@ -461,6 +471,7 @@ impl PresentationFrame {
             runtime_heightmap,
             discharges,
             camera_fade,
+            storage,
         );
         if let Some(victory) = victory {
             frame.freeze_victory(logic, victory);
@@ -528,6 +539,7 @@ impl PresentationFrame {
         runtime_heightmap: Option<std::sync::Arc<PresentationRuntimeHeightmap>>,
         discharges: Vec<crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeEvent>,
         camera_fade: PresentationCameraFade,
+        storage: super::render_worker::SnapshotStorage,
     ) -> Self {
         let mut lists = std::mem::take(&mut logic.snapshot_lists);
         let mut rider_change_rosters = RiderChangeRosters::default();
@@ -715,8 +727,11 @@ impl PresentationFrame {
         };
         let frame_object_upper = frozen_object_shrouds.len();
         let weapon_ready_time_seconds = logic_frame as f32 / 30.0;
-        let mut objects = Vec::with_capacity(frame_object_upper);
-        let mut direct_host_drawables = Vec::with_capacity(frame_object_upper);
+        let mut objects = storage.objects;
+        let mut direct_host_drawables = storage.drawables;
+        debug_assert!(objects.is_empty() && direct_host_drawables.is_empty());
+        objects.reserve(frame_object_upper);
+        direct_host_drawables.reserve(frame_object_upper);
         let mut native_ghost_scale_sources = std::collections::HashMap::with_capacity(ghost_capacity);
         let mut object_poses = std::collections::HashMap::with_capacity(pose_capacity);
         let mut beacon_templates = game_engine::common::fast_hash::FxHashMap::default();

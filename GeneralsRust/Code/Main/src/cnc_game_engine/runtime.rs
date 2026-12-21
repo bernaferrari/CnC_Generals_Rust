@@ -17,6 +17,7 @@ use std::time::Duration;
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct RuntimeUpdateTimings {
     pub(super) fixed_logic: Duration,
+    pub(super) submit_wait: Duration,
     pub(super) publish_frame: Duration,
     pub(super) snapshot_build: Duration,
     pub(super) client_shell: Duration,
@@ -708,6 +709,7 @@ impl RuntimeHostBridge {
         if let Some(timings) = snapshot.host_update_timings {
             for (key, duration) in [
                 ("host_fixed_logic_ms", timings.fixed_logic),
+                ("host_submit_wait_ms", timings.submit_wait),
                 ("host_publish_frame_ms", timings.publish_frame),
                 ("host_snapshot_build_ms", timings.snapshot_build),
                 ("host_client_shell_ms", timings.client_shell),

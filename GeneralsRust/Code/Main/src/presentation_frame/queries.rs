@@ -291,6 +291,15 @@ impl PresentationFrame {
     }
 
     pub(super) fn project_unit_rows(&self, cancelled: impl Fn() -> bool) -> Option<Vec<UnitRenderInput>> {
+        self.project_unit_rows_into(Vec::new(), cancelled)
+    }
+
+    pub(super) fn project_unit_rows_into(
+        &self,
+        mut inputs: Vec<UnitRenderInput>,
+        cancelled: impl Fn() -> bool,
+    ) -> Option<Vec<UnitRenderInput>> {
+        debug_assert!(inputs.is_empty());
         // Wave 502: stealth mesh residual from frozen presentation only.
         // Skip passengers enclosed by their containers.
         // C++ StealthUpdate computes a viewer-relative look. Invisible
@@ -444,7 +453,7 @@ impl PresentationFrame {
             input.shadow = shadows.resolve(object, direct, input.presentation_opacity);
             input
         };
-        let mut inputs = Vec::with_capacity(self.objects.len().max(residents.len()));
+        inputs.reserve(self.objects.len().max(residents.len()));
         for (index, object) in self.drawable_objects().enumerate() {
             if index % 64 == 0 && cancelled() {
                 return None;
@@ -666,7 +675,13 @@ impl PresentationFrame {
     /// A missile retained in the drawable roster already has a mesh owner.
     /// Leave the public flight and visibility records intact for other clients.
     pub(crate) fn standalone_projectile_render_inputs(&self) -> Vec<ProjectileRenderInput> {
-        let mut inputs = self.projectile_render_inputs();
+        self.filter_standalone_projectiles(self.projectile_render_inputs())
+    }
+
+    pub(super) fn filter_standalone_projectiles(
+        &self,
+        mut inputs: Vec<ProjectileRenderInput>,
+    ) -> Vec<ProjectileRenderInput> {
         if !inputs.is_empty() {
             // Only index the few flying IDs, even in large battles.
             let mut standalone: game_engine::common::fast_hash::FxHashSet<_> =
