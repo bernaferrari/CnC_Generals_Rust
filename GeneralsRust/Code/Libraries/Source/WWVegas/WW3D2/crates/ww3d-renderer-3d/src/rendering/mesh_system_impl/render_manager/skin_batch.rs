@@ -321,14 +321,7 @@ impl MeshRenderManager {
         let (visibility_alpha, visibility_falloff, is_explored) =
             template_mesh.frozen_fow_visibility().model_uniform_values();
 
-        resources.set_vertex_buffer(render_pass, 0, Arc::clone(&prepared.vertex_buffer));
-        if let Some(index_buffer) = prepared.index_buffer.as_ref() {
-            resources.set_index_buffer(
-                render_pass,
-                Arc::clone(index_buffer),
-                wgpu::IndexFormat::Uint32,
-            );
-        }
+        resources.bind_geometry(render_pass, &prepared);
 
         let gpu = Arc::clone(&self.gpu_device);
         let result = (|| {

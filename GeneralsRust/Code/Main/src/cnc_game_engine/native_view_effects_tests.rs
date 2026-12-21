@@ -2186,8 +2186,8 @@ End
         pipeline.set_presentation_frame(Some(frame));
         let mut receiver = super::native_frame_receiver::NativeFrameReceiver {
             ground: &Default::default(),
-            view: &mut world.session_view,
-            terrain: world.world_services.terrain(),
+            view: super::native_frame_receiver::DrawView::take(&mut world.session_view),
+            terrain: super::native_frame_receiver::DrawTerrain::capture(world.world_services.terrain()),
             shroud: None,
             feedback: Default::default(),
             drawables,
@@ -2203,6 +2203,7 @@ End
             &mut graphics, &mut bridge, &Mat4::IDENTITY, &Mat4::IDENTITY, Vec3::ZERO,
             0., false, 0, false, &mut receiver, vec![], None, &snow, Vec2::ZERO, clock, None,
         ).unwrap();
+        receiver.view.finish(&mut world.session_view);
         let active_systems: Vec<_> = receiver.drawables.particle_systems().draw_particle_systems()
             .into_iter().filter(|system| !system.is_destroyed()).collect();
         let saved = pipeline.capture_client_drawable_snapshot(&visual_world);

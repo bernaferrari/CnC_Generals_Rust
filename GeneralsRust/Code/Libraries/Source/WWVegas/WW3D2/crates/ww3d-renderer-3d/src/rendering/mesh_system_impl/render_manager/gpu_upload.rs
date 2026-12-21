@@ -10,7 +10,6 @@ use crate::texture_system::TextureClass;
 use glam::{Vec3, Vec4};
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
-use wgpu::util::DeviceExt;
 use wgpu::{
     Origin3d, TexelCopyBufferLayout, TexelCopyTextureInfo, TextureDescriptor, TextureDimension,
     TextureFormat, TextureUsages, TextureViewDescriptor, TextureViewDimension,
@@ -25,8 +24,10 @@ pub(crate) const MISSING_TEXTURE_PIXEL: [u8; 4] = [255, 0, 255, 255];
 pub struct PreparedMeshModel {
     pub(super) rounded_stone: Option<Arc<PreparedMeshModel>>,
     pub(super) stone_mask: u32,
-    pub(super) vertex_buffer: Arc<wgpu::Buffer>,
-    pub(super) index_buffer: Option<Arc<wgpu::Buffer>>,
+    /// Immutable vertices followed by tightly packed u32 indices. Both
+    /// streams have one lifetime, one upload and one binding identity.
+    pub(super) geometry: Arc<wgpu::Buffer>,
+    pub(super) vertex_bytes: u64,
     pub(super) vertex_count: u32,
     pub(super) index_count: u32,
     pub(super) material_passes: Vec<MaterialPassClass>,
@@ -34,8 +35,8 @@ pub struct PreparedMeshModel {
     pub(super) source_revision: u64,
     /// Index ranges for each material pass `(start_index, index_count)`.
     pub(super) pass_index_ranges: Vec<(u32, u32)>,
-    /// Model-space positions numbered like `vertex_buffer`, and the index
-    /// stream of `index_buffer`: the CPU geometry the sorting renderer's
+    /// Model-space positions and indices in the same order as the GPU
+    /// streams: the CPU geometry the sorting renderer's
     /// per-triangle depth sort reads (C++ sorting vertex/index buffers).
     pub(super) positions: Arc<[Vec3]>,
     pub(super) influences: Arc<[([u32; 4], [f32; 4])]>,
@@ -287,33 +288,23 @@ impl PreparedMeshModel {
                       stone_mask: u32,
                       material_passes: Vec<MaterialPassClass>,
                       pass_index_ranges: Vec<(u32, u32)>| {
-            let vertex_buffer = if vertex_data.is_empty() {
-                Arc::new(device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("Empty Mesh Vertex Buffer"),
-                    size: 4,
-                    usage: wgpu::BufferUsages::VERTEX,
-                    mapped_at_creation: false,
-                }))
-            } else {
-                Arc::new(
-                    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("Mesh Vertex Buffer"),
-                        contents: bytemuck::cast_slice(vertex_data),
-                        usage: wgpu::BufferUsages::VERTEX,
-                    }),
-                )
-            };
-
-            let (index_buffer, index_count) = if index_data.is_empty() {
-                (None, 0)
-            } else {
-                let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("Mesh Index Buffer"),
-                    contents: bytemuck::cast_slice(&index_data),
-                    usage: wgpu::BufferUsages::INDEX,
-                });
-                (Some(Arc::new(buffer)), index_data.len() as u32)
-            };
+            let vertices: &[u8] = bytemuck::cast_slice(vertex_data);
+            let indices: &[u8] = bytemuck::cast_slice(&index_data);
+            // f32 and u32 streams are naturally copy and index aligned.
+            // Keep one word for empty vertex bindings, as on the old path.
+            let vertex_bytes = vertices.len().max(4);
+            let geometry = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Mesh Geometry"),
+                size: (vertex_bytes + indices.len()) as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::INDEX,
+                mapped_at_creation: true,
+            });
+            {
+                let mut bytes = geometry.slice(..).get_mapped_range_mut().expect("new mapped mesh");
+                bytes.slice(..vertices.len()).copy_from_slice(vertices);
+                bytes.slice(vertex_bytes..).copy_from_slice(indices);
+            }
+            geometry.unmap();
             let positions: Arc<[Vec3]> = vertex_data
                 .chunks_exact(stride)
                 .map(Vec3::from_slice)
@@ -322,10 +313,10 @@ impl PreparedMeshModel {
             Self {
                 rounded_stone: None,
                 stone_mask,
-                vertex_buffer,
-                index_buffer,
+                geometry: Arc::new(geometry),
+                vertex_bytes: vertex_bytes as u64,
                 vertex_count: (vertex_data.len() / stride) as u32,
-                index_count,
+                index_count: index_data.len() as u32,
                 material_passes,
                 is_skinned,
                 source_revision: model.revision(),

@@ -73,7 +73,7 @@ impl WaterColumn {
 
 /// The trigger list owns lookup order. Its water handles are indexed by trigger ID.
 pub struct TerrainRegions {
-    trigger_areas: PolygonTriggerList,
+    trigger_areas: std::sync::Arc<PolygonTriggerList>,
     water_handles_by_trigger_id: HashMap<Int, WaterHandle>,
     grid_water_handle: WaterHandle,
     water_grid: WaterGridState,
@@ -90,7 +90,7 @@ pub struct TerrainRegions {
 impl Default for TerrainRegions {
     fn default() -> Self {
         Self {
-            trigger_areas: PolygonTriggerList::new(),
+            trigger_areas: PolygonTriggerList::new().into(),
             water_handles_by_trigger_id: HashMap::new(),
             grid_water_handle: WaterHandle::new(
                 WATER_GRID_NAME_CPP.into(),
@@ -117,7 +117,7 @@ impl TerrainRegions {
     }
 
     pub fn clear_triggers(&mut self) {
-        self.trigger_areas.clear();
+        self.triggers_mut().clear();
         self.water_handles_by_trigger_id.clear();
         self.bump_water_revision();
     }
@@ -135,7 +135,7 @@ impl TerrainRegions {
             self.grid_water_handle.get_current_height(),
             &mut self.water_handles_by_trigger_id,
         );
-        self.trigger_areas.add(trigger);
+        self.triggers_mut().add(trigger);
         self.bump_water_revision();
     }
 
@@ -144,7 +144,7 @@ impl TerrainRegions {
     }
 
     pub fn triggers_mut(&mut self) -> &mut PolygonTriggerList {
-        &mut self.trigger_areas
+        std::sync::Arc::make_mut(&mut self.trigger_areas)
     }
 
     pub fn reset(&mut self) {
@@ -292,6 +292,10 @@ impl TerrainRegions {
         }
     }
 
+    pub fn water_polygons(&self) -> WaterPolygons {
+        WaterPolygons(self.trigger_areas.clone())
+    }
+
     /// The W3D wake uses the receiving polygon table and the rendered water grid.
     /// It needs the selected surface height, without a ground height lookup.
     pub fn water_surface_height_with_visual_grid(
@@ -300,10 +304,7 @@ impl TerrainRegions {
         y: f32,
         visual_grid_height: impl FnOnce() -> Option<f32>,
     ) -> Option<f32> {
-        let height = match self.water_surface_at(x, y, visual_grid_height)? {
-            WaterSurface::Grid(height) | WaterSurface::Polygon { height, .. } => height,
-        };
-        Some(height)
+        self.water_polygons().water_surface_height_with_visual_grid(x, y, visual_grid_height)
     }
 
     fn water_surface_at(
@@ -312,25 +313,7 @@ impl TerrainRegions {
         y: f32,
         grid_height: impl FnOnce() -> Option<f32>,
     ) -> Option<WaterSurface> {
-        let query = ICoord3D::new((x + 0.5).floor() as Int, (y + 0.5).floor() as Int, 0);
-        // Point-in-polygon tests cost per trigger per query; with no water
-        // areas at all the polygon select below is exactly the grid fallback.
-        if !self.trigger_areas.get_triggers().iter().any(|t| t.is_water_area()) {
-            return select_water_surface(std::iter::empty(), grid_height);
-        }
-        let polygons = self
-            .trigger_areas
-            .get_triggers()
-            .iter()
-            .filter_map(|trigger| {
-                if trigger.is_water_area() && trigger.point_in_trigger_int(&query) {
-                    let point = trigger.get_point(0)?;
-                    Some((trigger.get_id(), point.z as f32))
-                } else {
-                    None
-                }
-            });
-        select_water_surface(polygons, grid_height)
+        select_at(&self.trigger_areas, x, y, grid_height)
     }
 
     /// Get water handle by name
@@ -384,7 +367,7 @@ impl TerrainRegions {
         trigger_id: Int,
         height: f32,
     ) -> Option<(AsciiString, Region3D)> {
-        let trigger = self.trigger_areas.get_by_id_mut(trigger_id)?;
+        let trigger = self.triggers_mut().get_by_id_mut(trigger_id)?;
         if !trigger.is_water_area() {
             return None;
         }
@@ -407,7 +390,7 @@ impl TerrainRegions {
         water_name: &AsciiString,
         height: f32,
     ) -> Option<(Int, AsciiString, Region3D)> {
-        let trigger = self.trigger_areas.get_by_name_mut(water_name.as_str())?;
+        let trigger = self.triggers_mut().get_by_name_mut(water_name.as_str())?;
         if !trigger.is_water_area() {
             return None;
         }
@@ -626,7 +609,7 @@ impl TerrainRegions {
         let transitions = WaterTransitions::from_snapshot(entries, |entry| {
             self.validate_restored_water_transition(entry)
         })?;
-        let changed = self.trigger_areas.restore_water_elevations(elevations)?;
+        let changed = self.triggers_mut().restore_water_elevations(elevations)?;
         if changed {
             self.rebuild_polygon_water_handles();
             self.bump_water_revision();
@@ -713,4 +696,49 @@ impl TerrainRegions {
     pub fn finish_dynamic_water(&mut self, index: usize, terminal: bool) {
         self.water_to_update.finish(index, terminal);
     }
+}
+
+/// Immutable polygon table for the visual grid. No transition timers, water
+/// simulation or mutable world handles cross the frame boundary.
+#[derive(Clone)]
+pub struct WaterPolygons(std::sync::Arc<PolygonTriggerList>);
+
+impl WaterPolygons {
+    /// The W3D wake uses the receiving polygon table and the rendered water grid.
+    /// It needs the selected surface height, without a ground height lookup.
+    pub fn water_surface_height_with_visual_grid(
+        &self,
+        x: f32,
+        y: f32,
+        visual_grid_height: impl FnOnce() -> Option<f32>,
+    ) -> Option<f32> {
+        let height = match select_at(&self.0, x, y, visual_grid_height)? {
+            WaterSurface::Grid(height) | WaterSurface::Polygon { height, .. } => height,
+        };
+        Some(height)
+    }
+
+}
+
+fn select_at(
+    areas: &PolygonTriggerList,
+    x: f32,
+    y: f32,
+    grid_height: impl FnOnce() -> Option<f32>,
+) -> Option<WaterSurface> {
+    let query = ICoord3D::new((x + 0.5).floor() as Int, (y + 0.5).floor() as Int, 0);
+    // Point-in-polygon tests cost per trigger per query; with no water
+    // areas at all the polygon select below is exactly the grid fallback.
+    if !areas.get_triggers().iter().any(|t| t.is_water_area()) {
+        return select_water_surface(std::iter::empty(), grid_height);
+    }
+    let polygons = areas.get_triggers().iter().filter_map(|trigger| {
+        if trigger.is_water_area() && trigger.point_in_trigger_int(&query) {
+            let point = trigger.get_point(0)?;
+            Some((trigger.get_id(), point.z as f32))
+        } else {
+            None
+        }
+    });
+    select_water_surface(polygons, grid_height)
 }

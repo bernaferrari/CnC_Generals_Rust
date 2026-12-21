@@ -450,6 +450,16 @@ impl CnCGameEngine {
         // Client particle systems are created at their authored source point
         // (FXList.cpp:580-584); presentation frames only observe them.
         let mut pres = self.host_build_presentation(true)?;
+        // Snapshot extraction is CPU-only. Let it run while the previous
+        // Metal frame is submitted. Fence before touching shared GPU resources.
+        #[cfg(target_os = "macos")]
+        {
+            let wait_start = self.runtime_host_update_timings.as_ref().map(|_| Instant::now());
+            self.ww3d.lock().wait_for_window_submit();
+            if let Some((timings, started)) = self.runtime_host_update_timings.as_mut().zip(wait_start) {
+                timings.submit_wait = started.elapsed();
+            }
+        }
         self.clear_completed_builder_sites(&pres);
         #[cfg(feature = "game_client")]
         if let Some(terrain) = self.render_pipeline.native_terrain_mut() {

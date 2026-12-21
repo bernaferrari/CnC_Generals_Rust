@@ -115,6 +115,23 @@ impl<T> PartialEq for SelectCache<T> {
 }
 
 impl ReceivingDrawModels {
+    /// A structure can spawn secondary meshes (scaffolds, cranes and
+    /// rubble) on a condition change, including during a transition.
+    pub(crate) fn structure_models(&self, weather: u128) -> impl Iterator<Item = &str> {
+        use crate::game_logic::host_enum_table_residual::{night_model_bit, snow_model_bit};
+        let excluded = ((1u128 << snow_model_bit()) | (1u128 << night_model_bit())) & !weather;
+        self.modules.as_slice().iter().flat_map(|module| &module.condition_states)
+            .filter_map(move |state| {
+                let crate::assets::ini_parser::AuthoredConditionModel::Named(name) = &state.model else {
+                    return None;
+                };
+                let masks = state.condition_set_masks();
+                (masks.is_empty() || masks.iter().flatten().any(|bits| bits & excluded == 0))
+                    .then_some(name.as_str())
+            })
+    }
+
+
     #[cfg(feature = "game_client")]
     pub(crate) fn model_draw_shadow_module_indices(&self) -> impl Iterator<Item = u32> + '_ {
         self.modules

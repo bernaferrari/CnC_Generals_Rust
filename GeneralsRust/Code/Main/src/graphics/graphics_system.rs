@@ -17,6 +17,7 @@ pub struct GraphicsSystem {
 
     // Model cache for pre-loaded W3D models - matches C++ ModelCache
     loaded_models: HashMap<String, Arc<W3DModel>>,
+    model_revision: u64,
 
     // Global lighting defaults (CPU state only; no GPU buffer consumes it)
     global_uniforms: GlobalUniforms,
@@ -90,6 +91,7 @@ impl GraphicsSystem {
             queue,
             color_format,
             loaded_models,
+            model_revision: 0,
             global_uniforms,
             frame_count: 0,
             triangles_rendered: 0,
@@ -146,11 +148,25 @@ impl GraphicsSystem {
     }
 
     /// Cache W3D model - equivalent to C++ ModelCache::CacheModel()
+    pub(crate) fn cache_model_aliases(&mut self, resolved: &str, alias: &str, model: &W3DModel) {
+        if !self.loaded_models.contains_key(resolved) {
+            self.cache_model(resolved.to_owned(), model.clone());
+        }
+        if alias != resolved && !self.loaded_models.contains_key(alias) {
+            self.loaded_models.insert(alias.to_owned(), self.loaded_models[resolved].clone());
+        }
+    }
+
     pub fn cache_model(&mut self, model_name: String, model: W3DModel) {
         // Match the legacy cache behavior more closely: cache the model structure now and let
         // the active render path materialize GPU bindings lazily when a mesh is actually drawn.
         self.loaded_models.insert(model_name, Arc::new(model));
+        self.model_revision += 1;
         // Note: Mesh buffer creation is handled by MeshRenderer when needed
+    }
+
+    pub(crate) fn model_revision(&self) -> u64 {
+        self.model_revision
     }
 
     /// Get cached model - equivalent to C++ ModelCache::GetModel()

@@ -16,7 +16,7 @@ pub use crate::terrain_los::{LOS_FUDGE, is_clear_line_of_sight};
 pub use crate::terrain_map::TerrainMap;
 pub use crate::terrain_ray::{TerrainHeightSamples, TerrainRayCast, source_height_cell_floor};
 pub use crate::terrain_regions::{
-    TerrainDynamicWaterSnapshotEntry, TerrainRegions, WaterColumn, WaterHandle, WaterHeightChange,
+    TerrainDynamicWaterSnapshotEntry, TerrainRegions, WaterPolygons, WaterColumn, WaterHandle, WaterHeightChange,
 };
 pub use crate::terrain_visual_archive::{
     PreparedTerrainVisual, capture_terrain_visual_archive, prepare_terrain_visual_archive,

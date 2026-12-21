@@ -810,8 +810,7 @@ mod model_retirement_tests {
     struct ModelResources {
         model: Weak<MeshModelClass>,
         prepared: Weak<PreparedMeshModel>,
-        vertices: Weak<wgpu::Buffer>,
-        indices: Weak<wgpu::Buffer>,
+        geometry: Weak<wgpu::Buffer>,
         positions: Weak<[Vec3]>,
         cpu_indices: Weak<[u32]>,
         material: Weak<VertexMaterialClass>,
@@ -824,11 +823,11 @@ mod model_retirement_tests {
             let (owner, prepared) = &renderer.mesh_render_manager.preparedmodels[&key];
             assert!(Weak::ptr_eq(owner, &Arc::downgrade(model)));
             assert!(Weak::ptr_eq(&renderer.registered_mesh_models[&key], owner));
+            assert_eq!(prepared.geometry.size(), prepared.vertex_bytes + 4 * u64::from(prepared.index_count));
             Self {
                 model: Arc::downgrade(model),
                 prepared: Arc::downgrade(prepared),
-                vertices: Arc::downgrade(&prepared.vertex_buffer),
-                indices: Arc::downgrade(prepared.index_buffer.as_ref().unwrap()),
+                geometry: Arc::downgrade(&prepared.geometry),
                 positions: Arc::downgrade(&prepared.positions),
                 cpu_indices: Arc::downgrade(&prepared.indices),
                 material: Arc::downgrade(prepared.material_passes[0].vertex_material.as_ref().unwrap()),
@@ -838,8 +837,7 @@ mod model_retirement_tests {
         fn assert_retired(&self) {
             assert!(self.model.upgrade().is_none(), "registry retained the source model");
             assert!(self.prepared.upgrade().is_none(), "prepared GPU cache retained the model");
-            assert!(self.vertices.upgrade().is_none(), "vertex buffer still owned");
-            assert!(self.indices.upgrade().is_none(), "index buffer still owned");
+            assert!(self.geometry.upgrade().is_none(), "geometry buffer still owned");
             assert!(self.positions.upgrade().is_none(), "prepared positions still owned");
             assert!(self.cpu_indices.upgrade().is_none(), "prepared indices still owned");
             assert!(self.material.upgrade().is_none(), "prepared material still owned");
@@ -916,7 +914,7 @@ mod model_retirement_tests {
             assert_eq!(renderer.mesh_render_manager.preparedmodels.len(), 1);
             let retained = ModelResources::observe(&renderer, &live);
             assert!(Weak::ptr_eq(&retained.prepared, &live_resources.prepared));
-            assert!(Weak::ptr_eq(&retained.vertices, &live_resources.vertices));
+            assert!(Weak::ptr_eq(&retained.geometry, &live_resources.geometry));
 
             let rebuilt = triangle(Vec4::new(0.0, 0.0, 1.0, 1.0));
             renderer.queue_mesh(Arc::clone(&rebuilt)).unwrap();

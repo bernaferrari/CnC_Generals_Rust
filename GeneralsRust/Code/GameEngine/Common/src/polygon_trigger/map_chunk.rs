@@ -135,6 +135,7 @@ fn default_water(id: PolygonTriggerId, [extent_x, extent_y]: [f32; 2]) -> Polygo
 }
 
 /// Polygon list with first-match ID and name lookups in authored order.
+#[derive(Clone)]
 pub struct PolygonTriggerList {
     triggers: Vec<PolygonTrigger>,
     id_index: HashMap<PolygonTriggerId, usize>,

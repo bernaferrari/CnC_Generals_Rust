@@ -48,12 +48,14 @@ type IdIndex = game_engine::common::fast_hash::FxHashMap<ObjectId, (usize, usize
 struct PublishedRows {
     rows: Vec<RenderableObject>,
     #[serde(skip)]
-    index: std::sync::OnceLock<IdIndex>,
+    index: std::sync::OnceLock<std::sync::Arc<IdIndex>>,
+    #[serde(skip)]
+    representatives: std::sync::OnceLock<std::sync::Arc<[usize]>>,
 }
 
 impl Clone for PublishedRows {
     fn clone(&self) -> Self {
-        Self { rows: self.rows.clone(), index: Default::default() }
+        Self { rows: self.rows.clone(), ..Default::default() }
     }
 }
 
@@ -73,13 +75,45 @@ impl FrameObjects {
         std::sync::Arc::into_inner(self.0).map(|published| published.rows)
     }
 
+    pub(super) fn inherit_index(&self, previous: &Self) {
+        if self.len() != previous.len() {
+            return;
+        }
+        let mut same_templates = true;
+        for (a, b) in self.iter().zip(previous) {
+            if a.id != b.id {
+                return;
+            }
+            same_templates &= a.is_unit == b.is_unit && a.is_structure == b.is_structure
+                && a.template_name == b.template_name;
+        }
+        if let Some(index) = previous.0.index.get() {
+            let _ = self.0.index.set(index.clone());
+        }
+        if same_templates && let Some(rows) = previous.0.representatives.get() {
+            let _ = self.0.representatives.set(rows.clone());
+        }
+    }
+
+    /// The renderer only needs one actor of each type to discover materials.
+    /// Keep first occurrence order so capped admission stays deterministic.
+    pub(crate) fn model_representatives(&self) -> &[usize] {
+        self.0.representatives.get_or_init(|| {
+            let mut seen = game_engine::common::fast_hash::FxHashMap::default();
+            self.iter().enumerate().filter_map(|(i, row)| {
+                ((row.is_unit || row.is_structure)
+                    && seen.insert(row.template_name.as_str(), ()).is_none()).then_some(i)
+            }).collect()
+        })
+    }
+
     fn index_by_id(&self) -> &IdIndex {
         self.0.index.get_or_init(|| {
             let mut index = IdIndex::with_capacity_and_hasher(self.len(), Default::default());
             for (i, row) in self.iter().enumerate() {
                 index.entry(row.id).or_insert((i, i)).1 = i;
             }
-            index
+            std::sync::Arc::new(index)
         })
     }
 
@@ -109,13 +143,14 @@ impl std::ops::DerefMut for FrameObjects {
     fn deref_mut(&mut self) -> &mut Self::Target {
         let published = std::sync::Arc::make_mut(&mut self.0);
         published.index.take();
+        published.representatives.take();
         &mut published.rows
     }
 }
 
 impl From<Vec<RenderableObject>> for FrameObjects {
     fn from(rows: Vec<RenderableObject>) -> Self {
-        Self(std::sync::Arc::new(PublishedRows { rows, index: Default::default() }))
+        Self(std::sync::Arc::new(PublishedRows { rows, ..Default::default() }))
     }
 }
 

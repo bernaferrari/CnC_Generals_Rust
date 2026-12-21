@@ -85,8 +85,11 @@ impl TerrainHeightMapSnapshot {
 }
 
 /// The complete bordered height grid and its per-instance cache identity.
+/// Frame readers share immutable samples. A terrain edit detaches only
+/// when an older view of the map is still being drawn.
+#[derive(Clone)]
 pub struct TerrainHeightMap {
-    map_data: Vec<u8>,
+    map_data: std::sync::Arc<Vec<u8>>,
     height_revision: u64,
     map_dx: i32,
     map_dy: i32,
@@ -94,20 +97,20 @@ pub struct TerrainHeightMap {
     map_min_z: f32,
     map_max_z: f32,
     border_size: i32,
-    cliff_state: CliffBitfield,
+    cliff_state: std::sync::Arc<CliffBitfield>,
 }
 
 impl Default for TerrainHeightMap {
     fn default() -> Self {
         Self {
-            map_data: Vec::new(),
+            map_data: Default::default(),
             height_revision: 0,
             map_dx: 0,
             map_dy: 0,
             map_min_z: 0.0,
             map_max_z: 1.0,
             border_size: 0,
-            cliff_state: CliffBitfield::new(),
+            cliff_state: Default::default(),
         }
     }
 }
@@ -200,7 +203,7 @@ impl TerrainHeightMap {
 
     fn replace_samples(&mut self, width: i32, height: i32, border: i32, samples: Vec<u8>) {
         self.bump_height_revision();
-        self.map_data = samples;
+        self.map_data = samples.into();
         self.map_dx = width;
         self.map_dy = height;
         self.border_size = border;
@@ -213,7 +216,7 @@ impl TerrainHeightMap {
             self.map_min_z = 0.0;
             self.map_max_z = 1.0;
         }
-        self.cliff_state
+        std::sync::Arc::make_mut(&mut self.cliff_state)
             .rebuild(&self.map_data, self.map_dx, self.map_dy);
     }
 
@@ -221,19 +224,19 @@ impl TerrainHeightMap {
     /// authored bitmap (WorldHeightMap.cpp:1083-1098). Runtime height edits
     /// still refresh cells from heights, matching C++ setCliffState callers.
     pub fn admit_authored_cliff_state(&mut self, bits: &[u8]) {
-        self.cliff_state
+        std::sync::Arc::make_mut(&mut self.cliff_state)
             .from_authored(bits, self.map_dx, self.map_dy);
     }
 
     pub fn clear(&mut self) {
         self.bump_height_revision();
-        self.map_data.clear();
+        self.map_data = Default::default();
         self.map_dx = 0;
         self.map_dy = 0;
         self.map_min_z = 0.0;
         self.map_max_z = 1.0;
         self.border_size = 0;
-        self.cliff_state.clear();
+        self.cliff_state = Default::default();
     }
 
     /// Receiving cache identity. It is never serialized.
@@ -271,7 +274,7 @@ impl TerrainHeightMap {
             width: self.map_dx,
             height: self.map_dy,
             border: self.border_size,
-            samples: self.map_data.clone(),
+            samples: self.map_data.as_ref().clone(),
         }))
     }
 
@@ -279,7 +282,7 @@ impl TerrainHeightMap {
         saved.validate()?;
         if self.extents() == (saved.width, saved.height)
             && self.border_size == saved.border
-            && self.map_data == saved.samples
+            && *self.map_data == saved.samples
         {
             return Ok(());
         }
@@ -665,13 +668,13 @@ impl TerrainHeightMap {
         if self.map_data[idx] as i32 > height {
             let accepted = height as u8;
             let changed = self.map_data[idx] != accepted;
-            self.map_data[idx] = accepted;
+            std::sync::Arc::make_mut(&mut self.map_data)[idx] = accepted;
             if changed {
                 self.bump_height_revision();
             }
             let grid_x = (idx % self.map_dx as usize) as i32;
             let grid_y = (idx / self.map_dx as usize) as i32;
-            self.cliff_state.refresh_vertex(
+            std::sync::Arc::make_mut(&mut self.cliff_state).refresh_vertex(
                 &self.map_data,
                 self.map_dx,
                 self.map_dy,

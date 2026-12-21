@@ -411,6 +411,31 @@ mod tests {
     }
 
     #[test]
+    fn consecutive_publications_share_stable_payloads_and_detach_changes() {
+        let mut logic = GameLogic::new();
+        let mut template = ThingTemplate::new("WorkerTank");
+        template.add_kind_of(KindOf::Vehicle);
+        template.set_authored_draw_models(Some("test_model"), &[]);
+        logic.templates.insert(template.name.clone(), template);
+        logic.create_object("WorkerTank", Team::USA, Vec3::ZERO).unwrap();
+        let first = PresentationFrame::try_publish_into(&mut logic, 0, None, false, Default::default(), None).unwrap();
+        let id = first.objects[0].id;
+        assert_eq!(first.objects.model_representatives(), &[0]);
+        assert!(first.objects.by_id(id).is_some());
+        logic.set_current_frame(1);
+        let mut next = PresentationFrame::try_publish_into(
+            &mut logic, 0, None, false, Default::default(), Some(&first),
+        ).unwrap();
+        assert!(std::ptr::eq(&*first.objects[0], &*next.objects[0]));
+        assert!(std::ptr::eq(&*first.objects[0], &*next.direct_host_drawables[0].object));
+        assert_eq!(first.objects.model_representatives().as_ptr(), next.objects.model_representatives().as_ptr());
+        next.objects[0].position.x = 11.;
+        next.objects[0].id.0 += 1;
+        assert!(next.objects.by_id(id).is_none());
+        assert_eq!(first.objects.by_id(id).unwrap().position, Vec3::ZERO);
+    }
+
+    #[test]
     fn frame_lookup_tracks_reorder_duplicates_and_detached_edits() {
         let mut rows = crowd().objects.clone();
         let id = rows[0].id;

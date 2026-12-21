@@ -411,7 +411,7 @@ impl MeshRenderManager {
             if prepared.material_passes.len() != 1
                 || prepared.material_passes[0].shader.blend_mode() != MaterialBlendMode::Opaque
                 || prepared.is_skinned
-                || prepared.index_buffer.is_none()
+                || prepared.index_count == 0
                 || prepared.rounded_stone.is_some()
                 || prepared.pass_index_ranges.is_empty()
             {
@@ -510,10 +510,7 @@ impl MeshRenderManager {
         let mesh_render_info = Self::render_info_for_mesh(mesh, render_info);
         let render_info = mesh_render_info.as_ref();
 
-        resources.set_vertex_buffer(render_pass, 0, Arc::clone(&prepared.vertex_buffer));
-        if let Some(index_buffer) = prepared.index_buffer.as_ref() {
-            resources.set_index_buffer(render_pass, Arc::clone(index_buffer), wgpu::IndexFormat::Uint32);
-        }
+        resources.bind_geometry(render_pass, &prepared);
 
         // Shared by every sorted material pass of this mesh instance.
         let mut sorted_skin_positions = None;
@@ -639,10 +636,7 @@ impl MeshRenderManager {
         };
         resources.set_bind_group(render_pass, 3, projected_group);
 
-        resources.set_vertex_buffer(render_pass, 0, Arc::clone(&prepared.vertex_buffer));
-        if let Some(index_buffer) = prepared.index_buffer.as_ref() {
-            resources.set_index_buffer(render_pass, Arc::clone(index_buffer), wgpu::IndexFormat::Uint32);
-        }
+        resources.bind_geometry(render_pass, &prepared);
 
         for pass in &prepared.material_passes {
             self.issue_draw_call(prepared, pass, render_pass, 1);

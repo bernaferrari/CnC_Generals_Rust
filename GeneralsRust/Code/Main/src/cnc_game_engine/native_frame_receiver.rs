@@ -13,10 +13,53 @@ pub(super) struct NativeFrameFeedback {
 
 type MapTerrain = std::sync::RwLock<gamelogic::terrain::TerrainLogic>;
 
+/// Read both layers from one map revision. Neither camera completion nor
+/// water track sampling takes a simulation lock during command encoding.
+pub(super) struct DrawTerrain {
+    height: generals_sim::terrain::TerrainHeightMap,
+    water: generals_sim::terrain::WaterPolygons,
+}
+
+impl DrawTerrain {
+    pub(super) fn capture(map: &MapTerrain) -> Self {
+        let map = crate::read_or_recover(map);
+        Self { height: map.height_map().clone(), water: map.regions().water_polygons() }
+    }
+}
+
+/// The renderer owns exactly the view registers it may advance. The
+/// simulation retains audio, scripted motion and all event queues.
+pub(super) struct DrawView {
+    camera: crate::presentation_frame::camera::SessionCamera,
+    target: Vec3,
+    impulse: Vec3,
+    filter: game_client::display::view_filter::ViewFilterState,
+    client_random: game_engine::common::random_value::RandomState,
+}
+
+impl DrawView {
+    pub(super) fn take(source: &mut crate::presentation_frame::SessionView) -> Self {
+        Self {
+            camera: std::mem::take(&mut source.camera),
+            target: source.target,
+            impulse: source.impulse.offset,
+            filter: source.filter.clone(),
+            client_random: source.client_random.clone(),
+        }
+    }
+
+    pub(super) fn finish(self, target: &mut crate::presentation_frame::SessionView) {
+        target.camera = self.camera;
+        target.target = self.target;
+        target.filter = self.filter;
+        target.client_random = self.client_random;
+    }
+}
+
 pub(super) struct NativeFrameReceiver<'a> {
     pub ground: &'a generals_sim::environment::EnvironmentField,
-    pub view: &'a mut crate::presentation_frame::SessionView,
-    pub terrain: &'a MapTerrain,
+    pub view: DrawView,
+    pub terrain: DrawTerrain,
     pub shroud: Option<&'a crate::fow_rendering::PresentationFowGrid>,
     pub feedback: NativeFrameFeedback,
     pub drawables: game_client::core::game_client::NativeDrawableOwner<'a>,
@@ -180,16 +223,13 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
         poses: &mut NativeInstalledPoseLoan<'_>,
         graphics: &mut GraphicsSystem,
     ) -> std::result::Result<FilterCameraMatrices, String> {
-        let terrain = self.terrain
-            .read()
-            .map_err(|_| "receiving filter LookAt terrain poisoned".to_owned())?;
         let mut camera = super::camera_filter::NativeFilterCameraContext {
             look_at_modes: self.look_at_modes,
             target: &mut self.view.target,
-            impulse: self.view.impulse.offset,
+            impulse: self.view.impulse,
             native: &mut self.view.camera,
             world_bounds: self.world_bounds,
-            terrain: terrain.height_map(),
+            terrain: &self.terrain.height,
         };
         let source = self.slave_source;
         let binding = self.slave_binding_key;
@@ -212,7 +252,7 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
         &self,
         visual: &mut game_client::terrain::terrain_visual::TerrainVisualImpl,
     ) -> game_client::terrain::TerrainResult<()> {
-        flush_receiving_water_tracks(self.terrain, visual)
+        flush_receiving_water_tracks(&self.terrain, visual)
     }
     fn complete_tree_cpu_draw(
         &mut self,
@@ -316,14 +356,11 @@ impl CnCGameEngine {
 }
 
 fn flush_receiving_water_tracks(
-    map: &MapTerrain,
+    map: &DrawTerrain,
     visual: &mut game_client::terrain::terrain_visual::TerrainVisualImpl,
 ) -> game_client::terrain::TerrainResult<()> {
     if visual.has_water_tracks_to_draw() {
-        let terrain = map.read().map_err(|_| {
-            game_client::terrain::TerrainError::WaterError("receiving map terrain poisoned".into())
-        })?;
-        visual.flush_water_tracks_with_regions(terrain.regions());
+        visual.flush_water_tracks_with_polygons(&map.water);
     } else {
         visual.flush_water_tracks();
     }

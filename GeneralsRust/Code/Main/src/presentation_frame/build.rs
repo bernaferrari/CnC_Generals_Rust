@@ -438,7 +438,7 @@ impl PresentationFrame {
     /// Completed health and construction receipts are captured in the frame.
     pub fn try_build_from_logic(logic: &mut GameLogic, local_player_id: u32) -> Result<Self, String> {
         let camera_fade = super::camera_fade::freeze_camera_fade(logic)?;
-        let mut frame = Self::freeze_world(logic, local_player_id, None, Vec::new(), camera_fade, Default::default());
+        let mut frame = Self::freeze_world(logic, local_player_id, None, Vec::new(), camera_fade, Default::default(), None);
         frame.freeze_drawable_status_tints_from_logic(logic);
         Ok(frame)
     }
@@ -451,7 +451,7 @@ impl PresentationFrame {
         runtime_heightmap: Option<std::sync::Arc<PresentationRuntimeHeightmap>>,
         with_victory: bool,
     ) -> Result<Self, String> {
-        Self::try_publish_into(logic, local_player_id, runtime_heightmap, with_victory, Default::default())
+        Self::try_publish_into(logic, local_player_id, runtime_heightmap, with_victory, Default::default(), None)
     }
 
     pub(crate) fn try_publish_into(
@@ -460,6 +460,7 @@ impl PresentationFrame {
         runtime_heightmap: Option<std::sync::Arc<PresentationRuntimeHeightmap>>,
         with_victory: bool,
         storage: super::render_worker::SnapshotStorage,
+        previous: Option<&Self>,
     ) -> Result<Self, String> {
         let camera_fade = super::camera_fade::freeze_camera_fade(logic)?;
         // GameLogic.cpp owns victory and killPlayer in the logic step.
@@ -472,11 +473,15 @@ impl PresentationFrame {
             discharges,
             camera_fade,
             storage,
+            previous,
         );
         if let Some(victory) = victory {
             frame.freeze_victory(logic, victory);
         }
         frame.freeze_drawable_status_tints_from_logic(logic);
+        if let Some(previous) = previous {
+            frame.objects.inherit_index(&previous.objects);
+        }
         Ok(frame)
     }
 
@@ -540,6 +545,7 @@ impl PresentationFrame {
         discharges: Vec<crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeEvent>,
         camera_fade: PresentationCameraFade,
         storage: super::render_worker::SnapshotStorage,
+        previous: Option<&Self>,
     ) -> Self {
         let mut lists = std::mem::take(&mut logic.snapshot_lists);
         let mut rider_change_rosters = RiderChangeRosters::default();
@@ -1056,7 +1062,7 @@ impl PresentationFrame {
             };
             let geom = obj.geometry_info();
             let (health_box_position, health_box_z_offset) = obj.health_box_anchor();
-            let mut renderable = RenderableObject::from(RenderableObjectData {
+            let mut renderable = RenderableObjectData {
                 receiving_draw_models: template.receiving_draw_models(),
                 draw_playback_identity: Some(draw_identity),
                 #[cfg(feature = "game_client")]
@@ -1604,9 +1610,10 @@ impl PresentationFrame {
                     obj.drawable_explicit_opacity
                 },
                 camo_heat_vision_opacity: obj.pending_second_material_pass().unwrap_or(0.0),
-            });
+            };
+            let prior = previous.and_then(|frame| frame.objects.get(objects.len()));
             if renderable.drawable_hidden {
-                objects.push(renderable);
+                objects.push(RenderableObject::publish(renderable, prior));
                 continue;
             }
             if shadow_type_bits != 0 {
@@ -1633,6 +1640,7 @@ impl PresentationFrame {
                     named,
                 };
             }
+            let renderable = RenderableObject::publish(renderable, prior);
             let visual_template_str = direct_host_visual_template_str(obj);
             let visual_mesh_scale =
                 direct_host_visual_mesh_scale(logic, obj, visual_template_str);

@@ -689,10 +689,11 @@ impl CnCGameEngine {
                         Ok(())
                     }
                 };
+            let terrain = super::native_frame_receiver::DrawTerrain::capture(self.game_logic.world_services.terrain());
             let mut receiver = super::native_frame_receiver::NativeFrameReceiver {
                 ground: self.world_environment.ground(),
-                view: &mut self.game_logic.session_view,
-                terrain: self.game_logic.world_services.terrain(),
+                view: super::native_frame_receiver::DrawView::take(&mut self.game_logic.session_view),
+                terrain,
                 shroud: self.last_presentation_frame.as_deref().map(|frame| frame.fow_grid()),
                 feedback: Default::default(),
                 drawables: scene_drawables,
@@ -722,7 +723,9 @@ impl CnCGameEngine {
                 presentation_logic_frame,
                 Some(&mut ui_overlay),
             );
-            (result, receiver.feedback)
+            let feedback = receiver.feedback;
+            receiver.view.finish(&mut self.game_logic.session_view);
+            (result, feedback)
         };
         #[cfg(feature = "game_client")]
         {

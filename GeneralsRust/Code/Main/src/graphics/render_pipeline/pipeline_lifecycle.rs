@@ -85,7 +85,7 @@ impl RenderPipeline {
             radar_terrain_colors_admitted_generation: 0,
             cached_lighting: Some(initial_lighting.clone()),
             cached_terrain_lighting: Some(initial_lighting),
-            last_startup_model_prewarm_signature: None,
+            model_warmup: Default::default(),
             hlod_aggregate_prewarm_attempts: HashSet::new(),
             render_items: Vec::new(),
             interpolation: Default::default(),
@@ -153,6 +153,8 @@ impl RenderPipeline {
             manager.clear_missing_model_cache();
         }
         self.template_fallback_texture_cache.clear();
+        self.model_warmup = Default::default();
+        self.hlod_aggregate_prewarm_attempts.clear();
         self.forward_pass.application_assets = Some(application_assets);
     }
 
@@ -415,6 +417,7 @@ impl RenderPipeline {
             self.view_filter_resources = Default::default();
         }
         self.hlod_aggregate_prewarm_attempts.clear();
+        self.model_warmup = Default::default();
     }
 
     #[inline]

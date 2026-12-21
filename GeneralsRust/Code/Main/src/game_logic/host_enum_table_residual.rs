@@ -601,7 +601,6 @@ pub fn attacking_model_bit() -> u32 {
     ModelConditionFlags::ATTACKING as u32
 }
 /// C++ MODELCONDITION_REALLYDAMAGED residual bit index.
-#[cfg(test)]
 pub fn reallydamaged_model_bit() -> u32 {
     ModelConditionFlags::REALLYDAMAGED as u32
 }
@@ -610,7 +609,6 @@ pub fn rubble_model_bit() -> u32 {
     ModelConditionFlags::RUBBLE as u32
 }
 /// C++ MODELCONDITION_DAMAGED residual bit index.
-#[cfg(test)]
 pub fn damaged_model_bit() -> u32 {
     ModelConditionFlags::DAMAGED as u32
 }

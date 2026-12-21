@@ -93,9 +93,7 @@ pub struct RenderPassResources {
     pub(super) last_skinned: Option<LastSkinnedBind>,
     buffers: Vec<Arc<wgpu::Buffer>>,
     command_state: ConsecutiveCommandState<wgpu::RenderPipeline, wgpu::BindGroup>,
-    // Slot zero and the index buffer are always bound as full slices.
-    vertex_zero: Option<Arc<wgpu::Buffer>>,
-    index: Option<(Arc<wgpu::Buffer>, wgpu::IndexFormat)>,
+    geometry: Option<Arc<wgpu::Buffer>>,
     /// Single CameraUniform slice staged once per render pass and shared across
     /// every mesh draw in that pass.
     pub(super) camera_slice: Option<FrameUniformSlice>,
@@ -167,47 +165,23 @@ impl RenderPassResources {
 
     fn invalidate_command_state(&mut self) {
         self.command_state = ConsecutiveCommandState::default();
-        self.vertex_zero = None;
-        self.index = None;
+        self.geometry = None;
     }
 
-    pub(super) fn set_vertex_buffer(
+    pub(super) fn bind_geometry(
         &mut self,
-        render_pass: &mut wgpu::RenderPass<'_>,
-        slot: u32,
-        buffer: Arc<wgpu::Buffer>,
+        pass: &mut wgpu::RenderPass<'_>,
+        model: &PreparedMeshModel,
     ) {
-        if slot == 0
-            && self
-                .vertex_zero
-                .as_ref()
-                .is_some_and(|old| Arc::ptr_eq(old, &buffer))
-        {
+        let buffer = &model.geometry;
+        if self.geometry.as_ref().is_some_and(|old| Arc::ptr_eq(old, buffer)) {
             return;
         }
-        render_pass.set_vertex_buffer(slot, buffer.slice(..));
-        if slot == 0 {
-            self.vertex_zero = Some(buffer);
-        } else {
-            self.buffers.push(buffer);
+        pass.set_vertex_buffer(0, buffer.slice(..model.vertex_bytes));
+        if model.index_count != 0 {
+            pass.set_index_buffer(buffer.slice(model.vertex_bytes..), wgpu::IndexFormat::Uint32);
         }
-    }
-
-    pub(super) fn set_index_buffer(
-        &mut self,
-        render_pass: &mut wgpu::RenderPass<'_>,
-        buffer: Arc<wgpu::Buffer>,
-        format: wgpu::IndexFormat,
-    ) {
-        if self
-            .index
-            .as_ref()
-            .is_some_and(|(old, kind)| *kind == format && Arc::ptr_eq(old, &buffer))
-        {
-            return;
-        }
-        render_pass.set_index_buffer(buffer.slice(..), format);
-        self.index = Some((buffer, format));
+        self.geometry = Some(buffer.clone());
     }
 
     pub(super) fn retain_buffer(&mut self, buffer: Arc<wgpu::Buffer>) {
@@ -772,7 +746,7 @@ impl MeshRenderManager {
             if let Some(batch) = resources.indirect_batch.filter(|batch| !batch.skinned) {
                 // Rigid GPU-culled indirect batch: pass 0 owns the whole index
                 // range the args were built from (batches are single-pass).
-                if pass.get_pass_index() == 0 && prepared.index_buffer.is_some()
+                if pass.get_pass_index() == 0 && prepared.index_count != 0
                     && let Some(indirect_buf) = self
                         .gpu_indirect
                         .as_ref()
@@ -811,12 +785,12 @@ impl MeshRenderManager {
             .get(pass_index)
             .copied()
             .unwrap_or((0, 0));
-        if prepared.index_buffer.is_none() || count < 3 {
+        if prepared.index_count == 0 || count < 3 {
             return;
         }
         self.sorting.insert_triangles(ww3d_gpu::SortingNode {
             state: ww3d_gpu::SortingState {
-                vertex_buffer: Arc::clone(&prepared.vertex_buffer),
+                vertex_buffer: Arc::clone(&prepared.geometry),
                 pipeline: Arc::clone(pipeline),
                 bind_groups,
                 bind_group_offsets,
@@ -848,7 +822,7 @@ impl MeshRenderManager {
         } else {
             (0, 0)
         };
-        if prepared.index_buffer.is_some() && count > 0 {
+        if prepared.index_count != 0 && count > 0 {
             render_pass.draw_indexed(start_index..start_index + count, 0, 0..instances);
             self.stats.draw_calls += 1;
             self.stats.triangles_rendered += count / 3 * instances;

@@ -10,6 +10,16 @@ use super::w3d_mesh_build::*;
 use super::*;
 
 impl W3DModel {
+    /// Mesh-local texture tables are independent of the optional model
+    /// table. Never append to that table: its offsets are material IDs.
+    pub(crate) fn texture_dependencies(&self) -> impl Iterator<Item = &str> {
+        self.texture_names.iter().chain(self.meshes.iter().flat_map(|mesh| {
+            mesh.texture_library.iter()
+                .chain(mesh.material.texture_name.iter())
+                .chain(mesh.per_pass_stage_texture_names.iter().flatten().flatten())
+        })).map(String::as_str)
+    }
+
     /// Constructor HTree pose for the exact HLOD, in source coordinates.
     pub(crate) fn tree_hlod_source_bind_pose(&self, hlod_index: usize) -> Option<Vec<[f32; 16]>> {
         let hlod = self.hlods.get(hlod_index)?;
@@ -1892,6 +1902,18 @@ mod hlod_named_htree_tests {
     use super::super::{
         W3DMesh, W3DModel, W3dHierarchy, W3dHlod, W3dHlodLod, W3dHlodSubObject, W3dPivot,
     };
+    #[test]
+    fn texture_dependencies_include_mesh_local_tables_without_changing_ids() {
+        let mut model = W3DModel::new("Factory".into());
+        let mut mesh = W3DMesh::new("Wall".into());
+        mesh.texture_library.push("roof.dds".into());
+        mesh.material.texture_name = Some("wall.dds".into());
+        mesh.per_pass_stage_texture_names.push(vec![vec!["detail.dds".into()]]);
+        model.meshes.push(mesh);
+        assert_eq!(model.texture_dependencies().collect::<Vec<_>>(), ["roof.dds", "wall.dds", "detail.dds"]);
+        assert!(model.texture_names.is_empty());
+    }
+
     fn test_pivot(name: &str, parent_idx: u32, translation: [f32; 3]) -> W3dPivot {
         W3dPivot {
             name: name.to_string(),

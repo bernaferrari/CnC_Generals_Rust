@@ -35,7 +35,7 @@ use super::render_item::{
     RenderItemBonePaletteSource, RenderItemOwner, house_color_from_argb,
 };
 use crate::assets::textures::RawTexture;
-use crate::assets::{ModelPrewarmStats, W3DMaterial, W3DModel};
+use crate::assets::{W3DMaterial, W3DModel};
 use ww3d_renderer_3d::RendererResult;
 use ww3d_renderer_3d::material_system::{MaterialPassClass, VertexMaterialClass};
 use ww3d_renderer_3d::rendering::mesh_system::MeshPassTextureProvider;
@@ -731,7 +731,7 @@ pub struct RenderPipeline {
     /// separate prevents object-scene lighting from being reused for terrain
     /// when the authored arrays differ.
     cached_terrain_lighting: Option<CachedLighting>,
-    last_startup_model_prewarm_signature: Option<String>,
+    model_warmup: pipeline_prewarm::ModelWarmup,
     /// Exact external HLOD aggregate identities already attempted by the
     /// bounded prewarm path. Collection itself must remain cache-only, and a
     /// missing source token must not cause archive I/O every rendered frame.

@@ -6,6 +6,26 @@ use game_engine::polygon_trigger::PolygonTrigger;
 use glam::{Mat4, Vec2, Vec3};
 
 #[test]
+fn draw_terrain_survives_edits_and_holds_no_world_lock() {
+    let world = GameLogic::new();
+    install_water_areas(&world, 25, 22);
+    let terrain = world.world_services.terrain();
+    terrain.write().unwrap().height_map_mut().admit(8, 8, 0, vec![9; 64]).unwrap();
+    let before = super::DrawTerrain::capture(terrain);
+    {
+        let mut map = terrain.try_write().unwrap();
+        map.regions_mut().clear_triggers();
+        map.height_map_mut().set_raw_map_height_with_effects(3, 3, 4, &mut |_| {});
+    }
+    let after = super::DrawTerrain::capture(terrain);
+    assert_eq!(before.height.get_raw_map_height(3, 3), 9);
+    assert_eq!(after.height.get_raw_map_height(3, 3), 4);
+    let sample = |map: &super::DrawTerrain| map.water.water_surface_height_with_visual_grid(100., 100., || None);
+    assert_eq!(sample(&before), Some(25.));
+    assert_eq!(sample(&after), None);
+}
+
+#[test]
 fn native_water_tracks_sample_the_receiving_polygon_and_visual_grid() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),
@@ -210,7 +230,7 @@ fn flush_native(world: &GameLogic, visual: &mut TerrainVisualImpl) {
             .update_native_after_tree_cpu_with_water_tracks(
                 motion,
                 Some(&receipt),
-                Some(&mut |visual| super::flush_receiving_water_tracks(world.world_services.terrain(), visual)),
+                Some(&mut |visual| super::flush_receiving_water_tracks(&super::DrawTerrain::capture(world.world_services.terrain()), visual)),
             )
             .unwrap();
     });
@@ -304,8 +324,8 @@ fn motion_blur_retained_scene_does_not_advance_the_receiving_wake() {
             let mut modes = crate::cnc_game_engine::mouse::LookAtHostModes::default();
             let mut receiver = super::NativeFrameReceiver {
                 ground: &Default::default(),
-                view: &mut world.session_view,
-                terrain: world.world_services.terrain(),
+                view: super::DrawView::take(&mut world.session_view),
+                terrain: super::DrawTerrain::capture(world.world_services.terrain()),
                 shroud: None,
                 feedback: Default::default(),
                 drawables: client.borrow_native_drawable_owner(),
@@ -337,6 +357,7 @@ fn motion_blur_retained_scene_does_not_advance_the_receiving_wake() {
                     None,
                 )
                 .unwrap();
+            receiver.view.finish(&mut world.session_view);
         });
         (elapsed(pipeline), engine.lock().last_frame_stats().render_passes)
     };

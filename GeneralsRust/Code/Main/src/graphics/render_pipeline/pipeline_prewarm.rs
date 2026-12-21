@@ -9,6 +9,15 @@
 )]
 use super::*;
 
+#[derive(Default)]
+pub(super) struct ModelWarmup {
+    signature: Option<String>,
+    weather: (bool, bool),
+    actors: HashSet<String>,
+    aggregate_revision: Option<u64>,
+}
+
+
 /// Match the exact first clip selected by the native W3D Draw owner.
 fn draw_animation_for_prewarm(draw: &crate::assets::AuthoredDrawModel) -> Option<&str> {
     if draw.model_key.trim().is_empty()
@@ -39,10 +48,17 @@ impl RenderPipeline {
             return 0;
         };
 
-        let mut requests = Vec::<(String, String)>::new();
+        let inputs = presentation.unit_render_inputs_shared();
+        let mut requests = Vec::new();
+        let mut visited = game_engine::common::fast_hash::FxHashMap::default();
         let mut seen = HashSet::new();
-        for input in presentation.unit_render_inputs_shared().iter() {
+        for input in inputs.iter() {
             if deferred_companion_budget.is_some() && !input.fow_visibility.should_render() {
+                continue;
+            }
+            // A whole formation usually shares a single selected draw list.
+            // Borrowed keys live only for the duration of this read.
+            if input.draw_models.is_empty() || visited.insert(input.draw_models.as_ptr(), ()).is_some() {
                 continue;
             }
             for draw_model in input.draw_models.iter() {
@@ -58,7 +74,7 @@ impl RenderPipeline {
                     identity.to_ascii_lowercase()
                 );
                 if seen.insert(request_key) {
-                    requests.push((draw_model.model_key.clone(), identity.to_string()));
+                    requests.push((draw_model.model_key.as_str(), identity));
                 }
             }
         }
@@ -80,15 +96,15 @@ impl RenderPipeline {
                 Some(limit) if companion_load_attempts == limit => break,
                 Some(_) => {
                     let model_key =
-                        crate::assets::mesh_asset_resolve::canonical_model_key(&model_key);
+                        crate::assets::mesh_asset_resolve::canonical_model_key(model_key);
                     if asset_manager
-                        .try_load_w3d_companion_for_cached_geometry(&model_key, &identity)
+                        .try_load_w3d_companion_for_cached_geometry(&model_key, identity)
                     {
                         companion_load_attempts += 1;
                     }
                 }
                 None => {
-                    asset_manager.prewarm_w3d_draw_animation_binding(&model_key, &identity);
+                    asset_manager.prewarm_w3d_draw_animation_binding(model_key, identity);
                 }
             }
         }
@@ -112,12 +128,17 @@ impl RenderPipeline {
     ) {
         const MAX_HLOD_AGGREGATE_PREWARM_TOKENS: usize = 96;
 
+        let revision = graphics_system.model_revision();
+        if self.model_warmup.aggregate_revision == Some(revision) {
+            return;
+        }
         let mut pending = VecDeque::new();
         for (_, model) in graphics_system.get_all_models() {
             pending
                 .extend(super::hlod_aggregate_render::aggregate_prototype_names_for_prewarm(model));
         }
         if pending.is_empty() {
+            self.model_warmup.aggregate_revision = Some(revision);
             return;
         }
 
@@ -211,6 +232,9 @@ impl RenderPipeline {
             }
         }
 
+        if attempted_now < MAX_HLOD_AGGREGATE_PREWARM_TOKENS {
+            self.model_warmup.aggregate_revision = Some(revision);
+        }
         if attempted_now > 0 {
             debug!(
                 "HLOD aggregate prewarm: attempted={} resolved={} remaining={} cap={}",
@@ -227,160 +251,104 @@ impl RenderPipeline {
         graphics_system: &mut GraphicsSystem,
         allow_sync_model_loads: bool,
     ) {
-        if self.forward_pass.application_assets.is_none() {
-            // Binding happens after pipeline construction; do not consume the
-            // map's prewarm signature before the receiving owner exists.
-            return;
-        }
-        // Presentation-only: map signature comes from frozen world_env.
-        let Some(pres) = self.presentation_frame.as_ref() else {
+        use crate::game_logic::host_enum_table_residual::{
+            damaged_model_bit, reallydamaged_model_bit, rubble_model_bit, night_model_bit, snow_model_bit,
+        };
+        let (Some(owner), Some(frame)) = (&self.forward_pass.application_assets, &self.presentation_frame) else {
             return;
         };
-        let map_name = pres.world_env.map_name.clone();
-        let signature = pres.world_env.prewarm_signature(pres.fow_shell_bypass);
-
-        if self
-            .last_startup_model_prewarm_signature
-            .as_deref()
-            .is_some_and(|prev| prev == signature)
-        {
+        let env = &frame.world_env;
+        let signature = env.prewarm_signature(frame.fow_shell_bypass);
+        let climate = (env.night_model_condition, env.is_snow);
+        let startup = self.model_warmup.signature.as_ref() != Some(&signature) || self.model_warmup.weather != climate;
+        let actors = frame.objects.model_representatives();
+        if !startup && actors.iter().all(|&i| self.model_warmup.actors.contains(&frame.objects[i].template_name)) {
             return;
         }
-
-        // Prefer frozen prewarm names from PresentationWorldEnv (capped list).
-        // When a presentation frame is installed, never re-query live map metadata
-        // (empty prewarm list is fail-closed: skip names rather than dual-read logic).
-        let template_names = &pres.world_env.prewarm_template_names;
-
-        let mut candidates: Vec<String> = Vec::new();
+        let Ok(mut assets) = owner.lock() else {
+            warn!("Model prewarm skipped: asset manager mutex poisoned");
+            return;
+        };
+        if startup {
+            self.model_warmup.actors.clear();
+            self.model_warmup.signature = Some(signature);
+            self.model_warmup.weather = climate;
+        }
+        let mut candidates = Vec::new();
+        let mut variants = Vec::new();
         let mut seen = HashSet::new();
-
-        if !template_names.is_empty() {
-            if let Some(asset_manager_arc) = self.forward_pass.application_assets.as_ref() {
-                if let Ok(asset_manager) = asset_manager_arc.lock() {
-                    for template_raw in template_names.iter() {
-                        let template = template_raw.trim();
-                        if template.is_empty() {
-                            continue;
-                        }
-                        if !Self::should_prewarm_startup_map_template(&asset_manager, template) {
-                            continue;
-                        }
-                        let key = template.to_ascii_lowercase();
-                        if seen.insert(key) {
-                            candidates.push(template.to_string());
-                        }
+        let mut add = |key: &str| {
+            if !key.trim().is_empty() && seen.insert(key.to_ascii_lowercase()) {
+                variants.push(key.to_owned());
+            }
+        };
+        // Mobile actors use the same damage selector as live draws.
+        // Buildings can also transition through secondary construction meshes.
+        let weather = (u128::from(env.night_model_condition) << night_model_bit())
+            | (u128::from(env.is_snow) << snow_model_bit());
+        let limit = match (startup, allow_sync_model_loads) {
+            (true, true) => 48,
+            (true, false) => 12,
+            (false, _) => 2,
+        };
+        for &index in actors {
+            let row = &frame.objects[index];
+            if self.model_warmup.actors.contains(&row.template_name) {
+                continue;
+            }
+            self.model_warmup.actors.insert(row.template_name.clone());
+            let Some(plan) = &row.receiving_draw_models else { continue };
+            if row.is_structure {
+                plan.structure_models(weather).for_each(&mut add);
+            } else {
+                for flags in [0, 1 << damaged_model_bit(), 1 << reallydamaged_model_bit(), 1 << rubble_model_bit()] {
+                    for draw in plan.select(weather | flags).iter() {
+                        add(&draw.model_key);
                     }
-                } else {
-                    warn!("Startup model prewarm skipped: asset manager mutex poisoned");
+                }
+            }
+            candidates.push(row.template_name.clone());
+            if candidates.len() == limit { break; }
+        }
+        if startup {
+            for name in env.prewarm_template_names.iter() {
+                if candidates.len() >= limit { break; }
+                let name = name.trim();
+                if !name.is_empty() && !self.model_warmup.actors.contains(name)
+                    && Self::should_prewarm_startup_map_template(&assets, name)
+                {
+                    candidates.push(name.to_owned());
                 }
             }
         }
-
-        let prewarm_limit = if allow_sync_model_loads { 48 } else { 12 };
-        candidates.truncate(prewarm_limit);
-        if candidates.is_empty() {
-            self.last_startup_model_prewarm_signature = Some(signature);
-            return;
-        }
-
-        let mut cached_to_graphics = 0usize;
-        let mut stats = ModelPrewarmStats::default();
-        let mut prewarm_texture_names: Vec<String> = Vec::new();
-
-        if let Some(asset_manager_arc) = self.forward_pass.application_assets.as_ref() {
-            match asset_manager_arc.lock() {
-                Ok(mut asset_manager) => {
-                    stats = asset_manager.prewarm_object_models_blocking(candidates.iter());
-                    // C++ loads every condition-state model of a used template up
-                    // front. Damage transitions mid-combat must not be the first
-                    // time a `_D`/`_E`/`_R` variant mesh or texture is fetched.
-                    let mut variant_names = Vec::new();
-                    let mut variant_seen = HashSet::new();
-                    for template in &candidates {
-                        let Some(definition) = asset_manager.get_object_definition(template) else {
-                            continue;
-                        };
-                        for module in &definition.draw_modules {
-                            for state in &module.condition_states {
-                                if let crate::assets::ini_parser::AuthoredConditionModel::Named(model) =
-                                    &state.model
-                                {
-                                    let key = model.to_ascii_lowercase();
-                                    if !model.trim().is_empty() && variant_seen.insert(key) {
-                                        variant_names.push(model.clone());
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if !variant_names.is_empty() {
-                        asset_manager.prewarm_object_models_blocking(variant_names.iter());
-                    }
-                    let mut texture_seen = HashSet::new();
-                    let mut collect_model_textures = |asset_manager: &crate::assets::AssetManager,
-                                                      name: &str| {
-                        if let Some(model) = asset_manager.get_cached_model(name) {
-                            for texture in &model.texture_names {
-                                let key = texture.to_ascii_lowercase();
-                                if !texture.trim().is_empty() && texture_seen.insert(key) {
-                                    prewarm_texture_names.push(texture.clone());
-                                }
-                            }
-                        }
-                    };
-                    for name in candidates.iter().chain(variant_names.iter()) {
-                        collect_model_textures(&asset_manager, name);
-                        if let Some(resolved) = asset_manager.get_model_for_object(name) {
-                            collect_model_textures(&asset_manager, &resolved);
-                        }
-                    }
-                    for name in &candidates {
-                        if let Some(model) = asset_manager.get_cached_model(name) {
-                            let resolved_name = asset_manager
-                                .get_model_for_object(name)
-                                .unwrap_or_else(|| name.clone());
-                            graphics_system.cache_model(resolved_name.clone(), model.clone());
-                            if resolved_name != *name {
-                                graphics_system.cache_model(name.clone(), model);
-                            }
-                            cached_to_graphics += 1;
-                        }
-                    }
-                    // Damage variants render through the same graphics cache.
-                    for name in &variant_names {
-                        if let Some(model) = asset_manager.get_cached_model(name) {
-                            graphics_system.cache_model(name.clone(), model);
-                        }
-                    }
-                }
-                Err(_) => {
-                    warn!("Startup model prewarm skipped: asset manager mutex poisoned");
+        let stats = assets.prewarm_object_models_blocking(candidates.iter());
+        assets.prewarm_object_models_blocking(variants.iter());
+        let mut textures = Vec::new();
+        let mut seen = HashSet::new();
+        for name in candidates.iter().chain(&variants) {
+            let resolved = assets.get_model_for_object(name).unwrap_or_else(|| name.clone());
+            let Some(model) = assets.get_cached_model_ref(&resolved).or_else(|| assets.get_cached_model_ref(name)) else {
+                continue;
+            };
+            for texture in model.texture_dependencies() {
+                if ForwardPass::is_valid_texture_name(texture) && seen.insert(texture.to_ascii_lowercase()) {
+                    textures.push(texture.to_owned());
                 }
             }
+            graphics_system.cache_model_aliases(&resolved, name, model);
         }
-        if !prewarm_texture_names.is_empty() {
-            if let Err(e) = self.prewarm_textures_blocking(prewarm_texture_names.iter()) {
+        drop(assets);
+        if startup {
+            info!("Startup model prewarm: map='{}' requested={} variants={} textures={}",
+                env.map_name, stats.requested, variants.len(), textures.len());
+            if let Err(e) = self.prewarm_textures_blocking(&textures) {
                 warn!("Startup texture prewarm failed: {e}");
             }
+        } else {
+            for texture in textures {
+                self.forward_pass.queue_texture_stream(&texture);
+            }
         }
-
-        info!(
-            "Startup model prewarm: map='{}' candidates={} requested={} cache_hits={} resolved={} missing={} graphics_cached={}",
-            if map_name.is_empty() {
-                "<unknown>"
-            } else {
-                &map_name
-            },
-            candidates.len(),
-            stats.requested,
-            stats.cache_hits,
-            stats.resolved,
-            stats.missing,
-            cached_to_graphics
-        );
-
-        self.last_startup_model_prewarm_signature = Some(signature);
     }
 
     pub(super) fn maybe_load_heightmap_hint_after_first_present(

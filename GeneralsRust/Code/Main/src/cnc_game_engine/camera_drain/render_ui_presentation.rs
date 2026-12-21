@@ -147,6 +147,7 @@ impl CnCGameEngine {
             runtime_heightmap,
             with_victory,
             self.render_pipeline.vacant_snapshot_storage(),
+            self.last_presentation_frame.as_deref(),
         )?;
         frame.apply_display_preferences(
             self.modern_setting("ModernHealth", 0),

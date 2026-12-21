@@ -777,7 +777,11 @@ impl TerrainVisualImpl {
 
     /// The receiving terrain logic selects the original polygon or visual grid.
     pub fn flush_water_tracks_with_regions(&mut self, regions: &generals_sim::terrain::TerrainRegions) {
-        self.flush_water_tracks_inner(Some(regions));
+        self.flush_water_tracks_with_polygons(&regions.water_polygons());
+    }
+
+    pub fn flush_water_tracks_with_polygons(&mut self, polygons: &generals_sim::terrain::WaterPolygons) {
+        self.flush_water_tracks_inner(Some(polygons));
     }
 
     pub fn has_water_tracks_to_draw(&self) -> bool {
@@ -786,9 +790,9 @@ impl TerrainVisualImpl {
             && !self.water_tracks.used_handles().is_empty()
     }
 
-    fn flush_water_tracks_inner(&mut self, regions: Option<&generals_sim::terrain::TerrainRegions>) {
+    fn flush_water_tracks_inner(&mut self, regions: Option<&generals_sim::terrain::WaterPolygons>) {
         struct SampledWaterHeight<'a> {
-            regions: Option<&'a generals_sim::terrain::TerrainRegions>,
+            regions: Option<&'a generals_sim::terrain::WaterPolygons>,
             water_y: f32,
             grid: Option<&'a WaterGridCpuState>,
             world_to_grid: std::cell::OnceCell<Mat4>,
