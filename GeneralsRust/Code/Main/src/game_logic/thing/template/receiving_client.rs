@@ -18,6 +18,7 @@ pub(crate) struct ReceivingClientTemplate {
     ai_source: Option<ReceivingAiSource>,
     spawn_behavior: Option<Arc<generals_sim::object::spawn_behavior::SpawnBehaviorDefinition>>,
     has_whole_player_auto_heal: bool,
+    pub(crate) has_fire_weapon_collide: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -564,9 +565,18 @@ impl ReceivingClientTemplate {
                 .downcast_ref::<generals_sim::object::auto_heal_behavior::AutoHealBehaviorModuleData>()
                 .is_some_and(|data| data.affects_whole_player && data.initially_active)
         });
+        // Most contacts involve units without a collision weapon.
+        // Keep only membership here. Its live data still belongs to the module.
+        let has_fire_weapon_collide = template.behavior_modules().iter().any(|entry| {
+            entry
+                .name
+                .as_str()
+                .eq_ignore_ascii_case("FireWeaponCollide")
+        });
         Self {
             #[cfg(feature = "game_client")]
             supply_draw: Self::freeze_supply_draw(template.draw_modules()),
+            has_fire_weapon_collide,
             definition: template,
             crate_collides,
             sticky_bomb_offset_z,

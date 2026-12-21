@@ -369,7 +369,13 @@ impl super::super::GameLogic {
         let Some(us) = self.objects.get(&self_id) else {
             return;
         };
-        if !us.is_alive() {
+        if !us
+            .get_template()
+            .receiving_client_template
+            .as_ref()
+            .is_some_and(|template| template.has_fire_weapon_collide)
+            || !us.is_alive()
+        {
             return;
         }
         let impact = (|| {

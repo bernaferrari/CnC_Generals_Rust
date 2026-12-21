@@ -1,6 +1,44 @@
 //! Immediate slave admission at the successful master-particle boundary.
 use super::*;
 
+/// Build only when a system retires. Restored and newly admitted links use
+/// the same lookup. Eviction may leave stale parent IDs, so check the actual
+/// particle before clearing a link. No index survives a tick or a restore.
+#[derive(Default)]
+pub(super) struct ControlLinks(Option<HashMap<ParticleSystemId, Vec<ParticleSystemId>>>);
+
+impl ControlLinks {
+    pub(super) fn attach(&mut self, parent: ParticleSystemId, child: ParticleSystemId) {
+        if let Some(index) = self.0.as_mut() {
+            index.entry(child).or_default().push(parent);
+        }
+    }
+
+    fn detach(&mut self, manager: &mut ParticleSystemManager, child: ParticleSystemId) {
+        let index = self.0.get_or_insert_with(|| {
+            let mut index = HashMap::<_, Vec<_>>::new();
+            for (&parent, system) in &manager.active_systems {
+                for particle in system.particles() {
+                    if let Some(controlled) = particle.controlled_system {
+                        index.entry(controlled).or_default().push(parent);
+                    }
+                }
+            }
+            index
+        });
+        let Some(parents) = index.remove(&child) else { return };
+        for parent in parents {
+            if let Some(system) = manager.active_systems.get_mut(&parent) {
+                for particle in system.particles_mut() {
+                    if particle.controlled_system == Some(child) {
+                        particle.controlled_system = None;
+                    }
+                }
+            }
+        }
+    }
+}
+
 impl ParticleSystemManager {
     /// Integrate this receiver's system at its original particle-update phase.
     /// Each removal releases its local borrow, performs controlled-emitter
@@ -80,9 +118,14 @@ impl ParticleSystemManager {
     }
 
     /// C++ destructor detaches links; explicit destroy's cascade is separate.
-    pub(super) fn retire_particle_system(&mut self, id: ParticleSystemId) {
+    pub(super) fn retire_particle_system(
+        &mut self,
+        id: ParticleSystemId,
+        links: &mut ControlLinks,
+    ) {
         let retired = self
-            .remove_active_system(id)
+            .active_systems
+            .remove(&id)
             .expect("retiring particle system is registered");
         debug_assert!(retired.particles().is_empty());
         if let Some(slave_id) = retired.slave_system_id() {
@@ -101,13 +144,7 @@ impl ParticleSystemManager {
                 }
             }
         }
-        for system in self.active_systems.values_mut() {
-            for particle in system.particles_mut() {
-                if particle.controlled_system == Some(id) {
-                    particle.controlled_system = None;
-                }
-            }
-        }
+        links.detach(self, id);
         self.system_count = self.active_systems.len();
     }
 

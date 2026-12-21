@@ -456,6 +456,15 @@ fn destroyed_empty_system_finishes_initial_delay_before_natural_retirement() {
 fn natural_controlled_emitter_retirement_detaches_actual_parent_particle() {
     crate::test_support::ensure_ambient_host();
     let mut manager = ParticleSystemManager::new();
+    // Seed the reverse lookup before any controlled emitter is created.
+    // Retiring many consecutive entries must not skip the appended child.
+    let expired = Arc::new(ParticleSystemTemplate::new("AlreadyDead".into()));
+    for _ in 0..128 {
+        let old = manager
+            .create_particle_system_with_random(&expired, false, &mut |lo, _| lo)
+            .unwrap();
+        manager.destroy_particle_system(old);
+    }
     let mut parent = ParticleSystemTemplate::new("ControlParent".into());
     parent.info_mut().priority = ParticlePriorityType::AlwaysRender;
     parent.info_mut().shader_type = ParticleShaderType::Alpha;
@@ -473,6 +482,7 @@ fn natural_controlled_emitter_retirement_detaches_actual_parent_particle() {
         .unwrap();
     manager.update(0, 1);
     assert_eq!(manager.active_system_count(), 1);
+    assert_eq!(manager.active_system_ids_in_order(), vec![id]);
     let parent = manager.find_particle_system(id).unwrap();
     assert_eq!(parent.particle_count(), 1);
     assert_eq!(parent.particles()[0].controlled_system, None);

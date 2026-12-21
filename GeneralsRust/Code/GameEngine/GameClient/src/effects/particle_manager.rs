@@ -823,17 +823,6 @@ impl ParticleSystemManager {
         self.active_system_order.clone()
     }
 
-    fn remove_active_system(&mut self, id: ParticleSystemId) -> Option<Box<ParticleSystem>> {
-        let removed = self.active_systems.remove(&id)?;
-        if let Some(index) = self
-            .active_system_order
-            .iter()
-            .position(|known| *known == id)
-        {
-            self.active_system_order.remove(index);
-        }
-        Some(removed)
-    }
 
     /// Create a particle system from template
     pub fn create_particle_system(
@@ -1117,9 +1106,13 @@ impl ParticleSystemManager {
 
         let runtime_owner = self.runtime_owner();
         // C++ per system: emit/createParticle then update those particles same frame.
+        // Constructors can append children to this same walk. Retire the
+        // actual system immediately and compact only the order list once.
+        let mut links = emission::ControlLinks::default();
         let mut next_system = 0;
         while next_system < self.active_system_order.len() {
             let id = self.active_system_order[next_system];
+            next_system += 1;
             let phase = {
                 let system = self
                     .active_systems
@@ -1170,11 +1163,10 @@ impl ParticleSystemManager {
             }
             match phase {
                 crate::effects::particle_system::FrameEmitPhase::Dead => {
-                    self.retire_particle_system(id);
+                    self.retire_particle_system(id, &mut links);
                     continue;
                 }
                 crate::effects::particle_system::FrameEmitPhase::Delayed => {
-                    next_system += 1;
                     continue;
                 }
                 crate::effects::particle_system::FrameEmitPhase::Emitted => {}
@@ -1280,6 +1272,7 @@ impl ParticleSystemManager {
                                     .find(|particle| particle.admission_ordinal == Some(admission))
                                     .expect("attached constructor cannot remove the admitted parent particle");
                                 parent.controlled_system = Some(att_id);
+                                links.attach(id, att_id);
                             }
                         }
                     }
@@ -1307,10 +1300,12 @@ impl ParticleSystemManager {
                 .expect("current particle system remains admitted")
                 .should_remove()
             {
-                self.retire_particle_system(id);
-            } else {
-                next_system += 1;
+                self.retire_particle_system(id, &mut links);
             }
+        }
+        if self.active_system_order.len() != self.active_systems.len() {
+            self.active_system_order
+                .retain(|id| self.active_systems.contains_key(id));
         }
 
         self.random_state = frame_random;
