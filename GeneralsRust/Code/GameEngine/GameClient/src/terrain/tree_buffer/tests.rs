@@ -88,6 +88,9 @@ mod tests {
         }
         forest.cull_trees(Vec3::Y, |bounds| bounds.center.x < 32.);
         assert_eq!(forest.visible_trees.as_ref().unwrap().len(), 32);
+        let standing = forest.caster_stamp().1;
+        forest.cull_trees(Vec3::X, |bounds| bounds.center.x < 32.);
+        assert_eq!(forest.caster_stamp().1, standing, "camera rotation kept the same casters");
         for tree in &mut forest.trees { tree.buffer_ndx = 0; }
         forest.tick_cpu(false, |_| panic!("stationary trees need no shroud"));
         assert!(forest.motion_trees.is_empty());
@@ -99,7 +102,9 @@ mod tests {
         assert_eq!(forest.trees[900].push_aside, 0.25);
         forest.tick_cpu(true, |_| unreachable!());
         assert_eq!(forest.pending_vertex_update_trees, [7]);
+        assert_eq!(forest.caster_stamp().1, standing, "push sway preserves the trunk shadow");
         forest.cull_trees(Vec3::Y, |bounds| bounds.center.x > 800.);
+        assert_ne!(forest.caster_stamp().1, standing);
         forest.tick_cpu(false, |_| unreachable!());
         assert_eq!(forest.pending_vertex_update_trees, [900]);
         for _ in 0..8 { forest.tick_cpu(false, |_| unreachable!()); }

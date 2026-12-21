@@ -278,6 +278,7 @@ impl DecalMeshCache {
 #[derive(Default)]
 struct TreeProjectedDecals {
     ready: bool,
+    observed: Option<(std::sync::Arc<()>, u64, bool)>,
     casters: Vec<(TreeDecalCaster, Vec3)>,
     sun_slope: Option<Vec2>,
     geometry_draw_window: Option<([i32; 2], [i32; 2])>,
@@ -696,8 +697,21 @@ impl TerrainVisualImpl {
         else {
             return;
         };
+        let active = enabled && decals.ready;
+        if active {
+            let (source, revision) = self.tree_buffer.caster_stamp();
+            if let Some((previous, pose, mode)) = &decals.observed
+                && std::sync::Arc::ptr_eq(previous, source)
+                && *pose == revision && *mode == enhanced
+            {
+                return;
+            }
+            decals.observed = Some((source.clone(), revision, enhanced));
+        } else {
+            decals.observed = None;
+        }
         let mut count = 0;
-        if enabled && decals.ready && !self.tree_buffer.tree_types().is_empty() {
+        if active {
             for caster in self.tree_buffer.posed_decal_casters(enhanced) {
                 match decals.casters.get_mut(count) {
                     Some(previous) if *previous == caster => {}

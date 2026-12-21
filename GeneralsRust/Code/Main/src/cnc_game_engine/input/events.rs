@@ -53,18 +53,29 @@ impl CnCGameEngine {
     }
 
     pub fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>) {
+        self.resize_with_surface(new_size, Some(new_size));
+    }
+
+    // The camera, HUD and hit tests live in window points. A supersampled
+    // backing texture can have a different aspect before the compositor fills
+    // the window. Only the renderer should see those backing dimensions.
+    pub(super) fn resize_with_surface(
+        &mut self,
+        new_size: winit::dpi::PhysicalSize<u32>,
+        surface: Option<winit::dpi::PhysicalSize<u32>>,
+    ) {
         if new_size.width > 0 && new_size.height > 0 {
             let (logical_w, logical_h) = super::types::logical_surface_extent_for_mode(
                 new_size,
                 self.window.scale_factor(),
                 self.runtime_host_headless,
             );
-            {
+            if let Some(surface) = surface {
                 let mut renderer = self.ww3d.lock();
                 if self.runtime_host_headless {
                     renderer.resize(logical_w, logical_h);
                 } else {
-                    renderer.resize(new_size.width, new_size.height);
+                    renderer.resize(surface.width, surface.height);
                 }
             }
 

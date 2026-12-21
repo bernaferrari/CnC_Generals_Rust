@@ -20,6 +20,21 @@ fn attachment_rect_scales_offset_and_size_without_changing_logical_hit_tests() {
     assert_eq!(viewport.pixel_rect(), (40.0, 30.0, 640.0, 400.0));
 }
 
+#[test]
+fn fixed_4k_attachment_preserves_window_pixel_aspect_through_live_resizes() {
+    let mut camera = SessionCamera::default();
+    for (width, height) in [(1920, 1080), (1920, 722), (860, 722), (860, 1200), (1920, 1080)] {
+        camera.resize_display(width, height).unwrap();
+        let (_, _, w, h) = camera.viewport.attachment_rect((3840, 2160));
+        let lens = camera.projection_matrix;
+        // The compositor maps the entire attachment into the window. Equal
+        // distances along camera right and up must cover equal screen pixels.
+        let dx = lens.x_axis.x * w * width as f32 / 3840.;
+        let dy = lens.y_axis.y * h * height as f32 / 2160.;
+        assert!((dx - dy).abs() < 0.002, "{width} x {height}: {dx} vs {dy}");
+    }
+}
+
 #[derive(Deserialize)]
 struct OriginalViewport {
     case: String,

@@ -28,6 +28,7 @@ impl W3DTreeBuffer {
             simulation_frame: None,
             visible_trees: Some(Vec::new()),
             sampled_relief: None,
+            casters: Default::default(),
             motion_trees: Default::default(),
             active_falls: Vec::new(),
             pending_landings: Vec::new(),
@@ -66,6 +67,7 @@ impl W3DTreeBuffer {
         let tree = self.trees.get_mut(index)?;
         // A raw edit may change either visibility or motion. Reclassify on
         // the next walk, including externally restored poses.
+        self.casters.changed();
         self.visible_trees = None;
         self.sampled_relief = None;
         self.motion_trees.insert(index);
@@ -74,6 +76,10 @@ impl W3DTreeBuffer {
 
     pub fn tree_types(&self) -> &[TreeTypeInfo] {
         &self.tree_types
+    }
+
+    pub(super) fn caster_stamp(&self) -> (&std::sync::Arc<()>, u64) {
+        (&self.birth.0, self.casters.0)
     }
 
     /// The authored casters in admission order, after view cull and before
@@ -186,6 +192,7 @@ impl W3DTreeBuffer {
             if tree.visible && tree.tree_type >= 0 {
                 let sink = field.map_or(0., |g| g.relief().sink_at(tree.location.truncate()));
                 if Self::settle_root(tree, sink) {
+                    self.casters.changed();
                     if self.last_motion_frame.is_some() && tree.buffer_ndx >= 0 {
                         self.pending_vertex_update_trees.push(index);
                         self.any_push_changed = true;
@@ -214,7 +221,10 @@ impl W3DTreeBuffer {
         self.sampled_relief = None;
         for tree in self.trees.iter_mut().filter(|t| t.tree_type >= 0) {
             let next = sink.map_or(0., |sink| sink(tree.location.truncate()));
-            self.anything_changed |= Self::settle_root(tree, next);
+            if Self::settle_root(tree, next) {
+                self.casters.changed();
+                self.anything_changed = true;
+            }
         }
     }
 
@@ -593,6 +603,7 @@ impl W3DTreeBuffer {
                 admitted.push(index);
             }
             if visible != tree.visible {
+                self.casters.changed();
                 tree.visible = visible;
                 self.anything_changed = true;
                 if visible {

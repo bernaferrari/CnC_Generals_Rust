@@ -1,5 +1,6 @@
 impl W3DTreeBuffer {
     pub fn clear_all_trees(&mut self) {
+        self.casters.changed();
         self.native_view = None;
         self.cpu_draw_generation = self.cpu_draw_generation.wrapping_add(1);
         self.last_motion_frame = None;
@@ -213,6 +214,7 @@ impl W3DTreeBuffer {
                 {
                     return true;
                 }
+                self.casters.changed();
                 self.sampled_relief = None;
                 self.trees[i].location = location;
                 self.trees[i].sin = angle.sin();
@@ -230,6 +232,7 @@ impl W3DTreeBuffer {
         for tree in &mut self.trees {
             if tree.drawable_id == drawable_id {
                 tree.location = Vec3::ZERO;
+                self.casters.changed();
                 tree.tree_type = DELETED_TREE_TYPE;
                 tree.bounds = TreeSphere::default();
                 self.anything_changed = true;
@@ -243,6 +246,7 @@ impl W3DTreeBuffer {
                 continue;
             }
             if geom.collides_with_tree_cylinder(tree.location) {
+                self.casters.changed();
                 tree.tree_type = DELETED_TREE_TYPE;
                 self.anything_changed = true;
             }

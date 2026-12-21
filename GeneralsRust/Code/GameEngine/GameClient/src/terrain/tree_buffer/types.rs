@@ -448,6 +448,21 @@ impl NativeTreeView {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+struct CasterRevision(u64);
+
+impl CasterRevision {
+    fn changed(&mut self) {
+        self.0 = self.0.wrapping_add(1);
+    }
+
+    fn pose_changed(&mut self, visible: bool) {
+        if visible {
+            self.changed();
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct W3DTreeBuffer {
     area_partition: Vec<i16>,
@@ -474,6 +489,9 @@ pub struct W3DTreeBuffer {
     visible_trees: Option<Vec<usize>>,
     // Outer None means the visible roots have changed since sampling.
     sampled_relief: Option<(Option<std::sync::Arc<()>>, u64)>,
+    // Changes to visible membership, root or trunk pose affect projected
+    // shadows. Shader sway and camera direction alone do not.
+    casters: CasterRevision,
     motion_trees: std::collections::BTreeSet<usize>,
     active_falls: Vec<usize>,
     pending_landings: Vec<usize>,

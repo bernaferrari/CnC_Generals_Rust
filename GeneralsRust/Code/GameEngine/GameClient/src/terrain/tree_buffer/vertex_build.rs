@@ -369,6 +369,7 @@ impl W3DTreeBuffer {
         self.trees[index].angular_accumulation = 0.0;
         self.trees[index].angular_velocity = topple_speed * data.initial_velocity_percent;
         self.trees[index].angular_acceleration = topple_speed * data.initial_accel_percent;
+        self.casters.pose_changed(self.trees[index].visible);
         self.trees[index].topple_state = W3DToppleState::Falling;
         self.motion_trees.insert(index);
         self.active_falls.push(index);

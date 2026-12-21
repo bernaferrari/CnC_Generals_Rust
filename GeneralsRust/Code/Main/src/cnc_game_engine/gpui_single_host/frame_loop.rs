@@ -85,7 +85,7 @@ impl GeneralsGpuiHostView {
             .max(1.0) as u32;
         // Benchmark a fixed backing surface independently of the display's
         // available desktop area. Only the opt-in crowd probe command sets it.
-        let (phys_w, phys_h) = if self.crowd_probe_4k {
+        let surface = if self.crowd_probe_4k {
             (3840, 2160)
         } else {
             (phys_w, phys_h)
@@ -162,13 +162,17 @@ impl GeneralsGpuiHostView {
             window.toggle_fullscreen();
         }
 
-        if scale_changed || (phys_w, phys_h) != self.last_physical_size {
+        let window_changed = scale_changed || (phys_w, phys_h) != self.last_physical_size;
+        if window_changed || surface != self.last_surface_size {
             self.last_physical_size = (phys_w, phys_h);
+            let surface_changed = surface != self.last_surface_size;
+            self.last_surface_size = surface;
             if let Some(engine) = self.engine.as_mut() {
                 let size = PhysicalSize::new(phys_w, phys_h);
                 let (w, h) = super::super::types::logical_surface_extent(size, scale);
                 self.layout_scale.resize(engine, (w as i32, h as i32));
-                engine.resize(size);
+                let target = surface_changed.then_some(PhysicalSize::new(surface.0, surface.1));
+                engine.resize_with_surface(size, target);
             }
         }
 
@@ -546,7 +550,10 @@ impl GeneralsGpuiHostView {
                     warn!("Engine render failed: {err:#}");
                     match err.downcast_ref::<ww3d_gpu::GpuError>() {
                         Some(ww3d_gpu::GpuError::SurfaceLost) => {
-                            engine.resize(PhysicalSize::new(phys_w, phys_h));
+                            engine.resize_with_surface(
+                                PhysicalSize::new(phys_w, phys_h),
+                                Some(PhysicalSize::new(surface.0, surface.1)),
+                            );
                         }
                         Some(ww3d_gpu::GpuError::OutOfMemory) => {
                             self.init_error = Some(format!("{err:#}"));

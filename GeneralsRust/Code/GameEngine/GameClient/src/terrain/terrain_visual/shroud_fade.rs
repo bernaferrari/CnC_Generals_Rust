@@ -29,13 +29,27 @@ pub(super) fn wanted(shroud_enabled: bool, surface_detail_flags: u8) -> bool {
     shroud_enabled && surface_detail_flags != 0
 }
 
-/// One step of the per-cell approach. Never overshoots and is exact at rest.
-pub(super) fn approach(shown: f32, target: u8, dt: f32) -> f32 {
-    let goal = f32::from(target);
-    let dt = if dt.is_finite() { dt.max(0.) } else { 0. };
-    let tau = if goal > shown { REVEAL_SECONDS } else { FOG_SECONDS };
-    let next = shown + (goal - shown) * (1. - (-dt / tau).exp());
-    if (goal - next).abs() < SETTLE_LEVELS { goal } else { next }
+// Two rates per frame, shared by every changing cell.
+struct FadeStep {
+    reveal: f32,
+    fog: f32,
+}
+
+impl FadeStep {
+    fn new(dt: f32) -> Self {
+        let dt = if dt.is_finite() { dt.max(0.) } else { 0. };
+        Self {
+            reveal: 1. - (-dt / REVEAL_SECONDS).exp(),
+            fog: 1. - (-dt / FOG_SECONDS).exp(),
+        }
+    }
+
+    fn approach(&self, shown: f32, target: u8) -> f32 {
+        let goal = f32::from(target);
+        let rate = if goal > shown { self.reveal } else { self.fog };
+        let next = shown + (goal - shown) * rate;
+        if (goal - next).abs() < SETTLE_LEVELS { goal } else { next }
+    }
 }
 
 #[derive(Default)]
@@ -44,7 +58,11 @@ pub(super) struct ShroudFade {
     height: u32,
     shown: Vec<f32>,
     texels: Vec<u8>,
-    active: Option<FadeRect>,
+    // Distant scouts can change opposite corners of the map. Discover
+    // changes once per mask revision, then visit only unsettled cells.
+    pending: Option<FadeRect>,
+    moving: Vec<usize>,
+    queued: Vec<bool>,
     clock: Option<crate::ClientInstant>,
 }
 
@@ -58,7 +76,10 @@ impl ShroudFade {
         self.texels.extend((0..count).map(|i| target.get(i).copied().unwrap_or(255)));
         self.shown.clear();
         self.shown.extend(self.texels.iter().map(|&v| f32::from(v)));
-        self.active = None;
+        self.pending = None;
+        self.moving.clear();
+        self.queued.clear();
+        self.queued.resize(count, false);
     }
 
     pub(super) fn matches(&self, width: u32, height: u32) -> bool {
@@ -71,13 +92,13 @@ impl ShroudFade {
         if rect[0] >= rect[2] || rect[1] >= rect[3] {
             return;
         }
-        self.active = Some(self.active.map_or(rect, |a| {
+        self.pending = Some(self.pending.map_or(rect, |a| {
             [a[0].min(rect[0]), a[1].min(rect[1]), a[2].max(rect[2]), a[3].max(rect[3])]
         }));
     }
 
     pub(super) fn settled(&self) -> bool {
-        self.active.is_none()
+        self.pending.is_none() && self.moving.is_empty()
     }
 
     pub(super) fn texels(&self) -> &[u8] {
@@ -96,37 +117,79 @@ impl ShroudFade {
         dt
     }
 
-    /// Move every active cell toward `target`. Returns the rectangle whose
-    /// texels changed and must be uploaded, and shrinks the active region to
-    /// the cells that are still moving.
+    /// Return only the bounds of R8 values that actually changed. Sub-byte
+    /// progress still accumulates even when no GPU transfer is necessary.
     pub(super) fn advance(&mut self, target: &[u8], dt: f32) -> Option<FadeRect> {
-        let [x0, y0, x1, y1] = self.active?;
-        if dt <= 0. || !dt.is_finite() {
+        if dt <= 0. || !dt.is_finite() || self.settled() {
             return None;
         }
         let width = self.width as usize;
-        let mut still = [u32::MAX, u32::MAX, 0, 0];
-        for y in y0..y1 {
-            let row = y as usize * width;
-            for x in x0..x1 {
-                let i = row + x as usize;
-                let goal = target.get(i).copied().unwrap_or(255);
-                let next = approach(self.shown[i], goal, dt);
-                self.shown[i] = next;
-                self.texels[i] = next.round() as u8;
-                if next != f32::from(goal) {
-                    still = [still[0].min(x), still[1].min(y), still[2].max(x + 1), still[3].max(y + 1)];
+        if let Some([x0, y0, x1, y1]) = self.pending.take() {
+            for y in y0..y1 {
+                let row = y as usize * width;
+                let cells = row + x0 as usize..row + x1 as usize;
+                if target.get(cells.clone()) == Some(&self.texels[cells.clone()]) {
+                    continue;
+                }
+                for i in cells {
+                    if !self.queued[i] && self.texels[i] != target.get(i).copied().unwrap_or(255) {
+                        self.queued[i] = true;
+                        self.moving.push(i);
+                    }
                 }
             }
         }
-        self.active = (still[2] != 0).then_some(still);
-        Some([x0, y0, x1, y1])
+        let step = FadeStep::new(dt);
+        let mut dirty = [self.width, self.height, 0, 0];
+        self.moving.retain(|&i| {
+            let goal = target.get(i).copied().unwrap_or(255);
+            let next = step.approach(self.shown[i], goal);
+            self.shown[i] = next;
+            let byte = next.round() as u8;
+            if byte != self.texels[i] {
+                self.texels[i] = byte;
+                let x = (i % width) as u32;
+                let y = (i / width) as u32;
+                dirty[0] = dirty[0].min(x);
+                dirty[1] = dirty[1].min(y);
+                dirty[2] = dirty[2].max(x + 1);
+                dirty[3] = dirty[3].max(y + 1);
+            }
+            self.queued[i] = next != f32::from(goal);
+            self.queued[i]
+        });
+        (dirty[2] != 0).then_some(dirty)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn approach(shown: f32, target: u8, dt: f32) -> f32 {
+        FadeStep::new(dt).approach(shown, target)
+    }
+
+    #[test]
+    fn opposite_scouts_only_advance_two_cells_and_reverse_without_duplicate_steps() {
+        let mut fade = ShroudFade::default();
+        let mut target = vec![0; 512 * 512];
+        fade.snap(512, 512, &target);
+        target[0] = 255;
+        *target.last_mut().unwrap() = 100;
+        fade.retarget([0, 0, 512, 512]);
+        assert_eq!(fade.advance(&target, 0.0001), None);
+        assert_eq!(fade.moving, [0, target.len() - 1]);
+        target[0] = 0;
+        fade.retarget([0, 0, 512, 512]);
+        let prev = fade.shown[target.len() - 1];
+        assert_eq!(fade.advance(&target, 0.02), Some([511, 511, 512, 512]));
+        assert_eq!(fade.moving, [target.len() - 1]);
+        assert_eq!(fade.shown[target.len() - 1], approach(prev, 100, 0.02));
+        fade.advance(&target, 5.);
+        assert!(fade.settled());
+        assert_eq!(fade.texels(), target);
+    }
 
     fn seconds_to_reach(target: u8, from: f32, fraction: f32) -> f32 {
         let goal = f32::from(target);

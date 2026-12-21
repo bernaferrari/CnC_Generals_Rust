@@ -50,6 +50,7 @@ impl W3DTreeBuffer {
                 if let Some(angle) = sweep(tree) {
                     let delta = angle - tree.angular_accumulation;
                     if !braced || delta.abs() > 1e-5 {
+                        self.casters.pose_changed(tree.visible);
                         pre_rotate_topple_matrix(tree, delta, true);
                         tree.angular_accumulation = angle;
                         self.any_push_changed = true;
@@ -94,6 +95,7 @@ impl W3DTreeBuffer {
         let data = self.tree_types[self.trees[index].tree_type as usize]
             .data
             .clone();
+        self.casters.pose_changed(self.trees[index].visible);
         if shroud == TreeShroudStatus::Fogged {
             self.trees[index].topple_state = W3DToppleState::Fogged;
             return None;
@@ -347,6 +349,7 @@ impl W3DTreeBuffer {
                 W3DToppleState::Down => {
                     let data = &self.tree_types[tree_type as usize].data;
                     if data.kill_when_toppled {
+                        self.casters.pose_changed(self.trees[index].visible);
                         if self.trees[index].sink_frames_left == 0 {
                             self.motion_trees.remove(&index);
                             self.trees[index].tree_type = DELETED_TREE_TYPE;
@@ -511,6 +514,7 @@ impl W3DTreeBuffer {
         self.simulation_frame = None;
         self.active_falls.clear();
         self.pending_landings.clear();
+        self.casters.changed();
         self.motion_trees.clear();
         self.visible_trees.get_or_insert_with(Vec::new).clear();
         self.trees.clear();
