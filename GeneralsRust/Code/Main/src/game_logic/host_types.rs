@@ -142,7 +142,7 @@ mod tests {
             1u128 << 15,
         );
         assert!(KindOf::ALL_KIND_OF.contains(&KindOf::LineBuild));
-        assert_eq!(KindOf::ALL_KIND_OF.last(), Some(&KindOf::IgnoreDockingBones));
+        assert_eq!(KindOf::ALL_KIND_OF.last(), Some(&KindOf::CanRappel));
         // Existing serde discriminants remain stable even where Xfer uses a
         // different established order (CliffJumper precedes CleanupHazard).
         for (kind, ordinal) in [
@@ -157,7 +157,7 @@ mod tests {
             (KindOf::BoobyTrap, 90),
         ] {
             let bytes = generals_save::codec::encode(&kind).unwrap();
-            assert_eq!(bytes, ordinal.to_le_bytes());
+            assert_eq!(bytes, generals_save::codec::encode(&ordinal).unwrap());
             assert_eq!(generals_save::codec::decode_exact::<KindOf>(&bytes).unwrap(), kind);
         }
     }
@@ -287,7 +287,7 @@ mod reject_unmanned_kind_tests {
             1u128 << 109
         );
         let bytes = generals_save::codec::encode(&KindOf::RejectUnmanned).unwrap();
-        assert_eq!(bytes, 87u32.to_le_bytes());
+        assert_eq!(bytes, generals_save::codec::encode(&87u32).unwrap());
         assert_eq!(
             generals_save::codec::decode_exact::<KindOf>(&bytes).unwrap(),
             KindOf::RejectUnmanned

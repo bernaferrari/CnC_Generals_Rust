@@ -434,6 +434,13 @@ End\n";
         out.extend_from_slice(value.as_bytes());
     }
 
+    fn blend_tile_info(blend_ndx: i32, out: &mut Vec<u8>) {
+        out.extend_from_slice(&blend_ndx.to_le_bytes());
+        out.extend_from_slice(&[0u8; 6]); // horiz, vert, right/left diag, inverted, long_diagonal
+        out.extend_from_slice(&(-1i32).to_le_bytes()); // custom_blend_edge_class
+        out.extend_from_slice(&0i32.to_le_bytes()); // flag
+    }
+
     #[test]
     fn blend_tile_data_parser_recovers_packed_tile_indices_and_texture_classes() {
         let mut toc = HashMap::new();
@@ -462,7 +469,7 @@ End\n";
         blend_payload.extend_from_slice(&[0u8; 8]);
         blend_payload.extend_from_slice(&[0u8; 2]);
         blend_payload.extend_from_slice(&16i32.to_le_bytes());
-        blend_payload.extend_from_slice(&1i32.to_le_bytes());
+        blend_payload.extend_from_slice(&5i32.to_le_bytes());
         blend_payload.extend_from_slice(&1i32.to_le_bytes());
         blend_payload.extend_from_slice(&1i32.to_le_bytes());
         blend_payload.extend_from_slice(&4i32.to_le_bytes());
@@ -470,6 +477,11 @@ End\n";
         blend_payload.extend_from_slice(&2i32.to_le_bytes());
         blend_payload.extend_from_slice(&0i32.to_le_bytes());
         ascii("Grass", &mut blend_payload);
+        blend_payload.extend_from_slice(&0i32.to_le_bytes()); // edge tiles
+        blend_payload.extend_from_slice(&0i32.to_le_bytes()); // edge classes
+        for ndx in 1..5 {
+            blend_tile_info(ndx, &mut blend_payload);
+        }
 
         let mut bytes = Vec::new();
         bytes.extend_from_slice(&chunk(1, 4, &height_payload));
@@ -531,7 +543,7 @@ End\n";
         }
         blend_payload.extend_from_slice(&[0u8; 2]);
         blend_payload.extend_from_slice(&16i32.to_le_bytes());
-        blend_payload.extend_from_slice(&1i32.to_le_bytes());
+        blend_payload.extend_from_slice(&9i32.to_le_bytes());
         blend_payload.extend_from_slice(&2i32.to_le_bytes());
         blend_payload.extend_from_slice(&1i32.to_le_bytes());
         blend_payload.extend_from_slice(&4i32.to_le_bytes());
@@ -541,6 +553,9 @@ End\n";
         ascii("Grass", &mut blend_payload);
         blend_payload.extend_from_slice(&0i32.to_le_bytes()); // edge tiles
         blend_payload.extend_from_slice(&0i32.to_le_bytes()); // edge classes
+        for ndx in 1..9 {
+            blend_tile_info(ndx, &mut blend_payload);
+        }
         blend_payload.extend_from_slice(&4i32.to_le_bytes());
         for value in [0.0f32, 0.0, 0.03125, -0.03125, 0.0625, -0.0625, 0.0, -0.03125] {
             blend_payload.extend_from_slice(&value.to_le_bytes());

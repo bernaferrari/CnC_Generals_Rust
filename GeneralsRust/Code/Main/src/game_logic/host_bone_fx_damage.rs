@@ -1000,7 +1000,7 @@ mod tests {
                  Body = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\n\
                  Behavior = BoneFXUpdate BoneTag\n\
                  RubbleFXList1 = Bone:{bone} OnlyOnce:{once} {delay} {delay} FXList:{fx}\n\
-                 ReallyDamagedOCL8 = Bone:CrateBone OnlyOnce:Yes 1s 1s OCL:OCL_AuthoredCrate\n\
+                 ReallyDamagedOCL8 = Bone:CrateBone OnlyOnce:Yes 1000 1000 OCL:OCL_AuthoredCrate\n\
                  DamagedParticleSystem1 = Bone:SmokeBone OnlyOnce:No 2000ms 2000ms PSys:AuthoredSmoke\n\
                  End\nEnd\n"
             );
@@ -1020,7 +1020,7 @@ mod tests {
             (world, id)
         };
         let (first, id) = make_world("Smoke02", "FX_DefaultStructureSecondary", "3000", "Yes");
-        let (peer, peer_id) = make_world("PeerBone", "FX_PeerRubble", "5s", "No");
+        let (peer, peer_id) = make_world("PeerBone", "FX_PeerRubble", "5000", "No");
         assert_eq!(id, peer_id);
         let rubble = BodyDamageType::Rubble.ordinal() as usize;
         let observation = |world: &crate::game_logic::GameLogic| {
