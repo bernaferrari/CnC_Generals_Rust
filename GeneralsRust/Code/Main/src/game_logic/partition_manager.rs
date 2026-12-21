@@ -85,6 +85,8 @@ pub struct PartitionManager {
     /// stored occupant pose can lag their live pose arbitrarily, so broadphase
     /// pre-rejection must fall through to the exact object read for them.
     pending_cell_updates: PendingCells,
+    // Recycle the outgoing COI buffer on the next moving actor.
+    footprint_scratch: Vec<(i32, i32)>,
     /// Object id → every overlapping cell (C++ COI list).
     object_cells: FxHashMap<u32, PartitionObject>,
     /// Every module of `object_cells` that covers at least one cell, with its
@@ -137,6 +139,7 @@ impl PartitionManager {
             occupied_dense_cells: 0,
             overflow_cells: FxHashMap::default(),
             pending_cell_updates: PendingCells::default(),
+            footprint_scratch: Vec::new(),
             object_cells: FxHashMap::default(),
             bounds_by_id: Vec::new(),
             ghost_cells: FxHashMap::default(),
@@ -364,7 +367,7 @@ impl PartitionManager {
 
     /// Reject a disjoint contact using only the compact cell row. The extra
     /// 0.02 covers sub-threshold position drift beyond the exact test's 0.01.
-    /// A pending move or resize makes the cached circle unreliable.
+    /// For stale rows, use the latest notified pose or defer to the live object.
     #[inline]
     pub(super) fn may_reach_occupant(
         &self,
@@ -372,13 +375,15 @@ impl PartitionManager {
         radius: f32,
         occupant: &CellOccupant,
     ) -> bool {
-        let dx = center.x - occupant.x;
-        let dz = center.z - occupant.z;
-        let reach = radius + occupant.contact_radius + 0.01 + 0.02;
-        if dx * dx + dz * dz > reach * reach {
-            return self.is_pending_cell_update(occupant.id);
-        }
-        true
+        let disjoint = |row: &CellOccupant| {
+            let dx = center.x - row.x;
+            let dz = center.z - row.z;
+            let reach = radius + row.contact_radius + 0.01 + 0.02;
+            dx * dx + dz * dz > reach * reach
+        };
+        !disjoint(occupant)
+            || (self.is_pending_cell_update(occupant.id)
+                && self.pending_cell_updates.moved(occupant.id).is_none_or(|row| !disjoint(row)))
     }
 
     /// Iterate every occupied cell (dense row-major, then overflow) exactly
@@ -445,9 +450,11 @@ impl PartitionManager {
         }
     }
 
-    fn footprint_cells(&self, x: f32, z: f32, fp: HostPartitionFootprint) -> Vec<(i32, i32)> {
+    fn footprint_cells(&self, x: f32, z: f32, fp: HostPartitionFootprint, buffer: Vec<(i32, i32)>) -> Vec<(i32, i32)> {
         match self.grid {
-            Some(grid) => super::partition_coi::cells_touched_for_footprint_on_grid(grid.origin,grid.dimensions,grid.cell_size,x,z,fp)
+            Some(grid) => super::partition_coi::stamp_grid_into(
+                grid.origin, grid.dimensions, grid.cell_size, x, z, fp, buffer,
+            )
                 .expect("receiving Object partition footprint must be valid and within the admitted sample budget"),
             None => cells_touched_for_footprint(x,z,fp),
         }
@@ -557,7 +564,8 @@ impl PartitionManager {
         let keys = if self.object_cells.get(&id).is_some_and(|m| m.footprint_stamp == Some(stamp)) {
             None
         } else {
-            Some(self.footprint_cells(x, z, fp))
+            let buffer = std::mem::take(&mut self.footprint_scratch);
+            Some(self.footprint_cells(x, z, fp, buffer))
         };
         // Re-stamping appends the actor to each cell. Preserve that order
         // without deleting and rebuilding identical coverage or its index.
@@ -567,6 +575,9 @@ impl PartitionManager {
             // Move the key list out so the occupant tables can mutate without
             // aliasing the module borrow; nothing observes the emptied module
             // before it is restored below.
+            if let Some(cells) = keys {
+                self.footprint_scratch = cells;
+            }
             let rotated = std::mem::take(&mut module.cells);
             module.footprint_stamp = Some(stamp);
             // Same-cell coverage still re-stamps the pose: an object walking
@@ -590,6 +601,7 @@ impl PartitionManager {
         if let Some(module) = self.object_cells.get_mut(&id) {
             let old = std::mem::take(&mut module.cells);
             self.remove_live_cell_membership(id, &old);
+            self.footprint_scratch = old;
         }
         let occupant = CellOccupant::of(id, x, z, fp);
         for key in &keys {
@@ -633,8 +645,11 @@ impl PartitionManager {
         };
         self.index_module_bounds(id, None);
         self.remove_live_cell_membership(id, &module.cells);
+        let queued = module.pending_index.is_some();
         let retained = self.release_object_ghost(id, module);
-        self.detach_dirty_partition(id, retained);
+        if queued {
+            self.detach_dirty_partition(id, retained);
+        }
         true
     }
 

@@ -460,7 +460,7 @@ impl NativeInstalledPoseLoan<'_> {
                 source.max_height_above_position,
             );
         }
-        for model in models {
+        for model in models.iter() {
             let state = self
                 .drawable_visual_states
                 .get_mut(&(
@@ -468,7 +468,7 @@ impl NativeInstalledPoseLoan<'_> {
                     model.module_index,
                 ))
                 .ok_or(NativeCameraPoseUnavailable::UnadmittedDrawableLifecycle)?;
-            state.mark_native_condition(source.condition_bits, || model.into());
+            state.mark_native_condition(source.condition_bits, || model.clone().into());
         }
         self.consume_native_camera_conditions(
             crate::game_logic::ObjectId(identity.object_id()),
@@ -689,7 +689,7 @@ impl NativeInstalledPoseLoan<'_> {
         self.validate_object_retirement(&source.identity, key)
             .map_err(|_| UnadmittedDrawableLifecycle)?;
         let mut transforms = Vec::new();
-        for selected in models {
+        for selected in models.iter() {
             if transforms.len() >= max_bones {
                 break;
             }
@@ -726,7 +726,7 @@ impl NativeInstalledPoseLoan<'_> {
             transforms.extend(
                 crate::assets::pristine_bones::model_pristine_bone_transforms(
                     &model,
-                    &selected,
+                    selected,
                     binding.as_ref(),
                     source.mesh_scale,
                     bone_prefix,

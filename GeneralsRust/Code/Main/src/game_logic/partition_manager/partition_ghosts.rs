@@ -86,7 +86,7 @@ impl PartitionManager {
             is_small: info.is_small,
             is_box: info.geometry_type == HostGeometryType::Box as u32,
         };
-        self.footprint_cells(info.position[0], info.position[1], footprint)
+        self.footprint_cells(info.position[0], info.position[1], footprint, Vec::new())
     }
 
     /// W3DGhostObjectManager::releasePartitionData preserves the scene across

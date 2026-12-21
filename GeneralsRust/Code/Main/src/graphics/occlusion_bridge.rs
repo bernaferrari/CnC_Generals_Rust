@@ -3,7 +3,7 @@ use crate::game_logic::{KindOf, ObjectId};
 use crate::graphics::render_item::{RenderItem, RenderItemOwner};
 use crate::graphics::render_pipeline::{RenderPass, RenderPipeline};
 use crate::presentation_frame::{PresentationFrame, RenderableObject};
-use glam::Vec3;
+use glam::{Mat4, Vec2, Vec3};
 use std::{
     collections::{HashMap, VecDeque},
     sync::Arc,
@@ -85,9 +85,91 @@ enum Role {
     Unit { marker: Option<usize>, edge: Option<Edge> },
 }
 
+/// Conservative normalized screen coverage for the behind-building stencil.
+/// A near-plane crossing or missing pose must keep the original GPU test.
+#[derive(Clone, Copy)]
+struct Coverage {
+    min: Vec2,
+    max: Vec2,
+}
+
+impl Coverage {
+    const FULL: Self = Self { min: Vec2::NEG_INFINITY, max: Vec2::INFINITY };
+    const EMPTY: Self = Self { min: Vec2::INFINITY, max: Vec2::NEG_INFINITY };
+
+    fn include(&mut self, other: Self) {
+        self.min = self.min.min(other.min);
+        self.max = self.max.max(other.max);
+    }
+
+    // Round outward to inclusive tiles. Clamping retains offscreen edge
+    // cases, and no viewport dimensions or depth readback are needed.
+    fn tiles(self) -> (std::ops::RangeInclusive<usize>, u64) {
+        let tile = |v: f32| ((v + 1.) * 32.).clamp(0., 63.) as usize;
+        let columns = (u64::MAX << tile(self.min.x)) & (u64::MAX >> (63 - tile(self.max.x)));
+        (tile(self.min.y)..=tile(self.max.y), columns)
+    }
+
+    fn project(clip: Mat4, (center, half): (Vec3, Vec3), bones: &[Mat4]) -> Self {
+        let mut lo = center - half;
+        let mut hi = center + half;
+        // Positive skin weights place each vertex inside the union's convex
+        // hull. Enclose the whole palette once, then project one box.
+        for bone in bones {
+            let c = bone.transform_point3(center);
+            let r = bone.x_axis.truncate().abs() * half.x
+                + bone.y_axis.truncate().abs() * half.y
+                + bone.z_axis.truncate().abs() * half.z;
+            if !c.is_finite() || !r.is_finite() {
+                return Self::FULL;
+            }
+            lo = lo.min(c - r);
+            hi = hi.max(c + r);
+        }
+        let c = clip * ((hi + lo) * 0.5).extend(1.);
+        let extent = (hi - lo) * 0.5;
+        let r = clip.x_axis.abs() * extent.x
+            + clip.y_axis.abs() * extent.y
+            + clip.z_axis.abs() * extent.z;
+        if !c.is_finite() || !r.is_finite() || c.w - r.w <= 0.001 {
+            return Self::FULL;
+        }
+        // Bound the perspective divide independently on each axis. Include
+        // guard space for raster rounding and CPU/GPU matrix evaluation.
+        let near = (c.w - r.w).recip();
+        let far = (c.w + r.w).recip();
+        let min = (c - r).truncate().truncate();
+        let max = (c + r).truncate().truncate();
+        let pad = Vec2::splat(0.002);
+        Self {
+            min: (min * near).min(min * far) - pad,
+            max: (max * near).max(max * far) + pad,
+        }
+    }
+}
+
+/// Coarse screen occupancy avoids testing each unit against each building.
+/// A shared tile only admits work, the stencil still decides actual coverage.
+struct BuildingMask([u64; 64]);
+
+impl BuildingMask {
+    fn add(&mut self, rect: Coverage) {
+        let (rows, columns) = rect.tiles();
+        for row in &mut self.0[rows] {
+            *row |= columns;
+        }
+    }
+
+    fn intersects(&self, rect: Coverage) -> bool {
+        let (rows, columns) = rect.tiles();
+        self.0[rows].iter().any(|row| row & columns != 0)
+    }
+}
+
 struct Unit {
     id: ObjectId,
     distance: f32,
+    coverage: Coverage,
     color: [f32; 4],
     meshes: Vec<Arc<MeshClass>>,
 }
@@ -95,6 +177,7 @@ struct Unit {
 pub(in crate::graphics) struct OcclusionFrame {
     roles: HashMap<ObjectId, Role>,
     buildings: Vec<Arc<MeshClass>>,
+    building_mask: BuildingMask,
     units: Vec<Unit>,
     selection: Vec<Arc<MeshClass>>,
     selection_color: [f32; 4],
@@ -146,6 +229,7 @@ pub(crate) fn stage_occluded_player_color_pass(
                 units.push(Unit {
                     id: object.id,
                     distance: camera.distance_squared(object.position),
+                    coverage: Coverage::EMPTY,
                     color: [r * luminance, g * luminance, b * luminance, OCCLUDED_COLOR_ALPHA],
                     meshes: Vec::new(),
                 });
@@ -179,6 +263,7 @@ pub(crate) fn stage_occluded_player_color_pass(
     pipeline.forward_pass.pending_occlusion = Some(OcclusionFrame {
         roles,
         buildings: Vec::new(),
+        building_mask: BuildingMask([0; 64]),
         selection: Vec::new(),
         selection_color: Edge::Selected.selection_color(selected_count, frame.high_contrast),
         hover: Vec::new(),
@@ -213,9 +298,25 @@ impl OcclusionFrame {
             && !mesh.is_alpha()
     }
 
-    pub(in crate::graphics) fn push(&mut self, id: ObjectId, mesh: Arc<MeshClass>) {
+    pub(in crate::graphics) fn push(
+        &mut self, id: ObjectId, mesh: Arc<MeshClass>, view_proj: Mat4,
+        bounds: Option<(Vec3, Vec3)>,
+    ) {
+        let coverage = || {
+            let Some(bounds) = bounds else { return Coverage::FULL };
+            let bones = if mesh.model.as_ref().is_some_and(|m| m.is_skinned()) {
+                let Some(palette) = mesh.bone_palette_view() else { return Coverage::FULL };
+                palette.matrices
+            } else {
+                &[][..]
+            };
+            Coverage::project(view_proj * mesh.transform, bounds, bones)
+        };
         match self.roles.get(&id) {
-            Some(Role::Building) => self.buildings.push(mesh),
+            Some(Role::Building) => {
+                self.building_mask.add(coverage());
+                self.buildings.push(mesh);
+            }
             Some(Role::Unit { marker, edge }) => {
                 match edge {
                     Some(Edge::Selected) => self.selection.push(Arc::clone(&mesh)),
@@ -223,6 +324,7 @@ impl OcclusionFrame {
                     None => {}
                 }
                 if let Some(index) = marker {
+                    self.units[*index].coverage.include(coverage());
                     self.units[*index].meshes.push(mesh);
                 }
             }
@@ -270,8 +372,15 @@ impl OcclusionFrame {
         renderer: &mut WgpuMainRenderer,
         color_bindings: &mut OcclusionColorBindGroupCache,
     ) {
-        self.units.retain(|unit| !unit.meshes.is_empty());
-        if self.units.is_empty() || self.buildings.is_empty() {
+        // Only units sharing screen space with a building can write the
+        // second stencil bit. Keep original distance and color order.
+        if self.buildings.is_empty() {
+            return;
+        }
+        self.units.retain(|unit| {
+            !unit.meshes.is_empty() && self.building_mask.intersects(unit.coverage)
+        });
+        if self.units.is_empty() {
             return;
         }
         self.units
@@ -576,3 +685,33 @@ impl OcclusionColorBindGroupCache {
 #[cfg(test)]
 #[path = "occlusion_receiver_tests.rs"]
 mod tests;
+
+#[test]
+fn marker_bounds_cover_blended_mirrored_poses_and_reject_separate_units() {
+    let projection = Mat4::perspective_rh(1.0, 1.5, 0.1, 500.);
+    let clip = projection * Mat4::from_translation(Vec3::new(-8., 0., -30.))
+        * Mat4::from_rotation_y(0.7) * Mat4::from_scale(Vec3::new(-1., 1.5, 1.));
+    let bounds = (Vec3::Y, Vec3::new(1., 2., 0.5));
+    let bones = [
+        Mat4::from_rotation_z(0.5),
+        Mat4::from_translation(Vec3::new(3., 2., 1.)),
+    ];
+    let mut mask = BuildingMask([0; 64]);
+    assert!(!mask.intersects(Coverage::FULL));
+    mask.add(Coverage::project(clip, bounds, &bones));
+    for x in [-1., 1.] {
+        for y in [-1., 1.] {
+            for z in [-1., 1.] {
+                let v = bounds.0 + bounds.1 * Vec3::new(x, y, z);
+                for blend in [0., 0.4, 1.] {
+                    let p = bones[0].transform_point3(v).lerp(bones[1].transform_point3(v), blend);
+                    let ndc = clip.project_point3(p).truncate();
+                    assert!(mask.intersects(Coverage { min: ndc, max: ndc }));
+                }
+            }
+        }
+    }
+    let other = projection * Mat4::from_translation(Vec3::new(10., 0., -30.));
+    assert!(!mask.intersects(Coverage::project(other, bounds, &[])));
+    assert!(mask.intersects(Coverage::project(projection, bounds, &[])));
+}

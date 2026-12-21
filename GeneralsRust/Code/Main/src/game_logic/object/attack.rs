@@ -99,7 +99,7 @@ impl Object {
         let Some(assets) = assets else {
             return identity_attachment();
         };
-        for draw in &draws {
+        for draw in draws.iter() {
             if !draw.weapon_bone_bindings.source_fields_valid {
                 return None;
             }

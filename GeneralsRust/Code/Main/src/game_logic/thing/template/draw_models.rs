@@ -39,6 +39,9 @@ pub(crate) struct ReceivingDrawModels {
     /// Selection is a pure function of (immutable modules, bits); every object
     /// of this template asks for the same few condition masks every frame.
     select_cache: SelectCache<DrawSelection>,
+    // Drawable bone queries visit only ObjectDraw interfaces, in declaration
+    // order, even when a selected state has no visible model.
+    object_draw_cache: SelectCache<Arc<[AuthoredDrawModel]>>,
     first_model_cache: SelectCache<String>,
 }
 
@@ -143,8 +146,15 @@ impl ReceivingDrawModels {
     pub(crate) fn object_draws(
         &self,
         bits: u128,
-    ) -> std::result::Result<Vec<crate::assets::AuthoredDrawModel>, ()> {
-        crate::assets::ObjectDefinition::select_object_draws_from_modules(self.modules.as_slice(), bits)
+    ) -> std::result::Result<Arc<[AuthoredDrawModel]>, ()> {
+        if let Some(hit) = self.object_draw_cache.get(bits) {
+            return Ok(hit);
+        }
+        let selected = crate::assets::ObjectDefinition::select_object_draws_from_modules(
+            self.modules.as_slice(), bits,
+        )?.into();
+        self.object_draw_cache.insert(bits, &selected);
+        Ok(selected)
     }
 
     /// Complete receiving render-state roster; camera interfaces remain separate.
@@ -289,6 +299,7 @@ impl ThingTemplate {
         self.authored_draw_modules = Some(std::sync::Arc::new(ReceivingDrawModels {
             base_model: self.model_name.clone(),
             select_cache: SelectCache::default(),
+            object_draw_cache: SelectCache::default(),
             first_model_cache: SelectCache::default(),
             modules: storage,
             transition_particle_modules: modules.iter().enumerate().filter_map(|(index, module)| {
@@ -410,6 +421,10 @@ mod authored_model_identity_tests {
         assert!(crate::assets::model_key_from_template(None, &first).is_empty());
         let bits = 1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_DAMAGED;
         let receiving = first.receiving_draw_models_ref().unwrap();
+        let attachments = receiving.object_draws(bits).unwrap();
+        assert_eq!(attachments[0].model_key, "DamagedActual");
+        assert!(Arc::ptr_eq(&attachments, &receiving.object_draws(bits).unwrap()));
+        assert!(receiving.object_draws(0).unwrap()[0].model_key.is_empty());
         let no_model = receiving.native_render_draws(0).unwrap();
         assert_eq!(no_model.len(), 1);
         assert!(no_model[0].model_key.is_empty());

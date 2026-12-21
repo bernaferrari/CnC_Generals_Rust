@@ -8,6 +8,9 @@ use std::sync::{Arc, Weak};
 #[derive(Debug, Default)]
 pub(super) struct PendingCells {
     words: Vec<u64>,
+    // Only transform notifications provide an exact new circle. Arbitrary
+    // dirties (including resize) and sparse IDs require a live object read.
+    moved: Vec<Option<super::CellOccupant>>,
     sparse: super::FxHashSet<u32>,
 }
 
@@ -22,7 +25,25 @@ impl PendingCells {
         id >= Self::DENSE_LIMIT && self.sparse.contains(&id)
     }
 
-    fn insert(&mut self, id: u32) {
+    #[inline]
+    pub(super) fn moved(&self, id: u32) -> Option<&super::CellOccupant> {
+        self.moved.get(id as usize)?.as_ref()
+    }
+
+    fn record_move(&mut self, pose: super::CellOccupant) {
+        if pose.id < Self::DENSE_LIMIT {
+            let at = pose.id as usize;
+            if self.moved.len() <= at {
+                self.moved.resize(at + 1, None);
+            }
+            self.moved[at] = Some(pose);
+        }
+    }
+
+    pub(super) fn insert(&mut self, id: u32) {
+        if let Some(known) = self.moved.get_mut(id as usize) {
+            *known = None;
+        }
         if id >= Self::DENSE_LIMIT {
             self.sparse.insert(id);
             return;
@@ -44,6 +65,7 @@ impl PendingCells {
 
     pub(super) fn clear(&mut self) {
         self.words.clear();
+        self.moved.clear();
         self.sparse.clear();
     }
 }
@@ -179,9 +201,13 @@ impl super::PartitionManager {
         birth: &Arc<()>,
         cells: bool,
     ) {
-        let Some(module) = self.object_cells.get_mut(&id) else { return };
+        self.queue_dirty(id, birth, cells);
+    }
+
+    fn queue_dirty(&mut self, id: u32, birth: &Arc<()>, cells: bool) -> bool {
+        let Some(module) = self.object_cells.get_mut(&id) else { return false };
         if !module.birth.as_ref().is_some_and(|old| old.ptr_eq(&Arc::downgrade(birth))) {
-            return;
+            return false;
         }
         let matches_id = |work: &PartitionWork| {
             matches!(work, PartitionWork::Object(dirty) if dirty.object_id == id)
@@ -200,7 +226,7 @@ impl super::PartitionManager {
                 dirty.matches(birth),
                 "pending partition dirty lifetime mismatch"
             );
-            if cells && !dirty.update_cells {
+            if cells {
                 self.pending_cell_updates.insert(id);
                 dirty.update_cells = true;
             }
@@ -217,6 +243,7 @@ impl super::PartitionManager {
                 birth: Arc::downgrade(birth),
             }));
         }
+        true
     }
 
     /// Unregister cancels contacts. A retained ghost inherits an already
@@ -273,24 +300,49 @@ impl super::PartitionManager {
         old_angle: f32,
     ) {
         let current = object.get_position();
-        if (old.x - current.x).abs() > 0.01
-            || (old.y - current.y).abs() > 0.01
-            || (old.z - current.z).abs() > 0.01
-        {
+        let moved = (old - current).abs().cmpgt(glam::Vec3::splat(0.01)).any();
+        if moved {
             self.refresh_object_map_status(object);
         }
-        if (old.x - current.x).abs() > 0.01
-            || (old.y - current.y).abs() > 0.01
-            || (old.z - current.z).abs() > 0.01
-            || (old_angle - object.get_orientation()).abs() > 0.01
-        {
-            self.mark_receiving_object_dirty(object.id.0, &object.visual_draw_identity_token, true);
+        let id = object.id.0;
+        let birth = &object.visual_draw_identity_token;
+        let attached = if moved || (old_angle - object.get_orientation()).abs() > 0.01 {
+            self.queue_dirty(id, birth, true)
+        } else {
+            // Even tiny steps can accumulate while waiting for a restamp.
+            self.is_pending_cell_update(id) && self.receiving_object_is_attached(id, birth)
+        };
+        if attached {
+            let fp = crate::game_logic::game_logic::host_object_footprint(object);
+            self.pending_cell_updates.record_move(super::CellOccupant::of(
+                id, current.x, current.z, fp,
+            ));
         }
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn resize_and_reuse_forget_the_previous_motion_bound() {
+        let mut owner = super::super::PartitionManager::new();
+        let birth = Arc::new(());
+        let moved = super::super::CellOccupant {
+            id: 7, x: 80., z: 90., contact_radius: 4.,
+        };
+        owner.attach_receiving_identity(7, &birth);
+        owner.pending_cell_updates.record_move(moved);
+        owner.mark_receiving_object_dirty(7, &birth, false);
+        owner.mark_receiving_object_dirty(7, &Arc::new(()), true);
+        assert!(owner.pending_cell_updates.moved(7).is_some());
+        owner.mark_receiving_object_dirty(7, &birth, true);
+        assert!(owner.pending_cell_updates.moved(7).is_none());
+        owner.pending_cell_updates.record_move(moved);
+        owner.unregister_object(7);
+        owner.attach_receiving_identity(7, &Arc::new(()));
+        assert!(owner.pending_cell_updates.moved(7).is_none());
+    }
+
     #[test]
     fn dirty_upgrade_survives_removal_of_an_earlier_entry() {
         let mut owner = super::super::PartitionManager::new();

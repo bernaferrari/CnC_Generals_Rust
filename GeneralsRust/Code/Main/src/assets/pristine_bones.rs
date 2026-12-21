@@ -228,12 +228,12 @@ impl PristineBoneAssets for crate::assets::AssetManager {
         let models = source.drawings.object_draws(source.condition_bits)
             .map_err(|_| "unsupported receiving pristine Draw state".to_owned())?;
         let mut out = Vec::new();
-        for selected in models {
+        for selected in models.iter() {
             if out.len() >= limit {
                 break;
             }
             out.extend(self.pristine_bones_for_selected_draw(
-                &selected,
+                selected,
                 source.mesh_scale,
                 prefix,
                 start,
@@ -320,13 +320,13 @@ impl PristineBoneAssets for std::sync::Mutex<crate::assets::AssetManager> {
         let mut out = Vec::new();
         // Drawable.cpp:750–769 visits draws in order until the requested
         // number of bones is filled. Only those draws need assets loaded.
-        for selected in models {
+        for selected in models.iter() {
             if out.len() >= limit {
                 break;
             }
             out.extend(load_pristine_draw(
                 &mut assets,
-                &selected,
+                selected,
                 source.mesh_scale,
                 prefix,
                 start,

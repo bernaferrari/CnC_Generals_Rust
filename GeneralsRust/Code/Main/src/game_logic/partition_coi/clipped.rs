@@ -91,6 +91,18 @@ pub(crate) fn cells_touched_for_footprint_on_grid(
     z: f32,
     fp: HostPartitionFootprint,
 ) -> Result<Vec<(i32, i32)>, &'static str> {
+    stamp_grid_into(origin, dimensions, cell_size, x, z, fp, Vec::new())
+}
+
+pub(crate) fn stamp_grid_into(
+    origin: [f32; 2],
+    dimensions: [usize; 2],
+    cell_size: f32,
+    x: f32,
+    z: f32,
+    fp: HostPartitionFootprint,
+    mut buffer: Vec<(i32, i32)>,
+) -> Result<Vec<(i32, i32)>, &'static str> {
     footprint_sample_cost_at_size(fp, cell_size)?;
     if ![origin[0], origin[1], x, z]
         .iter()
@@ -100,9 +112,10 @@ pub(crate) fn cells_touched_for_footprint_on_grid(
     }
     let width = i32::try_from(dimensions[0]).map_err(|_| "Partition map width exceeds Int")?;
     let height = i32::try_from(dimensions[1]).map_err(|_| "Partition map height exceeds Int")?;
+    buffer.clear();
     let mut cells = ClippedCells {
         dimensions: [i64::from(width), i64::from(height)],
-        collected: FootprintCells::default(),
+        collected: FootprintCells { cells: buffer, ..Default::default() },
     };
     stamp_footprint(origin, cell_size, x, z, fp, &mut cells);
     Ok(cells.collected.cells)

@@ -337,7 +337,7 @@ impl ForwardPass {
                         if let Some(frame) = &mut occlusion
                             && frame.accepts(item, &mesh)
                         {
-                            frame.push(item.object_id, mesh);
+                            frame.push(item.object_id, mesh, view_proj, None);
                         }
                     }
                     queued_count += 1;
@@ -384,6 +384,21 @@ impl ForwardPass {
                 };
                 let locked =
                     !skip_scene && filter_scene::is_locked_filter_item(item, locked_binding);
+                // Marker masks also need model-space bounds for animated meshes.
+                // Share the scene cache and transform those bounds with the live bones.
+                if !locked && !entry.is_empty && entry.bounds.is_none()
+                    && (!entry.is_skinned || occlusion.as_ref().is_some_and(|f| f.wants(item)))
+                {
+                    mesh_cache_key(&mut self.mesh_cache_key, item);
+                    entry.bounds = Some(match self.rigid_bounds.get(self.mesh_cache_key.as_str()) {
+                        Some(&bounds) => bounds,
+                        None => {
+                            let bounds = local_bounds(&entry.model);
+                            self.rigid_bounds.insert(self.mesh_cache_key.clone(), bounds);
+                            bounds
+                        }
+                    });
+                }
                 let (visibility, precomputed_world) = if locked
                     || entry.is_skinned
                     || entry.is_empty
@@ -392,22 +407,7 @@ impl ForwardPass {
                 } else {
                     // Cache in model space alongside the immutable asset. Test the
                     // frozen child pose before allocating an instance or lighting it.
-                    let bounds = if let Some(bounds) = entry.bounds {
-                        bounds
-                    } else {
-                        mesh_cache_key(&mut self.mesh_cache_key, item);
-                        let bounds = match self.rigid_bounds.get(self.mesh_cache_key.as_str()) {
-                            Some(&bounds) => bounds,
-                            None => {
-                                let bounds = local_bounds(&entry.model);
-                                self.rigid_bounds
-                                    .insert(self.mesh_cache_key.clone(), bounds);
-                                bounds
-                            }
-                        };
-                        entry.bounds = Some(bounds);
-                        bounds
-                    };
+                    let bounds = entry.bounds.expect("nonempty rigid model bounds");
                     let world_transform = item.world_matrix * item.mesh_local_transform;
                     let (center, radius) = world_sphere(world_transform, bounds);
                     (
@@ -487,7 +487,7 @@ impl ForwardPass {
                             reflected_meshes.push(mesh);
                         }
                         if let (Some(frame), Some(mesh)) = (&mut occlusion, occlusion_mesh) {
-                            frame.push(item.object_id, mesh);
+                            frame.push(item.object_id, mesh, view_proj, entry.bounds);
                         }
                         queued_count += 1;
                     }

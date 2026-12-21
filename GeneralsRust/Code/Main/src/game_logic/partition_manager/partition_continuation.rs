@@ -259,6 +259,9 @@ impl GameLogic {
             let partition = &mut self.partition_manager;
             partition.object_cells.get_mut(&id).expect("validated dirty module")
                 .pending_index = Some(partition.dirty.len());
+            if update_cells {
+                partition.pending_cell_updates.insert(id);
+            }
             partition.dirty.push(PartitionWork::Object(PartitionDirty {
                 object_id: id,
                 update_cells,
@@ -423,6 +426,13 @@ mod tests {
                     owner.partition_manager.captured_cell_id_rows(), old_cells,
                     "pose mutation must not eagerly update COIs"
                 );
+                let row = super::super::CellOccupant::of(
+                    a.0, old.x, old.z,
+                    crate::game_logic::partition_coi::HostPartitionFootprint::small_circle(1.),
+                );
+                let manager = &owner.partition_manager;
+                assert!(manager.may_reach_occupant(old + glam::Vec3::X * 200., 1., &row));
+                assert!(!manager.may_reach_occupant(old + glam::Vec3::X * 500., 1., &row));
                 let history =
                     partition_record_bytes(&owner);
                 let peer_history =
@@ -437,6 +447,10 @@ mod tests {
                 builder
                     .restore_from_snapshot(&decoded, &mut restored)
                     .unwrap();
+                assert!(restored.partition_manager.is_pending_cell_update(a.0));
+                assert!(restored.partition_manager.may_reach_occupant(
+                    old + glam::Vec3::X * 500., 1., &row,
+                ));
                 assert_eq!(
                     partition_record_bytes(&restored),
                     history

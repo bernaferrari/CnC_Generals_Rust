@@ -125,21 +125,37 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
             }
         }
         if markers {
-            OcclusionFrame {
-                roles: HashMap::new(),
-                buildings: vec![Arc::clone(&building)],
+            let mut overlay = OcclusionFrame {
+                roles: HashMap::from([
+                    (ObjectId(1), Role::Building),
+                    (ObjectId(2), Role::Unit { marker: Some(0), edge: None }),
+                ]),
+                buildings: Vec::new(),
+                building_mask: BuildingMask([0; 64]),
                 hover: Vec::new(),
                 selection: Vec::new(),
                 selection_color: Edge::Selected.color(),
                 units: vec![Unit {
                     id: ObjectId(2),
                     distance: 1.0,
+                    coverage: Coverage::EMPTY,
                     color: [0., 0., 1., 0.5],
-                    meshes: vec![Arc::clone(&unit)],
+                    meshes: Vec::new(),
                 }],
                 gpu: Arc::clone(&gpu),
+            };
+            for (id, mesh) in [(1, &building), (2, &unit)] {
+                let mut lo = Vec3::splat(f32::INFINITY);
+                let mut hi = Vec3::splat(f32::NEG_INFINITY);
+                for v in &mesh.model.as_ref().unwrap().vertices {
+                    let position = Vec3::new(v.x, v.y, v.z);
+                    lo = lo.min(position);
+                    hi = hi.max(position);
+                }
+                overlay.push(ObjectId(id), Arc::clone(mesh), Mat4::IDENTITY,
+                    Some(((lo + hi) * 0.5, (hi - lo) * 0.5)));
             }
-            .enqueue(&mut renderer, &mut color_bindings);
+            overlay.enqueue(&mut renderer, &mut color_bindings);
         } else {
             // Accepted unit meshes without a building, then a building without
             // accepted unit meshes, must both fail before binding allocation.
@@ -149,6 +165,7 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
                     vec![Unit {
                         id: ObjectId(2),
                         distance: 1.0,
+                        coverage: Coverage::FULL,
                         color: [0., 0., 1., 0.5],
                         meshes: vec![Arc::clone(&unit)],
                     }],
@@ -158,6 +175,7 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
                     vec![Unit {
                         id: ObjectId(2),
                         distance: 1.0,
+                        coverage: Coverage::FULL,
                         color: [0., 0., 1., 0.5],
                         meshes: Vec::new(),
                     }],
@@ -166,6 +184,7 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
                 OcclusionFrame {
                     roles: HashMap::new(),
                     buildings,
+                    building_mask: BuildingMask([u64::MAX; 64]),
                     hover: Vec::new(),
                     selection: Vec::new(),
                     selection_color: Edge::Selected.color(),
@@ -180,6 +199,7 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
             OcclusionFrame {
                 roles: HashMap::new(),
                 buildings: Vec::new(),
+                building_mask: BuildingMask([0; 64]),
                 units: Vec::new(),
                 hover: if edge == Edge::Hover { vec![Arc::clone(&selected)] } else { vec![] },
                 selection: if edge == Edge::Selected { vec![Arc::clone(&selected)] } else { vec![] },
