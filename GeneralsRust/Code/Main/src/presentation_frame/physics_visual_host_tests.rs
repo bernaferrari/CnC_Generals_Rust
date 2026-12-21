@@ -614,7 +614,7 @@ fn treads_overlap_uses_ini_geometry_and_kindof_tokens() {
             major_radius: Some(12.0),
             minor_radius: Some(4.0),
             height: Some(6.0),
-            geometry: Some("BOX".to_string()),
+            geometry: Some("BOX".into()),
             kindof: None,
         },
     );
@@ -624,8 +624,8 @@ fn treads_overlap_uses_ini_geometry_and_kindof_tokens() {
             major_radius: Some(3.0),
             minor_radius: Some(3.0),
             height: Some(2.0),
-            geometry: Some("CYLINDER".to_string()),
-            kindof: Some("SHRUBBERY STRUCTURE".to_string()),
+            geometry: Some("CYLINDER".into()),
+            kindof: Some("SHRUBBERY STRUCTURE".into()),
         },
     );
     definitions.insert(
@@ -634,8 +634,8 @@ fn treads_overlap_uses_ini_geometry_and_kindof_tokens() {
             major_radius: Some(5.0),
             minor_radius: Some(2.0),
             height: Some(1.0),
-            geometry: Some("BOX".to_string()),
-            kindof: Some("LOW_OVERLAPPABLE".to_string()),
+            geometry: Some("BOX".into()),
+            kindof: Some("LOW_OVERLAPPABLE".into()),
         },
     );
 

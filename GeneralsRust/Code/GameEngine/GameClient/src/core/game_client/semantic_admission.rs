@@ -424,9 +424,7 @@ impl NativeDrawableOwner<'_> {
         else {
             return false;
         };
-        let admitted = drawable.get_draw_modules().iter()
-            .any(|module| module.snapshot_module_identifier() == Some(module_tag));
-        !admitted || (has_transition && drawable.installed_state_particle_module(module_tag).is_some())
+        drawable.skips_host_state_particles(module_tag, has_transition)
     }
 
     pub fn receive_installed_state_particle_rows(

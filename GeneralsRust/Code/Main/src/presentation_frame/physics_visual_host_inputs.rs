@@ -21,8 +21,8 @@ pub struct ObjectVisualIni {
     pub major_radius: Option<f32>,
     pub minor_radius: Option<f32>,
     pub height: Option<f32>,
-    pub geometry: Option<String>,
-    pub kindof: Option<String>,
+    pub geometry: Option<std::sync::Arc<str>>,
+    pub kindof: Option<std::sync::Arc<str>>,
 }
 
 /// C++ Z-up unit normal from four host Y-up height samples.
@@ -74,10 +74,8 @@ pub fn object_visual_ini(object: &Object) -> ObjectVisualIni {
         major_radius: attr("GeometryMajorRadius").and_then(|value| value.parse().ok()),
         minor_radius: attr("GeometryMinorRadius").and_then(|value| value.parse().ok()),
         height: attr("GeometryHeight").and_then(|value| value.parse().ok()),
-        geometry: attr("Geometry").map(str::to_string),
-        kindof: attr("KindOf")
-            .or_else(|| attr("kindof"))
-            .map(str::to_string),
+        geometry: attr("Geometry").map(Into::into),
+        kindof: attr("KindOf").map(Into::into),
     }
 }
 

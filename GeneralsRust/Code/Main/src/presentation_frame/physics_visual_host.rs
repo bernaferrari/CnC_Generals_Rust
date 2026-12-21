@@ -127,7 +127,7 @@ impl HostPhysicsVisualState {
         // this lazy: frames with no visible physics drawable do not read it.
         let mut show_client_physics = None;
         let mut visual_ini_cache: game_engine::common::fast_hash::FxHashMap<
-            *const crate::game_logic::ThingTemplate,
+            *const crate::assets::ObjectDefinition,
             ObjectVisualIni,
         > = Default::default();
         HostPhysicsVisualCapture {
@@ -515,7 +515,7 @@ fn collect_facts_cached(
     read_show_client_physics: impl FnOnce() -> bool,
     sample_height: impl Fn(glam::Vec3) -> Option<f32>,
     visual_ini_cache: &mut game_engine::common::fast_hash::FxHashMap<
-        *const crate::game_logic::ThingTemplate,
+        *const crate::assets::ObjectDefinition,
         ObjectVisualIni,
     >,
 ) -> Option<HostPhysicsVisualFacts> {
@@ -525,7 +525,12 @@ fn collect_facts_cached(
     }
     let params = params_for_object(obj);
     let (body, support_lift) = body_with_support(obj, objects, frame, sample_height, |target| {
-        let key = target.get_template() as *const crate::game_logic::ThingTemplate;
+        // Objects can carry separate template copies pointing at one
+        // definition. Only that immutable definition supplies visual fields.
+        let Some(definition) = &target.get_template().receiving_object_definition else {
+            return ObjectVisualIni::default();
+        };
+        let key = std::sync::Arc::as_ptr(definition);
         visual_ini_cache
             .entry(key)
             .or_insert_with(|| object_visual_ini(target))

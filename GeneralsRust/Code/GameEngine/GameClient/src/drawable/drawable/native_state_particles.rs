@@ -115,17 +115,39 @@ impl ClientParticleStateRuntime for ReceivingStateParticles<'_> {
     }
 }
 
+enum StateParticleOwner<'a> {
+    Omitted,
+    Host,
+    Installed(&'a mut W3DModelDraw),
+}
+
 impl BasicDrawable {
-    pub(crate) fn installed_state_particle_module(
-        &mut self,
-        module_tag: &str,
-    ) -> Option<&mut W3DModelDraw> {
-        // The assigned source index can differ after Drawable's LOD admission.
-        let module = self.draw_modules.iter_mut()
-            .find(|module| module.snapshot_module_identifier() == Some(module_tag))?
-            .logic_module_mut()?;
-        let model = module.as_any_mut().downcast_mut::<W3DModelDraw>()?;
-        model.accepts_installed_state_particles().then_some(model)
+    pub(crate) fn skips_host_state_particles(&mut self, tag: &str, transition: bool) -> bool {
+        !matches!(
+            self.state_particle_owner(tag, transition),
+            StateParticleOwner::Host
+        )
+    }
+
+    /// Resolve the admitted tag once. A missing module is different from
+    /// a present module whose emitters still belong to the host.
+    fn state_particle_owner(&mut self, tag: &str, transition: bool) -> StateParticleOwner<'_> {
+        let Some(module) = self
+            .draw_modules
+            .iter_mut()
+            .find(|module| module.snapshot_module_identifier() == Some(tag))
+        else {
+            return StateParticleOwner::Omitted;
+        };
+        if transition
+            && let Some(model) = module
+                .logic_module_mut()
+                .and_then(|logic| logic.as_any_mut().downcast_mut::<W3DModelDraw>())
+            && model.accepts_installed_state_particles()
+        {
+            return StateParticleOwner::Installed(model);
+        }
+        StateParticleOwner::Host
     }
 
     pub(crate) fn receive_installed_state_particle_rows(
@@ -154,9 +176,9 @@ impl BasicDrawable {
             scale: context.instance_scale,
             keys: None,
         };
-        match self.installed_state_particle_module(module_tag) {
-            Some(module) => module.receive_installed_state_particles(state_index, rows, &context, &mut receiver),
-            None => Ok(false),
+        match self.state_particle_owner(module_tag, true) {
+            StateParticleOwner::Installed(module) => module.receive_installed_state_particles(state_index, rows, &context, &mut receiver),
+            StateParticleOwner::Omitted | StateParticleOwner::Host => Ok(false),
         }
     }
 

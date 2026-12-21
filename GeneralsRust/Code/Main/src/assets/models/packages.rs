@@ -116,10 +116,17 @@ pub(crate) struct Entry {
 impl Entry {
     pub(crate) fn read<T: Record>(&self) -> Option<T> {
         let file = std::fs::File::open(&self.path).ok()?;
-        let mut bytes = Vec::new();
-        file.take(geometry_glb::LIMIT as u64 + 1)
-            .read_to_end(&mut bytes)
-            .ok()?;
+        // A limited reader hides the file length from read_to_end. Reserve
+        // the exact package plus an EOF probe to avoid repeated small reads
+        // and copies on the render thread. Keep growth and truncation invalid.
+        let len = usize::try_from(file.metadata().ok()?.len()).ok()?;
+        if !(32..=geometry_glb::LIMIT).contains(&len) {
+            return None;
+        }
+        let mut bytes = Vec::with_capacity(len + 1);
+        if file.take((len + 1) as u64).read_to_end(&mut bytes).ok()? != len {
+            return None;
+        }
         let record = geometry_glb::decode(&bytes, &self.key, self.stamp.as_deref())?;
         log::debug!("GLB hit {}", self.key);
         Some(record)
