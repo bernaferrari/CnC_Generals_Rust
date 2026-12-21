@@ -5,6 +5,9 @@ struct Camera {
 @group(1) @binding(0) var shadow: texture_2d<f32>;
 @group(1) @binding(1) var shadow_sampler: sampler;
 
+struct ShadowPose { left: vec4f, right: vec4f, hip: vec4f, head: vec4f };
+@group(2) @binding(0) var<storage, read> poses: array<ShadowPose>;
+
 struct ProjectedVertex {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -19,10 +22,10 @@ struct ProjectedVertex {
 
 @vertex
 fn vs_main(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>,
-           @location(2) lift: f32, @location(3) left: vec4f, @location(4) right: vec4f,
-           @location(5) hip: vec4f, @location(6) head: vec4f, @location(7) opacity: f32) -> ProjectedVertex {
+           @location(2) lift: f32, @location(3) pose: u32, @location(4) opacity: f32) -> ProjectedVertex {
+    let joints = poses[pose];
     return ProjectedVertex(camera.view_proj * vec4<f32>(position, 1.0), uv, lift,
-                           position, left, right, hip, head, opacity);
+                           position, joints.left, joints.right, joints.hip, joints.head, opacity);
 }
 
 // Contact occlusion along a bone projected onto the receiving terrain.
@@ -45,6 +48,22 @@ fn contact(p: vec3f, a: vec3f, b: vec3f, radius: f32) -> f32 {
     let falloff = exp2(-1.18 * d2 / (blur * blur) - 0.43 * h - 0.40 * max(h - 1.5, 0.));
     // Fade to neutral before the pose-dependent receiver grid ends.
     return exposed * falloff * (1. - smoothstep(2.5 * 2.5, 3.25 * 3.25, d2));
+}
+
+// Projected joints already carry their sun displacement. Evaluate one
+// tapered, soft segment in receiver space without normalizing its axis.
+fn cast_segment(p: vec3f, a: vec3f, b: vec3f, width: f32, pixel: f32) -> f32 {
+    let axis = b.xz - a.xz;
+    let t = saturate(dot(p.xz - a.xz, axis) / max(dot(axis, axis), 0.0001));
+    let d = p.xz - mix(a.xz, b.xz, t);
+    let height = mix(a.y, b.y, t) - p.y;
+    let lift = max(height, 0.);
+    let blur = min(width * 1.8, 0.35 * pixel + 0.065 * lift + width * 0.16);
+    let outer = width + blur;
+    let inner = max(0., width - blur);
+    let visible = smoothstep(-width, -0.12 * width, height);
+    return visible * (1. - smoothstep(inner * inner, outer * outer, dot(d, d)))
+         / (1. + lift * 0.046);
 }
 
 @fragment
@@ -106,18 +125,22 @@ fn fs_main(in: ProjectedVertex) -> @location(0) vec4<f32> {
     if in.left.w > 0. {
         let p = in.receiver;
         let spine = in.head.xyz - in.hip.xyz;
+        let shoulders = in.hip.xyz + spine * 0.76;
+        if enhanced {
+            let legs = max(cast_segment(p, in.left.xyz, in.hip.xyz, in.left.w, pixel),
+                           cast_segment(p, in.right.xyz, in.hip.xyz, in.left.w, pixel));
+            let torso = cast_segment(p, in.hip.xyz, shoulders, in.hip.w, pixel);
+            let helmet = cast_segment(p, shoulders, in.head.xyz + spine * 0.16, in.head.w, pixel);
+            let silhouette = max(max(legs, torso), helmet);
+            let strength = (0.49 + 0.055 * in.right.w) * in.opacity;
+            return vec4f(vec3f(1.) - vec3f(1., 0.965, 0.87) * silhouette * strength, 1.);
+        }
         let legs = max(contact(p, in.left.xyz, in.hip.xyz, in.left.w),
                        contact(p, in.right.xyz, in.hip.xyz, in.left.w));
-        let shoulders = in.hip.xyz + spine * 0.76;
         let body = contact(p, in.hip.xyz, shoulders, in.hip.w);
         let head = contact(p, shoulders, in.head.xyz + spine * 0.16, in.head.w);
         let silhouette = max(max(legs, body), head);
         let opacity = (0.48 + 0.14 * in.right.w) * silhouette + 0.06 * min(legs, body);
-        if enhanced {
-            let feet = max(contact(p, in.left.xyz, in.left.xyz, in.left.w),
-                           contact(p, in.right.xyz, in.right.xyz, in.left.w));
-            return vec4f(vec3f(1.0 - in.opacity * (opacity + 0.115 * feet * (1.0 - opacity))), 1.0);
-        }
         return vec4f(vec3f(1. - in.opacity * opacity), 1.);
     }
     let lift = max(in.lift - 0.12, 0.0);

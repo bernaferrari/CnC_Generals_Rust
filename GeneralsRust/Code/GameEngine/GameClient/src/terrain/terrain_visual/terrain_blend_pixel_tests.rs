@@ -1228,6 +1228,8 @@ fn render_named_road_pixel(
         let caster = ProjectedUnitShadow {
             opacity: 1.0,
             contact_only: false,
+            infantry_height: None,
+            joints: None,
             object_id: 73,
             module_index: None,
             transform: Mat4::from_translation(Vec3::new(32.0, 0.0, 2.0)),
@@ -1791,6 +1793,8 @@ fn projected_unit_shadow_uses_source_v_axis_and_offsets_in_native_pixels() {
     let caster = ProjectedUnitShadow {
         opacity: 1.0,
         contact_only: false,
+        infantry_height: None,
+        joints: None,
         object_id: 7,
         module_index: None,
         transform: Mat4::from_translation(Vec3::new(14.0, 0.0, 18.0)),
@@ -1898,6 +1902,8 @@ fn projected_shadow_conforms_to_native_diagonal_blend_receiver() {
     let caster = ProjectedUnitShadow {
         opacity: 1.0,
         contact_only: false,
+        infantry_height: None,
+        joints: None,
         object_id: 73,
         module_index: None,
         transform: Mat4::from_translation(Vec3::new(17.0, 0.0, 15.0)),
@@ -2033,7 +2039,9 @@ fn footprints_outlive_the_visible_pose_without_recording_hidden_steps() {
         let foot = Vec3::new(x, 0., 1.5);
         let caster = ProjectedUnitShadow {
             opacity: 1.0,
-            contact_only: false, object_id: 42, module_index: None,
+            contact_only: false,
+            infantry_height: None,
+            joints: None, object_id: 42, module_index: None,
             transform: Mat4::from_translation(foot), size: Vec2::splat(14.),
             offset: Vec2::ZERO, layer_height: None, texture_name: "ShadowI".into(),
         };
@@ -2123,6 +2131,8 @@ fn projected_unit_shadow_multiplies_source_color_on_native_terrain() {
     let caster = ProjectedUnitShadow {
         opacity: 1.0,
         contact_only: false,
+        infantry_height: None,
+        joints: None,
         object_id: 42,
         module_index: None,
         transform: Mat4::from_translation(Vec3::new(30.5, 0.0, 1.5)),
@@ -2248,6 +2258,40 @@ fn projected_unit_shadow_multiplies_source_color_on_native_terrain() {
     let gone = fade(0.);
     assert!(partial > center[0] && partial < gone);
     assert_eq!(gone, 200);
+
+    // The enhanced pose stays on the same receiver during flight and
+    // retirement even when the source decal is a replacement texture.
+    visual.set_surface_detail(true, true);
+    let old_sun = visual.sun_direction;
+    visual.sun_direction = -Vec3::Y;
+    let mut sample_body = |altitude: f32, opacity: f32| {
+        let shadow = ProjectedUnitShadow {
+            infantry_height: Some(10.),
+            opacity,
+            ..caster.clone()
+        };
+        visual.admit_projected_unit_shadows(vec![shadow], |_| unreachable!());
+        visual.resolve_posed_shadow_casters(|s, use_pose| {
+            assert!(use_pose);
+            let joints = [25., 26., 30., 35.].map(|x| Vec3::new(x, altitude, 1.5));
+            Some((s.transform, s.size, Some(joints)))
+        });
+        visual.update_projected_unit_shadow_meshes();
+        let image = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
+        image[center_offset]
+    };
+    let flying = sample_body(16., 1.);
+    let landed = sample_body(0.5, 1.);
+    let fading = sample_body(0.5, 0.5);
+    let retired = sample_body(0.5, 0.);
+    assert!(landed < flying && flying < retired);
+    assert!(landed < fading && fading < retired);
+    visual.admit_projected_unit_shadows(Vec::new(), |_| unreachable!());
+    visual.update_projected_unit_shadow_meshes();
+    let bare = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
+    assert_eq!(retired, bare[center_offset]);
+    visual.sun_direction = old_sun;
+    visual.set_surface_detail(false, false);
     visual.admit_projected_unit_shadows(vec![caster.clone()], |_| unreachable!());
     visual.retain_projected_unit_shadow_casters(|_| Some(caster.transform));
     visual.update_projected_unit_shadow_meshes();
@@ -3132,7 +3176,7 @@ fn native_tree_decal_first_dirty_build_defers_draw_and_uses_world_aligned_uv() {
     let root_u = |v: &TerrainVisualImpl| {
         let mesh = &v.projected_shadow_gpu.as_ref().unwrap().tree_decals;
         let root = mesh.vertices.iter().find(|v| v.position[0] == 140. && v.position[2] == 160.).unwrap();
-        assert_eq!(root.contacts[0][3], -2.);
+        assert_eq!(mesh.poses.rows[root.pose as usize][0][3], -2.);
         root.uv[0]
     };
     assert!(root_u(&visual) < 0.5);
@@ -3143,7 +3187,11 @@ fn native_tree_decal_first_dirty_build_defers_draw_and_uses_world_aligned_uv() {
     visual.surface_detail_flags &= !4;
     assert!(visual.update_projected_tree_decal_mesh() > 0);
     let mesh = &visual.projected_shadow_gpu.as_ref().unwrap().tree_decals;
-    assert!(mesh.vertices.iter().all(|v| v.contacts[0] == [0.; 4]));
+    assert!(
+        mesh.vertices
+            .iter()
+            .all(|v| mesh.poses.rows[v.pose as usize][0] == [0.; 4])
+    );
 
     visual.observe_projected_tree_decals(true);
     visual.update_projected_tree_decal_mesh();

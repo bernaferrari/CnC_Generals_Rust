@@ -12,17 +12,40 @@ pub(crate) enum BonePoseUnavailable {
     InvalidPose,
 }
 
-impl W3DModel {
-    /// Prefixes vary per skeleton and W3D truncates long pivot names.
-    /// Require complete left/right pairs rather than assuming bone indices.
+impl W3dPivot {
+    /// W3D varies the actor prefix and truncates long pivot names.
+    pub(crate) fn name_ends_with(&self, suffix: &str) -> bool {
+        let name = self.name.trim_end();
+        name.get(name.len().saturating_sub(suffix.len())..)
+            .is_some_and(|end| end.eq_ignore_ascii_case(suffix))
+    }
+}
+
+impl W3dHierarchy {
+    pub(crate) fn joint_ending_in(&self, suffix: &str) -> Option<usize> {
+        self.pivots.iter().position(|pivot| pivot.name_ends_with(suffix))
+    }
+
+    /// The short skeleton names the hip after the actor. Use the same
+    /// spine parent for skinning and shadow projection on those rigs.
     pub(crate) fn infantry_contact_indices(&self) -> Option<[usize; 4]> {
-        let tree = self.hierarchy_for_sampled_hlod_or_legacy()?;
-        let find = |suffix: &str| tree.pivots.iter().position(|pivot| {
-            let name = pivot.name.trim_end();
-            name.get(name.len().saturating_sub(suffix.len())..)
-                .is_some_and(|end| end.eq_ignore_ascii_case(suffix))
-        });
-        Some([find(" L FOOT")?, find(" R FOOT")?, find(" PELVIS")?, find(" HEAD")?])
+        let hip = self.joint_ending_in(" PELVIS").or_else(|| {
+            let chest = self.joint_ending_in(" SPINE1")?;
+            let parent = self.pivots[chest].parent_idx as usize;
+            (parent < chest).then_some(parent)
+        })?;
+        Some([
+            self.joint_ending_in(" L FOOT")?,
+            self.joint_ending_in(" R FOOT")?,
+            hip,
+            self.joint_ending_in(" HEAD")?,
+        ])
+    }
+}
+
+impl W3DModel {
+    pub(crate) fn infantry_contact_indices(&self) -> Option<[usize; 4]> {
+        self.hierarchy_for_sampled_hlod_or_legacy()?.infantry_contact_indices()
     }
 
     /// Ordered source controls installed by native doDrawModule, shared by

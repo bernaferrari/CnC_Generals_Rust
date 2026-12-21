@@ -65,6 +65,36 @@ fn projected_size(authored: Vec2, bounds: Option<Vec2>) -> Option<Vec2> {
     (size.is_finite() && size.min_element() > 0.0).then_some(size)
 }
 
+fn projected_caster(
+    unit: &RenderableObject,
+    frame: u32,
+    module_index: Option<u32>,
+    texture_name: &str,
+    size: Vec2,
+    offset: Vec2,
+    layer_height: Option<f32>,
+) -> ProjectedUnitShadow {
+    let infantry =
+        unit.stride_from_speed && unit.kind_of.contains(&crate::game_logic::KindOf::Infantry);
+    ProjectedUnitShadow {
+        opacity: unit.drawable_opacity(frame),
+        contact_only: !unit.shadows_enabled,
+        infantry_height: infantry.then_some(
+            unit.max_height_above_position
+                .max(0.6 * size.min_element())
+                .max(1.),
+        ),
+        joints: None,
+        object_id: unit.id.0,
+        module_index,
+        texture_name: texture_name.to_owned(),
+        size,
+        offset,
+        transform: Mat4::from_translation(unit.position),
+        layer_height,
+    }
+}
+
 impl RenderPipeline {
     pub(crate) fn admit_native_projected_shadows(
         &mut self,
@@ -120,17 +150,15 @@ impl RenderPipeline {
                     continue;
                 };
                 for module_index in modules {
-                    shadows.push(ProjectedUnitShadow {
-                        opacity: unit.drawable_opacity(frame.frame.0),
-                        contact_only: !unit.shadows_enabled,
-                        object_id: unit.id.0,
-                        module_index: Some(module_index),
-                        texture_name: texture_name.to_owned(),
+                    shadows.push(projected_caster(
+                        unit,
+                        frame.frame.0,
+                        Some(module_index),
+                        texture_name,
                         size,
                         offset,
-                        transform: Mat4::from_translation(unit.position),
                         layer_height,
-                    });
+                    ));
                 }
             }
             for unit in frame.drawable_objects() {
@@ -156,17 +184,15 @@ impl RenderPipeline {
                 let Some(layer_height) = shadow_layer_height(world, object, unit) else {
                     continue;
                 };
-                shadows.push(ProjectedUnitShadow {
-                    opacity: unit.drawable_opacity(frame.frame.0),
-                    contact_only: !unit.shadows_enabled,
-                    object_id: unit.id.0,
-                    module_index: None,
-                    texture_name: texture_name.to_owned(),
+                shadows.push(projected_caster(
+                    unit,
+                    frame.frame.0,
+                    None,
+                    texture_name,
                     size,
                     offset,
-                    transform: Mat4::from_translation(unit.position),
                     layer_height,
-                });
+                ));
             }
         }
         let resident = terrain.admit_projected_unit_shadows(shadows, read_texture);
@@ -228,7 +254,9 @@ impl RenderPipeline {
             // the visible meshes without advancing the stored animation pose.
             let world =
                 interpolation.projected_shadow_world(ObjectID(shadow.object_id), pose.world);
-            let contacts = if retail_infantry && shadow.offset == Vec2::ZERO {
+            let contacts = if shadow.infantry_height.is_some()
+                || (retail_infantry && shadow.offset == Vec2::ZERO)
+            {
                 pose.infantry_contacts(world)
             } else {
                 None

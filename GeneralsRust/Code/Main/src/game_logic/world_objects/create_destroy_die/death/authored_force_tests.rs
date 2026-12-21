@@ -541,6 +541,9 @@ fn authored_slow_death_sinking_infantry_uses_original_shadow_and_decal_transitio
 
     let (mut owner, id) = sinking_decal_world("INFANTRY", SINKING_VISUAL_DEATH);
     let (mut peer, peer_id) = sinking_decal_world("VEHICLE", SINKING_VISUAL_DEATH);
+    // The C++ trace exercises the original flat decal and sinking policy.
+    owner.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    peer.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     assert_eq!(id, peer_id);
     let mut trace = include_str!("slow_death_visuals.trace").lines();
     let before = trace.next().unwrap();
@@ -560,6 +563,7 @@ fn authored_slow_death_sinking_infantry_uses_original_shadow_and_decal_transitio
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
     let mut restored = force_world_with_kinds("INFANTRY", 50, false, SINKING_VISUAL_DEATH);
+    restored.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
@@ -1424,6 +1428,14 @@ fn enhanced_slow_death_leaves_a_grounded_body_before_gradual_retirement() {
     assert_eq!(body.sinking_body_opacity(sink), 1.0);
     assert_eq!(body.sinking_body_opacity(end - 30), 0.5);
     assert_eq!(body.sinking_body_opacity(end), 0.0);
+    let check_caster = |world: &mut GameLogic, expected: f32| {
+        let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(world, 0).unwrap();
+        let actor = frame.objects.iter().find(|o| o.id == id).unwrap();
+        assert!(actor.shadows_enabled);
+        assert_eq!(actor.shadow_type_bits, crate::game_logic::host_enum_table_residual::SHADOW_DECAL);
+        assert_eq!(actor.drawable_opacity(frame.frame.0), expected);
+    };
+    check_caster(&mut world, 1.);
     while world.frame < sink {
         world.update();
     }
@@ -1432,6 +1444,9 @@ fn enhanced_slow_death_leaves_a_grounded_body_before_gradual_retirement() {
     while world.frame < end - 1 {
         world.update();
         assert_eq!(world.objects[&id].get_position(), start, "fade must not bury the skeleton");
+        if world.frame == end - 30 {
+            check_caster(&mut world, 0.5);
+        }
     }
     while world.frame <= end + 1 {
         world.update();

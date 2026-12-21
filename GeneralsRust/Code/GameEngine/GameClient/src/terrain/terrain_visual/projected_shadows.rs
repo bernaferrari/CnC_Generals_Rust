@@ -8,6 +8,10 @@ const TREE_DECAL_TEXTURE: &str = "shadow.tga";
 pub struct ProjectedUnitShadow {
     /// A buried infantry model must never fall back to a floating disc.
     pub contact_only: bool,
+    /// Enhanced infantry use the displayed skeleton regardless of decal artwork.
+    /// The height supplies a rigid approximation for models without a rig.
+    pub infantry_height: Option<f32>,
+    pub joints: Option<[Vec3; 4]>,
     pub opacity: f32,
     pub object_id: u32,
     /// Exact receiving Draw module. Earlier callers may retain object-only identity.
@@ -59,8 +63,80 @@ struct ProjectedShadowVertex {
     position: [f32; 3],
     uv: [f32; 2],
     relative_height: f32,
-    contacts: [[f32; 4]; 4],
+    pose: u32,
     opacity: f32,
+}
+
+// One full-precision pose per decal. Terrain tessellation can duplicate
+// dozens of vertices, but it never changes the joints of the caster.
+type ShadowPose = [[f32; 4]; 4];
+
+#[derive(Default)]
+struct ShadowPoses {
+    rows: Vec<ShadowPose>,
+    buffer: Option<Buffer>,
+    binding: Option<BindGroup>,
+}
+
+impl ShadowPoses {
+    fn begin(&mut self) {
+        self.rows.clear();
+        self.rows.push([[0.; 4]; 4]);
+    }
+
+    fn assign(&mut self, vertices: &mut [ProjectedShadowVertex], pose: ShadowPose, opacity: f32) {
+        if vertices.is_empty() {
+            return;
+        }
+        let index = if pose == [[0.; 4]; 4] {
+            0
+        } else {
+            self.rows.push(pose);
+            (self.rows.len() - 1) as u32
+        };
+        // Mesh-cache hits may have a different predecessor this frame.
+        for vertex in vertices {
+            vertex.pose = index;
+            vertex.opacity = opacity;
+        }
+    }
+
+    fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+    ) -> Option<usize> {
+        let bytes = cast_slice(&self.rows);
+        let size = bytes.len() as u64;
+        let limits = device.limits();
+        let limit = limits
+            .max_buffer_size
+            .min(u64::from(limits.max_storage_buffer_binding_size));
+        if size > limit {
+            return None;
+        }
+        let grow = self.buffer.as_ref().is_none_or(|b| b.size() < size);
+        ProjectedShadowGpu::upload_buffer(
+            device,
+            queue,
+            &mut self.buffer,
+            wgpu::BufferUsages::STORAGE,
+            bytes,
+            limit,
+        );
+        if grow {
+            self.binding = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("Shadow poses"),
+                layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.buffer.as_ref()?.as_entire_binding(),
+                }],
+            }));
+        }
+        Some(bytes.len())
+    }
 }
 
 struct ProjectedDecalGrid {
@@ -208,6 +284,7 @@ struct TreeProjectedDecals {
     mesh_cache: DecalMeshCache,
     vertices: Vec<ProjectedShadowVertex>,
     indices: Vec<u32>,
+    poses: ShadowPoses,
     vertex_buffer: Option<Buffer>,
     index_buffer: Option<Buffer>,
 }
@@ -216,6 +293,7 @@ struct TreeProjectedDecals {
 // dependency on the unit, its subsequent visibility or reuse of its ID.
 #[derive(Default)]
 struct FootTrail {
+    seen: bool,
     anchor: Option<Vec2>,
     last_time: Option<f32>,
 }
@@ -277,11 +355,11 @@ struct ProjectedShadowGpu {
     tree_decals: TreeProjectedDecals,
     pipeline: wgpu::RenderPipeline,
     texture_layout: wgpu::BindGroupLayout,
+    pose_layout: wgpu::BindGroupLayout,
+    sun_slope: Option<Vec2>,
     sampler: wgpu::Sampler,
     textures: HashMap<String, BindGroup>,
     infantry_masks: HashSet<String>,
-    contacts: HashMap<(u32, Option<u32>), [Vec3; 4]>,
-    previous_contacts: HashMap<(u32, Option<u32>), [Vec3; 4]>,
     missing_texture: Option<BindGroup>,
     inputs: Vec<ProjectedUnitShadow>,
     pending_inputs: Option<Vec<ProjectedUnitShadow>>,
@@ -290,6 +368,7 @@ struct ProjectedShadowGpu {
     vertices: Vec<ProjectedShadowVertex>,
     indices: Vec<u32>,
     batches: Vec<(String, std::ops::Range<u32>)>,
+    poses: ShadowPoses,
     vertex_buffer: Option<Buffer>,
     index_buffer: Option<Buffer>,
 }
@@ -324,9 +403,28 @@ impl ProjectedShadowGpu {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
+        let pose_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Projected shadow poses"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: wgpu::BufferSize::new(
+                        std::mem::size_of::<ShadowPose>() as u64
+                    ),
+                },
+                count: None,
+            }],
+        });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Projected shadow pipeline layout"),
-            bind_group_layouts: &[Some(camera_layout), Some(&texture_layout)],
+            bind_group_layouts: &[
+                Some(camera_layout),
+                Some(&texture_layout),
+                Some(&pose_layout),
+            ],
             immediate_size: 0,
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -344,7 +442,7 @@ impl ProjectedShadowGpu {
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<ProjectedShadowVertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32, 3 => Uint32, 4 => Float32],
                 })],
                 compilation_options: Default::default(),
             },
@@ -388,12 +486,13 @@ impl ProjectedShadowGpu {
             tree_decals: TreeProjectedDecals::default(),
             pipeline,
             texture_layout,
+            pose_layout,
+            sun_slope: None,
+            poses: ShadowPoses::default(),
             sampler,
             textures: HashMap::new(),
             infantry_masks: HashSet::new(),
             footprints: Footprints::default(),
-            contacts: HashMap::new(),
-            previous_contacts: HashMap::new(),
             missing_texture: None,
             inputs: Vec::new(),
             pending_inputs: None,
@@ -525,7 +624,6 @@ impl TerrainVisualImpl {
         if inputs.is_empty() {
             if let Some(gpu) = self.projected_shadow_gpu.as_mut() {
                 gpu.footprints.walkers.clear();
-                gpu.contacts.clear();
                 gpu.pending_inputs = None;
                 if !gpu.inputs.is_empty() {
                     gpu.inputs.clear();
@@ -648,28 +746,31 @@ impl TerrainVisualImpl {
             let pending = gpu.pending_inputs.is_some();
             let inputs = gpu.pending_inputs.as_mut().unwrap_or(&mut gpu.inputs);
             let mut changed = false;
-            std::mem::swap(&mut gpu.contacts, &mut gpu.previous_contacts);
-            gpu.contacts.clear();
             inputs.retain_mut(|shadow| {
-                let infantry = gpu.infantry_masks.contains(&shadow.texture_name);
+                let infantry = shadow.infantry_height.is_some()
+                    || gpu.infantry_masks.contains(&shadow.texture_name);
                 let Some((transform, size, contacts)) = resolve(shadow, infantry) else {
                     changed = true;
                     return false;
                 };
-                if infantry && let Some(points) = contacts {
-                    gpu.contacts.insert((shadow.object_id, shadow.module_index), points);
-                } else if shadow.contact_only {
+                let joints = contacts.filter(|_| infantry).or_else(|| {
+                    shadow
+                        .infantry_height
+                        .map(|height| rigid_infantry_pose(transform, height))
+                });
+                if joints.is_none() && shadow.contact_only {
                     changed = true;
                     return false;
                 }
-                if shadow.transform != transform || shadow.size != size {
+                if shadow.transform != transform || shadow.size != size || shadow.joints != joints {
+                    shadow.joints = joints;
                     shadow.transform = transform;
                     shadow.size = size;
                     changed = true;
                 }
                 true
             });
-            if (changed && !pending) || gpu.contacts != gpu.previous_contacts {
+            if changed && !pending {
                 gpu.geometry_draw_window = None;
             }
         }
@@ -685,7 +786,7 @@ impl TerrainVisualImpl {
     }
 
     /// Rebuild receiver geometry after changed casters or terrain.
-    /// The result is the number of bytes queued for the two vertex/index writes.
+    /// Return the total bytes queued for geometry and poses.
     fn update_projected_unit_shadow_meshes(&mut self) -> usize {
         let (Some(gpu), Some(map), Some(device), Some(queue)) = (
             self.projected_shadow_gpu.as_mut(),
@@ -706,10 +807,13 @@ impl TerrainVisualImpl {
             gpu.geometry_draw_window = None;
         }
         let draw_window = shadow_receiver_bounds(map);
-        if gpu.geometry_draw_window == Some(draw_window) {
+        let slope = projected_sun_slope(self.sun_direction, self.surface_detail_flags);
+        if gpu.geometry_draw_window == Some(draw_window) && gpu.sun_slope == slope {
             return 0;
         }
         gpu.geometry_draw_window = Some(draw_window);
+        gpu.sun_slope = slope;
+        gpu.poses.begin();
         gpu.mesh_cache.begin(&mut gpu.vertices, &mut gpu.indices);
         gpu.batches.clear();
         let ground = TerrainReceiverHeight {
@@ -717,14 +821,20 @@ impl TerrainVisualImpl {
             classes: &self.source_tile_classes,
             surfaces: &self.source_surfaces,
         };
-        gpu.footprints.walkers.retain(|key, _| gpu.contacts.contains_key(key));
         for shadow in &gpu.inputs {
             let before = gpu.indices.len() as u32;
             let start = gpu.vertices.len();
             let mut projection = shadow.projection();
-            let points = gpu.contacts.get(&(shadow.object_id, shadow.module_index));
+            let points = shadow.joints.as_ref();
             let contacts = points.map_or([[0.; 4]; 4], |points| {
-                posed_contact_grid(&mut projection, *points)
+                let sunlight = slope.map(|slope| {
+                    let anchor = shadow.transform.w_axis;
+                    let ground = shadow
+                        .layer_height
+                        .unwrap_or_else(|| map.get_height_at(anchor.x, anchor.z));
+                    (slope, ground)
+                });
+                posed_contact_grid(&mut projection, *points, sunlight)
             });
             gpu.mesh_cache.append(
                 &ground,
@@ -735,23 +845,23 @@ impl TerrainVisualImpl {
                 &mut gpu.indices,
             );
             // Pose changes inside the same terrain cells still need fresh joints.
-            for vertex in &mut gpu.vertices[start..] {
-                vertex.contacts = contacts;
-                vertex.opacity = shadow.opacity.clamp(0., 1.);
-            }
+            gpu.poses.assign(
+                &mut gpu.vertices[start..],
+                contacts,
+                shadow.opacity.clamp(0., 1.),
+            );
             let key = (shadow.object_id, shadow.module_index);
             if trails_enabled && !shadow.contact_only && shadow.layer_height.is_none()
                 && contacts[1][3] < 0.25 && let Some(joints) = points
             {
                 let center = shadow.transform.w_axis;
                 let trail = gpu.footprints.walkers.entry(key).or_default();
+                trail.seen = true;
                 if let Some(mark) = trail.observe(Vec2::new(center.x, center.z), [joints[0], joints[1]], self.time)
                     && (mark.foot.y - map.get_height_at(mark.foot.x, mark.foot.z)).abs() < 2.24
                 {
                     gpu.footprints.deposit(mark);
                 }
-            } else {
-                gpu.footprints.walkers.remove(&key);
             }
             let after = gpu.indices.len() as u32;
             if before == after {
@@ -766,6 +876,9 @@ impl TerrainVisualImpl {
                     .push((shadow.texture_name.clone(), before..after));
             }
         }
+        gpu.footprints
+            .walkers
+            .retain(|_, trail| std::mem::take(&mut trail.seen));
         // Procedural soles share the resident infantry binding, even after
         // the last caster leaves. No extra texture load or per-actor draw.
         if !gpu.footprints.marks.is_empty() && let Some(name) = gpu.infantry_masks.iter().min() {
@@ -781,10 +894,10 @@ impl TerrainVisualImpl {
                 let first = gpu.vertices.len();
                 append_decal_grid(&ground, &grid, &mut gpu.vertices, &mut gpu.indices);
                 let surface = ground.impact_surface(foot.x, foot.z);
-                for v in &mut gpu.vertices[first..] {
-                    v.contacts[0] = [dir.x, dir.y, born, -1.0];
-                    v.contacts[1][0] = surface as u32 as f32;
-                }
+                let mut pose = [[0.; 4]; 4];
+                pose[0] = [dir.x, dir.y, born, -1.0];
+                pose[1][0] = surface as u32 as f32;
+                gpu.poses.assign(&mut gpu.vertices[first..], pose, 1.);
             }
             let after = gpu.indices.len() as u32;
             if before != after {
@@ -796,6 +909,10 @@ impl TerrainVisualImpl {
             return 0;
         }
         let limit = device.limits().max_buffer_size;
+        let Some(pose_bytes) = gpu.poses.upload(device, queue, &gpu.pose_layout) else {
+            gpu.batches.clear();
+            return 0;
+        };
         let vertices = cast_slice(&gpu.vertices);
         let indices = cast_slice(&gpu.indices);
         if vertices.len() as u64 > limit || indices.len() as u64 > limit {
@@ -818,7 +935,7 @@ impl TerrainVisualImpl {
             indices,
             limit,
         );
-        vertices.len() + indices.len()
+        pose_bytes + vertices.len() + indices.len()
     }
 
     fn update_projected_tree_decal_mesh(&mut self) -> usize {
@@ -832,17 +949,13 @@ impl TerrainVisualImpl {
         };
         let tree = &mut gpu.tree_decals;
         let window = shadow_receiver_bounds(map);
-        // Terrain lighting is Y-up. Bound grazing light so low sun cannot
-        // turn a forest into a map-sized receiver mesh.
-        let sun = self.sun_direction;
-        let slope = (self.surface_detail_flags & 4 != 0).then(|| {
-            (Vec2::new(sun.x, sun.z) / sun.y.abs().max(0.01)).clamp_length_max(1.6)
-        });
+        let slope = projected_sun_slope(self.sun_direction, self.surface_detail_flags);
         if tree.geometry_draw_window == Some(window) && tree.sun_slope == slope {
             return 0;
         }
         tree.sun_slope = slope;
         tree.geometry_draw_window = Some(window);
+        tree.poses.begin();
         tree.mesh_cache.begin(&mut tree.vertices, &mut tree.indices);
         if tree.casters.is_empty() {
             tree.mesh_cache.invalidate();
@@ -875,15 +988,19 @@ impl TerrainVisualImpl {
                 &mut tree.vertices,
                 &mut tree.indices,
             );
-            for vertex in &mut tree.vertices[start..] {
-                vertex.contacts[0] = profile;
-            }
+            let mut pose = [[0.; 4]; 4];
+            pose[0] = profile;
+            tree.poses.assign(&mut tree.vertices[start..], pose, 1.);
         }
         tree.mesh_cache.finish();
         if tree.indices.is_empty() {
             return 0;
         }
         let limit = device.limits().max_buffer_size;
+        let Some(pose_bytes) = tree.poses.upload(device, queue, &gpu.pose_layout) else {
+            tree.indices.clear();
+            return 0;
+        };
         let vertices = cast_slice(&tree.vertices);
         let indices = cast_slice(&tree.indices);
         if vertices.len() as u64 > limit || indices.len() as u64 > limit {
@@ -896,7 +1013,7 @@ impl TerrainVisualImpl {
         ProjectedShadowGpu::upload_buffer(
             device, queue, &mut tree.index_buffer, wgpu::BufferUsages::INDEX, indices, limit,
         );
-        vertices.len() + indices.len()
+        pose_bytes + vertices.len() + indices.len()
     }
 
     fn has_projected_tree_decals(&self) -> bool {
@@ -921,6 +1038,8 @@ impl TerrainVisualImpl {
         if tree.indices.is_empty() {
             return;
         }
+        let Some(poses) = &tree.poses.binding else { return };
+        pass.set_bind_group(2, poses, &[]);
         pass.set_pipeline(&gpu.pipeline);
         pass.set_bind_group(0, camera, &[]);
         pass.set_bind_group(1, texture, &[]);
@@ -945,6 +1064,8 @@ impl TerrainVisualImpl {
         if !self.enabled || gpu.batches.is_empty() {
             return;
         }
+        let Some(poses) = &gpu.poses.binding else { return };
+        pass.set_bind_group(2, poses, &[]);
         pass.set_pipeline(&gpu.pipeline);
         pass.set_bind_group(0, camera, &[]);
         pass.set_vertex_buffer(0, vertices.slice(..));
@@ -958,12 +1079,41 @@ impl TerrainVisualImpl {
     }
 }
 
+// Same Y-up light and grazing-angle limit for trees and moving bodies.
+fn projected_sun_slope(sun: Vec3, flags: u8) -> Option<Vec2> {
+    (flags & 4 != 0).then(|| shadow_slope(sun))
+}
+
+/// Horizontal displacement per unit of caster height.
+pub fn shadow_slope(sun: Vec3) -> Vec2 {
+    (Vec2::new(sun.x, sun.z) / sun.y.abs().max(0.01)).clamp_length_max(1.6)
+}
+
+// Rigid or missing skeletons follow the displayed root, including its
+// rotation during a fall. Never reintroduce a disc on a model change.
+fn rigid_infantry_pose(world: Mat4, height: f32) -> [Vec3; 4] {
+    let base = world.w_axis.truncate();
+    let up = world.y_axis.truncate().normalize_or_zero() * height;
+    let stance = world.z_axis.truncate().normalize_or_zero() * (height * 0.12);
+    [
+        base - stance,
+        base + stance,
+        base + up * 0.48,
+        base + up * 0.91,
+    ]
+}
+
 /// Unlike the authored queueDecal texture, these bones are already in world
 /// space. Fit the mesh to the same radii used by the fragment shader. The
 /// fourth components carry leg width, prone blend, torso width and head width.
-fn posed_contact_grid(projection: &mut DecalProjection, joints: [Vec3; 4]) -> [[f32; 4]; 4] {
-    let [left, right, hip, head] = joints;
-    let spine = head - hip;
+fn posed_contact_grid(
+    projection: &mut DecalProjection,
+    joints: [Vec3; 4],
+    sunlight: Option<(Vec2, f32)>,
+) -> ShadowPose {
+    // Measure posture before projection. The sun must never make a standing
+    // actor look prone or alter the trajectory of its deposited footprints.
+    let spine = joints[3] - joints[2];
     let length = spine.length();
     let tilt = ((spine.y.abs() / length.max(0.001) - 0.22) / 0.56).clamp(0., 1.);
     let prone = 1. - tilt * tilt * (3. - 2. * tilt);
@@ -971,6 +1121,12 @@ fn posed_contact_grid(projection: &mut DecalProjection, joints: [Vec3; 4]) -> [[
     let leg = base + prone * ((base * 1.16).max(length * 0.18) - base);
     let body = (1.65 + 0.52 * prone) * leg;
     let skull = 1.37 * leg;
+    let [left, right, hip, head] = joints.map(|point| {
+        let Some((slope, ground)) = sunlight else { return point };
+        let shift = slope * (point.y - ground).max(0.);
+        point + Vec3::new(shift.x, 0., shift.y)
+    });
+    let spine = head - hip;
     let shoulder = hip + spine * 0.76;
     let crown = head + spine * 0.16;
     // Each capsule fades out by 3.25 radii. Include both ends of the widest
@@ -1086,7 +1242,7 @@ fn append_decal_grid(
                 position: [planar.x, y, planar.y],
                 uv: grid.uv_at(planar),
                 relative_height: grid.relative_height(y),
-                contacts: [[0.; 4]; 4],
+                pose: 0,
                 opacity: 1.0,
             });
         }
@@ -1125,6 +1281,31 @@ mod projected_unit_shadow_tests {
     use super::*;
 
     #[test]
+    fn shadow_poses_rebind_cached_vertices_when_casters_change_order() {
+        let mut poses = ShadowPoses::default();
+        let mut vertices = [ProjectedShadowVertex {
+            position: [0.; 3],
+            uv: [0.; 2],
+            relative_height: 0.,
+            pose: 0,
+            opacity: 1.,
+        }; 12];
+        let joints = [[1., 2., 3., 4.]; 4];
+        poses.begin();
+        poses.assign(&mut vertices, joints, 0.4);
+        assert_eq!(poses.rows.len(), 2);
+        for vertex in &vertices {
+            assert_eq!(poses.rows[vertex.pose as usize], joints);
+            assert_eq!(vertex.opacity, 0.4);
+        }
+        poses.begin();
+        poses.assign(&mut vertices, [[0.; 4]; 4], 1.);
+        assert_eq!(poses.rows.len(), 1);
+        assert!(vertices.iter().all(|v| v.pose == 0 && v.opacity == 1.));
+        assert_eq!(std::mem::size_of::<ProjectedShadowVertex>(), 32);
+    }
+
+    #[test]
     fn footprints_require_motion_and_never_bridge_discontinuities() {
         let mut trail = FootTrail::default();
         let feet = [Vec3::Y, Vec3::ZERO];
@@ -1155,6 +1336,49 @@ mod projected_unit_shadow_tests {
     }
 
     #[test]
+    fn rigid_caster_falls_with_its_root_and_keeps_the_same_receiver() {
+        let world = Mat4::from_translation(Vec3::new(13., 2., 18.));
+        let upright = rigid_infantry_pose(world, 10.);
+        let fallen = rigid_infantry_pose(
+            world * Mat4::from_rotation_z(std::f32::consts::FRAC_PI_2),
+            10.,
+        );
+        assert_eq!(upright[0], fallen[0]);
+        assert!(upright[3].y > 11.);
+        assert!((fallen[3].y - 2.).abs() < 0.001);
+        assert!(fallen[3].x < 4.);
+    }
+
+    #[test]
+    fn sunlight_keeps_planted_feet_and_moves_each_joint_by_its_height() {
+        let mut projection = DecalProjection {
+            transform: Mat4::IDENTITY,
+            size: Vec2::splat(10.),
+            offset: Vec2::ZERO,
+            layer_height: Some(20.),
+        };
+        let points = [
+            Vec3::new(1., 20., 3.),
+            Vec3::new(2., 21., 4.),
+            Vec3::new(1., 24., 3.),
+            Vec3::new(1., 28., 3.),
+        ];
+        let slope = projected_sun_slope(Vec3::new(1., -2., -1.), 4).unwrap();
+        let pose = posed_contact_grid(&mut projection, points, Some((slope, 20.)));
+        assert_eq!(&pose[0][..3], &[1., 20., 3.]);
+        assert_eq!(&pose[3][..3], &[5., 28., -1.]);
+        let airborne = posed_contact_grid(
+            &mut projection,
+            points.map(|p| p + Vec3::Y * 12.),
+            Some((slope, 20.)),
+        );
+        assert_eq!(&airborne[0][..3], &[7., 32., -3.]);
+        assert_eq!(airborne[1][3], pose[1][3]);
+        assert!(projected_sun_slope(Vec3::X, 4).unwrap().length() <= 1.601);
+        assert_eq!(projected_sun_slope(Vec3::X, 0), None);
+    }
+
+    #[test]
     fn prone_contacts_cover_the_entire_pose_without_an_authored_offset() {
         let mut decal = DecalProjection {
             transform: Mat4::IDENTITY,
@@ -1168,7 +1392,7 @@ mod projected_unit_shadow_tests {
             Vec3::new(20., 4., 20.),
             Vec3::new(30., 4., 20.),
         ];
-        let contacts = posed_contact_grid(&mut decal, joints);
+        let contacts = posed_contact_grid(&mut decal, joints, None);
         assert_eq!(decal.offset, Vec2::ZERO);
         assert_eq!(decal.layer_height, Some(3.));
         assert_eq!(contacts[1][3], 1.);
@@ -1242,6 +1466,8 @@ mod projected_unit_shadow_tests {
         };
         let mut decal = ProjectedUnitShadow {
             contact_only: false,
+            infantry_height: None,
+            joints: None,
             opacity: 1.0,
             object_id: 1,
             module_index: None,

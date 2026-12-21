@@ -24,29 +24,24 @@ impl Rig {
         if bones.len() > 256 {
             return None;
         }
-        let names: Vec<_> = bones.iter().map(|p| p.name.to_ascii_uppercase()).collect();
-        let joint = |suffix: &str| names.iter().position(|n| n.ends_with(suffix));
+        let joint = |suffix| tree.joint_ending_in(suffix);
+        let [left, right, hip, head] = tree.infantry_contact_indices()?;
         let chest = joint(" SPINE1")?;
-        let hip = if joint(" PELVIS").is_some() {
-            joint(" PELVIS")?
-        } else {
-            bones[chest].parent_idx as usize
-        };
         let joints = [
             0,
             0,
             hip,
             chest,
-            joint(" HEAD")?,
+            head,
             joint(" L UPPERA")?,
             joint(" L HAND")?,
             joint(" R UPPERA")?,
             joint(" R HAND")?,
             0,
             joint(" L THIGH")?,
-            joint(" L FOOT")?,
+            left,
             joint(" R THIGH")?,
-            joint(" R FOOT")?,
+            right,
         ];
         let mut used = vec![false; bones.len()];
         for j in source.vertex_influences.as_ref()? {
@@ -55,7 +50,6 @@ impl Rig {
         if ![3, 4, 5, 7, 10, 11, 12, 13]
             .iter()
             .all(|&i| used[joints[i]])
-            || hip >= bones.len()
         {
             return None;
         }
@@ -74,8 +68,8 @@ impl Rig {
                 n = parent;
             }
         }
-        for (i, n) in names.iter().enumerate() {
-            body[i] |= n.ends_with(" TOE0") || n.ends_with(" HEADNUB");
+        for (i, bone) in bones.iter().enumerate() {
+            body[i] |= bone.name_ends_with(" TOE0") || bone.name_ends_with(" HEADNUB");
         }
         let heavy = ["STNG", "THNT", "TUNF", "MSST", "SMSD"]
             .iter()
@@ -276,6 +270,15 @@ fn ranger_requires_a_complete_rig_and_preserves_launcher_geometry() {
     assert_eq!(weights.len(), skin.vertices.len());
     assert_eq!(weights.iter().filter(|v| v.bone_idx == 14).count(), 3);
     assert!(weights.iter().any(|v| v.bone_idx == 5));
+    // Both retail skeleton layouts must sample the very same joints.
+    assert_eq!(tree.infantry_contact_indices(), Some([11, 13, 1, 3]));
+    tree.pivots[1].name = "AIRNGR".into();
+    tree.pivots[2].parent_idx = 1;
+    assert_eq!(tree.infantry_contact_indices(), Some([11, 13, 1, 3]));
+    assert_eq!(Rig::fit(&source, &tree).unwrap().joints[2], 1);
+    tree.pivots[2].parent_idx = u32::MAX;
+    assert!(tree.infantry_contact_indices().is_none());
+    tree.pivots[2].parent_idx = 1;
     tree.pivots[3].name.clear();
     assert!(kit.resolve(&source, [1.; 4], Some(&tree)).is_none());
 }

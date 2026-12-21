@@ -209,8 +209,13 @@ fn rmb_scroll_anchor_screen_vertices(anchor: &RmbScrollAnchorOverlay) -> Vec<f32
 /// Per-primitive mode for the ground shader, independent of custom cursor colors.
 #[derive(Debug, Clone, Copy)]
 pub enum GroundEffect {
-    Shadow = 0,
-    Radius = 1,
+    Shadow,
+    Radius,
+    Cast {
+        along: Vec2,
+        across: Vec2,
+        shift: Vec2,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -261,7 +266,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let stroke = clamp(fwidth(uv.y) * 0.5, 0.015, 0.5);
     let pixel = clamp(length(vec2<f32>(dpdx(radius), dpdy(radius))), 0.001, 0.16);
     var alpha = color.a;
-    if input.local.z > 1.5 {
+    if input.local.z < -0.5 {
+        // A small, feathered hull, with the long axis following the caster.
+        let q = abs(uv) - vec2f(0.52, 0.34);
+        let edge = length(max(q, vec2f(0.))) + min(max(q.x, q.y), 0.);
+        alpha *= 1. - smoothstep(-0.14, 0.48, edge);
+    } else if input.local.z > 1.5 {
         // Move and attack paths. The quad is twice the authored stroke width.
         alpha *= 1.0 - smoothstep(0.5 - stroke, 0.5 + stroke, abs(uv.y));
     } else if input.local.z > 0.5 {
@@ -695,10 +705,28 @@ impl SelectionRenderer {
         let [r, g, b, a] = circle.color;
         let y = center.y + TERRAIN_Y_OFFSET;
         let base = (vertices.len() / GROUND_FLOATS) as u32;
+        let (along, across, shift, mode) = match circle.effect {
+            GroundEffect::Cast {
+                along,
+                across,
+                shift,
+            } => (along, across, shift, -1.),
+            GroundEffect::Shadow => (Vec2::X * radius, Vec2::Y * radius, Vec2::ZERO, 0.),
+            GroundEffect::Radius => (Vec2::X * radius, Vec2::Y * radius, Vec2::ZERO, 1.),
+        };
         for (u, v) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            let offset = shift + along * u + across * v;
             vertices.extend_from_slice(&[
-                center.x + radius * u, y, center.z + radius * v,
-                r, g, b, a, u, v, circle.effect as u32 as f32,
+                center.x + offset.x,
+                y,
+                center.z + offset.y,
+                r,
+                g,
+                b,
+                a,
+                u,
+                v,
+                mode,
             ]);
         }
         indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
@@ -770,19 +798,25 @@ pub(super) fn shadow_visible_through_shroud(
     !visibility.fully_obscures_drawable()
 }
 
-/// C++ projected/volumetric shadows drape the heightmap at object XY; object Z unused.
-/// Frozen `RenderableObject::ground_height` is the presentation-owned terrain sample.
-fn blob_disc_ground_y(
-    frame: &crate::presentation_frame::PresentationFrame,
-    id: crate::game_logic::ObjectId,
-) -> f32 {
-    frame
-        .objects
-        .iter()
-        .find(|o| o.id == id)
-        .map(|o| o.ground_height)
-        .filter(|h| h.is_finite())
-        .unwrap_or(crate::presentation_frame::PRESENTATION_DEFAULT_GROUND_HEIGHT)
+// Last resort for objects without an installed mesh decal or a volume.
+fn cast_footprint(heading: f32, radius: f32, height: f32, lift: f32, slope: Vec2) -> GroundEffect {
+    let (sin, cos) = heading.sin_cos();
+    let forward = Vec2::new(cos, -sin);
+    let half_cast = slope * (0.5 * height.max(0.));
+    let blur = (lift * 0.035).min(radius * 0.4);
+    // Project the two horizontal extents onto the dominant axis. This also
+    // keeps a caster under a vertical sun aligned with its heading.
+    let axis = if half_cast.length_squared() > radius * radius {
+        half_cast.normalize()
+    } else {
+        forward
+    };
+    let side = axis.perp();
+    GroundEffect::Cast {
+        along: axis * (radius + blur + half_cast.dot(axis).abs()),
+        across: side * (radius * 0.64 + blur + half_cast.dot(side).abs()),
+        shift: half_cast + slope * lift,
+    }
 }
 
 fn casts_volume(u: &crate::presentation_frame::UnitRenderInput) -> bool {
@@ -836,6 +870,13 @@ fn collect_remaining_blob_shadows(
     if !game_engine::common::game_lod::use_shadow_decals() {
         return Vec::new();
     }
+    #[cfg(not(feature = "game_client"))]
+    let slope = Vec2::ZERO;
+    #[cfg(feature = "game_client")]
+    let slope = frame.world_env.terrain_global_lights[0]
+        .map(|light| Vec3::from_array(light.render_light_pos()))
+        .map(|sun| game_client::terrain::terrain_visual::shadow_slope(sun))
+        .unwrap_or_default();
     frame
         .unit_render_inputs_shared()
         .iter()
@@ -862,17 +903,37 @@ fn collect_remaining_blob_shadows(
             let radius = sx.max(sy) * 0.5;
             // `-interpolate`: the disc anchor rides the blended root pose.
             let anchor = interp(u.id, u.position);
+            let ground = if u.shadow_ground_y.is_finite() {
+                u.shadow_ground_y
+            } else {
+                crate::presentation_frame::PRESENTATION_DEFAULT_GROUND_HEIGHT
+            };
+            let lift = (anchor.y - ground).max(0.);
+            let (effect, opacity) = if u.enhanced_models {
+                (
+                    cast_footprint(
+                        u.orientation,
+                        radius.max(1.),
+                        u.max_height_above_position,
+                        lift,
+                        slope,
+                    ),
+                    0.4 / (1. + 0.025 * lift),
+                )
+            } else {
+                (GroundEffect::Shadow, 0.4)
+            };
             GroundCircle {
-                effect: GroundEffect::Shadow,
+                effect,
                 // C++ ShadowOffsetX/Y are world X/Y; live Y is height so offset Y maps to Z.
                 // Disc Y is frozen terrain height, never unit altitude (jets/Comanches).
                 position: glam::Vec3::new(
                     anchor.x + ox,
-                    blob_disc_ground_y(frame, u.id),
+                    ground,
                     anchor.z + oy,
                 ),
                 radius,
-                color: [0.0, 0.0, 0.0, 0.4 * u.presentation_opacity],
+                color: [0.0, 0.0, 0.0, opacity * u.presentation_opacity],
             }
         })
         .collect()
@@ -1318,6 +1379,22 @@ mod selection_renderer_cache_tests {
     use super::*;
 
     #[test]
+    fn fallback_shadow_rotates_with_actor_and_tracks_altitude() {
+        let slope = Vec2::new(0.5, 0.);
+        let GroundEffect::Cast {
+            along,
+            across,
+            shift,
+        } = cast_footprint(std::f32::consts::FRAC_PI_2, 8., 4., 10., slope)
+        else {
+            panic!("expected projected fallback")
+        };
+        assert!(along.x.abs() < 0.001);
+        assert!(along.dot(across).abs() < 0.001);
+        assert_eq!(shift, Vec2::new(6., 0.));
+    }
+
+    #[test]
     fn ground_effects_share_one_indexed_quad_layout() {
         let mut vertices = Vec::new();
         let mut indices = Vec::new();
@@ -1422,12 +1499,17 @@ mod presentation_selection_tests {
         }
 
         let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-        // Enhanced mode changes the caster while airborne. A later snapshot
-        // must not alter the original grounded decal.
+        // Flight must keep the same caster and receiver as the grounded pose.
         logic.set_fixture_object_position(id, Vec3::new(12.0, 4.0, -7.0));
         let airborne = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-        assert!(airborne.unit_render_inputs().iter().any(|u| u.id == id && casts_volume(u)));
-        assert!(collect_blob_shadows_from_presentation(&airborne).is_empty());
+        assert!(!volume_shadow_caster_ids(&airborne.unit_render_inputs()).contains_key(&id));
+        let flying = collect_blob_shadows_from_presentation(&airborne);
+        assert_eq!(flying.len(), 1);
+        assert!(matches!(flying[0].effect, GroundEffect::Cast { .. }));
+        assert_eq!(
+            flying[0].position.y,
+            collect_blob_shadows_from_presentation(&snap)[0].position.y
+        );
         // Mutate live world after snapshot — consumer must keep snapshot identity.
         logic.set_fixture_object_position(id, Vec3::new(999.0, 0.0, 999.0));
         if let Some(o) = logic.host_object_mut(id) {
@@ -1459,7 +1541,7 @@ mod presentation_selection_tests {
             "blob shadows are dark discs"
         );
         for (blob, unit) in blobs.iter().zip(visible_inputs.iter()) {
-            let ground = blob_disc_ground_y(&snap, unit.id);
+            let ground = snap.objects.iter().find(|o| o.id == unit.id).unwrap().ground_height;
             assert!(
                 (blob.position.y - ground).abs() < 0.01,
                 "blob Y must drape frozen ground_height, not unit altitude: blob={} ground={} unit={}",

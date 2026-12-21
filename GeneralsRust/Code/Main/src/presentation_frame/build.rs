@@ -1000,14 +1000,6 @@ impl PresentationFrame {
                             })
                     }
                 });
-            // While off the ground a contact decal cannot represent the
-            // light direction or body pose. Send the posed mesh to stencil.
-            use crate::game_logic::host_enum_table_residual::{SHADOW_DECAL, SHADOW_VOLUME};
-            let airborne_caster = enhanced
-                && shadow_type_bits == SHADOW_DECAL
-                && is_infantry
-                && pos.y > obj.ground_height + 0.15;
-            let shadow_type_bits = if airborne_caster { SHADOW_VOLUME } else { shadow_type_bits };
             let special_power_module_states = template.special_power_modules.iter()
                 .map(|module| read_power(obj, module))
                 .collect();
@@ -1144,9 +1136,15 @@ impl PresentationFrame {
                     obj.presentation_collapse_lean()
                 },
                 topple_dir_y,
-                shadows_enabled: obj.presentation_shadows_enabled_for(shadow_type_bits),
+                // Enhanced infantry fade in place. Use one projected caster
+                // from the first stride through flight, landing and retirement.
+                shadows_enabled: if enhanced && is_infantry {
+                    obj.shadow_receiver_visible(shadow_type_bits)
+                } else {
+                    obj.presentation_shadows_enabled_for(shadow_type_bits)
+                },
                 shadow_type_bits,
-                shadow_size_x: if airborne_caster { 0. } else { template.shadow_size_x },
+                shadow_size_x: template.shadow_size_x,
                 terrain_decal_type: obj.terrain_decal.decal_type,
                 terrain_decal_size: obj.terrain_decal.size,
                 terrain_decal_opacity: obj.presentation_terrain_decal_opacity(),

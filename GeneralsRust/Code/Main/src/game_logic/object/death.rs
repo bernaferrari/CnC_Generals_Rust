@@ -1406,7 +1406,7 @@ impl Object {
         }) && self.shadow_receiver_visible(bits)
     }
 
-    fn shadow_receiver_visible(&self, bits: u32) -> bool {
+    pub(crate) fn shadow_receiver_visible(&self, bits: u32) -> bool {
         // C++ W3DModelDraw::allocateShadows / setModelState: Shadow == NONE allocates nothing.
         if bits == 0 {
             return false;
