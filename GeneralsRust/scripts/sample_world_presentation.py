@@ -78,16 +78,10 @@ def start_skirmish(process, directory, scene="Lone Eagle"):
     wait_for(process, lambda: status().get("state") == "InGame", 120, scene)
 
 
-def start_crowd(process, directory, warmup, nuclear=False, meadow=False, extreme=False):
+def wait_for_crowd(process, directory, warmup, count):
     def status():
         return read_status(directory / "status.txt")
 
-    if extreme:
-        command, count = "probe_extreme_crowd", 1024
-    elif nuclear or meadow:
-        command, count = "probe_nuclear_crowd", 1 if meadow else 268
-    else:
-        command, count = "probe_skirmish_crowd", 128
     issued = time.monotonic()
     # The host auto-triggers on the exact warmup logic frame via
     # GENERALS_CROWD_AUTO_TRIGGER so repeated runs stay tick-aligned.
@@ -185,7 +179,12 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     timings = []
     by_tick = {"advanced": [], "unchanged": []}
     worst = {}
-    stages = {key: [] for key in ("host_update_ms", "present_collect_ms",
+    # Snapshot construction is nested in publication. Like GPU intervals,
+    # these measure where time goes and must not all be added together.
+    stages = {key: [] for key in ("host_update_ms", "host_fixed_logic_ms",
+                                  "host_publish_frame_ms", "host_snapshot_build_ms",
+                                  "host_client_shell_ms", "host_hud_and_post_update_ms",
+                                  "host_render_ms", "status_build_ms", "present_collect_ms",
                                   "present_terrain_ms", "present_forward_ms",
                                   "begin_frame_ms", "finish_frame_ms", "record_estimate_ms")}
     # Match the same phase of a battle even if two runs advance at different
@@ -333,6 +332,9 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                   "p95_ms": statistics.quantiles(values, n=20, method="inclusive")[-1]}
             for key, values in by_tick.items() if len(values) >= 2
         },
+        "sampled_stages_median_ms": {
+            key: statistics.median(values) for key, values in stages.items() if values
+        },
         "sampled_stages_p95_ms": {
             key: statistics.quantiles(values, n=20, method="inclusive")[-1]
             for key, values in stages.items() if len(values) >= 2
@@ -449,6 +451,16 @@ def summarize_runs(runs):
     if any(host_update.values()):
         summary["host_update_ms"] = host_update
 
+    stages = {}
+    for stat in ("median", "p95"):
+        key = f"sampled_stages_{stat}_ms"
+        for label in sorted({name for run in runs for name in run.get(key, {})}):
+            stages.setdefault(label, {})[stat] = metric_stats(
+                [run[key][label] for run in runs if label in run.get(key, {})]
+            )
+    if stages:
+        summary["cpu_stages_ms"] = stages
+
     labels = sorted(
         {label for run in runs for label in (run.get("gpu_pass_intervals") or {})},
         key=lambda name: (0 if name == "span" else 1, name),
@@ -562,6 +574,15 @@ def format_summary(repeats, summary, budget_table, digest_verification):
     fmt_group("host_update_ms", summary.get("host_update_ms"))
     gpu = summary.get("gpu_pass_intervals") or {}
     fmt_group("gpu.span_ms", gpu.get("span"))
+    if stages := summary.get("cpu_stages_ms"):
+        lines.extend([
+            "",
+            "CPU stages overlap. Publication includes snapshot construction.",
+            f"{'Stage':<31} {'Median (ms)':>14} {'P95 (ms)':>14}",
+        ])
+        for label, row in stages.items():
+            values = [f"{row[key]['median']:.3f}" if key in row else "-" for key in ("median", "p95")]
+            lines.append(f"{label:<31} {values[0]:>14} {values[1]:>14}")
     passes = [(name, row) for name, row in gpu.items() if name != "span" and "median" in row]
     if passes:
         lines.extend([
@@ -624,13 +645,12 @@ def run_once(args):
         if args.crowd:
             env["GENERALS_CROWD_PROBE"] = "1"
             env["GENERALS_CROWD_SEED"] = "1234"
-            crowd_cmd = (
-                "probe_extreme_crowd"
-                if args.extreme_crowd
-                else "probe_nuclear_crowd"
-                if (args.nuclear_crowd or args.meadow)
-                else "probe_skirmish_crowd"
-            )
+            if args.extreme_crowd:
+                crowd_cmd, count = "probe_extreme_crowd", 1024
+            elif args.nuclear_crowd or args.meadow:
+                crowd_cmd, count = "probe_nuclear_crowd", 1 if args.meadow else 268
+            else:
+                crowd_cmd, count = "probe_skirmish_crowd", 128
             env["GENERALS_CROWD_AUTO_TRIGGER"] = f"{crowd_cmd}@{args.warmup}"
         timing_log = directory / "gpu.log"
         if args.gpu_timings:
@@ -647,7 +667,7 @@ def run_once(args):
                 if args.drive:
                     follow_unit(process, directory)
                 if args.crowd:
-                    crowd, admission_ms = start_crowd(process, directory, args.warmup, args.nuclear_crowd, args.meadow, args.extreme_crowd)
+                    crowd, admission_ms = wait_for_crowd(process, directory, args.warmup, count)
                 if args.crowd_4k:
                     wait_for(process, lambda: read_status(directory / "status.txt").get("render_size") == "3840x2160",
                              10, "3840x2160 crowd surface")
