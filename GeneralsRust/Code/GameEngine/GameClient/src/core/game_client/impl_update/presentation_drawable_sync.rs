@@ -529,43 +529,30 @@ impl GameClient {
                                     });
                                 }
                             }
-                            let transform_bits_changed =
-                                |prev: Option<[[f32; 4]; 4]>, basic: &BasicDrawable| match prev {
-                                    Some(prev) => prev
-                                        .iter()
-                                        .flatten()
-                                        .zip(basic.native_base_transform().elements.iter().flatten())
-                                        .any(|(a, b)| a.to_bits() != b.to_bits()),
-                                    None => true,
-                                };
-                            let prev_transform_elements = drawable
-                                .downcast_ref::<BasicDrawable>()
-                                .map(|basic| basic.native_base_transform().elements);
-                            let position =
-                                Vector3::new(e.position[0], e.position[1], e.position[2]);
-                            drawable.set_position(position);
-                            if let Some(basic) = drawable.downcast_ref::<BasicDrawable>() {
-                                if adopted || transform_bits_changed(prev_transform_elements, basic) {
-                                    observe(PresentationDrawableMutation::TransformInstalled {
-                                        source: &e,
-                                        transform: basic.native_base_transform(),
-                                    });
-                                }
-                            }
-                            let prev_transform_elements = drawable
-                                .downcast_ref::<BasicDrawable>()
-                                .map(|basic| basic.native_base_transform().elements);
-                            let transform = Matrix4::rotation_y(e.orientation);
-                            drawable.set_base_transform(transform);
-                            if let Some(basic) = drawable.downcast_ref::<BasicDrawable>() {
-                                if adopted || transform_bits_changed(prev_transform_elements, basic) {
-                                    observe(PresentationDrawableMutation::TransformInstalled {
-                                        source: &e,
-                                        transform: basic.native_base_transform(),
-                                    });
-                                }
-                            }
                             if let Some(basic) = drawable.downcast_mut::<BasicDrawable>() {
+                                // Preserve both setter boundaries (translation, then yaw).
+                                // A retained stationary resident publishes neither transform.
+                                let previous = basic.get_position();
+                                let moved = [previous.x, previous.y, previous.z].map(f32::to_bits)
+                                    != e.position.map(f32::to_bits);
+                                let mut current = basic.native_base_transform();
+                                let mut publish = |next: Matrix4| {
+                                    if adopted || next.elements.map(|row| row.map(f32::to_bits))
+                                        != current.elements.map(|row| row.map(f32::to_bits))
+                                    {
+                                        observe(PresentationDrawableMutation::TransformInstalled {
+                                            source: &e,
+                                            transform: next,
+                                        });
+                                    }
+                                    current = next;
+                                };
+                                if moved || adopted {
+                                    basic.set_position(Vector3::new(e.position[0], e.position[1], e.position[2]));
+                                    publish(basic.native_base_transform());
+                                }
+                                basic.set_base_transform(Matrix4::rotation_y(e.orientation));
+                                publish(basic.native_base_transform());
                                 Self::for_each_owned_terrain_draw_mutation(
                                     basic,
                                     &e,

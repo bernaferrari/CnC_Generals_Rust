@@ -6,11 +6,15 @@ use the play profile and the same simulation window for each build.
     cargo build --profile play --locked -p generals_main --bin generals --features gpui-menu,network
     python3 scripts/sample_world_presentation.py --binary target/play/generals --direct --heartland-shield --extreme-crowd --crowd-4k --no-vsync --gpu-timings --end-tick 300 --repeats 2 --verify-digest --require-visible
 
+Add --baseline /path/to/saved/generals to alternate builds in pairs.
+Each pair uses one executable location, a fresh profile per launch and
+shared simulation checkpoints. With two repeats the order is ABBA.
+
 The window is 1920x1080 logical pixels. Check render_size in the report for
 the actual resolution. --crowd-4k requires a 3840x2160 backing surface.
-Presentation samples come from the status file,
-so FPS counts only window surface presents. The runtime counts gaps between
-successful presents even if the status poll misses a frame. Occlusion resets
+FPS uses the host's surface frame counter. A native asynchronous submit may
+still have one frame pending. This measures throughput, not display scanout.
+The runtime counts gaps even if the status poll misses a frame. Occlusion resets
 the interval and is reported separately. --crowd uses an instrumented skirmish
 fixture and includes the first frames after issuing attack orders. The record
 estimate subtracts begin_frame (including surface acquisition) from WW3D's
@@ -29,6 +33,7 @@ import math
 import os
 import re
 from pathlib import Path
+import shutil
 import statistics
 import subprocess
 import tempfile
@@ -738,12 +743,61 @@ def run_once(args):
                         process.kill()
 
 
+def compare_builds(args):
+    """Run matched, visible crowd trials. Alternate which build gets the first launch."""
+    builds = {"baseline": args.baseline, "candidate": args.binary}
+    runs = {key: [] for key in builds}
+    order = []
+    with tempfile.TemporaryDirectory(prefix="world-ab-") as temp:
+        # Keep path-dependent asset lookup and process identity the same.
+        executable = Path(temp) / ("generals.exe" if os.name == "nt" else "generals")
+        launch = argparse.Namespace(**vars(args))
+        launch.binary = executable
+        launch.require_visible = True
+        for pair in range(args.repeats):
+            for key in (reversed(builds) if pair % 2 else builds):
+                staged = executable.with_name("next")
+                shutil.copy2(builds[key], staged)
+                staged.replace(executable)
+                print(f"Pair {pair + 1}/{args.repeats} {key}", file=sys.stderr)
+                result = run_once(launch)
+                if result["ticks"][1] < args.end_tick:
+                    raise RuntimeError(f"{key} stopped before tick {args.end_tick}")
+                runs[key].append(result)
+                order.append(key)
+    all_runs = runs["baseline"] + runs["candidate"]
+    if len({run["render_size"] for run in all_runs}) != 1:
+        raise RuntimeError("Cannot compare different render sizes")
+    verification = verify_digests(all_runs, require_match=True)
+    # A missed poll in one launch must not hide a divergence in another pair.
+    seen = {}
+    for run in all_runs:
+        for tick, digest in run["crowd_digests"].items():
+            if seen.setdefault(tick, digest) != digest:
+                raise RuntimeError(f"crowd_digest diverged at tick {tick}")
+    summary = {key: summarize_runs(group) for key, group in runs.items()}
+    budgets = {key: build_budget_table(data) for key, data in summary.items()}
+    deltas = [b["fps"] - a["fps"] for a, b in zip(runs["baseline"], runs["candidate"])]
+    print(f"Paired FPS change {statistics.median(deltas):+.2f} "
+          f"(range {min(deltas):+.2f} to {max(deltas):+.2f})", file=sys.stderr)
+    return {
+        "order": order,
+        "digest_verification": verification,
+        "summary": summary,
+        "budget_120fps": budgets,
+        "paired_fps_delta": deltas,
+        "runs": runs,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--require-visible", action="store_true",
                         help="Reject measurements with any occlusion fallback after warmup.")
     parser.add_argument("--gpu-timings", action="store_true",
                         help="Sample overlapping GPU pass intervals. Span excludes unmeasured work. Requires timestamp queries.")
+    parser.add_argument("--baseline", type=Path,
+                        help="compare against a saved executable with alternating visible crowd runs")
     parser.add_argument("--binary", type=Path, default=Path("target/debug/generals"))
     parser.add_argument("--limit", type=int, choices=[60, 120, 144], help="default 120 for extreme, 60 otherwise")
     parser.add_argument("--seconds", type=int, default=60)
@@ -819,6 +873,11 @@ def main():
         parser.error("duration must be positive and warmup nonnegative")
     if args.end_tick is not None and (args.end_tick <= args.warmup or not args.scene):
         parser.error("--end-tick requires a skirmish map and a tick after warmup")
+    if args.baseline:
+        if not args.crowd or not args.end_tick or args.capture:
+            parser.error("--baseline needs a crowd scenario and --end-tick, without --capture")
+        print(json.dumps(compare_builds(args), indent=2))
+        return
     if args.repeats == 1:
         report = run_once(args)
         if args.verify_digest:

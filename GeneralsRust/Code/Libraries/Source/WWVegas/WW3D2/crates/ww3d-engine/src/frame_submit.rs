@@ -136,7 +136,12 @@ impl FrameSubmitState {
     }
 
     /// The single in-frame submit: uploads, then the engine encoder, then overlay/post.
-    pub fn submit_owned_frame(&self, queue: &Queue, frame_encoder: CommandBuffer, frame_index: u64) {
+    pub fn submit_owned_frame(
+        &self,
+        queue: &Queue,
+        frame_encoder: CommandBuffer,
+        frame_index: u64,
+    ) {
         let mut pending = std::mem::take(&mut *self.pending.lock());
         pending.sort_by_key(|pending| pending.phase as u8);
 
@@ -156,7 +161,8 @@ impl FrameSubmitState {
         queue.submit(buffers);
         self.last_frame_submit_count.store(1, Ordering::SeqCst);
         self.total_owned_submits.fetch_add(1, Ordering::SeqCst);
-        self.frame_index_at_submit.store(frame_index, Ordering::SeqCst);
+        self.frame_index_at_submit
+            .store(frame_index, Ordering::SeqCst);
         self.frame_active.store(false, Ordering::SeqCst);
 
         if submit_debug_enabled() {
@@ -279,5 +285,79 @@ mod tests {
         a.lock().reset_submit_debug();
         assert!(!a.lock().frame_is_active());
         assert!(b.lock().frame_is_active());
+    }
+}
+
+/// A single native window can overlap CPU simulation with final Metal encoding.
+/// The host must join before staging any more writes to frame resources. The
+/// worker owns the acquired drawable until present, never game or client state.
+#[cfg(target_os = "macos")]
+#[derive(Debug)]
+pub(crate) struct WindowSubmit {
+    tx: Option<std::sync::mpsc::SyncSender<(wgpu::CommandEncoder, wgpu::SurfaceTexture, u64)>>,
+    done: std::sync::mpsc::Receiver<()>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    busy: bool,
+}
+
+#[cfg(target_os = "macos")]
+impl WindowSubmit {
+    pub(crate) fn start(
+        queue: std::sync::Arc<Queue>,
+        submit: crate::FrameSubmitHandle,
+    ) -> Option<Self> {
+        let (tx, work) =
+            std::sync::mpsc::sync_channel::<(wgpu::CommandEncoder, wgpu::SurfaceTexture, u64)>(1);
+        let (finished, done) = std::sync::mpsc::sync_channel(1);
+        let thread = std::thread::Builder::new()
+            .name("WW3D submit".into())
+            .spawn(move || {
+                while let Ok((encoder, surface, index)) = work.recv() {
+                    let commands = encoder.finish();
+                    submit.lock().submit_owned_frame(&queue, commands, index);
+                    ww3d_gpu::present_surface_texture(&queue, surface);
+                    if finished.send(()).is_err() {
+                        break;
+                    }
+                }
+            })
+            .ok()?;
+        Some(Self {
+            tx: Some(tx),
+            done,
+            thread: Some(thread),
+            busy: false,
+        })
+    }
+
+    pub(crate) fn dispatch(
+        &mut self,
+        encoder: wgpu::CommandEncoder,
+        surface: wgpu::SurfaceTexture,
+        index: u64,
+    ) {
+        assert!(!self.busy);
+        self.tx
+            .as_ref()
+            .unwrap()
+            .send((encoder, surface, index))
+            .expect("WW3D submit worker stopped");
+        self.busy = true;
+    }
+
+    pub(crate) fn wait(&mut self) {
+        if std::mem::take(&mut self.busy) {
+            self.done.recv().expect("WW3D submit worker failed");
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for WindowSubmit {
+    fn drop(&mut self) {
+        self.tx.take();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
 }

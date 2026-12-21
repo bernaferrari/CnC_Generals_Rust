@@ -126,7 +126,7 @@ fn frame_palette_cache_distinguishes_companion_identity_and_controls() {
         .resolve(&matching, &mut resolve)
         .expect("cached companion");
     assert_eq!(lookups.get(), after_first);
-    assert_eq!(first, second);
+    assert!(Arc::ptr_eq(&first, &second));
     assert!(cache.resolve(&wrong_identity, &mut resolve).is_none());
     let ctrl_a = cache
         .resolve(&controlled_a, &mut resolve)

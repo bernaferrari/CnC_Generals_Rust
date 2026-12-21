@@ -496,6 +496,9 @@ impl CnCGameEngine {
         {
             timings.fixed_logic = started.elapsed();
         }
+        // All writes for this tick's presentation must follow the last submit.
+        #[cfg(target_os = "macos")]
+        self.ww3d.lock().wait_for_window_submit();
         // ClearGameData retired the outgoing presentation. Rebuilding it
         // here would stamp host_match_in_shell=false over the reset and
         // prevent the next menu launch from reaching the command phase.

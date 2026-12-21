@@ -85,7 +85,7 @@ impl ParticleRenderer {
             &self.device,
             &self.texture_bind_group_layout,
             &texture,
-            clamp,
+            if clamp { &self.decal_sampler } else { &self.sprite_sampler },
         );
 
         let replaced = self.texture_atlas.insert(name.to_string(), texture);
@@ -280,20 +280,13 @@ impl ParticleRenderer {
         texture
     }
 
-    /// Create bind group for texture.
-    pub(super) fn create_texture_bind_group(
-        device: &wgpu::Device,
-        layout: &wgpu::BindGroupLayout,
-        texture: &wgpu::Texture,
-        clamp: bool,
-    ) -> wgpu::BindGroup {
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    pub(super) fn create_sprite_sampler(device: &wgpu::Device, clamp: bool) -> wgpu::Sampler {
         let address = if clamp {
             wgpu::AddressMode::ClampToEdge
         } else {
             wgpu::AddressMode::Repeat
         };
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some(if clamp {
                 "Decal Texture Sampler"
             } else {
@@ -310,8 +303,17 @@ impl ParticleRenderer {
                 wgpu::MipmapFilterMode::Linear
             },
             ..Default::default()
-        });
+        })
+    }
 
+    /// Create bind group for texture.
+    pub(super) fn create_texture_bind_group(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        texture: &wgpu::Texture,
+        sampler: &wgpu::Sampler,
+    ) -> wgpu::BindGroup {
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Particle Texture Bind Group"),
             layout,
@@ -322,7 +324,7 @@ impl ParticleRenderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
+                    resource: wgpu::BindingResource::Sampler(sampler),
                 },
             ],
         })

@@ -399,7 +399,7 @@ pub struct MeshClass {
     material_info_cache: OnceLock<crate::render_object_system::MaterialInfoClass>,
     decal_records: Vec<DecalRecord>,
     deformed_world_vertices: Option<Vec<Vec3>>,
-    bone_palette: Vec<Mat4>,
+    bone_palette: Option<Arc<Vec<Mat4>>>,
     bone_palette_version: u64,
     uv_offset_override: Option<[f32; 2]>,
 }

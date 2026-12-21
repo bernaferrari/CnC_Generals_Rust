@@ -75,17 +75,23 @@ fn blur_y(@builtin(position) p: vec4f) -> @location(0) vec4f {
     let center = textureLoad(source, vec2i(p.xy), 0).rg;
     let d = params.blur.x / size.y;
     let uv = p.xy / size;
+    // Read all four neighbors before weighting. Most of the screen has
+    // uniform coverage, including the solid cores of large shadows.
+    let a = textureSampleLevel(source, linear_sampler, uv - vec2f(0., OFFSETS[0] * d), 0.).rg;
+    let b = textureSampleLevel(source, linear_sampler, uv + vec2f(0., OFFSETS[0] * d), 0.).rg;
+    let c = textureSampleLevel(source, linear_sampler, uv - vec2f(0., OFFSETS[1] * d), 0.).rg;
+    let e = textureSampleLevel(source, linear_sampler, uv + vec2f(0., OFFSETS[1] * d), 0.).rg;
+    let coverage = vec4f(a.r, b.r, c.r, e.r);
+    if all(coverage == vec4f(center.r)) { return vec4f(center.r, 0., 0., 0.); }
+    let depths = vec4f(a.g, b.g, c.g, e.g);
     var sum = center.r * CENTER;
     var total = CENTER;
-    for (var i = 0; i < 2; i++) {
-        for (var s = -1.0; s <= 1.0; s += 2.0) {
-            let tap = textureSampleLevel(source, linear_sampler, uv + vec2f(0.0, s * OFFSETS[i] * d), 0.0).rg;
-            let w = WEIGHTS[i] * same_surface(center.g, tap.g);
-            sum += tap.r * w;
-            total += w;
-        }
+    for (var i = 0; i < 4; i++) {
+        let w = WEIGHTS[i / 2] * same_surface(center.g, depths[i]);
+        sum += coverage[i] * w;
+        total += w;
     }
-    return vec4f(sum / total, center.g, 0.0, 0.0);
+    return vec4f(sum / total, 0., 0., 0.);
 }
 
 // Multiplied into the scene (src = dst colour, dst = zero), like the hard fill.

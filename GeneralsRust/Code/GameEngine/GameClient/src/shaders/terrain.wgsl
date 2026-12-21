@@ -160,6 +160,7 @@ fn fs_extra_blend(in: VertexOutput) -> @location(0) vec4<f32> {
 fn meadow_motion(ground: vec2f, bend: f32, flow: vec3f) -> vec3f {
     // Break long straight wavefronts into sheltered pockets. Both canopy
     // and geometry use the same world-space phase and response.
+    if (u32(camera.position.w) & 8u) == 0u { return vec3f(0.); }
     let phase = foliage_phase(ground) + 1.25 * bend;
     let gust = foliage_gust(phase, 0.);
     // Root texture is stationary. More exposed tips bow further, and
@@ -168,7 +169,7 @@ fn meadow_motion(ground: vec2f, bend: f32, flow: vec3f) -> vec3f {
     let wind = camera.foliage_wind;
     let response = saturate(wind.w * 6.) * (0.83 + 0.47 * bend);
     let sway = 0.38 * wind.z + (0.12 + 0.16 * gust) * response;
-    let breeze = select(0., sway, (u32(camera.position.w) & 8u) != 0u);
+    let breeze = sway;
     let drift = wind.xy * breeze * (1. - press)
         + flow.xy * (0.92 / (1. + 0.55 * flow.z));
     return vec3f(drift, breeze);
@@ -311,7 +312,11 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
             if blend.w > 0.0 { cover.w = grass_cover(layers[3].rgb); }
             let inv_weight_sum = 1.0 / max(weight_sum, 0.0001);
             mixed_cover = dot(cover, blend) * inv_weight_sum;
-            if footprint < 2.4 {
+            // Fully covered texels often occupy a secondary slot at the
+            // far end of a terrain transition. A single layer at weight 1
+            // is already its own height blend. Keep its cover classification.
+            let single = weight_sum == 1. && any(blend == vec4f(1.)) && all(blend >= vec4f(0.));
+            if footprint < 2.4 && !single {
                 let variance = max(0., dot(cover * cover, blend) * inv_weight_sum
                                           - mixed_cover * mixed_cover);
                 let natural_edge = smoothstep(0.001, 0.055, variance) * (1.0 - slope);

@@ -81,3 +81,53 @@ class BattleWindowTest(unittest.TestCase):
         self.assertEqual(result["fps"], 0.5)
         self.assertEqual(result["gpu_output_fps"], 1)
         self.assertEqual(result["occlusion_fps"], 0.5)
+
+
+class MatchedBuildTest(unittest.TestCase):
+    def test_alternates_same_path_and_checks_simulation(self):
+        import argparse
+        import tempfile
+        from sample_world_presentation import compare_builds
+
+        paths = []
+        seen = []
+
+        def trial(args):
+            paths.append(args.binary)
+            seen.append(args.binary.read_text())
+            self.assertTrue(args.require_visible)
+            return {"ticks": [25, 60], "render_size": "3840x2160", "fps": 30,
+                    "crowd_digests": {"30": "same", "60": "same"}}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp) / "a", Path(tmp) / "b"
+            a.write_text("A")
+            b.write_text("B")
+            args = argparse.Namespace(baseline=a, binary=b, repeats=2, end_tick=60)
+            with patch("sample_world_presentation.run_once", side_effect=trial):
+                result = compare_builds(args)
+            self.assertEqual(result["digest_verification"]["matched_ticks"], [30, 60])
+            self.assertEqual(seen, list("ABBA"))
+            self.assertEqual(result["paired_fps_delta"], [0, 0])
+            self.assertEqual(result["budget_120fps"]["candidate"][0]["budget"], 120)
+            self.assertEqual(len(set(paths)), 1)
+            self.assertEqual(args.binary, b)
+
+            def divergent(launch):
+                result = trial(launch)
+                result["crowd_digests"]["60"] = seen[-1]
+                return result
+
+            with patch("sample_world_presentation.run_once", side_effect=divergent):
+                with self.assertRaisesRegex(RuntimeError, "diverged"):
+                    compare_builds(args)
+
+            def missed_poll(launch):
+                result = trial(launch)
+                if len(seen) % 4:
+                    result["crowd_digests"]["45"] = seen[-1]
+                return result
+
+            with patch("sample_world_presentation.run_once", side_effect=missed_poll):
+                with self.assertRaisesRegex(RuntimeError, "diverged at tick 45"):
+                    compare_builds(args)

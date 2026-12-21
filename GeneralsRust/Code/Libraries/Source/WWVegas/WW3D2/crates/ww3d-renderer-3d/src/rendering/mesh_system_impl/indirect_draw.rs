@@ -112,9 +112,39 @@ pub struct IndirectFramePlan {
     pub by_first_mesh: HashMap<usize, IndirectBatchDraw>,
 }
 
+// Compare exact GPU bytes (including packed pose indices). Keep the unused
+// tail on shrink: it still matches storage until the next capacity change.
+fn changed_instances(old: &[GpuInstanceInput], new: &[GpuInstanceInput]) -> std::ops::Range<usize> {
+    let matches = |i: usize| bytemuck::bytes_of(&old[i]) == bytemuck::bytes_of(&new[i]);
+    let common = old.len().min(new.len());
+    let first = (0..common).find(|&i| !matches(i)).unwrap_or(common);
+    let mut end = new.len();
+    if end <= old.len() {
+        while end > first && matches(end - 1) {
+            end -= 1;
+        }
+    }
+    first..end
+}
+
+#[test]
+fn instance_updates_preserve_packed_bits_and_resident_tail() {
+    use bytemuck::Zeroable;
+    let old = [GpuInstanceInput::zeroed(); 6];
+    let mut next = old;
+    assert_eq!(changed_instances(&[], &next), 0..6);
+    assert_eq!(changed_instances(&old, &next[..4]), 4..4);
+    assert_eq!(changed_instances(&old[..2], &next), 2..6);
+    next[1].normal_and_anim[1][3] = f32::from_bits(1);
+    next[3].world[0][0] = -0.0;
+    assert_eq!(changed_instances(&old, &next), 1..4);
+    assert_eq!(changed_instances(&old[..2], &next), 1..6);
+}
+
 pub struct GpuIndirectDrawSystem {
     input_buffer: Option<Arc<wgpu::Buffer>>,
     input_capacity: usize,
+    uploaded: Vec<GpuInstanceInput>,
     /// Dense per-batch output spans, exact `array<mat4x4<f32>>` layout.
     visible_buffer: Option<Arc<wgpu::Buffer>>,
     visible_capacity_mat4: usize,
@@ -130,6 +160,7 @@ impl GpuIndirectDrawSystem {
         Self {
             input_buffer: None,
             input_capacity: 0,
+            uploaded: Vec::new(),
             visible_buffer: None,
             visible_capacity_mat4: 0,
             indirect_buffer: None,
@@ -178,6 +209,7 @@ impl GpuIndirectDrawSystem {
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             })));
+            self.uploaded.clear();
             self.input_capacity = capacity;
             input_dirty = true;
         }
@@ -267,7 +299,18 @@ impl GpuIndirectDrawSystem {
             return;
         };
         let queue = gpu.queue();
-        queue.write_buffer(input_buffer.as_ref(), 0, bytemuck::cast_slice(inputs));
+        let dirty = changed_instances(&self.uploaded, inputs);
+        if !dirty.is_empty() {
+            let offset = (dirty.start * std::mem::size_of::<GpuInstanceInput>()) as u64;
+            queue.write_buffer(input_buffer.as_ref(), offset, bytemuck::cast_slice(&inputs[dirty.clone()]));
+            if dirty.end > self.uploaded.len() {
+                self.uploaded.truncate(dirty.start);
+                self.uploaded.extend_from_slice(&inputs[dirty]);
+            } else {
+                self.uploaded[dirty.clone()].copy_from_slice(&inputs[dirty]);
+            }
+        }
+        // Instance counts are written by compute and must always be reset.
         queue.write_buffer(indirect_buffer.as_ref(), 0, bytemuck::cast_slice(args));
         let uniforms = CullUniforms {
             planes: *planes,

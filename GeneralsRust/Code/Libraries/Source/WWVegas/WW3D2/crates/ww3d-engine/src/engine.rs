@@ -83,6 +83,10 @@ impl Engine {
             _device_authority: device_authority,
             surface: SurfaceMode::Windowed(surface_state),
             settings: EngineSettings::default(),
+            #[cfg(target_os = "macos")]
+            window_submit: None,
+            #[cfg(target_os = "macos")]
+            overlap_next: false,
             frame_submit: Arc::new(Mutex::new(frame_submit::FrameSubmitState::new())),
             frame_active: false,
             frame_index: 0,
@@ -194,6 +198,10 @@ impl Engine {
             _device_authority: device_authority,
             surface: SurfaceMode::Headless(target),
             settings: EngineSettings::default(),
+            #[cfg(target_os = "macos")]
+            window_submit: None,
+            #[cfg(target_os = "macos")]
+            overlap_next: false,
             frame_submit: Arc::new(Mutex::new(frame_submit::FrameSubmitState::new())),
             frame_active: false,
             frame_index: 0,
@@ -276,6 +284,28 @@ impl Engine {
         Ok(())
     }
 
+    /// Opt in for this render only. Exclusive window hosts can run the next
+    /// CPU-only logic step before waiting for submission and reusing resources.
+    #[cfg(target_os = "macos")]
+    pub fn overlap_window_submit(&mut self, enabled: bool) {
+        self.overlap_next = enabled;
+        if enabled && self.window_submit.is_none() {
+            self.window_submit = frame_submit::WindowSubmit::start(self.queue.clone(), self.frame_submit.clone());
+        }
+    }
+
+    pub fn wait_for_window_submit(&mut self) {
+        #[cfg(target_os = "macos")]
+        if let Some(worker) = &mut self.window_submit {
+            worker.wait();
+        }
+    }
+
+    /// Shared frame-submit bookkeeping (explicit ownership; no process bridge).
+    pub fn frame_submit_state(&self) -> FrameSubmitHandle {
+        Arc::clone(&self.frame_submit)
+    }
+
     /// Start a new frame (matches WW3D::Begin_Render())
     /// Reference: ww3d.cpp:708-779, ww3d.h:115
     ///
@@ -291,12 +321,8 @@ impl Engine {
     /// - Movie capture frame grabbing
     /// - Viewport setup for clearing
     /// - Scene begin
-    /// Shared frame-submit bookkeeping (explicit ownership; no process bridge).
-    pub fn frame_submit_state(&self) -> FrameSubmitHandle {
-        Arc::clone(&self.frame_submit)
-    }
-
     pub fn begin_render(&mut self) -> EngineResult<RenderFrame> {
+        self.wait_for_window_submit();
         if self.frame_active {
             return Err(EngineError::FrameInProgress);
         }
@@ -506,6 +532,19 @@ impl Engine {
         // The open scene pass must end before the encoder finishes.
         stats_probe.render_passes = stats_probe.render_passes.saturating_add(scene_pass.opened());
         scene_pass.finish(&mut encoder, &self.device, &self.queue);
+        #[cfg(target_os = "macos")]
+        if std::mem::take(&mut self.overlap_next)
+            && self.settings.pending_screenshots.is_empty()
+            && self.pending_screenshot_readbacks.is_empty()
+            && !self.settings.movie_capture.enabled
+            && !self.settings.movie_capture.single_frame_pending
+            && surface_texture.is_some()
+            && let Some(worker) = &mut self.window_submit
+        {
+            self.last_frame_stats = stats_probe.finish(&self.device, self.frame_index, start_time.elapsed());
+            worker.dispatch(encoder, surface_texture.take().unwrap(), self.frame_index);
+            return Ok(());
+        }
         let command_buffer = encoder.finish();
         self.last_frame_stats =
             stats_probe.finish(&self.device, self.frame_index, start_time.elapsed());
@@ -669,6 +708,7 @@ impl Engine {
 
     /// Resize the active surface.
     pub fn resize(&mut self, width: u32, height: u32) {
+        self.wait_for_window_submit();
         match &mut self.surface {
             SurfaceMode::Windowed(surface) => {
                 surface.resize(&self.device, width, height);
@@ -682,6 +722,7 @@ impl Engine {
 
     /// Configure the swap interval (VSync) equivalent.
     pub fn set_swap_interval(&mut self, interval: i32) {
+        self.wait_for_window_submit();
         self.settings.swap_interval = interval.max(0);
         if let SurfaceMode::Windowed(surface_state) = &mut self.surface {
             surface_state.set_swap_interval(&self.device, self.settings.swap_interval);

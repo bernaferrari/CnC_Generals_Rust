@@ -89,6 +89,7 @@ pub struct AssetManager {
     /// [`Self::model_cache`]; combat callers must never turn a barrel lookup
     /// into archive I/O or a renderer-to-GameLogic mutation.
     weapon_barrel_count_cache: HashMap<WeaponBarrelCountCacheKey, [Option<u8>; 3]>,
+    pub(super) pristine_poses: super::pristine_bones::PristinePoses,
     pub(super) gun_shapes: HashMap<super::pristine_bones::GunBinding, Option<super::models::Barrel>>,
     /// Exact raw-animation companions keyed by the full frozen Draw identity
     /// and the compatible source hierarchy. `None` memoizes a failed exact

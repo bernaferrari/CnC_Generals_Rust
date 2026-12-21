@@ -130,12 +130,12 @@ pub(super) fn pack_skin_instances(meshes: &[Arc<MeshClass>], records: &mut Vec<M
         return;
     }
     let header = 2 * meshes.len();
-    let pose_len = meshes[0].bone_palette.len();
+    let pose_len = meshes[0].palette_matrices().len();
     records.reserve(header + pose_len.saturating_mul(meshes.len().min(4)));
     records.resize(header, Mat4::ZERO);
     let mut dedup = PoseDedup::new();
     for (i, mesh) in meshes.iter().enumerate() {
-        let pose = mesh.bone_palette.as_slice();
+        let pose = mesh.palette_matrices();
         let (found, hash) = dedup.find(records, pose);
         let offset = found.unwrap_or_else(|| {
             let start = records.len();
@@ -167,7 +167,7 @@ fn pack_skin_run_bounded(
         if !compatible(mesh) {
             break;
         }
-        let pose = mesh.bone_palette.as_slice();
+        let pose = mesh.palette_matrices();
         let (found, hash) = dedup.find(records, pose);
         let extra_pose = if found.is_some() { 0 } else { pose.len() };
         if headers.len() + 2 + records.len() + extra_pose > max_matrices {
@@ -526,9 +526,9 @@ impl MeshRenderManager {
                 && !self.renderer_3d.as_ref().is_some_and(|r| {
                     DX8FVFCategoryContainer::sorting_for_mesh(r, model.flags, first.get_sort_level())
                 })
-                && (1..=256).contains(&first.bone_palette.len())
+                && (1..=256).contains(&first.palette_matrices().len())
             {
-                let stride = first.bone_palette.len() + 2;
+                let stride = first.palette_matrices().len() + 2;
                 let run_fading = fading.unwrap_or_else(|| first.presentation_opacity() < 0.999);
                 let first_sort = first.get_sort_level();
                 let first_fow = first.frozen_fow_visibility().model_uniform_values();
@@ -542,7 +542,7 @@ impl MeshRenderManager {
                         && mesh.model.as_ref().is_some_and(|m| Arc::ptr_eq(m, model))
                         && mesh.get_sort_level() == first_sort
                         && mesh.frozen_fow_visibility().model_uniform_values() == first_fow
-                        && mesh.bone_palette.len() + 2 == stride
+                        && mesh.palette_matrices().len() + 2 == stride
                         && match (first_light, mesh.get_lighting_environment()) {
                             (None, None) => true,
                             (Some(a), Some(b)) => Arc::ptr_eq(a, b) || same_draw_lighting(a, b),

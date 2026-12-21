@@ -72,6 +72,8 @@ impl CnCGameEngine {
     }
 
     pub fn render(&mut self) -> Result<()> {
+        #[cfg(target_os = "macos")]
+        self.ww3d.lock().wait_for_window_submit();
         // One render sees one frozen frame: its per-frame derivations are
         // computed once for every consumer, never across renders.
         if let Some(frame) = self.render_pipeline.presentation_frame() {

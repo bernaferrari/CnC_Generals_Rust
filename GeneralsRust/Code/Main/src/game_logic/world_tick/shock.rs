@@ -357,10 +357,7 @@ impl GameLogic {
                     let partition = &self.partition_manager;
                     let objects = &self.objects;
                     let bounds = super::motion_sweep::ContactBounds::of(object);
-                    partition.for_each_neighbor_occupant_in_coi_order(id.0, |other, occupant| {
-                        if !partition.may_reach_occupant(bounds.position, bounds.radius, &occupant) {
-                            return;
-                        }
+                    partition.for_each_reachable_neighbor(id.0, bounds.position, bounds.radius, |other| {
                         let Some(other_object) = objects.get(&ObjectId(other)) else {
                             return;
                         };

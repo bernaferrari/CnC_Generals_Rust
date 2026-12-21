@@ -193,6 +193,11 @@ impl RenderFrame {
 /// Matches C++ WW3D class from ww3d.h and ww3d.cpp
 #[derive(Debug)]
 pub struct Engine {
+    // Join before dropping the surface, queue or device.
+    #[cfg(target_os = "macos")]
+    window_submit: Option<frame_submit::WindowSubmit>,
+    #[cfg(target_os = "macos")]
+    overlap_next: bool,
     // GPU objects must remain on their creating browser thread even if a
     // dependency enables more permissive wgpu auto traits.
     #[cfg(target_arch = "wasm32")]

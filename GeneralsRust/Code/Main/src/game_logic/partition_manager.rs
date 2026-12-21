@@ -375,15 +375,45 @@ impl PartitionManager {
         radius: f32,
         occupant: &CellOccupant,
     ) -> bool {
-        let disjoint = |row: &CellOccupant| {
-            let dx = center.x - row.x;
-            let dz = center.z - row.z;
-            let reach = radius + row.contact_radius + 0.01 + 0.02;
-            dx * dx + dz * dz > reach * reach
-        };
-        !disjoint(occupant)
+        !Self::disjoint(center, radius, occupant)
             || (self.is_pending_cell_update(occupant.id)
-                && self.pending_cell_updates.moved(occupant.id).is_none_or(|row| !disjoint(row)))
+                && self.pending_cell_updates.moved(occupant.id)
+                    .is_none_or(|row| !Self::disjoint(center, radius, row)))
+    }
+
+    /// Filter a whole cell before touching the object store or per-mover
+    /// deduplication table. Sweep and COI use opposite traversal orders.
+    /// Rows already contain the circle inline, so avoid transposing them
+    /// into temporary vectors on every short sweep.
+    #[inline(always)]
+    fn reachable_rows<'a>(
+        &'a self,
+        rows: &'a [CellOccupant],
+        center: glam::Vec3,
+        radius: f32,
+    ) -> impl DoubleEndedIterator<Item = &'a CellOccupant> {
+        rows.iter().filter(move |row| self.may_reach_occupant(center, radius, row))
+    }
+
+    #[inline]
+    fn disjoint(center: glam::Vec3, radius: f32, row: &CellOccupant) -> bool {
+        let dx = center.x - row.x;
+        let dz = center.z - row.z;
+        let reach = radius + row.contact_radius + 0.01 + 0.02;
+        dx * dx + dz * dz > reach * reach
+    }
+
+    pub(super) fn visit_swept_contacts(
+        &self, from: glam::Vec3, to: glam::Vec3, padding: f32,
+        center: glam::Vec3, radius: f32, mut visit: impl FnMut(&CellOccupant),
+    ) {
+        self.for_each_swept_segment_cell(from, to, padding, |cx, cz| {
+            if let Some(rows) = self.cell_slice(cx, cz) {
+                for row in self.reachable_rows(rows, center, radius) {
+                    visit(row);
+                }
+            }
+        });
     }
 
     /// Iterate every occupied cell (dense row-major, then overflow) exactly
@@ -889,6 +919,7 @@ impl PartitionManager {
     /// O(length^2). Every span is padded conservatively, so the capsule's
     /// cells are a strict superset of what the same capsule's bounding-box
     /// query would visit.
+    #[cfg(test)]
     pub(in crate::game_logic) fn visit_swept_segment_candidates(
         &self,
         from: glam::Vec3,
@@ -1710,6 +1741,20 @@ mod tests {
         // the stale entry pose at x = 5.0 it would have falsely rejected.
         let other = occupants.iter().find(|o| o.id == 2).expect("unit 2 occupant");
         assert!(pm.may_reach_occupant(glam::Vec3::new(6.5, 0., 5.), 1., other));
+    }
+
+    #[test]
+    fn reachable_cell_rows_preserve_sweep_and_contact_order() {
+        let mut pm = PartitionManager::new();
+        let birth = std::sync::Arc::new(());
+        pm.attach_receiving_identity_for_test(7, &birth);
+        pm.pending_cell_updates.insert(7);
+        let rows = [4, 5, 6, 7, 8].map(|id| CellOccupant::of(
+            id, if id % 2 == 0 { 0. } else { 20. }, 0., HostPartitionFootprint::small_circle(1.),
+        ));
+        let ids = || pm.reachable_rows(&rows, glam::Vec3::ZERO, 0.5).map(|r| r.id);
+        assert!(ids().eq([4, 6, 7, 8]));
+        assert!(ids().rev().eq([8, 7, 6, 4]));
     }
 
     #[test]

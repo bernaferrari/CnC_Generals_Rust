@@ -82,7 +82,13 @@ pub struct ArchiveFileSystem {
 /// files still go through the normal case-aware resolver and loose-first read.
 #[derive(Default)]
 pub(crate) struct TextureDirectories {
-    prefixes: HashMap<PathBuf, Vec<PathBuf>>,
+    prefixes: HashMap<PathBuf, Vec<TextureDirectory>>,
+}
+
+struct TextureDirectory {
+    path: PathBuf,
+    #[cfg(target_os = "macos")]
+    folds_case: bool,
 }
 
 impl TextureDirectories {
@@ -102,10 +108,22 @@ impl TextureDirectories {
             resolver.roots().iter().filter_map(|root| {
                 let dir = root.join(prefix);
                 let dir = if dir.as_os_str().is_empty() { PathBuf::from(".") } else { dir };
-                resolver.first_existing_candidate(&[dir]).filter(|path| path.is_dir())
+                let path = resolver.first_existing_candidate(&[dir]).filter(|path| path.is_dir())?;
+                Some(TextureDirectory {
+                    #[cfg(target_os = "macos")]
+                    folds_case: game_engine::common::system::local_file_system::folds_case(&path),
+                    path,
+                })
             }).collect()
         });
-        dirs.iter().find_map(|dir| resolver.first_existing_file_candidate(&[dir.join(leaf)]))
+        dirs.iter().find_map(|dir| {
+            let path = dir.path.join(leaf);
+            #[cfg(target_os = "macos")]
+            if dir.folds_case {
+                return path.is_file().then_some(path);
+            }
+            resolver.first_existing_file_candidate(&[path])
+        })
     }
 }
 

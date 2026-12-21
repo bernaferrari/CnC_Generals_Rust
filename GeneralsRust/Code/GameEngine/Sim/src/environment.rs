@@ -22,6 +22,7 @@ pub mod relief;
 pub mod unified_field;
 
 use glam::{Vec2, Vec3};
+use std::sync::Arc;
 
 /// Ground resolution of the field in world units.
 pub const CELL: f32 = 16.;
@@ -276,9 +277,21 @@ struct FloorMemory {
     cells: std::collections::HashMap<usize, EnvCell>,
 }
 
+/// Cloned fields evolve independently. A mirror can retain this small token
+/// without pinning the cells or relying on addresses that could be reused.
+#[derive(Debug, Default)]
+struct RevisionSource(Arc<()>);
+
+impl Clone for RevisionSource {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
 /// Persistent cell grid with per-cell surface material.
 #[derive(Clone, Debug, Default)]
 pub struct EnvironmentField {
+    source: RevisionSource,
     origin: Vec2,
     cols: usize,
     rows: usize,
@@ -310,6 +323,7 @@ impl EnvironmentField {
             origin,
             cols,
             rows,
+            source: RevisionSource::default(),
             cells: vec![EnvCell::default(); cols * rows],
             materials: vec![Material::Soil; cols * rows],
             wind: Vec2::ZERO,
@@ -434,6 +448,12 @@ impl EnvironmentField {
         for r in r0..=r1 {
             self.row_revision[r] = self.cell_revision;
         }
+    }
+
+    /// Cell and relief revision numbers are comparable only within this
+    /// source. Mirrors compare the token by identity with `Arc::ptr_eq`.
+    pub fn revision_source(&self) -> &Arc<()> {
+        &self.source.0
     }
 
     /// Monotonic cell-content stamp; the GPU mirror records it per upload.
@@ -1198,6 +1218,18 @@ mod tests {
         assert_eq!(field.sample(center).pressure, 0.);
         assert_eq!(field.sample(center).wind_impulse, Vec2::ZERO);
         assert_eq!(field.wind_at(center), Vec2::new(3., 0.), "ambient wind survives");
+    }
+
+    #[test]
+    fn divergent_fields_cannot_share_a_revision_source() {
+        let mut field = EnvironmentField::new(Vec2::ZERO, 80., 80.);
+        let source = Arc::clone(field.revision_source());
+        let mut tracks = field.clone();
+        tracks.disturb(Vec2::splat(40.), 60., 4.);
+        field.wet(Vec2::splat(40.), 120., 8.);
+        assert_eq!(field.cell_revision(), tracks.cell_revision());
+        assert!(Arc::ptr_eq(&source, field.revision_source()));
+        assert!(!Arc::ptr_eq(&source, tracks.revision_source()));
     }
 
     #[test]

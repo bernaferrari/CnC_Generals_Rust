@@ -388,6 +388,7 @@ impl CnCGameEngine {
         let logic_frame = pres.frame.0;
         let host_epoch = self.host_direct_visual_world_epoch;
         let draw_module_cache = &self.draw_module_name_cache;
+        let mut audio_locality = game_engine::common::fast_hash::FxHashMap::default();
         // Validate every authored association before mutating GameClient.
         for direct in &pres.direct_host_drawables {
             if direct.resident
@@ -399,8 +400,11 @@ impl CnCGameEngine {
                     direct.visual_template_name
                 ));
             }
+            let player = direct.object.owner_player_id.map(|owner| owner as i32).unwrap_or(-1);
+            audio_locality.entry(player).or_insert_with(|| {
+                self.game_logic.receiving_audio_locality_for_player(player)
+            });
         }
-        let mut audio_locality = game_engine::common::fast_hash::FxHashMap::default();
         let sync_entries = pres
             .direct_host_drawables
             .iter()
@@ -415,9 +419,7 @@ impl CnCGameEngine {
                             && pres.fow_grid().state_at_world_xy(o.position.x, o.position.z)
                                 == crate::fow_rendering::PresentationFowGrid::CELL_VISIBLE));
                 let audio_player = o.owner_player_id.map(|owner| owner as i32).unwrap_or(-1);
-                let locality = *audio_locality.entry(audio_player).or_insert_with(|| {
-                    self.game_logic.receiving_audio_locality_for_player(audio_player)
-                });
+                let locality = audio_locality[&audio_player];
                 game_client::core::game_client::PresentationDrawableSync {
                     receiving_science_player: pres.receiving_science_player.clone(),
                     object_id: o.id.0,
@@ -517,8 +519,7 @@ impl CnCGameEngine {
                     health_box_width: o.health_box_width,
                     health_box_z_offset: o.health_box_z_offset,
                 }
-            })
-            .collect::<Vec<_>>();
+            });
         let mut native_sources: game_engine::common::fast_hash::FxHashMap<_, _> = pres
             .direct_host_drawables
             .iter()

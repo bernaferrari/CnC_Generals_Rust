@@ -564,6 +564,8 @@ pub struct ParticleRenderer {
     default_texture: wgpu::Texture,
     default_bind_group: wgpu::BindGroup,
     /// C++ `W3DSmudgeManager::m_backgroundTexture` — COPY_SRC scene snapshot.
+    sprite_sampler: wgpu::Sampler,
+    decal_sampler: wgpu::Sampler,
     heat_haze_sampler: wgpu::Sampler,
     scene_copy: Option<wgpu::Texture>,
     scene_copy_bind_group: Option<wgpu::BindGroup>,
@@ -604,11 +606,13 @@ impl ParticleRenderer {
         let scene_view =
             draw::ParticleViewBuffers::new(&device, &resources.uniform_bind_group_layout);
         let default_texture = Self::create_default_texture(&device, &queue);
+        let sprite_sampler = Self::create_sprite_sampler(&device, false);
+        let decal_sampler = Self::create_sprite_sampler(&device, true);
         let default_bind_group = Self::create_texture_bind_group(
             &device,
             &resources.texture_bind_group_layout,
             &default_texture,
-            false,
+            &sprite_sampler,
         );
         let heat_haze_sampler = Self::create_heat_haze_sampler(&device);
 
@@ -626,6 +630,8 @@ impl ParticleRenderer {
             retail_field_textures: HashSet::new(),
             default_texture,
             default_bind_group,
+            sprite_sampler,
+            decal_sampler,
             heat_haze_sampler,
             scene_copy: None,
             scene_copy_bind_group: None,

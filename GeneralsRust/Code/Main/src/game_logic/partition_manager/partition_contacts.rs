@@ -56,34 +56,41 @@ impl super::PartitionManager {
         id: u32,
         mut visit: impl FnMut(u32),
     ) {
-        self.for_each_neighbor_occupant_in_coi_order(id, |other, _| visit(other));
+        self.visit_neighbor_cells(id, |rows| {
+            for row in rows.iter().rev() {
+                if row.id != id {
+                    visit(row.id);
+                }
+            }
+        });
     }
 
-    /// Same COI visitation with each neighbor's registration-stamped occupant
-    /// inline, so broadphase consumers can pre-reject disjoint contact circles
-    /// without chasing the object store.
-    #[inline]
-    pub(in crate::game_logic) fn for_each_neighbor_occupant_in_coi_order(
+    pub(in crate::game_logic) fn for_each_reachable_neighbor(
         &self,
         id: u32,
-        mut visit: impl FnMut(u32, super::CellOccupant),
+        center: glam::Vec3,
+        radius: f32,
+        mut visit: impl FnMut(u32),
     ) {
-        let Some(module) = self.object_cells.get(&id) else {
-            return;
-        };
+        self.visit_neighbor_cells(id, |rows| {
+            for row in self.reachable_rows(rows, center, radius).rev() {
+                if row.id != id {
+                    visit(row.id);
+                }
+            }
+        });
+    }
+
+    #[inline]
+    fn visit_neighbor_cells(&self, id: u32, mut visit: impl FnMut(&[super::CellOccupant])) {
+        let Some(module) = self.object_cells.get(&id) else { return };
         for cell in &module.cells {
-            if let Some(occupants) = self.cell_slice(cell.0, cell.1) {
-                if occupants.len() < 2 {
-                    continue;
-                }
-                for occupant in occupants.iter().rev().copied() {
-                    if occupant.id != id {
-                        visit(occupant.id, occupant);
-                    }
-                }
+            if let Some(rows) = self.cell_slice(cell.0, cell.1).filter(|rows| rows.len() > 1) {
+                visit(rows);
             }
         }
     }
+
     pub(in crate::game_logic) fn neighbor_ids_in_coi_order(&self, id: u32) -> Vec<u32> {
         let mut ids = Vec::new();
         self.for_each_neighbor_id_in_coi_order(id, |other| ids.push(other));

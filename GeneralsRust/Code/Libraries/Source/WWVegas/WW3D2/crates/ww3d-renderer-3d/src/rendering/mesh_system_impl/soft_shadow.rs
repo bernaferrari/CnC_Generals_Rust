@@ -20,7 +20,10 @@
 /// Full-resolution stencil coverage.
 const COVERAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 /// Half-resolution blur texel: coverage plus inverse depth for the edge stop.
-const BLUR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
+// The vertical pass consumes horizontal depth. Composite only needs R,
+// so keep all 16 coverage bits and drop the unused depth channel there.
+const HORIZONTAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
+const COVERAGE_RESULT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 
 /// Whether this frame resolves the stencil shadow with soft edges. Classic
 /// (no surface detail) always keeps the hard multiply, as does any depth
@@ -185,8 +188,8 @@ impl SoftShadowResolve {
             None,
             stencil(wgpu::CompareFunction::NotEqual),
         );
-        let blur_x = pipeline("blur_x", &depth_pipeline_layout, BLUR_FORMAT, None, None);
-        let blur_y = pipeline("blur_y", &source_pipeline_layout, BLUR_FORMAT, None, None);
+        let blur_x = pipeline("blur_x", &depth_pipeline_layout, HORIZONTAL_FORMAT, None, None);
+        let blur_y = pipeline("blur_y", &source_pipeline_layout, COVERAGE_RESULT, None, None);
         // The hard fill's blend; the scene pass's depth/stencil is ignored.
         let multiply = wgpu::BlendState {
             color: wgpu::BlendComponent {
@@ -297,8 +300,8 @@ impl SoftShadowResolve {
         };
         let half = (size.0.div_ceil(2), size.1.div_ceil(2));
         let coverage = make("soft_shadow_coverage", size, COVERAGE_FORMAT);
-        let horizontal = make("soft_shadow_blur_x", half, BLUR_FORMAT);
-        let blurred = make("soft_shadow_blur_y", half, BLUR_FORMAT);
+        let horizontal = make("soft_shadow_blur_x", half, HORIZONTAL_FORMAT);
+        let blurred = make("soft_shadow_blur_y", half, COVERAGE_RESULT);
         self.targets = Some(Targets {
             size,
             depth: depth.clone(),

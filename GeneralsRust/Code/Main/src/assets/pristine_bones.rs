@@ -244,6 +244,19 @@ impl PristineBoneAssets for crate::assets::AssetManager {
     }
 }
 
+// Only cache successful samples of immutable registered sources, including
+// successful empty bone ranges. Missing providers/animations can arrive later.
+// A fixed number of slots bounds the cost of unusual mod prefixes and scales.
+pub(super) type PristinePoses = game_engine::common::fast_hash::FxHashMap<u16, PristineSample>;
+
+pub(super) struct PristineSample {
+    model: String,
+    clip: Option<String>,
+    prefix: String,
+    sample: (u32, bool, i32, usize),
+    transforms: Vec<glam::Mat4>,
+}
+
 fn load_pristine_draw(
     assets: &mut crate::assets::AssetManager,
     draw: &AuthoredDrawModel,
@@ -254,6 +267,18 @@ fn load_pristine_draw(
 ) -> Result<Vec<glam::Mat4>, String> {
     if draw.model_key.is_empty() || prefix.is_empty() || limit == 0 {
         return Ok(Vec::new());
+    }
+    use std::hash::BuildHasher;
+    let clip = draw.animations.first().map(|a| a.name.as_str());
+    let sample = (scale.to_bits(), draw.flags & (1 << ACBIT_PRISTINE_BONE_POS_IN_FINAL_FRAME) != 0,
+                  start, limit.min(64));
+    let slot = (game_engine::common::fast_hash::FxBuildHasher::default()
+        .hash_one((draw.model_key.as_str(), clip, prefix, sample)) & 1023) as u16;
+    if let Some(hit) = assets.pristine_poses.get(&slot)
+        && hit.sample == sample && hit.model == draw.model_key
+        && hit.clip.as_deref() == clip && hit.prefix == prefix
+    {
+        return Ok(hit.transforms.clone());
     }
     let prototype = assets
         .resolve_w3d_render_object_prototype_blocking_result(&draw.model_key)?;
@@ -268,7 +293,15 @@ fn load_pristine_draw(
             ));
         }
     }
-    assets.pristine_bones_for_selected_draw(draw, scale, prefix, start, limit)
+    let transforms = assets.pristine_bones_for_selected_draw(draw, scale, prefix, start, limit)?;
+    assets.pristine_poses.insert(slot, PristineSample {
+        model: draw.model_key.clone(),
+        clip: clip.map(str::to_owned),
+        prefix: prefix.to_owned(),
+        sample,
+        transforms: transforms.clone(),
+    });
+    Ok(transforms)
 }
 
 /// Borrow the application's actual archive/decoded-content service for one
@@ -444,9 +477,15 @@ mod tests {
         // WEAPONA01 translations, in source C++ Z-up coordinates.
         let expected = glam::Vec3::new(0.193_172, 1.700_902, 14.466_129);
         assert!((bones[0].w_axis.truncate() - expected).length() < 0.001);
-        let manager = assets.lock().unwrap();
+        assert_eq!(assets.pristine_bones_for_selected_draw(&draw, 1.0, "WeaponA", 1, 1).unwrap(), bones);
+        let scaled = assets.pristine_bones_for_selected_draw(&draw, 2.0, "WeaponA", 1, 1).unwrap();
+        assert!((scaled[0].w_axis.truncate() - 2. * expected).length() < 0.002);
+        let mut manager = assets.lock().unwrap();
         assert!(manager.cached_w3d_render_object_prototype("ABPatriot").is_some());
         assert!(manager.get_cached_model_ref("ABPatriot").is_none());
+        assert!(!manager.pristine_poses.is_empty());
+        manager.clear_caches();
+        assert!(manager.pristine_poses.is_empty());
     }
 
     #[test]

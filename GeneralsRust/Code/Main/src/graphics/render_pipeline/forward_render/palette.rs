@@ -25,12 +25,12 @@ struct FramePaletteKey<'a> {
 struct ControlledPaletteEntry<'a> {
     key: FramePaletteKey<'a>,
     controls: Vec<(i32, [u32; 16])>,
-    palette: Option<Vec<Mat4>>,
+    palette: Option<Arc<Vec<Mat4>>>,
 }
 
 #[derive(Default)]
 pub(super) struct FramePaletteCache<'a> {
-    plain: game_engine::common::fast_hash::FxHashMap<FramePaletteKey<'a>, Option<Vec<Mat4>>>,
+    plain: game_engine::common::fast_hash::FxHashMap<FramePaletteKey<'a>, Option<Arc<Vec<Mat4>>>>,
     controlled: game_engine::common::fast_hash::FxHashMap<u64, Vec<ControlledPaletteEntry<'a>>>,
 }
 
@@ -61,7 +61,7 @@ impl<'a> FramePaletteCache<'a> {
         &mut self,
         item: &'a RenderItem,
         resolve_model: F,
-    ) -> Option<Vec<Mat4>>
+    ) -> Option<Arc<Vec<Mat4>>>
     where
         F: FnMut(&str) -> Option<&'model crate::assets::W3DModel>,
     {
@@ -109,7 +109,7 @@ impl<'a> FramePaletteCache<'a> {
                     let computed = ForwardPass::sample_bone_palette_for_item_with_model_resolver(
                         item,
                         resolve_model,
-                    );
+                    ).map(Arc::new);
                     let out = computed.clone();
                     slot.insert(computed);
                     out
@@ -134,7 +134,7 @@ impl<'a> FramePaletteCache<'a> {
             return hit.palette.clone();
         }
         let computed =
-            ForwardPass::sample_bone_palette_for_item_with_model_resolver(item, resolve_model);
+            ForwardPass::sample_bone_palette_for_item_with_model_resolver(item, resolve_model).map(Arc::new);
         let controls = item
             .capture_bone_controls
             .iter()

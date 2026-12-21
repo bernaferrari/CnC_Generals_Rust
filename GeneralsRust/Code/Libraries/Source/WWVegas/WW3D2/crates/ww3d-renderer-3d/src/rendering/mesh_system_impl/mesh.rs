@@ -50,7 +50,7 @@ impl MeshClass {
             material_info_cache: OnceLock::new(),
             decal_records: Vec::new(),
             deformed_world_vertices: None,
-            bone_palette: Vec::new(),
+            bone_palette: None,
             bone_palette_version: 0,
             uv_offset_override: None,
             is_decal_instance: false,
@@ -174,8 +174,10 @@ impl MeshClass {
 
     /// Replace the pose. CPU queries materialize deformed vertices on demand.
     pub fn set_bone_palette_slice(&mut self, matrices: &[Mat4]) {
-        self.bone_palette.clear();
-        self.bone_palette.extend_from_slice(matrices);
+        let storage = self.bone_palette.get_or_insert_with(Default::default);
+        let palette = Arc::make_mut(storage);
+        palette.clear();
+        palette.extend_from_slice(matrices);
         self.refresh_bone_palette();
     }
 
@@ -183,7 +185,11 @@ impl MeshClass {
     /// C++ skins consume their container's HTree transforms without copying a
     /// second palette (mesh.cpp:412-437); deformation remains identical here.
     pub fn set_bone_palette(&mut self, matrices: Vec<Mat4>) {
-        self.bone_palette = matrices;
+        self.set_shared_bone_palette(Arc::new(matrices));
+    }
+
+    pub fn set_shared_bone_palette(&mut self, matrices: Arc<Vec<Mat4>>) {
+        self.bone_palette = Some(matrices);
         self.refresh_bone_palette();
     }
 
@@ -196,17 +202,21 @@ impl MeshClass {
 
     /// Remove any cached palette information.
     pub fn clear_bone_palette(&mut self) {
-        self.bone_palette.clear();
+        self.bone_palette = None;
         self.refresh_bone_palette();
+    }
+
+    pub(super) fn palette_matrices(&self) -> &[Mat4] {
+        self.bone_palette.as_deref().map_or(&[], Vec::as_slice)
     }
 
     /// Borrow the current palette together with its version counter.
     pub fn bone_palette_view(&self) -> Option<BonePaletteView<'_>> {
-        if self.bone_palette.is_empty() {
+        if self.palette_matrices().is_empty() {
             None
         } else {
             Some(BonePaletteView {
-                matrices: &self.bone_palette,
+                matrices: self.palette_matrices(),
                 version: self.bone_palette_version,
             })
         }
@@ -223,7 +233,7 @@ impl MeshClass {
 
     pub(super) fn compute_deformed_vertices_from_palette(&self) -> Option<Vec<Vec3>> {
         let model_arc = self.model.as_ref()?;
-        if self.bone_palette.is_empty() {
+        if self.palette_matrices().is_empty() {
             return None;
         }
 
@@ -233,14 +243,14 @@ impl MeshClass {
             return Some(super::skin_deform::deform_vertices_single_bone(
                 &model_ref.vertices,
                 links,
-                &self.bone_palette,
+                self.palette_matrices(),
             ));
         }
 
         Some(super::skin_deform::deform_vertices_weighted(
             &model_ref.vertices,
             |index| model_ref.vertex_influence_view(index),
-            &self.bone_palette,
+            self.palette_matrices(),
             model_ref.vertex_bone_links(),
         ))
     }

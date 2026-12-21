@@ -24,6 +24,8 @@ struct GroundMemoryGpuState {
     /// Columns, rows and world origin of the uploaded field, then relief
     /// columns and rows (zero while the ground is unmarked).
     key: Option<(u32, u32, [u32; 2], [u32; 2])>,
+    /// Revisions are local to a field, including after a same-size map reload.
+    source: Option<Arc<()>>,
     /// Relief revision already on the GPU.
     relief_revision: u64,
     /// Cell revision already on the GPU.
@@ -162,7 +164,9 @@ impl TerrainVisualImpl {
             [relief_cols as u32, relief_rows as u32]);
         let light = toward_sun(self.sun_direction);
         let state = &mut self.ground_memory_gpu;
-        let fresh = state.key != Some(key) || state.bind_group.is_none();
+        let fresh = state.key != Some(key)
+            || state.bind_group.is_none()
+            || !state.source.as_ref().is_some_and(|s| Arc::ptr_eq(s, ground.revision_source()));
         if fresh {
             let cells = Self::ground_memory_words(&device, "Terrain ground memory cells", cols * rows);
             let relief_words = Self::ground_memory_words(&device, "Terrain ground relief", relief_cols * relief_rows);
@@ -173,6 +177,7 @@ impl TerrainVisualImpl {
             state.params = Some(params);
             state.relief = Some(relief_words);
             state.key = Some(key);
+            state.source = Some(Arc::clone(ground.revision_source()));
             state.relief_revision = 0;
             state.cell_revision = 0;
             state.last_params = None;

@@ -538,6 +538,10 @@ impl GeneralsGpuiHostView {
             let render_start = self.runtime_bridge.as_ref().map(|_| Instant::now());
             let mut presented = false;
             if present {
+                #[cfg(target_os = "macos")]
+                engine.ww3d.lock().overlap_window_submit(
+                    !self.menu_visible && engine.current_state == super::super::GameState::InGame,
+                );
                 if let Err(err) = engine.render() {
                     warn!("Engine render failed: {err:#}");
                     match err.downcast_ref::<ww3d_gpu::GpuError>() {

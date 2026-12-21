@@ -228,7 +228,7 @@ impl ForwardPass {
                     graphics_system
                         .get_model(model_key)
                         .map(|model| model.as_ref())
-                }),
+                }).map(Arc::new),
             }
         } else {
             None
@@ -323,7 +323,7 @@ impl ForwardPass {
         }
 
         if let Some(matrices) = palette {
-            mesh.set_bone_palette(matrices);
+            mesh.set_shared_bone_palette(matrices);
         }
 
         Ok(Some(Arc::new(mesh)))

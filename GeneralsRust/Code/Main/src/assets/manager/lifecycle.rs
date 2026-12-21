@@ -48,6 +48,7 @@ impl AssetManager {
             model_cache: HashMap::new(),
             w3d_render_object_prototypes: W3dRenderObjectPrototypeRegistry::default(),
             weapon_barrel_count_cache: HashMap::new(),
+            pristine_poses: Default::default(),
             gun_shapes: HashMap::new(),
             companion_animation_cache: HashMap::new(),
             missing_model_keys: HashMap::new(),
@@ -388,6 +389,7 @@ impl AssetManager {
         info!("Clearing asset caches");
         self.model_cache.clear();
         self.gun_shapes.clear();
+        self.pristine_poses.clear();
         self.w3d_render_object_prototypes = W3dRenderObjectPrototypeRegistry::default();
         self.companion_animation_cache.clear();
         self.missing_model_keys.clear();
