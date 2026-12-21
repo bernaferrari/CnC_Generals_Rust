@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 //! Core geometry primitives and utilities for WW3D.
 //!
 //! This module mirrors the layout of the original WW3D C++ geometry

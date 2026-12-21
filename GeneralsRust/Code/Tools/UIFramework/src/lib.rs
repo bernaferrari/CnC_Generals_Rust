@@ -12,6 +12,7 @@
 #![allow(clippy::rc_buffer)]
 #![allow(ambiguous_glob_reexports)]
 #![allow(clippy::arc_with_non_send_sync)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 //! Modern UI Framework for Command & Conquer Game Development Tools
 //!
 //! This framework provides a unified, modern interface for all game development tools

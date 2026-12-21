@@ -2,6 +2,7 @@
 #![allow(clippy::type_complexity)]
 #![allow(clippy::new_without_default)]
 #![allow(clippy::manual_clamp)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 //! WW3D Particle System
 //!
 //! This crate implements the complete particle system from the original WW3D engine,

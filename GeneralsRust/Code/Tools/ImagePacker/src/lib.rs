@@ -1,5 +1,7 @@
 //! ImagePacker library surface (no gpui) for C++-matching pack/parse tests.
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 pub mod chrome;
 pub mod packer;
 pub mod texture_page;

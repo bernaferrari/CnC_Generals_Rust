@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 //! WW3D Engine lifecycle management and subsystem integration.
 //!
 //! This crate provides the complete WW3D engine with all integrated subsystems:

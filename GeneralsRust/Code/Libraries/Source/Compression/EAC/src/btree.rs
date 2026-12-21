@@ -151,15 +151,27 @@ impl BTreeEncoder {
 
         // Single symbol special case
         if heap.len() == 1 {
-            let single_node = heap.pop().unwrap().0;
+            let Some(Reverse(single_node)) = heap.pop() else {
+                return Err(EacError::CompressionFailed(
+                    "No symbols to compress".to_string(),
+                ));
+            };
             self.tree_root = Some(single_node);
             return Ok(());
         }
 
         // Build tree by combining nodes
         while heap.len() > 1 {
-            let left = heap.pop().unwrap().0;
-            let right = heap.pop().unwrap().0;
+            let Some(Reverse(left)) = heap.pop() else {
+                return Err(EacError::CompressionFailed(
+                    "Failed to build compression tree: missing left node".to_string(),
+                ));
+            };
+            let Some(Reverse(right)) = heap.pop() else {
+                return Err(EacError::CompressionFailed(
+                    "Failed to build compression tree: missing right node".to_string(),
+                ));
+            };
 
             let combined_frequency = left.frequency + right.frequency;
             let internal_node = BTreeNode::new_internal(combined_frequency, left, right);
@@ -167,7 +179,12 @@ impl BTreeEncoder {
             heap.push(Reverse(internal_node));
         }
 
-        self.tree_root = Some(heap.pop().unwrap().0);
+        let Some(Reverse(root)) = heap.pop() else {
+            return Err(EacError::CompressionFailed(
+                "No symbols to compress".to_string(),
+            ));
+        };
+        self.tree_root = Some(root);
         Ok(())
     }
 

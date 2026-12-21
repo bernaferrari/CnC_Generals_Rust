@@ -61,7 +61,7 @@ impl Host {
     }
     fn along(&mut self, chain: &[Point], ms: i32, shutter: i32) -> WaypointMotion {
         self.calls += 1;
-        let end = chain.last().unwrap();
+        let end = chain.last().expect("waypoint chain must be non-empty");
         WaypointMotion::along_chain(
             chain,
             self.pos,
@@ -96,7 +96,7 @@ impl Host {
     fn along_ease(&mut self, chain: &[Point], ms: i32, shutter: i32, ease: f32) -> WaypointMotion {
         self.calls += 1;
         // Reconstruct with authored ease; terrain was sampled exactly once.
-        let end = chain.last().unwrap();
+        let end = chain.last().expect("waypoint chain must be non-empty");
         WaypointMotion::along_chain(
             chain,
             self.pos,
@@ -242,7 +242,7 @@ fn original_cases(out: &mut Vec<serde_json::Value>) {
 }
 
 fn emit(out: &mut Vec<serde_json::Value>, name: &str, h: &Host, m: &WaypointMotion) {
-    out.push(serde_json::from_str(&base(name, h, m)).unwrap());
+    out.push(serde_json::from_str(&base(name, h, m)).expect("parse base waypoint JSON row"));
 }
 fn emit2(out: &mut Vec<serde_json::Value>, name: &str, h: &Host, m: &WaypointMotion) {
     let mut base_row = base(name, h, m);
@@ -269,7 +269,7 @@ fn emit2(out: &mut Vec<serde_json::Value>, name: &str, h: &Host, m: &WaypointMot
         h.did,
         h.recalc
     );
-    out.push(serde_json::from_str(&row).unwrap());
+    out.push(serde_json::from_str(&row).expect("parse extended waypoint JSON row"));
 }
 pub(super) fn all_cases(out: &mut Vec<serde_json::Value>) {
     original_cases(out);

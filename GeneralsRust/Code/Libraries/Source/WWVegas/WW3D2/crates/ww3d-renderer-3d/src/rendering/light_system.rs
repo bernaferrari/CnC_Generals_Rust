@@ -45,17 +45,27 @@ const W3D_SPOT_LIGHT_INFO_SIZE: usize = 20;
 const W3D_LIGHT_ATTENUATION_SIZE: usize = 8;
 
 fn read_u32_le(data: &[u8], offset: usize) -> Result<u32> {
-    let bytes = data
-        .get(offset..offset + 4)
-        .ok_or_else(|| Error::InvalidData("truncated W3D u32".to_string()))?;
-    Ok(u32::from_le_bytes(bytes.try_into().unwrap()))
+    let end = offset
+        .checked_add(4)
+        .ok_or_else(|| Error::InvalidData("W3D u32 offset overflow".to_string()))?;
+    let bytes: [u8; 4] = data
+        .get(offset..end)
+        .ok_or_else(|| Error::InvalidData("truncated W3D u32".to_string()))?
+        .try_into()
+        .map_err(|_| Error::InvalidData("truncated W3D u32".to_string()))?;
+    Ok(u32::from_le_bytes(bytes))
 }
 
 fn read_f32_le(data: &[u8], offset: usize) -> Result<f32> {
-    let bytes = data
-        .get(offset..offset + 4)
-        .ok_or_else(|| Error::InvalidData("truncated W3D f32".to_string()))?;
-    Ok(f32::from_le_bytes(bytes.try_into().unwrap()))
+    let end = offset
+        .checked_add(4)
+        .ok_or_else(|| Error::InvalidData("W3D f32 offset overflow".to_string()))?;
+    let bytes: [u8; 4] = data
+        .get(offset..end)
+        .ok_or_else(|| Error::InvalidData("truncated W3D f32".to_string()))?
+        .try_into()
+        .map_err(|_| Error::InvalidData("truncated W3D f32".to_string()))?;
+    Ok(f32::from_le_bytes(bytes))
 }
 
 fn read_chunk<'a>(data: &'a [u8], cursor: &mut usize) -> Result<Option<(u32, &'a [u8])>> {

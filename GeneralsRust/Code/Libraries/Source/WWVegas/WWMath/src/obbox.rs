@@ -72,7 +72,7 @@ impl OBBox {
         }
 
         // Sort by length to find shortest two candidate axes
-        dp.sort_by(|a, b| a.length_squared().partial_cmp(&b.length_squared()).unwrap());
+        dp.sort_by(|a, b| a.length_squared().total_cmp(&b.length_squared()));
 
         // Use the two shortest vectors as basis for first two axes
         let axis0 = dp[0].normalize();

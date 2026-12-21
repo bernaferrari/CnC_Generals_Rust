@@ -1,6 +1,7 @@
 //! MapCacheBuilder library: HeightMap v4 parse/getExtent + tool chrome model.
 
 #![allow(clippy::type_complexity)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
 pub mod cache;
 pub mod chrome;

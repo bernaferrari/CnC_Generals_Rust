@@ -143,7 +143,7 @@ impl WorldBuilderTool {
         self.object_manager.clear();
         self.script_editor.clear();
 
-        let map_guard = map_arc.read().unwrap();
+        let map_guard = map_arc.read().unwrap_or_else(|e| e.into_inner());
         self.chrome.set_map_name(map_guard.name());
         log::info!(
             "Created new map: {}x{}",
@@ -168,7 +168,7 @@ impl WorldBuilderTool {
         // Update editors with loaded map
         self.terrain_editor.set_map(Some(map_arc.clone()))?;
 
-        let map_guard = map_arc.read().unwrap();
+        let map_guard = map_arc.read().unwrap_or_else(|e| e.into_inner());
         self.object_manager.load_objects(&map_guard)?;
         self.script_editor.load_scripts(&map_guard)?;
         self.chrome.set_map_name(map_guard.name());
@@ -196,7 +196,7 @@ impl WorldBuilderTool {
     pub fn save_map_as(&mut self, path: PathBuf) -> Result<()> {
         if let Some(ref map_arc) = self.current_map {
             // Update map with current editor state
-            let mut map_guard = map_arc.write().unwrap();
+            let mut map_guard = map_arc.write().unwrap_or_else(|e| e.into_inner());
             self.terrain_editor.save_to_map(&mut *map_guard)?;
             self.object_manager.save_to_map(&mut *map_guard)?;
             self.script_editor.save_to_map(&mut *map_guard)?;
@@ -225,7 +225,7 @@ impl WorldBuilderTool {
     /// Get the current map name
     pub fn current_map_name(&self) -> String {
         if let Some(ref map_arc) = self.current_map {
-            let map = map_arc.read().unwrap();
+            let map = map_arc.read().unwrap_or_else(|e| e.into_inner());
             map.name().to_string()
         } else {
             "No Map Loaded".to_string()
@@ -447,7 +447,7 @@ impl GameTool for WorldBuilderTool {
                 .default_size(25.0)
                 .show(ui, |ui| {
                     let map_size = self.current_map.as_ref().map(|map_arc| {
-                        let map = map_arc.read().unwrap();
+                        let map = map_arc.read().unwrap_or_else(|e| e.into_inner());
                         (map.width(), map.height())
                     });
                     self.ui

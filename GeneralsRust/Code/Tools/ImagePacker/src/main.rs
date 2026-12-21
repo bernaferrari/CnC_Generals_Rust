@@ -7,6 +7,8 @@
  * - Tools/ImagePacker/Source/Window Procedures/ImagePackerProc.cpp
  */
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 use anyhow::{Context as AnyhowContext, Result};
 use chrono::Utc;
 use gpui_kit::{

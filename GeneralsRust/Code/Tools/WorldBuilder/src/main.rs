@@ -28,6 +28,7 @@
 #![allow(clippy::useless_format)]
 #![allow(deprecated)]
 #![allow(clippy::assign_op_pattern)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 //! World Builder - Advanced Level Editor for Command & Conquer
 //!
 //! A modern, powerful level editor with real-time 3D editing, terrain sculpting,

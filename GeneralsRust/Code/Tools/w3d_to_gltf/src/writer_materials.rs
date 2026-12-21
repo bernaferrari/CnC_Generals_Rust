@@ -97,13 +97,11 @@ pub(crate) fn push_material_for_mesh(root: &mut JsonValue, mesh: &W3dMesh) -> us
                 material["pbrMetallicRoughness"]["baseColorTexture"] =
                     json!({ "index": tex_idx, "texCoord": 0 });
                 // Record diffuse map for possible baking
-                let extras = material
-                    .as_object_mut()
-                    .unwrap()
-                    .entry("extras")
-                    .or_insert(json!({}));
-                if let Some(obj) = extras.as_object_mut() {
-                    obj.insert("w3dDiffuseMap".into(), json!(dc));
+                if let Some(material_obj) = material.as_object_mut() {
+                    let extras = material_obj.entry("extras").or_insert(json!({}));
+                    if let Some(obj) = extras.as_object_mut() {
+                        obj.insert("w3dDiffuseMap".into(), json!(dc));
+                    }
                 }
                 record_texture_anim_extras(&mut material, mesh, dc, "baseColor");
             }
@@ -115,13 +113,11 @@ pub(crate) fn push_material_for_mesh(root: &mut JsonValue, mesh: &W3dMesh) -> us
             .map(|m| m.filename.as_str())
             .filter(|s| !s.is_empty())
         {
-            let extras = material
-                .as_object_mut()
-                .unwrap()
-                .entry("extras")
-                .or_insert(json!({}));
-            if let Some(obj) = extras.as_object_mut() {
-                obj.insert("w3dDetailMap".into(), json!(di));
+            if let Some(material_obj) = material.as_object_mut() {
+                let extras = material_obj.entry("extras").or_insert(json!({}));
+                if let Some(obj) = extras.as_object_mut() {
+                    obj.insert("w3dDetailMap".into(), json!(di));
+                }
             }
         }
         if has_uv0 {
@@ -149,13 +145,11 @@ pub(crate) fn push_material_for_mesh(root: &mut JsonValue, mesh: &W3dMesh) -> us
             material["pbrMetallicRoughness"]["metallicFactor"] = json!(metallic);
             material["pbrMetallicRoughness"]["roughnessFactor"] = json!(roughness);
             // Record specular map filename for optional baking stage
-            let extras = material
-                .as_object_mut()
-                .unwrap()
-                .entry("extras")
-                .or_insert(json!({}));
-            if let Some(obj) = extras.as_object_mut() {
-                obj.insert("w3dSpecularMap".into(), json!(sc));
+            if let Some(material_obj) = material.as_object_mut() {
+                let extras = material_obj.entry("extras").or_insert(json!({}));
+                if let Some(obj) = extras.as_object_mut() {
+                    obj.insert("w3dSpecularMap".into(), json!(sc));
+                }
             }
         }
     }
@@ -200,13 +194,11 @@ pub(crate) fn push_material_for_mesh(root: &mut JsonValue, mesh: &W3dMesh) -> us
                 .map(|t| t.name.as_str())
                 .filter(|s| !s.is_empty())
             {
-                let extras = material
-                    .as_object_mut()
-                    .unwrap()
-                    .entry("extras")
-                    .or_insert(json!({}));
-                if let Some(obj) = extras.as_object_mut() {
-                    obj.insert("w3dBumpMap".into(), json!(bump_name));
+                if let Some(material_obj) = material.as_object_mut() {
+                    let extras = material_obj.entry("extras").or_insert(json!({}));
+                    if let Some(obj) = extras.as_object_mut() {
+                        obj.insert("w3dBumpMap".into(), json!(bump_name));
+                    }
                 }
             }
         }
@@ -268,13 +260,11 @@ pub(crate) fn push_material_for_mesh(root: &mut JsonValue, mesh: &W3dMesh) -> us
                 }
             }
             if !stage_names.is_empty() {
-                let extras = material
-                    .as_object_mut()
-                    .unwrap()
-                    .entry("extras")
-                    .or_insert(json!({}));
-                if let Some(obj) = extras.as_object_mut() {
-                    obj.insert("w3dTextureStages".into(), json!(stage_names));
+                if let Some(material_obj) = material.as_object_mut() {
+                    let extras = material_obj.entry("extras").or_insert(json!({}));
+                    if let Some(obj) = extras.as_object_mut() {
+                        obj.insert("w3dTextureStages".into(), json!(stage_names));
+                    }
                 }
             }
         }
@@ -283,7 +273,7 @@ pub(crate) fn push_material_for_mesh(root: &mut JsonValue, mesh: &W3dMesh) -> us
     let mats = root
         .get_mut("materials")
         .and_then(|v| v.as_array_mut())
-        .unwrap();
+        .expect("glTF root must contain a materials array");
     let idx = mats.len();
     mats.push(material);
     idx
@@ -331,15 +321,13 @@ fn record_texture_anim_extras(
                 "frameCount": tex.info.frame_count,
                 "frameRate": tex.info.frame_rate,
             });
-            let extras = material
-                .as_object_mut()
-                .unwrap()
-                .entry("extras")
-                .or_insert(json!({}));
-            if let Some(obj) = extras.as_object_mut() {
-                let arr = obj.entry("w3dTextureAnims").or_insert(json!([]));
-                if let Some(v) = arr.as_array_mut() {
-                    v.push(entry);
+            if let Some(material_obj) = material.as_object_mut() {
+                let extras = material_obj.entry("extras").or_insert(json!({}));
+                if let Some(obj) = extras.as_object_mut() {
+                    let arr = obj.entry("w3dTextureAnims").or_insert(json!([]));
+                    if let Some(v) = arr.as_array_mut() {
+                        v.push(entry);
+                    }
                 }
             }
         }
@@ -351,7 +339,7 @@ pub(crate) fn ensure_texture_index_scoped(root: &mut JsonValue, filename: &str) 
         let textures = root
             .get_mut("textures")
             .and_then(|v| v.as_array_mut())
-            .unwrap();
+            .expect("glTF root must contain a textures array");
         textures
             .iter()
             .position(|t| t.get("name").and_then(|n| n.as_str()) == Some(filename))
@@ -363,7 +351,7 @@ pub(crate) fn ensure_texture_index_scoped(root: &mut JsonValue, filename: &str) 
         let images = root
             .get_mut("images")
             .and_then(|v| v.as_array_mut())
-            .unwrap();
+            .expect("glTF root must contain an images array");
         let idx = images.len();
         images.push(json!({ "uri": filename, "name": filename }));
         idx
@@ -372,7 +360,7 @@ pub(crate) fn ensure_texture_index_scoped(root: &mut JsonValue, filename: &str) 
         let textures = root
             .get_mut("textures")
             .and_then(|v| v.as_array_mut())
-            .unwrap();
+            .expect("glTF root must contain a textures array");
         let idx = textures.len();
         textures.push(json!({ "source": img_idx, "name": filename }));
         idx
@@ -418,7 +406,7 @@ pub(crate) fn ensure_sampler_for_attributes(root: &mut JsonValue, attributes: u1
         let samplers = root
             .get_mut("samplers")
             .and_then(|v| v.as_array_mut())
-            .unwrap();
+            .expect("glTF root must contain a samplers array");
         samplers.iter().position(|s| {
             let so = s.as_object();
             so.and_then(|o| o.get("wrapS")).and_then(|v| v.as_i64()) == Some(wrap_s as i64)
@@ -436,7 +424,7 @@ pub(crate) fn ensure_sampler_for_attributes(root: &mut JsonValue, attributes: u1
     let samplers = root
         .get_mut("samplers")
         .and_then(|v| v.as_array_mut())
-        .unwrap();
+        .expect("glTF root must contain a samplers array");
     let idx = samplers.len();
     samplers.push(json!({
         "wrapS": wrap_s,
@@ -551,13 +539,11 @@ pub(crate) fn push_material_from_mat3(
             let tex_idx = ensure_texture_index_scoped(root, dc);
             material["pbrMetallicRoughness"]["baseColorTexture"] =
                 json!({ "index": tex_idx, "texCoord": 0 });
-            let extras = material
-                .as_object_mut()
-                .unwrap()
-                .entry("extras")
-                .or_insert(json!({}));
-            if let Some(obj) = extras.as_object_mut() {
-                obj.insert("w3dDiffuseMap".into(), json!(dc));
+            if let Some(material_obj) = material.as_object_mut() {
+                let extras = material_obj.entry("extras").or_insert(json!({}));
+                if let Some(obj) = extras.as_object_mut() {
+                    obj.insert("w3dDiffuseMap".into(), json!(dc));
+                }
             }
         }
     }
@@ -567,13 +553,11 @@ pub(crate) fn push_material_from_mat3(
         .map(|m| m.filename.as_str())
         .filter(|s| !s.is_empty())
     {
-        let extras = material
-            .as_object_mut()
-            .unwrap()
-            .entry("extras")
-            .or_insert(json!({}));
-        if let Some(obj) = extras.as_object_mut() {
-            obj.insert("w3dDetailMap".into(), json!(di));
+        if let Some(material_obj) = material.as_object_mut() {
+            let extras = material_obj.entry("extras").or_insert(json!({}));
+            if let Some(obj) = extras.as_object_mut() {
+                obj.insert("w3dDetailMap".into(), json!(di));
+            }
         }
     }
     if has_uv0 {
@@ -598,13 +582,11 @@ pub(crate) fn push_material_from_mat3(
         roughness = (roughness - 0.2f32).clamp(0.04f32, 1.0f32);
         material["pbrMetallicRoughness"]["metallicFactor"] = json!(metallic);
         material["pbrMetallicRoughness"]["roughnessFactor"] = json!(roughness);
-        let extras = material
-            .as_object_mut()
-            .unwrap()
-            .entry("extras")
-            .or_insert(json!({}));
-        if let Some(obj) = extras.as_object_mut() {
-            obj.insert("w3dSpecularMap".into(), json!(sc));
+        if let Some(material_obj) = material.as_object_mut() {
+            let extras = material_obj.entry("extras").or_insert(json!({}));
+            if let Some(obj) = extras.as_object_mut() {
+                obj.insert("w3dSpecularMap".into(), json!(sc));
+            }
         }
     }
     if (mesh.header.attributes & 0x00002000) != 0 {
@@ -628,7 +610,7 @@ pub(crate) fn push_material_from_mat3(
     let mats = root
         .get_mut("materials")
         .and_then(|v| v.as_array_mut())
-        .unwrap();
+        .expect("glTF root must contain a materials array");
     let idx = mats.len();
     mats.push(material);
     idx

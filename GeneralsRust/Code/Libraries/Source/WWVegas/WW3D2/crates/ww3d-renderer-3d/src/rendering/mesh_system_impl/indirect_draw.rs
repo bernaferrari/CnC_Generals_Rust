@@ -147,21 +147,20 @@ impl GpuIndirectDrawSystem {
     }
 
     fn pipeline_for(&mut self, device: &wgpu::Device) -> &wgpu::ComputePipeline {
-        if self.pipeline.is_none() {
+        self.pipeline.get_or_insert_with(|| {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("cull_indirect.wgsl"),
                 source: wgpu::ShaderSource::Wgsl(CULL_SHADER.into()),
             });
-            self.pipeline = Some(device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("cull_indirect"),
                 layout: None,
                 module: &module,
                 entry_point: Some("cs_cull"),
                 compilation_options: Default::default(),
                 cache: None,
-            }));
-        }
-        self.pipeline.as_ref().unwrap()
+            })
+        })
     }
 
     /// Ensure the persistent buffers hold `instances` inputs producing at
@@ -225,10 +224,7 @@ impl GpuIndirectDrawSystem {
 
     fn rebuild_bind_group(&mut self, gpu: &GpuDevice) {
         let device = gpu.wgpu_device();
-        if self.pipeline.is_none() {
-            self.pipeline_for(device);
-        }
-        let layout = self.pipeline.as_ref().unwrap().get_bind_group_layout(0);
+        let layout = self.pipeline_for(device).get_bind_group_layout(0);
         let (Some(inputs), Some(visible), Some(indirect), Some(uniforms)) = (
             self.input_buffer.as_ref(),
             self.visible_buffer.as_ref(),
@@ -263,24 +259,23 @@ impl GpuIndirectDrawSystem {
             return;
         }
         self.ensure_capacity(gpu, inputs.len(), args.len());
+        let (Some(input_buffer), Some(indirect_buffer), Some(cull_uniform_buffer)) = (
+            self.input_buffer.as_ref(),
+            self.indirect_buffer.as_ref(),
+            self.cull_uniform_buffer.as_ref(),
+        ) else {
+            return;
+        };
         let queue = gpu.queue();
-        queue.write_buffer(
-            self.input_buffer.as_ref().unwrap().as_ref(),
-            0,
-            bytemuck::cast_slice(inputs),
-        );
-        queue.write_buffer(
-            self.indirect_buffer.as_ref().unwrap().as_ref(),
-            0,
-            bytemuck::cast_slice(args),
-        );
+        queue.write_buffer(input_buffer.as_ref(), 0, bytemuck::cast_slice(inputs));
+        queue.write_buffer(indirect_buffer.as_ref(), 0, bytemuck::cast_slice(args));
         let uniforms = CullUniforms {
             planes: *planes,
             instance_count: inputs.len() as u32,
             _pad: [0; 3],
         };
         queue.write_buffer(
-            self.cull_uniform_buffer.as_ref().unwrap().as_ref(),
+            cull_uniform_buffer.as_ref(),
             0,
             bytemuck::bytes_of(&uniforms),
         );
@@ -288,8 +283,10 @@ impl GpuIndirectDrawSystem {
         if self.pipeline.is_none() {
             self.pipeline_for(device);
         }
-        let pipeline = self.pipeline.as_ref().unwrap();
-        let Some(bind_group) = self.bind_group.as_ref() else { return };
+        let (Some(pipeline), Some(bind_group)) = (self.pipeline.as_ref(), self.bind_group.as_ref())
+        else {
+            return;
+        };
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("GpuIndirect cull"),
             timestamp_writes: None,

@@ -1,5 +1,7 @@
 //! ParticleEditor library surface for INI export/import tests and tool chrome.
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 pub mod chrome;
 pub mod editor;
 pub mod export;

@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 use std::path::PathBuf;
 use ww3d_core::W3DError;
 use ww3d_core::errors::W3DResult;

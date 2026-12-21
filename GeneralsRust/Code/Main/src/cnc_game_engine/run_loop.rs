@@ -417,6 +417,35 @@ pub async fn run_cnc_game_with_archive_images(
             let Some(attributes) = pending_window_attributes.take() else {
                 return Err("Missing window attributes during startup resume".to_owned());
             };
+            #[cfg(not(target_arch = "wasm32"))]
+            let mut attributes = attributes;
+            #[cfg(not(target_arch = "wasm32"))]
+            if !runtime_headless_mode && attributes.position.is_none() {
+                if let Some(inner_size) = attributes.inner_size {
+                    let monitor = elwt.primary_monitor();
+                    let startup_position = match inner_size {
+                        winit::dpi::Size::Logical(size) => {
+                            crate::win_main::centered_startup_position(
+                                monitor.as_ref(),
+                                size.width.max(0.0).round() as u32,
+                                size.height.max(0.0).round() as u32,
+                            )
+                        }
+                        winit::dpi::Size::Physical(size) => monitor.as_ref().map(|monitor| {
+                            crate::win_main::centered_startup_position_from_monitor(
+                                monitor.position(),
+                                monitor.size(),
+                                1.0,
+                                size.width,
+                                size.height,
+                            )
+                        }),
+                    };
+                    if let Some(position) = startup_position {
+                        attributes = attributes.with_position(position);
+                    }
+                }
+            }
 
             let window_create_timer =
                 super::boot::BootStageTimer::start("runloop.window_create");

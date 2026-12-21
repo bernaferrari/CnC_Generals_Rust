@@ -126,7 +126,8 @@ fn authored_damage_order_observes_regen_clamp_before_later_reaction() {
                 crate::game_logic::combat::DamageType::Unresistable,
                 crate::game_logic::host_usa_pilot::HostDeathType::Normal,
             )
-            .unwrap().unwrap();
+            .unwrap()
+            .unwrap();
         assert!(!result.destroyed());
         let object = world.host_object(id).unwrap();
         assert_eq!(
@@ -161,14 +162,16 @@ fn later_rubble_reaction_runs_before_body_on_die_even_when_direct_delete_pending
         object.internal_change_health(-100.);
     }
     assert_eq!(
-        world.run_authored_mine_and_weapon_damage_callbacks(
-            id,
-            100.,
-            None,
-            crate::game_logic::combat::DamageType::Unresistable,
-            false,
-            &mut Default::default(),
-        ).unwrap(),
+        world
+            .run_authored_mine_and_weapon_damage_callbacks(
+                id,
+                100.,
+                None,
+                crate::game_logic::combat::DamageType::Unresistable,
+                false,
+                &mut Default::default(),
+            )
+            .unwrap(),
         Some(true)
     );
     let object = world.host_object(id).unwrap();

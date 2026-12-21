@@ -1,6 +1,7 @@
 //! Renderer-independent particle definitions, saved records, and explicit-input kernels.
 //! Authority: GameClient/ParticleSys.h and System/ParticleSys.cpp.
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
 pub mod archive;
 mod definition;

@@ -669,27 +669,23 @@ impl ScoreKeeper {
         self.total_units_built
     }
 
-    /// Get total objects built matching a specific template (including equivalent/reskinned variants).
-    /// Matches C++ ScoreKeeper.cpp lines 147-157 (`theTemplate->isEquivalentTo(pTemplate)`).
+    /// Get count of built template entries matching a specific template (including equivalent/reskinned variants).
+    /// Matches C++ ScoreKeeper.cpp lines 147-157 (`theTemplate->isEquivalentTo(pTemplate)` with `++count`
+    /// per map entry, including retained zero-count entries).
     pub fn get_total_objects_built(&self, template_name: &str) -> i32 {
         if let Ok(factory_guard) = crate::common::thing::thing_factory::get_thing_factory() {
             if let Some(factory) = factory_guard.as_ref() {
                 if let Some(query) = factory.find_template(template_name, false) {
-                    let mut total = 0i32;
-                    for (name, &count) in &self.objects_built {
-                        if name == template_name
+                    return self.total_objects_built_matching(|name| {
+                        name == template_name
                             || factory
                                 .find_template(name, false)
                                 .is_some_and(|cand| query.is_equivalent_to(&cand))
-                        {
-                            total += count;
-                        }
-                    }
-                    return total;
+                    });
                 }
             }
         }
-        self.objects_built.get(template_name).copied().unwrap_or(0)
+        i32::from(self.objects_built.contains_key(template_name))
     }
 
     /// Get total units lost
@@ -1348,6 +1344,61 @@ mod tests {
                 ),
                 valid_structure_score
             );
+        });
+    }
+
+    #[test]
+    fn get_total_objects_built_counts_distinct_equivalent_entries() {
+        use crate::common::common_services::{CommonServices, with_common_services};
+        use crate::common::thing::thing_factory::ThingFactory;
+        use std::sync::Arc;
+
+        let services = Arc::new(CommonServices::new());
+        with_common_services(&services, || {
+            let mut vehicle_mask = KindOfMaskType::new();
+            vehicle_mask.set(KindOf::Vehicle);
+            vehicle_mask.set(KindOf::Score);
+
+            // Without a loaded ThingFactory, fallback still counts map entries, not sums.
+            let mut fallback_keeper = ScoreKeeper::new();
+            fallback_keeper.add_object_built("BaseTank", &vehicle_mask, false);
+            fallback_keeper.add_object_built("BaseTank", &vehicle_mask, false);
+            assert_eq!(fallback_keeper.get_total_objects_built("BaseTank"), 1);
+            assert_eq!(fallback_keeper.get_total_objects_built("MissingTank"), 0);
+            fallback_keeper.remove_object_built("BaseTank", &vehicle_mask);
+            fallback_keeper.remove_object_built("BaseTank", &vehicle_mask);
+            assert_eq!(
+                fallback_keeper.get_objects_built_map().get("BaseTank"),
+                Some(&0)
+            );
+            assert_eq!(fallback_keeper.get_total_objects_built("BaseTank"), 1);
+
+            let mut factory = ThingFactory::new();
+            let loaded = factory.load_ini_text(
+                "Object BaseTank\nKindOf = VEHICLE SCORE\nEnd\n\
+                 ObjectReskin ReskinTank BaseTank\nEnd\n\
+                 Object OtherTank\nKindOf = VEHICLE SCORE\nEnd\n",
+            );
+            assert_eq!(loaded, 3);
+            *services.thing_factory.lock() = Some(factory);
+
+            let mut keeper = ScoreKeeper::new();
+            keeper.add_object_built("BaseTank", &vehicle_mask, false);
+            keeper.add_object_built("BaseTank", &vehicle_mask, false);
+            keeper.add_object_built("ReskinTank", &vehicle_mask, false);
+            keeper.add_object_built("OtherTank", &vehicle_mask, false);
+
+            // C++ ScoreKeeper.cpp:147-157 increments once per equivalent map entry,
+            // not by the entry's built count.
+            assert_eq!(keeper.get_total_objects_built("BaseTank"), 2);
+            assert_eq!(keeper.get_total_objects_built("ReskinTank"), 2);
+            assert_eq!(keeper.get_total_objects_built("OtherTank"), 1);
+
+            // Retained zero-count entries still count toward the distinct entry total.
+            keeper.remove_object_built("BaseTank", &vehicle_mask);
+            keeper.remove_object_built("BaseTank", &vehicle_mask);
+            assert_eq!(keeper.get_objects_built_map().get("BaseTank"), Some(&0));
+            assert_eq!(keeper.get_total_objects_built("BaseTank"), 2);
         });
     }
 }

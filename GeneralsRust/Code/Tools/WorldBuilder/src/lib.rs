@@ -1,5 +1,7 @@
 //! WorldBuilder library surface for C++-matching core transforms.
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 #[path = "ui/chrome.rs"]
 pub mod chrome;
 pub mod save_map;

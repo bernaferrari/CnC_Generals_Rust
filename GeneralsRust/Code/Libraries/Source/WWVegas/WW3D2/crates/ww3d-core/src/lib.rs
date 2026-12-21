@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 // Core modules
 pub mod chunks;
 pub mod class_registry;

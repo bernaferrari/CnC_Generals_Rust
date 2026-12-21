@@ -347,17 +347,20 @@ pub(super) fn freeze_direct_can_disguise_as_team(obj: &crate::game_logic::Object
 /// gameplay Object template.  Keep the source ThingTemplate name for ordinary
 /// Objects and use the committed disguise template only once the status says
 /// it is active.
-pub(super) fn direct_host_visual_template_name(obj: &crate::game_logic::Object) -> String {
+fn direct_host_visual_template_str(obj: &crate::game_logic::Object) -> &str {
     let actual_template_name = obj.thing().template.name.as_str();
     if obj.status.disguised {
         obj.disguise_as_template
             .as_deref()
             .filter(|template_name| !template_name.trim().is_empty())
             .unwrap_or(actual_template_name)
-            .to_owned()
     } else {
-        actual_template_name.to_owned()
+        actual_template_name
     }
+}
+
+pub(super) fn direct_host_visual_template_name(obj: &crate::game_logic::Object) -> String {
+    direct_host_visual_template_str(obj).to_owned()
 }
 
 /// The receiving Drawable owns its absolute current scale. Template scale is
@@ -430,17 +433,6 @@ pub(crate) fn split_superweapon_power_key(power_key: &str, local_player_id: u32)
     (local_player_id, power_key)
 }
 
-/// Facts derived purely from an object's template identity and template
-/// name, memoized once per frame instead of recomputed per object.
-struct TemplateStaticMemo {
-    kind_of: Vec<KindOf>,
-    command_set_name: Option<String>,
-    authors_hijacked_vehicle_crate_collide: bool,
-    can_toggle_overcharge: bool,
-    is_supply_drop_zone: bool,
-    default_shadow_type_bits: u32,
-}
-
 impl PresentationFrame {
     /// Freeze a query frame from this world, leaving accepted weapon discharges pending.
     /// Completed health and construction receipts are captured in the frame.
@@ -489,8 +481,15 @@ impl PresentationFrame {
 
         // ControlBarCommand.cpp iterates the transport's actual occupants.
         // Drawable-hidden passengers retain their registered Object and portrait.
-        let mut portraits = std::collections::HashMap::new();
+        let occupant_upper_bound: usize = objects.iter().map(|o| o.garrisoned_units.len()).sum();
+        if occupant_upper_bound == 0 {
+            return std::collections::HashMap::new();
+        }
+        let mut portraits = std::collections::HashMap::with_capacity(occupant_upper_bound);
         let registered = logic.host_objects();
+        let content = logic.receiving_module_content.as_ref();
+        let mut button_image_cache: game_engine::common::fast_hash::FxHashMap<&str, String> =
+            game_engine::common::fast_hash::FxHashMap::default();
         for id in objects.iter().flat_map(|object| &object.garrisoned_units) {
             let Entry::Vacant(entry) = portraits.entry(id.0) else {
                 continue;
@@ -498,11 +497,18 @@ impl PresentationFrame {
             let Some(object) = registered.lookup_registered(id) else {
                 continue;
             };
-            let button_image = logic
-                .receiving_module_content
-                .as_ref()
-                .and_then(|content| content.admitted_template(&object.template_name))
-                .map(|template| template.button_image_name().to_owned())
+            let button_image = content
+                .map(|content| {
+                    button_image_cache
+                        .entry(object.template_name.as_str())
+                        .or_insert_with(|| {
+                            content
+                                .admitted_template(&object.template_name)
+                                .map(|template| template.button_image_name().to_owned())
+                                .unwrap_or_default()
+                        })
+                        .clone()
+                })
                 .unwrap_or_default();
             entry.insert(StructureInventoryOccupant {
                 object_id: object.id.0,
@@ -541,23 +547,51 @@ impl PresentationFrame {
         // pose and mesh already come from the projectile presentation pass.
         // Skip HashSet allocation entirely on frames with no active projectiles.
         let projectiles = logic.combat_system().get_projectiles();
-        let projectile_draw_ids: game_engine::common::fast_hash::FxHashSet<_> =
+        let mut projectile_draw_ids: game_engine::common::fast_hash::FxHashSet<_> =
             if projectiles.is_empty() {
                 Default::default()
             } else {
-                projectiles
-                    .values()
-                    .filter(|projectile| {
-                        projectile.missile_motion.is_none()
-                            && projectile
-                                .projectile_actor_birth
-                                .is_some_and(|(generation, epoch)| {
-                                    logic.spawn_identity_matches(projectile.id, generation, epoch)
-                                })
-                    })
-                    .map(|projectile| projectile.id)
-                    .collect()
+                game_engine::common::fast_hash::FxHashSet::with_capacity_and_hasher(
+                    projectiles.len(),
+                    Default::default(),
+                )
             };
+        if !projectiles.is_empty() {
+            for projectile in projectiles.values() {
+                if projectile.missile_motion.is_none()
+                    && projectile
+                        .projectile_actor_birth
+                        .is_some_and(|(generation, epoch)| {
+                            logic.spawn_identity_matches(projectile.id, generation, epoch)
+                        })
+                {
+                    projectile_draw_ids.insert(projectile.id);
+                }
+            }
+        }
+        let enhanced = logic.motion_rules.enhanced();
+        let logic_frame = logic.frame;
+        let logic_frame_u64 = logic.get_current_frame();
+        let superweapon_display_enabled = logic.peek_script_superweapon_display_enabled();
+        let hidden_superweapon_objects = logic.peek_script_superweapon_hidden_objects();
+        let team_player_id = {
+            let gla = logic.player_id_for_team(Team::GLA);
+            let usa = logic.player_id_for_team(Team::USA);
+            let china = logic.player_id_for_team(Team::China);
+            let neutral = logic.player_id_for_team(Team::Neutral);
+            move |team: Team| match team {
+                Team::GLA => gla,
+                Team::USA => usa,
+                Team::China => china,
+                Team::Neutral => neutral,
+            }
+        };
+        let registered_len = logic.host_objects().registered_len();
+        let mut ghost_capacity = 0usize;
+        let mut pose_capacity = 0usize;
+        let mut disabled_only_underpowered = std::collections::HashSet::new();
+        let mut superweapon_candidates = Vec::new();
+        let mut emoticon_candidates = Vec::new();
         // Freeze terrain FOW grid once for this presentation frame (local player only).
         // One borrow freezes all shroud facts, then releases the manager before
         // gameplay queries. The vectors use the same unchanged object traversal;
@@ -570,56 +604,178 @@ impl PresentationFrame {
                 fow_shell_bypass,
             );
             let facts = ObjectShroudFrame::new(manager.as_deref(), local_player_id);
-            let objects: Vec<_> = logic
-                .host_objects()
-                .registered_values()
-                .filter(|object| !projectile_draw_ids.contains(&object.id))
-                .map(|obj| {
-                    let (visibility, status) = object_visibility(
-                        logic, obj, &facts, local_player_id, local_team, fow_shell_bypass,
-                    );
-                    let drawable = freeze_direct_object_shroud_facts_from_status(obj, status);
-                    (obj, visibility, drawable)
-                })
-                .collect();
+            let visibility_active = facts.visibility_active();
+            let mut objects = Vec::with_capacity(registered_len);
+            for obj in logic.host_objects().registered_values() {
+                let status = &obj.status;
+                if status.disabled_underpowered
+                    && !(status.under_construction
+                        || status.disabled_unmanned
+                        || status.disabled_hacked
+                        || status.disabled_emp
+                        || status.disabled_paralyzed
+                        || status.disabled_subdued
+                        || status.disabled_freefall
+                        || status.disabled_default
+                        || status.disabled_script_disabled
+                        || status.disabled_script_underpowered
+                        || status.disabled_held
+                        || status.disabled_awestruck
+                        || status.disabled_brainwashed)
+                {
+                    disabled_only_underpowered.insert(obj.id.0);
+                }
+                if superweapon_display_enabled
+                    && !obj.authored_public_timer_registered.is_empty()
+                    && obj.is_alive()
+                    && !status.under_construction
+                    && !hidden_superweapon_objects.contains(&obj.id)
+                    && (obj.is_kind_of(KindOf::Structure) || obj.is_kind_of(KindOf::FSSuperweapon))
+                {
+                    superweapon_candidates.push(obj.id);
+                }
+                if obj.emoticon_frames_left > 0
+                    && !obj.emoticon_name.is_empty()
+                    && !status.destroyed
+                    && obj.is_alive()
+                {
+                    emoticon_candidates.push(obj.id);
+                }
+                if projectile_draw_ids.contains(&obj.id) {
+                    continue;
+                }
+                let owner = obj.owner_player_id.or_else(|| team_player_id(obj.team));
+                let apply_visibility =
+                    !fow_shell_bypass && owner != Some(local_player_id) && visibility_active;
+                let apply_drawable = direct_object_uses_shroud_status(
+                    obj,
+                    local_player_id,
+                    local_team,
+                    fow_shell_bypass,
+                );
+                let shroud_status = if apply_visibility || apply_drawable {
+                    facts.status(obj.id)
+                } else {
+                    ObjectShroudStatus::Clear
+                };
+                let visibility = if apply_visibility {
+                    ObjectVisibility::from_shroud_status(shroud_status)
+                } else {
+                    ObjectVisibility::FULLY_VISIBLE
+                };
+                let drawable_status = if apply_drawable {
+                    shroud_status
+                } else {
+                    ObjectShroudStatus::Clear
+                };
+                let drawable = freeze_direct_object_shroud_facts_from_status(obj, drawable_status);
+                let remembers_ghost = obj.is_kind_of(KindOf::Immobile)
+                    && !obj.get_template().default_draw_without_fog_memory;
+                if remembers_ghost {
+                    ghost_capacity += 1;
+                }
+                if obj.structure_topple_data.is_some()
+                    || (enhanced
+                        && obj.is_kind_of(KindOf::Shrubbery)
+                        && obj
+                            .topple_data
+                            .as_ref()
+                            .is_some_and(|td| td.lean_radians > 0.))
+                    || obj.is_kind_of(KindOf::Projectile)
+                    || obj.is_kind_of(KindOf::Infantry)
+                {
+                    pose_capacity += 1;
+                }
+                objects.push((obj, visibility, drawable, remembers_ghost));
+            }
             (grid, objects)
         };
         // Sort the borrowed inputs once before constructing either output roster.
         // The stable order remains ObjectId, including ties in diagnostic fixtures.
-        frozen_object_shrouds.sort_by_key(|(object, _, _)| object.id.0);
-        let weapon_ready_time_seconds = logic.frame as f32 / 30.0;
-        let mut objects = Vec::with_capacity(logic.host_objects().registered_len());
-        let mut direct_host_drawables = Vec::with_capacity(logic.host_objects().registered_len());
-        let mut native_ghost_scale_sources = std::collections::HashMap::new();
-        let mut object_poses = std::collections::HashMap::new();
+        frozen_object_shrouds.sort_by_key(|(object, _, _, _)| object.id.0);
+        // Sample terrain heights under one read lock and release it before SurfaceContact::at.
+        let ground_heights: Vec<(f32, bool)> = {
+            let terrain = crate::read_or_recover(logic.world_services.terrain());
+            let geometry = terrain.geometry();
+            let mut heights = Vec::with_capacity(frozen_object_shrouds.len());
+            for &(obj, _, _, _) in &frozen_object_shrouds {
+                let gh = if obj.drawable_hidden && obj.status.destroyed && obj.health.current <= 0.0
+                {
+                    (PRESENTATION_DEFAULT_GROUND_HEIGHT, false)
+                } else {
+                    match logic.terrain_height_with_geometry(obj.get_position(), geometry) {
+                        Some(h) if h.is_finite() => (h, true),
+                        _ => (PRESENTATION_DEFAULT_GROUND_HEIGHT, false),
+                    }
+                };
+                heights.push(gh);
+            }
+            heights
+        };
+        let frame_object_upper = frozen_object_shrouds.len();
+        let weapon_ready_time_seconds = logic_frame as f32 / 30.0;
+        let mut objects = Vec::with_capacity(frame_object_upper);
+        let mut direct_host_drawables = Vec::with_capacity(frame_object_upper);
+        let mut native_ghost_scale_sources = std::collections::HashMap::with_capacity(ghost_capacity);
+        let mut object_poses = std::collections::HashMap::with_capacity(pose_capacity);
         let mut beacon_templates = game_engine::common::fast_hash::FxHashMap::default();
         let mut dock_joints = Vec::new();
-        // One terrain read guard serves every object in the loop: sampling
-        // takes the same world-services RwLock per object otherwise.
-        let terrain_owner = logic.world_services.terrain();
-        let terrain_guard = crate::read_or_recover(terrain_owner);
-        let terrain_geometry = terrain_guard.geometry();
-        // Infantry-heavy rosters repeat identical template/condition and
-        // player lookups; memoize per frame keyed by template identity.
-        let mut draw_model_memo: game_engine::common::fast_hash::FxHashMap<
-            (usize, &str, u128),
+        let time_of_day = logic.lighting_rules().time_of_day;
+        let is_night = world_env.is_night;
+        let mut player_color_cache: game_engine::common::fast_hash::FxHashMap<
+            u32,
+            (Option<[f32; 4]>, [u8; 3]),
+        > = game_engine::common::fast_hash::FxHashMap::with_capacity_and_hasher(
+            logic.get_players().len(),
+            Default::default(),
+        );
+        for (&pid, player) in logic.get_players() {
+            let (r, g, b) = player.house_color_rgb_at(time_of_day);
+            let house_rgba = if r == 0 && g == 0 && b == 0 {
+                None
+            } else {
+                Some([r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0])
+            };
+            let (ir, ig, ib) = if is_night {
+                player.color_night_rgb
+            } else {
+                player.color_rgb
+            };
+            player_color_cache.insert(pid, (house_rgba, [ir, ig, ib]));
+        }
+        let receiving_content = logic.receiving_module_content.as_ref();
+        let mut admitted_template_cache: game_engine::common::fast_hash::FxHashMap<
+            &str,
+            Option<std::sync::Arc<game_engine::common::thing::thing_template::AdmittedReceivingTemplate>>,
+        > = game_engine::common::fast_hash::FxHashMap::default();
+        let mut visual_template_cache: game_engine::common::fast_hash::FxHashMap<
+            &str,
+            Option<&crate::game_logic::ThingTemplate>,
+        > = game_engine::common::fast_hash::FxHashMap::default();
+        let mut client_template_cache: game_engine::common::fast_hash::FxHashMap<
+            &str,
+            crate::game_logic::thing::ReceivingClientTemplate,
+        > = game_engine::common::fast_hash::FxHashMap::default();
+        let mut fallback_draw_models_cache: game_engine::common::fast_hash::FxHashMap<
+            (&str, Option<&str>, u128),
             std::sync::Arc<[crate::assets::AuthoredDrawModel]>,
         > = game_engine::common::fast_hash::FxHashMap::default();
-        let mut house_color_memo: game_engine::common::fast_hash::FxHashMap<u32, Option<[f32; 4]>> =
+        let mut shadow_type_cache: game_engine::common::fast_hash::FxHashMap<&str, u32> =
             game_engine::common::fast_hash::FxHashMap::default();
-        // Template-static facts repeat identically across the hundreds of
-        // objects sharing one template; compute them once per frame per
-        // (template identity, template name) instead of once per object.
-        let mut template_static_memo: game_engine::common::fast_hash::FxHashMap<
-            (usize, &str),
-            TemplateStaticMemo,
-        > = game_engine::common::fast_hash::FxHashMap::default();
-        let beacons_empty = logic.beacon_client.is_empty();
-        for (obj, fow_visibility, drawable_shroud) in frozen_object_shrouds {
+        let mut supply_drop_zone_cache: game_engine::common::fast_hash::FxHashMap<&str, bool> =
+            game_engine::common::fast_hash::FxHashMap::default();
+        for ((obj, fow_visibility, drawable_shroud, remembers_ghost), (ground_height, ground_height_from_terrain)) in
+            frozen_object_shrouds.into_iter().zip(ground_heights)
+        {
+            let is_infantry = obj.is_kind_of(KindOf::Infantry);
+            let is_structure = obj.is_kind_of(KindOf::Structure);
+            let is_vehicle = obj.is_kind_of(KindOf::Vehicle);
+            let is_aircraft = obj.is_kind_of(KindOf::Aircraft);
+            let is_unit = is_infantry || is_vehicle || is_aircraft;
             // These facts also belong to registered Objects with hidden meshes.
             if obj.structure_topple_data.is_some() {
                 object_poses.insert(obj.id, super::FrozenObjectPose::Topple(obj.get_transform_matrix()));
-            } else if logic.motion_rules.enhanced() && obj.is_kind_of(KindOf::Shrubbery)
+            } else if enhanced && obj.is_kind_of(KindOf::Shrubbery)
                 && let Some(td) = &obj.topple_data
                 && td.lean_radians > 0.
             {
@@ -636,7 +792,7 @@ impl PresentationFrame {
                 // uses the full object transform for the remaining flight actors.
                 // Rebuilding only yaw makes a steep turn look like a flat pivot.
                 object_poses.insert(obj.id, super::FrozenObjectPose::Projectile(obj.get_transform_matrix()));
-            } else if obj.is_kind_of(KindOf::Infantry) {
+            } else if is_infantry {
                 // PhysicsUpdate.cpp:711–735 integrates pitch and roll on the
                 // object itself. The usual yaw reconstruction loses this tilt.
                 let pose = obj.get_transform_matrix();
@@ -644,30 +800,43 @@ impl PresentationFrame {
                     object_poses.insert(obj.id, super::FrozenObjectPose::Tumble(pose));
                 }
             }
-            let remembers_ghost = obj.is_kind_of(KindOf::Immobile)
-                && !obj.get_template().default_draw_without_fog_memory;
-            let draw_identity = logic.live_draw_playback_identity(obj);
+            let hidden_dead = obj.drawable_hidden && obj.status.destroyed && obj.health.current <= 0.0;
+            let draw_identity = if hidden_dead && !remembers_ghost {
+                continue;
+            } else {
+                logic.live_draw_playback_identity(obj)
+            };
             if remembers_ghost {
                 use crate::game_logic::game_logic::world_objects::fog_ghosts::HostGhostScaleSource;
                 let scale = obj.drawable_instance_scale;
+                let chart_only = fow_visibility.fully_obscures_drawable() && logic.needs_landmark_capture(obj);
+                if hidden_dead {
+                    native_ghost_scale_sources.insert(
+                        obj.id,
+                        HostGhostScaleSource {
+                            identity: draw_identity,
+                            asset_scale: scale,
+                            chart_only,
+                            instance_scale: scale,
+                        },
+                    );
+                    continue;
+                }
                 native_ghost_scale_sources.insert(
                     obj.id,
                     HostGhostScaleSource {
                         identity: draw_identity.clone(),
                         asset_scale: scale,
-                        chart_only: fow_visibility.fully_obscures_drawable() && logic.needs_landmark_capture(obj),
+                        chart_only,
                         instance_scale: scale,
                     },
                 );
             }
-            if obj.drawable_hidden && obj.status.destroyed && obj.health.current <= 0.0 {
-                continue;
-            }
 
-            // `obj` is borrowed directly from the registered roster this frame
-            // freezes; `host_object` would resolve the same slot. The reset
-            // lookup-hiding window cannot overlap this &mut borrow.
-            let canonical = Some(obj);
+            let template = obj.get_template();
+            // One ordinary lookup serves the snapshot. Keep its reset mask and
+            // the existing per-field fallbacks for linked teardown objects.
+            let canonical = logic.host_object(obj.id);
             let power_plant_rods = logic
                 .host_objects()
                 .power_plant_rods(obj.id)
@@ -710,33 +879,6 @@ impl PresentationFrame {
                 obj.is_tunnel_network_style_container() || obj.is_cave_style_container();
             let auth_construction_percent = body.construction_percent;
             let auth_under_construction = body.status.under_construction;
-            let is_structure = obj.is_kind_of(KindOf::Structure);
-            let is_unit = obj.is_kind_of(KindOf::Infantry)
-                || obj.is_kind_of(KindOf::Vehicle)
-                || obj.is_kind_of(KindOf::Aircraft);
-            let template_static = template_static_memo
-                .entry((
-                    std::ptr::from_ref(obj.get_template()) as usize,
-                    obj.template_name.as_str(),
-                ))
-                .or_insert_with(|| TemplateStaticMemo {
-                    kind_of: super::kind_facts::ordered_host_kind_facts(obj),
-                    command_set_name: logic.command_set_for_template(&obj.template_name),
-                    authors_hijacked_vehicle_crate_collide: obj
-                        .thing()
-                        .template
-                        .authors_behavior_module("ConvertToHijackedVehicleCrateCollide"),
-                    can_toggle_overcharge: obj.thing().template.supports_overcharge(),
-                    is_supply_drop_zone:
-                        crate::game_logic::host_supply_drop_zone::is_supply_drop_zone_template(
-                            &obj.template_name,
-                        ),
-                    default_shadow_type_bits:
-                        crate::game_logic::host_battlemaster::leftover_template_shadow_type(
-                            &obj.template_name,
-                            obj.thing().template.shadow_type,
-                        ),
-                });
             // Prefer the explicitly authored template model only when the
             // loaded Object INI has no retained ConditionState table.  A
             // source-authored Draw state below takes precedence; the render
@@ -753,65 +895,53 @@ impl PresentationFrame {
             };
             let model_condition_bits =
                 super::live_draw_source::current_base_condition_bits(logic, obj);
-            let draw_memo_key = (
-                std::ptr::from_ref(obj.get_template()) as usize,
-                obj.template_name.as_str(),
-                model_condition_bits,
-            );
-            let draw_models = if let Some(memoed) = draw_model_memo.get(&draw_memo_key) {
-                memoed.clone()
-            } else {
-                let resolved: std::sync::Arc<[crate::assets::AuthoredDrawModel]> = obj
-                .get_template()
+            let draw_models = template
                 .authored_draw_models_for_conditions(model_condition_bits)
                 .unwrap_or_else(|| {
-                    let base_model_key = crate::assets::mesh_asset_resolve::model_key_from_template(
-                        application_assets.as_deref(),
-                        obj.get_template(),
-                    );
-                    let fallback_draw_models = (!base_model_key.trim().is_empty()).then(|| {
-                        crate::assets::AuthoredDrawModel {
-                            module_index: 0,
-                            model_key: base_model_key,
-                            ..Default::default()
-                        }
-                    });
-                    crate::assets::resolve_presentation_draw_models_for_conditions(
-                        application_assets.as_deref(),
-                        &obj.template_name,
-                        fallback_draw_models.as_slice(),
-                        model_condition_bits,
+                    std::sync::Arc::clone(
+                        fallback_draw_models_cache
+                            .entry((
+                                obj.template_name.as_str(),
+                                template.model_name.as_deref(),
+                                model_condition_bits,
+                            ))
+                            .or_insert_with(|| {
+                                let base_model_key =
+                                    crate::assets::mesh_asset_resolve::model_key_from_template(
+                                        application_assets.as_deref(),
+                                        template,
+                                    );
+                                let fallback_draw_models =
+                                    (!base_model_key.trim().is_empty()).then(|| {
+                                        crate::assets::AuthoredDrawModel {
+                                            module_index: 0,
+                                            model_key: base_model_key,
+                                            ..Default::default()
+                                        }
+                                    });
+                                crate::assets::resolve_presentation_draw_models_for_conditions(
+                                    application_assets.as_deref(),
+                                    &obj.template_name,
+                                    fallback_draw_models.as_slice(),
+                                    model_condition_bits,
+                                )
+                                .into()
+                            }),
                     )
-                    .into()
                 });
-                draw_model_memo.insert(draw_memo_key, resolved.clone());
-                resolved
-            };
             let model_key = draw_models.first().map(|model| model.model_key.clone());
             // Wave 75: freeze mesh scale residual (common combat = 1.0; CINE/weapon peels).
             let mesh_scale = obj.drawable_instance_scale;
 
             // C++ Object::getControllingPlayer resolves through the Team.
             // Use the receiving team's player when the roster lacks an explicit owner.
-            let resolved_owner = obj
-                .owner_player_id
-                .or_else(|| logic.player_id_for_team(obj.team));
-            let visual_template_name = direct_host_visual_template_name(obj);
-            let visual_mesh_scale =
-                direct_host_visual_mesh_scale(logic, obj, &visual_template_name);
+            let resolved_owner = obj.owner_player_id.or_else(|| team_player_id(obj.team));
             // Wave 77: freeze ground-height residual at object XY (sample or default-0).
             let pos = obj.get_position();
-            let (ground_height, ground_height_from_terrain) =
-                match logic.terrain_height_with_geometry(pos, terrain_geometry) {
-                    Some(h) if h.is_finite() => (h, true),
-                    _ => (super::lasers::PRESENTATION_DEFAULT_GROUND_HEIGHT, false),
-                };
             // Freeze the exact source module identity used by the selected
             // special-power command.  The UI must not rediscover this from a
             // structure basename after the logic snapshot has been taken.
-            let ready_structure_special_power_module = obj
-                .thing()
-                .template
+            let ready_structure_special_power_module = template
                 .special_power_modules
                 .iter()
                 .find(|module| {
@@ -837,9 +967,9 @@ impl PresentationFrame {
                 local_player_id,
             );
             let authoritative_contained_count = authoritative_contained.len();
+            let building_data = obj.building_data.as_ref();
             let garrison_apparent_team = if garrison_hide_from_local {
-                obj.building_data
-                    .as_ref()
+                building_data
                     .and_then(|b| b.original_team)
                     .unwrap_or(obj.team)
             } else {
@@ -848,44 +978,108 @@ impl PresentationFrame {
             let (ammo_pip_total, ammo_pip_full) = obj.get_ammo_pip_showing_info().unwrap_or_default();
             let (is_crate, is_salvage_crate) = logic.presentation_crate_flags(obj);
             let (bomb_type, bomb_timer_seconds) =
-                freeze_sticky_bomb_overlay(obj, logic.get_current_frame() as u32);
+                freeze_sticky_bomb_overlay(obj, logic_frame_u64 as u32);
             let shadow_type_bits = obj
                 .debris_draw
                 .as_ref()
                 .map(|debris| debris.shadow_type)
-                .unwrap_or(template_static.default_shadow_type_bits);
+                .unwrap_or_else(|| {
+                    let authored = template.shadow_type;
+                    if authored != 0 {
+                        authored
+                    } else {
+                        *shadow_type_cache
+                            .entry(obj.template_name.as_str())
+                            .or_insert_with(|| {
+                                crate::game_logic::host_battlemaster::leftover_template_shadow_type(
+                                    &obj.template_name,
+                                    0,
+                                )
+                            })
+                    }
+                });
             // While off the ground a contact decal cannot represent the
             // light direction or body pose. Send the posed mesh to stencil.
             use crate::game_logic::host_enum_table_residual::{SHADOW_DECAL, SHADOW_VOLUME};
-            let airborne_caster = logic.motion_rules.enhanced()
+            let airborne_caster = enhanced
                 && shadow_type_bits == SHADOW_DECAL
-                && obj.is_kind_of(KindOf::Infantry)
-                && obj.get_position().y > obj.ground_height + 0.15;
+                && is_infantry
+                && pos.y > obj.ground_height + 0.15;
             let shadow_type_bits = if airborne_caster { SHADOW_VOLUME } else { shadow_type_bits };
-            let special_power_module_states = obj
-                .thing()
-                .template
-                .special_power_modules
-                .iter()
-                .filter_map(|module| {
-                    logic
-                        .exact_special_power_module_readiness(obj.id, module)
-                        .map(|(ready, percent_ready)| {
-                            let (in_use, detonate_without_charges) =
-                                logic.exact_special_power_module_in_use(obj.id, module);
-                            generals_presentation::SpecialPowerModulePresentationState {
-                                template_name: module.special_power_template.clone(),
-                                ready,
-                                percent_ready,
-                                in_use,
-                                detonate_without_charges,
+            let special_power_module_states = if template.special_power_modules.is_empty() {
+                Vec::new()
+            } else {
+                let mut states = Vec::with_capacity(template.special_power_modules.len());
+                for module in &template.special_power_modules {
+                    if let Some((ready, percent_ready)) =
+                        logic.exact_special_power_module_readiness(obj.id, module)
+                    {
+                        let (in_use, detonate_without_charges) =
+                            logic.exact_special_power_module_in_use(obj.id, module);
+                        states.push(generals_presentation::SpecialPowerModulePresentationState {
+                            template_name: module.special_power_template.clone(),
+                            ready,
+                            percent_ready,
+                            in_use,
+                            detonate_without_charges,
+                        });
+                    }
+                }
+                states
+            };
+            let braced = obj.holds_weapon_pose(logic_frame);
+            let is_alive = obj.is_alive();
+            let float_update = obj.float_update.as_ref();
+            let (topple_dir_x, topple_dir_y) = obj.presentation_topple_dir();
+            let (rappeller_count, stealth_garrison_occupant_count) = {
+                let need_rappeller = !garrison_hide_from_local;
+                let need_stealth = !shared_containment;
+                if !need_rappeller && !need_stealth {
+                    (0, 0)
+                } else {
+                    let mut rappellers = 0usize;
+                    let mut stealth = 0usize;
+                    for id in obj.contained_unit_ids() {
+                        if let Some(occupant) = logic.host_object(*id) {
+                            if need_rappeller
+                                && occupant.is_alive()
+                                && occupant.is_kind_of(KindOf::CanRappel)
+                            {
+                                rappellers += 1;
                             }
-                        })
-                })
-                .collect::<Vec<_>>();
-            let braced = obj.holds_weapon_pose(logic.frame);
+                            if need_stealth && occupant.is_kind_of(KindOf::StealthGarrison) {
+                                stealth += 1;
+                            }
+                        }
+                    }
+                    (
+                        rappellers.min(u16::MAX as usize) as u16,
+                        stealth.min(u16::MAX as usize) as u16,
+                    )
+                }
+            };
+            let weapon = obj.weapon.as_ref();
+            let secondary_weapon = obj.secondary_weapon.as_ref();
+            let command_set_override = obj.command_set_override.clone().unwrap_or_default();
+            let command_set_name = if !command_set_override.is_empty() {
+                command_set_override.clone()
+            } else if let Some(content) = receiving_content {
+                admitted_template_cache
+                    .entry(obj.template_name.as_str())
+                    .or_insert_with(|| content.admitted_template(&obj.template_name))
+                    .as_deref()
+                    .map(|plan| plan.command_set_name().to_owned())
+                    .unwrap_or_default()
+            } else {
+                visual_template_cache
+                    .entry(obj.template_name.as_str())
+                    .or_insert_with(|| logic.templates.get(obj.template_name.as_str()))
+                    .map(|template| template.command_set_name.clone())
+                    .unwrap_or_default()
+            };
+            let geom = obj.geometry_info();
             let renderable = RenderableObject {
-                receiving_draw_models: obj.get_template().receiving_draw_models(),
+                receiving_draw_models: template.receiving_draw_models(),
                 status_tint: [0.0; 3],
                 draw_playback_identity: Some(draw_identity),
                 id: obj.id,
@@ -899,11 +1093,7 @@ impl PresentationFrame {
                             })
                             .is_some_and(|rule| rule.damage_type == generals_sim::damage::DamageType::Flame)
                 }),
-                beacon_caption: if beacons_empty {
-                    None
-                } else {
-                    crate::command_executor::host_beacon_caption(logic, obj.id)
-                },
+                beacon_caption: crate::command_executor::host_beacon_caption(logic, obj.id),
                 is_beacon,
                 team: garrison_apparent_team,
                 owner_player_id: obj.owner_player_id,
@@ -916,33 +1106,27 @@ impl PresentationFrame {
                             dt.get_color()
                         } else {
                             obj.owner_player_id
-                                .and_then(|owner| {
-                                    *house_color_memo
-                                        .entry(owner)
-                                        .or_insert_with(|| logic.player_house_color_rgba(Some(owner)))
-                                })
+                                .and_then(|id| player_color_cache.get(&id))
+                                .and_then(|&(rgba, _)| rgba)
                                 .unwrap_or(obj.team_color)
                         }
                     } else {
                         // C++ getIndicatorColor: controlling player's house color,
                         // so same-faction slots and captured units recolor.
                         obj.owner_player_id
-                            .and_then(|owner| {
-                                *house_color_memo
-                                    .entry(owner)
-                                    .or_insert_with(|| logic.player_house_color_rgba(Some(owner)))
-                            })
+                            .and_then(|id| player_color_cache.get(&id))
+                            .and_then(|&(rgba, _)| rgba)
                             .unwrap_or(obj.team_color)
                     }
                 },
                 // Use accessors so presentation matches authoritative transform state.
                 position: {
                     let mut p = canonical.map_or(pos, |object| object.get_position());
-                    if obj.get_template().name.eq_ignore_ascii_case("DockPieceStraightShort") {
+                    if template.name.eq_ignore_ascii_case("DockPieceStraightShort") {
                         p.y += dock_joint_offset(&mut dock_joints, p);
                     }
                     p.y += obj.presentation_collapse_height_offset();
-                    if !logic.motion_rules.enhanced() || !obj.is_kind_of(KindOf::Infantry) {
+                    if !enhanced || !is_infantry {
                         p.y += obj.presentation_slow_death_sink_offset();
                     }
                     let (sx, sz) = obj.presentation_collapse_shudder();
@@ -950,8 +1134,8 @@ impl PresentationFrame {
                     p.z += sz;
                     p
                 },
-                orientation: if logic.motion_rules.enhanced() && obj.is_alive() && obj.is_kind_of(KindOf::Infantry) {
-                    if super::live_draw_source::infantry_shot(obj, logic.frame) {
+                orientation: if enhanced && is_alive && is_infantry {
+                    if super::live_draw_source::infantry_shot(obj, logic_frame) {
                         obj.get_orientation()
                     } else {
                         obj.gait_facing()
@@ -959,26 +1143,26 @@ impl PresentationFrame {
                 } else {
                     obj.get_orientation()
                 },
-                float_yaw: obj.float_update.as_ref().map(|f| f.yaw).unwrap_or(0.0),
-                float_pitch: obj.float_update.as_ref().map(|f| f.pitch).unwrap_or(0.0),
-                float_enabled: obj.float_update.as_ref().is_some_and(|f| f.enabled),
+                float_yaw: float_update.map(|f| f.yaw).unwrap_or(0.0),
+                float_pitch: float_update.map(|f| f.pitch).unwrap_or(0.0),
+                float_enabled: float_update.is_some_and(|f| f.enabled),
                 float_sink_since: obj.presentation_slow_death_began(),
                 float_sink_until: obj.presentation_removal_frame(),
                 topple_lean_radians: obj.presentation_topple_lean_radians(),
-                topple_dir_x: obj.presentation_topple_dir().0,
-                local_lean: if logic.motion_rules.enhanced()
-                    && obj.is_kind_of(KindOf::Infantry)
-                    && obj.is_alive()
+                topple_dir_x,
+                local_lean: if enhanced
+                    && is_infantry
+                    && is_alive
                     && obj.contained_by.is_none()
                 {
                     infantry_combat_lean(logic, obj)
                 } else {
                     obj.presentation_collapse_lean()
                 },
-                topple_dir_y: obj.presentation_topple_dir().1,
+                topple_dir_y,
                 shadows_enabled: obj.presentation_shadows_enabled_for(shadow_type_bits),
                 shadow_type_bits,
-                shadow_size_x: if airborne_caster { 0. } else { obj.thing().template.shadow_size_x },
+                shadow_size_x: if airborne_caster { 0. } else { template.shadow_size_x },
                 terrain_decal_type: obj.terrain_decal.decal_type,
                 terrain_decal_size: obj.terrain_decal.size,
                 terrain_decal_opacity: obj.presentation_terrain_decal_opacity(),
@@ -989,10 +1173,10 @@ impl PresentationFrame {
                 airborne_target: obj.status.airborne_target,
                 producer_id: obj.producer_id,
                 remote_charge_planter: obj.remote_charge_planter(),
-                show_healing: obj.should_show_healing_icon(logic.get_current_frame() as u32),
-                healing_icon_type: if obj.is_kind_of(KindOf::Structure) {
+                show_healing: obj.should_show_healing_icon(logic_frame_u64 as u32),
+                healing_icon_type: if is_structure {
                     1
-                } else if obj.is_kind_of(KindOf::Vehicle) {
+                } else if is_vehicle {
                     2
                 } else {
                     0
@@ -1015,8 +1199,8 @@ impl PresentationFrame {
                 cell_is_underwater: obj.cell_is_underwater,
                 move_max_speed: obj.movement.max_speed,
                 velocity: obj.movement.velocity,
-                stride_from_speed: logic.motion_rules.enhanced(),
-                stride_speed: logic.motion_rules.enhanced().then(|| obj.observed_stride_speed()).flatten(),
+                stride_from_speed: enhanced,
+                stride_speed: enhanced.then(|| obj.observed_stride_speed()).flatten(),
                 ai_state_ordinal: obj.ai_state().to_ordinal(),
                 attack_target: auth_target,
                 path_waypoints: obj.movement.path.iter().copied().take(16).collect(),
@@ -1027,22 +1211,8 @@ impl PresentationFrame {
                 } else {
                     auth_occupants.unwrap_or(obj.occupants.len().min(u16::MAX as usize) as u16)
                 },
-                rappeller_count: if garrison_hide_from_local {
-                    0
-                } else {
-                    obj.contained_unit_ids()
-                        .iter()
-                        .filter(|id| {
-                            logic.host_object(**id).is_some_and(|occupant| {
-                                occupant.is_alive() && occupant.is_kind_of(KindOf::CanRappel)
-                            })
-                        })
-                        .count()
-                        .min(u16::MAX as usize) as u16
-                },
-                production_queue: obj
-                    .building_data
-                    .as_ref()
+                rappeller_count,
+                production_queue: building_data
                     .map(|b| {
                         b.production_queue
                             .iter()
@@ -1050,9 +1220,7 @@ impl PresentationFrame {
                             .collect()
                     })
                     .unwrap_or_default(),
-                production_paused: obj
-                    .building_data
-                    .as_ref()
+                production_paused: building_data
                     .map(|b| b.production_paused)
                     .unwrap_or(false),
                 rally_point: obj.rally_point_for_exit(),
@@ -1074,25 +1242,12 @@ impl PresentationFrame {
                 spawn_children: canonical
                     .and_then(|owner| freeze_spawn_children(logic, owner)),
                 normal_enter_authoritative_occupant_count: Some(authoritative_contained_count),
-                stealth_garrison_occupant_count: if shared_containment {
-                    0
-                } else {
-                    obj.contained_unit_ids()
-                        .iter()
-                        .filter(|id| {
-                            logic.host_object(**id).is_some_and(|occupant| {
-                                occupant.is_kind_of(KindOf::StealthGarrison)
-                            })
-                        })
-                        .count()
-                        .min(u16::MAX as usize) as u16
-                },
+                stealth_garrison_occupant_count,
 
                 max_garrison: if shared_containment {
                     logic.effective_tunnel_capacity()
                 } else {
-                    obj.building_data
-                        .as_ref()
+                    building_data
                         .map(|b| b.max_garrison)
                         .unwrap_or(0)
                 },
@@ -1100,26 +1255,22 @@ impl PresentationFrame {
                 power_consumed: obj.power_consumed,
                 stored_supplies: obj.stored_resources.supplies,
                 authored_warehouse_boxes: obj.warehouse_boxes(),
-                authored_carried_boxes: obj.thing().template.supply_truck_metadata
+                authored_carried_boxes: template.supply_truck_metadata
                     .map(|_| obj.carried_supply_boxes()),
                 drawable_supply_boxes: obj.drawable_supply_boxes,
                 drawable_supply_max_boxes: obj.drawable_supply_max_boxes,
-                dock_kind: obj.thing().template.dock_kind,
-                capturable: obj.thing().template.capturable,
-                immune_to_capture: obj.thing().template.immune_to_capture,
-                capture_garrisonable: obj.thing().template.garrison_contain_max.is_some(),
-                authors_hijacked_vehicle_crate_collide: template_static
-                    .authors_hijacked_vehicle_crate_collide,
-                capture_power: obj.thing().template.capture_power,
-                capture_power_ready: obj
-                    .thing()
-                    .template
+                dock_kind: template.dock_kind,
+                capturable: template.capturable,
+                immune_to_capture: template.immune_to_capture,
+                capture_garrisonable: template.garrison_contain_max.is_some(),
+                authors_hijacked_vehicle_crate_collide: template
+                    .authors_behavior_module("ConvertToHijackedVehicleCrateCollide"),
+                capture_power: template.capture_power,
+                capture_power_ready: template
                     .capture_power
                     .special_power_type()
                     .is_some_and(|power| logic.is_special_power_ready_for(obj.id, &power)),
-                hacker_disable_building_capable: obj
-                    .thing()
-                    .template
+                hacker_disable_building_capable: template
                     .hacker_disable_building
                     .as_ref()
                     .is_some_and(|metadata| metadata.is_hacker_command()),
@@ -1137,7 +1288,7 @@ impl PresentationFrame {
                 selection_flash_remaining: obj.selection_flash.remaining,
                 selection_flash_color: obj.selection_flash.color,
 
-                destroyed: obj.status.destroyed || auth_health <= 0.01,
+                destroyed: destroyed_for_mesh,
                 idle_worker_removed: obj.status.idle_worker_removed,
                 model_condition_bits,
                 radar_active: obj.radar_extension.is_active(),
@@ -1157,7 +1308,7 @@ impl PresentationFrame {
                     .map(|d| d.flash_this_frame || d.final_white_flash)
                     .unwrap_or(false),
                 death_fx_name: obj.pending_death_fx.clone(),
-                death_type_name: if obj.status.destroyed || auth_health <= 0.01 {
+                death_type_name: if destroyed_for_mesh {
                     obj.status.death_type.as_name().to_string()
                 } else {
                     String::new()
@@ -1168,10 +1319,17 @@ impl PresentationFrame {
                 construction_percent: auth_construction_percent.clamp(0.0, 1.0),
                 // Wave 1031: OCL timer residual for dual-world ControlBar OclTimer context.
                 ocl_timer_seconds:
-                    if template_static.is_supply_drop_zone {
+                    if *supply_drop_zone_cache
+                        .entry(obj.template_name.as_str())
+                        .or_insert_with(|| {
+                            crate::game_logic::host_supply_drop_zone::is_supply_drop_zone_template(
+                                &obj.template_name,
+                            )
+                        })
+                    {
                         logic
                             .supply_drop_zones()
-                            .remaining_ocl_timer_seconds(obj.id, logic.get_frame())
+                            .remaining_ocl_timer_seconds(obj.id, logic_frame)
                     } else {
                         0
                     },
@@ -1191,7 +1349,7 @@ impl PresentationFrame {
                 pilot_promotion_source_owner: logic.pilot_promotion_source_owner(obj),
                 pilot_promotion_target_owner: logic.pilot_promotion_target_owner(obj, ground_height),
                 experience_points: obj.experience.current.max(0.0),
-                moving: super::live_draw_source::moving_for_draw(obj, logic.frame, braced),
+                moving: super::live_draw_source::moving_for_draw(obj, logic_frame, braced),
                 attacking: obj.attacking_for_draw(braced),
                 is_firing_weapon: obj.status.is_firing_weapon,
                 is_aiming_weapon: obj.status.is_aiming_weapon || braced,
@@ -1227,14 +1385,13 @@ impl PresentationFrame {
                 disabled: obj.is_disabled(),
                 contained_by: obj.contained_by,
                 force_attack: obj.force_attack,
-                has_weapon: obj.weapon.is_some(),
-                weapon_range: obj.weapon.as_ref().map(|w| w.range).unwrap_or(0.0),
-                weapon_damage: obj.weapon.as_ref().map(|w| w.damage).unwrap_or(0.0),
-                weapon_min_range: obj.weapon.as_ref().map(|w| w.min_range).unwrap_or(0.0),
-                weapon_reload_time: obj.weapon.as_ref().map(|w| w.reload_time).unwrap_or(0.0),
+                has_weapon: weapon.is_some(),
+                weapon_range: weapon.map(|w| w.range).unwrap_or(0.0),
+                weapon_damage: weapon.map(|w| w.damage).unwrap_or(0.0),
+                weapon_min_range: weapon.map(|w| w.min_range).unwrap_or(0.0),
+                weapon_reload_time: weapon.map(|w| w.reload_time).unwrap_or(0.0),
                 weapon_ammo: auth_ammo.unwrap_or_else(|| {
-                    obj.weapon
-                        .as_ref()
+                    weapon
                         .map(|w| w.ammo.unwrap_or(u32::MAX))
                         .unwrap_or(u32::MAX)
                 }),
@@ -1245,19 +1402,13 @@ impl PresentationFrame {
                     weapon_ready_time_seconds,
                     &logic.solo_weapon_bonus_set,
                 ),
-                weapon_can_target_air: obj
-                    .weapon
-                    .as_ref()
+                weapon_can_target_air: weapon
                     .map(|w| w.can_target_air)
                     .unwrap_or(false),
-                weapon_can_target_ground: obj
-                    .weapon
-                    .as_ref()
+                weapon_can_target_ground: weapon
                     .map(|w| w.can_target_ground)
                     .unwrap_or(true),
-                weapon_projectile_speed: obj
-                    .weapon
-                    .as_ref()
+                weapon_projectile_speed: weapon
                     .map(|w| w.projectile_speed)
                     .unwrap_or(0.0),
                 armed_riders_upgrade_weapon_set: obj.armed_riders_upgrade_weapon_set,
@@ -1317,16 +1468,12 @@ impl PresentationFrame {
                 },
                 sub_object_visibility: obj.sub_object_visibility.clone(),
 
-                upgrade_cameo_names: obj.thing().template.upgrade_cameo_names.clone(),
-                has_secondary_weapon: obj.secondary_weapon.is_some(),
-                secondary_weapon_range: obj
-                    .secondary_weapon
-                    .as_ref()
+                upgrade_cameo_names: template.upgrade_cameo_names.clone(),
+                has_secondary_weapon: secondary_weapon.is_some(),
+                secondary_weapon_range: secondary_weapon
                     .map(|w| w.range)
                     .unwrap_or(0.0),
-                secondary_weapon_damage: obj
-                    .secondary_weapon
-                    .as_ref()
+                secondary_weapon_damage: secondary_weapon
                     .map(|w| w.damage)
                     .unwrap_or(0.0),
                 turret_angle_deg: obj.turret_ai.turret_angle_deg,
@@ -1387,13 +1534,8 @@ impl PresentationFrame {
                 demo_suicided_detonating: obj.demo_suicided_detonating,
                 turret_holding: obj.turret_ai.turret_holding,
                 last_damage_source_host: obj.last_damage_source.map(|id| id.0).unwrap_or(0),
-                command_set_override: obj.command_set_override.clone().unwrap_or_default(),
-                command_set_name: obj
-                    .command_set_override
-                    .clone()
-                    .filter(|name| !name.is_empty())
-                    .or_else(|| template_static.command_set_name.clone())
-                    .unwrap_or_default(),
+                command_set_override,
+                command_set_name,
                 is_detector: obj.detector.enabled,
                 active_weapon_slot: obj.active_weapon_slot,
                 // Wave 517: weapon fire status + panic/backwards for slot-aware mesh bits.
@@ -1401,7 +1543,7 @@ impl PresentationFrame {
                 is_panicking: obj.is_panicking,
                 moving_backwards: obj.moving_backwards,
                 overcharge_enabled: obj.overcharge_enabled,
-                can_toggle_overcharge: template_static.can_toggle_overcharge,
+                can_toggle_overcharge: template.supports_overcharge(),
                 // Wave 519: shock / power-plant rods / jet slow-death residuals.
                 shock_was_airborne: obj.shock.was_airborne,
                 shock_allow_bounce: obj.shock.allow_bounce,
@@ -1419,7 +1561,7 @@ impl PresentationFrame {
                 show_health_bar: obj.show_health_bar,
                 guard_radius: obj.guard_radius,
                 has_mine: obj.mine_data.is_some(),
-                kind_of: template_static.kind_of.clone(),
+                kind_of: super::kind_facts::ordered_host_kind_facts(obj),
                 is_structure,
                 is_unit,
                 // Prefer host Object::is_mobile so dozers/workers without an explicit
@@ -1427,35 +1569,27 @@ impl PresentationFrame {
                 is_mobile: obj.is_mobile(),
                 safe_occlusion_frame: obj.safe_occlusion_frame,
 
-                can_produce: obj.building_data.is_some()
+                can_produce: building_data.is_some()
                     && !auth_under_construction
                     && auth_construction_percent >= 1.0
-                    && !obj.status.destroyed
-                    && obj.is_alive(),
-                building_type: obj
-                    .building_data
-                    .as_ref()
+                    && !destroyed_for_mesh
+                    && is_alive,
+                building_type: building_data
                     .map(|b| PresentationBuildingType::from_host(b.building_type)),
                 model_key,
                 draw_models,
                 mesh_scale,
                 selection_radius: obj.selection_radius.max(5.0),
-                pick_box_half_extents: {
-                    let g = obj.geometry_info();
-                    (is_structure && g.authored
-                        && matches!(g.geom_type, crate::game_logic::HostGeometryType::Box)
-                        && g.major_radius > 0. && g.minor_radius > 0.)
-                        .then_some([g.major_radius, g.minor_radius])
-                },
+                pick_box_half_extents: (is_structure && geom.authored
+                    && matches!(geom.geom_type, crate::game_logic::HostGeometryType::Box)
+                    && geom.major_radius > 0. && geom.minor_radius > 0.)
+                    .then_some([geom.major_radius, geom.minor_radius]),
                 health_box_width: obj.get_health_box_dimensions().1,
                 health_box_z_offset: obj.health_box_world_z_offset(),
-                max_height_above_position: {
-                    let geom = &(*obj.geometry_info());
-                    if geom.authored {
-                        geom.max_height_above_position()
-                    } else {
-                        0.0
-                    }
+                max_height_above_position: if geom.authored {
+                    geom.max_height_above_position()
+                } else {
+                    0.0
                 },
 
                 drawable_hidden: obj.drawable_hidden,
@@ -1465,8 +1599,8 @@ impl PresentationFrame {
                 ground_height,
                 ground_height_from_terrain,
                 #[cfg(feature = "game_client")]
-                surface_contact: if obj.is_kind_of(KindOf::Aircraft)
-                    || obj.is_kind_of(KindOf::Structure)
+                surface_contact: if is_aircraft
+                    || is_structure
                     || {
                         use crate::game_logic::host_enum_table_residual::{aflame_model_bit, smoldering_model_bit};
                         model_condition_bits & ((1u128 << aflame_model_bit()) | (1u128 << smoldering_model_bit())) != 0
@@ -1482,11 +1616,11 @@ impl PresentationFrame {
                 drawable_fade_start_frame: obj.drawable_fade_start_frame,
                 drawable_fade_frames: obj.drawable_fade_frames,
                 gaining_subdual: obj.subdual_damage > 0.0,
-                drawable_explicit_opacity: if logic.motion_rules.enhanced()
+                drawable_explicit_opacity: if enhanced
                     && obj.slow_death.is_some()
-                    && obj.is_kind_of(KindOf::Infantry)
+                    && is_infantry
                 {
-                    obj.drawable_explicit_opacity * obj.sinking_body_opacity(logic.frame)
+                    obj.drawable_explicit_opacity * obj.sinking_body_opacity(logic_frame)
                 } else {
                     obj.drawable_explicit_opacity
                 },
@@ -1496,33 +1630,47 @@ impl PresentationFrame {
                 objects.push(renderable);
                 continue;
             }
-            let visual_template = logic.templates.get(&visual_template_name);
-            let object_visual = (visual_template_name == obj.get_template().name)
-                .then(|| obj.get_template());
+            let visual_template_str = direct_host_visual_template_str(obj);
+            let visual_mesh_scale =
+                direct_host_visual_mesh_scale(logic, obj, visual_template_str);
+            let visual_template = *visual_template_cache
+                .entry(visual_template_str)
+                .or_insert_with(|| logic.templates.get(visual_template_str));
+            let object_visual = (visual_template_str == template.name.as_str()).then_some(template);
             let object_plan =
                 object_visual.and_then(|template| template.receiving_client_template.as_ref());
-            let current_admission = logic
-                .receiving_module_content
-                .as_ref()
-                .and_then(|content| content.admitted_template(&visual_template_name));
+            let current_admission = receiving_content.and_then(|content| {
+                admitted_template_cache
+                    .entry(visual_template_str)
+                    .or_insert_with(|| content.admitted_template(visual_template_str))
+                    .as_ref()
+            });
             let receiving_client_template = match current_admission {
                 Some(plan) => {
                     let installed = visual_template
                         .and_then(|template| template.receiving_client_template.as_ref())
                         .or(object_plan);
-                    Some(crate::game_logic::thing::ReceivingClientTemplate::for_presentation(
-                        plan, installed,
-                    ))
+                    Some(
+                        client_template_cache
+                            .entry(visual_template_str)
+                            .or_insert_with(|| {
+                                crate::game_logic::thing::ReceivingClientTemplate::for_presentation(
+                                    std::sync::Arc::clone(plan),
+                                    installed,
+                                )
+                            })
+                            .clone(),
+                    )
                 }
                 None => object_plan.cloned(),
             };
+            let visual_template_name = visual_template_str.to_owned();
             direct_host_drawables.push(PresentationDirectHostDrawable {
                 object: renderable.clone(),
-                construction_center_height: obj.geometry_info().center_height(),
+                construction_center_height: geom.center_height(),
                 health_box_position: obj.get_health_box_position().to_array(),
                 receiving_client_template,
-                authored_client_template_required: obj
-                    .get_template()
+                authored_client_template_required: template
                     .receiving_object_definition
                     .is_some(),
                 #[cfg(feature = "game_client")]
@@ -1540,7 +1688,7 @@ impl PresentationFrame {
                         vel_y: velocity.z,
                         accel_x: acceleration.x,
                         accel_y: acceleration.z,
-                        is_motive: obj.is_motive(logic.frame),
+                        is_motive: obj.is_motive(logic_frame),
                         airborne: obj.is_above_terrain(),
                         turning: match obj.physics_turning {
                             crate::game_logic::object::PhysicsTurningType::TurnNegative => -1.0,
@@ -1555,14 +1703,11 @@ impl PresentationFrame {
                 },
                 draw_indicator_color: if let Some(raw) = obj.custom_indicator_color {
                     [(raw >> 16) as u8, (raw >> 8) as u8, raw as u8]
-                } else if let Some(player) = obj.owner_player_id.and_then(|id| logic.get_player(id))
+                } else if let Some(&(_, rgb)) = obj
+                    .owner_player_id
+                    .and_then(|id| player_color_cache.get(&id))
                 {
-                    let (r, g, b) = if world_env.is_night {
-                        player.color_night_rgb
-                    } else {
-                        player.color_rgb
-                    };
-                    [r, g, b]
+                    rgb
                 } else {
                     // Object.cpp1621-1667: absent controlling Player is black.
                     [0, 0, 0]
@@ -1631,6 +1776,7 @@ impl PresentationFrame {
             freeze_host_player_power(logic, local_player_id);
         let local_color_rgb = local.map(|p| p.color_rgb).unwrap_or((200, 200, 200));
         let local_is_alive = local.map(|p| p.is_alive).unwrap_or(false);
+        let local_has_radar = local.map(|p| p.has_radar()).unwrap_or(false);
         let local_radar_count = local.map(|p| p.radar_count).unwrap_or(0);
         let local_radar_disabled = local.map(|p| p.radar_disabled).unwrap_or(false);
         let local_cash_bounty_percent = local
@@ -1641,8 +1787,8 @@ impl PresentationFrame {
         let local_science_purchase_points = local.map(|p| p.science_purchase_points).unwrap_or(0);
         let local_rank_progress_percent = {
             use crate::game_logic::host_rank_ui_residual::{RankSkillStateResidual, rank_progress_percent_residual};
-            let rank_catalog = logic.world_services.common().ini.rank_handle();
-            let ranks = rank_catalog.read();
+            let gameplay = logic.world_services.common().ini.gameplay_defs.read();
+            let ranks = &gameplay.rank;
             let state = RankSkillStateResidual {
                 rank_level: local_rank_level,
                 skill_points: local_skill_points,
@@ -1689,21 +1835,15 @@ impl PresentationFrame {
         // SharedNSync breaks after the first valid; honor m_superweaponHiddenByScript
         // and per-info m_hiddenByScript. Sell keeps the row until destroy.
         let mut superweapon_timers: Vec<PresentationSuperweaponTimer> = Vec::new();
-        if logic.peek_script_superweapon_display_enabled() {
-            use game_engine::common::fast_hash::FxHashMap;
+        if superweapon_display_enabled && !superweapon_candidates.is_empty() {
+            use game_engine::common::fast_hash::{FxHashMap, FxHashSet};
 
-            let hidden_objects = logic.peek_script_superweapon_hidden_objects();
             let mut modules_by_owner: FxHashMap<u32, Vec<_>> = FxHashMap::default();
             let mut owner_by_team = FxHashMap::default();
-            for obj in logic.host_objects().registered_values() {
-                if obj.authored_public_timer_registered.is_empty()
-                    || !obj.is_alive()
-                    || obj.status.under_construction
-                    || hidden_objects.contains(&obj.id)
-                    || !(obj.is_kind_of(KindOf::Structure) || obj.is_kind_of(KindOf::FSSuperweapon))
-                {
+            for obj_id in superweapon_candidates {
+                let Some(obj) = logic.host_object(obj_id) else {
                     continue;
-                }
+                };
                 // C++ registers a timer with the object's controlling player.
                 // Team-only objects from old saves need one unambiguous owner.
                 let owner = obj.owner_player_id.or_else(|| {
@@ -1721,9 +1861,8 @@ impl PresentationFrame {
                     }
                 }
             }
-            let mut player_ids: Vec<u32> = logic.get_players().keys().copied().collect();
-            player_ids.sort_unstable();
-            for pid in player_ids {
+            for info in &players {
+                let pid = info.id;
                 let Some(p) = logic.get_player(pid) else {
                     continue;
                 };
@@ -1732,36 +1871,51 @@ impl PresentationFrame {
                 };
                 let is_local = pid == local_player_id;
                 let rel = logic.player_relationship(local_player_id, pid);
-                let mut shared_seen = std::collections::HashSet::new();
+                let mut shared_seen: FxHashSet<String> = FxHashSet::default();
                 for &(obj, module) in owned_structure_modules {
                     if obj.owner_player_id.is_none() && obj.team != p.team {
                         continue;
                     }
-                    let template_key = module.special_power_template.to_ascii_lowercase();
-                    if module.shared_n_sync && !shared_seen.insert(template_key.clone()) {
-                        continue;
-                    }
-                    let state = obj.authored_special_power_timers.get(&module.source_index).copied().unwrap_or_default();
-                    let remaining = if module.shared_n_sync {
-                        p.authored_special_power_timers.get(&template_key).copied().unwrap_or(0.0)
+                    let (remaining, state_pause) = if module.shared_n_sync {
+                        let template_key = module.special_power_template.to_ascii_lowercase();
+                        let value = p
+                            .authored_special_power_timers
+                            .get(&template_key)
+                            .copied()
+                            .unwrap_or(0.0);
+                        if !shared_seen.insert(template_key) {
+                            continue;
+                        }
+                        (value, 0)
                     } else {
-                        state.0
+                        obj.authored_special_power_timers
+                            .get(&module.source_index)
+                            .copied()
+                            .unwrap_or_default()
                     };
                     let power = module.command_power.as_ref();
                     let display = format!("GUI:{}", module.special_power_template);
+                    let name = if is_local {
+                        display
+                    } else {
+                        public_timer_row_name(&display, false, rel, p.color_rgb)
+                    };
+                    let icon = logic
+                        .receiving_module_content
+                        .as_ref()
+                        .and_then(|content| content.admitted_template(&obj.template_name))
+                        .map(|template| template.button_image_name().to_owned())
+                        .unwrap_or_default();
                     superweapon_timers.push(PresentationSuperweaponTimer {
-                        name: public_timer_row_name(&display, is_local, rel, p.color_rgb),
+                        name,
                         template_name: module.special_power_template.clone(),
-                        icon: logic.receiving_module_content.as_ref()
-                            .and_then(|content| content.admitted_template(&obj.template_name))
-                            .map(|template| template.button_image_name().to_owned())
-                            .unwrap_or_default(),
+                        icon,
                         recharge_time: module.reload_time_frames as f32 / 30.0,
                         remaining,
                         unlocked: true,
                         // SharedNSync isReady returns the player's frame before
                         // inspecting the module's local pause count.
-                        ready: remaining <= 0.0 && (module.shared_n_sync || (state.1 == 0 && !obj.is_disabled())),
+                        ready: remaining <= 0.0 && (module.shared_n_sync || (state_pause == 0 && !obj.is_disabled())),
                         power_key: power.map(|power| public_timer_power_key(power, pid, local_player_id)).unwrap_or_default(),
                     });
                 }
@@ -1921,15 +2075,16 @@ impl PresentationFrame {
 
         let selected: Vec<ObjectId> = local
             .map(|p| {
-                p.selected_objects
-                    .iter()
-                    .copied()
-                    .filter(|&id| {
-                        logic
-                            .host_object(id)
-                            .is_some_and(|o| !o.drawable_is_effectively_hidden())
-                    })
-                    .collect()
+                let mut out = Vec::with_capacity(p.selected_objects.len());
+                for &id in &p.selected_objects {
+                    if logic
+                        .host_object(id)
+                        .is_some_and(|o| !o.drawable_is_effectively_hidden())
+                    {
+                        out.push(id);
+                    }
+                }
+                out
             })
             .unwrap_or_default();
 
@@ -1940,27 +2095,33 @@ impl PresentationFrame {
             .map(PresentationParticleSystem::from_combat_entry)
             .collect();
 
-        let logic_frame = logic.get_frame();
-        let mut laser_beams = Vec::new();
+        let active_lasers = logic.active_weapon_lasers();
+        let mut laser_beams = Vec::with_capacity(active_lasers.len());
         // Weapon.ini LaserName residual beams (combat fire path).
-        for (i, l) in logic
-            .active_weapon_lasers()
-            .iter()
-            .filter(|l| l.is_active_at(logic_frame))
-            .enumerate()
-        {
-            let mid = Vec3::new(
-                (l.from_x + l.to_x) * 0.5,
-                (l.from_y + l.to_y) * 0.5,
-                (l.from_z + l.to_z) * 0.5,
-            );
-            let (gh, from_terrain) = sample_presentation_ground_height(logic, mid);
-            laser_beams.push(PresentationLaserBeam::from_weapon_laser(
-                l,
-                i as u32,
-                gh,
-                from_terrain,
-            ));
+        if !active_lasers.is_empty() {
+            let terrain = crate::read_or_recover(logic.world_services.terrain());
+            let geometry = terrain.geometry();
+            for (i, l) in active_lasers
+                .iter()
+                .filter(|l| l.is_active_at(logic_frame))
+                .enumerate()
+            {
+                let mid = Vec3::new(
+                    (l.from_x + l.to_x) * 0.5,
+                    (l.from_y + l.to_y) * 0.5,
+                    (l.from_z + l.to_z) * 0.5,
+                );
+                let (gh, from_terrain) = match logic.terrain_height_with_geometry(mid, geometry) {
+                    Some(h) if h.is_finite() => (h, true),
+                    _ => (PRESENTATION_DEFAULT_GROUND_HEIGHT, false),
+                };
+                laser_beams.push(PresentationLaserBeam::from_weapon_laser(
+                    l,
+                    i as u32,
+                    gh,
+                    from_terrain,
+                ));
+            }
         }
 
         // Logic-only builders have no presentation owner. Native publication
@@ -2029,14 +2190,10 @@ impl PresentationFrame {
         // InGameUI floating text + MoneyPickUp Anim2D residual: freeze host registries.
         let mut floating_texts = collect_presentation_floating_texts(logic);
         // Wave 514: active host emoticons → floating-text residual (presentation-only).
-        let frame_now = logic.get_frame();
-        for obj in logic.host_objects().registered_values() {
-            if obj.emoticon_frames_left <= 0 || obj.emoticon_name.is_empty() {
+        for obj_id in emoticon_candidates {
+            let Some(obj) = logic.host_object(obj_id) else {
                 continue;
-            }
-            if obj.status.destroyed || !obj.is_alive() {
-                continue;
-            }
+            };
             let pos = obj.get_position();
             floating_texts.push(PresentationFloatingText::from_parts(
                 PresentationFloatingTextKind::Emoticon,
@@ -2045,13 +2202,18 @@ impl PresentationFrame {
                 glam::Vec3::new(pos.x, pos.y + 12.0, pos.z),
                 (255, 255, 200, 255),
                 0,
-                frame_now,
+                logic_frame,
                 obj.id,
             ));
         }
         let world_anims = collect_presentation_world_anims(logic);
 
-        let mut events = Vec::new();
+        let destroyed_len = logic.combat_particles().destroyed_this_frame().len();
+        let radar_notifications = logic.radar_notification_snapshot();
+        let spawned_len = logic.combat_particles().spawned_this_frame().len();
+        let mut events = Vec::with_capacity(
+            destroyed_len + radar_notifications.len() + discharges.len() + spawned_len,
+        );
         for (id, team) in logic.combat_particles().destroyed_this_frame() {
             events.push(PresentationEvent::ObjectDestroyed {
                 id: *id,
@@ -2059,7 +2221,7 @@ impl PresentationFrame {
             });
         }
         // Freeze pending radar texts (UI drain later remains authoritative consumer).
-        for entry in logic.radar_notification_snapshot() {
+        for entry in radar_notifications {
             let kind = match entry.kind {
                 crate::game_logic::radar_notifications::RadarKind::Generic => 0u8,
                 crate::game_logic::radar_notifications::RadarKind::Attack => 1u8,
@@ -2237,48 +2399,22 @@ impl PresentationFrame {
         #[cfg(feature = "game_client")]
         let receiving_shortcuts = super::shortcuts::freeze(logic, local_player_id);
         let inventory_occupants = Self::inventory_occupants_for(logic, &objects);
-        let disabled_only_underpowered = logic
-            .host_objects()
-            .registered_values()
-            .filter(|object| {
-                let status = &object.status;
-                status.disabled_underpowered
-                    && ![
-                        status.under_construction,
-                        status.disabled_unmanned,
-                        status.disabled_hacked,
-                        status.disabled_emp,
-                        status.disabled_paralyzed,
-                        status.disabled_subdued,
-                        status.disabled_freefall,
-                        status.disabled_default,
-                        status.disabled_script_disabled,
-                        status.disabled_script_underpowered,
-                        status.disabled_held,
-                        status.disabled_awestruck,
-                        status.disabled_brainwashed,
-                    ]
-                    .into_iter()
-                    .any(|disabled| disabled)
-            })
-            .map(|object| object.id.0)
-            .collect();
-        let fx_sound_names = events
-            .iter()
-            .filter_map(|event| {
-                let PresentationEvent::ParticleSystemSpawned { template_name, .. } = event else {
-                    return None;
-                };
-                if !(template_name.starts_with("FX_") || template_name.starts_with("WeaponFX_")) {
-                    return None;
-                }
-                #[cfg(feature = "game_client")]
-                let sounds = logic.fx_list_sound_names(template_name);
-                #[cfg(not(feature = "game_client"))]
-                let sounds = crate::game_logic::sound_names_for_fx_list(template_name);
-                Some((template_name.clone(), sounds))
-            })
-            .collect();
+        let mut fx_sound_names = std::collections::BTreeMap::new();
+        for event in &events {
+            let PresentationEvent::ParticleSystemSpawned { template_name, .. } = event else {
+                continue;
+            };
+            if !(template_name.starts_with("FX_") || template_name.starts_with("WeaponFX_"))
+                || fx_sound_names.contains_key(template_name.as_str())
+            {
+                continue;
+            }
+            #[cfg(feature = "game_client")]
+            let sounds = logic.fx_list_sound_names(template_name);
+            #[cfg(not(feature = "game_client"))]
+            let sounds = crate::game_logic::sound_names_for_fx_list(template_name);
+            fx_sound_names.insert(template_name.clone(), sounds);
+        }
         let (beacons, new_beacons) = crate::command_executor::freeze_host_beacon_positions(logic);
         let mut frame = Self {
             asset_owner: PresentationAssetOwner(application_assets),
@@ -2289,8 +2425,8 @@ impl PresentationFrame {
             money_audio_receipts: logic.economy_events.take_money_audio(),
             // C++ TheAudio->getMiscAudio() of the engine that owns this match.
             money_audio_event_names: {
-                let misc_catalog = logic.world_services.common().ini.misc_audio_handle();
-                let misc = misc_catalog.read();
+                let assets = logic.world_services.common().ini.asset_defs.read();
+                let misc = &assets.misc_audio;
                 [crate::game_logic::host_economy_log::HostMoneyAudio::Withdraw, crate::game_logic::host_economy_log::HostMoneyAudio::Deposit].map(|kind| {
                     crate::game_logic::host_economy_log::resolve_misc_audio_event(
                         &misc,
@@ -2299,8 +2435,8 @@ impl PresentationFrame {
                 })
             },
             disable_audio_receipts: {
-                let misc_catalog = logic.world_services.common().ini.misc_audio_handle();
-                let misc = misc_catalog.read();
+                let assets = logic.world_services.common().ini.asset_defs.read();
+                let misc = &assets.misc_audio;
                 logic
                     .health_events
                     .take_disable_audio()
@@ -2392,13 +2528,7 @@ impl PresentationFrame {
             cinematic_font: logic.cinematic_font().map(|s| s.to_string()),
             military_caption: logic.military_caption_text().map(|s| s.to_string()),
             military_caption_remaining_ms: logic.military_caption_remaining_ms(),
-            radar_ui_enabled: {
-                let local_has_radar = logic
-                    .get_player(local_player_id)
-                    .map(|p| p.has_radar())
-                    .unwrap_or(false);
-                logic.radar_forced() || (logic.radar_script_enabled() && local_has_radar)
-            },
+            radar_ui_enabled: logic.radar_forced() || (logic.radar_script_enabled() && local_has_radar),
             radar_forced: logic.radar_forced(),
             objectives: logic.mission_objectives().to_vec(),
             pending_movie: logic.peek_pending_movie().map(|s| s.to_string()),

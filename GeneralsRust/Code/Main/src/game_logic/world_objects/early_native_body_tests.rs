@@ -62,7 +62,9 @@ fn world_with_birth_mode(
         // GlobalData defaults every solo factor to 1.0; the 150% human Easy
         // factor is retail GameData.ini content admitted at startup.
         world
-            .admit_combat_bonus_ini_sources(["GameData\nHumanSoloPlayerHealthBonus_Easy = 150%\nEnd\n"])
+            .admit_combat_bonus_ini_sources([
+                "GameData\nHumanSoloPlayerHealthBonus_Easy = 150%\nEnd\n",
+            ])
             .unwrap();
     }
     world.prepare_native_command_mode(mode);
@@ -86,7 +88,7 @@ fn damage(world: &mut GameLogic, id: ObjectId, amount: f32, view: &mut View) {
     let mut effects = crate::game_logic::ScriptPresentationEffects {
         view: Some(view),
         ..Default::default()
-};
+    };
     if amount < 0.0 {
         world
             .apply_owned_healing_with_effects(id, -amount, None, &mut effects)
@@ -168,7 +170,7 @@ fn max_health_modes_keep_cached_state_and_deliver_add_current_synchronously() {
     let mut effects = crate::game_logic::ScriptPresentationEffects {
         view: Some(&mut view),
         ..Default::default()
-};
+    };
     owner
         .set_owned_body_max_health_with_effects(
             id,
@@ -242,7 +244,7 @@ fn actual_script_difficulty_reclassifies_kept_cache_once_on_receiving_nonlocal_h
             let mut effects = crate::game_logic::ScriptPresentationEffects {
                 view: Some(&mut view),
                 ..Default::default()
-};
+            };
             world
                 .execute_script_team_actions_with_effects_checked(
                     world.script_execution_for(engine),
@@ -277,7 +279,7 @@ fn actual_script_difficulty_reclassifies_kept_cache_once_on_receiving_nonlocal_h
     let mut effects = crate::game_logic::ScriptPresentationEffects {
         view: Some(&mut view),
         ..Default::default()
-};
+    };
     owner
         .with_owned_script_engine(|engine, world| {
             world
@@ -405,7 +407,9 @@ fn native_bridge_death_world() -> (GameLogic, ObjectId, ObjectId, ObjectId) {
         world.set_fixture_object_position(id, glam::Vec3::new(position.x, 5., position.z));
         world.host_object_mut(id).unwrap().ground_height = 5.;
     }
-    world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+    world
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
     (world, span, physics, no_physics)
 }
 
@@ -449,7 +453,13 @@ fn actual_authored_bridge_death_retains_physics_survivor_and_native_receiving_id
         owner.host_object(physics).unwrap().pathfind_layer,
         generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
     );
-    assert!(owner.host_object(physics).unwrap().physics_motion.allow_to_fall);
+    assert!(
+        owner
+            .host_object(physics)
+            .unwrap()
+            .physics_motion
+            .allow_to_fall
+    );
     assert_eq!(owner.host_object(physics).unwrap().health.current, 100.);
     assert!(owner.host_object(no_physics).unwrap().status.on_die_started);
     assert!(
@@ -467,13 +477,25 @@ fn actual_authored_bridge_death_retains_physics_survivor_and_native_receiving_id
         peer.host_object(peer_physics).unwrap().pathfind_layer,
         generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
     );
-    assert!(!peer.host_object(peer_physics).unwrap().physics_motion.allow_to_fall);
+    assert!(
+        !peer
+            .host_object(peer_physics)
+            .unwrap()
+            .physics_motion
+            .allow_to_fall
+    );
     assert_eq!(
         peer.host_object(peer_no_physics).unwrap().health.current,
         100.
     );
     peer.reset();
     drop(peer);
-    assert!(owner.host_object(physics).unwrap().physics_motion.allow_to_fall);
+    assert!(
+        owner
+            .host_object(physics)
+            .unwrap()
+            .physics_motion
+            .allow_to_fall
+    );
     assert_eq!(owner.host_object(physics).unwrap().health.current, 100.);
 }

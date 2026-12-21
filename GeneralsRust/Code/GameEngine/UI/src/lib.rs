@@ -3,6 +3,7 @@
 //! This crate knows no live simulation, renderer, GameWindow, global engine slot, or lock.
 //! Backend adapters supply geometry; the owner drives updates and applies commands synchronously.
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
 mod animation;
 pub use animation::{AnimateWindow, AnimateWindowManager, AnimationTarget, Instant as AnimationInstant};

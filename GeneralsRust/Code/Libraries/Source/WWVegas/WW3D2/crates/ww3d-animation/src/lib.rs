@@ -1,6 +1,7 @@
 #![allow(clippy::new_without_default)]
 #![allow(clippy::len_without_is_empty)]
 #![allow(clippy::single_match)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
 pub mod animatable_object;
 pub mod animated_sound;

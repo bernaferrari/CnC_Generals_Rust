@@ -119,7 +119,9 @@ fn actual_neutron_unmanning_is_not_an_academy_sniper_event() {
     // ActiveBody DAMAGE_KILLPILOT or recordVehicleSniped.
     let (mut owner, [victim, caster]) = world(100);
     let (peer, _) = world(700);
-    let (_, unmanned, _) = owner.apply_neutron_blast_at(Vec3::ZERO, Team::GLA, Some(caster), false).unwrap();
+    let (_, unmanned, _) = owner
+        .apply_neutron_blast_at(Vec3::ZERO, Team::GLA, Some(caster), false)
+        .unwrap();
     assert_eq!(unmanned, 1);
     assert!(owner.host_object(victim).unwrap().status.disabled_unmanned);
     assert_eq!(count(&owner, 0), 0);
@@ -181,8 +183,18 @@ fn kill_pilot_debits_receiving_vehicle_power_before_neutral_transfer() {
 #[test]
 fn kill_pilot_keeps_an_aircraft_without_vehicle_kind_owned_and_manned() {
     let (mut world, target, source) = powered_sniper_world("AIRCRAFT SELECTABLE");
-    assert!(world.host_object(target).unwrap().is_kind_of(KindOf::Aircraft));
-    assert!(!world.host_object(target).unwrap().is_kind_of(KindOf::Vehicle));
+    assert!(
+        world
+            .host_object(target)
+            .unwrap()
+            .is_kind_of(KindOf::Aircraft)
+    );
+    assert!(
+        !world
+            .host_object(target)
+            .unwrap()
+            .is_kind_of(KindOf::Vehicle)
+    );
     snipe(&mut world, target, source);
 
     let aircraft = world.host_object(target).unwrap();

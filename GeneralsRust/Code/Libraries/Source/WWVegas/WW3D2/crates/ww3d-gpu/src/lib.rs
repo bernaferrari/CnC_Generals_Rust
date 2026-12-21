@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 //! WW3D GPU Abstraction Layer
 //!
 //! This crate provides a cross-platform graphics API abstraction layer,

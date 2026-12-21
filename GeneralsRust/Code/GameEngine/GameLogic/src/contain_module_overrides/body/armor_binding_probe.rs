@@ -11,7 +11,7 @@ pub(crate) fn with_active<R>(
             if let Some(binding) = module.as_any().downcast_ref::<BodyBindingModule<$data, $body>>() {
                 let exact: Arc<Mutex<dyn BodyModuleInterface>> = binding.body.clone();
                 assert!(Arc::ptr_eq(&exact, cached), "wrapper and cache alias one runtime");
-                let runtime = binding.body.lock().unwrap();
+                let runtime = binding.body.lock().expect("lock active body runtime");
                 let active: &ActiveBody = (&*runtime)$(.$active())*;
                 return operation(active);
             }
@@ -41,7 +41,10 @@ pub(crate) fn with_active_mut<R>(
             if let Some(binding) = module.as_any_mut().downcast_mut::<BodyBindingModule<$data, $body>>() {
                 let exact: Arc<Mutex<dyn BodyModuleInterface>> = binding.body.clone();
                 assert!(Arc::ptr_eq(&exact, cached), "wrapper and cache alias one runtime");
-                let mut runtime = binding.body.lock().unwrap();
+                let mut runtime = binding
+                    .body
+                    .lock()
+                    .expect("lock active body runtime mutably");
                 let active: &mut ActiveBody = (&mut *runtime)$(.$active())*;
                 return operation(active);
             }

@@ -2,6 +2,7 @@
 //! C++ authority: GameClient/FXList.cpp and Common/INI/INI.cpp.
 //! No runtime state, renderer, audio, RNG, synchronization, or engine dependency.
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 mod definition;
 mod fields;
 mod parser;

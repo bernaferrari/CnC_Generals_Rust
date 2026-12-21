@@ -1,5 +1,7 @@
 //! GUIEdit library surface for C++-matching `.wnd` save/load and editor chrome.
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 pub mod chrome;
 pub mod save;
 

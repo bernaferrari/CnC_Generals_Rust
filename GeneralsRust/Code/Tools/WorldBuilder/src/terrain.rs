@@ -120,7 +120,7 @@ impl TerrainEditor {
         F: Fn(f32, f32) -> f32,
     {
         if let Some(ref map_arc) = self.current_map {
-            let map = map_arc.read().unwrap();
+            let map = map_arc.read().unwrap_or_else(|e| e.into_inner());
             let map_x = center.x as i32;
             let map_z = center.z as i32;
             let radius = self.brush.size as i32;
@@ -146,7 +146,7 @@ impl TerrainEditor {
             drop(map);
 
             // Apply modifications with write lock
-            let mut map_mut = map_arc.write().unwrap();
+            let mut map_mut = map_arc.write().unwrap_or_else(|e| e.into_inner());
             for (x, y, height) in modifications {
                 map_mut.set_height(x, y, height);
             }

@@ -15,12 +15,16 @@ pub struct PoolHandle<T> {
 impl<T> PoolHandle<T> {
     /// Get a reference to the pooled object
     pub fn get(&self) -> &T {
-        self.object.as_ref().unwrap()
+        self.object
+            .as_ref()
+            .expect("pooled object already returned to pool")
     }
 
     /// Get a mutable reference to the pooled object
     pub fn get_mut(&mut self) -> &mut T {
-        self.object.as_mut().unwrap()
+        self.object
+            .as_mut()
+            .expect("pooled object already returned to pool")
     }
 }
 

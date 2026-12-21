@@ -488,21 +488,18 @@ fn build_huffman_tree(frequencies: &[u32]) -> Option<HuffmanNode> {
         .map(|(sym, freq)| Reverse((*freq, sym, HuffmanNode::leaf(sym, *freq))))
         .collect();
 
-    if heap.is_empty() {
-        return None;
-    }
-
     // Build tree by combining lowest frequency nodes
-    while heap.len() > 1 {
-        let Reverse((_, _, left)) = heap.pop().unwrap();
-        let Reverse((_, _, right)) = heap.pop().unwrap();
+    while let Some(Reverse((_, _, left))) = heap.pop() {
+        let Some(Reverse((_, _, right))) = heap.pop() else {
+            return Some(left);
+        };
 
         let parent = HuffmanNode::internal(left, right);
         let freq = parent.frequency;
         heap.push(Reverse((freq, 0, parent)));
     }
 
-    heap.pop().map(|Reverse((_, _, node))| node)
+    None
 }
 
 /// Generate Huffman codes from tree

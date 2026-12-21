@@ -1,3 +1,4 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 //! # Generals Compression Library
 //!
 //! Modern Rust implementation of Command & Conquer Generals Zero Hour compression algorithms.

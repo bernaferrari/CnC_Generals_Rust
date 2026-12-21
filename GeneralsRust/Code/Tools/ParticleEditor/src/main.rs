@@ -10,6 +10,7 @@
 #![allow(clippy::field_reassign_with_default)]
 #![allow(clippy::unnecessary_unwrap)]
 #![allow(clippy::enum_variant_names)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 //! Particle Editor - Advanced Real-Time Particle System Editor
 //!
 //! A modern particle system editor with real-time preview, timeline-based editing,

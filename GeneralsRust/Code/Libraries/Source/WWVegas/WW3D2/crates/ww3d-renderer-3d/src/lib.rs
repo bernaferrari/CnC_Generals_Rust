@@ -1,4 +1,5 @@
 #![allow(clippy::all)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 #![allow(clippy::pedantic)]
 #![allow(clippy::nursery)]
 #![allow(clippy::cargo)]

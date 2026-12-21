@@ -5,7 +5,6 @@
 //! LRU (Least Recently Used) eviction to keep memory usage under control.
 
 // Intentional Mutex poisoning on `self.operation_lock`: see `loader_unwind_leaves_diagnostics_readable_and_poisoned_transaction_excluded`.
-#![allow(clippy::unwrap_used)]
 
 use parking_lot::RwLock;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -206,7 +205,7 @@ impl AudioFileCache {
         name: &str,
         resolve: impl FnOnce(&str) -> Vec<String>,
     ) -> Arc<[String]> {
-        let _lock = self.operation_lock.lock().unwrap();
+        let _lock = self.operation_lock.lock().expect("audio cache operation_lock poisoned");
         if let Some(paths) = self.state.read().playback_paths.get(name) {
             return Arc::clone(paths);
         }
@@ -230,7 +229,7 @@ impl AudioFileCache {
 
     /// Set maximum cache size
     pub fn set_max_size(&self, max_size: usize) {
-        let _lock = self.operation_lock.lock().unwrap();
+        let _lock = self.operation_lock.lock().expect("audio cache operation_lock poisoned");
         let mut state = self.state.write();
         // C++ setMaxSize only updates the limit; later misses handle pressure.
         state.max_size = max_size;
@@ -239,7 +238,7 @@ impl AudioFileCache {
 
     /// Open/load an audio file - main entry point
     pub fn open_file(&self, event: &AudioEventRts) -> Option<Arc<Vec<u8>>> {
-        let _lock = self.operation_lock.lock().unwrap();
+        let _lock = self.operation_lock.lock().expect("audio cache operation_lock poisoned");
         let search_paths = self.state.read().search_paths.clone();
         // Filesystem existence checks happen after the state read guard drops.
         let file_path = self.resolve_file_path(&search_paths, event)?;
@@ -276,7 +275,7 @@ impl AudioFileCache {
         loader: impl FnOnce() -> Option<Vec<u8>>,
     ) -> Option<Arc<Vec<u8>>> {
         let path = PathBuf::from(key);
-        let _lock = self.operation_lock.lock().unwrap();
+        let _lock = self.operation_lock.lock().expect("audio cache operation_lock poisoned");
 
         {
             let mut state = self.state.write();
@@ -324,7 +323,7 @@ impl AudioFileCache {
 
     /// Close/release a file (decrement reference count)
     pub fn close_file(&self, file_path: &Path) {
-        let _lock = self.operation_lock.lock().unwrap();
+        let _lock = self.operation_lock.lock().expect("audio cache operation_lock poisoned");
         let mut state = self.state.write();
         if let Some(open_file) = state.cache.get_mut(file_path) {
             if !open_file.release_ref() {
@@ -335,7 +334,7 @@ impl AudioFileCache {
 
     /// Force removal of files using a specific file handle (for when files are deleted externally)
     pub fn close_any_samples_using_file(&self, file_data: &Vec<u8>) {
-        let _lock = self.operation_lock.lock().unwrap();
+        let _lock = self.operation_lock.lock().expect("audio cache operation_lock poisoned");
         let mut state = self.state.write();
 
         // Preserve the current Rust pointer-comparison behavior exactly; this
@@ -374,7 +373,7 @@ impl AudioFileCache {
 
     /// Clear all cached files
     pub fn clear_cache(&self) {
-        let _lock = self.operation_lock.lock().unwrap();
+        let _lock = self.operation_lock.lock().expect("audio cache operation_lock poisoned");
         let mut state = self.state.write();
         state.cache.clear();
         state.current_size = 0;
@@ -388,7 +387,7 @@ impl AudioFileCache {
 
     /// Perform maintenance - remove unused files, update stats
     pub fn maintenance(&self) {
-        let _lock = self.operation_lock.lock().unwrap();
+        let _lock = self.operation_lock.lock().expect("audio cache operation_lock poisoned");
         let mut state = self.state.write();
         let now = SystemTime::now();
         let max_age_seconds = 300; // 5 minutes
@@ -449,7 +448,7 @@ impl AudioFileCache {
 
     /// Preload a file into cache (if space available)
     pub fn preload_file(&self, file_path: &Path) -> bool {
-        let _lock = self.operation_lock.lock().unwrap();
+        let _lock = self.operation_lock.lock().expect("audio cache operation_lock poisoned");
         if self.state.read().cache.contains_key(file_path) {
             return true;
         }
@@ -477,7 +476,7 @@ impl AudioFileCache {
 
     /// Remove a specific file from cache
     pub fn remove_file(&self, file_path: &Path) -> bool {
-        let _lock = self.operation_lock.lock().unwrap();
+        let _lock = self.operation_lock.lock().expect("audio cache operation_lock poisoned");
         let mut state = self.state.write();
         if let Some(open_file) = state.cache.remove(file_path) {
             state.current_size -= open_file.file_size as usize;

@@ -5,12 +5,14 @@ Checks arbitration, unsigned frame arithmetic and sequence updates; bypasses
 OS event ingestion, layouts and message delivery, so proves none of those.
 DirectInput numeric fixture values are from Microsoft windows-sys 0.61.2
 Win32/Devices/HumanInterfaceDevice. The entire key/layout pipeline is excluded.
-Requires clang++ and rustc. Build products live in a temporary directory.
+Requires a C++17 compiler and rustc. Build products live in a temporary directory.
 """
 
 from __future__ import annotations
 import argparse
+import hashlib
 import itertools
+import json
 import re
 import subprocess
 import tempfile
@@ -18,113 +20,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
 CPP = "GeneralsMD/Code/GameEngine/Source/GameClient/Input/Keyboard.cpp"
+CPP_HEADER = "GeneralsMD/Code/GameEngine/Include/GameClient/Keyboard.h"
 RUST = "GeneralsRust/Code/GameEngine/GameClient/src/input/keyboard.rs"
-# Rust variant, SDK symbol, original numeric device code (independent fixture).
-CODES = [
-    ["F1", "DIK_F1", 59],
-    ["F2", "DIK_F2", 60],
-    ["F3", "DIK_F3", 61],
-    ["F4", "DIK_F4", 62],
-    ["F5", "DIK_F5", 63],
-    ["F6", "DIK_F6", 64],
-    ["F7", "DIK_F7", 65],
-    ["F8", "DIK_F8", 66],
-    ["F9", "DIK_F9", 67],
-    ["F10", "DIK_F10", 68],
-    ["F11", "DIK_F11", 87],
-    ["F12", "DIK_F12", 88],
-    ["Num1", "DIK_1", 2],
-    ["Num2", "DIK_2", 3],
-    ["Num3", "DIK_3", 4],
-    ["Num4", "DIK_4", 5],
-    ["Num5", "DIK_5", 6],
-    ["Num6", "DIK_6", 7],
-    ["Num7", "DIK_7", 8],
-    ["Num8", "DIK_8", 9],
-    ["Num9", "DIK_9", 10],
-    ["Num0", "DIK_0", 11],
-    ["A", "DIK_A", 30],
-    ["B", "DIK_B", 48],
-    ["C", "DIK_C", 46],
-    ["D", "DIK_D", 32],
-    ["E", "DIK_E", 18],
-    ["F", "DIK_F", 33],
-    ["G", "DIK_G", 34],
-    ["H", "DIK_H", 35],
-    ["I", "DIK_I", 23],
-    ["J", "DIK_J", 36],
-    ["K", "DIK_K", 37],
-    ["L", "DIK_L", 38],
-    ["M", "DIK_M", 50],
-    ["N", "DIK_N", 49],
-    ["O", "DIK_O", 24],
-    ["P", "DIK_P", 25],
-    ["Q", "DIK_Q", 16],
-    ["R", "DIK_R", 19],
-    ["S", "DIK_S", 31],
-    ["T", "DIK_T", 20],
-    ["U", "DIK_U", 22],
-    ["V", "DIK_V", 47],
-    ["W", "DIK_W", 17],
-    ["X", "DIK_X", 45],
-    ["Y", "DIK_Y", 21],
-    ["Z", "DIK_Z", 44],
-    ["Left", "DIK_LEFT", 203],
-    ["Right", "DIK_RIGHT", 205],
-    ["Up", "DIK_UP", 200],
-    ["Down", "DIK_DOWN", 208],
-    ["Home", "DIK_HOME", 199],
-    ["End", "DIK_END", 207],
-    ["PageUp", "DIK_PRIOR", 201],
-    ["PageDown", "DIK_NEXT", 209],
-    ["Space", "DIK_SPACE", 57],
-    ["Enter", "DIK_RETURN", 28],
-    ["Tab", "DIK_TAB", 15],
-    ["Backspace", "DIK_BACK", 14],
-    ["Delete", "DIK_DELETE", 211],
-    ["Insert", "DIK_INSERT", 210],
-    ["Escape", "DIK_ESCAPE", 1],
-    ["Pause", "DIK_PAUSE", 197],
-    ["PrintScreen", "DIK_SYSRQ", 183],
-    ["LeftShift", "DIK_LSHIFT", 42],
-    ["RightShift", "DIK_RSHIFT", 54],
-    ["LeftCtrl", "DIK_LCONTROL", 29],
-    ["RightCtrl", "DIK_RCONTROL", 157],
-    ["LeftAlt", "DIK_LMENU", 56],
-    ["RightAlt", "DIK_RMENU", 184],
-    ["LeftMeta", "DIK_LWIN", 219],
-    ["RightMeta", "DIK_RWIN", 220],
-    ["NumPad0", "DIK_NUMPAD0", 82],
-    ["NumPad1", "DIK_NUMPAD1", 79],
-    ["NumPad2", "DIK_NUMPAD2", 80],
-    ["NumPad3", "DIK_NUMPAD3", 81],
-    ["NumPad4", "DIK_NUMPAD4", 75],
-    ["NumPad5", "DIK_NUMPAD5", 76],
-    ["NumPad6", "DIK_NUMPAD6", 77],
-    ["NumPad7", "DIK_NUMPAD7", 71],
-    ["NumPad8", "DIK_NUMPAD8", 72],
-    ["NumPad9", "DIK_NUMPAD9", 73],
-    ["NumPadAdd", "DIK_ADD", 78],
-    ["NumPadSubtract", "DIK_SUBTRACT", 74],
-    ["NumPadMultiply", "DIK_MULTIPLY", 55],
-    ["NumPadDivide", "DIK_DIVIDE", 181],
-    ["NumPadDecimal", "DIK_DECIMAL", 83],
-    ["NumPadEnter", "DIK_NUMPADENTER", 156],
-    ["CapsLock", "DIK_CAPITAL", 58],
-    ["NumLock", "DIK_NUMLOCK", 69],
-    ["ScrollLock", "DIK_SCROLL", 70],
-    ["Minus", "DIK_MINUS", 12],
-    ["Plus", "DIK_EQUALS", 13],
-    ["LeftBracket", "DIK_LBRACKET", 26],
-    ["RightBracket", "DIK_RBRACKET", 27],
-    ["Semicolon", "DIK_SEMICOLON", 39],
-    ["Quote", "DIK_APOSTROPHE", 40],
-    ["Grave", "DIK_GRAVE", 41],
-    ["Backslash", "DIK_BACKSLASH", 43],
-    ["Slash", "DIK_SLASH", 53],
-    ["Comma", "DIK_COMMA", 51],
-    ["Period", "DIK_PERIOD", 52],
-]
+DEFAULT_SCENARIO = "parity_scenarios/keyboard_repeat.v1.json"
+DEFAULT_GOLDEN = "parity_golden/keyboard_repeat_cpp.v1.json"
 
 
 def sources(root: Path) -> tuple[str, str]:
@@ -193,6 +92,7 @@ impl KeyboardState {
 RUST_MAIN = r"""
 fn main() {
     use std::io::{Read, Write};
+    let drop_repeat = std::env::args().nth(1).as_deref() == Some("drop-repeat");
     let mut input=String::new(); std::io::stdin().read_to_string(&mut input).unwrap();
     let mut input=input.split_whitespace();
     let output=std::io::stdout(); let mut out=std::io::BufWriter::new(output.lock());
@@ -210,7 +110,8 @@ fn main() {
             if tick==8 { k.key_sequences.remove(&from_scan(first)); }
             if tick==10 { k.key_sequences.insert(from_scan(first),k.input_frame); }
             let repeat=k.update_repeat(Instant::now());
-            write!(out,"{}",repeat.first().map(|key|to_scan(*key) as i32).unwrap_or(-1)).unwrap();
+            let reported = if drop_repeat { None } else { repeat.first() };
+            write!(out,"{}",reported.map(|key|to_scan(*key) as i32).unwrap_or(-1)).unwrap();
             let mut states:Vec<_>=k.key_sequences.iter().map(|(key,seq)|(to_scan(*key),*seq)).collect();
             states.sort();
             for (key,seq) in states { write!(out," {}:{}",key,seq).unwrap(); }
@@ -221,26 +122,183 @@ fn main() {
 """
 
 
-def main() -> None:
+def run(command: list[str], *, input_text: str | None = None) -> str:
+    return subprocess.run(
+        command,
+        input=input_text,
+        text=True,
+        capture_output=True,
+        check=True,
+        timeout=60,
+    ).stdout
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def load_scenario(
+    scenario: dict,
+) -> tuple[list[tuple[str, str, int]], list[tuple[int, list[tuple[int, int]]]], int]:
+    if scenario.get("schema") != "generals.keyboard_repeat.scenario.v1":
+        raise ValueError("unsupported keyboard repeat scenario schema")
+    if not isinstance(scenario.get("scenario"), str) or not scenario["scenario"]:
+        raise ValueError("scenario must have a nonempty name")
+    ticks = scenario.get("ticks_per_case")
+    release_tick = scenario.get("release_first_at_tick")
+    repress_tick = scenario.get("repress_first_at_tick")
+    if (
+        type(ticks) is not int
+        or type(release_tick) is not int
+        or type(repress_tick) is not int
+        or (ticks, release_tick, repress_tick) != (16, 8, 10)
+    ):
+        raise ValueError("driver requires ticks_per_case=16, release=8, repress=10")
+    raw_codes = scenario.get("codes")
+    if not isinstance(raw_codes, list) or len(raw_codes) < 2:
+        raise ValueError("codes must be an array with at least two entries")
+    codes: list[tuple[str, str, int]] = []
+    seen_keys: set[str] = set()
+    seen_symbols: set[str] = set()
+    seen_scans: set[int] = set()
+    for entry in raw_codes:
+        if not isinstance(entry, list) or len(entry) != 3:
+            raise ValueError(f"invalid code entry: {entry!r}")
+        key, symbol, scan = entry
+        for label, value in (("key", key), ("symbol", symbol)):
+            if (
+                not isinstance(value, str)
+                or not value
+                or not value.isascii()
+                or any(ch.isspace() for ch in value)
+            ):
+                raise ValueError(f"invalid {label} in code entry: {entry!r}")
+        if type(scan) is not int or not 1 <= scan <= 255:
+            raise ValueError(f"scan code must be an integer in 1..255: {entry!r}")
+        if key in seen_keys or symbol in seen_symbols or scan in seen_scans:
+            raise ValueError(f"duplicate entry in codes: {entry!r}")
+        seen_keys.add(key)
+        seen_symbols.add(symbol)
+        seen_scans.add(scan)
+        codes.append((key, symbol, scan))
+
+    def require_u32(value: object, name: str) -> int:
+        if type(value) is not int or not 0 <= value <= 0xFFFFFFFF:
+            raise ValueError(f"{name} must be a u32 integer")
+        return value
+
+    raw_pairs = scenario.get("pair_templates")
+    if not isinstance(raw_pairs, list) or not raw_pairs:
+        raise ValueError("pair_templates must be a nonempty array")
+    pair_templates = [
+        (
+            require_u32(item.get("frame"), "pair_templates.frame"),
+            require_u32(item.get("first_sequence"), "pair_templates.first_sequence"),
+            require_u32(item.get("second_sequence"), "pair_templates.second_sequence"),
+        )
+        for item in raw_pairs
+        if isinstance(item, dict)
+    ]
+    if len(pair_templates) != len(raw_pairs):
+        raise ValueError("each pair_templates entry must be an object")
+
+    raw_singles = scenario.get("single_cases")
+    if not isinstance(raw_singles, list) or not raw_singles:
+        raise ValueError("single_cases must be a nonempty array")
+    single_cases = [
+        (
+            require_u32(item.get("frame"), "single_cases.frame"),
+            require_u32(item.get("sequence"), "single_cases.sequence"),
+        )
+        for item in raw_singles
+        if isinstance(item, dict)
+    ]
+    if len(single_cases) != len(raw_singles):
+        raise ValueError("each single_cases entry must be an object")
+
+    scan_codes = [scan for _, _, scan in codes]
+    cases: list[tuple[int, list[tuple[int, int]]]] = []
+    for a, b in itertools.combinations(scan_codes, 2):
+        for frame, first_seq, second_seq in pair_templates:
+            cases.append((frame, [(a, first_seq), (b, second_seq)]))
+    for scan in scan_codes:
+        for frame, seq in single_cases:
+            cases.append((frame, [(scan, seq)]))
+
+    if (
+        type(scenario.get("expected_cases")) is not int
+        or scenario["expected_cases"] != len(cases)
+    ):
+        raise ValueError("expected_cases does not match scenario case count")
+    if (
+        type(scenario.get("expected_frames")) is not int
+        or scenario["expected_frames"] != len(cases) * ticks
+    ):
+        raise ValueError("expected_frames does not match scenario frame count")
+    return codes, cases, ticks
+
+
+def golden_record(
+    repo: Path, scenario_path: Path, scenario: dict, output: str, count: int
+) -> dict:
+    return {
+        "schema": "generals.keyboard_repeat.cpp_golden.v1",
+        "scenario": scenario["scenario"],
+        "scenario_sha256": sha256(scenario_path.read_bytes()),
+        "cpp_source_sha256": sha256((repo / CPP).read_bytes()),
+        "cpp_header_sha256": sha256((repo / CPP_HEADER).read_bytes()),
+        "cases": count,
+        "cpp_output_sha256": sha256(output.encode("utf-8")),
+    }
+
+
+def first_difference(
+    expected: list[str],
+    actual: list[str],
+    cases: list[tuple[int, list[tuple[int, int]]]],
+    ticks: int,
+) -> str | None:
+    for index, (a, b) in enumerate(itertools.zip_longest(expected, actual)):
+        if a != b:
+            case_idx = index // ticks
+            fixture = cases[case_idx] if case_idx < len(cases) else "<extra>"
+            return f"case={case_idx} tick={index % ticks} fixture={fixture} C++={a} Rust={b}"
+    return None
+
+
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo-root", type=Path, default=ROOT)
+    parser.add_argument("--cxx", default="c++")
+    parser.add_argument("--rustc", default="rustc")
+    parser.add_argument("--scenario", type=Path, default=Path(DEFAULT_SCENARIO))
+    parser.add_argument("--golden", type=Path, default=Path(DEFAULT_GOLDEN))
+    parser.add_argument(
+        "--update-golden",
+        action="store_true",
+        help="replace the pinned C++ digest after reviewing source/fixture drift",
+    )
     args = parser.parse_args()
-    cpp, rust = sources(args.repo_root)
+    repo = args.repo_root.resolve()
+    scenario_path = args.scenario if args.scenario.is_absolute() else repo / args.scenario
+    golden_path = args.golden if args.golden.is_absolute() else repo / args.golden
+    scenario = json.loads(scenario_path.read_text())
+    codes, cases, ticks = load_scenario(scenario)
+
+    cpp, rust = sources(repo)
     to_scan = (
         "fn to_scan(key:KeyCode)->u8 { match key {"
-        + "".join(f"KeyCode::{key}=>{code}," for key, _, code in CODES)
+        + "".join(f"KeyCode::{key}=>{code}," for key, _, code in codes)
         + "KeyCode::Unknown=>0} }"
     )
     from_scan = (
         "fn from_scan(code:u8)->KeyCode { match code {"
-        + "".join(f"{code}=>KeyCode::{key}," for key, _, code in CODES)
+        + "".join(f"{code}=>KeyCode::{key}," for key, _, code in codes)
         + '_=>panic!("unknown fixture code")} }'
     )
-    header = (
-        args.repo_root / "GeneralsMD/Code/GameEngine/Include/GameClient/Keyboard.h"
-    ).read_text()
+    header = (repo / CPP_HEADER).read_text()
     delay = int(re.search(r"KEY_REPEAT_DELAY\s*=\s*(\d+)", header).group(1))
-    rust_source = (args.repo_root / RUST).read_text()
+    rust_source = (repo / RUST).read_text()
     rust_delay = int(
         re.search(r"pub const KEY_REPEAT_DELAY: u32 = (\d+)", rust_source).group(1)
     )
@@ -254,24 +312,9 @@ def main() -> None:
     )
     mapping_assertions = "".join(
         f"assert_eq!(KeyCode::{key}.repeat_scan_code(),Some({code}));"
-        for key, _, code in CODES
+        for key, _, code in codes
     )
     rust = rust.replace("fn main() {", "fn main() {" + mapping_assertions, 1)
-    codes = [code for _, _, code in CODES]
-    cases = []
-    for a, b in itertools.combinations(codes, 2):
-        cases.append((10, [(a, 0), (b, 0)]))
-        cases.append((10, [(a, 10), (b, 0)]))
-    for code in codes:
-        for frame, seq in [
-            (0, 0),
-            (9, 0),
-            (10, 0),
-            (0xFFFFFFFF, 0xFFFFFFF5),
-            (0, 0xFFFFFFF6),
-            (3, 0xFFFFFFF0),
-        ]:
-            cases.append((frame, [(code, seq)]))
     data = "".join(
         f"{frame} {len(keys)} " + " ".join(f"{key} {seq}" for key, seq in keys) + "\n"
         for frame, keys in cases
@@ -280,43 +323,64 @@ def main() -> None:
         tmp = Path(tmp)
         (tmp / "original.cpp").write_text(cpp_prefix + cpp + CPP_MAIN)
         (tmp / "port.rs").write_text(rust + to_scan + from_scan)
-        subprocess.run(
+        run(
             [
-                "clang++",
+                args.cxx,
                 "-std=c++17",
+                "-O0",
                 str(tmp / "original.cpp"),
                 "-o",
                 str(tmp / "original"),
-            ],
-            check=True,
+            ]
         )
-        subprocess.run(
+        run(
             [
-                "rustc",
+                args.rustc,
                 "--edition=2024",
                 "-Awarnings",
                 str(tmp / "port.rs"),
                 "-o",
                 str(tmp / "port"),
-            ],
-            check=True,
+            ]
         )
-        original = subprocess.check_output(
-            [str(tmp / "original")], input=data, text=True
-        ).splitlines()
-        port = subprocess.check_output(
-            [str(tmp / "port")], input=data, text=True
-        ).splitlines()
-        if original != port:
-            for index, (a, b) in enumerate(itertools.zip_longest(original, port)):
-                if a != b:
-                    raise SystemExit(
-                        f"FAIL case={index // 16} tick={index % 16} fixture={cases[index // 16]} C++={a} Rust={b}"
-                    )
+        cpp_output = run([str(tmp / "original")], input_text=data)
+        original = cpp_output.splitlines()
+        if len(original) != len(cases) * ticks:
+            raise AssertionError(
+                f"C++ producer returned {len(original)} frames, expected {len(cases) * ticks}"
+            )
+        digest = golden_record(repo, scenario_path, scenario, cpp_output, len(cases))
+        if not args.update_golden:
+            golden = json.loads(golden_path.read_text())
+            if golden != digest:
+                differing = [key for key in digest if golden.get(key) != digest[key]] + [
+                    key for key in golden if key not in digest
+                ]
+                raise AssertionError(
+                    f"C++ golden digest mismatch: {', '.join(differing)}; "
+                    "review drift before --update-golden"
+                )
+        port = run([str(tmp / "port")], input_text=data).splitlines()
+        if difference := first_difference(original, port, cases, ticks):
+            print(f"FAIL {difference}")
+            return 1
+
+        # Drop the emitted repeat key at the observer to exercise the comparator.
+        mutated = run([str(tmp / "port"), "drop-repeat"], input_text=data).splitlines()
+        if first_difference(original, mutated, cases, ticks) is None:
+            raise AssertionError("negative control failed to detect dropped repeat key")
+
+    if args.update_golden:
+        golden_path.parent.mkdir(parents=True, exist_ok=True)
+        golden_path.write_text(json.dumps(digest, indent=2) + "\n")
+        print(f"Updated C++ golden digest: {golden_path}")
+
     print(
-        f"PASS {len(cases)} prepared-state cases, {len(original)} repeat frames; OS ingestion and message delivery not verified"
+        f"PASS {len(cases)} prepared-state cases, {len(original)} repeat frames; "
+        "negative control detected; OS ingestion and message delivery not verified"
     )
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -3,8 +3,10 @@ use std::env;
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
 
-    let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap();
-    let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
+    let target_os =
+        env::var("CARGO_CFG_TARGET_OS").expect("CARGO_CFG_TARGET_OS must be set by Cargo");
+    let target_arch =
+        env::var("CARGO_CFG_TARGET_ARCH").expect("CARGO_CFG_TARGET_ARCH must be set by Cargo");
 
     println!("cargo:rustc-env=TARGET_OS={}", target_os);
     println!("cargo:rustc-env=TARGET_ARCH={}", target_arch);

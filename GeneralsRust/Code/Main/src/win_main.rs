@@ -17,6 +17,7 @@ use winit::{
     self,
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
     event_loop::EventLoop,
+    monitor::MonitorHandle,
     window::{Fullscreen, Window, WindowAttributes, WindowLevel},
 };
 
@@ -49,78 +50,23 @@ pub fn create_host_event_loop(headless: bool) -> Result<EventLoop<()>> {
 }
 
 
+/// Compute a centered physical startup position for a logical window size on
+/// `monitor`, converting logical dimensions using `monitor.scale_factor()`.
+/// Returns `None` when no primary monitor is available (headless/Wayland) so
+/// the OS keeps its default placement.
 pub fn centered_startup_position(
-    _event_loop: &EventLoop<()>,
+    monitor: Option<&MonitorHandle>,
     width: u32,
     height: u32,
 ) -> Option<PhysicalPosition<i32>> {
-    let (origin_x, origin_y, screen_w, screen_h) = primary_screen_geometry();
+    let monitor = monitor?;
     Some(centered_startup_position_from_monitor(
-        PhysicalPosition::new(origin_x, origin_y),
-        winit::dpi::PhysicalSize::new(screen_w, screen_h),
+        monitor.position(),
+        monitor.size(),
+        monitor.scale_factor(),
         width,
         height,
     ))
-}
-
-fn primary_screen_geometry() -> (i32, i32, u32, u32) {
-    #[cfg(target_os = "macos")]
-    {
-        #[repr(C)]
-        struct CGPoint {
-            x: f64,
-            y: f64,
-        }
-        #[repr(C)]
-        struct CGSize {
-            width: f64,
-            height: f64,
-        }
-        #[repr(C)]
-        struct CGRect {
-            origin: CGPoint,
-            size: CGSize,
-        }
-        #[link(name = "CoreGraphics", kind = "framework")]
-        // SAFETY: CoreGraphics C ABI declared with correct signatures;
-        // calls below pass no pointers that outlive the expression.
-        unsafe extern "C" {
-            fn CGMainDisplayID() -> u32;
-            fn CGDisplayBounds(display: u32) -> CGRect;
-        }
-        // SAFETY: CGMainDisplayID/CGDisplayBounds are thread-safe
-        // queries returning values by copy; CGRect layout matches
-        // the repr(C) mirror above.
-        unsafe {
-            let bounds = CGDisplayBounds(CGMainDisplayID());
-            return (
-                bounds.origin.x as i32,
-                bounds.origin.y as i32,
-                bounds.size.width.max(1.0) as u32,
-                bounds.size.height.max(1.0) as u32,
-            );
-        }
-    }
-    #[cfg(target_os = "windows")]
-    {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN,
-        };
-        // SAFETY: GetSystemMetrics takes an index and returns i32;
-        // SM_CXSCREEN/SM_CYSCREEN indices are documented constants.
-        unsafe {
-            return (
-                0,
-                0,
-                GetSystemMetrics(SM_CXSCREEN).max(1) as u32,
-                GetSystemMetrics(SM_CYSCREEN).max(1) as u32,
-            );
-        }
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    {
-        (0, 0, 1920, 1080)
-    }
 }
 
 pub fn startup_window_attributes(
@@ -175,15 +121,23 @@ pub fn startup_headless_window_attributes(width: u32, height: u32) -> WindowAttr
         .with_visible(false)
 }
 
-fn centered_startup_position_from_monitor(
+pub(crate) fn centered_startup_position_from_monitor(
     monitor_position: PhysicalPosition<i32>,
-    monitor_size: winit::dpi::PhysicalSize<u32>,
+    monitor_size: PhysicalSize<u32>,
+    scale_factor: f64,
     width: u32,
     height: u32,
 ) -> PhysicalPosition<i32> {
+    let scale_factor = if winit::dpi::validate_scale_factor(scale_factor) {
+        scale_factor
+    } else {
+        1.0
+    };
+    let window_size =
+        LogicalSize::new(width as f64, height as f64).to_physical::<u32>(scale_factor);
     PhysicalPosition::new(
-        monitor_position.x + ((monitor_size.width as i32 - width as i32) / 2),
-        monitor_position.y + ((monitor_size.height as i32 - height as i32) / 2),
+        monitor_position.x + ((monitor_size.width as i32 - window_size.width as i32) / 2),
+        monitor_position.y + ((monitor_size.height as i32 - window_size.height as i32) / 2),
     )
 }
 
@@ -192,7 +146,8 @@ fn centered_startup_position_from_monitor(
 mod tests {
     use super::{
         DEFAULT_XRESOLUTION, DEFAULT_YRESOLUTION, STARTUP_WINDOW_TITLE,
-        centered_startup_position_from_monitor, startup_window_attributes,
+        centered_startup_position, centered_startup_position_from_monitor,
+        startup_window_attributes,
     };
     use crate::command_line;
     use winit::{
@@ -219,10 +174,50 @@ mod tests {
         let helper_centered = centered_startup_position_from_monitor(
             PhysicalPosition::new(10, 20),
             PhysicalSize::new(1920, 1080),
+            1.0,
             DEFAULT_XRESOLUTION as u32,
             DEFAULT_YRESOLUTION as u32,
         );
         assert_eq!(helper_centered, centered);
+    }
+
+    #[test]
+    fn centered_startup_position_scales_logical_size_for_hidpi() {
+        // 3024x1964 physical (1512x982 logical @ 2x) with 800x600 logical (1600x1200 physical)
+        assert_eq!(
+            centered_startup_position_from_monitor(
+                PhysicalPosition::new(20, 40),
+                PhysicalSize::new(3024, 1964),
+                2.0,
+                DEFAULT_XRESOLUTION as u32,
+                DEFAULT_YRESOLUTION as u32,
+            ),
+            PhysicalPosition::new(732, 422),
+        );
+        assert_eq!(
+            centered_startup_position(None, DEFAULT_XRESOLUTION as u32, DEFAULT_YRESOLUTION as u32),
+            None,
+        );
+        assert_eq!(
+            centered_startup_position_from_monitor(
+                PhysicalPosition::new(10, 20),
+                PhysicalSize::new(1920, 1080),
+                0.0,
+                DEFAULT_XRESOLUTION as u32,
+                DEFAULT_YRESOLUTION as u32,
+            ),
+            PhysicalPosition::new(570, 260),
+        );
+        assert_eq!(
+            centered_startup_position_from_monitor(
+                PhysicalPosition::new(10, 20),
+                PhysicalSize::new(1920, 1080),
+                f64::NAN,
+                DEFAULT_XRESOLUTION as u32,
+                DEFAULT_YRESOLUTION as u32,
+            ),
+            PhysicalPosition::new(570, 260),
+        );
     }
 
     #[test]

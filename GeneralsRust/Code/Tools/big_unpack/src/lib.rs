@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 use anyhow::{Context, Result, anyhow};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};

@@ -59,7 +59,10 @@ fn assert_shock_acceleration(world: &GameLogic, expected: Vec3) {
     // damage admission is pending acceleration; velocity changes only in the
     // next Physics Euler phase.
     let actual = world.objects[&VICTIM].physics_accel;
-    assert!((actual - expected).length() < 0.001, "expected {expected:?}, got {actual:?}");
+    assert!(
+        (actual - expected).length() < 0.001,
+        "expected {expected:?}, got {actual:?}"
+    );
 }
 
 #[test]
@@ -83,7 +86,10 @@ fn owned_area_uses_strict_componentwise_epsilon_for_shock_direction() {
     // Equality on either horizontal component is outside the guard; test both signs.
     for (offset, expected) in [
         (Vec3::new(0.0001, 0.0, 0.0), Vec3::new(39.999, 39.999, 0.0)),
-        (Vec3::new(0.0, 0.0, -0.0001), Vec3::new(0.0, 39.999, -39.999)),
+        (
+            Vec3::new(0.0, 0.0, -0.0001),
+            Vec3::new(0.0, 39.999, -39.999),
+        ),
         (Vec3::new(0.0, -0.0001, 0.0), Vec3::new(0.0, 39.999, 0.0)),
     ] {
         let mut owner = world(offset);
@@ -120,9 +126,8 @@ fn battle_bus_second_life_consumes_one_logic_rng_draw_like_cpp() {
         .unwrap();
 
     let before_seed = world.logic_random.snapshot().seed_words();
-    let expected_rng = game_engine::common::random_value::SessionRandom::from_state(
-        world.logic_random.snapshot(),
-    );
+    let expected_rng =
+        game_engine::common::random_value::SessionRandom::from_state(world.logic_random.snapshot());
     let _ = expected_rng.next_int(1, 1);
     let expected_seed = expected_rng.snapshot().seed_words();
 
@@ -141,8 +146,14 @@ fn battle_bus_second_life_consumes_one_logic_rng_draw_like_cpp() {
     assert!(!res.destroyed);
     assert!(world.objects[&VICTIM].armor_set_second_life);
     let after_seed = world.logic_random.snapshot().seed_words();
-    assert_ne!(after_seed, before_seed, "UndeadBody::startSecondLife must advance logic_random");
-    assert_eq!(after_seed, expected_seed, "must consume exactly one GameLogicRandomValue(1, total) draw");
+    assert_ne!(
+        after_seed, before_seed,
+        "UndeadBody::startSecondLife must advance logic_random"
+    );
+    assert_eq!(
+        after_seed, expected_seed,
+        "must consume exactly one GameLogicRandomValue(1, total) draw"
+    );
 }
 
 #[test]
@@ -180,11 +191,17 @@ fn stationary_rider_change_kill_pilot_evacuates_scuttles_and_kills_rider() {
         )
         .unwrap()
         .unwrap();
-    assert!(!res.destroyed, "stationary bike is scuttled, not immediately destroyed");
+    assert!(
+        !res.destroyed,
+        "stationary bike is scuttled, not immediately destroyed"
+    );
     assert!(world.objects[&VICTIM].rider_change.is_scuttled());
     assert!(world.objects[&VICTIM].occupants.is_empty());
     assert!(
-        world.objects.get(&rider_id).is_none_or(|r| r.status.effectively_dead || r.status.destroyed),
+        world
+            .objects
+            .get(&rider_id)
+            .is_none_or(|r| r.status.effectively_dead || r.status.destroyed),
         "evacuated rider must be killed by KillPilot"
     );
     assert!(res.actual_damage_dealt > 0.0);
@@ -256,7 +273,6 @@ fn highlander_pre_damage_clamp_applies_to_special_branches() {
     assert!((world.objects[&VICTIM].subdual_damage - 9.0).abs() < 1e-3);
 }
 
-
 #[test]
 fn enhanced_near_miss_shakes_infantry_without_damage_and_classic_ignores_it() {
     use generals_sim::world_rules::MotionRules;
@@ -275,7 +291,10 @@ fn enhanced_near_miss_shakes_infantry_without_damage_and_classic_ignores_it() {
         soldier.physics_accel
     };
     let push = shaken(MotionRules::Enhanced, KindOf::Infantry);
-    assert!(push.x > 0. && push.y > 0. && push.z == 0., "outward and up: {push:?}");
+    assert!(
+        push.x > 0. && push.y > 0. && push.z == 0.,
+        "outward and up: {push:?}"
+    );
     assert!(push.length() < 40., "weaker than a direct shock");
     assert_eq!(shaken(MotionRules::Classic, KindOf::Infantry), Vec3::ZERO);
     assert_eq!(shaken(MotionRules::Enhanced, KindOf::Vehicle), Vec3::ZERO);
@@ -288,7 +307,9 @@ use generals_sim::world_rules::MotionRules;
 
 fn shelter_blast(world: &mut GameLogic, shooter: ObjectId) {
     let event = shelter_event(shooter);
-    world.apply_owned_combat_damage_with_effects(&event, &mut Default::default()).unwrap();
+    world
+        .apply_owned_combat_damage_with_effects(&event, &mut Default::default())
+        .unwrap();
 }
 
 fn shelter_event(shooter: ObjectId) -> DamageEvent {
@@ -330,14 +351,24 @@ fn enhanced_buildings_shelter_bodies_behind_them_and_classic_keeps_open_blasts()
         let open = spawn(&mut world, "Tank", Vec3::new(8., 0., 0.));
         let hidden = spawn(&mut world, "Tank", Vec3::new(-8., 0., 0.));
         spawn(&mut world, "Shelter", Vec3::new(-4., 0., 0.));
-        world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        world
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
         shelter_blast(&mut world, shooter);
         taken.push((400. - health(&world, open), 400. - health(&world, hidden)));
     }
-    let [(classic_open, classic_hidden), (open, hidden)] = taken[..] else { unreachable!() };
-    assert!(classic_open > 0. && classic_open == classic_hidden, "Classic ignores cover: {taken:?}");
+    let [(classic_open, classic_hidden), (open, hidden)] = taken[..] else {
+        unreachable!()
+    };
+    assert!(
+        classic_open > 0. && classic_open == classic_hidden,
+        "Classic ignores cover: {taken:?}"
+    );
     assert_eq!(open, classic_open, "an exposed body takes the full blast");
-    assert!(hidden > 0. && hidden < 0.5 * open, "cover soaks most of it: {taken:?}");
+    assert!(
+        hidden > 0. && hidden < 0.5 * open,
+        "cover soaks most of it: {taken:?}"
+    );
 }
 
 #[test]
@@ -348,7 +379,9 @@ fn enhanced_structures_remember_which_side_a_blast_broke() {
         let shooter = spawn(&mut world, "Rifleman", Vec3::new(0., 0., 40.));
         // The blast lands on the shelter's +X side.
         let shelter = spawn(&mut world, "Shelter", Vec3::new(-4., 0., 0.));
-        world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        world
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
         shelter_blast(&mut world, shooter);
         let sections = world.host_object(shelter).unwrap().section_damage;
         if rules.enhanced() {
@@ -359,7 +392,11 @@ fn enhanced_structures_remember_which_side_a_blast_broke() {
         }
     }
     assert_eq!(weakened_side(&[0.; 4]), None);
-    assert_eq!(weakened_side(&[3., 3., 2., 2.]), None, "evenly battered walls set no side");
+    assert_eq!(
+        weakened_side(&[3., 3., 2., 2.]),
+        None,
+        "evenly battered walls set no side"
+    );
 }
 
 #[test]
@@ -373,14 +410,21 @@ fn blast_load_fells_exposed_trees_outward_and_spares_sheltered_or_distant_trees(
     let hidden = spawn(&mut world, "Tree", -Vec3::X * 8.);
     let far = spawn(&mut world, "Tree", Vec3::Z * 16.);
     spawn(&mut world, "Shelter", -Vec3::X * 4.);
-    world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+    world
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
     shelter_blast(&mut world, shooter);
     let fall = |id| world.objects[&id].topple_data.as_ref().unwrap();
     assert_eq!(fall(open).state, HostToppleState::Falling);
     assert!(fall(open).dir_x > 0.99 && fall(near).dir_y < -0.99);
     assert!(fall(near).angular_velocity > fall(open).angular_velocity);
     for id in [hidden, far] {
-        assert!(world.objects[&id].topple_data.as_ref().is_none_or(|t| t.is_able_to_be_toppled()));
+        assert!(
+            world.objects[&id]
+                .topple_data
+                .as_ref()
+                .is_none_or(|t| t.is_able_to_be_toppled())
+        );
         assert_eq!(health(&world, id), 50.);
     }
     for _ in 0..90 {
@@ -391,7 +435,10 @@ fn blast_load_fells_exposed_trees_outward_and_spares_sheltered_or_distant_trees(
     for id in [open, near] {
         let tree = &world.objects[&id];
         assert!(tree.is_alive());
-        assert_eq!(tree.topple_data.as_ref().unwrap().state, HostToppleState::Down);
+        assert_eq!(
+            tree.topple_data.as_ref().unwrap().state,
+            HostToppleState::Down
+        );
     }
 }
 
@@ -403,30 +450,71 @@ fn optimized_tree_blast_uses_world_cover_and_vertical_distance() {
     let mut world = consequence_world(MotionRules::Enhanced);
     let shooter = spawn(&mut world, "Rifleman", Vec3::Z * 40.);
     spawn(&mut world, "Shelter", -Vec3::X * 4.);
-    world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+    world
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
     let mut visual = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
     let trees = visual.tree_buffer_mut();
     trees.set_bounds(TreeRegion2D::new(glam::Vec2::ZERO, glam::Vec2::splat(500.)));
     let center = Vec3::new(CENTER.x, CENTER.z, CENTER.y);
-    for (id, offset) in [(1, Vec3::Y * 6.), (2, -Vec3::X * 8.),
-                         (3, Vec3::Z * 30.), (4, Vec3::X * 14.)] {
-        trees.add_tree(id, center + offset, 1., 0., 0., TreeModuleData {
-            model_name: "Fir".into(), texture_name: "FirT".into(), do_topple: true,
-            ..Default::default()
-        }, TreeSphere { center: Vec3::ZERO, radius: 3. }).unwrap();
+    for (id, offset) in [
+        (1, Vec3::Y * 6.),
+        (2, -Vec3::X * 8.),
+        (3, Vec3::Z * 30.),
+        (4, Vec3::X * 14.),
+    ] {
+        trees
+            .add_tree(
+                id,
+                center + offset,
+                1.,
+                0.,
+                0.,
+                TreeModuleData {
+                    model_name: "Fir".into(),
+                    texture_name: "FirT".into(),
+                    do_topple: true,
+                    ..Default::default()
+                },
+                TreeSphere {
+                    center: Vec3::ZERO,
+                    radius: 3.,
+                },
+            )
+            .unwrap();
     }
     let mut event = shelter_event(shooter);
-    let hit = |world: &mut GameLogic, visual: &mut game_client::terrain::terrain_visual::TerrainVisualImpl, event: &DamageEvent| {
-        world.apply_owned_combat_damage_with_effects(event, &mut crate::game_logic::ScriptPresentationEffects {
-            terrain: Some(visual), ..Default::default()
-        }).unwrap();
+    let hit = |world: &mut GameLogic,
+               visual: &mut game_client::terrain::terrain_visual::TerrainVisualImpl,
+               event: &DamageEvent| {
+        world
+            .apply_owned_combat_damage_with_effects(
+                event,
+                &mut crate::game_logic::ScriptPresentationEffects {
+                    terrain: Some(visual),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
     };
-    if let DamageEvent::Area { damage_type, .. } = &mut event { *damage_type = DamageType::Toxin; }
+    if let DamageEvent::Area { damage_type, .. } = &mut event {
+        *damage_type = DamageType::Toxin;
+    }
     hit(&mut world, &mut visual, &event);
-    assert!(visual.tree_buffer_mut().trees().iter().all(|t| t.topple_state == W3DToppleState::Upright));
+    assert!(
+        visual
+            .tree_buffer_mut()
+            .trees()
+            .iter()
+            .all(|t| t.topple_state == W3DToppleState::Upright)
+    );
     hit(&mut world, &mut visual, &shelter_event(shooter));
     let entries = visual.tree_buffer_mut().trees();
     assert_eq!(entries[0].topple_state, W3DToppleState::Falling);
     assert_eq!(entries[0].topple_direction, Vec3::Y);
-    assert!(entries[1..].iter().all(|t| t.topple_state == W3DToppleState::Upright));
+    assert!(
+        entries[1..]
+            .iter()
+            .all(|t| t.topple_state == W3DToppleState::Upright)
+    );
 }

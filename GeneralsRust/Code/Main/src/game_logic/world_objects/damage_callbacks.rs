@@ -23,13 +23,9 @@ impl GameLogic {
             return Ok(None);
         };
         let identity = self.live_draw_playback_identity(object);
-        let Some(definition) = object
-            .thing()
-            .template
-            .receiving_object_definition
-            .as_ref() else {
-                return Ok(None);
-            };
+        let Some(definition) = object.thing().template.receiving_object_definition.as_ref() else {
+            return Ok(None);
+        };
         let callbacks: Vec<_> = definition
             .behavior_modules
             .iter()

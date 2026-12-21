@@ -1,4 +1,5 @@
 #![cfg_attr(test, cfg(feature = "internal"))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 #![allow(unexpected_cfgs)]
 //! # LZH Compression Library
 //!

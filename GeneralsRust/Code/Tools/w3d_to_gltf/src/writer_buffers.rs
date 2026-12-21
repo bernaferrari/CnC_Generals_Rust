@@ -9,7 +9,7 @@ pub(crate) fn push_view_json(
     let views = root
         .get_mut("bufferViews")
         .and_then(|v| v.as_array_mut())
-        .unwrap();
+        .expect("glTF root must contain a bufferViews array");
     views.push(json!({ "buffer": buffer, "byteOffset": byte_offset, "byteLength": byte_length }));
     views.len() - 1
 }
@@ -24,7 +24,7 @@ pub(crate) fn push_view_json_with_target(
     let views = root
         .get_mut("bufferViews")
         .and_then(|v| v.as_array_mut())
-        .unwrap();
+        .expect("glTF root must contain a bufferViews array");
     views.push(json!({ "buffer": buffer, "byteOffset": byte_offset, "byteLength": byte_length, "target": target }));
     views.len() - 1
 }
@@ -41,7 +41,7 @@ pub(crate) fn push_accessor_vec2_json(root: &mut JsonValue, view: usize, count: 
     let accessors = root
         .get_mut("accessors")
         .and_then(|v| v.as_array_mut())
-        .unwrap();
+        .expect("glTF root must contain an accessors array");
     accessors
         .push(json!({ "bufferView": view, "componentType": 5126, "count": count, "type": "VEC2" }));
     accessors.len() - 1
@@ -55,7 +55,7 @@ pub(crate) fn push_accessor_scalar_u32_json(
     let accessors = root
         .get_mut("accessors")
         .and_then(|v| v.as_array_mut())
-        .unwrap();
+        .expect("glTF root must contain an accessors array");
     accessors.push(
         json!({ "bufferView": view, "componentType": 5125, "count": count, "type": "SCALAR" }),
     );
@@ -70,7 +70,7 @@ pub(crate) fn push_accessor_scalar_u16_json(
     let accessors = root
         .get_mut("accessors")
         .and_then(|v| v.as_array_mut())
-        .unwrap();
+        .expect("glTF root must contain an accessors array");
     accessors.push(
         json!({ "bufferView": view, "componentType": 5123, "count": count, "type": "SCALAR" }),
     );
@@ -81,7 +81,7 @@ pub(crate) fn push_accessor_vec4_u16_json(root: &mut JsonValue, view: usize, cou
     let accessors = root
         .get_mut("accessors")
         .and_then(|v| v.as_array_mut())
-        .unwrap();
+        .expect("glTF root must contain an accessors array");
     accessors
         .push(json!({ "bufferView": view, "componentType": 5123, "count": count, "type": "VEC4" }));
     accessors.len() - 1
@@ -91,7 +91,7 @@ pub(crate) fn push_accessor_vec4_f32_json(root: &mut JsonValue, view: usize, cou
     let accessors = root
         .get_mut("accessors")
         .and_then(|v| v.as_array_mut())
-        .unwrap();
+        .expect("glTF root must contain an accessors array");
     accessors
         .push(json!({ "bufferView": view, "componentType": 5126, "count": count, "type": "VEC4" }));
     accessors.len() - 1
@@ -101,7 +101,7 @@ pub(crate) fn push_accessor_mat4_f32_json(root: &mut JsonValue, view: usize, cou
     let accessors = root
         .get_mut("accessors")
         .and_then(|v| v.as_array_mut())
-        .unwrap();
+        .expect("glTF root must contain an accessors array");
     accessors
         .push(json!({ "bufferView": view, "componentType": 5126, "count": count, "type": "MAT4" }));
     accessors.len() - 1
@@ -116,7 +116,7 @@ pub(crate) fn push_accessor_vec3_json_with_bounds(
     let accessors = root
         .get_mut("accessors")
         .and_then(|v| v.as_array_mut())
-        .unwrap();
+        .expect("glTF root must contain an accessors array");
     let mut acc =
         json!({ "bufferView": view, "componentType": 5126, "count": count, "type": "VEC3" });
     if let Some((min, max)) = minmax {
@@ -137,7 +137,7 @@ pub(crate) fn push_accessor_scalar_f32_json(
     let accessors = root
         .get_mut("accessors")
         .and_then(|v| v.as_array_mut())
-        .unwrap();
+        .expect("glTF root must contain an accessors array");
     accessors.push(
         json!({ "bufferView": view, "componentType": 5126, "count": count, "type": "SCALAR" }),
     );
@@ -154,7 +154,7 @@ pub(crate) fn push_accessor_scalar_f32_with_bounds(
     let accessors = root
         .get_mut("accessors")
         .and_then(|v| v.as_array_mut())
-        .unwrap();
+        .expect("glTF root must contain an accessors array");
     accessors.push(json!({
         "bufferView": view,
         "componentType": 5126,

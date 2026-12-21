@@ -22,7 +22,9 @@ impl HeightMapEdit {
         if width <= 0 || height <= 0 || border_size < 0 {
             return Err(SaveMapError::InvalidInput);
         }
-        if border_size * 2 >= width || border_size * 2 >= height {
+        if i64::from(border_size) * 2 >= i64::from(width)
+            || i64::from(border_size) * 2 >= i64::from(height)
+        {
             return Err(SaveMapError::InvalidInput);
         }
         let size = (width as usize)
@@ -112,11 +114,16 @@ impl HeightMapEdit {
         }
         cur.read_exact(&mut i32buf)
             .map_err(|_| SaveMapError::InvalidInput)?;
-        let payload_len = i32::from_le_bytes(i32buf) as usize;
-        let pos = cur.position() as usize;
-        let payload = bytes
-            .get(4 + pos..4 + pos + payload_len)
+        let payload_len =
+            usize::try_from(i32::from_le_bytes(i32buf)).map_err(|_| SaveMapError::InvalidInput)?;
+        let pos = usize::try_from(cur.position()).map_err(|_| SaveMapError::InvalidInput)?;
+        let start = 4usize
+            .checked_add(pos)
             .ok_or(SaveMapError::InvalidInput)?;
+        let end = start
+            .checked_add(payload_len)
+            .ok_or(SaveMapError::InvalidInput)?;
+        let payload = bytes.get(start..end).ok_or(SaveMapError::InvalidInput)?;
         parse_heightmap_payload(payload)
     }
 }
@@ -125,26 +132,30 @@ fn parse_heightmap_payload(payload: &[u8]) -> Result<HeightMapEdit, SaveMapError
     if payload.len() < 20 {
         return Err(SaveMapError::InvalidInput);
     }
-    let width = i32::from_le_bytes(payload[0..4].try_into().unwrap());
-    let height = i32::from_le_bytes(payload[4..8].try_into().unwrap());
-    let border_size = i32::from_le_bytes(payload[8..12].try_into().unwrap());
-    let num_borders = i32::from_le_bytes(payload[12..16].try_into().unwrap());
+    let read_i32 = |offset: usize| -> Result<i32, SaveMapError> {
+        let end = offset.checked_add(4).ok_or(SaveMapError::InvalidInput)?;
+        let slice = payload.get(offset..end).ok_or(SaveMapError::InvalidInput)?;
+        let bytes: [u8; 4] = slice.try_into().map_err(|_| SaveMapError::InvalidInput)?;
+        Ok(i32::from_le_bytes(bytes))
+    };
+    let width = read_i32(0)?;
+    let height = read_i32(4)?;
+    let border_size = read_i32(8)?;
+    let num_borders = read_i32(12)?;
     if num_borders < 0 {
         return Err(SaveMapError::InvalidInput);
     }
     let border_bytes = (num_borders as usize)
         .checked_mul(8)
         .ok_or(SaveMapError::InvalidInput)?;
-    let data_size_off = 16 + border_bytes;
-    if payload.len() < data_size_off + 4 {
-        return Err(SaveMapError::InvalidInput);
-    }
-    let data_size = i32::from_le_bytes(
-        payload[data_size_off..data_size_off + 4]
-            .try_into()
-            .unwrap(),
-    );
-    let samples = &payload[data_size_off + 4..];
+    let data_size_off = 16usize
+        .checked_add(border_bytes)
+        .ok_or(SaveMapError::InvalidInput)?;
+    let samples_off = data_size_off
+        .checked_add(4)
+        .ok_or(SaveMapError::InvalidInput)?;
+    let data_size = read_i32(data_size_off)?;
+    let samples = payload.get(samples_off..).ok_or(SaveMapError::InvalidInput)?;
     if data_size < 0 || samples.len() != data_size as usize {
         return Err(SaveMapError::InvalidInput);
     }

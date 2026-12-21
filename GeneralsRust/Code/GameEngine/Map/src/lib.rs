@@ -1,6 +1,7 @@
 //! Renderer-independent SAGE chunky-map byte decoding.
 //! C++: Common/System/DataChunk.cpp (TOC, scalar/string reads, parent chunks).
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
 mod chunks;
 mod heightmap;

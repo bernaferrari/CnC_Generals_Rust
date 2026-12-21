@@ -3,6 +3,8 @@
 //! bincode 3.0.0 is a stub that does not compile. 2.0.1 is the newest working
 //! release. `legacy()` matches bincode 1's fixed-int little-endian layout.
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 use serde::{Serialize, de::DeserializeOwned};
 
 pub type Error = Box<dyn std::error::Error + Send + Sync + 'static>;

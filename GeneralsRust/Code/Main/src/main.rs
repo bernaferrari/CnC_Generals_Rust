@@ -1,5 +1,6 @@
 #![allow(clippy::pedantic)]
 #![allow(clippy::nursery)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 #![allow(dead_code)]
 #![allow(unused_imports)]
 #![allow(unused_variables)]
@@ -410,14 +411,14 @@ async fn run_application(archive_images: Vec<generals_main::assets::archive::Arc
         generals_main::win_main::startup_headless_window_attributes(width, height)
     } else {
         let (is_windowed, is_fullscreen) = resolve_window_mode(&cmd_args);
-        let startup_position =
-            generals_main::win_main::centered_startup_position(&event_loop, width, height);
+        // Centering runs inside Event::Resumed once ActiveEventLoop::primary_monitor()
+        // is available, avoiding platform FFI before the event loop starts.
         generals_main::win_main::startup_window_attributes(
             width,
             height,
             is_windowed,
             is_fullscreen,
-            startup_position,
+            None,
         )
     };
 

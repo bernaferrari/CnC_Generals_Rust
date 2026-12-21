@@ -143,11 +143,9 @@ impl Dictionary {
         // Calculate hash
         let hash = self.calculate_hash(&pattern);
 
-        // Add position to hash chain
-        self.hash_table.entry(hash).or_default().push(pos);
-
-        // Limit hash chain length to prevent excessive memory usage
-        let chain = self.hash_table.get_mut(&hash).unwrap();
+        // Add position to hash chain and limit length to prevent excessive memory usage
+        let chain = self.hash_table.entry(hash).or_default();
+        chain.push(pos);
         if chain.len() > self.max_chain_length {
             chain.remove(0);
         }

@@ -64,7 +64,8 @@ fn moving_rider_kill_pilot_yields_to_the_receiving_world_before_its_tail() {
                         None,
                         &DamageHitContext::default(),
                     )
-                    .expect("owned RiderChange damage").expect("victim exists");
+                    .expect("owned RiderChange damage")
+                    .expect("victim exists");
                 assert!(result.destroyed);
             }
 
@@ -79,7 +80,10 @@ fn moving_rider_kill_pilot_yields_to_the_receiving_world_before_its_tail() {
             assert!(has(&second, "SecondRiderTransitionWitness"));
             assert!(!has(&second, "FirstRiderTransitionWitness"));
             for world in [&first, &second] {
-                let vehicle = world.objects.get(&id).expect("callback kept vehicle installed");
+                let vehicle = world
+                    .objects
+                    .get(&id)
+                    .expect("callback kept vehicle installed");
                 assert_eq!(vehicle.health.current, 0.0);
                 assert!(!vehicle.status.moving);
                 assert!(vehicle.target.is_none());

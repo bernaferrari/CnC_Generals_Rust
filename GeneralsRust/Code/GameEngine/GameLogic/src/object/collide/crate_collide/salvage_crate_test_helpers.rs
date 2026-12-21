@@ -36,6 +36,9 @@ impl Drop for Services {
                 OBJECT_REGISTRY.register_object(id, &object);
             }
         }
-        *player_list().write().expect("restore player list") = self.players.take().unwrap();
+        *player_list().write().expect("restore player list") = self
+            .players
+            .take()
+            .expect("saved player list present on Drop");
     }
 }

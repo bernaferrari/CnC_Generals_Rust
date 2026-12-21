@@ -1,0 +1,27 @@
+{
+  "schema": "generals.name_key_generator.scenario.v1",
+  "scenario": "collision_and_randomized_trace",
+  "prefix_operations": [
+    "L aaaaaaaaaaaaaaa",
+    "E AAaAAaaAAAAAAAA",
+    "L aaaaaaaaaaaaaaa",
+    "E aaaaaaaaaaaaaaa",
+    "R",
+    "E AAaAAaaAAAAAAAA",
+    "L aaaaaaaaaaaaaaa"
+  ],
+  "seed": 731,
+  "names": [
+    "aaaaaaaaaaaaaaa",
+    "AAaAAaaAAAAAAAA",
+    "",
+    "ControlBar.wnd:MoneyDisplay",
+    "ActiveShroudUpgrade"
+  ],
+  "indexed_name_prefix": "Object_",
+  "indexed_name_suffix": "_ModuleTag",
+  "indexed_name_count": 100,
+  "random_operations": 5000,
+  "reset_modulus": 101,
+  "expected_cases": 5007
+}
