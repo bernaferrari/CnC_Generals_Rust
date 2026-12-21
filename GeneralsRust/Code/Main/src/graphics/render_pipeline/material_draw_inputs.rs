@@ -25,43 +25,54 @@ impl FrozenMaterialDrawFrame {
         frame: &Arc<PresentationFrame>,
         client: &game_client::core::GameClient,
         host_epoch: u64,
-    ) -> Self {
-        let roster: HashSet<_> = frame
-            .direct_host_drawables
-            .iter()
-            .filter(|direct| direct.resident)
-            .filter(|direct| {
-                direct
+    ) -> (Self, Vec<FrozenDirectDrawableShroudState>) {
+        let mut shroud = Vec::with_capacity(frame.direct_host_drawables.len());
+        let mut values = game_engine::common::fast_hash::FxHashMap::default();
+        for direct in &frame.direct_host_drawables {
+            // A Drawable can outlive gameplay death. Only its binding and
+            // residency can establish which generation owns these values.
+            if !direct.resident
+                || direct
                     .object
                     .drawable_shroud
                     .direct_game_client_status()
-                    .is_some()
-            })
-            .map(|direct| direct.object.id.0)
-            .collect();
-        let values = client
-            .capture_presentation_material_opacities()
-            .into_iter()
-            .filter_map(|(key, opacity)| {
-                if key.host_epoch != host_epoch || !roster.contains(&key.object_id) {
-                    return None;
-                }
-                let current =
-                    client.presentation_direct_drawable_state(host_epoch, key.object_id)?;
-                (current.binding_key == key).then_some((
+                    .is_none()
+            {
+                continue;
+            }
+            let Some((state, opacity)) =
+                client.presentation_direct_draw_sample(host_epoch, direct.object.id.0)
+            else {
+                continue;
+            };
+            let key = state.binding_key;
+            shroud.push(FrozenDirectDrawableShroudState {
+                host_epoch: key.host_epoch,
+                object_id: direct.object.id,
+                drawable_id: key.drawable_id.0,
+                binding_generation: key.binding_generation,
+                scene_effectively_hidden: state.scene_effectively_hidden,
+                fully_obscured: state.fully_obscured,
+            });
+            // The ordinary material is already the default on every fresh input.
+            if let Some(opacity) = opacity.filter(|value| *value != 0.) {
+                values.insert(
                     key,
                     CompletedMaterialDraw {
                         opacity,
-                        scene_effectively_hidden: current.scene_effectively_hidden,
-                        fully_obscured: current.fully_obscured,
+                        scene_effectively_hidden: state.scene_effectively_hidden,
+                        fully_obscured: state.fully_obscured,
                     },
-                ))
-            })
-            .collect();
-        Self {
-            frame: Arc::downgrade(frame),
-            values,
+                );
+            }
         }
+        (
+            Self {
+                frame: Arc::downgrade(frame),
+                values,
+            },
+            shroud,
+        )
     }
 
     pub(super) fn apply_to_inputs(
@@ -70,7 +81,7 @@ impl FrozenMaterialDrawFrame {
         shroud: &HashMap<ObjectID, FrozenDirectDrawableShroudState>,
         inputs: &mut [UnitRenderInput],
     ) {
-        let matching_frame = self.frame.ptr_eq(&Arc::downgrade(frame));
+        let matching_frame = !self.values.is_empty() && self.frame.ptr_eq(&Arc::downgrade(frame));
         for input in inputs {
             // Missing/replaced bindings never inherit another owner's value.
             input.second_material_pass_opacity = 0.0;

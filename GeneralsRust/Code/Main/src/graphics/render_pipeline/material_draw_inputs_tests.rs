@@ -166,8 +166,9 @@ fn completed_receiver_material_reaches_main_inputs_and_refreshes_same_frozen_fra
         .downcast_mut::<game_client::drawable::BasicDrawable>()
         .unwrap();
     native.advance_material_draw(false, false);
-    let old = FrozenMaterialDrawFrame::capture(&frame, &client, 7);
+    let (old, frozen) = FrozenMaterialDrawFrame::capture(&frame, &client, 7);
     let shroud = sidecar(&client, observation.binding_key);
+    assert_eq!(frozen.as_slice(), &[shroud[&id]]);
     old.apply_to_inputs(&frame, &shroud, &mut inputs);
     assert_eq!(inputs[0].second_material_pass_opacity, 0.8);
     client
@@ -177,7 +178,7 @@ fn completed_receiver_material_reaches_main_inputs_and_refreshes_same_frozen_fra
         .downcast_mut::<game_client::drawable::BasicDrawable>()
         .unwrap()
         .advance_material_draw(false, false);
-    let current = FrozenMaterialDrawFrame::capture(&frame, &client, 7);
+    let (current, _) = FrozenMaterialDrawFrame::capture(&frame, &client, 7);
     current.apply_to_inputs(&frame, &shroud, &mut inputs);
     assert_eq!(inputs[0].second_material_pass_opacity, 0.8 * 0.8);
     // Earlier completed render input never tracks the live owner after capture.

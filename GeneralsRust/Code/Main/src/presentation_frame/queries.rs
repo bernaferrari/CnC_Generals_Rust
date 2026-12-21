@@ -413,12 +413,6 @@ impl PresentationFrame {
                 &direct.receiving_visual_draw_models,
             );
             input.apply_debris_model_override(direct.debris_model_override.as_deref());
-            input.template_decal_disabled = direct.object.shadow_type_bits
-                == crate::game_logic::host_enum_table_residual::SHADOW_DECAL
-                && direct
-                    .receiving_client_template
-                    .as_ref()
-                    .is_some_and(|template| template.has_only_shadowless_tree_draws());
         };
 
         // C++ StealthUpdate::changeVisualDisguise destroys/recreates the
@@ -439,6 +433,15 @@ impl PresentationFrame {
             }
         }
 
+        let mut shadows = super::shadow::ShadowCatalog::default();
+        let mut assemble = |object: &RenderableObject, direct| {
+            let mut input = make_input(object);
+            if let Some(row) = direct {
+                apply_direct(&mut input, row);
+            }
+            input.shadow = shadows.resolve(object, direct, input.presentation_opacity);
+            input
+        };
         let mut inputs = Vec::with_capacity(self.objects.len().max(residents.len()));
         for object in self.drawable_objects() {
             if object.engine_bridged {
@@ -451,14 +454,11 @@ impl PresentationFrame {
             if !mesh_allowed(object, false) {
                 continue;
             }
-            let mut input = make_input(object);
-            if let Some((visual, owned)) = residents.get_mut(&object.id) {
-                if let Some(direct) = visual {
-                    apply_direct(&mut input, direct);
-                }
+            let direct = residents.get_mut(&object.id).and_then(|(visual, owned)| {
                 *owned = true;
-            }
-            inputs.push(input);
+                *visual
+            });
+            inputs.push(assemble(object, direct));
         }
 
         for direct in &self.direct_host_drawables {
@@ -471,11 +471,7 @@ impl PresentationFrame {
             }
             *owned = true;
 
-            let mut input = make_input(&direct.object);
-            // Direct visual identity is frozen from immutable ThingTemplate /
-            // committed disguise state, never mutable Object template bookkeeping.
-            apply_direct(&mut input, direct);
-            inputs.push(input);
+            inputs.push(assemble(&direct.object, Some(direct)));
         }
         inputs
     }

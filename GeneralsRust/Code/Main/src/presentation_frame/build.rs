@@ -761,6 +761,7 @@ impl PresentationFrame {
             (&str, Option<&str>, u128),
             std::sync::Arc<[crate::assets::AuthoredDrawModel]>,
         > = game_engine::common::fast_hash::FxHashMap::default();
+        let mut named_decals = game_engine::common::fast_hash::FxHashMap::default();
         let mut shadow_type_cache: game_engine::common::fast_hash::FxHashMap<&str, u32> =
             game_engine::common::fast_hash::FxHashMap::default();
         let mut supply_drop_zone_cache: game_engine::common::fast_hash::FxHashMap<&str, bool> =
@@ -1055,7 +1056,7 @@ impl PresentationFrame {
             };
             let geom = obj.geometry_info();
             let (health_box_position, health_box_z_offset) = obj.health_box_anchor();
-            let renderable = RenderableObject::from(RenderableObjectData {
+            let mut renderable = RenderableObject::from(RenderableObjectData {
                 receiving_draw_models: template.receiving_draw_models(),
                 draw_playback_identity: Some(draw_identity),
                 id: obj.id,
@@ -1145,6 +1146,7 @@ impl PresentationFrame {
                 },
                 shadow_type_bits,
                 shadow_size_x: template.shadow_size_x,
+                shadow_receiver: Default::default(),
                 terrain_decal_type: obj.terrain_decal.decal_type,
                 terrain_decal_size: obj.terrain_decal.size,
                 terrain_decal_opacity: obj.presentation_terrain_decal_opacity(),
@@ -1611,6 +1613,30 @@ impl PresentationFrame {
             if renderable.drawable_hidden {
                 objects.push(renderable);
                 continue;
+            }
+            if shadow_type_bits != 0 {
+                use generals_sim::pathfinding::PathfindLayerEnum;
+                let layer = PathfindLayerEnum::from_u32(obj.pathfind_layer.into());
+                let layer_height = (layer != PathfindLayerEnum::Ground).then(|| {
+                    let terrain = crate::read_or_recover(logic.world_services.terrain());
+                    logic.pathfinding_system.grid.receiving_surface_height(
+                        &terrain, renderable.position, layer,
+                    )
+                });
+                let named = if shadow_type_bits == crate::game_logic::host_enum_table_residual::SHADOW_DECAL
+                    && template.shadow_texture.is_some()
+                {
+                    named_decals.entry(std::ptr::from_ref(template))
+                        .or_insert_with(|| super::shadow::ShadowDecal::from_template(template)).clone()
+                } else {
+                    None
+                };
+                renderable.shadow_receiver = super::shadow::ShadowReceiver {
+                    layer_height,
+                    slow_death: obj.slow_death.is_some(),
+                    contact_only: !renderable.shadows_enabled && obj.sinking_infantry_contact(shadow_type_bits),
+                    named,
+                };
             }
             let visual_template_str = direct_host_visual_template_str(obj);
             let visual_mesh_scale =

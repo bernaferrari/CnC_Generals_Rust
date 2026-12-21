@@ -235,6 +235,16 @@ impl DrawableState {
         host_epoch: u64,
         object_id: ObjectID,
     ) -> Option<PresentationDirectDrawableState> {
+        self.direct_drawable_sample(host_epoch, object_id).map(|(state, _)| state)
+    }
+
+    /// Resolve the guarded association once. A second observation of the same
+    /// Drawable can borrow it here without repeating all three index lookups.
+    pub(super) fn direct_drawable_sample(
+        &self,
+        host_epoch: u64,
+        object_id: ObjectID,
+    ) -> Option<(PresentationDirectDrawableState, &dyn Drawable)> {
         // Epoch zero belongs only to the legacy convenience ensure helper.
         // Main's direct host pipeline starts at one and is the only route that
         // may expose a renderable direct binding key.
@@ -258,11 +268,14 @@ impl DrawableState {
         }
         let scene_effectively_hidden = drawable.scene_effectively_hidden()?;
         let fully_obscured = drawable.fully_obscured_by_shroud()?;
-        Some(PresentationDirectDrawableState {
-            binding_key,
-            scene_effectively_hidden,
-            fully_obscured,
-        })
+        Some((
+            PresentationDirectDrawableState {
+                binding_key,
+                scene_effectively_hidden,
+                fully_obscured,
+            },
+            drawable.as_ref(),
+        ))
     }
 
     pub(super) fn presentation_direct_fully_obscured(&self, object_id: ObjectID) -> Option<bool> {

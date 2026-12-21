@@ -268,15 +268,16 @@ impl RenderPipeline {
     /// Replace completed Drawable material values at every render handoff.
     /// Reusing the frozen topology must never reuse an earlier Draw result.
     #[cfg(feature = "game_client")]
-    pub(crate) fn capture_material_draw_inputs(
+    pub(crate) fn capture_direct_draw_inputs(
         &mut self,
         frame: &Arc<crate::presentation_frame::PresentationFrame>,
         client: &game_client::core::GameClient,
         host_epoch: u64,
     ) {
-        self.frozen_material_draw = Some(material_draw_inputs::FrozenMaterialDrawFrame::capture(
-            frame, client, host_epoch,
-        ));
+        let (materials, shroud) =
+            material_draw_inputs::FrozenMaterialDrawFrame::capture(frame, client, host_epoch);
+        self.set_presentation_direct_shroud_states(shroud);
+        self.frozen_material_draw = Some(materials);
     }
 
     pub(crate) fn set_native_radar_frame(

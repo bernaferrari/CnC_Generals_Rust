@@ -15,6 +15,8 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 mod alive;
+mod shadow;
+pub(crate) use shadow::{ShadowSource, UnitShadow};
 mod apply;
 #[cfg(feature = "game_client")]
 mod beacon_limit;

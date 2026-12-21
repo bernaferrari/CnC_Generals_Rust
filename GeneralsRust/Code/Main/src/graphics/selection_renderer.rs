@@ -4,6 +4,7 @@
 //! through `Drawable::drawHealthBar`. The drag marquee is the separate
 //! screen-space primitive in `W3DInGameUI::drawSelectionRegion`.
 
+use crate::presentation_frame::ShadowSource;
 use glam::{Mat4, Vec2, Vec3};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -778,26 +779,6 @@ impl SelectionRenderer {
 // Public integration helpers
 // ---------------------------------------------------------------------------
 
-/// C++ `GameClient.cpp:694` `setFullyObscuredByShroud(ss >= OBJECTSHROUD_FOGGED)`
-/// then `W3DModelDraw::setFullyObscuredByShroud` → `enableShadowInvisible`.
-/// Fogged ghosts and black-shrouded units cast no disc.
-fn blob_shadow_visible_through_shroud(u: &crate::presentation_frame::UnitRenderInput) -> bool {
-    shadow_visible_through_shroud(u.drawable_shroud, u.fow_visibility)
-}
-
-pub(super) fn shadow_visible_through_shroud(
-    shroud: crate::presentation_frame::PresentationDrawableShroudFacts,
-    visibility: crate::fow_rendering::ObjectVisibility,
-) -> bool {
-    use crate::presentation_frame::PresentationObjectShroudStatus;
-    if shroud.lifetime.is_direct_host_object()
-        && (shroud.raw_status as u8) >= (PresentationObjectShroudStatus::Fogged as u8)
-    {
-        return false;
-    }
-    !visibility.fully_obscures_drawable()
-}
-
 // Last resort for objects without an installed mesh decal or a volume.
 fn cast_footprint(heading: f32, radius: f32, height: f32, lift: f32, slope: Vec2) -> GroundEffect {
     let (sin, cos) = heading.sin_cos();
@@ -817,10 +798,6 @@ fn cast_footprint(heading: f32, radius: f32, height: f32, lift: f32, slope: Vec2
         across: side * (radius * 0.64 + blur + half_cast.dot(side).abs()),
         shift: half_cast + slope * lift,
     }
-}
-
-fn casts_volume(u: &crate::presentation_frame::UnitRenderInput) -> bool {
-    u.shadow_type_bits & crate::game_logic::host_enum_table_residual::SHADOW_VOLUME != 0
 }
 
 /// C++ `W3DVolumetricShadowManager::addShadow` (`W3DVolumetricShadow.cpp:3868`):
@@ -844,8 +821,7 @@ pub(crate) fn volume_shadow_caster_ids(
 ) -> std::collections::HashMap<crate::game_logic::ObjectId, f32> {
     inputs
         .iter()
-        .filter(|u| casts_volume(u) && u.shadows_enabled && blob_shadow_visible_through_shroud(u)
-            && (!u.destroyed || (u.enhanced_models && u.float_sink_since.is_some())))
+        .filter(|u| matches!(u.shadow.source, ShadowSource::Volume))
         .map(|u| (u.id, shadow_length_scale_for_degrees(u.shadow_size_x)))
         .collect()
 }
@@ -858,18 +834,17 @@ pub(crate) fn volume_shadow_caster_ids(
 pub fn collect_blob_shadows_from_presentation(
     frame: &crate::presentation_frame::PresentationFrame,
 ) -> Vec<GroundCircle> {
-    collect_remaining_blob_shadows(frame, &std::collections::HashSet::new(), &|_, p| p)
+    if !game_engine::common::game_lod::use_shadow_decals() {
+        return Vec::new();
+    }
+    collect_remaining_blob_shadows(frame, false, &|_, p| p)
 }
 
 fn collect_remaining_blob_shadows(
     frame: &crate::presentation_frame::PresentationFrame,
-    projected_shadow_ids: &std::collections::HashSet<u32>,
+    native_shadows: bool,
     interp: &super::order_lines::InterpPoint<'_>,
 ) -> Vec<GroundCircle> {
-    // C++ addShadow NULL + renderShadows skip when !m_useShadowDecals.
-    if !game_engine::common::game_lod::use_shadow_decals() {
-        return Vec::new();
-    }
     #[cfg(not(feature = "game_client"))]
     let slope = Vec2::ZERO;
     #[cfg(feature = "game_client")]
@@ -880,15 +855,11 @@ fn collect_remaining_blob_shadows(
     frame
         .unit_render_inputs_shared()
         .iter()
-        .filter(|u| !u.destroyed && u.shadows_enabled && blob_shadow_visible_through_shroud(u))
-        .filter(|u| !u.template_decal_disabled)
-        // W3DModelDraw::allocateShadows skips SHADOW_NONE. W3DShadowManager
-        // routes volumes exclusively to the stencil manager.
-        .filter(|u| {
-            u.shadow_type_bits != crate::game_logic::host_enum_table_residual::SHADOW_NONE
-                && !casts_volume(u)
+        .filter(|u| match u.shadow.source {
+            ShadowSource::Footprint => true,
+            ShadowSource::Decal(_) | ShadowSource::TerrainTree => !native_shadows && !u.shadow.contact_only,
+            ShadowSource::Hidden | ShadowSource::Volume => false,
         })
-        .filter(|u| !projected_shadow_ids.contains(&u.id.0))
         .map(|u| {
             // The temporary projected shadow approximation uses authored decal
             // size or a bounding extent. Volume casters use the stencil pass.
@@ -1226,7 +1197,8 @@ pub fn enqueue_selection_render(
     drag_rect: Option<DragSelectRect>,
     rmb_scroll_anchor: Option<RmbScrollAnchorOverlay>,
     presentation: Option<&crate::presentation_frame::PresentationFrame>,
-    projected_shadow_ids: &std::collections::HashSet<u32>,
+    native_shadows: bool,
+    use_shadow_decals: bool,
     // Placement ghost / special-power radius / guard area residual circles.
     ground_markers: Vec<GroundCircle>,
     show_move_lines: bool,
@@ -1245,7 +1217,8 @@ pub fn enqueue_selection_render(
     };
 
     let mut ground_circles = presentation
-        .map(|frame| collect_remaining_blob_shadows(frame, projected_shadow_ids, &interp))
+        .filter(|_| use_shadow_decals)
+        .map(|frame| collect_remaining_blob_shadows(frame, native_shadows, &interp))
         .unwrap_or_default();
     ground_circles.extend(ground_markers.into_iter().map(|mut marker| {
         let p = &mut marker.position;
@@ -1521,7 +1494,7 @@ mod presentation_selection_tests {
         let inputs = snap.unit_render_inputs();
         let visible_inputs: Vec<_> = inputs
             .iter()
-            .filter(|u| !u.destroyed && u.shadows_enabled && blob_shadow_visible_through_shroud(u))
+            .filter(|u| matches!(u.shadow.source, ShadowSource::Decal(_) | ShadowSource::Footprint))
             .collect();
         assert!(
             !blobs.is_empty(),
@@ -1579,7 +1552,7 @@ mod presentation_selection_tests {
         assert_eq!(base.len(), 1, "grounded infantry needs a contact shadow");
         let shift = Vec3::new(5.0, 0.0, 2.0);
         let blobs =
-            collect_remaining_blob_shadows(&snap, &std::collections::HashSet::new(), &|_, p| {
+            collect_remaining_blob_shadows(&snap, false, &|_, p| {
                 p + shift
             });
         assert_eq!(blobs.len(), base.len());
@@ -1743,7 +1716,7 @@ mod presentation_selection_tests {
         let inputs = frame.unit_render_inputs();
         for id in [default, enabled, model] {
             let input = inputs.iter().find(|input| input.id == id).expect("render input");
-            assert!(input.shadows_enabled && blob_shadow_visible_through_shroud(input));
+            assert!(input.shadows_enabled && !input.fow_visibility.fully_obscures_drawable());
             assert_eq!(
                 input.shadow_type_bits,
                 crate::game_logic::host_enum_table_residual::SHADOW_DECAL

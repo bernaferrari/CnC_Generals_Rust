@@ -178,8 +178,8 @@ pub struct UnitRenderInput {
     pub shadow_size_x: f32,
     /// Receiver beneath this snapshot, also for airborne objects.
     pub shadow_ground_y: f32,
-    /// The receiving draw modules leave this template decal disabled.
-    pub(crate) template_decal_disabled: bool,
+    /// Resolved alongside the visible model, before any render pass runs.
+    pub(crate) shadow: UnitShadow,
     /// C++ `Drawable::m_terrainDecalType` residual.
     pub terrain_decal_type: u8,
     /// C++ `Drawable::setTerrainDecalSize` residual (major axis).
@@ -487,8 +487,8 @@ impl UnitRenderInput {
             shadows_enabled: ro.shadows_enabled,
             shadow_type_bits: ro.shadow_type_bits,
             shadow_size_x: ro.shadow_size_x,
-            shadow_ground_y: ro.ground_height,
-            template_decal_disabled: false,
+            shadow_ground_y: ro.shadow_receiver.layer_height.unwrap_or(ro.ground_height),
+            shadow: UnitShadow::default(),
             terrain_decal_type: ro.terrain_decal_type,
             terrain_decal_size: ro.terrain_decal_size,
             terrain_decal_opacity: ro.terrain_decal_opacity,

@@ -332,6 +332,8 @@ pub struct RenderableObjectData {
     /// degrees for `SHADOW_VOLUME`, C++ `W3DVolumetricShadow.cpp:3870`).
     #[serde(default)]
     pub shadow_size_x: f32,
+    #[serde(skip)]
+    pub(crate) shadow_receiver: super::shadow::ShadowReceiver,
     /// C++ `Drawable` terrain-decal type residual.
     #[serde(default = "default_terrain_decal_none")]
     pub terrain_decal_type: u8,

@@ -259,39 +259,6 @@ impl CnCGameEngine {
         // Wave 590: boot/render presentation seed via helper.
         self.host_ensure_presentation_frame_for_render()
             .map_err(anyhow::Error::msg)?;
-        #[cfg(feature = "game_client")]
-        let frozen_direct_shroud_states = self
-            .last_presentation_frame
-            .as_ref()
-            .map(|pres| {
-                pres.direct_host_drawables
-                    .iter()
-                    .filter(|direct| direct.resident)
-                    .filter_map(|direct| {
-                        // Direct visual residency is host-object lifetime,
-                        // not gameplay `destroyed`/HP.  The GameClient query
-                        // returns a complete runtime association key, so this
-                        // immutable sidecar cannot cull a replacement that
-                        // reused the same raw ObjectID.
-                        direct.object.drawable_shroud.direct_game_client_status()?;
-                        let state = self.game_client.presentation_direct_drawable_state(
-                            self.host_direct_visual_world_epoch,
-                            direct.object.id.0,
-                        )?;
-                        Some(
-                            crate::graphics::render_pipeline::FrozenDirectDrawableShroudState {
-                                host_epoch: state.binding_key.host_epoch,
-                                object_id: direct.object.id,
-                                drawable_id: state.binding_key.drawable_id.0,
-                                binding_generation: state.binding_key.binding_generation,
-                                scene_effectively_hidden: state.scene_effectively_hidden,
-                                fully_obscured: state.fully_obscured,
-                            },
-                        )
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
         self.render_pipeline
             .set_presentation_frame(self.last_presentation_frame.clone());
         // Use the presentation deadline between fixed ticks. Legacy hosts
@@ -353,15 +320,12 @@ impl CnCGameEngine {
                 &self.game_client,
                 self.host_direct_visual_world_epoch,
             );
-            self.render_pipeline.capture_material_draw_inputs(
+            self.render_pipeline.capture_direct_draw_inputs(
                 frame,
                 &self.game_client,
                 self.host_direct_visual_world_epoch,
             );
         }
-        #[cfg(feature = "game_client")]
-        self.render_pipeline
-            .set_presentation_direct_shroud_states(frozen_direct_shroud_states);
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             self.render_pipeline
                 .set_skybox_enabled(pres.world_env.skybox_enabled);
@@ -373,10 +337,9 @@ impl CnCGameEngine {
         // RTS3DScene::Flush draws projected shadows on every rendered world,
         // including the shell map, before the gameplay selection overlay.
         #[cfg(feature = "game_client")]
-        let projected_shadow_ids = {
+        let native_shadows = {
             let assets = &self.application_assets;
             self.render_pipeline.admit_native_projected_shadows(
-                &self.game_logic,
                 use_shadow_decals,
                 |path| {
                     crate::lock_or_recover(assets)
@@ -387,7 +350,7 @@ impl CnCGameEngine {
             )
         };
         #[cfg(not(feature = "game_client"))]
-        let projected_shadow_ids = std::collections::HashSet::new();
+        let native_shadows = false;
 
         // Screen-space health bars and drag marquee use the frozen presentation.
         if !skip_world_scene && matches!(self.current_state, GameState::InGame | GameState::Paused)
@@ -435,7 +398,8 @@ impl CnCGameEngine {
                 drag_rect,
                 rmb_scroll_anchor,
                 self.last_presentation_frame.as_deref(),
-                &projected_shadow_ids,
+                native_shadows,
+                use_shadow_decals,
                 ground_markers,
                 self.show_move_lines,
                 self.show_attack_lines,

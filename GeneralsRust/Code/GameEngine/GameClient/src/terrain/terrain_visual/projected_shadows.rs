@@ -608,18 +608,18 @@ impl ProjectedShadowGpu {
 
 impl TerrainVisualImpl {
     /// Admit this frame’s source descriptors with a borrowed mounted-content
-    /// reader. Return the casters whose named textures have a WW3D binding.
-    pub fn admit_projected_unit_shadows(
+    /// reader. The pending slice stays owned by the terrain pass.
+    pub fn stage_projected_unit_shadows(
         &mut self,
         mut inputs: Vec<ProjectedUnitShadow>,
         mut read: impl FnMut(&str) -> Option<Vec<u8>>,
-    ) -> HashSet<u32> {
+    ) -> &[ProjectedUnitShadow] {
         let (Some(device), Some(queue), Some(camera_layout)) = (
             self.device.as_ref(),
             self.queue.as_ref(),
             self.terrain_camera_bind_group_layout.as_ref(),
         ) else {
-            return HashSet::new();
+            return &[];
         };
         if inputs.is_empty() {
             if let Some(gpu) = self.projected_shadow_gpu.as_mut() {
@@ -632,7 +632,7 @@ impl TerrainVisualImpl {
                     gpu.batches.clear();
                 }
             }
-            return HashSet::new();
+            return &[];
         }
         let gpu = self
             .projected_shadow_gpu
@@ -645,11 +645,16 @@ impl TerrainVisualImpl {
             gpu.admit_texture(device, queue, &shadow.texture_name, &mut read);
             true
         });
-        let casters = inputs.iter().map(|shadow| shadow.object_id).collect();
-        // Selection needs resident texture identities before Draw can supply
-        // each surviving caster's final model matrix.
-        gpu.pending_inputs = Some(inputs);
-        casters
+        gpu.pending_inputs.insert(inputs)
+    }
+
+    #[cfg(test)]
+    fn admit_projected_unit_shadows(
+        &mut self,
+        inputs: Vec<ProjectedUnitShadow>,
+        read: impl FnMut(&str) -> Option<Vec<u8>>,
+    ) -> HashSet<u32> {
+        self.stage_projected_unit_shadows(inputs, read).iter().map(|s| s.object_id).collect()
     }
 
     fn request_projected_tree_decal_texture(&mut self) {
@@ -740,7 +745,7 @@ impl TerrainVisualImpl {
 
     pub fn resolve_posed_shadow_casters(
         &mut self,
-        mut resolve: impl FnMut(&ProjectedUnitShadow, bool) -> Option<(Mat4, Vec2, Option<[Vec3; 4]>)>,
+        mut resolve: impl FnMut(&mut ProjectedUnitShadow, bool) -> Option<(Mat4, Vec2, Option<[Vec3; 4]>)>,
     ) {
         if let Some(gpu) = self.projected_shadow_gpu.as_mut() {
             let pending = gpu.pending_inputs.is_some();
@@ -749,6 +754,7 @@ impl TerrainVisualImpl {
             inputs.retain_mut(|shadow| {
                 let infantry = shadow.infantry_height.is_some()
                     || gpu.infantry_masks.contains(&shadow.texture_name);
+                let opacity = shadow.opacity;
                 let Some((transform, size, contacts)) = resolve(shadow, infantry) else {
                     changed = true;
                     return false;
@@ -762,7 +768,7 @@ impl TerrainVisualImpl {
                     changed = true;
                     return false;
                 }
-                if shadow.transform != transform || shadow.size != size || shadow.joints != joints {
+                if shadow.transform != transform || shadow.size != size || shadow.joints != joints || opacity != shadow.opacity {
                     shadow.joints = joints;
                     shadow.transform = transform;
                     shadow.size = size;

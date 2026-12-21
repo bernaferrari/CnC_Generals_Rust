@@ -802,12 +802,10 @@ End
         .write_to(&mut tga, image::ImageFormat::Tga)
         .unwrap();
     let admit = |render: &mut RenderPipeline| {
-        assert_eq!(
-            render.admit_native_projected_shadows(&world, true, |path| {
-                (path == "Art/Textures/shadows.tga").then(|| tga.get_ref().clone())
-            }),
-            HashSet::from([ID.0]),
-        );
+        assert!(render.admit_native_projected_shadows(true, |path| {
+            (path == "Art/Textures/shadows.tga").then(|| tga.get_ref().clone())
+        }));
+        assert!(render.native_terrain_mut().unwrap().has_projected_unit_shadow_inputs());
     };
     let pixels = |render: &mut RenderPipeline| {
         terrain_shroud_pixels(render.native_terrain_mut().unwrap(), &device, &queue, true)
@@ -865,6 +863,18 @@ End
         bare[at(32, 37)],
         "rotated default Y stays 8"
     );
+
+    // Receiver-side material fades happen after the host has published the frame.
+    // A half-visible model must darken the receiver by half as much, exactly once.
+    for item in &mut render.render_items {
+        item.set_presentation_opacity(0.5);
+    }
+    admit(&mut render);
+    render.synchronize_native_projected_shadow_casters();
+    let fading = pixels(&mut render);
+    let center = at(32, 32);
+    let half = (u16::from(bare[center][0]) + u16::from(shaded[center][0])) / 2;
+    assert!(u16::from(fading[center][0]).abs_diff(half) <= 2);
 
     // The projected roster is admitted before final item visibility. A fully
     // faded caster must stop darkening the receiver on that same frame.

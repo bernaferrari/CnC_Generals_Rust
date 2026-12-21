@@ -73,6 +73,19 @@ impl GameClient {
         Ok(())
     }
 
+    /// Visibility and material are observations of one admitted Drawable.
+    /// Reading them never advances material animation.
+    pub fn presentation_direct_draw_sample(
+        &self,
+        host_epoch: u64,
+        object_id: ObjectID,
+    ) -> Option<(PresentationDirectDrawableState, Option<f32>)> {
+        let (state, drawable) = self.drawables.direct_drawable_sample(host_epoch, object_id)?;
+        let opacity = drawable.as_any().downcast_ref::<BasicDrawable>()
+            .map(BasicDrawable::material_pass_opacity);
+        Some((state, opacity))
+    }
+
     /// Completed presentation output only; it is never fed back into the owner.
     pub fn capture_presentation_material_opacities(
         &self,
@@ -86,20 +99,9 @@ impl GameClient {
                     .presentation_direct_drawable_bindings
                     .get(id)?
                     .binding_key;
-                if self
-                    .presentation_direct_drawable_state(key.host_epoch, key.object_id)?
-                    .binding_key
-                    != key
-                {
-                    return None;
-                }
-                let receiver = self
-                    .drawables
-                    .drawable_map
-                    .get(id)?
-                    .as_any()
-                    .downcast_ref::<BasicDrawable>()?;
-                Some((key, receiver.material_pass_opacity()))
+                let (state, opacity) =
+                    self.presentation_direct_draw_sample(key.host_epoch, key.object_id)?;
+                (state.binding_key == key).then_some((key, opacity?))
             })
             .collect()
     }
