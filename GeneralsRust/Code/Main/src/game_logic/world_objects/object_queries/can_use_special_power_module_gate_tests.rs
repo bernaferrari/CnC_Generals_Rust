@@ -138,3 +138,25 @@ fn sold_and_under_construction_cannot_fire_special_power() {
         "C++ Player iterators skip OBJECT_STATUS_UNDER_CONSTRUCTION"
     );
 }
+
+#[test]
+fn power_module_frame_reader_matches_individual_queries() {
+    let mut logic = GameLogic::new();
+    logic.add_player(Player::new(0, Team::China, "China", true));
+    let mut template = ThingTemplate::new("ReaderTest");
+    template.set_health(100.);
+    logic.templates.insert("ReaderTest".into(), template);
+    let id = logic.create_object("ReaderTest", Team::China, glam::Vec3::ZERO).unwrap();
+    let mut shared = test_module(SpecialPowerType::Frenzy, "Frenzy", SpecialPowerModuleKind::OclSpecialPower);
+    shared.shared_n_sync = true;
+    let modules = [
+        shared,
+        test_module(SpecialPowerType::BurtonRemoteCharges, "RemoteCharge", SpecialPowerModuleKind::OclSpecialPower),
+    ];
+    let mut read = logic.presentation_power_reader();
+    for module in &modules {
+        let state = read(logic.host_object(id).unwrap(), module);
+        assert_eq!(Some((state.ready, state.percent_ready)), logic.exact_special_power_module_readiness(id, module));
+        assert_eq!((state.in_use, state.detonate_without_charges), logic.exact_special_power_module_in_use(id, module));
+    }
+}

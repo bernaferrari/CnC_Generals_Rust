@@ -740,18 +740,25 @@ impl ObjectDefinition {
         draws: &[CompiledParticleDraw],
         condition_bits: u128,
         mut skip_module: impl FnMut(&str, bool) -> bool,
-    ) -> Vec<(String, String)> {
-        let mut bones = Vec::new();
+    ) -> std::borrow::Cow<'_, [(String, String)]> {
+        use std::borrow::Cow;
+        // The common single emitting module can lend its authored rows
+        // directly. Preserve module order and multiplicity for composites.
+        let mut bones: Cow<'_, [(String, String)]> = Cow::Borrowed(&[]);
         for draw in draws {
-            let module = &self.draw_modules[draw.module_index];
-            let state = draw.select(condition_bits).map(|index| &module.condition_states[index]);
-            DrawModuleDefinition::append_unowned_particles(
-                draw.module_tag.as_deref(),
-                state,
-                draw.has_transition,
-                &mut skip_module,
-                &mut bones,
-            );
+            let Some(index) = draw.select(condition_bits) else { continue };
+            let state = &self.draw_modules[draw.module_index].condition_states[index];
+            let rows = &state.particle_sys_bones;
+            if rows.is_empty() || draw.module_tag.as_deref()
+                .is_some_and(|tag| skip_module(tag, draw.has_transition))
+            {
+                continue;
+            }
+            if bones.is_empty() {
+                bones = Cow::Borrowed(rows);
+            } else {
+                bones.to_mut().extend_from_slice(rows);
+            }
         }
         bones
     }
@@ -1366,7 +1373,7 @@ mod native_render_roster_tests {
         assert_eq!(installed, [("last".to_owned(), "LastFx".to_owned())]);
         let draws = object.compile_particle_draws();
         assert_eq!(
-            object.particle_sys_bones_for_compiled_draws(&draws, 0, |tag, _| tag == "Tag"),
+            object.particle_sys_bones_for_compiled_draws(&draws, 0, |tag, _| tag == "Tag").as_ref(),
             [("first".to_owned(), "FirstFx".to_owned())],
             "an omitted Draw can have particles without a transition"
         );

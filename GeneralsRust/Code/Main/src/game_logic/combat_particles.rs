@@ -28,6 +28,10 @@ pub use client_bindings::ParticleBindingAccess;
 pub(crate) use client_bindings::ReceivingParticlePoseAccess;
 use client_bindings::{ClientParticleBindings, with_receipt_sink};
 
+pub(crate) fn needs_particle_pose(bone: &str) -> bool {
+    !bone.trim().is_empty() && !bone.eq_ignore_ascii_case("none")
+}
+
 /// Main host wrapper around the simulation-owned combat particle registry.
 ///
 /// Client receipt bindings are host resources, not save state. They remain
@@ -756,7 +760,7 @@ impl CombatParticleRegistryMainExt for CombatParticleHost {
             // C++ treats a missing bone name (`NONE`) as the object's origin.
             // An authored named bone is different: missing receiving pose data
             // must not invent an origin spawn or overwrite an existing binding.
-            let (local, z_rot) = if bone.trim().is_empty() || bone.eq_ignore_ascii_case("none") {
+            let (local, z_rot) = if !needs_particle_pose(bone) {
                 (Vec3::ZERO, 0.0)
             } else {
                 let Some(source) = source else {
@@ -988,7 +992,7 @@ fn particle_sys_bone_pose_from_receiver(
     source: &crate::game_logic::NativeSlaveSource,
     particle_owner: &mut dyn crate::game_logic::combat_particles::ReceivingParticlePoseAccess,
 ) -> Result<Option<(Vec3, f32)>, String> {
-    if bone.trim().is_empty() || bone.eq_ignore_ascii_case("none") {
+    if !needs_particle_pose(bone) {
         return Ok(None);
     }
     let Some(transforms) = particle_owner.current_bone_transforms(source, bone, 0, 1)? else {

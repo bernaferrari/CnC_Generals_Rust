@@ -376,9 +376,7 @@ impl PartitionManager {
         occupant: &CellOccupant,
     ) -> bool {
         !Self::disjoint(center, radius, occupant)
-            || (self.is_pending_cell_update(occupant.id)
-                && self.pending_cell_updates.moved(occupant.id)
-                    .is_none_or(|row| !Self::disjoint(center, radius, row)))
+            || self.pending_cell_updates.may_reach(occupant.id, center, radius)
     }
 
     /// Filter a whole cell before touching the object store or per-mover

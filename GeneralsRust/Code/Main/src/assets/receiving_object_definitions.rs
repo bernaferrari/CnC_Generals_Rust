@@ -173,12 +173,12 @@ impl ReceivingObjectDefinitions {
         name: &str,
         condition_bits: u128,
         skip_module: impl FnMut(&str, bool) -> bool,
-    ) -> Vec<(String, String)> {
+    ) -> std::borrow::Cow<'_, [(String, String)]> {
         let Some(row) = self.current.get(name) else {
-            return Vec::new();
+            return Default::default();
         };
         let Some(draws) = &row.particle_draws else {
-            return Vec::new();
+            return Default::default();
         };
         row.definition.particle_sys_bones_for_compiled_draws(
             draws,

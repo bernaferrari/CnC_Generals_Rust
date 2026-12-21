@@ -92,6 +92,9 @@ impl Approach {
 #[derive(Default)]
 pub(super) struct TrafficFrame {
     lanes: Vec<Lane>,
+    // Keep the sparse chassis index in the same x/id order as the lane
+    // snapshot. Pedestrians never reserve crossings against other walkers.
+    vehicles: Vec<usize>,
     parked_reach: f32,
 }
 
@@ -136,22 +139,59 @@ impl TrafficFrame {
                 .total_cmp(&b.approach.hull.center.x)
                 .then(a.approach.id.cmp(&b.approach.id))
         });
-        Self { lanes, parked_reach }
+        let vehicles = lanes.iter().enumerate()
+            .filter_map(|(i, lane)| (!lane.walking).then_some(i))
+            .collect();
+        Self { lanes, vehicles, parked_reach }
     }
 
-    fn visit(&self, lo: Vec3, hi: Vec3, mut visit: impl FnMut(&Lane)) {
-        let start = self
-            .lanes
-            .partition_point(|lane| lane.approach.hull.center.x < lo.x);
-        for lane in &self.lanes[start..] {
-            let p = lane.approach.hull.center;
-            if p.x > hi.x {
-                break;
-            }
-            if p.z >= lo.z && p.z <= hi.z {
-                visit(lane);
-            }
+    fn nearby(&self, lo: Vec3, hi: Vec3) -> impl Iterator<Item = (usize, &Lane)> {
+        let start = self.lanes.partition_point(|lane| lane.approach.hull.center.x < lo.x);
+        self.lanes[start..].iter().enumerate()
+            .take_while(move |(_, lane)| lane.approach.hull.center.x <= hi.x)
+            .filter(move |(_, lane)| {
+                let z = lane.approach.hull.center.z;
+                z >= lo.z && z <= hi.z
+            })
+            .map(move |(i, lane)| (start + i, lane))
+    }
+
+    fn nearby_vehicles(&self, lo: Vec3, hi: Vec3) -> impl Iterator<Item = (usize, &Lane)> {
+        let start = self.vehicles.partition_point(|&i| self.lanes[i].approach.hull.center.x < lo.x);
+        self.vehicles[start..].iter().map(|&i| (i, &self.lanes[i]))
+            .take_while(move |(_, lane)| lane.approach.hull.center.x <= hi.x)
+            .filter(move |(_, lane)| {
+                let z = lane.approach.hull.center.z;
+                z >= lo.z && z <= hi.z
+            })
+    }
+
+    fn crossings(&self, lo: Vec3, hi: Vec3, walking: bool, mut visit: impl FnMut(&Lane)) {
+        if walking {
+            for (_, lane) in self.nearby_vehicles(lo, hi) { visit(lane); }
+        } else {
+            for (_, lane) in self.nearby(lo, hi) { visit(lane); }
         }
+    }
+
+    // A parked truck anywhere on the map used to expand every walker's
+    // pedestrian search. Query the two reaches independently, merging by
+    // roster position to preserve tie order without allocating a new list.
+    fn obstacles(&self, p: Vec3, stride: f32, chassis: f32, mut visit: impl FnMut(&Lane)) {
+        let far = Vec3::splat(chassis);
+        let mut vehicles = self.nearby_vehicles(p - far, p + far)
+            .filter(|(_, lane)| lane.approach.axis == Vec3::ZERO).peekable();
+        // Keep an outward rounding margin on the broad phase. The caller
+        // still uses the original squared-distance and vertical tests.
+        let near = Vec3::splat((stride + 0.01).min(chassis));
+        for (i, lane) in self.nearby(p - near, p + near) {
+            if !lane.walking { continue; }
+            while let Some((_, truck)) = vehicles.next_if(|(index, _)| *index < i) {
+                visit(truck);
+            }
+            visit(lane);
+        }
+        for (_, truck) in vehicles { visit(truck); }
     }
 }
 
@@ -271,15 +311,15 @@ impl GameLogic {
         let approach = Approach::new(o, body, forward);
         let mut nearest = None;
         let mut room = f32::INFINITY;
-        lanes.visit(
+        lanes.crossings(
             pos.min(end) - margin,
             pos.max(end) + margin,
+            walking,
             |lane| {
                 let incoming = lane.approach;
                 let key = incoming.id;
                 if key == o.id.0 || lane.layer != o.pathfind_layer
                     || incoming.axis == Vec3::ZERO
-                    || (lane.walking && walking)
                 {
                     return;
                 }
@@ -429,9 +469,8 @@ impl GameLogic {
             .or(o.movement.target_position)
             .map_or(0., |goal| (goal - p).dot(axis));
         let (center, half) = o.contact_vertical_span();
-        lanes.visit(p - extent, p + extent, |lane| {
-            if (!lane.walking && lane.approach.axis != Vec3::ZERO)
-                || lane.layer != o.pathfind_layer || lane.approach.id == o.id.0
+        lanes.obstacles(p, walker_extent, extent.x, |lane| {
+            if lane.layer != o.pathfind_layer || lane.approach.id == o.id.0
             {
                 return;
             }
@@ -684,5 +723,43 @@ impl GameLogic {
             heading,
             speed_limit,
         })
+    }
+}
+
+#[test]
+fn traffic_queries_match_full_roster_with_parked_and_crossing_vehicles() {
+    let actor = Object::new(ThingTemplate::new("Traffic"), ObjectId(1), Team::USA);
+    let mut frame = TrafficFrame::default();
+    for i in 0..151 {
+        let mut hull = Hull::of(&actor);
+        hull.center = Vec3::new((i / 3) as f32, 0., ((i * 23) % 43) as f32);
+        let axis = if i % 2 == 0 { Vec3::ZERO } else { Vec3::X };
+        let walking = i % 5 != 0;
+        if !walking { frame.vehicles.push(i as usize); }
+        frame.lanes.push(Lane {
+            approach: Approach { id: i, hull, axis, speed: 1., remaining: 5. },
+            walking,
+            layer: 0,
+        });
+    }
+    for x in 0..56 {
+        let p = Vec3::new(x as f32, 0., 19.);
+        let margin = Vec3::splat(24.);
+        let within = |lane: &Lane| (lane.approach.hull.center - p).abs().max_element() <= margin.x;
+        for pedestrian in [false, true] {
+            let mut actual = Vec::new();
+            frame.crossings(p - margin, p + margin, pedestrian, |lane| actual.push(lane.approach.id));
+            assert!(actual.into_iter().eq(frame.lanes.iter()
+                .filter(|l| within(l) && !(pedestrian && l.walking)).map(|l| l.approach.id)));
+        }
+        let mut actual = Vec::new();
+        let relevant = |l: &Lane| if l.walking {
+            l.approach.hull.center.distance_squared(p) <= 9. * 9.
+        } else { l.approach.axis == Vec3::ZERO };
+        frame.obstacles(p, 9., margin.x, |lane| {
+            if relevant(lane) { actual.push(lane.approach.id); }
+        });
+        assert!(actual.into_iter().eq(frame.lanes.iter()
+            .filter(|l| within(l) && relevant(l)).map(|l| l.approach.id)));
     }
 }

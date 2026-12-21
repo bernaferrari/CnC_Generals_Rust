@@ -61,33 +61,17 @@ impl GameLogic {
         );
     }
 
-    /// Select the exact admitted Object definition for this world. Admission
-    /// is explicit: an admitted catalog miss stays empty instead of falling
-    /// through to the application AssetManager.
-    fn receiving_particle_sys_bones(
-        &self,
+    /// A missing row in an admitted world never falls through to the
+    /// application catalog. Borrow the Draw rows while the registry mutates.
+    fn receiving_particle_sys_bones<'a>(
+        definitions: Option<&'a crate::assets::ReceivingObjectDefinitions>,
         template_name: &str,
         condition_bits: u128,
-        object: Option<&Object>,
-        particle_owner: &mut dyn crate::game_logic::combat_particles::ReceivingParticlePoseAccess,
-    ) -> Vec<(String, String)> {
-        if self.receiving_module_content.is_some() {
-            self.receiving_object_definitions.as_ref().map_or_else(Vec::new, |definitions| {
-                let mut identity = None;
-                definitions.particle_sys_bones(template_name, condition_bits, |module_tag, has_transition| {
-                    object.is_some_and(|object| {
-                        let identity = identity
-                            .get_or_insert_with(|| self.live_draw_playback_identity(object));
-                        particle_owner.skips_host_state_particles(identity, module_tag, has_transition)
-                    })
-                })
-            })
-        } else {
-            crate::game_logic::combat_particles::particle_sys_bones_for_template(
-                template_name,
-                condition_bits,
-            )
-        }
+        mut skip_module: impl FnMut(&str, bool) -> bool,
+    ) -> std::borrow::Cow<'a, [(String, String)]> {
+        definitions.map_or_else(Default::default, |catalog| {
+            catalog.particle_sys_bones(template_name, condition_bits, &mut skip_module)
+        })
     }
 
     /// Keep ParticleSysBone and damaged-body fire/smoke attached to live objects.
@@ -112,6 +96,7 @@ impl GameLogic {
         let fx_local_player = self.local_player_id();
         let shroud_owner = self.world_services.shroud();
         let mut shroud_guard = None;
+        let definitions = self.receiving_object_definitions.as_ref();
         for (&id, obj) in self.objects.registered() {
             if receiving_active
                 && obj.thing().template.receiving_object_definition.is_some()
@@ -127,6 +112,29 @@ impl GameLogic {
             {
                 continue;
             }
+            let select_bones = |receiver: &mut dyn crate::game_logic::combat_particles::ReceivingParticlePoseAccess| {
+                if !receiving_active {
+                    return std::borrow::Cow::Owned(
+                        crate::game_logic::combat_particles::particle_sys_bones_for_template(
+                            &obj.template_name, obj.model_condition_bits,
+                        ),
+                    );
+                }
+                let mut identity = None;
+                Self::receiving_particle_sys_bones(
+                    definitions,
+                    &obj.template_name,
+                    obj.model_condition_bits,
+                    |module_tag, transition| {
+                        let key = identity.get_or_insert_with(|| {
+                            Self::live_draw_playback_identity_in_world(
+                                &self.live_draw_playback_world, self.visual_world_epoch, obj,
+                            )
+                        });
+                        receiver.skips_host_state_particles(key, module_tag, transition)
+                    },
+                )
+            };
             let pos = obj.get_position();
             let yaw = obj.get_orientation();
             // Without the bone cache the scan runs anyway; do it before the
@@ -134,9 +142,7 @@ impl GameLogic {
             let pre_scanned = if can_cache_bones {
                 None
             } else {
-                let bones = self.receiving_particle_sys_bones(
-                    &obj.template_name, obj.model_condition_bits, Some(obj), particle_owner,
-                );
+                let bones = select_bones(particle_owner);
                 let owned = bone_systems.remove(&id).unwrap_or_default();
                 if bones.is_empty() && owned.is_empty() {
                     continue;
@@ -177,9 +183,7 @@ impl GameLogic {
             let (bones, owned) = match pre_scanned {
                 Some(pair) => pair,
                 None => {
-                    let bones = self.receiving_particle_sys_bones(
-                        &obj.template_name, obj.model_condition_bits, Some(obj), particle_owner,
-                    );
+                    let bones = select_bones(particle_owner);
                     let owned = bone_systems.remove(&id).unwrap_or_default();
                     (bones, owned)
                 }
@@ -199,7 +203,11 @@ impl GameLogic {
                 yaw,
                 shrouded,
             );
-            let source = local_player_hint.and_then(
+            // Origin emitters have no hierarchy dependency. In particular
+            // retiring a stale system must not resolve a fresh native pose.
+            let source = local_player_hint.filter(|_| bones.iter().any(|(bone, _)|
+                crate::game_logic::combat_particles::needs_particle_pose(bone)
+            )).and_then(
                 |player| match self.current_native_slave_source(id, player) {
                     Ok(source) => Some(source),
                     Err(error) => {
@@ -277,21 +285,23 @@ mod particle_sys_bone_owner_tests {
     fn live_bone_lookup_uses_each_receiving_catalog_and_keeps_admitted_misses_empty() {
         let a = world_with_receiving_template("WorldAFire");
         let b = world_with_receiving_template("WorldBFire");
+        assert!(matches!(
+            GameLogic::receiving_particle_sys_bones(a.receiving_object_definitions.as_ref(), "SharedFxOwner", 0, |_, _| false),
+            std::borrow::Cow::Borrowed(_)
+        ));
         assert_eq!(
-            a.receiving_particle_sys_bones("SharedFxOwner", 0, None, &mut ()),
+            GameLogic::receiving_particle_sys_bones(a.receiving_object_definitions.as_ref(), "SharedFxOwner", 0, |_, _| false),
             vec![("fire".to_owned(), "WorldAFire".to_owned())]
         );
         assert_eq!(
-            b.receiving_particle_sys_bones("SharedFxOwner", 0, None, &mut ()),
+            GameLogic::receiving_particle_sys_bones(b.receiving_object_definitions.as_ref(), "SharedFxOwner", 0, |_, _| false),
             vec![("fire".to_owned(), "WorldBFire".to_owned())]
         );
-        assert!(a
-            .receiving_particle_sys_bones("MissingInReceivingCatalog", 0, None, &mut ())
+        assert!(GameLogic::receiving_particle_sys_bones(a.receiving_object_definitions.as_ref(), "MissingInReceivingCatalog", 0, |_, _| false)
             .is_empty());
         let empty = world_with_empty_receiving_template("RepairVehiclesInAreaMarker");
         assert!(
-            empty
-                .receiving_particle_sys_bones("RepairVehiclesInAreaMarker", 0, None, &mut ())
+            GameLogic::receiving_particle_sys_bones(empty.receiving_object_definitions.as_ref(), "RepairVehiclesInAreaMarker", 0, |_, _| false)
                 .is_empty(),
             "admitted empty definitions do not select legacy global or name fallback"
         );

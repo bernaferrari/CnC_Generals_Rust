@@ -223,14 +223,11 @@ pub fn angry_mob_projectile_kind_for_tick(tick_index: u32) -> AngryMobProjectile
 
 /// Whether `alnum_lower(s)` contains "angrymob", without allocating.
 fn alnum_lower_contains_angrymob(s: &str) -> bool {
-    const NEEDLE: &[u8] = b"angrymob";
-    let mut window = [0u8; 8];
-    let mut seen = 0usize;
+    const NEEDLE: u64 = u64::from_be_bytes(*b"angrymob");
+    let mut window = 0u64;
     for b in s.bytes().filter(u8::is_ascii_alphanumeric) {
-        window.copy_within(1.., 0);
-        window[7] = b.to_ascii_lowercase();
-        seen += 1;
-        if seen >= NEEDLE.len() && window == *NEEDLE {
+        window = (window << 8) | u64::from(b.to_ascii_lowercase());
+        if window == NEEDLE {
             return true;
         }
     }

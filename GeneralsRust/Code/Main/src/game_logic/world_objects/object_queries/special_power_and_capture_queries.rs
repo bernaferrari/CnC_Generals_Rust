@@ -97,6 +97,16 @@ impl GameLogic {
         module: &crate::game_logic::thing::SpecialPowerModuleMetadata,
     ) -> Option<(bool, f32)> {
         let object = self.host_object(object_id)?;
+        let name = module.shared_n_sync.then(|| module.special_power_template.to_ascii_lowercase());
+        Some(self.power_readiness(object, module, name.as_deref().unwrap_or_default()))
+    }
+
+    fn power_readiness(
+        &self,
+        object: &Object,
+        module: &crate::game_logic::thing::SpecialPowerModuleMetadata,
+        template_lower: &str,
+    ) -> (bool, f32) {
         let local = object
             .authored_special_power_timers
             .get(&module.source_index)
@@ -107,7 +117,7 @@ impl GameLogic {
             if let Some(player) = self.controlling_player_for_special_power(object) {
                 remaining = player
                     .authored_special_power_timers
-                    .get(&module.special_power_template.to_ascii_lowercase())
+                    .get(template_lower)
                     .copied()
                     .unwrap_or(0.0);
             }
@@ -138,7 +148,38 @@ impl GameLogic {
         } else {
             progress
         };
-        Some((ready, percent_ready))
+        (ready, percent_ready)
+    }
+
+    /// Borrow registered objects directly while freezing one world. Only
+    /// remote charges need the planter index, shared across all owners.
+    pub(crate) fn presentation_power_reader<'a>(
+        &'a self,
+    ) -> impl FnMut(&Object, &'a crate::game_logic::thing::SpecialPowerModuleMetadata)
+        -> generals_presentation::SpecialPowerModulePresentationState + 'a {
+        use game_engine::common::fast_hash::{FxHashMap, FxHashSet};
+        let mut names = FxHashMap::default();
+        let planters = std::cell::OnceCell::new();
+        move |object, module| {
+            let name = names.entry(module.special_power_template.as_str())
+                .or_insert_with(|| module.special_power_template.to_ascii_lowercase());
+            let (ready, percent_ready) = self.power_readiness(object, module, name);
+            let (in_use, detonate_without_charges) = self.power_usage(object, module, name, || {
+                planters.get_or_init(|| {
+                    self.host_objects().registered_values()
+                        .filter(|other| other.is_alive())
+                        .filter_map(|other| other.remote_charge_planter())
+                        .collect::<FxHashSet<_>>()
+                }).contains(&object.id)
+            });
+            generals_presentation::SpecialPowerModulePresentationState {
+                template_name: module.special_power_template.clone(),
+                ready,
+                percent_ready,
+                in_use,
+                detonate_without_charges,
+            }
+        }
     }
 
     /// Exact C++ `SpecialAbilityUpdate::isPowerCurrentlyInUse(command)` state
@@ -153,6 +194,22 @@ impl GameLogic {
         object_id: ObjectId,
         module: &crate::game_logic::thing::SpecialPowerModuleMetadata,
     ) -> (bool, bool) {
+        let Some(object) = self.host_object(object_id) else {
+            return (false, false);
+        };
+        self.power_usage(object, module, &module.special_power_template.to_ascii_lowercase(), || {
+            self.host_objects().registered_values()
+                .any(|o| o.is_alive() && o.remote_charge_planter() == Some(object_id))
+        })
+    }
+
+    fn power_usage(
+        &self,
+        object: &Object,
+        module: &crate::game_logic::thing::SpecialPowerModuleMetadata,
+        template_lower: &str,
+        has_charge: impl FnOnce() -> bool,
+    ) -> (bool, bool) {
         use crate::command_system::SpecialPowerType as CmdPower;
         use crate::game_logic::host_hero_abilities::{LeftoverSaKind, LeftoverSaPhase};
         use crate::game_logic::{
@@ -160,24 +217,14 @@ impl GameLogic {
             PendingSpecialAbility,
         };
 
-        let Some(object) = self.host_object(object_id) else {
-            return (false, false);
-        };
-        let template_lower = module.special_power_template.to_ascii_lowercase();
+        let object_id = object.id;
         let reload_time_frames = module.reload_time_frames;
 
         let is_remote_charge = matches!(
             module.command_power,
             Some(CmdPower::BurtonRemoteCharges | CmdPower::DemoKellRemoteCharges)
         ) || template_lower.contains("remotecharge");
-        let detonate_without_charges = if is_remote_charge {
-            !self
-                .host_objects()
-                .registered_values()
-                .any(|o| o.is_alive() && o.remote_charge_planter() == Some(object_id))
-        } else {
-            false
-        };
+        let detonate_without_charges = is_remote_charge && !has_charge();
 
         // 1. Capture channel (SpecialAbilityRangerCaptureBuilding / RedGuard / BlackLotus / Rebel)
         if let Some(capture) = object.capture_channel {

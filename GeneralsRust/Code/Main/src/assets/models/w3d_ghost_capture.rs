@@ -32,6 +32,7 @@ impl W3DModel {
             (turret_angle, turret_pitch),
             alt_turret_degrees,
             weapon_controls,
+            None,
         );
         self.capture_native_ghost_with_mesh_pose(
             world_transform,

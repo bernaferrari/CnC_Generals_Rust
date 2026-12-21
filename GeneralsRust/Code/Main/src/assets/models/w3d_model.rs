@@ -959,6 +959,7 @@ impl W3DModel {
             (turret_angle_degrees, turret_pitch_degrees),
             alt_turret_degrees,
             weapon_controls,
+            None,
         )(mesh_index)
     }
 
@@ -974,6 +975,7 @@ impl W3DModel {
         main_turret_degrees: (f32, f32),
         alt_turret_degrees: (f32, f32),
         weapon_controls: &'a [W3dWeaponVisualControl],
+        admitted: Option<&'a [[f32; 16]]>,
     ) -> impl Fn(usize) -> Option<(Mat4, bool)> + 'a {
         let hierarchy_pose = std::cell::OnceCell::new();
         move |mesh_index| {
@@ -991,6 +993,9 @@ impl W3DModel {
                     let animation = animation_binding
                         .filter(|binding| self.animation_binding_is_compatible(binding))
                         .and_then(|binding| binding.animation(self));
+                    if let Some(transforms) = admitted {
+                        return Some((hlod, lod, std::borrow::Cow::Borrowed(transforms), animation));
+                    }
                     let locals = match animation {
                         Some(animation) => {
                             sample_animation_local_transforms(hierarchy, animation, animation_frame)?
@@ -1037,7 +1042,7 @@ impl W3DModel {
                     let transforms = compute_htree_global_transforms_from_locals_with_capture_controls(
                         hierarchy, &locals, &controls,
                     )?;
-                    Some((hlod, lod, transforms, animation))
+                    Some((hlod, lod, std::borrow::Cow::Owned(transforms), animation))
                 })
                 .as_ref()?;
             let (_, bone_index) = Self::find_rigid_hlod_child_for_mesh_hint(

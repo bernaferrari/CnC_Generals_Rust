@@ -391,3 +391,20 @@ fn retained_supply_child_writes_follow_last_applicable_ancestor() {
     assert_eq!(visibility(&new_pose), [true; 4]);
     assert!(new_pose.supply_child_visibility.is_empty());
 }
+
+#[test]
+fn admitted_mesh_pose_excludes_scaled_invalid_and_captured_hierarchies() {
+    let model = model_with_camera([2., 3., 4.], [0., 0., 0., 1.]);
+    let mut visual = state(model, None);
+    assert!(visual.admitted_mesh_transforms().is_none());
+    visual.admit_parent_with_samples(0, Some(&mut FramePoses::default())).unwrap();
+    assert_eq!(visual.admitted_mesh_transforms().unwrap().len(), 2);
+    let InstalledDrawObject::Ready(pose) = &mut visual.installed_draw_pose else { panic!() };
+    pose.asset_scale = 2.;
+    assert!(visual.admitted_mesh_transforms().is_none());
+    let InstalledDrawObject::Ready(pose) = &mut visual.installed_draw_pose else { panic!() };
+    pose.asset_scale = 1.;
+    pose.install_controls(vec![(1, Mat4::IDENTITY)]);
+    visual.admit_parent_with_samples(0, None).unwrap();
+    assert!(visual.admitted_mesh_transforms().is_none());
+}

@@ -1664,10 +1664,10 @@ fn shared_mesh_pose_retains_turret_control_when_recoil_is_invalid() {
         },
     ];
     let early = model.draw_mesh_pose(
-        Some(&binding), 0.0, &turret, (10.0, 30.0), (0.0, 0.0), &controls,
+        Some(&binding), 0.0, &turret, (10.0, 30.0), (0.0, 0.0), &controls, None,
     );
     let late = model.draw_mesh_pose(
-        Some(&binding), 1.0, &turret, (10.0, 30.0), (0.0, 0.0), &controls,
+        Some(&binding), 1.0, &turret, (10.0, 30.0), (0.0, 0.0), &controls, None,
     );
     let reference = |mesh, frame| {
         model.mesh_local_transform_and_visibility_for_primary_turret(
@@ -3124,5 +3124,28 @@ fn geometry_glb_preserves_compressed_visibility_skin_and_materials() {
             result.animations[0].visibility_for_pivot(1, frame),
             actor.animations[0].visibility_for_pivot(1, frame)
         );
+    }
+}
+
+#[test]
+fn admitted_mesh_pose_matches_independent_sampling_and_visibility() {
+    let model = W3DLoader::new()
+        .load_model_from_bytes(&visibility_hlod_fixture(), "visibility_hlod")
+        .unwrap();
+    let binding = W3dAnimationBinding::local(0);
+    let turret = AuthoredDrawPrimaryTurret::default();
+    let key = |frame| binding.pose_sample_key(&model, frame);
+    assert_eq!(key(2.), key(2.01));
+    assert_ne!(key(2.), key(3.));
+    for frame in [0., 1., 2., 2.01, 3., 4.] {
+        let hierarchy = model.source_controlled_hierarchy_transforms(
+            Some(&binding), frame, 1., &[],
+        ).unwrap();
+        let pose = model.draw_mesh_pose(
+            Some(&binding), frame, &turret, (0., 0.), (0., 0.), &[], Some(&hierarchy),
+        );
+        for i in 0..model.meshes.len() {
+            assert_eq!(pose(i), model.mesh_local_transform_and_visibility_for_animation(i, Some(0), frame));
+        }
     }
 }

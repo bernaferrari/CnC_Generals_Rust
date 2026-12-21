@@ -56,10 +56,13 @@ impl RenderPipeline {
             .transpose()
             .map_err(anyhow::Error::msg)?;
         self.committed_host_ghost_draws.clear();
-        let collect_started = Instant::now();
+        // Per-Draw timing is only consumed by the debug breakdown. The
+        // performance sampler times the complete pass in execute_inner.
+        let trace_costs = log::log_enabled!(log::Level::Debug);
+        let collect_started = trace_costs.then(Instant::now);
         self.wheels.begin_draw();
         let mut frame_poses = super::super::installed_draw_pose::FramePoses::default();
-        let object_ids_started = Instant::now();
+
         // Snapshot ownership: when presentation is present, drive the main unit
         // mesh pass from unit_render_inputs (no live object identity / FOW re-read).
         // Keep frame installed for post-collect execute residual (minimap/shell/heightmap).
@@ -210,9 +213,6 @@ impl RenderPipeline {
         let mut fow_filtered = 0usize;
         let mut frustum_culled = 0usize;
         let mut model_missing = 0usize;
-        // Wave 213: presentation FOW only — no live shroud batch / empty map residual.
-        let visibility_started = Instant::now();
-        let visibility_elapsed = visibility_started.elapsed();
 
         let view_proj = *projection_matrix * *view_matrix;
         let frustum_planes = extract_frustum_planes(&view_proj);
@@ -305,7 +305,7 @@ impl RenderPipeline {
                 unit_inputs.push(marker);
             }
         }
-        let object_ids_elapsed = object_ids_started.elapsed();
+        let object_ids_elapsed = collect_started.as_ref().map_or(Duration::ZERO, |start| start.elapsed());
 
         self.sinking_hulls.begin_draw();
         let trace_id = if cfg!(debug_assertions) {
@@ -633,7 +633,7 @@ impl RenderPipeline {
                     continue;
                 }
 
-                let model_load_started = Instant::now();
+                let model_load_started = trace_costs.then(Instant::now);
                 let render_model_load_result = Self::ensure_render_model_loaded(
                     self.forward_pass.application_assets.as_deref(),
                     &mut self.failed_model_resolutions,
@@ -643,9 +643,9 @@ impl RenderPipeline {
                     allow_sync_model_loads,
                     deferred_model_load_budget,
                 );
-                render_model_load_elapsed += model_load_started.elapsed();
+                if let Some(start) = model_load_started { render_model_load_elapsed += start.elapsed(); }
 
-                let render_item_build_started = Instant::now();
+                let render_item_build_started = trace_costs.then(Instant::now);
                 match render_model_load_result {
                     RenderModelLoadResult::Ready(w3d_model) => {
                         let render_item_count_before_model = self.render_items.len();
@@ -772,7 +772,7 @@ impl RenderPipeline {
                             let authored_subobject_visibility =
                                 u.authored_subobject_visibility_for_draw_model(draw_model);
 
-                            let mesh_pose_at = |frame| {
+                            let mesh_pose_at = |frame, admitted| {
                                 w3d_model.draw_mesh_pose(
                                     animation_binding.as_ref(),
                                     frame,
@@ -780,10 +780,11 @@ impl RenderPipeline {
                                     (u.turret_angle_deg, u.turret_pitch_deg),
                                     (u.alt_turret_angle_deg, u.alt_turret_pitch_deg),
                                     &weapon_controls,
+                                    admitted,
                                 )
                             };
                             let pre_cull_frame = anim_frame;
-                            let pre_cull_mesh_pose = mesh_pose_at(pre_cull_frame);
+                            let pre_cull_mesh_pose = mesh_pose_at(pre_cull_frame, None);
                             // Retain the real native ModelDraw pose before any
                             // mesh visibility/frustum output is converted into
                             // ordinary items. C++ clones hidden children too.
@@ -912,12 +913,12 @@ impl RenderPipeline {
                                     &weapon_controls,
                                 );
 
-                            // A newly admitted hierarchy can return a different
-                            // HAnim frame. Reuse the fog pose only for the exact
-                            // same source sample.
-                            let admitted_mesh_pose = (anim_frame.to_bits()
-                                != pre_cull_frame.to_bits())
-                            .then(|| mesh_pose_at(anim_frame));
+                            // The admitted pose belongs to this Draw, after the
+                            // client clock advanced. Fog used the earlier frame.
+                            let admitted = visual_state.admitted_mesh_transforms();
+                            let admitted_mesh_pose = (admitted.is_some()
+                                || anim_frame.to_bits() != pre_cull_frame.to_bits())
+                                .then(|| mesh_pose_at(anim_frame, admitted));
                             let mesh_pose =
                                 admitted_mesh_pose.as_ref().unwrap_or(&pre_cull_mesh_pose);
 
@@ -1243,7 +1244,7 @@ impl RenderPipeline {
                                     "Object {} will render with FOW alpha={}, explored={}",
                                     object_id, visibility.visibility_alpha, visibility.is_explored
                                 );
-                                render_item_build_elapsed += render_item_build_started.elapsed();
+                                if let Some(start) = render_item_build_started { render_item_build_elapsed += start.elapsed(); }
                                 continue; // Skip the fallback path
                             }
                         }
@@ -1372,7 +1373,7 @@ impl RenderPipeline {
                         }
                     }
                 }
-                render_item_build_elapsed += render_item_build_started.elapsed();
+                if let Some(start) = render_item_build_started { render_item_build_elapsed += start.elapsed(); }
             }
             if chart_only
                 || native_ghost_scales.is_some()
@@ -1491,18 +1492,13 @@ impl RenderPipeline {
                 self.current_player_id
             );
         }
-        let collect_elapsed = collect_started.elapsed();
-        if collect_elapsed >= PROFILE_STEP_LOG_THRESHOLD
-            || object_ids_elapsed >= PROFILE_STEP_LOG_THRESHOLD
-            || visibility_elapsed >= PROFILE_STEP_LOG_THRESHOLD
-            || render_model_load_elapsed >= PROFILE_STEP_LOG_THRESHOLD
-            || render_item_build_elapsed >= PROFILE_STEP_LOG_THRESHOLD
+        if let Some(collect_elapsed) = collect_started.map(|start| start.elapsed())
+            && collect_elapsed >= PROFILE_STEP_LOG_THRESHOLD
         {
             debug!(
-                "Render collection breakdown: total={:?} ids={:?} visibility={:?} model_load={:?} item_build={:?} alive={} filtered={} missing={} items={}",
+                "Render collection breakdown: total={:?} ids={:?} model_load={:?} item_build={:?} alive={} filtered={} missing={} items={}",
                 collect_elapsed,
                 object_ids_elapsed,
-                visibility_elapsed,
                 render_model_load_elapsed,
                 render_item_build_elapsed,
                 self.debug_last_alive_objects,

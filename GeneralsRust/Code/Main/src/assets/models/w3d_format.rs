@@ -709,6 +709,15 @@ impl W3dAnimationBinding {
         }
     }
 
+    /// Same key as the actual HAnim sampler. Only raw channels sample
+    /// integer frames. Compressed clips retain all fractional frame bits.
+    pub(crate) fn pose_sample_key(&self, model: &W3DModel, frame: f32) -> Option<u32> {
+        match &self.animation(model)?.motion {
+            W3dAnimationMotion::Raw(raw) => raw_frame_index(raw, frame).map(|i| i as u32),
+            W3dAnimationMotion::Compressed(_) => Some(frame.to_bits()),
+        }
+    }
+
     pub(super) fn animation<'a>(&'a self, model: &'a W3DModel) -> Option<&'a W3dAnimation> {
         match self {
             Self::Local { index } => model.animations.get(*index),

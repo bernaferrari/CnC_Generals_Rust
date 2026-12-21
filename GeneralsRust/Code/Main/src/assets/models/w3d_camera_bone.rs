@@ -148,7 +148,10 @@ impl W3DModel {
                 }
             }
         }
-        let mut controls = vec![None; hierarchy.pivots.len()];
+        let mut controls = Vec::new();
+        if !capture_controls.is_empty() {
+            controls.resize(hierarchy.pivots.len(), None);
+        }
         for (raw_index, transform) in capture_controls {
             let index = usize::try_from(*raw_index)
                 .ok()

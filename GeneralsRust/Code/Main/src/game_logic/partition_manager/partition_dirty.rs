@@ -3,14 +3,20 @@
 use generals_sim::w3d_ghost::W3DGhostSceneId;
 use std::sync::{Arc, Weak};
 
-/// Checked for each broadphase rejection. Normal sequential IDs share a
-/// small bitset. Sparse IDs from restored worlds cannot grow it past 8 KiB.
+/// One 16-byte lookup covers both the pending bit and the latest circle.
+/// A resize invalidates that circle. The collision pass must then recheck
+/// the object even when the old partition row is far outside the sweep.
+#[derive(Clone, Copy, Debug, Default)]
+enum PendingBound {
+    #[default]
+    Clean,
+    Unknown,
+    Moved { x: f32, z: f32, radius: f32 },
+}
+
 #[derive(Debug, Default)]
 pub(super) struct PendingCells {
-    words: Vec<u64>,
-    // Only transform notifications provide an exact new circle. Arbitrary
-    // dirties (including resize) and sparse IDs require a live object read.
-    moved: Vec<Option<super::CellOccupant>>,
+    dense: Vec<PendingBound>,
     sparse: super::FxHashSet<u32>,
 }
 
@@ -18,54 +24,68 @@ impl PendingCells {
     const DENSE_LIMIT: u32 = 1 << 16;
 
     #[inline]
-    pub(super) fn contains(&self, id: u32) -> bool {
-        if let Some(word) = self.words.get((id / 64) as usize) {
-            return word & (1 << (id % 64)) != 0;
+    fn bound(&self, id: u32) -> PendingBound {
+        if let Some(bound) = self.dense.get(id as usize) {
+            *bound
+        } else if id >= Self::DENSE_LIMIT && self.sparse.contains(&id) {
+            PendingBound::Unknown
+        } else {
+            PendingBound::Clean
         }
-        id >= Self::DENSE_LIMIT && self.sparse.contains(&id)
     }
 
     #[inline]
-    pub(super) fn moved(&self, id: u32) -> Option<&super::CellOccupant> {
-        self.moved.get(id as usize)?.as_ref()
+    pub(super) fn contains(&self, id: u32) -> bool {
+        !matches!(self.bound(id), PendingBound::Clean)
+    }
+
+    #[inline]
+    pub(super) fn may_reach(&self, id: u32, center: glam::Vec3, radius: f32) -> bool {
+        match self.bound(id) {
+            PendingBound::Clean => false,
+            PendingBound::Unknown => true,
+            PendingBound::Moved { x, z, radius: contact_radius } => {
+                !super::PartitionManager::disjoint(
+                    center, radius, &super::CellOccupant { id, x, z, contact_radius },
+                )
+            }
+        }
     }
 
     fn record_move(&mut self, pose: super::CellOccupant) {
-        if pose.id < Self::DENSE_LIMIT {
-            let at = pose.id as usize;
-            if self.moved.len() <= at {
-                self.moved.resize(at + 1, None);
-            }
-            self.moved[at] = Some(pose);
+        // queue_dirty registered this identity. Sparse savegame IDs keep
+        // the conservative unknown bound without sizing a vector to the ID.
+        if let Some(bound) = self.dense.get_mut(pose.id as usize) {
+            *bound = PendingBound::Moved {
+                x: pose.x,
+                z: pose.z,
+                radius: pose.contact_radius,
+            };
         }
     }
 
     pub(super) fn insert(&mut self, id: u32) {
-        if let Some(known) = self.moved.get_mut(id as usize) {
-            *known = None;
-        }
         if id >= Self::DENSE_LIMIT {
             self.sparse.insert(id);
             return;
         }
-        let index = (id / 64) as usize;
-        if index >= self.words.len() {
-            self.words.resize(index + 1, 0);
+        let index = id as usize;
+        if index >= self.dense.len() {
+            self.dense.resize(index + 1, PendingBound::Clean);
         }
-        self.words[index] |= 1 << (id % 64);
+        self.dense[index] = PendingBound::Unknown;
     }
 
     fn remove(&mut self, id: u32) {
-        if let Some(word) = self.words.get_mut((id / 64) as usize) {
-            *word &= !(1 << (id % 64));
+        if let Some(bound) = self.dense.get_mut(id as usize) {
+            *bound = PendingBound::Clean;
         } else if id >= Self::DENSE_LIMIT {
             self.sparse.remove(&id);
         }
     }
 
     pub(super) fn clear(&mut self) {
-        self.words.clear();
-        self.moved.clear();
+        self.dense.clear();
         self.sparse.clear();
     }
 }
@@ -79,7 +99,7 @@ fn pending_cells_keep_sparse_and_dense_ids_independent() {
         pending.insert(id);
         pending.insert(id);
     }
-    assert_eq!(pending.words.len(), 1024);
+    assert_eq!(pending.dense.len(), PendingCells::DENSE_LIMIT as usize);
     for id in [0, 64, 65536] {
         pending.remove(id);
     }
@@ -334,13 +354,14 @@ mod tests {
         owner.pending_cell_updates.record_move(moved);
         owner.mark_receiving_object_dirty(7, &birth, false);
         owner.mark_receiving_object_dirty(7, &Arc::new(()), true);
-        assert!(owner.pending_cell_updates.moved(7).is_some());
+        assert!(!owner.pending_cell_updates.may_reach(7, glam::Vec3::ZERO, 1.));
+        assert!(owner.pending_cell_updates.may_reach(7, glam::Vec3::new(80., 0., 90.), 1.));
         owner.mark_receiving_object_dirty(7, &birth, true);
-        assert!(owner.pending_cell_updates.moved(7).is_none());
+        assert!(owner.pending_cell_updates.may_reach(7, glam::Vec3::ZERO, 1.));
         owner.pending_cell_updates.record_move(moved);
         owner.unregister_object(7);
         owner.attach_receiving_identity(7, &Arc::new(()));
-        assert!(owner.pending_cell_updates.moved(7).is_none());
+        assert!(owner.pending_cell_updates.may_reach(7, glam::Vec3::ZERO, 1.));
     }
 
     #[test]

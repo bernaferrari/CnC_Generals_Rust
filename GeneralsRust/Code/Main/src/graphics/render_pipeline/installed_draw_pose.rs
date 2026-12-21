@@ -122,7 +122,7 @@ struct PoseSampleKey {
     model: usize,
     clip: usize,
     clip_kind: u8,
-    frame_bits: u32,
+    sample: Option<u32>,
     scale_bits: u32,
 }
 
@@ -152,7 +152,8 @@ impl FramePoses {
             model: Arc::as_ptr(&pose.model) as usize,
             clip,
             clip_kind,
-            frame_bits: pose.sampled_frame.to_bits(),
+            sample: pose.animation_binding.as_ref()
+                .and_then(|clip| clip.pose_sample_key(&pose.model, pose.sampled_frame)),
             scale_bits: pose.asset_scale.to_bits(),
         };
         use std::collections::hash_map::Entry;
@@ -623,6 +624,18 @@ impl ObjectVisualState {
         }
         Ok(pose.sampled_frame)
     }
+    /// Direct meshes consume the admitted HTree in source units. Scaled
+    /// assets bake translation into pivots and captured controls can outlive
+    /// their Draw state, so those still need the independent mesh evaluator.
+    pub(super) fn admitted_mesh_transforms(&self) -> Option<&[[f32; 16]]> {
+        let InstalledDrawObject::Ready(pose) = &self.installed_draw_pose else {
+            return None;
+        };
+        (pose.hierarchy_valid && pose.asset_scale == 1.0 && pose.supported_controls
+            && pose.controls.is_empty() && !pose.hierarchy_transforms.is_empty())
+            .then_some(pose.hierarchy_transforms.as_ref())
+    }
+
     pub(super) fn installed_client_bone_transform(
         &mut self,
         sync_ms: u32,

@@ -764,6 +764,7 @@ impl PresentationFrame {
             game_engine::common::fast_hash::FxHashMap::default();
         let mut supply_drop_zone_cache: game_engine::common::fast_hash::FxHashMap<&str, bool> =
             game_engine::common::fast_hash::FxHashMap::default();
+        let mut read_power = logic.presentation_power_reader();
         for ((obj, fow_visibility, drawable_shroud, remembers_ghost), (ground_height, ground_height_from_terrain)) in
             frozen_object_shrouds.into_iter().zip(ground_heights)
         {
@@ -1006,27 +1007,9 @@ impl PresentationFrame {
                 && is_infantry
                 && pos.y > obj.ground_height + 0.15;
             let shadow_type_bits = if airborne_caster { SHADOW_VOLUME } else { shadow_type_bits };
-            let special_power_module_states = if template.special_power_modules.is_empty() {
-                Vec::new()
-            } else {
-                let mut states = Vec::with_capacity(template.special_power_modules.len());
-                for module in &template.special_power_modules {
-                    if let Some((ready, percent_ready)) =
-                        logic.exact_special_power_module_readiness(obj.id, module)
-                    {
-                        let (in_use, detonate_without_charges) =
-                            logic.exact_special_power_module_in_use(obj.id, module);
-                        states.push(generals_presentation::SpecialPowerModulePresentationState {
-                            template_name: module.special_power_template.clone(),
-                            ready,
-                            percent_ready,
-                            in_use,
-                            detonate_without_charges,
-                        });
-                    }
-                }
-                states
-            };
+            let special_power_module_states = template.special_power_modules.iter()
+                .map(|module| read_power(obj, module))
+                .collect();
             let braced = obj.holds_weapon_pose(logic_frame);
             let is_alive = obj.is_alive();
             let float_update = obj.float_update.as_ref();
@@ -1727,6 +1710,7 @@ impl PresentationFrame {
             });
             objects.push(renderable);
         }
+        drop(read_power);
         // C++ W3DShroud copies logical cells into a padded destination texture
         // before per-object material passes sample it.  Freeze that complete
         // renderer input here, including GlobalData tint/levels, so WGPU never
