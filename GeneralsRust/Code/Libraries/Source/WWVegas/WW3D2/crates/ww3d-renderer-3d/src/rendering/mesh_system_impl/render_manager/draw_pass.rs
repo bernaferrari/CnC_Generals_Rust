@@ -81,6 +81,7 @@ pub(super) struct LastSkinnedBind {
 #[derive(Default)]
 pub struct RenderPassResources {
     pub(super) skin_records: Vec<Mat4>,
+    pub(super) skin_pose_offsets: Vec<usize>,
     pub(super) skin_stride: u32,
     pub(super) skin_count: u32,
     pub(super) rigid_uv: Option<PassUvBinding>,

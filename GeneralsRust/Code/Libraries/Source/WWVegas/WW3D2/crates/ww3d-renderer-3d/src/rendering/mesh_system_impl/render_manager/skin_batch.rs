@@ -143,9 +143,8 @@ pub(super) fn pack_skin_instances(meshes: &[Arc<MeshClass>], records: &mut Vec<M
             dedup.record_new(start, hash);
             start
         });
-        let mut normal = mesh.transform.inverse().transpose();
+        let mut normal = mesh.instance_normal_header();
         normal.w_axis.w = offset as f32;
-        normal.x_axis.w = mesh.presentation_opacity();
         records[2 * i] = mesh.transform;
         records[2 * i + 1] = normal;
     }
@@ -158,10 +157,11 @@ fn pack_skin_run_bounded(
     meshes: &[Arc<MeshClass>],
     compatible: impl Fn(&MeshClass) -> bool,
     records: &mut Vec<Mat4>,
+    offsets: &mut Vec<usize>,
     max_matrices: usize,
 ) -> usize {
     records.clear();
-    let mut headers: Vec<Mat4> = Vec::with_capacity(meshes.len().min(16) * 2);
+    offsets.clear();
     let mut dedup = PoseDedup::new();
     for mesh in meshes {
         if !compatible(mesh) {
@@ -170,7 +170,7 @@ fn pack_skin_run_bounded(
         let pose = mesh.palette_matrices();
         let (found, hash) = dedup.find(records, pose);
         let extra_pose = if found.is_some() { 0 } else { pose.len() };
-        if headers.len() + 2 + records.len() + extra_pose > max_matrices {
+        if offsets.len() * 2 + 2 + records.len() + extra_pose > max_matrices {
             break;
         }
         let pose_offset = found.unwrap_or_else(|| {
@@ -179,25 +179,25 @@ fn pack_skin_run_bounded(
             dedup.record_new(start, hash);
             start
         });
-        let mut normal = mesh.transform.inverse().transpose();
-        normal.w_axis.w = pose_offset as f32;
-        normal.x_axis.w = mesh.presentation_opacity();
-        headers.push(mesh.transform);
-        headers.push(normal);
+        offsets.push(pose_offset);
     }
-    let count = headers.len() / 2;
+    let count = offsets.len();
     if count <= 1 {
         records.clear();
         return count;
     }
-    let header_len = headers.len();
+    // Write each 128-byte instance header once into its final location.
+    // Only the compact indices need staging while poses are deduplicated.
+    let header_len = count * 2;
     let pose_len = records.len();
     records.resize(header_len + pose_len, Mat4::ZERO);
     records.copy_within(0..pose_len, header_len);
-    for pair in headers.chunks_exact_mut(2) {
-        pair[1].w_axis.w += header_len as f32;
+    for (i, (&offset, mesh)) in offsets.iter().zip(meshes).enumerate() {
+        let mut normal = mesh.instance_normal_header();
+        normal.w_axis.w = (header_len + offset) as f32;
+        records[2 * i] = mesh.transform;
+        records[2 * i + 1] = normal;
     }
-    records[..header_len].copy_from_slice(&headers);
     count
 }
 
@@ -395,7 +395,9 @@ impl MeshRenderManager {
                         pass.get_mapper_id(),
                         batch.bone_count,
                         batch.header_base,
-                        batch.bone_count.saturating_add(2),
+                        // Compute animation uses the template's uniform fog.
+                        // Bit 31 distinguishes it from CPU-packed fog headers.
+                        batch.bone_count.saturating_add(2) | (1 << 31),
                     ],
                     mapper_args: [
                         pass.get_mapper_arg(0),
@@ -531,7 +533,6 @@ impl MeshRenderManager {
                 let stride = first.palette_matrices().len() + 2;
                 let run_fading = fading.unwrap_or_else(|| first.presentation_opacity() < 0.999);
                 let first_sort = first.get_sort_level();
-                let first_fow = first.frozen_fow_visibility().model_uniform_values();
                 let first_light = first.get_lighting_environment();
                 let compatible = |mesh: &MeshClass| {
                     !mesh.is_decal_instance
@@ -541,7 +542,6 @@ impl MeshRenderManager {
                         && !(has_projected_shroud && mesh.projected_shroud_eligible())
                         && mesh.model.as_ref().is_some_and(|m| Arc::ptr_eq(m, model))
                         && mesh.get_sort_level() == first_sort
-                        && mesh.frozen_fow_visibility().model_uniform_values() == first_fow
                         && mesh.palette_matrices().len() + 2 == stride
                         && match (first_light, mesh.get_lighting_environment()) {
                             (None, None) => true,
@@ -559,6 +559,7 @@ impl MeshRenderManager {
                             meshes,
                             compatible,
                             &mut resources.skin_records,
+                            &mut resources.skin_pose_offsets,
                             MAX_SKIN_BATCH_MATRICES,
                         );
                         if packed > 1 {
@@ -589,6 +590,27 @@ impl MeshRenderManager {
 mod tests {
     use super::*;
     use glam::Vec3;
+
+    #[test]
+    fn shared_pose_keeps_each_units_visibility_and_opacity() {
+        use crate::rendering::mesh_system::FrozenFowVisibility;
+        let meshes: Vec<_> = [0.25, 0.75].into_iter().map(|alpha| {
+            let mut mesh = MeshClass::new();
+            mesh.set_bone_palette(vec![Mat4::IDENTITY]);
+            mesh.set_presentation_opacity(1.0 - alpha);
+            mesh.set_frozen_fow_visibility(FrozenFowVisibility::new(alpha, 0.5, 1.0));
+            Arc::new(mesh)
+        }).collect();
+        let mut records = Vec::new();
+        assert_eq!(pack_skin_run_bounded(&meshes, |_| true, &mut records, &mut Vec::new(), 5), 2);
+        for (i, alpha) in [0.25, 0.75].into_iter().enumerate() {
+            let normal = records[2 * i + 1];
+            assert_eq!(normal.x_axis.w, 1.0 - alpha);
+            assert_eq!(normal.y_axis.w, alpha);
+            assert_eq!(normal.z_axis.w, 1.0);
+            assert_eq!(normal.w_axis.w, 4.0);
+        }
+    }
 
     #[test]
     fn pack_skin_instances_deduplicates_more_than_four_cycling_poses() {
@@ -633,7 +655,7 @@ mod tests {
             })
             .collect();
         let mut records = Vec::new();
-        let count = pack_skin_run_bounded(&meshes, |_| true, &mut records, MAX_SKIN_BATCH_MATRICES);
+        let count = pack_skin_run_bounded(&meshes, |_| true, &mut records, &mut Vec::new(), MAX_SKIN_BATCH_MATRICES);
         assert_eq!(count, total);
         assert_eq!(records.len(), 2 * total + 6 * bones);
         assert!(records.len() <= MAX_SKIN_BATCH_MATRICES);
@@ -654,7 +676,7 @@ mod tests {
             })
             .collect();
         let capped =
-            pack_skin_run_bounded(&distinct, |_| true, &mut records, MAX_SKIN_BATCH_MATRICES);
+            pack_skin_run_bounded(&distinct, |_| true, &mut records, &mut Vec::new(), MAX_SKIN_BATCH_MATRICES);
         assert_eq!(capped, MAX_SKIN_BATCH_MATRICES / stride);
         assert!(records.len() <= MAX_SKIN_BATCH_MATRICES);
     }

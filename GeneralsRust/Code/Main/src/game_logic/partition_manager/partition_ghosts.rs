@@ -58,9 +58,12 @@ impl PartitionManager {
     }
 
     pub(in crate::game_logic) fn remove_orphan_ghost(&mut self, ghost: W3DGhostSceneId) {
-        self.ghost_cells.remove(&ghost);
+        if let Some(at) = self.ghost_cells.remove(&ghost).and_then(|module| module.pending_index) {
+            debug_assert!(matches!(self.dirty[at], PartitionWork::Ghost(id) if id == ghost));
+            self.dirty[at] = PartitionWork::Cancelled;
+            self.trim_cancelled();
+        }
         self.ghost_scene.remove_linked_ghost(ghost);
-        self.dirty.retain(|work| !matches!(work, PartitionWork::Ghost(id) if *id == ghost));
     }
 
     pub(super) fn refresh_orphan_footprint(&mut self, ghost: W3DGhostSceneId) {
@@ -101,7 +104,12 @@ impl PartitionManager {
                 self.ghost_cells.remove(&ghost.scene_id());
             }
         }
-        self.dirty.retain(|work| matches!(work, PartitionWork::Object(_)));
+        for work in &mut self.dirty {
+            if matches!(work, PartitionWork::Ghost(_)) {
+                *work = PartitionWork::Cancelled;
+            }
+        }
+        self.trim_cancelled();
         self.ghost_scene.release_partition_data();
     }
 

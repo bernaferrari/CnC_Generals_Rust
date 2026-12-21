@@ -529,6 +529,7 @@ impl PresentationFrame {
         discharges: Vec<crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeEvent>,
         camera_fade: PresentationCameraFade,
     ) -> Self {
+        let mut lists = std::mem::take(&mut logic.snapshot_lists);
         let mut rider_change_rosters = RiderChangeRosters::default();
         let application_assets = logic.application_assets();
         #[cfg(feature = "game_client")]
@@ -1186,7 +1187,7 @@ impl PresentationFrame {
                 stride_speed: enhanced.then(|| obj.observed_stride_speed()).flatten(),
                 ai_state_ordinal: obj.ai_state().to_ordinal(),
                 attack_target: auth_target,
-                path_waypoints: obj.movement.path.iter().copied().take(16).collect(),
+                path_waypoints: lists.path(objects.len(), obj.movement.path.iter().copied()),
                 path_len: obj.movement.path.len().min(u16::MAX as usize) as u16,
                 path_index: obj.movement.path.cursor_ordinal(&obj.movement.path_cursor).min(u16::MAX as usize) as u16,
                 occupant_count: if garrison_hide_from_local {
@@ -1544,7 +1545,7 @@ impl PresentationFrame {
                 show_health_bar: obj.show_health_bar,
                 guard_radius: obj.guard_radius,
                 has_mine: obj.mine_data.is_some(),
-                kind_of: super::kind_facts::ordered_host_kind_facts(obj),
+                kind_of: lists.kinds(obj),
                 is_structure,
                 is_unit,
                 // Prefer host Object::is_mobile so dozers/workers without an explicit
@@ -1710,7 +1711,9 @@ impl PresentationFrame {
             });
             objects.push(renderable);
         }
+        lists.finish(objects.len());
         drop(read_power);
+        logic.snapshot_lists = lists;
         // C++ W3DShroud copies logical cells into a padded destination texture
         // before per-object material passes sample it.  Freeze that complete
         // renderer input here, including GlobalData tint/levels, so WGPU never
@@ -2436,7 +2439,7 @@ impl PresentationFrame {
             total_play_time_seconds: logic.get_total_play_time(),
             ai_difficulty: logic.get_difficulty(),
             game_mode: logic.game_mode(),
-            objects,
+            objects: objects.into(),
             object_poses,
             direct_host_drawables,
             #[cfg(feature = "game_client")]

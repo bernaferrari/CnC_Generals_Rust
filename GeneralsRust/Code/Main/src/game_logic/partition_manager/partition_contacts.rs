@@ -65,20 +65,45 @@ impl super::PartitionManager {
         });
     }
 
-    pub(in crate::game_logic) fn for_each_reachable_neighbor(
+    /// Keep the source borrowed until an exact pair needs to survive the
+    /// gather phase. Most walkers never produce a contact in a given tick.
+    pub(in crate::game_logic) fn collect_reachable_contacts(
         &self,
-        id: u32,
+        object: &crate::game_logic::Object,
         center: glam::Vec3,
         radius: f32,
-        mut visit: impl FnMut(u32),
+        contacts: &mut Vec<PartitionContact>,
+        mut admit: impl FnMut(u32) -> Option<PartitionContactObject>,
     ) {
-        self.visit_neighbor_cells(id, |rows| {
+        let id = object.id.0;
+        let Some(module) = self.object_cells.get(&id) else { return };
+        let Some(birth) = &module.birth else { return };
+        if !std::ptr::eq(birth.as_ptr(), Arc::as_ptr(&object.visual_draw_identity_token)) {
+            return;
+        }
+        // A peer can cover multiple cells. Cache only full IDs. A slot
+        // collision just retries the existing ordered pair filter.
+        let mut visited = [None; 16];
+        for &(x, z) in &module.cells {
+            let Some(rows) = self.cell_slice(x, z).filter(|rows| rows.len() > 1) else {
+                continue;
+            };
             for row in self.reachable_rows(rows, center, radius).rev() {
-                if row.id != id {
-                    visit(row.id);
+                if row.id == id || visited[row.id as usize & 15].replace(row.id) == Some(row.id) {
+                    continue;
+                }
+                if let Some(second) = admit(row.id) {
+                    contacts.push(PartitionContact {
+                        first: PartitionContactObject {
+                            id,
+                            actor: birth.clone(),
+                            module: Arc::downgrade(&module.identity),
+                        },
+                        second,
+                    });
                 }
             }
-        });
+        }
     }
 
     #[inline]

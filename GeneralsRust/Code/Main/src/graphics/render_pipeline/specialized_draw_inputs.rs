@@ -12,7 +12,7 @@ use std::rc::Weak;
 pub(super) struct FrozenSpecializedDrawFrame {
     frame: Weak<PresentationFrame>,
     host_epoch: u64,
-    snapshots: HashMap<ObjectID, Rc<PresentationSpecializedDrawSnapshot>>,
+    snapshots: HashMap<ObjectID, Arc<PresentationSpecializedDrawSnapshot>>,
 }
 
 impl FrozenSpecializedDrawFrame {
@@ -48,7 +48,7 @@ impl FrozenSpecializedDrawFrame {
             host_epoch,
             snapshots: snapshots
                 .filter(|(id, _)| roster.contains(&ObjectID(*id)))
-                .map(|(id, snapshot)| (ObjectID(id), Rc::new(snapshot.clone())))
+                .map(|(id, snapshot)| (ObjectID(id), Arc::new(snapshot.clone())))
                 .collect(),
         }
     }

@@ -302,14 +302,14 @@ impl PresentationFrame {
                 && !self.local_viewer_hides_stealthed(object)
         };
         let make_input =
-            |object: &RenderableObject| {
-                let mut input = UnitRenderInput::from_renderable_with_environment(
+            |object: &RenderableObject, prepared: Option<UnitRenderInput>| {
+                let mut input = prepared.unwrap_or_else(|| UnitRenderInput::from_renderable_with_environment(
                     self.asset_owner.0.as_deref(),
                     object,
                     self.world_env.is_snow,
                     self.world_env.night_model_condition,
                     self.frame.0,
-                );
+                ));
                 input.object_pose = self.object_poses.get(&object.id).copied();
                 // The spectator camera has no player to signal camouflage to.
                 // Keep explicit script fades and actual visibility filtering.
@@ -433,7 +433,12 @@ impl PresentationFrame {
         }
 
         let mut inputs = Vec::with_capacity(self.objects.len().max(residents.len()));
-        for object in self.drawable_objects() {
+        let mut prepared = self.take_prepared().into_iter().peekable();
+        for (index, object) in self.objects.iter().enumerate() {
+            let staged = prepared.next_if(|(i, _)| *i == index).map(|(_, input)| input);
+            if object.drawable_hidden {
+                continue;
+            }
             if object.engine_bridged {
                 // RenderBridge owns this ID even if a host Drawable is resident.
                 if let Some((_, owned)) = residents.get_mut(&object.id) {
@@ -444,7 +449,7 @@ impl PresentationFrame {
             if !mesh_allowed(object, false) {
                 continue;
             }
-            let mut input = make_input(object);
+            let mut input = make_input(object, staged);
             if let Some((visual, owned)) = residents.get_mut(&object.id) {
                 if let Some(direct) = visual {
                     apply_direct(&mut input, direct);
@@ -464,7 +469,7 @@ impl PresentationFrame {
             }
             *owned = true;
 
-            let mut input = make_input(&direct.object);
+            let mut input = make_input(&direct.object, None);
             // Direct visual identity is frozen from immutable ThingTemplate /
             // committed disguise state, never mutable Object template bookkeeping.
             apply_direct(&mut input, direct);

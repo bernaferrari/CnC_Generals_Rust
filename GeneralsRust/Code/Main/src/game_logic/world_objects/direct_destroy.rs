@@ -560,25 +560,33 @@ impl GameLogic {
         for player in self.players.values_mut() {
             player.selected_objects.retain(|&selected| selected != id);
         }
-        let targets: Vec<_> = self
-            .objects
-            .registered()
-            .filter_map(|(other, object)| (object.target == Some(id)).then_some(*other))
-            .collect();
-        for other in targets {
+        // Scan once. Preserve registration order within each phase and stop
+        // all attacks before applying any guard-state transitions.
+        let mut attackers = Vec::new();
+        let mut guards = Vec::new();
+        for (&other, object) in self.objects.registered() {
+            if object.target == Some(id) {
+                attackers.push(other);
+            }
+            if object.active_guard_target() == Some(id) {
+                guards.push(other);
+            }
+        }
+        for other in attackers {
             self.stop_attack_decision_aware(other);
         }
-        for (_other, object) in self.objects.registered_mut() {
-            if object.active_guard_target() == Some(id) {
-                object.set_guard_target_data(None);
-                if object.ai_state() == AIState::GuardingObject {
-                    object.set_ai_state(
-                        AIState::Idle,
-                        self.frame,
-                        &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    );
-                    {}
-                }
+        for other in guards {
+            let Some(object) = self.objects.get_mut(&other) else { continue };
+            if object.active_guard_target() != Some(id) {
+                continue;
+            }
+            object.set_guard_target_data(None);
+            if object.ai_state() == AIState::GuardingObject {
+                object.set_ai_state(
+                    AIState::Idle,
+                    self.frame,
+                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+                );
             }
         }
     }

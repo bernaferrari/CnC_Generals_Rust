@@ -117,8 +117,7 @@ pub(super) struct PartitionObject {
     /// registration so wide queries can skip a module without reading its
     /// cells. `None` exactly when `cells` is empty; `bounds_by_id` mirrors it.
     pub(super) cell_bounds: Option<[i32; 4]>,
-    // Hint into the LIFO work list. Removal of earlier entries can shift
-    // it. Validate on lookup, then repair lazily without reordering work.
+    // Stable until popped. Cancellation never shifts later entries.
     pub(super) pending_index: Option<usize>,
     pub(super) footprint_stamp: Option<super::PartitionFootprintStamp>,
     pub(super) birth: Option<Weak<()>>,
@@ -137,13 +136,14 @@ pub(in crate::game_logic) struct PartitionDirty {
 
 #[derive(Debug)]
 pub(super) enum PartitionWork {
+    Cancelled,
     Object(PartitionDirty),
     Ghost(W3DGhostSceneId),
 }
 
 impl PartitionDirty {
     pub(in crate::game_logic) fn matches(&self, birth: &Arc<()>) -> bool {
-        Weak::ptr_eq(&self.birth, &Arc::downgrade(birth))
+        std::ptr::eq(self.birth.as_ptr(), Arc::as_ptr(birth))
     }
 }
 impl super::PartitionManager {
@@ -182,7 +182,7 @@ impl super::PartitionManager {
                 module
                     .birth
                     .as_ref()
-                    .is_some_and(|old| Weak::ptr_eq(old, &Arc::downgrade(birth))),
+                    .is_some_and(|old| std::ptr::eq(old.as_ptr(), Arc::as_ptr(birth))),
                 "partition attachment cannot retarget an existing Object lifetime"
             );
             return false;
@@ -211,7 +211,7 @@ impl super::PartitionManager {
         self.object_cells
             .get(&id)
             .and_then(|module| module.birth.as_ref())
-            .is_some_and(|old| Weak::ptr_eq(old, &Arc::downgrade(birth)))
+            .is_some_and(|old| std::ptr::eq(old.as_ptr(), Arc::as_ptr(birth)))
     }
     /// First dirty request prepends; subsequent requests upgrade flags in place.
     /// A detached Object has no PartitionData and cannot dirty this owner.
@@ -226,24 +226,13 @@ impl super::PartitionManager {
 
     fn queue_dirty(&mut self, id: u32, birth: &Arc<()>, cells: bool) -> bool {
         let Some(module) = self.object_cells.get_mut(&id) else { return false };
-        if !module.birth.as_ref().is_some_and(|old| old.ptr_eq(&Arc::downgrade(birth))) {
+        if !module.birth.as_ref().is_some_and(|old| std::ptr::eq(old.as_ptr(), Arc::as_ptr(birth))) {
             return false;
         }
-        let matches_id = |work: &PartitionWork| {
-            matches!(work, PartitionWork::Object(dirty) if dirty.object_id == id)
-        };
-        let pending = module.pending_index.and_then(|at| {
-            if self.dirty.get(at).is_some_and(matches_id) {
-                Some(at)
-            } else {
-                self.dirty.iter().position(matches_id)
-            }
-        });
-        if let Some(at) = pending {
-            module.pending_index = Some(at);
+        if let Some(at) = module.pending_index {
             let PartitionWork::Object(dirty) = &mut self.dirty[at] else { unreachable!() };
             assert!(
-                dirty.matches(birth),
+                dirty.object_id == id && dirty.matches(birth),
                 "pending partition dirty lifetime mismatch"
             );
             if cells {
@@ -268,25 +257,33 @@ impl super::PartitionManager {
 
     /// Unregister cancels contacts. A retained ghost inherits an already
     /// queued COI refresh at the old module's place in the dirty list.
-    pub(super) fn detach_dirty_partition(&mut self, id: u32, ghost: Option<W3DGhostSceneId>) {
+    pub(super) fn detach_dirty_partition(&mut self, id: u32, at: usize, ghost: Option<W3DGhostSceneId>) {
         self.pending_cell_updates.remove(id);
-        self.dirty.retain_mut(|work| {
-            if let PartitionWork::Object(dirty) = work
-                && dirty.object_id == id
-            {
-                let Some(ghost) = ghost.filter(|_| dirty.update_cells) else {
-                    return false;
-                };
-                *work = PartitionWork::Ghost(ghost);
+        let PartitionWork::Object(dirty) = &self.dirty[at] else { unreachable!() };
+        assert_eq!(dirty.object_id, id);
+        if let Some(ghost) = ghost.filter(|_| dirty.update_cells) {
+            self.dirty[at] = PartitionWork::Ghost(ghost);
+        } else {
+            if let Some(module) = ghost.and_then(|g| self.ghost_cells.get_mut(&g)) {
+                module.pending_index = None;
             }
-            true
-        });
+            self.dirty[at] = PartitionWork::Cancelled;
+            self.trim_cancelled();
+        }
+    }
+
+    // Each cancelled entry is popped once, including during mass retirement.
+    // The tail is always live, so the empty check remains constant time.
+    pub(super) fn trim_cancelled(&mut self) {
+        while matches!(self.dirty.last(), Some(PartitionWork::Cancelled)) {
+            self.dirty.pop();
+        }
     }
 
     pub(super) fn dirty_objects(&self) -> impl DoubleEndedIterator<Item = &PartitionDirty> {
         self.dirty.iter().filter_map(|work| match work {
             PartitionWork::Object(object) => Some(object),
-            PartitionWork::Ghost(_) => None,
+            PartitionWork::Ghost(_) | PartitionWork::Cancelled => None,
         })
     }
 
@@ -299,7 +296,10 @@ impl super::PartitionManager {
     /// Finish its cell work in order before returning the next live module.
     pub(in crate::game_logic) fn take_next_receiving_dirty(&mut self) -> Option<PartitionDirty> {
         loop {
-            match self.dirty.pop()? {
+            let work = self.dirty.pop()?;
+            self.trim_cancelled();
+            match work {
+                PartitionWork::Cancelled => continue,
                 PartitionWork::Object(dirty) => {
                     if dirty.update_cells {
                         self.pending_cell_updates.remove(dirty.object_id);
@@ -309,7 +309,12 @@ impl super::PartitionManager {
                     }
                     return Some(dirty);
                 }
-                PartitionWork::Ghost(ghost) => self.refresh_orphan_footprint(ghost),
+                PartitionWork::Ghost(ghost) => {
+                    if let Some(module) = self.ghost_cells.get_mut(&ghost) {
+                        module.pending_index = None;
+                    }
+                    self.refresh_orphan_footprint(ghost);
+                }
             }
         }
     }
@@ -365,13 +370,37 @@ mod tests {
     }
 
     #[test]
+    fn mass_retirement_keeps_order_and_does_not_shift_other_pending_indices() {
+        let mut owner = super::super::PartitionManager::new();
+        let birth = Arc::new(());
+        for id in 1..=1024 {
+            owner.attach_receiving_identity(id, &birth);
+        }
+        for id in (1..=1024).step_by(2) {
+            assert!(owner.unregister_object(id));
+        }
+        assert_eq!(owner.dirty_objects().count(), 512);
+        for id in (2..=1024).step_by(2) {
+            assert_eq!(owner.object_cells[&id].pending_index, Some(id as usize - 1));
+            owner.mark_receiving_object_dirty(id, &birth, true);
+        }
+        let replacement = Arc::new(());
+        owner.attach_receiving_identity(1, &replacement);
+        assert!(owner.take_next_receiving_dirty().unwrap().matches(&replacement));
+        for id in (2..=1024).rev().step_by(2) {
+            assert_eq!(owner.take_next_receiving_dirty().unwrap().object_id, id);
+        }
+        assert!(!owner.has_receiving_dirty());
+    }
+
+    #[test]
     fn dirty_upgrade_survives_removal_of_an_earlier_entry() {
         let mut owner = super::super::PartitionManager::new();
         let birth = Arc::new(());
         for id in 1..=3 {
             owner.attach_receiving_identity(id, &birth);
         }
-        owner.detach_dirty_partition(1, None);
+        assert!(owner.unregister_object(1));
         owner.mark_receiving_object_dirty(2, &birth, true);
         assert_eq!(owner.take_next_receiving_dirty().unwrap().object_id, 3);
         assert_eq!(owner.take_next_receiving_dirty().unwrap().object_id, 2);

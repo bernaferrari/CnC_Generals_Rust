@@ -1329,10 +1329,10 @@ fn receiving_frame_freezes_object_orders_body_and_containment() {
     assert!(!ro.show_health_bar);
     assert!((ro.weapon_range - 120.0).abs() < 0.01);
     assert_eq!(
-        ro.kind_of,
+        *ro.kind_of,
         [KindOf::Structure, KindOf::Selectable, KindOf::Attackable, KindOf::Harvester]
     );
-    assert_eq!(ro.path_waypoints, path);
+    assert_eq!(ro.path_waypoints.as_ref(), &path[..]);
     assert_eq!(ro.garrisoned_units, [second_rider, first_rider]);
     assert_eq!(ro.production_queue.len(), 1);
     assert_eq!(ro.production_queue[0].template_name, "Upgrade_FrameOrder");

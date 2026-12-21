@@ -125,6 +125,7 @@ impl RenderPipeline {
             frozen_ghost_scene: None,
             animation_sync_ms: 0,
             presentation_frame: None,
+            unit_preparation: Default::default(),
             #[cfg(feature = "game_client")]
             frozen_specialized_draw: None,
             #[cfg(feature = "game_client")]
@@ -224,6 +225,9 @@ impl RenderPipeline {
             frame.as_ref().map_or_else(Default::default, |frame| {
                 frame.world_env.object_global_lights
             });
+        if let Some(frame) = &frame {
+            self.unit_preparation.schedule(frame);
+        }
         self.presentation_frame = frame;
     }
 

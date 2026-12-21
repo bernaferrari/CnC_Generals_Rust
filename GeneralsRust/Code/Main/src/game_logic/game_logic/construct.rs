@@ -455,6 +455,7 @@ impl GameLogic {
             // Construction never consumes or adopts another world's stream.
             native_hulk_max_lifetime_override: -1,
             session_view: crate::presentation_frame::SessionView::default(),
+            snapshot_lists: Default::default(),
             projected_shroud_cache: Default::default(),
             cached_coarse_height_grid: None,
             logic_random: game_engine::common::random_value::SessionRandom::default(),

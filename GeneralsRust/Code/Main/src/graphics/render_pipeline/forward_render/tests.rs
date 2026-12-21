@@ -104,6 +104,10 @@ fn frame_palette_cache_distinguishes_companion_identity_and_controls() {
         )),
         Vec::new(),
     );
+    let mut same_pose = make_item(matching.animation_binding.clone(), Vec::new());
+    same_pose.animation_frame = 0.125;
+    let mut next_pose = make_item(matching.animation_binding.clone(), Vec::new());
+    next_pose.animation_frame = 1.0;
     let wrong_identity = make_item(
         Some(crate::assets::W3dAnimationBinding::companion(
             "TREE.OTHER",
@@ -127,6 +131,9 @@ fn frame_palette_cache_distinguishes_companion_identity_and_controls() {
         .expect("cached companion");
     assert_eq!(lookups.get(), after_first);
     assert!(Arc::ptr_eq(&first, &second));
+    assert!(Arc::ptr_eq(&first, &cache.resolve(&same_pose, &mut resolve).unwrap()));
+    assert_eq!(lookups.get(), after_first);
+    assert!(!Arc::ptr_eq(&first, &cache.resolve(&next_pose, &mut resolve).unwrap()));
     assert!(cache.resolve(&wrong_identity, &mut resolve).is_none());
     let ctrl_a = cache
         .resolve(&controlled_a, &mut resolve)

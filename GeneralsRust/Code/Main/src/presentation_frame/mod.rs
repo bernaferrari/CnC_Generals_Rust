@@ -32,6 +32,7 @@ mod frame;
 mod ghosts;
 pub mod interpolation;
 mod kind_facts;
+pub(crate) use kind_facts::SnapshotLists;
 mod lasers;
 #[cfg(feature = "game_client")]
 pub(crate) mod waypoint_overlay;
@@ -50,6 +51,7 @@ mod particles;
 mod projectile;
 mod queries;
 mod render_memo;
+pub(crate) mod render_worker;
 mod restrict_a;
 #[cfg(feature = "game_client")]
 mod science_purchase;

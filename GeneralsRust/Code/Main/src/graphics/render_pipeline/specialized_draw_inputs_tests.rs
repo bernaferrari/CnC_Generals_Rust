@@ -96,18 +96,18 @@ fn one_lookup_per_object_shares_names_across_all_meshes_and_freezes_old_inputs()
     inputs[1].id = ObjectID(99_999);
     assert_eq!(bundle.apply_to_inputs(&frame, &mut inputs), 3);
     let shared = bundle.snapshots.get(&inputs[0].id).unwrap();
-    assert!(Rc::ptr_eq(
+    assert!(Arc::ptr_eq(
         inputs[0].specialized_draw.as_ref().unwrap(),
         shared
     ));
-    assert!(Rc::ptr_eq(
+    assert!(Arc::ptr_eq(
         inputs[2].specialized_draw.as_ref().unwrap(),
         shared
     ));
     assert!(inputs[1].specialized_draw.is_none());
     let model_pointer = shared.model_name.as_ptr();
     let module_pointer = shared.module_name.as_ptr();
-    let count = Rc::strong_count(shared);
+    let count = Arc::strong_count(shared);
     for _ in 0..100 {
         let projected = inputs[0].specialized_draw.as_deref().unwrap();
         assert_eq!(
@@ -121,7 +121,7 @@ fn one_lookup_per_object_shares_names_across_all_meshes_and_freezes_old_inputs()
         assert_eq!(projected.model_name.as_ptr(), model_pointer);
         assert_eq!(projected.module_name.as_ptr(), module_pointer);
     }
-    assert_eq!(Rc::strong_count(shared), count);
+    assert_eq!(Arc::strong_count(shared), count);
     let new_state = snapshot(inputs[0].id, 0.5);
     let next = FrozenSpecializedDrawFrame::capture(&frame, 1, [(inputs[0].id.0, &new_state)]);
     let mut next_inputs = vec![inputs[0].clone()];
@@ -183,7 +183,7 @@ fn paused_selection_frame_fork_recaptures_once_and_same_frame_never_reads_source
         old_inputs[0].specialized_draw.as_ref().unwrap().tread_uv,
         0.25
     );
-    let retained_pointer = Rc::as_ptr(inputs[0].specialized_draw.as_ref().unwrap());
+    let retained_pointer = Arc::as_ptr(inputs[0].specialized_draw.as_ref().unwrap());
     for _ in 0..100 {
         assert!(!FrozenSpecializedDrawFrame::ensure_for_frame(
             &mut bundle,
@@ -197,7 +197,7 @@ fn paused_selection_frame_fork_recaptures_once_and_same_frame_never_reads_source
     }
     assert_eq!(captures.get(), 2);
     assert_eq!(
-        Rc::as_ptr(
+        Arc::as_ptr(
             bundle
                 .as_ref()
                 .unwrap()

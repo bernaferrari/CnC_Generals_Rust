@@ -139,7 +139,7 @@ pub struct UnitRenderInput {
     pub(crate) object_pose: Option<FrozenObjectPose>,
     #[cfg(feature = "game_client")]
     pub specialized_draw:
-        Option<std::rc::Rc<game_client::core::PresentationSpecializedDrawSnapshot>>,
+        Option<std::sync::Arc<game_client::core::PresentationSpecializedDrawSnapshot>>,
     /// Frozen C++ `Drawable::updateDrawableClipStatus` payloads.  They retain
     /// concrete WeaponSet slot identity rather than collapsing to the active
     /// weapon, because C++ broadcasts every slot to every Draw module.

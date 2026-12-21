@@ -38,6 +38,65 @@ impl PartialEq for FrameControlBarBridge {
     }
 }
 
+/// Share one allocation with draw preparation. A writable replay or editor
+/// copy detaches on the first edit, preserving the published rows and wire format.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct FrameObjects(std::sync::Arc<Vec<RenderableObject>>);
+
+impl std::ops::Deref for FrameObjects {
+    type Target = Vec<RenderableObject>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for FrameObjects {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        std::sync::Arc::make_mut(&mut self.0)
+    }
+}
+
+impl From<Vec<RenderableObject>> for FrameObjects {
+    fn from(rows: Vec<RenderableObject>) -> Self {
+        Self(std::sync::Arc::new(rows))
+    }
+}
+
+impl FromIterator<RenderableObject> for FrameObjects {
+    fn from_iter<I: IntoIterator<Item = RenderableObject>>(iter: I) -> Self {
+        Vec::from_iter(iter).into()
+    }
+}
+
+impl IntoIterator for FrameObjects {
+    type Item = RenderableObject;
+    type IntoIter = std::vec::IntoIter<RenderableObject>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        std::sync::Arc::unwrap_or_clone(self.0).into_iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a FrameObjects {
+    type Item = &'a RenderableObject;
+    type IntoIter = std::slice::Iter<'a, RenderableObject>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut FrameObjects {
+    type Item = &'a mut RenderableObject;
+    type IntoIter = std::slice::IterMut<'a, RenderableObject>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter_mut()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PresentationFrame {
     #[serde(skip)]
@@ -92,7 +151,7 @@ pub struct PresentationFrame {
     pub ai_difficulty: crate::ai::AIDifficulty,
     /// Host game mode residual (restart/save metadata).
     pub game_mode: crate::game_logic::GameMode,
-    pub objects: Vec<RenderableObject>,
+    pub objects: FrameObjects,
     /// Completed poses for actors whose orientation needs more than yaw. This is
     /// a presentation copy, never a second writable simulation transform.
     #[serde(skip)]

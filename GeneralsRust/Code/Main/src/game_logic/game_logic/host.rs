@@ -29,6 +29,7 @@ pub struct GameLogic {
     /// Single logical camera target and native impulse, shared by client input
     /// and synchronous FX. Construction never publishes this session state.
     pub(crate) session_view: crate::presentation_frame::SessionView,
+    pub(crate) snapshot_lists: crate::presentation_frame::SnapshotLists,
     pub(crate) projected_shroud_cache: crate::fow_rendering::ProjectedShroudCache,
     pub(crate) cached_coarse_height_grid: Option<crate::presentation_frame::CachedCoarseHeightGrid>,
     /// Completed native render observations are valid only for this Object birth.

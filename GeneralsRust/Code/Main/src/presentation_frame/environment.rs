@@ -697,7 +697,7 @@ mod tests {
         frame.world_env.world_min = [0.; 3];
         frame.world_env.world_max = [128.; 3];
         let walker = &mut frame.objects[0];
-        walker.kind_of = vec![KindOf::Infantry];
+        walker.kind_of = vec![KindOf::Infantry].into();
         walker.position = glam::Vec3::new(32., 0., 32.);
         walker.ground_height = 0.;
         walker.velocity = glam::Vec3::X * 20.;
@@ -901,7 +901,7 @@ End
         frame.world_env.world_min = [0.; 3];
         frame.world_env.world_max = [128.; 3];
         let house = &mut frame.objects[0];
-        house.kind_of = vec![KindOf::Structure];
+        house.kind_of = vec![KindOf::Structure].into();
         house.position = glam::Vec3::new(64., 0., 64.);
         house.selection_radius = 20.;
         house.fow_visibility = ObjectVisibility::FULLY_VISIBLE;

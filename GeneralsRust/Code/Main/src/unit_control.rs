@@ -1607,7 +1607,7 @@ mod tests {
                 "presentation must freeze KINDOF_ALWAYS_SELECTABLE outside the 32-bit bank"
             );
             obj.destroyed = true;
-            obj.kind_of.retain(|k| *k != KindOf::Selectable);
+            std::sync::Arc::make_mut(&mut obj.kind_of).retain(|k| *k != KindOf::Selectable);
             assert!(
                 UnitControlSystem::presentation_is_selectable(obj),
                 "ALWAYS_SELECTABLE dead objects stay clickable without Selectable kind"

@@ -20,6 +20,18 @@ impl Default for MeshClass {
 }
 
 impl MeshClass {
+    /// Only XYZ participates in the shader's normal transform. Pack flat
+    /// instance values into W without increasing storage bandwidth. The last
+    /// column remains available for the skinned pose offset.
+    pub(super) fn instance_normal_header(&self) -> glam::Mat4 {
+        let mut header = self.transform.inverse().transpose();
+        let fog = self.frozen_fow_visibility();
+        header.x_axis.w = self.presentation_opacity();
+        header.y_axis.w = fog.visibility_alpha;
+        header.z_axis.w = fog.is_explored;
+        header
+    }
+
     pub fn new() -> Self {
         // Prefer [`Self::new_in`] when a session runtime is available.
         let debug_id = 0u32;

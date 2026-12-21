@@ -1989,7 +1989,7 @@ mod idle_worker_selection_tests {
         let mut effect = keeper.clone();
         effect.selectable = false;
         effect.id = ObjectId(28);
-        frame.objects = vec![keeper, other, busy, supply, passenger, hidden, effect];
+        frame.objects = vec![keeper, other, busy, supply, passenger, hidden, effect].into();
         // A busy builder still belongs in the explicit builder cycle. A
         // hidden one, a passenger and a same-faction rival never do.
         frame.objects.reverse();

@@ -10,6 +10,7 @@ use std::rc::Rc;
 #[derive(Debug, Default)]
 pub(crate) struct RenderMemo {
     armed: Cell<bool>,
+    pub(super) pending: RefCell<Option<super::render_worker::Pending>>,
     unit_inputs: RefCell<Option<Rc<Vec<UnitRenderInput>>>>,
 }
 
@@ -21,6 +22,7 @@ impl RenderMemo {
 
     pub(crate) fn disarm(&self) {
         self.armed.set(false);
+        self.pending.borrow_mut().take();
         self.unit_inputs.borrow_mut().take();
     }
 

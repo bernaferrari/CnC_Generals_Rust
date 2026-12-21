@@ -358,8 +358,6 @@ impl MeshRenderManager {
             || (mesh.projected_shroud_eligible() && self.projected_shroud.is_some())
             || !mesh.model.as_ref().is_some_and(|m| Arc::ptr_eq(m, model))
             || mesh.get_sort_level() != first.get_sort_level()
-            || mesh.frozen_fow_visibility().model_uniform_values()
-                != first.frozen_fow_visibility().model_uniform_values()
         {
             return false;
         }
@@ -391,41 +389,42 @@ impl MeshRenderManager {
         let mut i = 0usize;
         while i < opaque.len() {
             let first = opaque[i].as_ref();
-            let mut run = 0usize;
-            let mut batch_prepared: Option<Arc<PreparedMeshModel>> = None;
             let Some(model) = first.model.as_ref() else {
                 i += 1;
                 continue;
             };
-            let is_sorting = self.renderer_3d.as_ref().is_some_and(|r|
-                DX8FVFCategoryContainer::sorting_for_mesh(r, model.flags, first.get_sort_level()));
-            if !is_sorting && opaque.len() - i > 1 && !model.is_skinned() {
-                let model = Arc::clone(model);
-                let count = opaque[i..].iter().take(1024)
-                    .take_while(|mesh| self.rigid_indirect_eligible(mesh, &model, first)).count();
-                if count > 1 {
-                    if let Ok(prepared) = self.prepare_model(&model) {
-                        if prepared.material_passes.len() == 1
-                            && prepared.material_passes[0].shader.blend_mode() == MaterialBlendMode::Opaque
-                            && !prepared.is_skinned
-                            && prepared.index_buffer.is_some()
-                            && prepared.rounded_stone.is_none()
-                            && !prepared.pass_index_ranges.is_empty()
-                        {
-                            run = count;
-                            batch_prepared = Some(prepared);
-                        }
-                    }
-                }
-            }
-            if run == 0 {
+            let Some(next) = opaque.get(i + 1) else { break };
+            if !next.model.as_ref().is_some_and(|m| Arc::ptr_eq(m, model))
+                || model.is_skinned()
+                || self.renderer_3d.as_ref().is_some_and(|r|
+                    DX8FVFCategoryContainer::sorting_for_mesh(r, model.flags, first.get_sort_level()))
+                || !self.rigid_indirect_eligible(first, model, first)
+                || !self.rigid_indirect_eligible(next, model, first)
+            {
                 i += 1;
                 continue;
             }
-            let Some(prepared) = batch_prepared else {
+            let Ok(prepared) = self.prepare_model(model) else {
                 i += 1;
                 continue;
             };
+            if prepared.material_passes.len() != 1
+                || prepared.material_passes[0].shader.blend_mode() != MaterialBlendMode::Opaque
+                || prepared.is_skinned
+                || prepared.index_buffer.is_none()
+                || prepared.rounded_stone.is_some()
+                || prepared.pass_index_ranges.is_empty()
+            {
+                // Geometry and passes belong to the shared model. Reject its
+                // entire span here without removing any direct draws.
+                i += 2;
+                while i < opaque.len() && opaque[i].model.as_ref().is_some_and(|m| Arc::ptr_eq(m, model)) {
+                    i += 1;
+                }
+                continue;
+            }
+            let run = 2 + opaque[i + 2..].iter().take(1022)
+                .take_while(|mesh| self.rigid_indirect_eligible(mesh, model, first)).count();
             let batch_index = plan.args.len() as u32;
             let (first_index, index_count) = prepared.pass_index_ranges[0];
             plan.args.push(super::indirect_draw::DrawIndexedIndirectArgs {
@@ -438,8 +437,7 @@ impl MeshRenderManager {
             let indirect_byte_offset = batch_index as u64
                 * std::mem::size_of::<super::indirect_draw::DrawIndexedIndirectArgs>() as u64;
             for mesh in &opaque[i..i + run] {
-                let mut normal = mesh.transform.inverse().transpose();
-                normal.x_axis.w = mesh.presentation_opacity();
+                let normal = mesh.instance_normal_header();
                 plan.inputs.push(super::indirect_draw::GpuInstanceInput {
                     world: mesh.transform.to_cols_array_2d(),
                     normal_and_anim: normal.to_cols_array_2d(),

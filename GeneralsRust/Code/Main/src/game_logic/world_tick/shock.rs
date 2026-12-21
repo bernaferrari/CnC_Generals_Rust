@@ -353,30 +353,26 @@ impl GameLogic {
             // are observed. The same installed birth remains the contact source.
             let object = self.objects.get(&id).expect("partition-maintained Object");
             if dirty.check_collisions && !object.is_kind_of(KindOf::Immobile) {
-                if let Some(first) = self.partition_manager.receiving_contact_object(object) {
-                    let partition = &self.partition_manager;
-                    let objects = &self.objects;
-                    let bounds = super::motion_sweep::ContactBounds::of(object);
-                    partition.for_each_reachable_neighbor(id.0, bounds.position, bounds.radius, |other| {
-                        let Some(other_object) = objects.get(&ObjectId(other)) else {
-                            return;
-                        };
-                        // Reject disjoint bodies before storing pair keys and birth handles.
+                let partition = &self.partition_manager;
+                let objects = &self.objects;
+                let bounds = super::motion_sweep::ContactBounds::of(object);
+                partition.collect_reachable_contacts(
+                    object,
+                    bounds.position,
+                    bounds.radius,
+                    &mut contacts,
+                    |other| {
+                        let other_object = objects.get(&ObjectId(other))?;
                         if !bounds.may_touch(other_object) {
-                            return;
+                            return None;
                         }
                         let pair = (id.0.min(other), id.0.max(other));
                         if !seen.insert(pair) {
-                            return;
+                            return None;
                         }
-                        if let Some(second) = partition.receiving_contact_object(other_object) {
-                            contacts.push(crate::game_logic::partition_manager::PartitionContact {
-                                first: first.clone(),
-                                second,
-                            });
-                        }
-                    });
-                }
+                        partition.receiving_contact_object(other_object)
+                    },
+                );
             }
         }
         seen.clear();

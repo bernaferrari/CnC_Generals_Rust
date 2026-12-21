@@ -410,7 +410,7 @@ pub struct RenderableObjectData {
     /// Attack target object id when set.
     pub attack_target: Option<ObjectId>,
     /// Path waypoints residual (capped) for line pack / debug draw.
-    pub path_waypoints: Vec<Vec3>,
+    pub path_waypoints: std::sync::Arc<[Vec3]>,
     /// Host movement path length residual.
     pub path_len: u16,
     /// Host movement current path index residual.
@@ -966,7 +966,7 @@ pub struct RenderableObjectData {
     pub has_mine: bool,
     /// Host ThingTemplate KindOf set residual (sorted, capped).
     /// Lets ControlBar / unit_control classify without live template re-read.
-    pub kind_of: Vec<crate::game_logic::KindOf>,
+    pub kind_of: std::sync::Arc<Vec<crate::game_logic::KindOf>>,
     pub is_structure: bool,
     pub is_unit: bool,
     /// Mobile residual (infantry/vehicle/aircraft) for runtime-host select.

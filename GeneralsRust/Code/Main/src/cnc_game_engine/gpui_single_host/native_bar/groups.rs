@@ -523,8 +523,8 @@ mod tests {
                     11 => o.position.x += 1.,
                     12 => o.owner_player_id = Some(1),
                     13 => o.contained_by = Some(id),
-                    14 => o.kind_of.push(KindOf::Aircraft),
-                    15 => o.kind_of.push(KindOf::Worker),
+                    14 => std::sync::Arc::make_mut(&mut o.kind_of).push(KindOf::Aircraft),
+                    15 => std::sync::Arc::make_mut(&mut o.kind_of).push(KindOf::Worker),
                     16 => o.drawable_hidden = true,
                     17 => o.health_current = 0.,
                     _ => {}

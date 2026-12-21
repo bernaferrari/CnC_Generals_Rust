@@ -673,10 +673,10 @@ impl PartitionManager {
         };
         self.index_module_bounds(id, None);
         self.remove_live_cell_membership(id, &module.cells);
-        let queued = module.pending_index.is_some();
+        let queued = module.pending_index;
         let retained = self.release_object_ghost(id, module);
-        if queued {
-            self.detach_dirty_partition(id, retained);
+        if let Some(at) = queued {
+            self.detach_dirty_partition(id, at, retained);
         }
         true
     }
@@ -1782,7 +1782,7 @@ mod tests {
         assert!(pm.is_pending_cell_update(7), "upgrade arms the pending flag");
         pm.mark_receiving_object_dirty(7, &birth, false);
         assert!(pm.is_pending_cell_update(7), "flag is not disarmed by later collision-only dirties");
-        pm.detach_dirty_partition(7, None);
+        assert!(pm.unregister_object(7));
         assert!(!pm.is_pending_cell_update(7), "detach clears the pending flag");
     }
 }

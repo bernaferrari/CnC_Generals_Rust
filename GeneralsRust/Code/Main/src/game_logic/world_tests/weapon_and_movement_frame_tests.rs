@@ -341,7 +341,7 @@ fn published_object_values_stay_frozen_during_later_mutable_borrows() {
     assert_eq!(row.projectile_clip_statuses[0], clip(5, 8));
     assert_eq!(row.occupant_count, 1);
     assert_eq!(row.garrisoned_units, [passenger]);
-    assert_eq!(row.path_waypoints, path);
+    assert_eq!(row.path_waypoints.as_ref(), &path[..]);
     assert_eq!(row.path_index, 1);
     assert_eq!(row.move_destination, Some(goal));
 

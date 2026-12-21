@@ -19,7 +19,7 @@ struct FramePaletteKey<'a> {
     model: &'a str,
     kind: FramePaletteKind,
     clip: FramePaletteClip<'a>,
-    frame_bits: u32,
+    sample: Option<u32>,
 }
 
 struct ControlledPaletteEntry<'a> {
@@ -32,6 +32,19 @@ struct ControlledPaletteEntry<'a> {
 pub(super) struct FramePaletteCache<'a> {
     plain: game_engine::common::fast_hash::FxHashMap<FramePaletteKey<'a>, Option<Arc<Vec<Mat4>>>>,
     controlled: game_engine::common::fast_hash::FxHashMap<u64, Vec<ControlledPaletteEntry<'a>>>,
+}
+
+// Companion clips already carry the motion. Use the exact HTree sample
+// without a model lookup on cache hits. Local clips require the model to
+// distinguish raw from interpolated data, so preserve their timestamp bits.
+fn palette_sample(item: &RenderItem) -> Option<u32> {
+    match &item.animation_binding {
+        Some(crate::assets::W3dAnimationBinding::Companion { animation, .. }) => {
+            animation.pose_sample_key(item.animation_frame)
+        }
+        Some(_) => Some(item.animation_frame.to_bits()),
+        None => None,
+    }
 }
 
 fn frame_palette_clip(
@@ -74,7 +87,7 @@ impl<'a> FramePaletteCache<'a> {
                     model: source_model_cache_key.as_str(),
                     kind: FramePaletteKind::HmodelBind(*hmodel_index),
                     clip: FramePaletteClip::None,
-                    frame_bits: 0,
+                    sample: None,
                 },
                 false,
             ),
@@ -87,7 +100,7 @@ impl<'a> FramePaletteCache<'a> {
                         model: item.model_name.as_str(),
                         kind: FramePaletteKind::FrozenDraw,
                         clip: frame_palette_clip(item.animation_binding.as_ref()),
-                        frame_bits: item.animation_frame.to_bits(),
+                        sample: palette_sample(item),
                     },
                     !item.capture_bone_controls.is_empty(),
                 )
@@ -97,7 +110,7 @@ impl<'a> FramePaletteCache<'a> {
                     model: item.model_name.as_str(),
                     kind: FramePaletteKind::HierarchyBind,
                     clip: frame_palette_clip(item.animation_binding.as_ref()),
-                    frame_bits: item.animation_frame.to_bits(),
+                    sample: palette_sample(item),
                 },
                 !item.capture_bone_controls.is_empty(),
             ),

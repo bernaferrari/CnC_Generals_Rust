@@ -832,6 +832,7 @@ pub struct RenderPipeline {
     animation_sync_ms: u32,
     /// When set, collect_render_items prefers presentation-owned transforms/model keys.
     presentation_frame: Option<Rc<crate::presentation_frame::PresentationFrame>>,
+    unit_preparation: crate::presentation_frame::render_worker::UnitPreparation,
     /// Frozen specialized module values bound to this exact immutable frame.
     #[cfg(feature = "game_client")]
     frozen_specialized_draw: Option<specialized_draw_inputs::FrozenSpecializedDrawFrame>,

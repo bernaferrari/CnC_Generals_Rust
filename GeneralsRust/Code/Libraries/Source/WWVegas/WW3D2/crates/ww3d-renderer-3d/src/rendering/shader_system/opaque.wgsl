@@ -121,7 +121,7 @@ struct VertexOutput {
     @location(6) fog_factor: f32,
     @location(7) vertex_diffuse: vec4<f32>,
     @location(8) vertex_illumination: vec4<f32>,
-    @location(9) @interpolate(flat) opacity: f32,
+    @location(9) @interpolate(flat) visibility: vec3<f32>, // opacity, fog alpha, explored
 };
 
 /// Compute environment map coordinates from world normal and camera view
@@ -324,12 +324,12 @@ fn vs_main(
     // dense GPU-culled span; ordinary draws keep the uniform transform.
     var world_matrix = model.model;
     var normal_matrix = model.normal_matrix;
-    out.opacity = 1.0;
+    out.visibility = vec3f(1.0, model.visibility_alpha, model.is_explored);
     if uv_transform.mapper_meta.w == 2u {
         let record = uv_transform.mapper_meta.z + instance * 2u;
         world_matrix = instances[record];
         normal_matrix = instances[record + 1u];
-        out.opacity = normal_matrix[0].w;
+        out.visibility = vec3f(normal_matrix[0].w, normal_matrix[1].w, normal_matrix[2].w);
     }
 
     // Transform position to world space
@@ -598,91 +598,7 @@ fn safe_normalize(value: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(0.0, 0.0, 0.0);
 }
 
-fn compute_material_layers(
-    input: VertexOutput,
-    normal: vec3<f32>,
-    view_dir: vec3<f32>,
-) -> MaterialLayers {
-    let mask = model.texture_stage_mask.x;
-    let hints = model.texture_stage_mask.y;
-    let alpha_bits = model.texture_stage_mask.z;
-    let cube_mask = model.texture_stage_mask.w;
-
-    var layers = MaterialLayers(
-        vec3<f32>(1.0, 1.0, 1.0),
-        1.0,
-        vec3<f32>(0.0, 0.0, 0.0),
-        vec3<f32>(0.0, 0.0, 0.0),
-        0.0,
-        0u,
-        0.0,
-        0u,
-    );
-    var has_diffuse = false;
-    let reflection_dir = reflect(-view_dir, normal);
-
-    for (var stage: u32 = 0u; stage < 8u; stage = stage + 1u) {
-        if (mask & (1u << stage)) == 0u {
-            continue;
-        }
-
-        let hint = decode_hint(hints, stage);
-
-        if hint == 2u {
-            let texel = sample_environment_stage(stage, cube_mask, reflection_dir, alpha_bits);
-            layers.environment = layers.environment + texel.rgb;
-            layers.env_stage_mask = layers.env_stage_mask | (1u << stage);
-            layers.specular_weight = max(layers.specular_weight, luminance(texel.rgb));
-            continue;
-        }
-
-        var texel = sample_stage_with_alpha(mask, alpha_bits, cube_mask, stage, input, normal, view_dir);
-
-        if hint == 1u {
-            layers.emissive = layers.emissive + texel.rgb * texel.a;
-            continue;
-        }
-
-        if hint == 3u {
-            let mask_strength = max(max(texel.r, texel.g), texel.b) * texel.a;
-            layers.specular_weight = clamp(layers.specular_weight + mask_strength, 0.0, 1.0);
-            // Reuse the sample taken before fragment-dependent branches.
-            layers.specular_texture_sum += texel.r;
-            layers.specular_texture_count += 1u;
-            continue;
-        }
-
-        if has_diffuse {
-            layers.diffuse = layers.diffuse * texel.rgb;
-            layers.alpha = layers.alpha * texel.a;
-        } else {
-            layers.diffuse = texel.rgb;
-            layers.alpha = texel.a;
-            has_diffuse = true;
-        }
-    }
-
-    if !has_diffuse {
-        layers.diffuse = vec3<f32>(1.0, 1.0, 1.0);
-        layers.alpha = 1.0;
-    }
-
-    var vertex_diffuse = vec4<f32>(1.0, 1.0, 1.0, 1.0);
-    if (cube_mask & (1u << 8u)) != 0u {
-        vertex_diffuse = input.vertex_diffuse;
-    }
-
-    var vertex_illumination = vec4<f32>(0.0, 0.0, 0.0, 0.0);
-    if (cube_mask & (1u << 9u)) != 0u {
-        vertex_illumination = input.vertex_illumination;
-    }
-
-    layers.diffuse = layers.diffuse * model.material_diffuse.xyz * vertex_diffuse.rgb;
-    layers.alpha = clamp(layers.alpha * model.material_diffuse.w * vertex_diffuse.a, 0.0, 1.0);
-    layers.emissive = layers.emissive + model.material_emissive.xyz + vertex_illumination.rgb;
-    layers.specular_weight = clamp(layers.specular_weight, 0.0, 1.0);
-    return layers;
-}
+const MODULATE_EMISSION = false;
 
 /// Apply fog-of-war visibility effects to a color
 /// Returns color with visibility alpha applied and explored territory darkening
@@ -714,7 +630,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let normal = surface_normal(in.world_position, base_normal, layers.diffuse);
 
     let overrides = model.material_overrides;
-    let alpha_override = overrides.x * in.opacity;
+    let alpha_override = overrides.x * in.visibility.x;
     let pass_alpha_override = overrides.y;
     let emissive_scale = overrides.z;
     let blend_mode = overrides.w;
@@ -743,7 +659,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     // Apply fog-of-war visibility effects
-    object_color = apply_fow_effects(object_color, model.visibility_alpha, model.is_explored);
+    object_color = apply_fow_effects(object_color, in.visibility.y, in.visibility.z);
 
     return object_color;
 }

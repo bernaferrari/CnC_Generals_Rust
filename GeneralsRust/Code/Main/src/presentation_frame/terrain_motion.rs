@@ -187,7 +187,7 @@ mod tests {
         world.add_object(Object::new(ThingTemplate::new("Warehouse"), ObjectId(77), Team::USA));
         let mut frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
         let wall = &mut frame.objects[0];
-        wall.kind_of = vec![KindOf::Structure];
+        wall.kind_of = vec![KindOf::Structure].into();
         wall.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
         wall.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
         assert_eq!(frame.visible_shelters().next(), Some(ObjectId(77)));
@@ -206,7 +206,7 @@ mod tests {
         world.add_object(Object::new(ThingTemplate::new("Hull"), ObjectId(77), Team::USA));
         let mut frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
         let hull = &mut frame.objects[0];
-        hull.kind_of = vec![KindOf::Boat];
+        hull.kind_of = vec![KindOf::Boat].into();
         hull.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
         hull.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
         hull.selection_radius = 24.;
