@@ -449,7 +449,10 @@ def summarize_runs(runs):
         gpu_summary = {}
         for label in labels:
             entry = {}
-            for src, dst in (("median_ms", "median"), ("p95_ms", "p95"), ("p99_ms", "p99")):
+            for src, dst in (
+                ("median_ms", "median"), ("p95_ms", "p95"), ("p99_ms", "p99"),
+                ("median_end_advance_ms", "end_advance_ms"),
+            ):
                 values = [
                     float(run["gpu_pass_intervals"][label][src])
                     for run in runs
@@ -499,11 +502,11 @@ def build_budget_table(summary):
         stats = (summary.get("host_update_ms") or {}).get(stat)
         if stats:
             add_ms_row(f"host_update_ms ({stat})", stats["median"])
-    for label, entry in (summary.get("gpu_pass_intervals") or {}).items():
-        for stat in ("median", "p95", "p99"):
-            stats = entry.get(stat)
-            if stats:
-                add_ms_row(f"gpu.{label} ({stat})", stats["median"])
+    # Tile GPU pass intervals overlap. Only the enclosing span is a frame budget.
+    span = (summary.get("gpu_pass_intervals") or {}).get("span", {})
+    for stat in ("median", "p95", "p99"):
+        if stats := span.get(stat):
+            add_ms_row(f"gpu.span ({stat})", stats["median"])
     return rows
 
 
@@ -549,8 +552,19 @@ def format_summary(repeats, summary, budget_table, digest_verification):
             f"{fps_stats['p99']:>9.3f} {120.0:>9.3f} {delta:>+9.3f} {status:>7}"
         )
     fmt_group("host_update_ms", summary.get("host_update_ms"))
-    for label, entry in (summary.get("gpu_pass_intervals") or {}).items():
-        fmt_group(f"gpu.{label}_ms", entry)
+    gpu = summary.get("gpu_pass_intervals") or {}
+    fmt_group("gpu.span_ms", gpu.get("span"))
+    passes = [(name, row) for name, row in gpu.items() if name != "span" and "median" in row]
+    if passes:
+        lines.extend([
+            "",
+            "GPU passes overlap. End advance measures the additional time past earlier passes.",
+            f"{'Pass':<31} {'Median interval (ms)':>21} {'Median end advance (ms)':>25}",
+        ])
+        for label, entry in passes:
+            advance = entry.get("end_advance_ms")
+            text = f"{advance['median']:.3f}" if advance else "-"
+            lines.append(f"{label:<31} {entry['median']['median']:>21.3f} {text:>25}")
 
     if budget_table:
         lines.append("")
