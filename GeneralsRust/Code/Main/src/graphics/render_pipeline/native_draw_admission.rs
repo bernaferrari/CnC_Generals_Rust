@@ -153,7 +153,21 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
             && let Some(lifetime) = self.native_drawable_lifetimes.get_mut(&owner)
             && lifetime.identity == *identity
         {
-            lifetime.last_mirrored_pose = Some(pose);
+            // The client suppresses bit-identical position/orientation events.
+            // A new Object setter revision still invalidates the hierarchy.
+            // An actual TransformInstalled already did this and cleared the
+            // old stamp. Keep its installed matrix authoritative in both cases.
+            let previous = lifetime.last_mirrored_pose.replace(pose);
+            if previous.is_some_and(|old| old != pose)
+                && let Some(source) = source
+            {
+                for (_, state) in self
+                    .drawable_visual_states
+                    .range_mut(native_draw_world::owner_module_keys(owner))
+                {
+                    source.install_world_transform(state, state.native_drawable_transform);
+                }
+            }
         }
     }
 

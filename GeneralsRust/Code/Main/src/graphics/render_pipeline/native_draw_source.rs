@@ -214,10 +214,14 @@ impl<'a> NativeDrawSource<'a> {
         state: &mut ObjectVisualState,
         transform: game_client::drawable::Matrix4,
     ) {
+        self.install_world_transform(state, Mat4::from_cols_array_2d(&transform.elements).transpose());
+    }
+
+    pub(super) fn install_world_transform(self, state: &mut ObjectVisualState, world: Mat4) {
         if let Some(identity) = self.identity {
             state.receive_native_installed_transform(
                 identity,
-                Mat4::from_cols_array_2d(&transform.elements).transpose(),
+                world,
                 self.mesh_scale,
                 self.float_yaw,
                 self.float_pitch,
