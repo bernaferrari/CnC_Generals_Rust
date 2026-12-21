@@ -5,8 +5,37 @@ pub(crate) struct CompiledParticleDraw {
     module_index: usize,
     relevant_conditions: u128,
     default_state: Option<usize>,
-    exact_states: game_engine::common::fast_hash::FxHashMap<u128, usize>,
+    module_tag: Option<Box<str>>,
+    candidates: Box<[(u128, usize)]>,
     has_transition: bool,
+}
+
+/// Higher is better. Never replace an equal score, preserving authored ties.
+#[inline]
+fn condition_score(query: u128, mask: u128) -> (u32, std::cmp::Reverse<u32>) {
+    ((query & mask).count_ones(), std::cmp::Reverse((!query & mask).count_ones()))
+}
+
+impl CompiledParticleDraw {
+    fn select(&self, conditions: u128) -> Option<usize> {
+        let query = conditions & self.relevant_conditions;
+        if query == 0 {
+            return self.default_state;
+        }
+        // Compilation has already validated every token, so an exact
+        // match can finish immediately, even in a module with aliases.
+        let mut best = None;
+        for &(mask, index) in &self.candidates {
+            if mask == query {
+                return Some(index);
+            }
+            let score = condition_score(query, mask);
+            if best.is_none_or(|(previous, _)| score > previous) {
+                best = Some((score, index));
+            }
+        }
+        best.map(|(_, index)| index)
+    }
 }
 
 /// Represents a drawable object definition from INI files
@@ -658,7 +687,8 @@ impl ObjectDefinition {
                 .ok()
                 .flatten()
                 .map(|(_, state)| state);
-            module.append_unowned_particles(
+            DrawModuleDefinition::append_unowned_particles(
+                module.declaration.split_whitespace().nth(1),
                 state,
                 module.condition_states.iter().any(|state| state.is_transition),
                 &mut skip_module,
@@ -683,23 +713,22 @@ impl ObjectDefinition {
                     .ok()?
                     .map(|(index, _)| index);
                 let mut relevant_conditions = 0;
-                let mut exact_states = game_engine::common::fast_hash::FxHashMap::default();
+                let mut candidates = Vec::new();
                 for (index, state) in module.condition_states.iter().enumerate() {
                     if state.is_transition {
                         continue;
                     }
-                    for &conditions in state.condition_set_masks().iter().flatten() {
+                    for &conditions in state.condition_set_masks().iter().rev().flatten() {
                         relevant_conditions |= conditions;
-                        // An exact match has no extra bits. The first state
-                        // with that mask wins every tie in the original scan.
-                        exact_states.entry(conditions).or_insert(index);
+                        candidates.push((conditions, index));
                     }
                 }
                 Some(CompiledParticleDraw {
                     module_index,
                     relevant_conditions: relevant_conditions & !module.ignored_conditions()?,
                     default_state,
-                    exact_states,
+                    module_tag: module.declaration.split_whitespace().nth(1).map(Into::into),
+                    candidates: candidates.into_boxed_slice(),
                     has_transition: module.condition_states.iter().any(|state| state.is_transition),
                 })
             })
@@ -715,19 +744,9 @@ impl ObjectDefinition {
         let mut bones = Vec::new();
         for draw in draws {
             let module = &self.draw_modules[draw.module_index];
-            let query = condition_bits & draw.relevant_conditions;
-            let index = if query == 0 {
-                draw.default_state
-            } else if let Some(&index) = draw.exact_states.get(&query) {
-                Some(index)
-            } else {
-                module.selected_condition_state_for_conditions(condition_bits)
-                    .ok()
-                    .flatten()
-                    .map(|(index, _)| index)
-            };
-            let state = index.map(|index| &module.condition_states[index]);
-            module.append_unowned_particles(
+            let state = draw.select(condition_bits).map(|index| &module.condition_states[index]);
+            DrawModuleDefinition::append_unowned_particles(
+                draw.module_tag.as_deref(),
                 state,
                 draw.has_transition,
                 &mut skip_module,
@@ -1111,7 +1130,7 @@ impl DrawModuleDefinition {
     }
 
     fn append_unowned_particles(
-        &self,
+        module_tag: Option<&str>,
         state: Option<&DrawConditionStateDefinition>,
         has_transition: bool,
         skip_module: &mut impl FnMut(&str, bool) -> bool,
@@ -1120,9 +1139,7 @@ impl DrawModuleDefinition {
         let Some(state) = state.filter(|state| !state.particle_sys_bones.is_empty()) else {
             return;
         };
-        if self.declaration.split_whitespace().nth(1)
-            .is_some_and(|tag| skip_module(tag, has_transition))
-        {
+        if module_tag.is_some_and(|tag| skip_module(tag, has_transition)) {
             return;
         }
         output.extend(state.particle_sys_bones.iter().cloned());
@@ -1160,8 +1177,7 @@ impl DrawModuleDefinition {
         let query_bits = condition_bits & !ignored_bits;
 
         let mut best_state: Option<(usize, &DrawConditionStateDefinition)> = None;
-        let mut best_yes_match = 0u32;
-        let mut best_yes_extraneous = u32::MAX;
+        let mut best_score = None;
 
         for (state_index, state) in self.condition_states.iter().enumerate() {
             if state.is_transition {
@@ -1175,14 +1191,10 @@ impl DrawModuleDefinition {
                     // source-authored state and pick a different model.
                     return Err(());
                 };
-                let yes_match = (query_bits & yes_bits).count_ones();
-                let yes_extraneous = ((!query_bits) & yes_bits).count_ones();
-                if yes_match > best_yes_match
-                    || (yes_match >= best_yes_match && yes_extraneous < best_yes_extraneous)
-                {
+                let score = condition_score(query_bits, yes_bits);
+                if best_score.is_none_or(|previous| score > previous) {
                     best_state = Some((state_index, state));
-                    best_yes_match = yes_match;
-                    best_yes_extraneous = yes_extraneous;
+                    best_score = Some(score);
                 }
             }
         }

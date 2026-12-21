@@ -1078,6 +1078,7 @@ impl PresentationFrame {
                     .unwrap_or_default()
             };
             let geom = obj.geometry_info();
+            let (health_box_position, health_box_z_offset) = obj.health_box_anchor();
             let renderable = RenderableObject::from(RenderableObjectData {
                 receiving_draw_models: template.receiving_draw_models(),
                 draw_playback_identity: Some(draw_identity),
@@ -1584,7 +1585,7 @@ impl PresentationFrame {
                     && geom.major_radius > 0. && geom.minor_radius > 0.)
                     .then_some([geom.major_radius, geom.minor_radius]),
                 health_box_width: obj.get_health_box_dimensions().1,
-                health_box_z_offset: obj.health_box_world_z_offset(),
+                health_box_z_offset,
                 max_height_above_position: if geom.authored {
                     geom.max_height_above_position()
                 } else {
@@ -1667,7 +1668,7 @@ impl PresentationFrame {
             direct_host_drawables.push(PresentationDirectHostDrawable {
                 object: renderable.clone(),
                 construction_center_height: geom.center_height(),
-                health_box_position: obj.get_health_box_position().to_array(),
+                health_box_position: health_box_position.to_array(),
                 receiving_client_template,
                 authored_client_template_required: template
                     .receiving_object_definition

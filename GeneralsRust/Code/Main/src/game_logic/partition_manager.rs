@@ -13,7 +13,7 @@ mod partition_ghosts;
 mod partition_scalars;
 pub(in crate::game_logic) use partition_contacts::PartitionContact;
 pub(crate) use partition_continuation::PartitionContinuation;
-use partition_dirty::{PartitionObject, PartitionWork};
+use partition_dirty::{PartitionObject, PartitionWork, PendingCells};
 
 /// C++ PartitionManager PartitionCellSize residual (world units).
 pub const PARTITION_CELL_SIZE_RESIDUAL: f32 = 40.0;
@@ -84,7 +84,7 @@ pub struct PartitionManager {
     /// Objects sitting in the dirty queue with `update_cells == true`; their
     /// stored occupant pose can lag their live pose arbitrarily, so broadphase
     /// pre-rejection must fall through to the exact object read for them.
-    pending_cell_updates: FxHashSet<u32>,
+    pending_cell_updates: PendingCells,
     /// Object id → every overlapping cell (C++ COI list).
     object_cells: FxHashMap<u32, PartitionObject>,
     /// Every module of `object_cells` that covers at least one cell, with its
@@ -136,7 +136,7 @@ impl PartitionManager {
             dense_cells: Vec::new(),
             occupied_dense_cells: 0,
             overflow_cells: FxHashMap::default(),
-            pending_cell_updates: FxHashSet::default(),
+            pending_cell_updates: PendingCells::default(),
             object_cells: FxHashMap::default(),
             bounds_by_id: Vec::new(),
             ghost_cells: FxHashMap::default(),
@@ -359,7 +359,7 @@ impl PartitionManager {
     /// poses; broadphase pre-rejection falls through to exact reads for them.
     #[inline(always)]
     pub(in crate::game_logic) fn is_pending_cell_update(&self, id: u32) -> bool {
-        self.pending_cell_updates.contains(&id)
+        self.pending_cell_updates.contains(id)
     }
 
     /// Reject a disjoint contact using only the compact cell row. The extra

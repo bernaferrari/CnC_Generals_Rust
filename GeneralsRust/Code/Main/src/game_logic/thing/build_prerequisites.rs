@@ -179,7 +179,21 @@ impl ThingTemplate {
                         })
                 },
                 |handles, ignore_dead, counts| {
+                    use game_engine::common::rts::production_prerequisite::MAX_PREREQ;
                     counts.fill(0);
+                    // Resolve the query once, outside the live object scan.
+                    let mut required = [None; MAX_PREREQ];
+                    let required = &mut required[..handles.len()];
+                    for (index, &handle) in handles.iter().enumerate() {
+                        required[index] = prereq.get_unit_prereqs().get(index)
+                            .filter(|unit| !unit.name.is_empty())
+                            .map(|unit| &unit.name)
+                            .or_else(|| self.prerequisite_definitions.templates.get(&handle))
+                            .and_then(|name| world.templates.get(name));
+                    }
+                    if required.iter().all(Option::is_none) {
+                        return;
+                    }
                     // CPP Team::countObjectsByThingTemplate counts an object
                     // only for its first matching entry, even for duplicate
                     // or equivalent prerequisite templates.
@@ -195,22 +209,10 @@ impl ThingTemplate {
                             .templates
                             .get(&object.template_name)
                             .unwrap_or(&object.thing().template);
-                        for (index, (&handle, count)) in
-                            handles.iter().zip(counts.iter_mut()).enumerate()
-                        {
-                            let required = prereq
-                                .get_unit_prereqs()
-                                .get(index)
-                                .filter(|unit| !unit.name.is_empty())
-                                .map(|unit| &unit.name)
-                                .or_else(|| self.prerequisite_definitions.templates.get(&handle));
-                            if required
-                                .and_then(|name| world.templates.get(name))
-                                .is_some_and(|wanted| actual.is_equivalent_to(wanted))
-                            {
-                                *count += 1;
-                                break;
-                            }
+                        if let Some(index) = required.iter().position(|wanted| {
+                            wanted.is_some_and(|template| actual.is_equivalent_to(template))
+                        }) {
+                            counts[index] += 1;
                         }
                     }
                 },

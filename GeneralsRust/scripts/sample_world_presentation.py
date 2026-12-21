@@ -4,7 +4,7 @@ Run from GeneralsRust. For comparable optimized runs with symbols on macOS,
 use the play profile and the same simulation window for each build.
 
     cargo build --profile play --locked -p generals_main --bin generals --features gpui-menu,network
-    python3 scripts/sample_world_presentation.py --binary target/play/generals --direct --heartland-shield --extreme-crowd --crowd-4k --no-vsync --gpu-timings --end-tick 300 --repeats 2 --verify-digest
+    python3 scripts/sample_world_presentation.py --binary target/play/generals --direct --heartland-shield --extreme-crowd --crowd-4k --no-vsync --gpu-timings --end-tick 300 --repeats 2 --verify-digest --require-visible
 
 The window is 1920x1080 logical pixels. Check render_size in the report for
 the actual resolution. --crowd-4k requires a 3840x2160 backing surface.
@@ -171,7 +171,7 @@ def camera_motion(positions):
     }
 
 
-def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=False, limit=60, end_tick=None):
+def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=False, limit=60, end_tick=None, require_visible=False):
     deadline = time.monotonic() + 90 + warmup / 30
     first = None
     last = None
@@ -216,6 +216,10 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
             if first and (not last or status["windowed_presented_frames"] != last["windowed_presented_frames"]):
                 if status["render_size"] != first["render_size"] or (last and tick < int(last["logic_frame"])):
                     raise RuntimeError("Resolution or simulation clock changed during sampling")
+                # An occluded host still produces GPU frames but does not present
+                # them. Mixing both paths biases frame rate and gap statistics.
+                if require_visible and int(status["windowed_occlusion_frames"]) > int(first["windowed_occlusion_frames"]):
+                    raise RuntimeError(f"Occlusion fallback at tick {tick}. Keep the game visible during measurement.")
                 timings.append(float(status["present_ms"]))
                 if "forward_draw_calls" in status:
                     draws.append(int(status["forward_draw_calls"]))
@@ -298,6 +302,10 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
 
     if len(timings) < 2 or rate("logic_frame") <= 0:
         raise RuntimeError("Insufficient samples or stalled simulation")
+    if rate("windowed_occlusion_frames") > 0:
+        print("Warning: occlusion fallback during measurement. Surface FPS and gap counts "
+              "do not represent continuous visible play.", file=sys.stderr)
+
     def window_fps(window):
         (start, before), (end, after) = window_bounds[window]
         return round((after - before) / (end - start), 2) if end > start else None
@@ -679,7 +687,7 @@ def run_once(args):
                     # Use a separate reader so sampling never seeks the child's output descriptor.
                     offset = timing_log.stat().st_size
                 report = sample(process, directory, args.seconds, args.warmup, states, args.memory,
-                                args.pan, args.limit, args.end_tick)
+                                args.pan, args.limit, args.end_tick, require_visible=args.require_visible)
                 if args.crowd and not report.get("crowd_digests"):
                     tick, digest = request_crowd_digest(process, directory)
                     report["crowd_digests"] = {str(tick): digest}
@@ -732,6 +740,8 @@ def run_once(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--require-visible", action="store_true",
+                        help="Reject measurements with any occlusion fallback after warmup.")
     parser.add_argument("--gpu-timings", action="store_true",
                         help="Sample overlapping GPU pass intervals. Span excludes unmeasured work. Requires timestamp queries.")
     parser.add_argument("--binary", type=Path, default=Path("target/debug/generals"))

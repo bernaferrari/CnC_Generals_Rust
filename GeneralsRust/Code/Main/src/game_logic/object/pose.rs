@@ -544,6 +544,13 @@ impl Object {
     /// C++ `Object::getHealthBoxPosition` (`Object.cpp:3346-3356`).
     /// Host pose is Y-up: C++ world Z maps to `position.y`.
     pub fn get_health_box_position(&self) -> Vec3 {
+        self.health_box_anchor().0
+    }
+
+    /// Freeze both overlay anchors together. Preserve the distinct addition
+    /// order for world coordinates and relative offsets on elevated terrain.
+    #[inline]
+    pub(crate) fn health_box_anchor(&self) -> (Vec3, f32) {
         let pos = self.get_position();
         let geom = self.geometry_info();
         let max_h = if geom.authored {
@@ -552,14 +559,17 @@ impl Object {
             self.selection_radius.max(1.0)
         };
         let mut y = pos.y + max_h + 10.0 + self.health_box_offset[1];
+        let mut offset = max_h + 10.0 + self.health_box_offset[1];
         if crate::game_logic::host_angry_mob::is_angry_mob_nexus_template(&self.template_name) {
             y += 20.0;
+            offset += 20.0;
         }
-        Vec3::new(
+        let anchor = Vec3::new(
             pos.x + self.health_box_offset[0],
             y,
             pos.z + self.health_box_offset[2],
-        )
+        );
+        (anchor, offset)
     }
 
     /// C++ `Object::getHealthBoxDimensions` (`Object.cpp:3402-3413`).
@@ -581,17 +591,7 @@ impl Object {
 
     /// Presentation overlay: C++ Z-up height of the health bar above ground pose.
     pub fn health_box_world_z_offset(&self) -> f32 {
-        let geom = self.geometry_info();
-        let max_h = if geom.authored {
-            geom.max_height_above_position()
-        } else {
-            self.selection_radius.max(1.0)
-        };
-        let mut z = max_h + 10.0 + self.health_box_offset[1];
-        if crate::game_logic::host_angry_mob::is_angry_mob_nexus_template(&self.template_name) {
-            z += 20.0;
-        }
-        z
+        self.health_box_anchor().1
     }
 
     /// C++ ActiveBody visual condition + Drawable::reactToBodyDamageStateChange residual.

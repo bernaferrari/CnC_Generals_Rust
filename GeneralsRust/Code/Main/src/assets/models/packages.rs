@@ -89,8 +89,17 @@ impl Packages {
 }
 
 pub(crate) fn origin(archive: &ArchiveFileSystem, candidates: &[String]) -> Option<PathBuf> {
+    origin_with_local(archive, candidates, |name| archive.resolve_local_file(name))
+}
+
+/// The GLB source stamp must use the same loose-file priority as the read.
+pub(crate) fn origin_with_local(
+    archive: &ArchiveFileSystem,
+    candidates: &[String],
+    mut local: impl FnMut(&str) -> Option<PathBuf>,
+) -> Option<PathBuf> {
     candidates.iter().find_map(|name| {
-        archive.resolve_local_file(name).or_else(|| {
+        local(name).or_else(|| {
             let path = archive.get_archive_filename_for_file(name)?;
             archive
                 .find_archive(&path)

@@ -2,6 +2,72 @@
 //! This metadata augments the existing object->COI map; it is not an Object owner.
 use generals_sim::w3d_ghost::W3DGhostSceneId;
 use std::sync::{Arc, Weak};
+
+/// Checked for each broadphase rejection. Normal sequential IDs share a
+/// small bitset. Sparse IDs from restored worlds cannot grow it past 8 KiB.
+#[derive(Debug, Default)]
+pub(super) struct PendingCells {
+    words: Vec<u64>,
+    sparse: super::FxHashSet<u32>,
+}
+
+impl PendingCells {
+    const DENSE_LIMIT: u32 = 1 << 16;
+
+    #[inline]
+    pub(super) fn contains(&self, id: u32) -> bool {
+        if let Some(word) = self.words.get((id / 64) as usize) {
+            return word & (1 << (id % 64)) != 0;
+        }
+        id >= Self::DENSE_LIMIT && self.sparse.contains(&id)
+    }
+
+    fn insert(&mut self, id: u32) {
+        if id >= Self::DENSE_LIMIT {
+            self.sparse.insert(id);
+            return;
+        }
+        let index = (id / 64) as usize;
+        if index >= self.words.len() {
+            self.words.resize(index + 1, 0);
+        }
+        self.words[index] |= 1 << (id % 64);
+    }
+
+    fn remove(&mut self, id: u32) {
+        if let Some(word) = self.words.get_mut((id / 64) as usize) {
+            *word &= !(1 << (id % 64));
+        } else if id >= Self::DENSE_LIMIT {
+            self.sparse.remove(&id);
+        }
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.words.clear();
+        self.sparse.clear();
+    }
+}
+
+#[test]
+fn pending_cells_keep_sparse_and_dense_ids_independent() {
+    let mut pending = PendingCells::default();
+    let ids = [u32::MAX, 0, 63, 64, 65535, 65536];
+    for id in ids {
+        assert!(!pending.contains(id));
+        pending.insert(id);
+        pending.insert(id);
+    }
+    assert_eq!(pending.words.len(), 1024);
+    for id in [0, 64, 65536] {
+        pending.remove(id);
+    }
+    for id in ids {
+        assert_eq!(pending.contains(id), matches!(id, u32::MAX | 63 | 65535));
+    }
+    pending.clear();
+    assert!(ids.into_iter().all(|id| !pending.contains(id)));
+}
+
 #[derive(Debug, Default)]
 pub(super) struct PartitionObject {
     pub(super) cells: Vec<(i32, i32)>,
@@ -134,11 +200,11 @@ impl super::PartitionManager {
                 dirty.matches(birth),
                 "pending partition dirty lifetime mismatch"
             );
-            dirty.update_cells |= cells;
-            dirty.check_collisions = true;
-            if dirty.update_cells {
+            if cells && !dirty.update_cells {
                 self.pending_cell_updates.insert(id);
+                dirty.update_cells = true;
             }
+            dirty.check_collisions = true;
         } else {
             module.pending_index = Some(self.dirty.len());
             if cells {
@@ -156,7 +222,7 @@ impl super::PartitionManager {
     /// Unregister cancels contacts. A retained ghost inherits an already
     /// queued COI refresh at the old module's place in the dirty list.
     pub(super) fn detach_dirty_partition(&mut self, id: u32, ghost: Option<W3DGhostSceneId>) {
-        self.pending_cell_updates.remove(&id);
+        self.pending_cell_updates.remove(id);
         self.dirty.retain_mut(|work| {
             if let PartitionWork::Object(dirty) = work
                 && dirty.object_id == id
@@ -188,7 +254,9 @@ impl super::PartitionManager {
         loop {
             match self.dirty.pop()? {
                 PartitionWork::Object(dirty) => {
-                    self.pending_cell_updates.remove(&dirty.object_id);
+                    if dirty.update_cells {
+                        self.pending_cell_updates.remove(dirty.object_id);
+                    }
                     if let Some(module) = self.object_cells.get_mut(&dirty.object_id) {
                         module.pending_index = None;
                     }

@@ -469,7 +469,13 @@ impl TextureManager {
         let mut last_error = None;
         let candidates = Self::build_texture_candidates(requested_name);
         let package = self.packages.entry("texture", &texture_key, || {
-            super::models::packages::origin(archive_system, &candidates)
+            // Share directory probes with the subsequent read on a package miss.
+            super::models::packages::origin_with_local(archive_system, &candidates, |name| {
+                match dirs.as_deref_mut() {
+                    Some(dirs) => archive_system.resolve_texture(name, dirs),
+                    None => archive_system.resolve_local_file(name),
+                }
+            })
         });
         if let Some(raw) = package.as_ref().and_then(|entry| entry.read::<RawTexture>()) {
             self.raw_cache.insert(texture_key.clone(), Arc::new(raw));

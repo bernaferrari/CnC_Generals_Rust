@@ -33,17 +33,18 @@ class GpuTimingTest(unittest.TestCase):
 
 
 class BattleWindowTest(unittest.TestCase):
-    def measure(self, seconds, ticks=(24, 25, 26)):
+    def measure(self, seconds, ticks=(24, 25, 26), hidden_at=None, require_visible=False):
         frames = [dict(state="battle", logic_frame=t, windowed_presented_frames=i,
                        host_fixed_logic_ms=t - 20, host_publish_frame_ms=4, host_snapshot_build_ms=3,
-                       windowed_surface_presents=i, windowed_occlusion_frames=0,
+                       windowed_surface_presents=i - int(t == hidden_at),
+                       windowed_occlusion_frames=3 + int(t == hidden_at),
                        render_size="3840x2160", present_ms=11, present_period_ms=1000/60)
                   for i, t in enumerate(ticks)]
         with patch("sample_world_presentation.read_status", side_effect=frames), \
              patch("sample_world_presentation.time.monotonic", side_effect=range(len(ticks) + 1)), \
              patch("sample_world_presentation.time.sleep"):
             return sample(Mock(poll=Mock(return_value=None)), Path("."), seconds, 24,
-                          states={"battle"}, end_tick=26)
+                          states={"battle"}, end_tick=26, require_visible=require_visible)
 
     def test_stop_at_same_battle_phase(self):
         result = self.measure(15)
@@ -67,3 +68,16 @@ class BattleWindowTest(unittest.TestCase):
     def test_partial_battle_is_not_reported_as_complete(self):
         with self.assertRaisesRegex(TimeoutError, "expected 26"):
             self.measure(1)
+
+    def test_visible_budget_ignores_occlusion_before_warmup(self):
+        self.assertEqual(self.measure(15, require_visible=True)["occlusion_fps"], 0)
+        with self.assertRaisesRegex(RuntimeError, "Occlusion fallback at tick 26"):
+            self.measure(15, hidden_at=26, require_visible=True)
+
+    def test_background_probe_retains_separate_rates_and_warns(self):
+        with patch("sys.stderr") as log:
+            result = self.measure(15, hidden_at=26)
+        self.assertTrue(log.write.called)
+        self.assertEqual(result["fps"], 0.5)
+        self.assertEqual(result["gpu_output_fps"], 1)
+        self.assertEqual(result["occlusion_fps"], 0.5)

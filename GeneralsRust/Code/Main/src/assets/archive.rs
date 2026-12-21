@@ -663,8 +663,12 @@ impl ArchiveFileSystem {
         self.open_with_local(filename, self.resolve_local_file(filename))
     }
 
+    pub(super) fn resolve_texture(&self, name: &str, dirs: &mut TextureDirectories) -> Option<PathBuf> {
+        dirs.resolve(&self.live_asset_resolver, name)
+    }
+
     pub(super) fn open_texture(&mut self, name: &str, dirs: &mut TextureDirectories) -> Result<Vec<u8>> {
-        let local = dirs.resolve(&self.live_asset_resolver, name);
+        let local = self.resolve_texture(name, dirs);
         self.open_with_local(name, local)
     }
 
