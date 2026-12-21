@@ -35,6 +35,7 @@ class GpuTimingTest(unittest.TestCase):
 class BattleWindowTest(unittest.TestCase):
     def measure(self, seconds, ticks=(24, 25, 26), hidden_at=None, require_visible=False):
         frames = [dict(state="battle", logic_frame=t, windowed_presented_frames=i,
+                       host_update_ms=t - 15, host_render_ms=12 if t == 25 else 2,
                        host_fixed_logic_ms=t - 20, host_publish_frame_ms=4, host_snapshot_build_ms=3,
                        windowed_surface_presents=i - int(t == hidden_at),
                        windowed_occlusion_frames=3 + int(t == hidden_at),
@@ -59,6 +60,13 @@ class BattleWindowTest(unittest.TestCase):
         summary = summarize_runs([result, {}])
         self.assertEqual(summary["cpu_stages_ms"]["host_publish_frame_ms"]["median"]["count"], 1)
         self.assertIn("host_fixed_logic_ms", format_summary(2, summary, [], {}))
+
+    def test_host_peak_keeps_simultaneous_stage_costs(self):
+        result = self.measure(15)
+        peak, = result["peak_host_by_logic_second"]
+        self.assertEqual((peak["start_tick"], peak["tick"], peak["host_ms"]), (24, 25, 22))
+        self.assertEqual(peak["host_fixed_logic_ms"], 5)
+        self.assertEqual(result["slowest_stage_samples"]["host_fixed_logic_ms"]["tick"], 26)
 
     def test_interpolated_frames_do_not_repeat_last_logic_cost(self):
         result = self.measure(15, ticks=(24, 25, 25, 25, 26))

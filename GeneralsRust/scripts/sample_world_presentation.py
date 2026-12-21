@@ -184,6 +184,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     timings = []
     by_tick = {"advanced": [], "unchanged": []}
     worst = {}
+    host_peaks = {}
     # Snapshot construction is nested in publication. Like GPU intervals,
     # these measure where time goes and must not all be added together.
     update_stages = ("host_fixed_logic_ms", "host_publish_frame_ms", "host_snapshot_build_ms",
@@ -250,18 +251,23 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                 window = (tick - int(first["logic_frame"])) // 30
                 point = (now, int(status["windowed_surface_presents"]))
                 window_bounds.setdefault(window, [point, point])[1] = point
-                windows.setdefault(window, []).append({
-                    key: float(status[key]) for key in (*stages, "present_ms", "forward_draw_calls")
-                    if key in status
-                })
-                for key in ("host_update_ms", "record_estimate_ms", "begin_frame_ms", "finish_frame_ms"):
-                    if key in status and float(status[key]) > worst.get(key, {}).get(key, -1):
-                        worst[key] = {
-                            "tick": tick,
-                            "frame": int(status["windowed_presented_frames"]),
-                            **{k: float(status[k]) for k in stages if k in status},
-                            **{k: int(v) for k, v in counters.items() if k.startswith("created_")},
-                        }
+                row = {key: float(status[key]) for key in (*stages, "present_ms", "forward_draw_calls")
+                       if key in status}
+                windows.setdefault(window, []).append(row)
+                # Preserve one real frame per battle second. Only the sequential
+                # host phases add together. Publication contains snapshot work
+                # and GPU execution can overlap the CPU.
+                sample_row = {"tick": tick, "frame": int(status["windowed_presented_frames"]),
+                              **row, **{k: int(v) for k, v in counters.items() if k.startswith("created_")}}
+                if "host_update_ms" in row and "host_render_ms" in row:
+                    cost = row["host_update_ms"] + row["host_render_ms"]
+                    if cost > host_peaks.get(window, {}).get("host_ms", -1):
+                        host_peaks[window] = {"start_tick": int(first["logic_frame"]) + window * 30,
+                                              "host_ms": round(cost, 3), **sample_row}
+                for key in ("host_update_ms", *update_stages, "host_render_ms",
+                            "record_estimate_ms", "begin_frame_ms", "finish_frame_ms"):
+                    if key in row and row[key] > worst.get(key, {}).get(key, -1):
+                        worst[key] = sample_row
                 if camera := status.get("displayed_camera_pos"):
                     positions.append((int(status["windowed_presented_frames"]),
                                       tuple(map(float, camera.split(",")))))
@@ -336,6 +342,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
             "min": min(draws), "median": statistics.median(draws), "max": max(draws)
         } if draws else None,
         "slowest_stage_samples": worst,
+        "peak_host_by_logic_second": list(host_peaks.values()),
         "median_by_logic_second": [
             {"start_tick": int(first["logic_frame"]) + 30 * window, "samples": len(rows),
              "surface_fps": window_fps(window),
