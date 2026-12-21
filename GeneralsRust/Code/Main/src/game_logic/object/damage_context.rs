@@ -177,6 +177,7 @@ impl<'a> DamageHitContext<'a> {
         self
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn with_status(status: ObjectStatusTypes) -> Self {
         Self {
             source: None,
@@ -222,6 +223,7 @@ impl<'a> DamageHitContext<'a> {
     pub(super) fn source(&self) -> Option<&HostDamageFxVictim> {
         self.source.as_ref()
     }
+    #[cfg(test)]
     pub(in crate::game_logic) fn status(&self) -> Option<ObjectStatusTypes> {
         self.status
     }

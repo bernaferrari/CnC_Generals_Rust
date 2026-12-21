@@ -61,6 +61,7 @@ impl Object {
             || self.is_parked_at_airfield()
     }
 
+    #[cfg(test)]
     pub(crate) fn set_destination(
         &mut self,
         destination: Vec3,
@@ -1962,6 +1963,7 @@ impl Object {
 
     /// OpenContain::addOrRemoveObjFromWorld occurs before Object::onContainedBy
     /// / onRemovedFrom. Visible nonenclosing occupants keep their PartitionData.
+    #[cfg(test)]
     pub(crate) fn set_contained_by_with_partition_owner(
         &mut self,
         container: Option<ObjectId>,

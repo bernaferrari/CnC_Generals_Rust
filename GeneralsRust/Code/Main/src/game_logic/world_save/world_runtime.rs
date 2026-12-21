@@ -282,6 +282,7 @@ impl GameLogic {
     /// Prepare a candidate world for loading a save. C++ GameState::loadGame
     /// resets the engine and does not post MSG_NEW_GAME for ordinary saves;
     /// the candidate must not start a second replay on the live recorder.
+    #[cfg(test)]
     pub(crate) fn start_new_game_for_restore(&mut self, mode: GameMode) -> Result<(), String> {
         self.start_new_game_state(mode, NewGamePlayerAdmission::Resolved)
     }
@@ -310,6 +311,7 @@ impl GameLogic {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn start_new_game_in_campaign_session(
         &mut self,
         mode: GameMode,
@@ -466,6 +468,7 @@ impl GameLogic {
 
     /// Install Challenge classification from the validated launch or restore
     /// payload before new-map relationship setup observes the session.
+    #[cfg(test)]
     pub(crate) fn admit_challenge_session(&mut self, is_challenge: bool) {
         crate::lock_or_recover(&self.host_trigger_world)
             .admit_campaign_context(is_challenge);

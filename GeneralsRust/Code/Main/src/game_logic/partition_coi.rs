@@ -284,9 +284,9 @@ fn stamp_footprint(
 }
 
 mod clipped;
-pub(crate) use clipped::{
-    cells_touched_for_footprint_clipped, cells_touched_for_footprint_on_grid, footprint_sample_cost,
-};
+#[cfg(test)]
+pub(crate) use clipped::cells_touched_for_footprint_clipped;
+pub(crate) use clipped::{cells_touched_for_footprint_on_grid, footprint_sample_cost};
 
 #[cfg(test)]
 mod footprint_tests;

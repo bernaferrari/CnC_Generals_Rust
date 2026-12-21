@@ -319,6 +319,7 @@ impl GameLogic {
         );
     }
 
+    #[cfg(test)]
     pub(crate) fn update_leftover_laser_guided_channels(&mut self, dt: f32) {
         self.update_leftover_laser_guided_channels_with_effects(
             dt,
@@ -782,6 +783,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn apply_comanche_rocket_pod_area_at_with_effects(
         &mut self,
         impact: Vec3,
@@ -1270,6 +1272,7 @@ impl GameLogic {
     /// and amplified structure damage vs bunkers.
     ///
     /// Returns (occupants_killed, structure_damage_applied, structure_destroyed).
+    #[cfg(test)]
     pub(in super::super) fn apply_bunker_buster_to_target(
         &mut self,
         target_id: ObjectId,
@@ -1286,6 +1289,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     pub(in super::super) fn apply_bunker_buster_to_target_with_effects(
         &mut self,
         target_id: ObjectId,
@@ -1565,6 +1569,7 @@ impl GameLogic {
 
     /// Apply KILL_GARRISONED: kill `floor(damage)` garrisoned occupants
     /// with no structure HP damage (C++ ActiveBody KillGarrisoned path).
+    #[cfg(test)]
     pub(in super::super) fn apply_kill_garrisoned_to_target(
         &mut self,
         target_id: ObjectId,

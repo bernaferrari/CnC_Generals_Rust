@@ -443,13 +443,6 @@ impl<'a> NativeScriptUi<'a> {
         self.command_hint_frame = Some(frame);
         self
     }
-    pub(super) fn with_campaign_manager(
-        mut self,
-        campaign_manager: &'a mut game_client::gui::campaign_manager::CampaignManager,
-    ) -> Self {
-        self.campaign_manager = Some(campaign_manager);
-        self
-    }
 
     pub(super) fn with_cinematic_input(
         mut self,

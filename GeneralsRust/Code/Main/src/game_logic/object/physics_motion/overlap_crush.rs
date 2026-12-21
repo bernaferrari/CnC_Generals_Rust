@@ -6,7 +6,10 @@ use super::super::*;
 pub(in crate::game_logic) enum OverlapCrushResume {
     Start,
     AfterInitialContact,
-    AfterFullCrush { crusher_xz: (f32, f32) },
+    AfterFullCrush {
+        #[cfg(test)]
+        crusher_xz: (f32, f32),
+    },
 }
 impl OverlapCrushResume {
     pub(in crate::game_logic) fn has_started(self) -> bool {
@@ -136,6 +139,7 @@ impl Object {
         if past_crush_point_residual((us.x, us.z), point, (dx_f, dz_f), offset) {
             // C++ applies HUGE crush damage only. CrushDie::onDie writes
             // FRONT/BACK/TOTAL from the previous (usually unset) flags.
+            #[cfg(test)]
             let crusher_xz = (us.x, us.z);
             return OverlapCrushStep::Damage {
                 request: OverlapCrushDamage::new(
@@ -143,7 +147,10 @@ impl Object {
                     other.id,
                     PHYSICS_HUGE_DAMAGE_AMOUNT_RESIDUAL,
                 ),
-                resume: OverlapCrushResume::AfterFullCrush { crusher_xz },
+                resume: OverlapCrushResume::AfterFullCrush {
+                    #[cfg(test)]
+                    crusher_xz,
+                },
             };
         }
         OverlapCrushStep::Complete(true)
@@ -151,6 +158,7 @@ impl Object {
 }
 
 impl Object {
+    #[cfg(test)]
     pub(super) fn finish_standalone_crush_damage(&mut self, resume: OverlapCrushResume) {
         let crusher_xz = match resume {
             OverlapCrushResume::AfterFullCrush { crusher_xz } => crusher_xz,

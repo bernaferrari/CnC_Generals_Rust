@@ -15,6 +15,7 @@ struct BaseBuildingPlans {
 
 impl AIPlayer {
     /// Update economic management (base building, resource optimization)
+    #[cfg(test)]
     pub(super) fn update_economic_management(
         &mut self,
         game_logic: &mut GameLogic,
@@ -77,6 +78,7 @@ impl AIPlayer {
     /// `m_teamDelay` (2 seconds), but only selects a *new* team after its
     /// `m_teamTimer` (`TeamSeconds`) expires.  Coupling both to TeamSeconds
     /// leaves a just-selected skirmish team idle for ten seconds.
+    #[cfg(test)]
     pub(super) fn update_military_management(
         &mut self,
         game_logic: &mut GameLogic,
@@ -391,6 +393,7 @@ impl AIPlayer {
     /// it chooses one legal plan, finds a dozer, and gives that dozer the live
     /// build task immediately.  Keep an unstartable plan in the queue instead
     /// of fabricating a builder or charging the player.
+    #[cfg(test)]
     pub(super) fn process_building_queue(
         &mut self,
         game_logic: &mut GameLogic,
@@ -629,6 +632,7 @@ impl AIPlayer {
     /// C++ `AISkirmishPlayer::processBaseBuilding` pick: first priority pad,
     /// then underpowered / automatic FS_POWER. Ordinary automatic pads never win
     /// (`canMakeUnit(dozer, NULL)` → `CANMAKE_NO_PREREQ`).
+    #[cfg(test)]
     pub(super) fn select_priority_or_power_build(
         &self,
         game_logic: &(impl AiReadSource + ?Sized),
@@ -960,29 +964,6 @@ impl AIPlayer {
 
     pub(super) fn is_host_cash_generator(obj: &crate::game_logic::Object) -> bool {
         obj.is_kind_of(KindOf::SupplyCenter) || obj.is_kind_of(KindOf::FSSupplyCenter)
-    }
-
-    pub(super) fn own_cash_generator_near(
-        &self,
-        game_logic: &(impl AiReadSource + ?Sized),
-        warehouse_pos: Vec3,
-        radius: f32,
-    ) -> bool {
-        let game_logic = &AiWorldView::new(game_logic);
-        game_logic.host_objects().registered_values().any(|cand| {
-            if !cand.is_alive()
-                || !Self::is_host_cash_generator(cand)
-                || !self.host_owned_by_us(game_logic, cand)
-            {
-                return false;
-            }
-            let other_r = Self::host_object_bounding_circle(cand);
-            let limit = radius + other_r;
-            let p = cand.get_position();
-            let dx = p.x - warehouse_pos.x;
-            let dz = p.z - warehouse_pos.z;
-            dx * dx + dz * dz <= limit * limit
-        })
     }
 
     pub(super) fn enemy_structure_bounds_midpoint(

@@ -106,6 +106,7 @@ impl CnCGameEngine {
         true
     }
 
+    #[cfg(test)]
     pub(in super::super) fn apply_fps_limit_overrides_from_raw_args(
         raw_args: &[String],
         writable: &mut game_engine::common::command_line::WritableGlobalData,
@@ -355,16 +356,6 @@ impl CnCGameEngine {
 
     pub(in super::super) fn parse_startup_i32_like_atoi(value: &str) -> i32 {
         value.trim().parse::<i32>().unwrap_or(0)
-    }
-
-    pub(in super::super) fn has_command_line_option_case_insensitive(
-        command_line: &CommandLineArgs,
-        option: &str,
-    ) -> bool {
-        command_line
-            .options
-            .keys()
-            .any(|name| name.eq_ignore_ascii_case(option))
     }
 
     pub(in super::super) fn command_line_option_value_case_insensitive(

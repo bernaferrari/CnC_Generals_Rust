@@ -4,11 +4,13 @@ use crate::game_logic::combat_particles::CombatParticleRegistryMainExt;
 
 pub(super) enum TransitionSlotEffect<'a> {
     Fx {
+        #[cfg(test)]
         slot: usize,
         name: &'a str,
         loc: Option<&'a HostTransitionLoc>,
     },
     Ocl {
+        #[cfg(test)]
         slot: usize,
         name: &'a str,
         loc: Option<&'a HostTransitionLoc>,
@@ -84,6 +86,7 @@ fn try_for_each_transition_slot<E>(
         };
         if let Some(name) = fx.filter(|name| named(name)) {
             execute(TransitionSlotEffect::Fx {
+                #[cfg(test)]
                 slot,
                 name,
                 loc: event.fx_locs.get(slot),
@@ -91,6 +94,7 @@ fn try_for_each_transition_slot<E>(
         }
         if let Some(name) = event.ocl_names.get(slot).filter(|name| named(name)) {
             execute(TransitionSlotEffect::Ocl {
+                #[cfg(test)]
                 slot,
                 name,
                 loc: event.ocl_locs.get(slot),

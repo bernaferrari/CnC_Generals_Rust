@@ -33,8 +33,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Logic frames per second (host fixed step).
-pub const BLACK_MARKET_LOGIC_FPS: f32 = 30.0;
-
 /// Retail GLABlackMarket AutoDepositUpdate DepositAmount.
 pub const BLACK_MARKET_DEPOSIT_AMOUNT: u32 = 20;
 

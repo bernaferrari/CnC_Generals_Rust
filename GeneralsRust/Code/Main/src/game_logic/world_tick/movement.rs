@@ -3,6 +3,7 @@
 use super::super::*;
 impl GameLogic {
     /// Update movement for all objects
+    #[cfg(test)]
     pub(in super::super) fn update_movement(
         &mut self,
         object_ids: &[ObjectId],

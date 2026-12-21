@@ -917,7 +917,6 @@ impl CnCGameEngine {
             startup_stall_events: 0,
             startup_max_stall_duration: Duration::ZERO,
             startup_health_summary_logged: false,
-            last_caustic_warmup_attempt: None,
             loading_overlay_active: false,
             #[cfg(feature = "game_client")]
             active_load_screen: None,
@@ -936,7 +935,6 @@ impl CnCGameEngine {
             live_multiplayer: None,
             campaign_manager,
             map_victory_rules,
-            camera_rule_base,
             default_starting_cash: crate::game_logic::Player::DEFAULT_STARTING_MONEY,
             presentation_terrain_cache: PresentationTerrainCache::default(),
             last_presentation_frame: None,
@@ -1125,7 +1123,6 @@ impl CnCGameEngine {
             match_damage_applied: 0.0,
             match_kills: 0,
             runtime_host_pending_capture: false,
-            models_loaded: true, // Already loaded during init
             pending_shell_model_prewarm,
             menu_enter_frame: None,
             shell_ui_enqueued_frame: None,

@@ -282,6 +282,7 @@ impl Object {
     }
 }
 impl GameLogic {
+    #[cfg(test)]
     pub(crate) fn tick_native_lifecycle(&mut self, id: ObjectId) -> generals_sim::GameLogicResult<()> {
         self.tick_native_lifecycle_with_effects(id, &mut Default::default())
     }
@@ -294,6 +295,7 @@ impl GameLogic {
         self.drive_native_lifecycle_with_effects(id, false, effects)
     }
     /// Field expiry has its existing phase, but must not advance HeightDie twice.
+    #[cfg(test)]
     pub(crate) fn tick_native_lifetime_timers(&mut self, id: ObjectId) -> generals_sim::GameLogicResult<()> {
         self.tick_native_lifetime_timers_with_effects(id, &mut Default::default())
     }
@@ -305,6 +307,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         self.drive_native_lifecycle_with_effects(id, true, effects)
     }
+    #[cfg(test)]
     fn drive_native_lifecycle(&mut self, id: ObjectId, timers_only: bool) -> generals_sim::GameLogicResult<()> {
         self.drive_native_lifecycle_with_effects(id, timers_only, &mut Default::default())
     }
@@ -625,6 +628,7 @@ impl GameLogic {
         }
         Some((terrain, terrain + extra))
     }
+    #[cfg(test)]
     fn tick_native_height_die(
         &mut self,
         id: ObjectId,

@@ -223,6 +223,7 @@ impl PathfindingGrid {
     }
 
     /// C++ `checkDestination` occupancy (AIPathfind.cpp:4946-4953).
+    #[cfg(test)]
     pub(in super::super) fn has_blocking_fixed_occupant(&self, pos: GridPos, crusher_level: u8) -> bool {
         self.has_blocking_fixed_occupant_on(pos, crusher_level, self.query_layer_enum())
     }

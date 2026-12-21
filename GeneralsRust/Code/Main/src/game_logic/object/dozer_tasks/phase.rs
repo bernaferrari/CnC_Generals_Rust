@@ -65,6 +65,7 @@ impl GameLogic {
 
     /// One original derived-update phase, after the inherited AI update. Entry
     /// only changes the primary; Pick executes on its next update, as in CPP.
+    #[cfg(test)]
     pub(crate) fn dozer_update_primary_owned(
         &mut self,
         id: ObjectId,

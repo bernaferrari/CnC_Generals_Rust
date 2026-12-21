@@ -1864,43 +1864,6 @@ impl GameLogic {
             _ => false,
         }
     }
-    pub(super) fn host_script_team_member_ids(&self, team_name: &str) -> Vec<ObjectId> {
-        let needle = team_name.trim();
-        if needle.is_empty() {
-            return Vec::new();
-        }
-        // C++ team lookup resolves the named team instance first; the faction
-        // fallback exists only for worlds whose objects carry no team
-        // instance identity. Once a named team has members, the faction
-        // fallback must not mix same-faction enemies into the scripted group
-        // (a USA-owned hut must not join "teamAmerica" and flip the group's
-        // controlling player).
-        let by_instance: Vec<ObjectId> = self
-            .objects
-            .registered_values()
-            .filter(|obj| {
-                obj.is_alive()
-                    && !obj.status.destroyed
-                    && !obj.team_instance_name.is_empty()
-                    && obj.team_instance_name.eq_ignore_ascii_case(needle)
-            })
-            .map(|obj| obj.id)
-            .collect();
-        if !by_instance.is_empty() {
-            return by_instance;
-        }
-        let faction = Self::resolve_host_team_name(team_name);
-        self.objects
-            .registered_values()
-            .filter(|obj| {
-                obj.is_alive()
-                    && !obj.status.destroyed
-                    && (faction.map(|t| obj.team == t).unwrap_or(false)
-                        || obj.team.get_name().eq_ignore_ascii_case(needle))
-            })
-            .map(|obj| obj.id)
-            .collect()
-    }
 
     #[cfg(test)]
     pub(super) fn host_script_point_in_trigger(&self, pos: glam::Vec3, trigger_name: &str) -> bool {

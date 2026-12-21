@@ -369,6 +369,7 @@ pub fn overlord_gattling_delay_frames(level: u8) -> u32 {
     (base / rof).floor().max(1.0) as u32
 }
 
+#[cfg(test)]
 fn delay_frames_to_reload_secs(delay_frames: u32) -> f32 {
     (delay_frames.max(1) as f32) / 30.0
 }

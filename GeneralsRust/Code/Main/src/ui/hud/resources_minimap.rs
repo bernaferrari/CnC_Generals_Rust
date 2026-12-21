@@ -35,7 +35,6 @@ impl Default for ResourceState {
 pub struct MiniMap {
     pub(super) position: (i32, i32),
     pub(super) size: (u32, u32),
-    visible: bool,
     map_data: Vec<u8>,                     // Simplified map representation
     pub(super) unit_positions: Vec<(i32, i32, u8)>, // x, y, team_color
     beacon_positions: Vec<(i32, i32, u8)>, // x, y, player/team color
@@ -48,7 +47,6 @@ impl MiniMap {
         Self {
             position: (x, y),
             size: (width, height),
-            visible: true,
             map_data: vec![0; (width * height) as usize],
             unit_positions: Vec::new(),
             beacon_positions: Vec::new(),
@@ -145,17 +143,13 @@ pub(super) fn minimap_size(width: u32, height: u32) -> (u32, u32) {
 
 /// Resource display component
 pub struct ResourceDisplay {
-    position: (i32, i32),
-    size: (u32, u32),
     pub(super) resources: ResourceState,
     credits_animation_time: f32,
 }
 
 impl ResourceDisplay {
-    pub fn new(x: i32, y: i32) -> Self {
+    pub fn new(_x: i32, _y: i32) -> Self {
         Self {
-            position: (x, y),
-            size: (layout::RESOURCE_PANEL_WIDTH, 60),
             resources: ResourceState::default(),
             credits_animation_time: 0.0,
         }

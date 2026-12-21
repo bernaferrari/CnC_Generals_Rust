@@ -51,6 +51,7 @@ pub(crate) fn host_ms_to_frames_round_mul(ms: u32) -> u32 {
 }
 
 /// Converts milliseconds to logic frames at 30 FPS (`(ms * 30.0 / 1000.0).ceil()`).
+#[cfg(test)]
 pub(crate) fn host_ms_to_frames_ceil_mul(ms: u32) -> u32 {
     if ms == 0 {
         return 0;

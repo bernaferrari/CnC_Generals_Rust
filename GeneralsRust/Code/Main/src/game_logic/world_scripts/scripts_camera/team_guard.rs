@@ -369,6 +369,7 @@ impl GameLogic {
 #[cfg(test)]
 impl GameLogic {
     /// Exercise the real borrowed script walk without publishing a request.
+    #[cfg(test)]
     pub(crate) fn execute_team_guard_script_for_test(&mut self, team: &str) {
         use generals_sim::scripting::program::{
             Parameter, ParameterType, ScriptAction, ScriptActionType,

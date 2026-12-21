@@ -12,7 +12,9 @@ use super::{PresentationFrame, RenderableObject};
 #[cfg(feature = "game_client")]
 use crate::game_logic::KindOf;
 use generals_sim::environment::EnvironmentField;
-use generals_sim::environment::unified_field::{FieldSample, UnifiedWorldField, WorldImpulse};
+#[cfg(test)]
+use generals_sim::environment::unified_field::FieldSample;
+use generals_sim::environment::unified_field::{UnifiedWorldField, WorldImpulse};
 #[cfg(feature = "game_client")]
 use generals_sim::environment::{Receiver, SurfaceEffect, blast};
 
@@ -108,10 +110,12 @@ impl WorldEnvironment {
         &self.field
     }
 
+    #[cfg(test)]
     pub(crate) fn unified_field(&self) -> Option<&UnifiedWorldField> {
         self.unified.as_ref()
     }
 
+    #[cfg(test)]
     pub(crate) fn unified_sample(&self, pos: Vec2) -> FieldSample {
         self.unified
             .as_ref()

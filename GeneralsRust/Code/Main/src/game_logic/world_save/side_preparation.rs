@@ -7,6 +7,7 @@ use generals_sim::scripting::chunk_codec::ScriptListReadInfo;
 use generals_sim::sides::{STANDARD_SKIRMISH_SCRIPTS, SidesList};
 
 impl GameLogic {
+    #[cfg(test)]
     pub(crate) fn prepared_map_sides(&self) -> &SidesList {
         &self.prepared_map_sides
     }

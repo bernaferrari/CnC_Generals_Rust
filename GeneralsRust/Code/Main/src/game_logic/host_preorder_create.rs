@@ -51,6 +51,7 @@ pub fn apply_preorder_model_bit(bits: u128, did_preorder: bool) -> u128 {
     }
 }
 
+#[cfg(test)]
 pub fn has_preorder_model_bit(bits: u128) -> bool {
     bits & (1u128 << MC_BIT_PREORDER) != 0
 }

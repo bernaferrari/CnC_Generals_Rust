@@ -176,6 +176,7 @@ impl DamageApplication {
 
     /// CPP ActiveBody603–638/835–844 observes the live Body after the
     /// synchronous onDamage/onHealing chain and before Armor DamageFX.
+    #[cfg(test)]
     pub(in crate::game_logic) fn complete_body_state_callbacks(
         &mut self,
         victim: &mut Object,
@@ -190,6 +191,7 @@ impl DamageApplication {
         );
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn complete_body_state_callbacks_with_transition_fx(
         &mut self,
         victim: &mut Object,
@@ -366,6 +368,7 @@ impl DamageApplication {
 
     /// Standalone calls supply an explicit inert policy: there is no world to
     /// discover. The driving-world path observes policy only after actual FX.
+    #[cfg(test)]
     pub(in crate::game_logic) fn finish(
         self,
         victim: &mut Object,
@@ -413,19 +416,6 @@ impl DamageApplication {
 impl DamageAfterFx {
     pub(in crate::game_logic) fn had_active_body(&self) -> bool {
         matches!(self.0, DamageApplication::Active(_))
-    }
-    pub(in crate::game_logic) fn finish(
-        self,
-        victim: &mut Object,
-        source: Option<&HostDamageFxVictim>,
-        enable_repulsors: bool,
-    ) -> bool {
-        self.finish_with_body_fx(
-            victim,
-            source,
-            enable_repulsors,
-            &mut Object::standalone_body_fx,
-        )
     }
 
     pub(in crate::game_logic) fn finish_with_body_fx(

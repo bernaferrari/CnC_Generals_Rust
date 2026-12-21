@@ -42,10 +42,6 @@ impl super::super::CnCGameEngine {
     pub(in crate::cnc_game_engine) fn left_hud(&self) -> bool {
         self.control_bar.native_left()
     }
-
-    pub(in crate::cnc_game_engine) fn right_hud(&self) -> bool {
-        self.control_bar.native_right()
-    }
 }
 
 const PLAY_PREFIX: &str = "GPUI:Play:";

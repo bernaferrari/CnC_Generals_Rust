@@ -20,6 +20,7 @@ impl GameLogic {
     /// Clears the task slot and the actively-constructing bit. The end dock
     /// must already have been copied; this also drops `dozer_dock_action`.
 
+    #[cfg(test)]
     pub(crate) fn update_construction(
         &mut self,
         object_ids: &[ObjectId],
@@ -548,6 +549,7 @@ impl GameLogic {
         Ok(unit_completions)
     }
 
+    #[cfg(test)]
     pub(in super::super) fn host_apply_upgrade_production_completions(
         &mut self,
         upgrade_completions: Vec<(Team, String, ObjectId)>,
@@ -558,6 +560,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     pub(in super::super) fn host_apply_upgrade_production_completions_with_effects(
         &mut self,
         upgrade_completions: Vec<(Team, String, ObjectId)>,
@@ -569,6 +572,7 @@ impl GameLogic {
     /// The borrowed interpreter comes from the driving operation, never an
     /// active/global slot. Ordinary updates keep the owner's engine installed
     /// so upgrade effects that create objects can run their attached callbacks.
+    #[cfg(test)]
     pub(crate) fn host_apply_upgrade_production_completions_with_interpreter(
         &mut self,
         engine: crate::game_logic::ScriptExecution<'_>,
@@ -581,6 +585,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn host_apply_upgrade_production_completions_with_interpreter_with_effects(
         &mut self,
         engine: crate::game_logic::ScriptExecution<'_>,
@@ -594,6 +599,7 @@ impl GameLogic {
         );
     }
 
+    #[cfg(test)]
     fn apply_upgrade_completions_on_owner_with_effects(
         &mut self,
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
@@ -1214,6 +1220,7 @@ impl GameLogic {
         );
     }
 
+    #[cfg(test)]
     pub fn host_apply_production_spawn_ready_completions(
         &mut self,
     ) -> generals_sim::GameLogicResult<usize> {
@@ -1232,6 +1239,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn host_apply_production_spawn_ready_completions_with_build_complete(
         &mut self,
         mut on_build_complete: impl FnMut(&mut Self, ObjectId),
@@ -1472,10 +1480,12 @@ impl GameLogic {
 
     /// Spawns each active skirmish/SP player's starting construction unit near their
     /// base if they do not already own a matching mobile builder.
+    #[cfg(test)]
     pub(crate) fn spawn_skirmish_starting_units(&mut self) {
         self.spawn_skirmish_starting_units_with_effects(&mut Default::default())
     }
 
+    #[cfg(test)]
     pub(crate) fn spawn_skirmish_starting_units_with_effects(
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,

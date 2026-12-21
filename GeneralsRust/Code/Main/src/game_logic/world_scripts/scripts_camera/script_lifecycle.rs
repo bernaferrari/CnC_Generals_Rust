@@ -13,7 +13,6 @@ struct LifecycleNeutralTransfer {
 struct OwnedTeamLifecycleHost<'w, 's, 'e> {
     world: &'w mut GameLogic,
     team_id: u32,
-    team_name: String,
     beacon: Option<String>,
     neutral: Option<LifecycleNeutralTransfer>,
     interpreter: Option<crate::game_logic::ScriptExecution<'s>>,
@@ -265,7 +264,6 @@ impl GameLogic {
         let mut host = OwnedTeamLifecycleHost {
             world: self,
             team_id,
-            team_name: name,
             beacon,
             neutral: neutral_transfer,
             interpreter,

@@ -335,15 +335,6 @@ impl<'a> CommandExecutor<'a> {
 
     /// C++ BuildAssistant::clearRemovableForConstruction +
     /// TerrainVisual::removeTreesAndPropsForConstruction.
-    pub(super) fn clear_removable_for_construction(
-        &mut self,
-        location: Vec3,
-        angle: f32,
-        template_name: &str,
-    ) {
-        self.clear_removable_for_construction_with_candidates(location, angle, template_name, None);
-    }
-
     pub(super) fn clear_removable_for_construction_with_candidates(
         &mut self,
         location: Vec3,

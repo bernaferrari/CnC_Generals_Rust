@@ -1,7 +1,6 @@
 //! W3DView camera work belongs to an admitted CPU view, independently of GPU Draw.
 use super::camera_motion::{AxisKind, AxisMotion, MotionAdmission, step_axis};
 use super::display_clock::DisplayAdmission;
-use super::mouse::{SHAKE_AXIS_PITCH, SHAKE_AXIS_ROLL, SHAKE_AXIS_YAW};
 use super::start_game::script_camera_shaker_rotations;
 use super::*;
 
@@ -67,6 +66,7 @@ impl CnCGameEngine {
 
 /// Source impulse spring; no wall clock, singleton, or second mutable owner.
 /// Returning None preserves the previous completed pose on a rejected view.
+#[cfg(test)]
 pub(super) fn step_view_impulse(
     intensity: &mut f32,
     cosine: &mut f32,

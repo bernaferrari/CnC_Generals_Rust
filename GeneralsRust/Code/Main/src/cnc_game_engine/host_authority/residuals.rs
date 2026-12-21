@@ -95,18 +95,6 @@ impl CnCGameEngine {
         None
     }
 
-    /// Wave 584: host object-alive probe residual (upgrade honesty boot fallback).
-    #[inline]
-    pub(in crate::cnc_game_engine) fn host_object_is_alive(&self, id: crate::game_logic::ObjectId) -> bool {
-        // Wave 584/851/897: prefer host-stamped alive residual before fail-closed.
-        if let Some(alive) = self.host_match_alive_object_ids.as_ref() {
-            return alive.contains(&id.0);
-        }
-        // Wave 897: fail-closed boot default (no dual-read).
-        let _ = id;
-        false
-    }
-
     /// Wave 584: presentation freeze owns object-alive residual when installed.
     /// Boot residual without freeze uses host object_is_alive probe.
     #[inline]
@@ -169,6 +157,7 @@ impl CnCGameEngine {
     /// residual callback runs after that scope restores the previous snapshot.
     /// Logic RNG ownership spans both update and delivery. The engine passes
     /// its actual GameLogic rather than borrowing the entire application.
+    #[cfg(test)]
     #[inline]
     pub(in crate::cnc_game_engine) fn host_update_logic_frame(
         logic: &mut crate::game_logic::GameLogic,
@@ -467,21 +456,6 @@ impl CnCGameEngine {
         self.selected_objects.retain(|x| *x != id);
     }
 
-    /// Wave 584: host science purchase capability residual (boot-only).
-    #[inline]
-    pub(in crate::cnc_game_engine) fn host_player_can_purchase_science(&self, player_id: u32, name: &str) -> bool {
-        // Wave 584/852/861: warm purchasable residual is fail-closed (no live dual-read).
-        if let Some(map) = self.host_match_purchasable_sciences.as_ref() {
-            return map
-                .get(&player_id)
-                .map(|set| set.iter().any(|s| s.eq_ignore_ascii_case(name)))
-                .unwrap_or(false);
-        }
-        // Wave 897: fail-closed boot default (no dual-read).
-        let _ = (player_id, name);
-        false
-    }
-
     /// Wave 584: host clear unit path residual (waypoint clear path).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_clear_unit_movement_path(
@@ -671,16 +645,6 @@ impl CnCGameEngine {
         });
     }
 
-    /// Wave 583: host attack-move residual (minimap/right-click fallback).
-    #[inline]
-    pub(in crate::cnc_game_engine) fn host_command_attack_move(&mut self, player_id: u32, dest: glam::Vec3) {
-        // Wave 583/871/917/927/929: host attack-move residual via direct-order boundary.
-        self.host_issue_direct_player_order(crate::game_logic::DirectPlayerOrder::AttackMove {
-            player_id,
-            dest,
-        });
-    }
-
     /// Wave 583: host move residual (minimap/right-click fallback).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_command_move(&mut self, player_id: u32, dest: glam::Vec3) {
@@ -795,20 +759,6 @@ impl CnCGameEngine {
             );
         self.host_legal_build_cache.insert(key, code);
         code
-    }
-
-    /// Wave 583: host legal-build location residual (construct honesty path).
-    #[inline]
-    pub(in crate::cnc_game_engine) fn host_is_location_legal_to_build_for_builder(
-        &mut self,
-        team: crate::game_logic::Team,
-        loc: glam::Vec3,
-        template: &str,
-        builder: Option<crate::game_logic::ObjectId>,
-    ) -> bool {
-        // Wave 583/910/911: route through cached legal-build residual.
-        self.host_legal_build_code_at_for_builder(team, loc, template, builder)
-            == crate::game_logic::host_production_buildable_command_residual::LBC_OK
     }
 
     /// Wave 583: host camera-follow write residual.
@@ -931,24 +881,6 @@ impl CnCGameEngine {
         crate::game_logic::Team::USA
     }
 
-    pub(in crate::cnc_game_engine) fn presentation_or_boot_unlocked_sciences(&self, player_id: u32) -> Vec<String> {
-        // Wave 555/846/859/894: multi-player residual map first (stamped from freeze).
-        // Fail-closed empty on miss — no dual-read while residual/freeze is warm.
-        if let Some(map) = self.host_match_unlocked_sciences.as_ref() {
-            return map.get(&player_id).cloned().unwrap_or_default();
-        }
-        if let Some(frame) = self.last_presentation_frame.as_ref() {
-            if player_id == frame.local_player_id {
-                return frame.local_unlocked_sciences.clone();
-            }
-            // Non-local while freeze live: fail-closed (no dual-read).
-            return Vec::new();
-        }
-        // Wave 895: fail-closed boot default (no dual-read).
-        let _ = player_id;
-        Vec::new()
-    }
-
     /// Wave 556: presentation freeze owns match-over / victory-label residual when
     /// installed (no live re-evaluate dual-read). Boot residual without freeze uses
     /// host `evaluate_victory_condition`.
@@ -1004,33 +936,6 @@ impl CnCGameEngine {
             (true, format!("{v:?}"))
         } else {
             (false, String::new())
-        }
-    }
-
-    /// Wave 556: InGame victory screen residual — presentation freeze owns match_over
-    /// and winner id; boot residual evaluates host victory condition.
-    /// Returns `Some(winner)` when a victory screen should show (`None` winner = draw).
-    #[inline]
-    pub(in crate::cnc_game_engine) fn presentation_or_boot_victory_winner(&mut self) -> Option<Option<u32>> {
-        // Wave 556/849: presentation freeze owns victory winner residual when installed.
-        if let Some(pres) = self.last_presentation_frame.as_ref() {
-            if !pres.match_over {
-                return None;
-            }
-            return Some(pres.victory_winner_id());
-        }
-        if let Some(over) = self.host_match_over {
-            if !over {
-                return None;
-            }
-            // Stamped winner residual: None draw / Some(id) winner.
-            return Some(self.host_match_victory_winner.unwrap_or(None));
-        }
-        // Wave 855: boot residual via single stamped evaluate (shared with match_over).
-        match self.host_boot_victory_condition_residual() {
-            Some(crate::game_logic::VictoryCondition::Winner(id)) => Some(Some(id)),
-            Some(crate::game_logic::VictoryCondition::Draw) => Some(None),
-            None => None,
         }
     }
 

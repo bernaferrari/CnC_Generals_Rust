@@ -19,10 +19,6 @@ use log::{debug, warn};
 use std::collections::{HashMap, HashSet};
 
 impl<'a> CommandExecutor<'a> {
-    pub(super) fn validate_target_exists(&self, target_id: ObjectId) -> bool {
-        self.game_logic.host_object(target_id).is_some()
-    }
-
     pub(super) fn validate_build_location(&self, location: Vec3) -> bool {
         if !location.x.is_finite() || !location.z.is_finite() {
             return false;

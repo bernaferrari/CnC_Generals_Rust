@@ -289,7 +289,6 @@ fn no_view_armor_fx_uses_session_audio_even_with_a_registered_standalone_runtime
                 name: "DetachedFxSource".into(),
                 id: 9822,
                 vet: 0,
-                pos: glam::Vec3::ZERO,
             };
             for (world, sound, visibility) in [
                 (&owner, "ReceivingArmorSound", ObjectShroudStatus::PartialClear),

@@ -377,6 +377,7 @@ impl RenderPipeline {
     /// Transform is retained old render-world, or actual Drawable world when
     /// no render object existed. Caller must install the actual binding clock
     /// in the same ObjectVisualState at this source phase.
+    #[cfg(test)]
     pub(crate) fn admit_native_render_object_creation(
         &mut self,
         id: crate::game_logic::ObjectId,
@@ -398,6 +399,7 @@ impl RenderPipeline {
     }
     /// Explicit selected Model=None admission. Not the same as not having
     /// reached the constructor/condition-state producer yet.
+    #[cfg(test)]
     pub(crate) fn admit_native_no_render_object(
         &mut self,
         id: crate::game_logic::ObjectId,
@@ -408,25 +410,6 @@ impl RenderPipeline {
             .entry((NativeDrawOwnerId::Actor(id.0), module_index))
             .or_default()
             .installed_draw_pose = InstalledDrawObject::NoRenderObject;
-    }
-    /// Actual reactToTransformChange, with source adjustTransformMtx already
-    /// applied by the driving owner. Does not change installed animation or
-    /// manufacture a render object for an unadmitted/Model=None module.
-    pub(crate) fn admit_native_render_transform(
-        &mut self,
-        id: crate::game_logic::ObjectId,
-        module_index: u32,
-        world: Mat4,
-    ) {
-        if let Some(state) = self
-            .native_draw_world
-            .drawable_visual_states
-            .get_mut(&(NativeDrawOwnerId::Actor(id.0), module_index))
-        {
-            if let InstalledDrawObject::Ready(pose) = &mut state.installed_draw_pose {
-                pose.install_transform(world);
-            }
-        }
     }
     /// Real later Draw producer. This is wired before frustum rejection in
     /// collect, where the actual model, binding, world, and controls exist.
@@ -486,6 +469,7 @@ impl RenderPipeline {
     /// No global client/View, previous RenderItem, animation-zero, or current
     /// UnitRenderInput fallback. First-interface identity is supplied by the
     /// receiving source declaration selector, independently of visible models.
+    #[cfg(test)]
     pub(crate) fn native_installed_camera_pose(
         &mut self,
         id: crate::game_logic::ObjectId,

@@ -237,9 +237,11 @@ pub fn apply_composite_armor_health(max_health: &mut f32, current: &mut f32, max
 }
 
 /// f32 saturating add helper (no std saturating_add for f32).
+#[cfg(test)]
 trait SaturatingAddF32 {
     fn saturating_add_f32(self, rhs: f32) -> f32;
 }
+#[cfg(test)]
 impl SaturatingAddF32 for f32 {
     fn saturating_add_f32(self, rhs: f32) -> f32 {
         (self + rhs).max(0.0)

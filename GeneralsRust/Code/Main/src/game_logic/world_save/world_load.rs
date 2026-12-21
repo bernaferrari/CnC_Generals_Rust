@@ -50,6 +50,7 @@ impl GameLogic {
     }
 
     /// Replay commands belong to their recorded map; never substitute another match.
+    #[cfg(test)]
     pub(crate) fn load_recorded_map_with_progress<F>(
         &mut self,
         map: &str,
@@ -131,6 +132,7 @@ impl GameLogic {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn load_map_with_progress_and_native<F>(
         &mut self,
         map_name: &str,
@@ -232,10 +234,12 @@ impl GameLogic {
 
     /// Saved geometry stays on the extracted map; only companion INIs use the
     /// original source, as in C++ GameLogic::loadMapINI saved-directory branch.
+    #[cfg(test)]
     pub(crate) fn load_map_with_definition_source(&mut self, map_name: &str, source: &str) -> bool {
         self.load_map_with_definition_source_and_water_delivery(map_name, source, None)
     }
 
+    #[cfg(test)]
     pub(crate) fn load_map_with_definition_source_and_water_delivery(
         &mut self,
         map_name: &str,
@@ -250,6 +254,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn load_map_with_definition_source_and_water_delivery_and_native(
         &mut self,
         map_name: &str,
@@ -269,6 +274,7 @@ impl GameLogic {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn load_map_with_definition_source_and_water_delivery_and_native_checked(
         &mut self,
         map_name: &str,

@@ -184,6 +184,7 @@ impl GameLogic {
     }
 
     /// Advance Gattling continuous-fire ramp after a successful shot.
+    #[cfg(test)]
     pub(in super::super::super) fn advance_gattling_continuous_fire(
         &mut self,
         attacker_id: ObjectId,

@@ -164,6 +164,7 @@ fn resolve_skirmish_slots<'a>(
         .collect()
 }
 
+#[cfg(test)]
 pub(super) fn resolve_skirmish_slots_for_owner<'a>(
     config: &'a SkirmishMatchConfig,
     definitions: Option<&game_engine::common::rts::player_template::PlayerTemplateStore>,

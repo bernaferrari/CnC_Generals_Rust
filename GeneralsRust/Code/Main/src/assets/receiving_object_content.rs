@@ -174,6 +174,7 @@ impl ReceivingObjectContent {
         }
     }
     /// Extend this application's action catalog using its own science identities.
+    #[cfg(any(test, target_arch = "wasm32"))]
     pub(crate) fn admit_command_source(&mut self, source: &str) -> Result<(), String> {
         let mut definitions = self.modules.action_definitions().clone();
         definitions.apply_source_with_load_type(
@@ -200,6 +201,7 @@ impl ReceivingObjectContent {
     pub(crate) fn module_content(&self) -> &ReceivingModuleContent {
         &self.modules
     }
+    #[cfg(test)]
     pub(crate) fn projections(&self) -> &ReceivingObjectDefinitions {
         &self.projections
     }

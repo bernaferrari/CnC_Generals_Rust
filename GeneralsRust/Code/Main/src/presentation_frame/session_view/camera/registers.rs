@@ -45,9 +45,6 @@ impl Default for RotationRegisters {
 }
 
 impl RotationRegisters {
-    pub(crate) fn kind(&self) -> RotationKind {
-        self.kind
-    }
     pub(crate) fn active(&self) -> bool {
         self.active
     }
@@ -191,6 +188,7 @@ impl RotationRegisters {
         }
         self.second.map(f32::from_bits)
     }
+    #[cfg(test)]
     pub(crate) fn scalar_start(&self) -> Option<f32> {
         (self.kind == RotationKind::Scalar)
             .then_some(self.first)

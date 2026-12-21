@@ -205,6 +205,8 @@ impl GameLogic {
         )
     }
 
+    // Called by cnc_game_engine/host_authority/residuals.rs (outside game_logic) and tests.
+    #[allow(dead_code)]
     pub(crate) fn tick_logic_frame_with_script_effects(
         &mut self,
         dt: f32,

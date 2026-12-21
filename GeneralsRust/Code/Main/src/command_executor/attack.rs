@@ -355,21 +355,8 @@ impl<'a> CommandExecutor<'a> {
         Ok(any_attacker)
     }
 
-    /// C++ AIGroup::groupGuardObject residual helper.
-    pub(crate) fn execute_guard_object(
-        &mut self,
-        units: &[ObjectId],
-        target: ObjectId,
-        mode: crate::game_logic::GuardMode,
-    ) -> CommandResult {
-        self.execute_guard(
-            units,
-            &crate::command_system::GuardTarget::Object(target),
-            mode,
-        )
-    }
-
     /// C++ AIGroup::groupGuardArea residual — polygon trigger when named, else circle.
+    #[cfg(test)]
     pub(crate) fn execute_guard_area(
         &mut self,
         units: &[ObjectId],

@@ -409,16 +409,6 @@ impl CnCGameEngine {
         })
     }
 
-    pub(in crate::cnc_game_engine) fn find_object_at_position(
-        &self,
-        position: Vec3,
-        command_context: bool,
-    ) -> Option<ObjectId> {
-        // Wave 222: presentation-only pick (no GameLogic dual-read residual).
-        // hq-bzidj: widen with mines/shrubbery via SelectionInfo pick types.
-        self.host_find_object_at_position(position, command_context)
-    }
-
     pub(in crate::cnc_game_engine) fn find_object_at_cursor(
         &self,
         command_context: bool,
@@ -457,15 +447,5 @@ impl CnCGameEngine {
             self.host_set_prevent_left_click_deselection(false);
         }
         prevent
-    }
-
-    /// Path following is authoritative in `GameLogic::update_movement`.
-    /// Retained as a no-op compatibility hook for older call sites.
-
-    pub(in crate::cnc_game_engine) fn render_projectiles(
-        &self,
-        _render_pass: &mut wgpu::RenderPass,
-    ) {
-        // Projectiles render from PresentationFrame (host CombatSystem freeze).
     }
 }

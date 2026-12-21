@@ -49,6 +49,7 @@ pub(crate) struct AxisStep {
 /// native save predates CAMC and has no requests to restore either. Borrow only
 /// the receiving camera's active flags: inactive timing metadata, application
 /// input, bookmarks and other sessions are untouched.
+#[cfg(test)]
 pub(crate) fn cancel_scalar_requests(targets: [&mut Option<f32>; 3]) {
     for target in targets {
         *target = None;

@@ -76,6 +76,7 @@ impl GameLogic {
 
     /// C++ `Object::updateObjValuesFromMapProperties` at live map spawn.
     /// Apply the Dict to this session's actual host object.
+    #[cfg(test)]
     pub(in super::super) fn apply_update_obj_values_from_map_properties(
         &mut self,
         id: ObjectId,
@@ -1380,10 +1381,12 @@ if let Ok(mut list) = __arc_bind.write() {
         self.pathfinding_system.grid.rebuild_path_zones();
     }
 
+    #[cfg(test)]
     pub(in super::super) fn stamp_live_bridge_decks_and_zones(&mut self) {
         self.stamp_live_bridge_decks_and_zones_with_effects(&mut Default::default())
     }
 
+    #[cfg(test)]
     pub(in super::super) fn stamp_live_bridge_decks_and_zones_with_effects(
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -1429,10 +1432,12 @@ if let Ok(mut list) = __arc_bind.write() {
     }
 
     /// Safety net for objects not in `spawned_map_object_ids` (side builds).
+    #[cfg(test)]
     pub(crate) fn register_landmark_bridges_from_spawned_objects(&mut self) {
         self.register_landmark_bridges_from_spawned_objects_with_effects(&mut Default::default())
     }
 
+    #[cfg(test)]
     pub(crate) fn register_landmark_bridges_from_spawned_objects_with_effects(
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,

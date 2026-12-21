@@ -198,7 +198,6 @@ pub use player_team_chunks::{
     stamp_from_live as stamp_player_team_chunks,
 };
 pub(crate) use player_team_chunks::{
-    bind_chunks_to_world as bind_player_team_chunks,
     chunks_from_world as player_team_chunks_from_world, validate_host_alliances,
 };
 pub use player_team_persist::{PlayersChunkPersist, TeamFactoryChunkPersist};

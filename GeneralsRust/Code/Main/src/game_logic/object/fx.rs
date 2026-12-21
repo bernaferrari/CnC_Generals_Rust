@@ -18,7 +18,6 @@ pub(in crate::game_logic) enum BodyStateFx {
     Transition(HostTransitionDamageFxEvent),
     BoneParticleRetirement(crate::game_logic::host_bone_fx_damage::BoneParticleRetirement),
     BoneStateChange {
-        old_state: generals_sim::object::BodyDamageType,
         new_state: generals_sim::object::BodyDamageType,
         frame: u32,
     },
@@ -279,6 +278,7 @@ impl crate::game_logic::GameLogic {
         }
     }
 
+    #[cfg(any(test, not(feature = "game_client")))]
     pub(in crate::game_logic) fn execute_body_state_fx_without_view(
         object: &mut Object,
         effect: BodyStateFx,
@@ -351,6 +351,7 @@ impl crate::game_logic::GameLogic {
         }
     }
 
+    #[cfg(not(feature = "game_client"))]
     pub(in crate::game_logic) fn execute_body_state_fx_without_view_with_particles(
         object: &mut Object,
         effect: BodyStateFx,

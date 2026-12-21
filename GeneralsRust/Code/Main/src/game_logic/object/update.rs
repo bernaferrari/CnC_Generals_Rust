@@ -1048,6 +1048,7 @@ impl Object {
         self.gain_experience_inner(amount, None, audio, feedback, None);
     }
 
+    #[cfg(test)]
     pub(crate) fn gain_experience_with_health_bonus_table(
         &mut self,
         amount: f32,
@@ -1493,6 +1494,7 @@ impl Object {
     /// may lower the bike back to Rookie before applying the new rider's rank,
     /// so this assigns the exact level and resets XP to this template's level
     /// threshold rather than carrying arbitrary source XP across templates.
+    #[cfg(test)]
     pub(crate) fn set_rider_change_veterancy_level(&mut self, level: VeterancyLevel) {
         self.set_rider_change_veterancy_level_inner(level, None, None, 0);
     }

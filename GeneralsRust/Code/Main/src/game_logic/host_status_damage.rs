@@ -7,11 +7,14 @@
 //! - Duration from DAMAGE_STATUS amount (msec → frames @ 30 FPS)
 //! - Clears status when frame reaches heal frame
 
+#[cfg(test)]
 use serde::{Deserialize, Serialize};
 
+#[cfg(test)]
 pub const STATUS_DAMAGE_LOGIC_FPS: f32 = 30.0;
 
 #[inline]
+#[cfg(test)]
 pub fn status_duration_ms_to_frames(ms: f32) -> u32 {
     ((ms.max(0.0)) * STATUS_DAMAGE_LOGIC_FPS / 1000.0)
         .round()
@@ -20,6 +23,7 @@ pub fn status_duration_ms_to_frames(ms: f32) -> u32 {
 
 /// Timed status residual kinds that host can set/clear.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg(test)]
 pub enum HostTimedStatus {
     #[default]
     None,
@@ -32,12 +36,14 @@ pub enum HostTimedStatus {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg(test)]
 pub struct HostStatusDamageData {
     pub status: HostTimedStatus,
     pub frame_to_heal: u32,
     pub applications: u32,
 }
 
+#[cfg(test)]
 impl HostStatusDamageData {
     pub fn do_status_damage(&mut self, status: HostTimedStatus, duration_ms: f32, now: u32) {
         if status == HostTimedStatus::None {

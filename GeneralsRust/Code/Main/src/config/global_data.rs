@@ -284,6 +284,7 @@ impl GlobalData {
     }
 
     /// Resolve the same startup Paths input without publishing configuration.
+    #[cfg(any(test, all(feature = "internal", not(target_arch = "wasm32"))))]
     pub(crate) fn camera_startup_options_from_texts(texts: &[String]) -> Result<(PathBuf, bool)> {
         Self::startup_options_from_texts(texts, None)
     }

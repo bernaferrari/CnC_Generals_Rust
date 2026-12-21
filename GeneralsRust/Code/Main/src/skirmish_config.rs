@@ -25,10 +25,9 @@ pub use admission::{
 pub(crate) use admission::{
     apply_skirmish_config_for_mode, apply_skirmish_config_for_mode_with_effects,
 };
-use admission::{
-    admit_resolved_slots, resolve_skirmish_slots_for_owner,
-    resolve_skirmish_slots_for_owner_with_settings,
-};
+use admission::{admit_resolved_slots, resolve_skirmish_slots_for_owner_with_settings};
+#[cfg(test)]
+use admission::resolve_skirmish_slots_for_owner;
 
 pub use builders::{config_from_skirmish_menu, golden_skirmish_config};
 pub(crate) use builders::golden_skirmish_config_in;

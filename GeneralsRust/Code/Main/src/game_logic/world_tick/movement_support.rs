@@ -1029,19 +1029,6 @@ impl GameLogic {
         Ok(())
     }
 
-    /// Closest-segment projection on the host XZ polyline — the same loop as
-    /// `PathfindingSystem::compute_point_on_path_for`
-    /// (pathfinding/system_routes.rs; C++ AIPathfind.cpp:769-851). Returns the
-    /// closest segment's start-node index and clamped projection parameter so
-    /// the waypoint advance and the lead-point computation agree.
-    fn closest_segment_projection(
-        pos: Vec3,
-        path: &crate::game_logic::pathfinding::PathRoute,
-        start: Option<usize>,
-    ) -> (Option<usize>, f32) {
-        generals_sim::object::path_progression::closest_segment_projection(pos, path, start)
-    }
-
     /// C++ tracks the path by closest segment with forward projection
     /// (AIPathfind.cpp:769-860): intermediate nodes have no arrival radius —
     /// only the final goal uses closeEnoughDist (AIStates.cpp:1885-1904).

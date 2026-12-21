@@ -1006,6 +1006,7 @@ impl GameLogic {
 
     /// `host_object_and_partition_mut` plus the world's trigger-edge state, for
     /// pose changes that must report trigger edges to this world.
+    #[cfg(test)]
     pub(crate) fn host_object_partition_and_trigger_mut(
         &mut self,
         id: ObjectId,
@@ -1026,6 +1027,7 @@ impl GameLogic {
     }
 
     /// Same named-unit observation as host_objects_mut, with a disjoint owner loan.
+    #[cfg(test)]
     pub(crate) fn host_objects_and_partition_mut(
         &mut self,
     ) -> (
@@ -1052,6 +1054,7 @@ impl GameLogic {
 
     /// Borrow the canonical subject and its receiving match's presentation
     /// output together. Preserve named-unit history exactly as host_object_mut.
+    #[cfg(test)]
     pub(crate) fn host_object_attack_audio_mut(
         &mut self,
         id: ObjectId,
@@ -1084,6 +1087,7 @@ impl GameLogic {
         ))
     }
 
+    #[cfg(test)]
     pub(crate) fn host_object_and_attack_events_mut(
         &mut self,
         id: ObjectId,
@@ -1160,6 +1164,7 @@ impl GameLogic {
 
     /// Borrow the admitted object and its world's ordered health transport.
     /// Split the owner borrow without selecting another world or copying fields.
+    #[cfg(test)]
     pub(crate) fn host_object_and_health_events_mut(
         &mut self,
         id: ObjectId,
@@ -1174,6 +1179,7 @@ impl GameLogic {
 
     /// Borrow an admitted object and a bounded recorder from the same owner.
     /// No object backlink or ambient selection participates in this operation.
+    #[cfg(test)]
     pub(crate) fn host_object_and_movement_events_mut(
         &mut self,
         id: ObjectId,

@@ -1446,6 +1446,7 @@ impl GameLogic {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn install_as_active_stores(&self) {
         // Transitional: publishes World + Main for nested free-function bridges
         // (active_services, localization, destroy log, …). Prefer with_own_services
@@ -1477,13 +1478,6 @@ impl Drop for GameLogic {
         gamelogic::system::engine_stores::uninstall_services(&self.world_services);
         crate::main_services::uninstall_main_services_if_current(&self.main_services);
     }
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct PathfindingHeightSamples {
-    pub(crate) width: u32,
-    pub(crate) height: u32,
-    pub(crate) values: Vec<f32>,
 }
 
 /// Ownership: the per-world weather state, its normalization rules, the

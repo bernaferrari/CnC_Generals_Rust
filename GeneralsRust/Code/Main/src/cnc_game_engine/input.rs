@@ -90,6 +90,7 @@ fn ui_event_requires_gameplay_input(event: &UIEvent) -> bool {
 }
 
 /// Route host UI keys before C++-style mapped commands.
+#[cfg(test)]
 fn route_host_ui_key(
     ui: &mut UIManager,
     key: crate::ui::KeyCode,

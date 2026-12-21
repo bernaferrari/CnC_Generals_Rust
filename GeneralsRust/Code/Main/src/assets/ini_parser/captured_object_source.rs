@@ -19,6 +19,7 @@ pub(crate) struct CapturedObjectSource {
     properties: HashMap<String, String>,
 }
 
+#[cfg(test)]
 impl CapturedObjectSource {
     pub(crate) fn properties(&self) -> &HashMap<String, String> {
         &self.properties
@@ -166,6 +167,7 @@ mod tests {
     }
 }
 
+#[cfg(test)]
 impl ObjectDefinition {
     /// Validate exact module declarations using only the supplied receiving
     /// catalog. The opaque result cannot be used to instantiate runtime data.

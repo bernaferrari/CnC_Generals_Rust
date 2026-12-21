@@ -179,51 +179,6 @@ impl AIPlayer {
         base_seconds / rate
     }
 
-    /// Calculate our military strength
-    pub(super) fn calculate_military_strength(
-        &self,
-        game_logic: &(impl AiReadSource + ?Sized),
-    ) -> f32 {
-        let game_logic = &AiWorldView::new(game_logic);
-        let mut strength = 0.0;
-
-        for object in game_logic.host_objects().registered_values() {
-            if game_logic.object_owned_by_player(object, self.player_id)
-                && object.is_alive()
-                && object.can_attack()
-            {
-                strength += object.health.current * 0.1; // Basic strength calculation
-            }
-        }
-
-        strength
-    }
-
-    /// Estimate enemy military strength
-    pub(super) fn estimate_enemy_strength(
-        &self,
-        game_logic: &(impl AiReadSource + ?Sized),
-        enemy_id: u32,
-    ) -> f32 {
-        let game_logic = &AiWorldView::new(game_logic);
-        if game_logic.get_player(enemy_id).is_none() {
-            return 0.0;
-        }
-
-        let mut strength = 0.0;
-
-        for object in game_logic.host_objects().registered_values() {
-            if game_logic.object_owned_by_player(object, enemy_id)
-                && object.is_alive()
-                && object.can_attack()
-            {
-                strength += object.health.current * 0.1;
-            }
-        }
-
-        strength
-    }
-
     /// AttackMove the given units toward the enemy base (OnCreate residual).
     pub(super) fn attack_move_units(
         &mut self,
@@ -309,6 +264,7 @@ impl AIPlayer {
     }
 
     /// Launch coordinated attack
+    #[cfg(test)]
     pub(crate) fn launch_attack(&mut self, game_logic: &mut GameLogic, current_time: f32) {
         log::debug!(
             "AI Player {} ({}) launching attack!",

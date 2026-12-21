@@ -118,6 +118,7 @@ impl Object {
     ) -> Result<(), String> {
         self.unit_ai_runtime.restore_machine(value)
     }
+    #[cfg(test)]
     pub(crate) fn restore_ai_state(&mut self, state: AIState) {
         self.unit_ai_runtime.enter_root(state);
     }
@@ -333,6 +334,7 @@ impl Object {
     pub(crate) fn has_temporary_ai_move(&self) -> bool {
         self.unit_ai_runtime.temporary_move().is_some()
     }
+    #[cfg(test)]
     pub(crate) fn temporary_ai_move_remaining(&self, frame: u32) -> u32 {
         self.unit_ai_runtime.temporary_move().map_or(0, |value| {
             if frame <= value.deadline {

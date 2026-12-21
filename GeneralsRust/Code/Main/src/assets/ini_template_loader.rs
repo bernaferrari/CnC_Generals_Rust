@@ -49,6 +49,7 @@ pub struct IniTemplateLoadStats {
 ///
 /// Existing non-weapon loaders use this API. Weapon loading uses the ordered
 /// parser above so duplicate veterancy fields retain their C++ semantics.
+#[cfg(test)]
 fn parse_ini_sections(content: &str) -> Vec<(String, String, HashMap<String, String>)> {
     parse_ini_sections_ordered(content)
         .into_iter()

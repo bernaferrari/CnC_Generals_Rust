@@ -255,23 +255,6 @@ impl CnCGameEngine {
         false
     }
 
-    /// Wave 552: Prefer presentation shell bypass when a frame is installed
-    /// (`fow_shell_bypass`, even if false). Boot residual without freeze uses
-    /// host `isInShellGame`.
-    #[inline]
-    pub(in crate::cnc_game_engine) fn presentation_or_boot_shell_bypass(&self) -> bool {
-        // Wave 552/845: presentation freeze owns shell-bypass residual when installed.
-        if let Some(pres) = self.last_presentation_frame.as_ref() {
-            return pres.fow_shell_bypass;
-        }
-        if let Some(v) = self.host_match_in_shell {
-            return v;
-        }
-        // Wave 895: fail-closed boot default (no dual-read). Menu shell residual
-        // is stamped into host_match_in_shell on match transitions.
-        true
-    }
-
     /// Wave 553: presentation freeze owns total play-time residual when installed
     /// (pipeline freeze preferred, then last frame). Boot residual without freeze
     /// uses host `get_total_play_time`.

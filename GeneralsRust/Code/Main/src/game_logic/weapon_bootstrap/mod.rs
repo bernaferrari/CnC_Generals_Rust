@@ -47,9 +47,7 @@ pub(crate) use scatter::{seed_scatter_radius_for, seed_scatter_radius_vs_infantr
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ReceivingWeaponRadii {
     pub primary_damage: f32,
-    pub secondary_damage: f32,
     pub scatter: f32,
-    pub scatter_infantry: f32,
     pub scatter_target_scalar: f32,
 }
 
@@ -65,9 +63,7 @@ impl ReceivingWeaponRadii {
     pub fn from_template(weapon: &generals_sim::weapon::WeaponDefinition) -> Self {
         Self {
             primary_damage: weapon.primary_damage_radius,
-            secondary_damage: weapon.secondary_damage_radius,
             scatter: weapon.scatter_radius,
-            scatter_infantry: weapon.infantry_inaccuracy_dist,
             scatter_target_scalar: weapon.scatter_target_scalar,
         }
     }

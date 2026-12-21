@@ -564,19 +564,6 @@ impl GameLogic {
             )
         };
         let mut position = match position_request {
-            StickyBombInitPosition::Specific(position) => position,
-            StickyBombInitPosition::ScriptPerimeter => {
-                // The named script's factory callbacks have now run. Resolve
-                // geometry, transform and RNG from the receiving target's
-                // current state, as ScriptActions.cpp does after newObject.
-                let Some(position) = self.booby_trap_script_perimeter_position(structure_id) else {
-                    if self.spawn_identity_matches(bid, charge_birth.0, charge_birth.1) {
-                        let _ = self.destroy_object_with_effects(bid, effects);
-                    }
-                    return None;
-                };
-                position
-            }
             StickyBombInitPosition::Target if target_immobile => {
                 // StickyBombUpdate::initStickyBomb uses the bomber's current pose
                 // for an immobile target, then snaps that point to the terrain.
@@ -588,7 +575,7 @@ impl GameLogic {
                 position
             }
         };
-        if !matches!(position_request, StickyBombInitPosition::Target) || target_immobile {
+        if target_immobile {
             position.y = self
                 .terrain_ground_height_at(glam::Vec3::new(position.x, 0.0, position.z))
                 .unwrap_or(0.0);

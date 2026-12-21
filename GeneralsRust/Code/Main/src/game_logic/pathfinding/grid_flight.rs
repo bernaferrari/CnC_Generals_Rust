@@ -182,6 +182,7 @@ impl PathfindingGrid {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn highest_layer_at_or_below(
         &self,
         pos: Vec3,
@@ -191,6 +192,7 @@ impl PathfindingGrid {
         self.highest_layer_at_or_below_in(None, pos, raw_ground, only_healthy)
     }
 
+    #[cfg(test)]
     pub(crate) fn highest_layer_at_or_below_in(
         &self,
         terrain: Option<&TerrainGeometry<AsciiString>>,
@@ -354,6 +356,7 @@ impl PathfindingGrid {
 
     /// Initial map admission receives TerrainLogic's already ordered bridge
     /// list. Dynamic admission prepends in alloc_or_find_bridge_layer instead.
+    #[cfg(test)]
     pub(crate) fn admit_flight_bridge_order(&mut self, spans: &[[Vec3; 4]]) {
         let mut order = Vec::with_capacity(self.bridge_layers.len());
         for c in spans {

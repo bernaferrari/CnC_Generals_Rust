@@ -18,49 +18,6 @@ use crate::ui::utils;
 use game_engine::common::thing::thing_template::BuildableStatus;
 
 
-fn keycode_from_hotkey_char(ch: char) -> Option<KeyCode> {
-    match ch.to_ascii_uppercase() {
-        'A' => Some(KeyCode::A),
-        'B' => Some(KeyCode::B),
-        'C' => Some(KeyCode::C),
-        'D' => Some(KeyCode::D),
-        'E' => Some(KeyCode::E),
-        'F' => Some(KeyCode::F),
-        'G' => Some(KeyCode::G),
-        'H' => Some(KeyCode::H),
-        'I' => Some(KeyCode::I),
-        'J' => Some(KeyCode::J),
-        'K' => Some(KeyCode::K),
-        'L' => Some(KeyCode::L),
-        'M' => Some(KeyCode::M),
-        'N' => Some(KeyCode::N),
-        'O' => Some(KeyCode::O),
-        'P' => Some(KeyCode::P),
-        'Q' => Some(KeyCode::Q),
-        'R' => Some(KeyCode::R),
-        'S' => Some(KeyCode::S),
-        'T' => Some(KeyCode::T),
-        'U' => Some(KeyCode::U),
-        'V' => Some(KeyCode::V),
-        'W' => Some(KeyCode::W),
-        'X' => Some(KeyCode::X),
-        'Y' => Some(KeyCode::Y),
-        'Z' => Some(KeyCode::Z),
-        '0' => Some(KeyCode::Key0),
-        '1' => Some(KeyCode::Key1),
-        '2' => Some(KeyCode::Key2),
-        '3' => Some(KeyCode::Key3),
-        '4' => Some(KeyCode::Key4),
-        '5' => Some(KeyCode::Key5),
-        '6' => Some(KeyCode::Key6),
-        '7' => Some(KeyCode::Key7),
-        '8' => Some(KeyCode::Key8),
-        '9' => Some(KeyCode::Key9),
-        _ => None,
-    }
-}
-
-
 // ---------------------------------------------------------------------------
 // Re-usable data extracted from the INI system
 // ---------------------------------------------------------------------------
@@ -726,36 +683,6 @@ fn classify_button_tab(command: &str, _object: &str, _faction: &str) -> Construc
         }
         _ => ConstructionTab::Buildings,
     }
-}
-
-// ---------------------------------------------------------------------------
-// Helper: resolve build info from thing template
-// ---------------------------------------------------------------------------
-
-fn resolve_build_info(object_name: &str, fallback_cost: i32) -> (i32, f32, String) {
-    // Try the GameLogic-layer TheThingFactory first, then fall back to the
-    // Common-layer ThingFactory.
-    if let Some(template) =
-        gamelogic::helpers::TheThingFactory::find_template_initialized(object_name)
-    {
-        let cost = template.get_build_cost();
-        let time = template.get_build_time();
-        let name = template.get_name().to_string();
-        // Use display_name if non-empty, else internal name.
-        let display = if name.is_empty() || name == object_name {
-            object_name.to_string()
-        } else {
-            name
-        };
-        return (cost, if time > 0.0 { time } else { 5.0 }, display);
-    }
-
-    // Fallback: command button's own purchase_cost.
-    (
-        if fallback_cost > 0 { fallback_cost } else { 0 },
-        5.0,
-        object_name.to_string(),
-    )
 }
 
 // ---------------------------------------------------------------------------

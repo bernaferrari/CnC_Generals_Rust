@@ -400,6 +400,7 @@ impl GameLogic {
     /// Applies radius damage; returns (attempted damage, direct objects hit,
     /// objects destroyed) so live DeliverPayload flights can credit the
     /// queued special-power strike (C++ Weapon::damageArea stats).
+    #[cfg(test)]
     pub(crate) fn apply_fuel_air_radius_damage(
         &mut self,
         source_id: ObjectId,
@@ -506,6 +507,7 @@ impl GameLogic {
         Ok((total_damage, objects_hit, destroyed))
     }
 
+    #[cfg(test)]
     pub(in super::super::super) fn update_smart_bomb_target_homing(&mut self) {
         self.update_smart_bomb_target_homing_with_effects(&mut Default::default());
     }

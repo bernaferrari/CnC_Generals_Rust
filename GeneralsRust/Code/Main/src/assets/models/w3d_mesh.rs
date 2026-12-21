@@ -9,13 +9,10 @@ use super::w3d_mesh_build::*;
 use super::w3d_model::*;
 use super::*;
 
-pub(super) const W3D_MESH_FLAG_NONE: u32 = 0;
 // C++ w3d_file.h:1113-1117 — exact W3dMeshHeader3Struct::Attributes bit masks.
 pub(super) const W3D_MESH_FLAG_HIDDEN: u32 = 0x0000_1000;
 pub(super) const W3D_MESH_FLAG_TWO_SIDED: u32 = 0x0000_2000;
-pub(super) const W3D_MESH_FLAG_CAST_SHADOW: u32 = 0x0000_8000;
 pub(super) const W3D_MESH_FLAG_GEOMETRY_TYPE_MASK: u32 = 0x00FF0000;
-pub(super) const W3D_MESH_FLAG_GEOMETRY_TYPE_NORMAL: u32 = 0x00000000;
 pub(super) const W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ALIGNED: u32 = 0x00010000;
 pub(super) const W3D_MESH_FLAG_GEOMETRY_TYPE_SKIN: u32 = 0x00020000;
 pub(super) const W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ORIENTED: u32 = 0x00060000;

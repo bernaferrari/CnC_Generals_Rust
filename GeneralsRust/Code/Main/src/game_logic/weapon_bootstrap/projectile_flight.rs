@@ -17,6 +17,7 @@ const LAYER_GROUND: u8 = 1;
 
 /// Resolve authored flight/warhead fields from the same Object INI store as
 /// `HostProjectileLifecycle`.
+#[cfg(test)]
 pub(in crate::game_logic) fn host_projectile_flight_for_object_name(
     definitions: &crate::game_logic::projectile_definitions::ProjectileDefinitions,
     name: &str,

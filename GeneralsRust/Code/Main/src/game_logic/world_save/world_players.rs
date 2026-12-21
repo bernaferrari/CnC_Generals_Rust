@@ -84,6 +84,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn sync_legacy_runtime_from_fast_chunky(
         &mut self,
         map_path: &Path,
@@ -92,6 +93,7 @@ impl GameLogic {
         self.sync_legacy_runtime_from_fast_chunky_with_progress(map_path, chunky, |_, _| {});
     }
 
+    #[cfg(test)]
     pub(crate) fn sync_legacy_runtime_from_fast_chunky_with_progress<F>(
         &mut self,
         map_path: &Path,
@@ -110,6 +112,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     pub(in super::super) fn sync_legacy_runtime_from_fast_chunky_with_script_difficulty<F>(
         &mut self,
         map_path: &Path,
@@ -1146,6 +1149,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub(in super::super) fn sync_legacy_team_factory_from_team_dicts(
         &mut self,
         team_dicts: &[Dict],

@@ -30,6 +30,7 @@ impl AIPlayer {
             base_center_set: false,
             base_radius: 100.0,
             // Seed from player id (stable per slot); base_center updates don't reseed.
+            #[cfg(test)]
             placement_rng: HostRandomState::seeded(player_id.wrapping_add(0xA17A_0001)),
             building_queue: Vec::new(),
             ordinary_timing: None,
@@ -999,6 +1000,7 @@ impl AIPlayer {
 
     /// C++ `doUpgradesAndSkills` SideInfo walk: leftover AIData, then residual
     /// general skillsets, then the three-faction hardcoded tables.
+    #[cfg(test)]
     pub(super) fn live_side_skillsets(
         &self,
         game_logic: &(impl AiReadSource + ?Sized),
@@ -1126,17 +1128,6 @@ impl AIPlayer {
     /// C++ `TAiData::m_skirmishBaseDefenseExtraDistance` (Default/AIData.ini = 150).
     pub const SKIRMISH_BASE_DEFENSE_EXTRA_DISTANCE: f32 =
         generals_sim::ai_economy::SKIRMISH_BASE_DEFENSE_EXTRA_DISTANCE;
-
-    pub(super) fn reset_base_defense_fan(&mut self) {
-        self.cur_front_base_defense = 0;
-        self.cur_flank_base_defense = 0;
-        self.cur_front_left_defense_angle = 0.0;
-        self.cur_front_right_defense_angle = 0.0;
-        self.cur_left_flank_left_defense_angle = 0.0;
-        self.cur_left_flank_right_defense_angle = 0.0;
-        self.cur_right_flank_left_defense_angle = 0.0;
-        self.cur_right_flank_right_defense_angle = 0.0;
-    }
 
     /// C++ `AISkirmishPlayer::buildAIBaseDefense(false)` — one front-fan slot.
     pub(super) fn queue_front_base_defense(&mut self, game_logic: Option<&GameLogic>) {

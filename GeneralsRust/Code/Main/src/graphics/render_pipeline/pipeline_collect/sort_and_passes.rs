@@ -207,17 +207,6 @@ impl RenderPipeline {
         Ok(())
     }
 
-    /// Execute UI rendering pass - equivalent to C++ RenderPipeline::ExecuteUIPass()
-    pub(in crate::graphics::render_pipeline) fn execute_ui_pass(
-        &mut self,
-        _encoder: &mut wgpu::CommandEncoder,
-        _graphics_system: &GraphicsSystem,
-    ) -> Result<()> {
-        self.current_pass = Some(RenderPass::UIPass);
-        // UI pass implementation would go here
-        Ok(())
-    }
-
     /// Get current render pass
     pub fn current_pass(&self) -> Option<RenderPass> {
         self.current_pass

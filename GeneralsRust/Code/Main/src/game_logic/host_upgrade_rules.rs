@@ -74,10 +74,12 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn add_completed_player_upgrade(&mut self, player_id: u32, name: &str) {
         self.add_completed_player_upgrade_with_effects(player_id, name, &mut Default::default())
     }
 
+    #[cfg(test)]
     pub(crate) fn add_completed_player_upgrade_with_effects(
         &mut self,
         player_id: u32,

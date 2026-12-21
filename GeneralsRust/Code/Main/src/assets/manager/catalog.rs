@@ -10,9 +10,7 @@ use super::{AssetManager, W3dAssetSource};
 use crate::assets::archive::ArchiveFileSystem;
 use crate::assets::ini_parser::{AuthoredConditionModelSelection, AuthoredDrawModel};
 use anyhow::{Result, anyhow};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 impl AssetManager {
     /// Get texture for an object from WW3D Asset Manager
@@ -51,35 +49,6 @@ impl AssetManager {
     ) -> Option<Vec<AuthoredDrawModel>> {
         self.ww3d_manager
             .select_draw_models_for_object_conditions(object_name, condition_bits)
-    }
-
-    /// Immutable view retained while a presentation roster resolves its Draw rows.
-    pub(crate) fn object_catalog(&self) -> Arc<crate::assets::ww3d_asset_manager::ObjectCatalog> {
-        self.ww3d_manager.object_catalog()
-    }
-
-    /// Apply C++ `findTransitionForSig` playback for one live object.
-    pub(crate) fn apply_live_draw_transition_playback(
-        &self,
-        playback_by_module: &mut HashMap<
-            crate::assets::LiveDrawPlaybackKey,
-            crate::assets::LiveDrawPlayback,
-        >,
-        identity: &crate::assets::LiveDrawPlaybackIdentity,
-        object_name: &str,
-        dest_models: Vec<AuthoredDrawModel>,
-    ) -> Vec<AuthoredDrawModel> {
-        match self
-            .ww3d_manager
-            .resolve_object_definition(object_name, None)
-        {
-            Some(definition) => definition.apply_live_draw_transition_playback(
-                playback_by_module,
-                identity,
-                dest_models,
-            ),
-            None => dest_models,
-        }
     }
 
     /// Get full object definition from WW3D Asset Manager

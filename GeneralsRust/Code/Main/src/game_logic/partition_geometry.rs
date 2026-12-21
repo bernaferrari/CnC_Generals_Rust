@@ -100,6 +100,7 @@ fn object_would_collide_dimension(
     )
 }
 
+#[cfg(test)]
 fn broadphase_candidate(
     query_position: Vec3,
     query_geometry: &HostGeometryInfo,

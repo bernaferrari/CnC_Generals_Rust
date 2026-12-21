@@ -9,6 +9,7 @@ struct RestoreStagingFailure {
     retained_logic: Option<Box<crate::game_logic::GameLogic>>,
 }
 impl RestoreStagingFailure {
+    #[cfg(test)]
     fn as_str(&self) -> &str {
         &self.reason
     }
@@ -50,6 +51,7 @@ struct StagedRestoreWorld {
     logic: crate::game_logic::GameLogic,
     info: SaveGameInfo,
     runtime_world: StagedHostRuntimeWorld,
+    #[cfg(test)]
     shroud: generals_sim::shroud::ShroudSnapshot,
     /// Renderer-owned Drawable state decoded with the logical world.  It is
     /// queued only after the staged world has committed, then validated

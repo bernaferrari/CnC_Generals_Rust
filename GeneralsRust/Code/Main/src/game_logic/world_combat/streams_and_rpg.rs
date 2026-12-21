@@ -5,6 +5,7 @@ use super::super::*;
 
 impl GameLogic {
     /// Advance MiniGunner continuous-fire ramp residual after a successful shot.
+    #[cfg(test)]
     pub(in super::super) fn advance_minigunner_continuous_fire(
         &mut self,
         attacker_id: ObjectId,

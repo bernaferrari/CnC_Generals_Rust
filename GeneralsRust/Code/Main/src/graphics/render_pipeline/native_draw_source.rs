@@ -227,17 +227,4 @@ impl<'a> NativeDrawSource<'a> {
             );
         }
     }
-    pub(super) fn install_transform(self, state: &mut ObjectVisualState) {
-        if let Some(identity) = self.identity {
-            state.receive_native_transform_observations(
-                identity,
-                self.mesh_scale,
-                self.float_yaw,
-                self.float_pitch,
-                self.under_construction,
-                self.construction_percent,
-                self.max_height_above_position,
-            );
-        }
-    }
 }

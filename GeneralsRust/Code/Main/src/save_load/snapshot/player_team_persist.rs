@@ -228,22 +228,6 @@ fn leftover_relationship_from_i32(raw: i32) -> game_engine::common::game_common:
     relationship_from_i32(raw)
 }
 
-fn science_type_from_name(name: &str) -> game_engine::common::rts::ScienceType {
-    if let Some(store) = game_engine::common::rts::get_science_store() {
-        let science = store.get_science_from_internal_name(name);
-        if science != game_engine::common::rts::SCIENCE_INVALID {
-            return science;
-        }
-    }
-    if let Some(science) = game_engine::common::ini::ini_science::get_science_store()
-        .get_science_from_internal_name(name)
-    {
-        return science.0;
-    }
-    game_engine::common::name_key_generator::NameKeyGenerator::name_to_key(name)
-        as game_engine::common::rts::ScienceType
-}
-
 pub(super) fn capture_players_chunk(game_logic: &GameLogic) -> PlayersChunkPersist {
     let mut persist = PlayersChunkPersist {
         host_starting_cash: Some(game_logic.skirmish_rules().starting_cash),

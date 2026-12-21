@@ -3,12 +3,14 @@ use super::*;
 
 /// Read-only source observations captured while both objects remain in the receiving map.
 #[derive(Default)]
+#[cfg(test)]
 pub(in crate::game_logic) struct PhysicsDamageSources {
     pub players: [Option<(ObjectId, u32)>; 2],
     pub observations: [Option<(ObjectId, LastDamageSourceObservation)>; 2],
     /// Bounded values captured from this receiving store before its body loan.
     pub effects: [Option<crate::game_logic::host_transition_damage_fx::HostDamageFxVictim>; 2],
 }
+#[cfg(test)]
 impl PhysicsDamageSources {
     fn observe(&self, id: Option<ObjectId>) -> LastDamageSourceObservation {
         id.and_then(|id| {
@@ -22,6 +24,7 @@ impl PhysicsDamageSources {
     }
 }
 
+#[cfg(test)]
 pub(in crate::game_logic) struct PhysicsDamageServices<'a> {
     pub frame: u32,
     pub sources: &'a PhysicsDamageSources,
@@ -30,6 +33,7 @@ pub(in crate::game_logic) struct PhysicsDamageServices<'a> {
     pub player_effects: &'a mut dyn FnMut(BodyPlayerEffect),
     pub body_fx: &'a mut BodyStateFxReceiver<'a>,
 }
+#[cfg(test)]
 impl PhysicsDamageServices<'_> {
     pub(super) fn apply(
         &mut self,

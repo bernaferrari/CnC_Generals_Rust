@@ -16,14 +16,12 @@ pub(super) struct CommandSetCameo {
 /// Construction panel for building units and structures
 pub struct ConstructionPanel {
     pub(super) position: (i32, i32),
-    size: (u32, u32),
     pub(super) visible: bool,
     pub(super) current_tab: ConstructionTab,
     pub(crate) building_queue: Vec<BuildQueueItem>,
     pub(super) selected_building: Option<String>,
     /// Presentation command_set_override residual (empty = template default).
     command_set_override: String,
-    tab_buttons: Vec<TabButton>,
     pub(super) construction_buttons: Vec<ConstructionButton>,
     pub(super) command_set_cameos: Vec<CommandSetCameo>,
     /// C++ structure placement cursor residual (template awaiting map click).
@@ -62,15 +60,6 @@ pub struct BuildQueueItem {
 }
 
 #[derive(Debug, Clone)]
-struct TabButton {
-    tab: ConstructionTab,
-    position: (i32, i32),
-    size: (u32, u32),
-    hovered: bool,
-    active: bool,
-}
-
-#[derive(Debug, Clone)]
 pub(super) struct ConstructionButton {
     pub(super) item_name: String,
     pub(super) display_name: String,
@@ -99,13 +88,11 @@ impl ConstructionPanel {
     pub fn new(x: i32, y: i32) -> Self {
         Self {
             position: (x, y),
-            size: (600, layout::HUD_PANEL_HEIGHT),
             visible: false,
             current_tab: ConstructionTab::Buildings,
             building_queue: Vec::new(),
             selected_building: None,
             command_set_override: String::new(),
-            tab_buttons: Vec::new(),
             construction_buttons: Vec::new(),
             command_set_cameos: Vec::new(),
             pending_structure_placement: None,
@@ -236,7 +223,6 @@ impl ConstructionPanel {
         // command strip. GameHUD must not invent a second tabbed cameo grid.
         self.construction_buttons.clear();
         self.command_set_cameos.clear();
-        self.tab_buttons.clear();
     }
 
     fn relayout_command_set_cameos(&mut self) {

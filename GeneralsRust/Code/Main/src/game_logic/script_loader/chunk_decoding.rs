@@ -142,6 +142,7 @@ fn dict_lookup_ci(dict: &HashMap<String, String>, keys: &[&str]) -> Option<Strin
 }
 
 // Engine error/callback adapters; all byte traversal lives in generals_map.
+#[cfg(test)]
 fn parse_chunk_toc(bytes: &[u8]) -> LoaderResult<(HashMap<u32, String>, usize)> {
     Ok(generals_map::parse_chunk_toc(bytes)?)
 }

@@ -218,17 +218,6 @@ impl CnCGameEngine {
         }
     }
 
-    /// Legacy/test-only: queue a GameCommand then flush with Command SFX.
-    #[inline]
-    pub(super) fn host_queue_and_process_command(
-        &mut self,
-        command: crate::command_system::GameCommand,
-    ) {
-        // Legacy synchronous residual retained for tests/runtime harnesses.
-        self.host_queue_command(command);
-        self.host_process_commands_with_command_sound();
-    }
-
     /// Legacy/test-only: queue + process without Command SFX.
     /// Real user input belongs on [`Self::host_admit_user_command`].
     #[inline]
@@ -510,26 +499,6 @@ impl CnCGameEngine {
         )
     }
 
-    /// Native wheel, HAG easing and reset observe this session's current script
-    /// default, including actions admitted after the last presentation frame.
-    pub(super) fn ui_script_default_camera_max_height(&self) -> f32 {
-        self.host_ui_script_default_camera_max_height()
-    }
-
-    pub(super) fn host_ui_script_default_camera_max_height(&self) -> f32 {
-        // Wave 607: native operation adapter; completed frames remain UI outputs.
-        self.game_logic.script_default_camera_max_height()
-    }
-
-    pub(super) fn ui_script_default_camera_pitch(&self) -> f32 {
-        self.host_ui_script_default_camera_pitch()
-    }
-
-    pub(super) fn host_ui_script_default_camera_pitch(&self) -> f32 {
-        // Wave 609: native reset observes the receiving session's current default.
-        self.game_logic.script_default_camera_pitch()
-    }
-
     /// Wave 609: via `host_ui_selection_seed_id`.
     pub(super) fn ui_selection_seed_id(&self) -> Option<crate::game_logic::ObjectId> {
         // Wave 609: thin wrapper — UI/presentation residual via host helper.
@@ -558,27 +527,6 @@ impl CnCGameEngine {
             return ids.first().copied();
         }
         None
-    }
-
-    /// Wave 234: local science purchase points prefer presentation freeze.
-    /// Wave 610: via `host_ui_local_science_purchase_points`.
-    pub(super) fn ui_local_science_purchase_points(&self) -> i32 {
-        // Wave 610: thin wrapper — residual via host helper.
-        self.host_ui_local_science_purchase_points()
-    }
-
-    /// Wave 234: local science purchase points prefer presentation freeze.
-    pub(super) fn host_ui_local_science_purchase_points(&self) -> i32 {
-        // Wave 610/868: host residual helper.
-        // Presentation freeze first, then host-stamped residual, then boot probe.
-        if let Some(frame) = self.last_presentation_frame.as_ref() {
-            return frame.local_science_purchase_points();
-        }
-        if let Some(v) = self.host_match_local_science_purchase_points {
-            return v;
-        }
-        // Wave 905: fail-closed boot default (no player_science dual-read).
-        0
     }
 
     /// Wave 238: local economy prefers presentation freeze.

@@ -60,6 +60,7 @@ impl GameLogic {
     }
 
     /// C++ `evaluateMoraleBonus` on a live host HordeUpdate object.
+    #[cfg(test)]
     pub(crate) fn evaluate_horde_morale_bonus(&mut self, object_id: ObjectId) {
         let owner = self
             .objects

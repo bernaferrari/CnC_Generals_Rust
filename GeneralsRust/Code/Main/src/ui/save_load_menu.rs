@@ -702,6 +702,7 @@ impl SaveLoadMenu {
 
     /// C++ `GameState::xfer` v2 header: empty campaign side + no mission
     /// when `TheCampaignManager` has no current campaign.
+    #[cfg(test)]
     fn list_campaign_columns(save: &crate::save_load::SaveGameInfo) -> (String, Option<String>) {
         (
             save.campaign_side.clone().unwrap_or_default(),

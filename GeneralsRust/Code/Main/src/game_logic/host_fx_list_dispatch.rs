@@ -121,11 +121,13 @@ pub fn dispatch_fx_list_at_object(name: &str, primary_id: u32, secondary_id: Opt
     gamelogic::helpers::get_fx_list_manager().is_some()
 }
 
+#[cfg(any(test, not(feature = "game_client")))]
 pub(in crate::game_logic) enum DetachedFxSource<'a> {
     Object(&'a crate::game_logic::Object),
     Position(Vec3),
 }
 
+#[cfg(any(test, not(feature = "game_client")))]
 pub(in crate::game_logic) fn queue_detached_phase_fx(
     name: &str,
     object: &crate::game_logic::Object,
@@ -144,6 +146,7 @@ pub(in crate::game_logic) fn queue_detached_phase_fx(
 }
 
 /// Admit Sound nuggets when the driving operation has no presentation receiver.
+#[cfg(any(test, not(feature = "game_client")))]
 pub(in crate::game_logic) fn queue_detached_fx(
     name: &str,
     source: DetachedFxSource<'_>,
@@ -341,6 +344,7 @@ fn host_object_fx_radius(obj: &crate::game_logic::Object) -> f32 {
 impl crate::game_logic::GameLogic {
     /// CPP doFXPos samples a positional cell, separately from an object's
     /// attached-FX status. Both viewer and shroud belong to this match.
+    #[cfg(any(test, not(feature = "game_client")))]
     pub(crate) fn dispatch_fx_list_at_host_position(&mut self, name: &str, position: Vec3) -> bool {
         self.dispatch_fx_list_at_host_position_with_effects(name, position, &mut Default::default())
     }

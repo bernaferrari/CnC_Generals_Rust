@@ -9,6 +9,7 @@ use std::hash::Hash;
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct LiveDrawPlayback {
     pub(crate) current_index: u32,
+    #[cfg(test)]
     pub(crate) next_index: Option<u32>,
     pub(crate) animation_complete: bool,
 }
@@ -111,6 +112,7 @@ impl LiveDrawPlaybackIdentity {
     pub(crate) fn owner_id(&self) -> NativeDrawOwnerId {
         self.owner_id
     }
+    #[cfg(test)]
     pub(crate) fn world_epoch(&self) -> u64 {
         self.world_epoch
     }
@@ -200,11 +202,6 @@ impl PartialEq for LiveDrawPlaybackKey {
 }
 impl Eq for LiveDrawPlaybackKey {}
 impl LiveDrawPlaybackKey {
-    pub(crate) fn object_id(&self) -> u32 {
-        self.owner_id
-            .actor_id()
-            .expect("actor-only playback access")
-    }
     pub(crate) fn owner_id(&self) -> NativeDrawOwnerId {
         self.owner_id
     }
@@ -231,14 +228,17 @@ pub(crate) struct LiveDrawAnimationCompletionTarget {
 }
 
 impl LiveDrawAnimationCompletionTarget {
+    #[cfg(test)]
     pub(crate) fn object_id(&self) -> u32 {
         self.identity.object_id()
     }
 
+    #[cfg(test)]
     pub(crate) fn world_epoch(&self) -> u64 {
         self.identity.world_epoch
     }
 
+    #[cfg(test)]
     pub(crate) fn object_generation(&self) -> u64 {
         self.identity.object_generation
     }

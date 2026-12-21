@@ -47,6 +47,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn update_owned_water(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_owned_water_with_effects(&mut Default::default())
     }

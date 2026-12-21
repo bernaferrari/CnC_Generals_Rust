@@ -30,6 +30,7 @@ impl crate::game_logic::GameLogic {
 
     /// App/content admission hands the selected immutable catalog to one
     /// session. Fixtures use this same receiver without process registrations.
+    #[cfg(test)]
     pub(crate) fn admit_fx_catalog(&mut self, catalog: game_client::fx_list::FXListStore) {
         self.session_view.fx.catalog = Some(catalog);
     }

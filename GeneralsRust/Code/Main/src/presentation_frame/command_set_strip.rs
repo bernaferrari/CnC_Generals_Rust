@@ -733,15 +733,6 @@ impl PresentationFrame {
     }
 }
 
-fn presentation_veterancy_overlay(level: PresentationVeterancy) -> Option<String> {
-    match level {
-        PresentationVeterancy::Veteran => Some("SSChevron1L".to_string()),
-        PresentationVeterancy::Elite => Some("SSChevron2L".to_string()),
-        PresentationVeterancy::Heroic => Some("SSChevron3L".to_string()),
-        _ => None,
-    }
-}
-
 /// C++ `ControlBar::populateCommand` reads `Object::getCommandSetString`
 /// (the authored ThingTemplate CommandSet or its script override). An Object
 /// with neither has no command set; no retail name is inferred from its template.

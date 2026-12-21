@@ -27,8 +27,7 @@ pub struct NativeInstalledPoseLoan<'a> {
     pub(super) animation_sync_ms: u32,
 }
 impl RenderPipeline {
-    #[cfg(feature = "game_client")]
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(all(test, feature = "game_client"))]
     pub(crate) fn admit_native_drawable_binding(
         &mut self,
         identity: &crate::assets::LiveDrawPlaybackIdentity,
@@ -355,6 +354,7 @@ impl NativeInstalledPoseLoan<'_> {
         }
         Ok(())
     }
+    #[cfg(test)]
     pub(super) fn validate_identity(
         &self,
         identity: &crate::assets::LiveDrawPlaybackIdentity,
@@ -739,24 +739,6 @@ impl NativeInstalledPoseLoan<'_> {
         Ok(transforms)
     }
 
-    /// Validate the exact receiving generation BEFORE consuming dirty state.
-    /// Dirty selection/restore and the lazy HTree query execute at this call.
-    #[cfg(feature = "game_client")]
-    pub(crate) fn sample_camera_pose(
-        &mut self,
-        identity: &crate::assets::LiveDrawPlaybackIdentity,
-        key: game_client::core::PresentationDirectDrawableBindingKey,
-        module_index: u32,
-        bone_name: &str,
-        graphics: &mut GraphicsSystem,
-    ) -> Result<Mat4, NativeCameraPoseUnavailable> {
-        self.validate_binding(identity, key, module_index)?;
-        self.consume_native_camera_conditions(
-            crate::game_logic::ObjectId(identity.object_id()),
-            graphics,
-        );
-        self.installed_camera_pose_for(identity, key, module_index, bone_name)
-    }
     #[cfg(feature = "game_client")]
     pub(super) fn installed_camera_pose_for(
         &mut self,

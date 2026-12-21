@@ -57,13 +57,6 @@ impl SimpleInputProcessor {
         self.presentation_frame = frame;
     }
 
-    fn presentation_local_team(&self, game_logic: &GameLogic) -> Team {
-        if let Some(frame) = self.presentation_frame.as_ref() {
-            return frame.local_team;
-        }
-        self.local_player_team(game_logic)
-    }
-
     fn presentation_is_selectable(o: &crate::presentation_frame::RenderableObject) -> bool {
         !o.drawable_hidden && !o.destroyed && o.selectable && o.contained_by.is_none()
     }
@@ -80,13 +73,6 @@ impl SimpleInputProcessor {
 
     pub fn presentation_frame(&self) -> Option<&PresentationFrame> {
         self.presentation_frame.as_ref()
-    }
-
-    fn local_player_team(&self, game_logic: &GameLogic) -> Team {
-        game_logic
-            .get_player(self.local_player_id)
-            .map(|player| player.team)
-            .unwrap_or(Team::Neutral)
     }
 
     /// Process input commands asynchronously - never blocks the game loop

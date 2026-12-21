@@ -99,6 +99,7 @@ impl GameLogic {
             .map(SessionScripts::interpreter_mut)
     }
 
+    #[cfg(any(test, feature = "internal"))]
     pub(crate) fn install_owned_script_engine(&mut self, engine: ScriptEngine) {
         self.named_script_cache.clear();
         self.session_scripts = Some(Box::new(SessionScripts::Legacy(engine)));

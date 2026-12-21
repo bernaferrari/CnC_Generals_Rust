@@ -670,18 +670,6 @@ impl GameLogic {
         }
     }
 
-    /// C++ `InGameUI::destroyPlacementIcons` (InGameUI.cpp:2933-2948) ends a
-    /// placement with `removeAllBibs`; `W3DBibBuffer::removeHighlighting`
-    /// (W3DBibBuffer.cpp:266-272) clears the highlight flags. Wired to the two
-    /// host placement-end events reachable here:
-    ///   * commit — `move_objects_for_construction` success,
-    ///   * cancel/end-of-preview — `update_ui_state` clears whenever no
-    ///     placement is pending, so a last-frame blocked preview cannot leave
-    ///     highlight rectangles behind (the audit's yellow grid).
-    pub(crate) fn clear_placement_highlight_bibs(&self) {
-        self.clear_placement_highlight_bibs_with_effects(&mut Default::default())
-    }
-
     pub(crate) fn clear_placement_highlight_bibs_with_effects(
         &self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,

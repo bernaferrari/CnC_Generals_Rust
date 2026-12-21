@@ -210,6 +210,7 @@ impl CnCGameEngine {
             info: _,
             campaign_state,
             runtime_world,
+            #[cfg(test)]
             shroud: _,
             client_drawables,
             game_client_archive,
@@ -1608,6 +1609,7 @@ impl CnCGameEngine {
             logic: staged,
             info: save_info,
             runtime_world,
+            #[cfg(test)]
             shroud: snapshot.shroud.clone(),
             client_drawables: snapshot.client_drawables.clone(),
             game_client_archive,

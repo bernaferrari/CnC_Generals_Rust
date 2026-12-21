@@ -142,6 +142,7 @@ impl Object {
         }
         old_position
     }
+    #[cfg(test)]
     pub(in crate::game_logic) fn prepare_position_tree_reaction(
         &mut self,
         position: Vec3,
@@ -297,6 +298,7 @@ impl Object {
         }
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn finish_position_reaction(&mut self, reaction: PositionReaction) {
         self.finish_position_reaction_with_triggers(reaction, None);
     }

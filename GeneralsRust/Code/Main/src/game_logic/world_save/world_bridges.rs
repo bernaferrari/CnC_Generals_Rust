@@ -312,6 +312,7 @@ impl GameLogic {
 
     /// CPP TerrainLogic::deleteBridge: unlink, disable exact layer, destroy,
     /// then release the detached bridge. Slots remain reserved until reset.
+    #[cfg(test)]
     pub(crate) fn delete_owned_bridge_at(&mut self, pos: Vec3) -> bool {
         self.delete_owned_bridge_at_with_effects(pos, &mut Default::default())
     }

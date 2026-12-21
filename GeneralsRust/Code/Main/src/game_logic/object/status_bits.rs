@@ -516,6 +516,7 @@ impl Object {
     fn apply_script_status_disabled_side_effects(&mut self, disabled: bool) {
         self.apply_script_status_disabled_with_partition_context(disabled, None);
     }
+    #[cfg(test)]
     pub(crate) fn set_script_disabled_with_partition_owner(
         &mut self,
         disabled: bool,
@@ -547,6 +548,7 @@ impl Object {
     fn apply_script_status_underpowered_side_effects(&mut self, underpowered: bool) {
         self.apply_script_status_underpowered_with_partition_context(underpowered, None);
     }
+    #[cfg(test)]
     pub(crate) fn set_script_underpowered_with_partition_owner(
         &mut self,
         underpowered: bool,
@@ -575,18 +577,22 @@ impl Object {
         self.set_status_disabled_script_underpowered(underpowered);
     }
 
+    #[cfg(test)]
     pub(crate) fn set_awestruck_until(&mut self, deadline: u32, frame: u32) {
         self.set_remaining_disabled_until(false, deadline, frame);
     }
+    #[cfg(test)]
     pub(crate) fn set_brainwashed_until(&mut self, deadline: u32, frame: u32) {
         self.set_remaining_disabled_until(true, deadline, frame);
     }
+    #[cfg(test)]
     pub(crate) fn clear_brainwashed(&mut self) -> bool {
         self.clear_remaining_disabled(true)
     }
 
     /// Original setDisabledUntil: assign the deadline, including a shorter
     /// refresh; a deadline at/before the driving frame does not set the bit.
+    #[cfg(test)]
     fn set_remaining_disabled_until(&mut self, brainwashed: bool, deadline: u32, frame: u32) {
         let previous = if brainwashed {
             self.status.disabled_brainwashed_until_frame
@@ -607,6 +613,7 @@ impl Object {
         self.note_disabled_status_transition(was_disabled);
     }
 
+    #[cfg(test)]
     fn clear_remaining_disabled(&mut self, brainwashed: bool) -> bool {
         let active = if brainwashed {
             self.status.disabled_brainwashed
@@ -628,6 +635,7 @@ impl Object {
         true
     }
 
+    #[cfg(test)]
     pub(crate) fn tick_remaining_disabled(&mut self, frame: u32) {
         if self.status.disabled_awestruck && frame >= self.status.disabled_awestruck_until_frame {
             self.clear_remaining_disabled(false);
@@ -643,6 +651,7 @@ impl Object {
     }
 
     /// Apply a named object panel change to this actor.
+    #[cfg(test)]
     pub fn apply_object_panel_flag(&mut self, flag_to_change: &str, new_val: bool) {
         if let Some(flag) = ObjectPanelFlag::parse(flag_to_change) {
             self.apply_panel_flag(flag, new_val);

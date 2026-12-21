@@ -66,10 +66,12 @@ impl GameLogic {
     /// C++ AIPlayer::onStructureProduced resets both scheduling delays before
     /// looking for the exact bound BuildList entry. This is a synchronous owner
     /// operation, not a later economic poll or a Core registry notification.
+    #[cfg(test)]
     pub(crate) fn notify_owned_ai_structure_produced(&mut self, structure: ObjectId) {
         self.notify_owned_ai_structure_produced_with_engine(structure, None);
     }
 
+    #[cfg(test)]
     pub(crate) fn notify_owned_ai_structure_produced_with_engine(
         &mut self,
         structure: ObjectId,
@@ -216,6 +218,7 @@ impl GameLogic {
 
     /// Deliver exactly one factory exit at the original synchronous callback
     /// point. A missing factory is C++'s null-factory startup case.
+    #[cfg(test)]
     pub(crate) fn notify_owned_ai_unit_produced(
         &mut self,
         factory_id: ObjectId,

@@ -12,7 +12,6 @@ use crate::game_logic::object::{StealthForbiddenConditions, StealthUpdateData, S
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct StealthOwnerRules {
     pub owner: ObjectId,
-    pub flags: StealthForbiddenConditions,
     pub stealth_delay: u32,
     pub order_idle_enemies_to_attack: bool,
 }
@@ -76,7 +75,6 @@ impl GameLogic {
         };
         Some(StealthOwnerRules {
             owner,
-            flags: rules.forbidden_conditions,
             stealth_delay: rules.stealth_delay_frames,
             order_idle_enemies_to_attack: rules.order_idle_enemies_to_attack_me_upon_reveal,
         })

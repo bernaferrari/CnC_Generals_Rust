@@ -394,23 +394,6 @@ impl CnCGameEngine {
         self.game_logic.session_view.target
     }
 
-    /// Wave 577: host start-new-game residual with faction team (optional skirmish AI).
-    #[inline]
-    pub(super) fn host_start_new_game_with_faction(
-        &mut self,
-        mode: crate::game_logic::GameMode,
-        faction_team: crate::game_logic::Team,
-        setup_skirmish_ai: bool,
-    ) -> Result<(), String> {
-        self.host_start_new_game_with_faction_in_session(
-            mode,
-            faction_team,
-            setup_skirmish_ai,
-            false,
-            false,
-        )
-    }
-
     pub(super) fn host_start_new_game_with_faction_in_session(
         &mut self,
         mode: crate::game_logic::GameMode,

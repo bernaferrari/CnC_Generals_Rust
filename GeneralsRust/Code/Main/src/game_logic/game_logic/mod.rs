@@ -51,11 +51,13 @@ pub use host::{CampaignSessionKind, GameLogic, RuntimeWeatherState};
 pub use host_object_store::{HostObjectRead, HostObjectStore};
 pub(crate) use player::PlayerSideRole;
 use generals_sim::airfield_parking::ParkingSlot;
+#[cfg(test)]
+pub(self) use player::capture_upgrade_names_for_team;
 pub(self) use player::{
     REBUILD_HOLE_HEALTH_REGEN_PERCENT_PER_SEC,
     REBUILD_HOLE_MAX_HEALTH_RESIDUAL, REBUILD_HOLE_WORKER_RESPAWN_FRAMES,
     REBUILD_HOLE_WORKER_TEMPLATE,
-    capture_upgrade_names_for_team, normalize_upgrade_name,
+    normalize_upgrade_name,
 };
 pub use player::{
     AuthoredRank, AuthoredRanks, HostAuthoredBuild, Player, PlayerMapSideState, PlayerTemplateIdentity, SkirmishRulesState,
@@ -169,6 +171,7 @@ impl GameLogic {
 
     /// Read the last completed update, including a later update returning None.
     /// This is a presentation projection, not C++'s live per-player victory query.
+    #[cfg(test)]
     pub(crate) fn current_victory_condition(&self) -> Option<VictoryCondition> {
         self.current_victory_observation().outcome
     }

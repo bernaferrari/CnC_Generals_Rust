@@ -946,21 +946,6 @@ impl GameLogic {
         Ok(())
     }
 
-    /// C++ `killEnemiesInContainer` (AIStates.cpp:415).
-    pub(super) fn kill_enemies_in_container(
-        &mut self,
-        killer_id: ObjectId,
-        bldg_id: ObjectId,
-        max_to_kill: i32,
-    ) -> generals_sim::GameLogicResult<i32> {
-        self.kill_enemies_in_container_with_effects(
-            killer_id,
-            bldg_id,
-            max_to_kill,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(super) fn kill_enemies_in_container_with_effects(
         &mut self,
         killer_id: ObjectId,

@@ -53,6 +53,7 @@ impl Object {
         self.maybe_kill_when_resting_on_ground_with_services(&mut services)
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn maybe_kill_when_resting_on_ground_with_services(
         &mut self,
         services: &mut super::PhysicsDamageServices<'_>,
@@ -107,6 +108,7 @@ impl Object {
         self.apply_shock_fall_damage_with_services(impact_vy, &mut services)
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn apply_shock_fall_damage_with_services(
         &mut self,
         impact_vy: f32,
@@ -148,6 +150,7 @@ impl Object {
         self.handle_shock_ground_bounce_with_services(old_y, new_y, ground_y, &mut services, audio)
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn handle_shock_ground_bounce_with_services(
         &mut self,
         old_y: f32,
@@ -189,6 +192,7 @@ impl Object {
         self.test_stunned_unit_for_destruction_with_services(&mut services, audio)
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn test_stunned_unit_for_destruction_with_services(
         &mut self,
         services: &mut super::PhysicsDamageServices<'_>,

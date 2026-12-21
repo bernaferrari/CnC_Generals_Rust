@@ -540,6 +540,7 @@ impl Object {
 
     /// C++ defaults `m_attackingLoco` to `LOCOMOTORSET_NORMAL` (JetAIUpdate.cpp:1636).
     /// Do not invent SET_SUPERSONIC from template/runway heuristics.
+    #[cfg(test)]
     pub(crate) fn jet_attack_locomotor_token_for_test(&self) -> &'static str {
         self.jet_attack_locomotor_token()
     }

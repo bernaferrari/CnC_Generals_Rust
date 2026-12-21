@@ -152,6 +152,7 @@ pub fn add_kind_of_production_cost_change(
 }
 
 /// C++ Player::removeKindOfProductionCostChange residual.
+#[cfg(test)]
 pub fn remove_kind_of_production_cost_change(
     list: &mut Vec<KindOfProductionCostChange>,
     kind_of: &str,
@@ -311,6 +312,7 @@ impl HostUpgradeModuleResidualLog {
 /// then converts the result to `Int` at the return boundary.  That conversion
 /// truncates toward zero; rounding would overcharge values such as
 /// `101 * 0.8` to 81 instead of the retail 80.
+#[cfg(test)]
 pub fn apply_production_cost_factor(base_supplies: u32, factor: f32) -> u32 {
     if base_supplies == 0 {
         return 0;
@@ -861,9 +863,6 @@ pub(crate) fn apply_locomotor_set_upgrade_in(
     obj.set_locomotor_upgrade_in(true, locomotors);
     true
 }
-
-/// C++ ARMORSET_PLAYER_UPGRADE residual ordinal (ArmorSetType.h).
-pub const ARMORSET_PLAYER_UPGRADE: u8 = 1; // after ARMORSET_VETERAN=0 in residual peel; host uses bool
 
 #[cfg(test)]
 mod tests {

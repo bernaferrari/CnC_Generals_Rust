@@ -49,14 +49,6 @@ impl Faction {
             fallback,
         )
     }
-
-    fn get_color(&self) -> (u8, u8, u8) {
-        match self {
-            Faction::USA => colors::BLUE_LIGHT,
-            Faction::China => colors::RED,
-            Faction::GLA => colors::ORANGE,
-        }
-    }
 }
 
 /// General types for each faction
@@ -111,6 +103,7 @@ impl General {
         )
     }
 
+    #[cfg(test)]
     fn get_faction(&self) -> Faction {
         match self {
             General::USAAirForce | General::USASuperWeapon | General::USALaser => Faction::USA,
@@ -247,8 +240,6 @@ pub struct FactionSelectionScreen {
     hovered_general: Option<General>,
     /// Map selection
     selected_map: String,
-    /// Available maps
-    available_maps: Vec<String>,
     /// AI difficulty
     ai_difficulty: u32,
     pending_events: Vec<UIEvent>,
@@ -275,16 +266,6 @@ impl FactionSelectionScreen {
             hovered_faction: None,
             hovered_general: None,
             selected_map: "Tournament Desert".to_string(),
-            available_maps: vec![
-                "Tournament Desert".to_string(),
-                "Tournament Tundra".to_string(),
-                "Twilight Flame".to_string(),
-                "Winter Wolf".to_string(),
-                "Tournament Island".to_string(),
-                "Scorched Earth".to_string(),
-                "Silent River".to_string(),
-                "Fortress Avalanche".to_string(),
-            ],
             ai_difficulty: 2, // Medium difficulty
             pending_events: Vec::new(),
             start_click: ClickSpring::new(),

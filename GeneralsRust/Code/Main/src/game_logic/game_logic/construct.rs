@@ -38,6 +38,7 @@ impl GameLogic {
         self.mission_scripts.drain_warehouse_set_values()
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn queue_warehouse_set_value_request(&self, name: &str, cash: i32) {
         self.mission_scripts.queue_warehouse_set_value(name, cash);
     }

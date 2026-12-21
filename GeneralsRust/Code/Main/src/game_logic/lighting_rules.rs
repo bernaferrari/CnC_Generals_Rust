@@ -363,6 +363,7 @@ impl super::GameLogic {
         rules.use_tree_sway = saved.use_tree_sway;
         Ok(rules)
     }
+    #[cfg(test)]
     pub(crate) fn restore_lighting_continuation(
         &mut self,
         saved: &LightingContinuation,

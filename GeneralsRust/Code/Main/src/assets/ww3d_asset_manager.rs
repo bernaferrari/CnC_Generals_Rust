@@ -298,10 +298,6 @@ impl WW3DAssetManager {
         self.catalog.resolve(object_name)
     }
 
-    pub(super) fn object_catalog(&self) -> Arc<ObjectCatalog> {
-        Arc::clone(&self.catalog)
-    }
-
     /// Get all loaded object definitions
     pub fn get_all_objects(&self) -> &HashMap<String, ObjectDefinition> {
         &self.catalog.object_definitions

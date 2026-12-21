@@ -410,6 +410,7 @@ pub fn parse_map_settings_from_chunky(chunky: &ChunkyMap) -> LoaderResult<MapMet
 }
 
 /// Production map and Solo overrides parse only into the driving draft.
+#[cfg(test)]
 pub(crate) fn parse_map_settings_from_chunky_with_ai_data(
     chunky: &ChunkyMap,
     draft: &mut game_engine::common::ini::ini_ai_data::AIDataStore,
@@ -419,6 +420,7 @@ pub(crate) fn parse_map_settings_from_chunky_with_ai_data(
 }
 
 /// Decode the supplied CKMP body, while resolving companion files explicitly.
+#[cfg(test)]
 pub(crate) fn parse_map_settings_from_chunky_with_ai_data_from_source(
     chunky: &ChunkyMap,
     draft: &mut game_engine::common::ini::ini_ai_data::AIDataStore,
@@ -434,6 +436,7 @@ pub(crate) fn parse_map_settings_from_chunky_with_ai_data_from_source(
     )
 }
 
+#[cfg(test)]
 pub(crate) fn parse_map_settings_from_chunky_with_content_rules(
     chunky: &ChunkyMap,
     draft: &mut game_engine::common::ini::ini_ai_data::AIDataStore,
@@ -451,6 +454,7 @@ pub(crate) fn parse_map_settings_from_chunky_with_content_rules(
     )
 }
 
+#[cfg(test)]
 pub(crate) fn parse_map_settings_from_chunky_with_camera_rules(
     chunky: &ChunkyMap,
     draft: &mut game_engine::common::ini::ini_ai_data::AIDataStore,
@@ -471,6 +475,7 @@ pub(crate) fn parse_map_settings_from_chunky_with_camera_rules(
     )
 }
 
+#[cfg(test)]
 pub(crate) fn parse_map_settings_from_chunky_with_camera_and_clip_rules(
     chunky: &ChunkyMap,
     draft: &mut game_engine::common::ini::ini_ai_data::AIDataStore,
@@ -494,6 +499,7 @@ pub(crate) fn parse_map_settings_from_chunky_with_camera_and_clip_rules(
     )
 }
 
+#[cfg(test)]
 pub(crate) fn parse_map_settings_from_chunky_with_owned_terrain_definitions(
     chunky: &ChunkyMap,
     draft: &mut game_engine::common::ini::ini_ai_data::AIDataStore,

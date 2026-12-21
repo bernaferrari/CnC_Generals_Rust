@@ -214,6 +214,7 @@ impl Object {
         self.weapon_bonus_fields_with_extra(container, session_solo_set, extra)
     }
 
+    #[cfg(test)]
     pub(super) fn weapon_bonus_fields_with_name(
         &self,
         container: Option<&Object>,

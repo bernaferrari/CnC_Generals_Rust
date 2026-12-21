@@ -71,6 +71,7 @@ impl FootprintSink for ClippedCells {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn cells_touched_for_footprint_clipped(
     origin: [f32; 2],
     dimensions: [usize; 2],

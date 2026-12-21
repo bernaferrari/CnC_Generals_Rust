@@ -87,6 +87,7 @@ impl AIManager {
     /// Borrow the driving match through player callbacks without constructing
     /// a replacement manager/team factory on every frame. Player state remains
     /// owned by the same manager before and after the synchronous pass.
+    #[cfg(test)]
     pub(crate) fn update_owned(game_logic: &mut GameLogic, current_time: f32) {
         Self::update_owned_with_effects(game_logic, current_time, &mut Default::default())
             .expect("owned AI update failed");
@@ -232,29 +233,6 @@ impl AIManager {
             game_logic.expire_player_power_sabotage(id);
         }
         Ok(())
-    }
-    // Explicit UI-only adapter for standalone callers.
-    pub(crate) fn update_owned_with_ui(
-        game_logic: &mut GameLogic,
-        current_time: f32,
-        ui: &mut Option<&mut dyn crate::game_logic::ScriptUiEffects>,
-    ) {
-        let mut effects = crate::game_logic::ScriptPresentationEffects {
-            pristine_bones: None,
-            script_events: None,
-            partition: None,
-            pose_triggers: None,
-            audio: None,
-            terrain: None,
-            ui: ui
-                .as_mut()
-                .map(|ui| &mut **ui as &mut dyn crate::game_logic::ScriptUiEffects),
-            #[cfg(feature = "game_client")]
-            headless_particles: None,
-            view: None,
-        };
-        Self::update_owned_with_effects(game_logic, current_time, &mut effects)
-            .expect("owned AI UI update failed");
     }
 
     fn update_players(

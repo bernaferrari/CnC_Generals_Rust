@@ -219,7 +219,7 @@ impl SnapshotBuilder {
         Ok(())
     }
 
-    #[allow(dead_code)] // Save system: will be wired to full save/load integration
+    #[cfg(test)]
     pub(super) fn restore_object(
         &self,
         snapshot: &ObjectSnapshot,

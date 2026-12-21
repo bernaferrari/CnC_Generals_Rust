@@ -139,6 +139,7 @@ impl GameLogic {
         true
     }
     // Explicit UI-only adapter for standalone callers.
+    #[cfg(test)]
     pub(crate) fn recruit_owned_specific_ai_team_with_ui(
         &mut self,
         player: u32,

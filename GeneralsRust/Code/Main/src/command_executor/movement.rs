@@ -21,10 +21,6 @@ use std::collections::{HashMap, HashSet};
 
 impl<'a> CommandExecutor<'a> {
     // === Movement Commands ===
-    /// C++ `STD_WAYPOINT_CLAMP_MARGIN` (`AIGroup.cpp:1494`) = 4 * PATHFIND_CELL_SIZE_F.
-    const STD_WAYPOINT_CLAMP_MARGIN: f32 = 4.0 * crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
-    /// C++ `STD_AIRCRAFT_EXTRA_MARGIN` (`AIGroup.cpp:1495`) = 10 * PATHFIND_CELL_SIZE_F.
-    const STD_AIRCRAFT_EXTRA_MARGIN: f32 = 10.0 * crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
 
     /// C++ `GeometryInfo::getBoundingCircleRadius` from authored collision geom,
     /// not the pick/click `selection_radius` (`AIGroup.cpp:1790-1791`).
@@ -139,35 +135,6 @@ impl<'a> CommandExecutor<'a> {
     /// C++ `KINDOF_PRODUCED_AT_HELIPAD` — authored KindOf bit (hq-mzd8i).
     fn is_produced_at_helipad(unit: &crate::game_logic::object::Object) -> bool {
         unit.is_kind_of(crate::game_logic::KindOf::ProducedAtHelipad)
-    }
-
-    /// C++ `getHelicopterOffset` (`AIGroup.cpp:1799-1826`). Ground plane is XZ.
-    fn helicopter_offset(pos: Vec3, idx: i32) -> Vec3 {
-        if idx <= 0 {
-            return pos;
-        }
-        const CIRCLE: f32 = 2.0 * std::f32::consts::PI;
-        const HELI_DIAMETER: f32 = 70.0;
-        let mut radius = HELI_DIAMETER;
-        let mut circumference = radius * CIRCLE;
-        let mut angle = 0.0f32;
-        let mut angle_between = HELI_DIAMETER / circumference * CIRCLE;
-        let mut h = 1;
-        while h < idx {
-            angle += angle_between;
-            if angle > CIRCLE {
-                radius += HELI_DIAMETER;
-                circumference = radius * CIRCLE;
-                angle_between = HELI_DIAMETER / circumference * CIRCLE;
-                angle -= CIRCLE;
-            }
-            h += 1;
-        }
-        Vec3::new(
-            pos.x + angle.sin() * radius,
-            pos.y,
-            pos.z + angle.cos() * radius,
-        )
     }
 
     /// Host adapter for sim-owned waypoint clamping (`AIGroup.cpp:1497-1521`,
@@ -899,6 +866,7 @@ impl<'a> CommandExecutor<'a> {
 
     /// C++ AIGroup::groupFollowPath residual (empty body in retail) —
     /// host uses non-exact waypoint follow.
+    #[cfg(test)]
     pub(crate) fn execute_follow_path(
         &mut self,
         units: &[ObjectId],

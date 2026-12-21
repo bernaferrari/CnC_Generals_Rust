@@ -933,13 +933,6 @@ impl CnCGameEngine {
         }
     }
 
-    pub(in crate::cnc_game_engine) fn is_character_key_pressed(&self, expected: &str) -> bool {
-        self.keys_pressed.iter().any(|key| match key {
-            Key::Character(ch) => ch.eq_ignore_ascii_case(expected),
-            _ => false,
-        })
-    }
-
     pub(in crate::cnc_game_engine) fn camera_scroll_world_delta(
         &self,
         screen_scroll: Vec2,

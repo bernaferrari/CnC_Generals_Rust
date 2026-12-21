@@ -29,9 +29,6 @@ impl CameraShakePolicy {
         self.current.validate()?;
         Ok(self)
     }
-    pub(crate) fn base(self) -> CameraShakeRules {
-        self.base
-    }
     pub(crate) fn current(self) -> CameraShakeRules {
         self.current
     }

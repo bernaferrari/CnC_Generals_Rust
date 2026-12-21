@@ -62,7 +62,6 @@ pub enum OptionValue {
 /// Individual option control
 struct OptionControl {
     key: String,
-    label: String,
     value: OptionValue,
     position: (i32, i32),
     size: (u32, u32),
@@ -72,10 +71,9 @@ struct OptionControl {
 }
 
 impl OptionControl {
-    fn new(key: &str, label: String, value: OptionValue, x: i32, y: i32) -> Self {
+    fn new(key: &str, _label: String, value: OptionValue, x: i32, y: i32) -> Self {
         Self {
             key: key.to_string(),
-            label,
             value,
             position: (x, y),
             size: (400, 30),
@@ -99,16 +97,11 @@ impl OptionControl {
     fn trigger_click(&mut self) {
         self.click_spring.trigger();
     }
-
-    fn click_scale(&self) -> f32 {
-        self.click_spring.scale()
-    }
 }
 
 /// Tab button
 struct TabButton {
     tab: OptionsTab,
-    text: String,
     position: (i32, i32),
     size: (u32, u32),
     active: bool,
@@ -117,10 +110,9 @@ struct TabButton {
 }
 
 impl TabButton {
-    fn new(tab: OptionsTab, text: String, x: i32, y: i32) -> Self {
+    fn new(tab: OptionsTab, _text: String, x: i32, y: i32) -> Self {
         Self {
             tab,
-            text,
             position: (x, y),
             size: (150, 40),
             active: false,
@@ -143,10 +135,6 @@ impl TabButton {
     fn trigger_click(&mut self) {
         self.click_spring.trigger();
     }
-
-    fn click_scale(&self) -> f32 {
-        self.click_spring.scale()
-    }
 }
 
 /// Action buttons (OK, Cancel, Apply)
@@ -160,7 +148,6 @@ enum ActionButton {
 
 struct ActionBtn {
     action: ActionButton,
-    text: String,
     position: (i32, i32),
     size: (u32, u32),
     hovered: bool,
@@ -168,10 +155,9 @@ struct ActionBtn {
 }
 
 impl ActionBtn {
-    fn new(action: ActionButton, text: String, x: i32, y: i32) -> Self {
+    fn new(action: ActionButton, _text: String, x: i32, y: i32) -> Self {
         Self {
             action,
-            text,
             position: (x, y),
             size: (120, 40),
             hovered: false,
@@ -192,10 +178,6 @@ impl ActionBtn {
 
     fn trigger_click(&mut self) {
         self.click_spring.trigger();
-    }
-
-    fn click_scale(&self) -> f32 {
-        self.click_spring.scale()
     }
 }
 
@@ -1128,6 +1110,7 @@ impl OptionsMenu {
         }
     }
 
+    #[cfg(test)]
     fn apply_settings(&mut self) {
         self.apply_settings_with_terrain_lod(None, None);
     }

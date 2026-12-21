@@ -147,17 +147,6 @@ impl AIPlayer {
         }
     }
 
-    /// C++ `TeamInQueue::disband` (`AIPlayer.cpp:3554-3566`).
-    pub(in super::super) fn disband_queued_team(&mut self, game_logic: &mut GameLogic, team: &AITeamQueue) {
-        let skirmish = self.receiving_is_skirmish_ai(game_logic);
-        self.disband_queued_team_with_owner(
-            game_logic,
-            team,
-            skirmish,
-            &mut super::super::team_lifecycle::notify_installed_team_destroy,
-        );
-    }
-
     pub(in super::super) fn disband_queued_team_with_owner(
         &mut self,
         game_logic: &mut GameLogic,

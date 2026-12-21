@@ -33,9 +33,11 @@ use super::{
 #[cfg(test)]
 use super::{Mat4, Vec3, mouse::w3d_camera_constraint_offset};
 
+#[cfg(test)]
 pub(in crate::cnc_game_engine) use camera::{
-    constrain_camera_target_to_map, native_camera_constraint_inset, script_camera_shaker_rotations,
+    constrain_camera_target_to_map, native_camera_constraint_inset,
 };
+pub(in crate::cnc_game_engine) use camera::script_camera_shaker_rotations;
 pub(in crate::cnc_game_engine) use roster_admission::restore_restart_local_slot;
 
 use map_bootstrap::{SpawnedChunkyMapPreload, join_map_preload, spawn_owned_chunky_map_preload};

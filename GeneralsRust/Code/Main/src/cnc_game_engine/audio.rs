@@ -130,38 +130,6 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    pub(super) fn start_background_music(&mut self) {
-        let output = match &self.audio_output {
-            Some(output) => output,
-            None => {
-                info!("Background music skipped (-noaudio)");
-                return;
-            }
-        };
-
-        let sink = Player::connect_new(output.mixer());
-
-        // Create ambient RTS music
-        let sample_rate = TONE_SAMPLE_RATE.get();
-        let duration = 30.0; // 30 second loop
-        let samples: Vec<f32> = (0..(sample_rate as f32 * duration) as usize)
-            .map(|i| {
-                let t = i as f32 / sample_rate as f32;
-                let base = (t * 220.0 * 2.0 * std::f32::consts::PI).sin() * 0.05;
-                let harmony1 = (t * 330.0 * 2.0 * std::f32::consts::PI).sin() * 0.03;
-                let harmony2 = (t * 440.0 * 2.0 * std::f32::consts::PI).sin() * 0.02;
-                base + harmony1 + harmony2
-            })
-            .collect();
-
-        let source =
-            SamplesBuffer::new(rodio::ChannelCount::MIN, TONE_SAMPLE_RATE, samples).repeat_infinite();
-        sink.append(source);
-
-        self.background_music = Some(sink);
-        info!("Background music started");
-    }
-
     pub(super) fn toggle_background_music(&mut self) {
         if self.audio_output.is_none() {
             info!("Background music unavailable (-noaudio)");
@@ -361,23 +329,6 @@ impl CnCGameEngine {
                 &mut |lo, hi| random.next_int(lo, hi),
             );
         }
-    }
-
-    /// Async texture loading method (for future implementation)
-    /// This would be called from a background thread to load textures from BIG archives
-    pub(super) async fn load_texture_async(
-        &mut self,
-        texture_name: &str,
-        material_name: &str,
-    ) -> Result<(), String> {
-        // Texture loading is now handled by the graphics system
-        // This method is kept for future implementation of async texture streaming
-        println!(
-            "🎨 Async texture loading requested for: {} ({})",
-            texture_name, material_name
-        );
-        println!("   (Currently handled by graphics system material management)");
-        Ok(())
     }
 
     /// C++ SAGE D3D8-style shader - matches original VertexFormatXYZNDUV2 and lighting model

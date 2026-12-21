@@ -21,6 +21,7 @@ use decoded::{SaveArchiveRef, SaveMapArchive};
 /// Production saves are a single versioned serde archive compressed with zstd.
 /// The wire envelope (magic, `FORMAT_VERSION`, size field, zstd+bincode 2 codec)
 /// is owned by the `generals_save` crate.
+#[cfg(test)]
 pub(crate) const VERSIONED_SAVE_MAGIC: &[u8; 8] = generals_save::SAVE_MAGIC;
 
 /// Stored game-mode integers written by `GameStateMap::xfer` v2
@@ -301,6 +302,7 @@ fn archive_info(
     info
 }
 
+#[cfg(test)]
 fn decode_versioned_save_archive(data: &[u8]) -> SaveLoadResult<SaveArchive> {
     let archive: SaveArchive = generals_save::decode_versioned(data, |version, plain| match version {
         generals_save::FORMAT_VERSION => generals_save::codec::decode_exact(plain),
@@ -418,7 +420,6 @@ impl<'a> SaveRequest<'a> {
 pub struct SaveFileManager {
     save_directory: PathBuf,
     auto_save_interval: std::time::Duration,
-    max_save_files: usize,
     last_auto_save: SystemTime,
     rejected_logical_worlds: Vec<Box<GameLogic>>,
 }
@@ -462,7 +463,6 @@ impl SaveFileManager {
         Self {
             save_directory: save_dir,
             auto_save_interval: std::time::Duration::from_secs(300), // 5 minutes
-            max_save_files: MAX_SAVE_SLOTS,
             last_auto_save: save_wall_time(),
             rejected_logical_worlds: Vec::new(),
         }
@@ -1200,49 +1200,6 @@ impl SaveFileManager {
         let mut path = self.save_directory.clone();
         path.push(format!("{}.{}", filename, SAVE_EXTENSION));
         path
-    }
-
-    /// Clean up old auto save files
-    fn cleanup_old_auto_saves(&self) -> SaveLoadResult<()> {
-        let saves = self.list_saves()?;
-        let auto_saves: Vec<_> = saves
-            .into_iter()
-            .filter(|s| s.save_info.save_type == SaveFileType::AutoSave)
-            .collect();
-
-        // Keep only the 5 most recent auto saves
-        if auto_saves.len() > 5 {
-            for old_save in &auto_saves[5..] {
-                if let Err(e) = self.delete_save(&old_save.filename) {
-                    log::warn!(
-                        "Failed to delete old auto save {}: {}",
-                        old_save.filename,
-                        e
-                    );
-                }
-            }
-        }
-
-        Ok(())
-    }
-
-    fn enforce_save_limit(&self) -> SaveLoadResult<()> {
-        let saves = self.list_saves()?;
-        if saves.len() <= self.max_save_files {
-            return Ok(());
-        }
-
-        for old_save in saves.iter().skip(self.max_save_files) {
-            if let Err(e) = self.delete_save(&old_save.filename) {
-                log::warn!(
-                    "Failed to delete excess save {} while enforcing limit: {}",
-                    old_save.filename,
-                    e
-                );
-            }
-        }
-
-        Ok(())
     }
 }
 

@@ -112,14 +112,6 @@ impl GameLogic {
         Ok(hits)
     }
 
-    pub(crate) fn create_and_fire_temp_weapon(
-        &mut self,
-        source: ObjectId,
-        spec: &crate::game_logic::host_temporary_weapon_behavior::FireWeaponWhenDeadEphemeralWeaponSpec,
-    ) -> generals_sim::GameLogicResult<Option<u32>> {
-        self.create_and_fire_temp_weapon_with_effects(source, spec, &mut Default::default())
-    }
-
     pub(crate) fn create_and_fire_temp_weapon_with_effects(
         &mut self,
         source: ObjectId,

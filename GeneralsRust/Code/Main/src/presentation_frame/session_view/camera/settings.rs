@@ -35,9 +35,6 @@ impl CameraSettings {
         }
         Ok(self)
     }
-    pub(crate) fn base(self) -> CameraContentRules {
-        self.base
-    }
     pub(crate) fn current(self) -> CameraContentRules {
         self.current
     }

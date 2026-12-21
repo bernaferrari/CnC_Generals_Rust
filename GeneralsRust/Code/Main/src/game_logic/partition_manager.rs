@@ -381,6 +381,7 @@ impl PartitionManager {
 
     /// Sorted `(cell, ids)` rows exactly as the continuation capture exposes
     /// them; shared by save/load and parity assertions.
+    #[cfg(test)]
     pub(super) fn captured_cell_id_rows(&self) -> Vec<((i32, i32), Vec<u32>)> {
         let mut rows: Vec<((i32, i32), Vec<u32>)> = Vec::new();
         self.for_each_occupied_cell(|cell, occupants| {

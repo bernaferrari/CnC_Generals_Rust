@@ -44,7 +44,7 @@ pub(crate) struct NativeMapCandidate {
     // Allocated by the driving application before factory birth, never inferred
     // from a template/ObjectId and never rebased after callback observations.
     epoch: Option<u64>,
-    #[cfg(feature = "game_client")]
+    #[cfg(all(test, feature = "game_client"))]
     time_of_day: Option<game_client::system::TimeOfDay>,
     #[cfg(feature = "game_client")]
     visual: Option<game_client::terrain::terrain_visual::TerrainVisualImpl>,
@@ -771,7 +771,9 @@ pub(super) struct RejectedNativeWorlds {
 }
 struct RejectedNativeWorld {
     // None means the exact logical owner remains the engine's live GameLogic.
+    #[allow(dead_code)] // Retained so terminal failed candidate owner is not dropped.
     logic: Option<Box<crate::game_logic::GameLogic>>,
+    #[allow(dead_code)] // Retained so terminal failed candidate native owner is not dropped.
     native: NativeMapCandidate,
     reason: String,
 }

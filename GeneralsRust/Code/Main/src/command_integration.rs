@@ -40,17 +40,9 @@ pub struct InputCommandProcessor {
     /// Current player ID
     current_player_id: u32,
 
-    selection_cycles: HashMap<u32, SelectionCycleState>,
-
     /// Wave 531: optional presentation freeze for mouse classification / pick / box-select.
     /// When installed, process_mouse_input is presentation-only (no GameLogic dual-read).
     presentation_frame: Option<PresentationFrame>,
-}
-
-#[derive(Default)]
-struct SelectionCycleState {
-    last_worker: Option<ObjectId>,
-    last_unit: Option<ObjectId>,
 }
 
 impl Default for InputCommandProcessor {
@@ -76,7 +68,6 @@ impl InputCommandProcessor {
             is_dragging: false,
             drag_threshold: 5.0,  // pixels
             current_player_id: 0, // Default to player 0
-            selection_cycles: HashMap::new(),
             presentation_frame: None,
         }
     }
@@ -89,114 +80,6 @@ impl InputCommandProcessor {
     /// Wave 531: presentation freeze currently installed (if any).
     pub fn presentation_frame(&self) -> Option<&PresentationFrame> {
         self.presentation_frame.as_ref()
-    }
-
-    fn select_worker_cycle(&mut self, game_logic: &GameLogic, reverse: bool) -> bool {
-        // Wave 245: team + worker list via probes (no get_player/get_objects dual-read).
-        let mut workers: Vec<ObjectId> = game_logic
-            .unit_ids_for_player_where(self.current_player_id, |id| game_logic.unit_is_worker(id));
-
-        if workers.is_empty() {
-            return false;
-        }
-
-        workers.sort_by_key(|id| id.0);
-        let target_id = {
-            let state = self
-                .selection_cycles
-                .entry(self.current_player_id)
-                .or_default();
-
-            if state.last_worker.is_none() {
-                if let Some(selected_id) = game_logic
-                    .player_selected_objects(self.current_player_id)
-                    .into_iter()
-                    .find(|&id| game_logic.unit_is_worker(id))
-                {
-                    state.last_worker = Some(selected_id);
-                }
-            }
-
-            let start_index = state
-                .last_worker
-                .and_then(|last| workers.iter().position(|id| *id == last));
-
-            let target_index = if reverse {
-                if let Some(idx) = start_index {
-                    if idx == 0 { workers.len() - 1 } else { idx - 1 }
-                } else {
-                    workers.len() - 1
-                }
-            } else if let Some(idx) = start_index {
-                (idx + 1) % workers.len()
-            } else {
-                0
-            };
-
-            workers[target_index]
-        };
-        if self.select_units_matching(game_logic, ModifierKeys::default(), |id| id == target_id) {
-            if let Some(state) = self.selection_cycles.get_mut(&self.current_player_id) {
-                state.last_worker = Some(target_id);
-            }
-            true
-        } else {
-            false
-        }
-    }
-
-    fn select_unit_cycle(&mut self, game_logic: &GameLogic, reverse: bool) -> bool {
-        // Wave 245: team + selectable list via probes (no get_player/get_objects dual-read).
-        let mut units: Vec<ObjectId> =
-            game_logic.selectable_unit_ids_for_player_where(self.current_player_id, |_| true);
-
-        if units.is_empty() {
-            return false;
-        }
-
-        units.sort_by_key(|id| id.0);
-        let target_id = {
-            let state = self
-                .selection_cycles
-                .entry(self.current_player_id)
-                .or_default();
-
-            if state.last_unit.is_none() {
-                if let Some(selected_id) = game_logic
-                    .player_selected_objects(self.current_player_id)
-                    .first()
-                    .copied()
-                {
-                    state.last_unit = Some(selected_id);
-                }
-            }
-
-            let start_index = state
-                .last_unit
-                .and_then(|last| units.iter().position(|id| *id == last));
-
-            let target_index = if reverse {
-                if let Some(idx) = start_index {
-                    if idx == 0 { units.len() - 1 } else { idx - 1 }
-                } else {
-                    units.len() - 1
-                }
-            } else if let Some(idx) = start_index {
-                (idx + 1) % units.len()
-            } else {
-                0
-            };
-
-            units[target_index]
-        };
-        if self.select_units_matching(game_logic, ModifierKeys::default(), |id| id == target_id) {
-            if let Some(state) = self.selection_cycles.get_mut(&self.current_player_id) {
-                state.last_unit = Some(target_id);
-            }
-            true
-        } else {
-            false
-        }
     }
 
     fn select_matching_selected_unit(&mut self, game_logic: &GameLogic) -> bool {
@@ -945,7 +828,6 @@ impl InputCommandProcessor {
     /// Set current player ID
     pub fn set_current_player(&mut self, player_id: u32) {
         self.current_player_id = player_id;
-        self.selection_cycles.entry(player_id).or_default();
     }
 
     /// Get current player ID

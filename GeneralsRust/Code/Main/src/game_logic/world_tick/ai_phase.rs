@@ -10,6 +10,7 @@ pub(in super::super) struct PathfindAiRules {
 impl GameLogic {
     /// C++ AI.cpp:332-343, after object modules and before BuildAssistant.
     /// Compatibility registries are never consulted to choose another driver.
+    #[cfg(test)]
     pub(in super::super) fn update_match_ai(&mut self) {
         self.update_match_ai_with_effects(&mut Default::default())
             .expect("match AI update failed");

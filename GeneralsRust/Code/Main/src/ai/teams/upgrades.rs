@@ -6,6 +6,7 @@ use game_engine::common::system::upgrade::UpgradeType;
 impl AIPlayer {
     /// C++ `AIPlayer::doUpgradesAndSkills` (AIPlayer.cpp:2908) spends science
     /// points from an `AISideInfo` SkillSet.
+    #[cfg(test)]
     pub(in super::super) fn do_upgrades_and_skills(&mut self, game_logic: &mut GameLogic) {
         game_logic.with_own_services_mut(|game_logic| {
 
@@ -185,6 +186,7 @@ impl AIPlayer {
         self.skillset_selector
     }
 
+    #[cfg(test)]
     pub(in super::super) fn try_purchase_skillset_science(&mut self, game_logic: &mut GameLogic) {
         let ai_data = AiDataView::from_world(game_logic);
         self.try_purchase_skillset_science_with_ai_data(game_logic, &ai_data);

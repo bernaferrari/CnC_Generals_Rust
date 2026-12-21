@@ -227,6 +227,7 @@ impl Object {
     }
 
     /// Apply this impact at the driving world's logic frame, without publishing a clock.
+    #[cfg(test)]
     pub(in crate::game_logic) fn take_damage_from_typed_death_at_frame(
         &mut self,
         damage: f32,
@@ -253,6 +254,7 @@ impl Object {
 
     /// Standalone Object calls have no world kill-credit owner; finish immediately.
     /// World combat uses begin_damage_with_context through apply_owned_damage.
+    #[cfg(test)]
     pub(in crate::game_logic) fn take_damage_with_context(
         &mut self,
         damage: f32,
@@ -279,6 +281,7 @@ impl Object {
         application.finish_standalone(self, context.source(), &false)
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn take_damage_with_context_and_actual_damage(
         &mut self,
         damage: f32,

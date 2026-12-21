@@ -131,6 +131,7 @@ impl PartitionManager {
 }
 
 impl crate::game_logic::GameLogic {
+    #[cfg(test)]
     pub(crate) fn maintain_owned_partition_scalars(&mut self, id: crate::game_logic::ObjectId) {
         if let Some(object) = self.objects.get_mut(&id) {
             object.handle_partition_cell_maintenance_with_partition_owner(

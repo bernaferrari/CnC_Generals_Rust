@@ -17,6 +17,7 @@ pub use generals_sim::object::slow_death::{
 };
 pub(crate) use generals_sim::object::slow_death::SlowDeathDeadlines;
 
+#[cfg(test)]
 fn ms_to_frames(msec: u32) -> u32 {
     msec_to_logic_frames(msec)
 }

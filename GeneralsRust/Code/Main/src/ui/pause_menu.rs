@@ -71,10 +71,6 @@ impl PauseButton {
         self.click_spring.update(delta_time);
     }
 
-    fn set_enabled(&mut self, enabled: bool) {
-        self.enabled = enabled;
-    }
-
     fn trigger_click(&mut self) {
         self.click_spring.trigger();
     }

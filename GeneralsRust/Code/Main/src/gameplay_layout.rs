@@ -429,13 +429,6 @@ fn ensure_control_bar_layout_with_count_with_owner(
 }
 
 #[cfg(feature = "game_client")]
-fn live_window_count_with_owner(
-    owner: &game_client::gui::window_manager::WindowManagerOwner,
-) -> usize {
-    owner.with_manager_ref(|wm| wm.window_count())
-}
-
-#[cfg(feature = "game_client")]
 fn try_load_control_bar_via_window_manager_with_owner(
     path: &str,
     effects: &mut game_client::gui::game_window::WindowEventEffects<'_>,

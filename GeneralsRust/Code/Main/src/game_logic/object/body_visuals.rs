@@ -5,6 +5,7 @@ use super::*;
 pub(crate) use generals_sim::object::body::MaxHealthChange;
 
 impl Object {
+    #[cfg(test)]
     pub(crate) fn body_damage_policy(
         &self,
     ) -> crate::game_logic::body_damage_rules::BodyDamagePolicy {
@@ -319,7 +320,6 @@ impl Object {
             body_fx(
                 self,
                 BodyStateFx::BoneStateChange {
-                    old_state,
                     new_state: state,
                     frame,
                 },

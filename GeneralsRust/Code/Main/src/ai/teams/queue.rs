@@ -4,6 +4,7 @@ use super::*;
 
 impl AIPlayer {
     /// Process team production queue
+    #[cfg(test)]
     pub(in super::super) fn process_team_queue(&mut self, game_logic: &mut GameLogic, current_time: f32) {
         let ai_data = AiDataView::from_world(game_logic);
         self.process_team_queue_with_ai_data(game_logic, current_time, &ai_data)
@@ -214,6 +215,7 @@ impl AIPlayer {
 
     /// C++ `isPossibleToBuildTeam` money residual:
     /// `cost *= m_teamResourcesToBuild` then require `money >= cost`.
+    #[cfg(test)]
     pub(in super::super) fn can_afford_team_start(
         &self,
         game_logic: &(impl AiReadSource + ?Sized),
@@ -241,6 +243,7 @@ impl AIPlayer {
 
     /// C++ `isPossibleToBuildTeam` residual (money + factory existence + any idle).
     /// Production-condition scripts / maxInstances remain unported.
+    #[cfg(test)]
     pub(in super::super) fn is_possible_to_build_team(
         &self,
         game_logic: &(impl AiReadSource + ?Sized),
@@ -250,6 +253,7 @@ impl AIPlayer {
         self.is_possible_to_build_team_with_ai_data(game_logic, team_name, &ai_data)
     }
 
+    #[cfg(test)]
     pub(in super::super) fn is_possible_to_build_team_with_ai_data(
         &self,
         game_logic: &(impl AiReadSource + ?Sized),
@@ -262,6 +266,7 @@ impl AIPlayer {
     }
 
     /// C++ `AIPlayer::checkQueuedTeams` (`AIPlayer.cpp:2810-2870`).
+    #[cfg(test)]
     pub(in super::super) fn check_queued_teams(&mut self, game_logic: &mut GameLogic, current_time: f32) {
         game_logic.with_own_services_mut(|game_logic| {
 

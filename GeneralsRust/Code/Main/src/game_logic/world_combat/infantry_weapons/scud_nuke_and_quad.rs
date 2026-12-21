@@ -309,6 +309,7 @@ impl GameLogic {
     }
 
     /// Advance Nuke Cannon MediumRadiationField residual zones.
+    #[cfg(test)]
     pub(in super::super::super) fn update_nuke_cannon_radiation_zones(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_nuke_cannon_radiation_zones_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),

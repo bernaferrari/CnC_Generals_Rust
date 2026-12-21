@@ -118,11 +118,4 @@ impl CnCGameEngine {
             )
         )
     }
-
-    /// Remove only the ClearGameData request produced by QuitMenu's confirmed
-    /// Exit button.  Delegates to the shared InGame consumer used by scripted
-    /// end-game timers (ScriptEngine.cpp:5514-5518 MSG_CLEAR_GAME_DATA).
-    fn take_quit_menu_clear_game_data_from_common_stream(&mut self) -> bool {
-        Self::take_clear_game_data_from_common_stream(self.game_client.message_stream_mut())
-    }
 }

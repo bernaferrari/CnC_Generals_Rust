@@ -361,9 +361,4 @@ impl CnCGameEngine {
         }
         self.transition_to_state(GameState::Menu)
     }
-
-    #[allow(dead_code)]
-    pub(super) fn exit_to_main_menu_from_victory(&mut self) -> Result<(), String> {
-        self.return_to_main_menu_after_match()
-    }
 }

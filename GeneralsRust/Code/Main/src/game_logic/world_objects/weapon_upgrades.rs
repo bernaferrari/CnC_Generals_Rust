@@ -6,10 +6,7 @@ use super::super::*;
 /// remains owned by the driving GameLogic; no call-stack selection is published.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::game_logic) enum UpgradeRecipients {
-    Player {
-        team: Team,
-        player_id: u32,
-    },
+    #[cfg(test)]
     Team(Team),
     Object {
         team: Team,
@@ -24,16 +21,15 @@ pub(in crate::game_logic) enum UpgradeRecipients {
 impl UpgradeRecipients {
     pub(super) fn team(self) -> Team {
         match self {
-            Self::Player { team, .. }
-            | Self::Team(team)
-            | Self::Object { team, .. }
-            | Self::PlayerLedger { team, .. } => team,
+            #[cfg(test)]
+            Self::Team(team) => team,
+            Self::Object { team, .. } | Self::PlayerLedger { team, .. } => team,
         }
     }
     pub(super) fn matches_object(self, object: &Object) -> bool {
         object.team == self.team()
             && match self {
-                Self::Player { player_id, .. } => object.owner_player_id == Some(player_id),
+                #[cfg(test)]
                 Self::Team(_) => true,
                 Self::Object {
                     player_id,
@@ -46,7 +42,7 @@ impl UpgradeRecipients {
     fn matches_player(self, player: &Player) -> bool {
         player.team == self.team()
             && match self {
-                Self::Player { player_id, .. } => player.id == player_id,
+                #[cfg(test)]
                 Self::Team(_) => true,
                 Self::Object { .. } => false,
                 Self::PlayerLedger { player_id, .. } => player.id == player_id,

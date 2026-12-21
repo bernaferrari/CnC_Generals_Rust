@@ -121,13 +121,6 @@ impl ReplayPendingState {
         admitted
     }
 
-    pub(crate) fn load_replay_header_owned(
-        &mut self,
-        filename: String,
-    ) -> std::io::Result<ReplayHeader> {
-        self.recorder.load_replay_header(filename)
-    }
-
     pub(crate) fn prepare_playback_owned(
         &mut self,
         filename: String,

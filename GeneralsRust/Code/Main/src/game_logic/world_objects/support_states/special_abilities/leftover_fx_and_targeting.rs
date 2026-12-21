@@ -530,22 +530,6 @@ impl GameLogic {
         Ok(target_dead || planter_dead)
     }
 
-    /// C++ `OpenContain::addToContain`: `checkAndDetonateBoobyTrap(rider)`
-    /// then cancel containment if the container or rider is now dead.
-    /// Leftover `should_cancel_containment_after_booby_trap` already matches;
-    /// live host must detonate on GameWorld objects, not leftover-only.
-    pub(in super::super::super) fn should_cancel_containment_after_booby_trap(
-        &mut self,
-        container_id: ObjectId,
-        rider_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<bool> {
-        self.should_cancel_containment_after_booby_trap_with_effects(
-            container_id,
-            rider_id,
-            &mut Default::default(),
-        )
-    }
-
     pub(in crate::game_logic) fn should_cancel_containment_after_booby_trap_with_effects(
         &mut self,
         container_id: ObjectId,

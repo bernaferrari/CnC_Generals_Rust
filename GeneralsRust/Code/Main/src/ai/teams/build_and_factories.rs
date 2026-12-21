@@ -92,52 +92,6 @@ impl AIPlayer {
         })
     }
 
-    /// Select early game team composition
-    pub(in super::super) fn select_early_game_team(&self) -> Option<String> {
-        match self.team {
-            Team::USA => match self.personality {
-                AIPersonality::Rush => Some("USA_RangerSquad".to_string()),
-                _ => Some("USA_BasicForce".to_string()),
-            },
-            Team::China => match self.personality {
-                AIPersonality::Rush => Some("China_RedGuardSquad".to_string()),
-                _ => Some("China_BasicForce".to_string()),
-            },
-            Team::GLA => Some("GLA_TechnicalSquad".to_string()),
-            _ => None,
-        }
-    }
-
-    /// Select mid game team composition
-    pub(in super::super) fn select_mid_game_team(&self) -> Option<String> {
-        match self.team {
-            Team::USA => Some("USA_CombinedArms".to_string()),
-            Team::China => Some("China_TankSquad".to_string()),
-            Team::GLA => Some("GLA_HitAndRun".to_string()),
-            _ => None,
-        }
-    }
-
-    /// Select late game team composition
-    pub(in super::super) fn select_late_game_team(&self) -> Option<String> {
-        match self.team {
-            Team::USA => Some("USA_AdvancedStrike".to_string()),
-            Team::China => Some("China_HeavyAssault".to_string()),
-            Team::GLA => Some("GLA_MassAssault".to_string()),
-            _ => None,
-        }
-    }
-
-    /// Select desperate situation team (cheap, fast units)
-    pub(in super::super) fn select_desperate_team(&self) -> Option<String> {
-        match self.team {
-            Team::USA => Some("USA_RangerSquad".to_string()),
-            Team::China => Some("China_RedGuardSquad".to_string()),
-            Team::GLA => Some("GLA_RebelSwarm".to_string()),
-            _ => None,
-        }
-    }
-
     /// Create work orders for a specific team type.
     ///
     /// Late-game names (`USA_AdvancedStrike`, `China_HeavyAssault`,
@@ -317,15 +271,6 @@ impl AIPlayer {
         })
     }
 
-    /// Find factory that can produce a specific unit
-    pub(in super::super) fn find_factory_for_unit(
-        &self,
-        game_logic: &(impl AiReadSource + ?Sized),
-        unit_template_name: &str,
-    ) -> Option<ObjectId> {
-        self.find_factory_for_unit_ex(game_logic, unit_template_name, true)
-    }
-
     /// Map host unit template → retail factory template residual.
     pub(in super::super) fn factory_template_for_unit(
         unit_template_name: &str,
@@ -422,6 +367,7 @@ impl AIPlayer {
     }
 
     /// Read-only lookup for callers that stage their own production action.
+    #[cfg(test)]
     pub(in super::super) fn find_factory_for_unit_ex(
         &self,
         game_logic: &(impl AiReadSource + ?Sized),
@@ -602,6 +548,7 @@ impl AIPlayer {
 
     /// C++ `isPossibleToBuildTeam` factory residual (requireIdleFactory=true):
     /// every unit type has a factory, and at least one factory is idle.
+    #[cfg(test)]
     pub(in super::super) fn team_factories_ready(
         &self,
         game_logic: &(impl AiReadSource + ?Sized),

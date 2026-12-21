@@ -44,6 +44,7 @@ impl HostDamageEvent {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn body_observation(&self) -> BodyHealthObservation {
         self.owner_body
     }

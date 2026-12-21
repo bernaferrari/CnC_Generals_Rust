@@ -112,36 +112,3 @@ pub(crate) fn apply_live_draw_transition_playback_for_object(
     };
     definition.apply_live_draw_transition_playback(playback_by_module, identity, dest_models)
 }
-
-/// Resolve Draw models then play any authored `TransitionState` for this live
-/// object (C++ `setModelState` / `findTransitionForSig`).
-pub(crate) fn resolve_presentation_draw_models_for_live_object(
-    asset_manager: Option<&Mutex<AssetManager>>,
-    playback_by_module: &mut HashMap<
-        crate::assets::LiveDrawPlaybackKey,
-        crate::assets::LiveDrawPlayback,
-    >,
-    identity: &crate::assets::LiveDrawPlaybackIdentity,
-    object_name: &str,
-    fallback_draw_models: &[AuthoredDrawModel],
-    condition_bits: u128,
-) -> Vec<AuthoredDrawModel> {
-    let dest = resolve_presentation_draw_models_for_conditions(
-        asset_manager,
-        object_name,
-        fallback_draw_models,
-        condition_bits,
-    );
-    let Some(asset_manager) = asset_manager else {
-        return dest;
-    };
-    let Ok(asset_manager) = asset_manager.lock() else {
-        return dest;
-    };
-    asset_manager.apply_live_draw_transition_playback(
-        playback_by_module,
-        identity,
-        object_name,
-        dest,
-    )
-}

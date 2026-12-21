@@ -81,6 +81,7 @@ pub(crate) fn update_body_auto_particles(
 
 /// Short synchronous host-only lease used by Body callbacks when no native
 /// view is compiled. It mutates the same receiving registry as the view path.
+#[cfg(not(feature = "game_client"))]
 pub(crate) struct HeadlessBodyParticleUpdate<'a> {
     pub particles: &'a mut crate::game_logic::combat_particles::CombatParticleHost,
     pub random: &'a mut game_engine::common::random_value::RandomState,
@@ -91,6 +92,7 @@ pub(crate) struct HeadlessBodyParticleUpdate<'a> {
     pub pristine_bones: Option<&'a dyn crate::assets::pristine_bones::PristineBoneAssets>,
 }
 
+#[cfg(not(feature = "game_client"))]
 impl HeadlessBodyParticleUpdate<'_> {
     pub(crate) fn update(
         &mut self,

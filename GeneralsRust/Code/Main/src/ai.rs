@@ -395,6 +395,7 @@ pub struct AIPlayer {
     base_center_set: bool,
     pub base_radius: f32,
     /// Deterministic placement scatter (retail ADC RandomValue residual).
+    #[cfg(test)]
     placement_rng: HostRandomState,
     pub building_queue: Vec<AIBuildingInfo>,
     pub(crate) ordinary_timing: Option<OrdinaryAiTiming>,

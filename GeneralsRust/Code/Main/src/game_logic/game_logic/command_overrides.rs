@@ -5,6 +5,7 @@ use generals_sim::command::ControlBarOverrides;
 
 impl GameLogic {
     /// Extend the owning action catalog with source-authored fixture definitions.
+    #[cfg(test)]
     pub(crate) fn admit_fixture_command_action_source(
         &mut self,
         source: &str,

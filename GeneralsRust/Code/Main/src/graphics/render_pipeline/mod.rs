@@ -479,6 +479,7 @@ pub struct FrozenDirectDrawableSceneDecision {
 /// must both match. Missing or objectless entries deliberately fail open here:
 /// their C++ W3D branches have distinct shroud behavior and cannot inherit a
 /// direct host Drawable's result.
+#[cfg(test)]
 #[inline]
 pub(super) fn frozen_direct_candidate_is_fully_obscured(
     sidecar: &HashMap<ObjectID, FrozenDirectDrawableShroudState>,

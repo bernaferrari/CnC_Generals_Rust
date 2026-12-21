@@ -3,6 +3,7 @@ use super::*;
 pub(super) enum NativeCollectSource<'a> {
     Native(&'a mut dyn NativeFrameRenderReceiver),
     /// Explicit frozen-only preview; it cannot manufacture native Aux lifetimes.
+    #[cfg(test)]
     FrozenPreview,
 }
 

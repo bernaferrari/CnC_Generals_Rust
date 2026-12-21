@@ -24,6 +24,7 @@ impl ThingTemplate {
     }
 
     /// Admit supplied immutable definitions and preserve the template's mine row.
+    #[cfg(test)]
     pub(in crate::game_logic) fn bind_native_weapon_row(
         &mut self,
         native: [Option<&WeaponDefinition>; 3],
@@ -331,6 +332,7 @@ impl Object {
             .cloned()
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn selected_projectile_name(&self, slot: u8) -> Option<&str> {
         self.borrow_selected_native_weapon_rule(slot)
             .map(|definition| definition.projectile_name.as_str())

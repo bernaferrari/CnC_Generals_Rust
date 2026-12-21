@@ -5,15 +5,21 @@
 //! `UnifiedSpatialIndex`); this module introduces no statics, TLS, or `unsafe`,
 //! and never mutates gameplay state, RNG, or snapshots.
 
+#[cfg(test)]
 use super::game_logic::host_object_footprint;
+#[cfg(test)]
 use super::{GameLogic, KindOf, Object, ObjectId, ObjectType};
+#[cfg(test)]
 use generals_sim::object::soa::{ObjectHotFlags, ObjectHotSnapshot, ObjectHotTable};
+#[cfg(test)]
 use generals_sim::spatial_index::{
     CollisionShape, SpatialBody, SweepHit, UnifiedSpatialIndex, query_first_hit,
 };
+#[cfg(test)]
 use glam::Vec3;
 
 #[inline]
+#[cfg(test)]
 fn sanitize_non_neg(value: f32) -> f32 {
     if value.is_finite() {
         value.max(0.0)
@@ -23,6 +29,7 @@ fn sanitize_non_neg(value: f32) -> f32 {
 }
 
 #[inline]
+#[cfg(test)]
 fn object_hot_flags(obj: &Object) -> ObjectHotFlags {
     let mut flags = ObjectHotFlags::empty();
     if obj.is_alive() {
@@ -56,10 +63,12 @@ fn object_hot_flags(obj: &Object) -> ObjectHotFlags {
 }
 
 #[inline]
+#[cfg(test)]
 fn object_is_spatially_live(obj: &Object) -> bool {
     obj.is_alive() && obj.contained_by.is_none()
 }
 
+#[cfg(test)]
 fn object_spatial_body(obj: &Object) -> SpatialBody {
     let (center, half_height) = obj.contact_vertical_span();
     let footprint = host_object_footprint(obj);
@@ -101,6 +110,7 @@ fn object_spatial_body(obj: &Object) -> SpatialBody {
     }
 }
 
+#[cfg(test)]
 impl GameLogic {
     /// Projects a live `Object`'s hot fields into a contiguous SoA snapshot.
     #[inline]

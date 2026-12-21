@@ -32,10 +32,6 @@ impl CnCGameEngine {
         None
     }
 
-    pub(super) fn startup_shell_map_asset_available(name: &str) -> bool {
-        Self::resolve_windowed_shell_map_asset(name).is_some()
-    }
-
     /// ZH MD GameData.ini `ShellMapName` used when GlobalData still has the
     /// empty Common default at windowed boot.
     pub(super) const DEFAULT_WINDOWED_SHELL_MAP: &'static str = r"Maps\ShellMapMD\ShellMapMD.map";
@@ -141,10 +137,6 @@ impl CnCGameEngine {
             3..=7 => 12,
             _ => 16,
         }
-    }
-
-    pub(super) fn maybe_trigger_deferred_caustic_warmup(&mut self) {
-        let _ = self;
     }
 
     #[cfg(feature = "game_client")]
@@ -335,6 +327,7 @@ impl CnCGameEngine {
     }
 
     /// Pose-only convenience for fixtures; production retains the map owner.
+    #[cfg(test)]
     pub(super) fn bootstrap_camera_for_loaded_map(
         is_shell_game: bool,
         current_player_id: u32,
@@ -376,48 +369,5 @@ impl CnCGameEngine {
             if center > 120.0 { 120.0 } else { center },
             terrain_height_max,
         )
-    }
-
-    pub(super) fn compute_default_camera_zoom_from_heights(
-        ground_height: f32,
-        terrain_height_max: f32,
-        defaults: StartupCameraDefaults,
-        max_height_scale: f32,
-    ) -> f32 {
-        let camera_offset_z = ground_height + defaults.camera_height.max(0.0);
-        // Match C++ W3DView::setDefaultView()/setZoomToDefault():
-        // maxHeight is a scale on GlobalData.maxCameraHeight, and angle does not participate.
-        let desired_height =
-            terrain_height_max + (defaults.max_camera_height * max_height_scale.max(0.0)).max(0.0);
-        if camera_offset_z.abs() > f32::EPSILON {
-            desired_height / camera_offset_z
-        } else {
-            1.0
-        }
-    }
-
-    pub(super) fn compute_default_camera_zoom_for_target(
-        &self,
-        target: Vec3,
-        max_height_scale: f32,
-    ) -> f32 {
-        let defaults = Self::startup_camera_defaults_for(&self.game_logic);
-        let terrain_height_max = self
-            .native_camera_terrain_height_around(target)
-            .unwrap_or(target.y);
-        // ResetCamera asks for a destination zoom, without changing the map
-        // basis or desired HAG. Script max-height is a View multiplier.
-        self.game_logic
-            .session_view
-            .camera
-            .native_camera
-            .default_zoom(
-                terrain_height_max,
-                defaults.max_camera_height * max_height_scale,
-            )
-    }
-
-    pub(super) fn write_startup_debug_state(&self) {
-        let _ = self;
     }
 }

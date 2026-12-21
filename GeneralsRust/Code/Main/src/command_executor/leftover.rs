@@ -1838,11 +1838,6 @@ pub fn host_rappeller_count(logic: &GameLogic, transport_id: ObjectId) -> usize 
         .count()
 }
 
-/// C++ `HackInternetAIInterface::isHackingPackingOrUnpacking`.
-pub fn host_hack_internet_restricted(logic: &GameLogic, hacker_id: ObjectId) -> bool {
-    logic.hacker_income.is_hacking(hacker_id)
-}
-
 /// Convert crate `GameMessageType` leftovers into live host commands.
 /// C++ `GameLogicDispatch` is the only consumer of these MSG_* types.
 pub fn leftover_command_from_common_message(

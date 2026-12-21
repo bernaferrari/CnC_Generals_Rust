@@ -1992,6 +1992,7 @@ pub(super) fn normalize_upgrade_name(name: &str) -> String {
         .collect()
 }
 
+#[cfg(test)]
 pub(super) fn capture_upgrade_names_for_team(team: Team) -> &'static [&'static str] {
     match team {
         Team::USA => &[

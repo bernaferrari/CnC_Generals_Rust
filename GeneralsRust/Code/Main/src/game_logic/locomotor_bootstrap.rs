@@ -769,6 +769,7 @@ pub fn seed_locomotor_set_wander_phase(
     }
 }
 
+#[cfg(test)]
 fn same_host_locomotor_behavior(left: &LocomotorDefinition, right: &LocomotorDefinition) -> bool {
     left.movement == right.movement
         && left.visual_physics == right.visual_physics

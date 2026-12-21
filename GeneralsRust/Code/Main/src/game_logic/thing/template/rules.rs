@@ -119,7 +119,6 @@ pub struct SubObjectsUpgradeRule {
 pub(crate) struct LegacyTemplateTraits {
     pub(super) source_name: String,
     pub(crate) wave_guide: bool,
-    pub(crate) ecm_jammer: bool,
     pub(crate) ambulance_healer: bool,
     pub(crate) microwave_tank: bool,
     pub(crate) black_market: bool,
@@ -154,7 +153,6 @@ impl LegacyTemplateTraits {
         Self {
             source_name: name.to_owned(),
             wave_guide: host_wave_guide::is_wave_guide_template(name),
-            ecm_jammer: host_ecm_jam::is_ecm_jammer(name),
             ambulance_healer: host_heal::is_ambulance_healer(name),
             microwave_tank: host_microwave::is_microwave_tank(name),
             black_market: host_black_market::is_black_market_template(name),

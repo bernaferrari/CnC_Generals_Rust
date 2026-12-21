@@ -35,6 +35,7 @@ impl StartupUserData {
     pub(crate) fn root(&self) -> &Path {
         &self.root
     }
+    #[cfg(test)]
     pub(crate) fn options_path(&self) -> PathBuf {
         self.root.join("Options.ini")
     }

@@ -481,6 +481,7 @@ impl PathfindingGrid {
         .coords()
     }
 
+    #[cfg(test)]
     pub(in super::super) fn optimize_path_ex_layered(
         &self,
         waypoints: &[Vec3],

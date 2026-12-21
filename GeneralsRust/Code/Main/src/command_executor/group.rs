@@ -49,6 +49,7 @@ impl<'a> CommandExecutor<'a> {
     /// are represented here.  `DoCommandButton*` is the important script path:
     /// it still carries the button name, therefore the authored `Command =`
     /// token is recovered directly instead of being inferred from the name.
+    #[cfg(test)]
     fn command_button_gui_commands(
         &self,
         command: &crate::command_system::CommandType,
@@ -150,6 +151,7 @@ impl<'a> CommandExecutor<'a> {
     /// non-empty, else the template command set (`Object.cpp:6084-6090`).  The
     /// slots are read through the owning world's override table because C++
     /// `CommandSet::getCommandButton` does the same (`ControlBar.cpp:810-817`).
+    #[cfg(test)]
     pub(crate) fn command_button_source_object(
         &self,
         units: &[ObjectId],
@@ -196,6 +198,7 @@ impl<'a> CommandExecutor<'a> {
     }
 
     /// C++ AIGroup::getAllIDs residual — living members in selection order.
+    #[cfg(test)]
     pub(crate) fn group_all_ids(&self, units: &[ObjectId]) -> Vec<ObjectId> {
         let mut out = Vec::with_capacity(units.len());
         for &id in units {
@@ -212,6 +215,7 @@ impl<'a> CommandExecutor<'a> {
     }
 
     /// C++ AIGroup::getAttitude residual — retail always returns AI_PASSIVE.
+    #[cfg(test)]
     pub(crate) fn group_attitude(
         &self,
         _units: &[ObjectId],
@@ -220,6 +224,7 @@ impl<'a> CommandExecutor<'a> {
     }
 
     /// C++ AIGroup::getCount residual.
+    #[cfg(test)]
     pub(crate) fn group_count(&self, units: &[ObjectId]) -> usize {
         units
             .iter()
@@ -278,6 +283,7 @@ impl<'a> CommandExecutor<'a> {
 
     /// C++ AIGroup::recompute leadership residual —
     /// closest non-immobile, non-held member to group center.
+    #[cfg(test)]
     pub(crate) fn group_leader_id(&self, units: &[ObjectId]) -> Option<ObjectId> {
         let (_, _, center) = self.group_min_max_and_center(units)?;
         let mut best_id = None;
@@ -475,11 +481,13 @@ impl<'a> CommandExecutor<'a> {
     }
 
     /// C++ AIGroup::isMember residual.
+    #[cfg(test)]
     pub(crate) fn is_member(&self, units: &[ObjectId], obj: ObjectId) -> bool {
         units.iter().any(|&id| id == obj)
     }
 
     /// C++ AIGroup::getCenter residual (skip held/immobile without move).
+    #[cfg(test)]
     pub(crate) fn group_center(&self, units: &[ObjectId]) -> Option<Vec3> {
         let mut cx = 0.0f32;
         let mut cy = 0.0f32;
@@ -537,6 +545,7 @@ impl<'a> CommandExecutor<'a> {
     }
 
     /// C++ AIGroup::containsAnyObjectsNotOwnedByPlayer residual.
+    #[cfg(test)]
     pub(crate) fn contains_any_objects_not_owned_by_player(
         &self,
         units: &[ObjectId],
@@ -555,6 +564,7 @@ impl<'a> CommandExecutor<'a> {
 
     /// C++ AIGroup::removeAnyObjectsNotOwnedByPlayer residual.
     /// Returns (kept_units, group_now_empty).
+    #[cfg(test)]
     pub(crate) fn remove_any_objects_not_owned_by_player(
         &self,
         units: &[ObjectId],
@@ -575,6 +585,7 @@ impl<'a> CommandExecutor<'a> {
     }
 
     /// C++ AIGroup::isIdle residual — every member idle or effectively dead.
+    #[cfg(test)]
     pub(crate) fn group_is_idle(&self, units: &[ObjectId]) -> bool {
         let mut saw = false;
         for &id in units {
@@ -590,6 +601,7 @@ impl<'a> CommandExecutor<'a> {
     }
 
     /// C++ AIGroup::isBusy residual — every living member is non-idle/busy.
+    #[cfg(test)]
     pub(crate) fn group_is_busy(&self, units: &[ObjectId]) -> bool {
         let mut saw = false;
         for &id in units {
@@ -609,6 +621,7 @@ impl<'a> CommandExecutor<'a> {
     }
 
     /// C++ AIGroup::isGroupAiDead residual — every member effectively dead.
+    #[cfg(test)]
     pub(crate) fn group_is_ai_dead(&self, units: &[ObjectId]) -> bool {
         if units.is_empty() {
             return true;

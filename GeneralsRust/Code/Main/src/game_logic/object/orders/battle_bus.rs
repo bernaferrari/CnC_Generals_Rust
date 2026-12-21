@@ -30,6 +30,7 @@ impl Object {
         self.is_battle_bus_transport
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn start_battle_bus_second_life_with_body_fx(
         &mut self,
         frame: u32,
@@ -118,6 +119,7 @@ impl Object {
         let _ = BATTLE_BUS_MC_BIT_SECOND_LIFE; // set on land
     }
 
+    #[cfg(not(feature = "game_client"))]
     pub(crate) fn finish_battle_bus_slow_death_with_fx(
         &mut self,
         current_frame: u32,

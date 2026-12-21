@@ -220,9 +220,7 @@ impl UnitCommandPanel {
 }
 
 /// Building interface for construction
-pub struct BuildingInterface {
-    visible: bool,
-}
+pub struct BuildingInterface {}
 
 impl Default for BuildingInterface {
     fn default() -> Self {
@@ -232,7 +230,7 @@ impl Default for BuildingInterface {
 
 impl BuildingInterface {
     pub fn new() -> Self {
-        Self { visible: false }
+        Self {}
     }
 }
 

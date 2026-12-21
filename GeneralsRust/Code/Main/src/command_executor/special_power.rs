@@ -237,6 +237,7 @@ impl<'a> CommandExecutor<'a> {
     }
 
     /// C++ AIGroup::groupDoSpecialPowerAtLocation residual.
+    #[cfg(test)]
     pub(crate) fn execute_special_power_at_location(
         &mut self,
         units: &[ObjectId],
@@ -251,6 +252,7 @@ impl<'a> CommandExecutor<'a> {
     }
 
     /// C++ AIGroup::groupDoSpecialPowerAtObject residual.
+    #[cfg(test)]
     pub(crate) fn execute_special_power_at_object(
         &mut self,
         units: &[ObjectId],

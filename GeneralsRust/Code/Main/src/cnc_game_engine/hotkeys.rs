@@ -336,10 +336,6 @@ impl CnCGameEngine {
         }
     }
 
-    pub(super) fn handle_key_press(&mut self, key: &Key) -> Result<(), String> {
-        self.handle_mapped_key_press(key, None, false)
-    }
-
     /// Live MetaEvent + default-hotkey path. `physical` supplies KEY_KP* /
     /// OEM punctuation VKs; `os_repeat` eats CommandMap autorepeat
     /// (C++ MetaEvent.cpp:463-470).

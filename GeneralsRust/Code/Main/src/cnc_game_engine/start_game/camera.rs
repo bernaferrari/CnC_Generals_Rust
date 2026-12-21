@@ -59,6 +59,7 @@ pub(super) fn apply_scripted_camera_constraint_widen(
     )
 }
 
+#[cfg(test)]
 pub(in crate::cnc_game_engine) fn constrain_camera_target_to_map(
     position: Vec3,
     world_min: Vec3,
@@ -71,6 +72,7 @@ pub(in crate::cnc_game_engine) fn constrain_camera_target_to_map(
         .constrain(position)
 }
 
+#[cfg(test)]
 pub(in crate::cnc_game_engine) fn native_camera_constraint_inset(
     camera: &CameraHeight,
     view: Mat4,

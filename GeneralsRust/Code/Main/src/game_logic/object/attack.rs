@@ -330,6 +330,7 @@ impl Object {
     /// One ordinary current-weapon discharge without changing the passenger's
     /// or turret's AI state. The receiving world emits this exact owned shot
     /// and commits its barrel once; earlier accepted shots are not drained.
+    #[cfg(test)]
     pub(crate) fn prepare_passive_weapon_shot(
         &mut self,
         slot: u8,

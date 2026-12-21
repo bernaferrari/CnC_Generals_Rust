@@ -97,6 +97,7 @@ impl DozerQueueAttempt {
 }
 
 impl GameLogic {
+    #[cfg(test)]
     pub(crate) fn update_owned_ai_economy(
         &mut self,
         player: u32,

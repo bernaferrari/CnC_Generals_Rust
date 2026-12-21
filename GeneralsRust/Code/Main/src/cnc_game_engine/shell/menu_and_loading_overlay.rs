@@ -84,19 +84,6 @@ impl CnCGameEngine {
         }
     }
 
-    pub(super) fn ui_window_manager_has_windows(&self) -> bool {
-        #[cfg(feature = "game_client")]
-        {
-            self.game_client
-                .window_manager_owner()
-                .with_manager_ref(|wm| wm.window_count() > 0)
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            false
-        }
-    }
-
     pub(super) fn gameplay_ui_active(&self) -> bool {
         #[cfg(feature = "game_client")]
         {

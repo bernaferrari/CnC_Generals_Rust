@@ -54,6 +54,7 @@ impl ObjectSourceSnapshot {
         )
         .map_err(|error| error.to_string())
     }
+    #[cfg(test)]
     pub(super) fn admit(
         &self,
         sciences: std::sync::Arc<game_engine::common::rts::science::ScienceNameFacts>,
@@ -554,6 +555,7 @@ fn classify_object_ini(path: &str, current: &mut BTreeSet<String>, nested: &mut 
 /// One actual receiving producer over the caller's existing ordered archive sources.
 /// Missing optional files retain the old startup policy; malformed present content
 /// rejects admission instead of publishing a partial global template stream.
+#[cfg(test)]
 pub(super) fn load_receiving_object_content(
     paths: &[String],
     read: impl FnMut(&str) -> Result<Option<String>, String>,
@@ -564,6 +566,7 @@ pub(super) fn load_receiving_object_content(
         std::sync::Arc::new(game_engine::common::rts::science::ScienceNameFacts::default()),
     )
 }
+#[cfg(test)]
 pub(super) fn load_receiving_object_content_with_sciences(
     paths: &[String],
     mut read: impl FnMut(&str) -> Result<Option<String>, String>,
@@ -571,6 +574,7 @@ pub(super) fn load_receiving_object_content_with_sciences(
 ) -> Result<crate::assets::ReceivingObjectContent, String> {
     load_receiving_object_content_with_catalogs(paths,read,sciences,std::sync::Arc::new(game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions::default()))
 }
+#[cfg(test)]
 pub(super) fn load_receiving_object_content_with_catalogs(
     paths: &[String],
     mut read: impl FnMut(&str) -> Result<Option<String>, String>,

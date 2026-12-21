@@ -77,20 +77,6 @@ impl<'a> CommandExecutor<'a> {
             .to_ascii_lowercase()
     }
 
-    pub(super) fn resolve_science_cost_supplies(science_name: &str) -> u32 {
-        // Main currently models science purchases through resources; use deterministic
-        // command-name costs instead of unstable string-length heuristics.
-        match Self::normalize_command_token(science_name).as_str() {
-            "spydrone" | "radarscan" | "cashbounty1" | "cashbounty" => 500,
-            "emergencyrepair1" | "emergencyrepair" | "clustermines" | "battleplan1" => 1000,
-            "a10strike1" | "carpetbomb1" | "artillerybarrage1" | "anthraxbomb1" => 1500,
-            "a10strike2" | "carpetbomb2" | "artillerybarrage2" | "anthraxbomb2" => 2000,
-            "a10strike3" | "spectregunship" | "fuelairbomb" | "particlecannon" => 3000,
-            "nuclearmissile" | "scudstorm" => 5000,
-            _ => 1000,
-        }
-    }
-
     pub(super) fn resolve_upgrade_cost_supplies(&self, upgrade_name: &str) -> u32 {
         // Prefer catalog template cost when present.
         if let Some(template) = self.game_logic.get_templates().get(upgrade_name) {

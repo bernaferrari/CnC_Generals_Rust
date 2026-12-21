@@ -45,16 +45,7 @@ impl GameLogic {
     }
 
     /// C++ `ParkingPlaceBehavior::defectAllParkedUnits`.
-    pub(in super::super::super) fn defect_all_parked_units(
-        &mut self,
-        airfield_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.defect_all_parked_units_with_effects(
-            airfield_id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
+    #[cfg(test)]
     pub(in super::super::super) fn defect_all_parked_units_with_effects(
         &mut self,
         airfield_id: ObjectId,

@@ -91,11 +91,13 @@ impl HostHealthEvents {
         self.events.push(HostHealthEvent::Heal(event));
     }
 
+    #[cfg(test)]
     pub(crate) fn snapshot_ordered(&self) -> Vec<HostHealthEvent> {
         self.events.clone()
     }
 
     /// Drain all records in the exact order their owner operations emitted them.
+    #[cfg(test)]
     pub(crate) fn drain_ordered(&mut self) -> Vec<HostHealthEvent> {
         let drained = std::mem::take(&mut self.events);
         self.cache_completed(&drained);
@@ -119,6 +121,8 @@ impl HostHealthEvents {
         }
     }
 
+    // Called by golden_skirmish (lib crate) and tests.
+    #[allow(dead_code)]
     pub(crate) fn snapshot_damage(&self) -> Vec<super::host_damage_log::HostDamageEvent> {
         self.events
             .iter()
@@ -129,6 +133,7 @@ impl HostHealthEvents {
             .collect()
     }
 
+    #[cfg(test)]
     pub(crate) fn snapshot_heal(&self) -> Vec<super::host_heal_log::HostHealEvent> {
         self.events
             .iter()
@@ -140,6 +145,8 @@ impl HostHealthEvents {
     }
 
     /// Drain only damage, leaving heals in their original relative order.
+    // Called by golden_skirmish (lib crate) and tests.
+    #[allow(dead_code)]
     pub(crate) fn drain_damage(&mut self) -> Vec<super::host_damage_log::HostDamageEvent> {
         let mut selected = Vec::new();
         let mut keep = Vec::with_capacity(self.events.len());
@@ -157,6 +164,7 @@ impl HostHealthEvents {
     }
 
     /// Drain only heals, leaving damage in its original relative order.
+    #[cfg(test)]
     pub(crate) fn drain_heal(&mut self) -> Vec<super::host_heal_log::HostHealEvent> {
         let mut selected = Vec::new();
         let mut keep = Vec::with_capacity(self.events.len());
@@ -173,6 +181,8 @@ impl HostHealthEvents {
         selected
     }
 
+    // Called by golden_skirmish (lib crate) and tests.
+    #[allow(dead_code)]
     pub(crate) fn clear_damage(&mut self) {
         self.events
             .retain(|event| !matches!(event, HostHealthEvent::Damage(_)));
@@ -180,6 +190,7 @@ impl HostHealthEvents {
         self.reset_cumulative();
     }
 
+    #[cfg(test)]
     pub(crate) fn clear_heal(&mut self) {
         self.events
             .retain(|event| !matches!(event, HostHealthEvent::Heal(_)));
@@ -199,6 +210,7 @@ impl HostHealthEvents {
         std::mem::take(&mut self.last_damage)
     }
 
+    #[cfg(test)]
     pub(crate) fn snapshot_last_damage(&self) -> Vec<super::host_damage_log::HostDamageEvent> {
         self.last_damage.clone()
     }
@@ -207,6 +219,7 @@ impl HostHealthEvents {
         std::mem::take(&mut self.last_heal)
     }
 
+    #[cfg(test)]
     pub(crate) fn snapshot_last_heal(&self) -> Vec<super::host_heal_log::HostHealEvent> {
         self.last_heal.clone()
     }

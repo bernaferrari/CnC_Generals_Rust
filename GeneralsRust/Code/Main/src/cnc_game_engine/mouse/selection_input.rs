@@ -54,6 +54,7 @@ fn ground_context_order(
 /// Modern pan consumes the screen anchor as soon as a drag starts.
 /// A long stationary press still counts as an order, but crossing the drag
 /// threshold and returning to the same pixel must never issue one.
+#[cfg(test)]
 fn right_release_is_click(
     anchor: Option<(f32, f32)>,
     cursor: (f32, f32),

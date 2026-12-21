@@ -390,6 +390,7 @@ impl HostObjectStore {
         self.0.failed_retirement_reason()
     }
 
+    #[cfg(any(test, all(feature = "internal", feature = "game_client", not(target_arch = "wasm32"))))]
     pub(crate) fn failed_retirement_object(&self) -> Option<&Object> {
         self.0.failed_retirement_object()
     }
@@ -1089,6 +1090,7 @@ impl super::GameLogic {
     /// need: C++ Pathfinder reads `obj->getControllingPlayer()` (human vs
     /// computer logical-extent rules, AIPathfind.cpp:5338-5341), so a path
     /// request must never see a controller-less Object view.
+    #[cfg(test)]
     pub(crate) fn pathfinder_with_host_objects(
         &mut self,
     ) -> (&mut PathfindingSystem, HostObjectRead<'_>) {

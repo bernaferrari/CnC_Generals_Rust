@@ -14,7 +14,6 @@ const TURRET_REL_THRESH_RAD: f32 = 0.035;
 /// C++ TurretAI::updateTurretAI ENABLE_SWEEP_FRAME_COUNT.
 const ENABLE_SWEEP_FRAME_COUNT: u32 = 3;
 /// C++ TurretAIData default Min/MaxIdleScanInterval.
-const DEFAULT_IDLE_SCAN_INTERVAL: u32 = 9_999_999;
 
 use crate::game_logic::object::turret_runtime::{
     HostTurretExtra, HostTurretTargetKind, seed_host_turret_extra,

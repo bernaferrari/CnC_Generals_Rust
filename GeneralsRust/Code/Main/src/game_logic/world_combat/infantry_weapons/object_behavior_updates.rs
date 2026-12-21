@@ -28,6 +28,7 @@ impl GameLogic {
     }
 
     /// C++ FloatUpdate residual (boat sway / optional water snap).
+    #[cfg(any(test, feature = "integration-tests"))]
     pub(in super::super::super) fn update_float_update(&mut self) {
         self.update_float_update_with_effects(&mut Default::default())
             .expect("receiving FloatUpdate failed");
@@ -351,6 +352,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub(in super::super::super) fn update_base_regenerate(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_base_regenerate_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
@@ -417,6 +419,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub(in super::super::super) fn update_tensile_formations(&mut self) {
         self.update_tensile_formations_with_effects(&mut Default::default());
     }

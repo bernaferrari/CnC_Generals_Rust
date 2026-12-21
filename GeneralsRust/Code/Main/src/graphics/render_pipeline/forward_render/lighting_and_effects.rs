@@ -375,6 +375,7 @@ impl ForwardPass {
     /// Build the C++ `m_foggedLightEnv` equivalent for W3D ghosts. The ratio
     /// is frozen from GlobalData at the presentation boundary; no live FOW or
     /// GameLogic query is permitted here.
+    #[cfg(test)]
     pub(in super::super) fn build_always_fogged_light_environment(
         lighting: Option<&CachedLighting>,
         r3d: &ww3d_renderer_3d::Renderer3dState,

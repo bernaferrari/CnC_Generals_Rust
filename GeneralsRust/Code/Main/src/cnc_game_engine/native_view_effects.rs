@@ -1073,7 +1073,10 @@ mod tests;
 mod native_tank_track_admission_tests;
 
 /// Snapshot immutable application constructor policy before lending field owners.
-#[cfg(feature = "game_client")]
+#[cfg(all(
+    feature = "game_client",
+    any(test, all(feature = "internal", not(target_arch = "wasm32")))
+))]
 pub(super) fn receiving_native_drawable_policy()
 -> game_client::core::game_client::ReceivingDrawablePolicy {
     use game_engine::common::ini::ini_game_lod::StaticGameLODLevel;
@@ -1130,7 +1133,10 @@ fn native_static_lod(
     }
 }
 
-#[cfg(feature = "game_client")]
+#[cfg(all(
+    feature = "game_client",
+    any(test, all(feature = "internal", not(target_arch = "wasm32")))
+))]
 pub(super) fn native_time_of_day(
     value: game_engine::common::global_data::TimeOfDay,
 ) -> Option<game_client::system::TimeOfDay> {

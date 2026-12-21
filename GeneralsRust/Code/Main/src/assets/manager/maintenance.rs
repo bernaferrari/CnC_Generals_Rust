@@ -57,6 +57,7 @@ fn texture_dds_path(tga_path: &Path) -> PathBuf {
     tga_path.with_extension("dds")
 }
 
+#[cfg(any(test, not(any(debug_assertions, feature = "internal"))))]
 fn normalize_archive_filename(value: &str) -> String {
     value
         .replace('\\', "/")
@@ -67,6 +68,7 @@ fn normalize_archive_filename(value: &str) -> String {
         .to_ascii_lowercase()
 }
 
+#[cfg(any(test, not(any(debug_assertions, feature = "internal"))))]
 pub(super) fn archive_filename_matches(actual: Option<&str>, expected: &str) -> bool {
     actual
         .map(|actual| normalize_archive_filename(actual) == normalize_archive_filename(expected))
@@ -303,6 +305,7 @@ impl AssetManager {
         }
     }
 
+    #[cfg(not(any(debug_assertions, feature = "internal")))]
     fn verify_release_fingerprint(&self, sec_file: &str, expected_archive: &str) -> Result<()> {
         let archive_name = self.get_archive_filename_for_file(sec_file);
         if archive_filename_matches(archive_name.as_deref(), expected_archive) {

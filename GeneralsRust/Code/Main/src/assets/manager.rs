@@ -47,7 +47,6 @@ pub(crate) use lifecycle::init_asset_manager_with_sources;
 pub use lifecycle::{get_asset_manager, init_asset_manager, load_cnc_unit_model};
 pub(crate) use presentation::{
     apply_live_draw_transition_playback_for_object,
-    resolve_presentation_draw_models_for_live_object,
     select_presentation_draw_models_for_conditions,
 };
 pub use presentation::{

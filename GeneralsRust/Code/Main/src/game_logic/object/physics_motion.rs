@@ -281,6 +281,7 @@ impl Object {
 
     /// Standalone/tool adapter drives the same caller phases, but cannot run
     /// world score/onDie. Native callers drive each yielded request on GameLogic.
+    #[cfg(test)]
     pub(in crate::game_logic) fn check_for_overlap_collision_with_services(
         &mut self,
         other: &mut Object,
@@ -671,6 +672,7 @@ impl Object {
         self.tick_physics_motion_step_with_services(ground_y, &mut services)
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn tick_physics_motion_step_with_services(
         &mut self,
         ground_y: f32,
@@ -774,6 +776,7 @@ impl Object {
         self.tick_shock_stun_with_services(&mut services);
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn tick_shock_stun_with_services(
         &mut self,
         services: &mut super::PhysicsDamageServices<'_>,
@@ -781,6 +784,7 @@ impl Object {
         self.tick_shock_stun_body(services);
     }
 
+    #[cfg(test)]
     fn tick_shock_stun_body(&mut self, services: &mut super::PhysicsDamageServices<'_>) {
         self.drive_standalone_contact(
             super::StunContact::Start,

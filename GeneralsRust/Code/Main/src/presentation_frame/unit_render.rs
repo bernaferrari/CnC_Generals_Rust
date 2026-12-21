@@ -7,7 +7,7 @@ use generals_sim::weapon::WeaponSlotType;
 #[path = "physics_visual_host_inputs.rs"]
 pub(crate) mod physics_visual_host_inputs;
 
-#[cfg(feature = "game_client")]
+#[cfg(all(test, feature = "game_client"))]
 #[path = "host_draw_schedule.rs"]
 pub(crate) mod host_draw_schedule;
 
@@ -630,6 +630,7 @@ impl UnitRenderInput {
     /// Exact source first ObjectDrawInterface, even if selected Model=None.
     /// Missing receiving source metadata is an unresolved producer seam; do not
     /// infer an interface from first visible model or global template lookup.
+    #[cfg(test)]
     pub(crate) fn first_object_draw(
         &self,
     ) -> std::result::Result<Option<crate::assets::AuthoredDrawModel>, ()> {
@@ -746,6 +747,7 @@ impl UnitRenderInput {
     /// broadcasts clip status in PRIMARY/SECONDARY/TERTIARY order.  Appending
     /// the dynamic directives after the static vector preserves that actual
     /// invocation order for the existing exact-HLOD last-write resolver.
+    #[cfg(any(test, not(feature = "game_client")))]
     pub(crate) fn authored_subobject_visibility_for_draw_model(
         &self,
         draw_model: &crate::assets::AuthoredDrawModel,
@@ -786,6 +788,7 @@ impl UnitRenderInput {
     /// Native assets bake the absolute scale into geometry. Keep all source
     /// post-scale translation (construction/physics included) while factoring
     /// only the linear geometry scale, without taking a reciprocal of zero.
+    #[cfg(test)]
     pub(crate) fn world_matrix_without_geometry_scale(&self) -> glam::Mat4 {
         let mut parent = self.world_matrix_with_mesh_scale(1.0);
         parent.w_axis = self.world_matrix().w_axis;
@@ -978,10 +981,6 @@ impl UnitRenderInput {
             shock_grounded_once: self.shock_grounded_once,
             shock_stun_frames: self.shock_stun_frames,
             stored_supplies: self.stored_supplies,
-            structure_topple_matrix: match self.object_pose {
-                Some(FrozenObjectPose::Topple(matrix)) => Some(matrix),
-                _ => None,
-            },
             topple_lean_radians: self.topple_lean_radians,
             under_construction: self.under_construction,
             user_1: self.user_1,

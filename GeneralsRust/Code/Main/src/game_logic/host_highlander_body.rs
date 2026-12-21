@@ -6,25 +6,6 @@
 //!
 //! Installed only from the authored Body module (ThingTemplate::highlander_body).
 
-use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct HostHighlanderBodyRegistry {
-    pub clamps: u32,
-    pub unresistable_kills: u32,
-}
-
-impl HostHighlanderBodyRegistry {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn clear(&mut self) {
-        *self = Self::default();
-    }
-
-}
-
 /// C++ HighlanderBody.cpp:33-34: clamp raw `DamageInfo.in.m_amount`
 /// (`min(amount, getHealth()-1)`) BEFORE ActiveBody applies armor.
 pub fn highlander_clamp_damage(

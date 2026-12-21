@@ -170,6 +170,7 @@ fn validate_team_relations(relations: &[TeamRelPersist]) -> SaveLoadResult<()> {
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn bind_chunks_to_world(
     world: &mut WorldSnapshot,
     chunks: &PlayerTeamChunks,

@@ -285,19 +285,6 @@ impl CnCGameEngine {
         self.host_notify_presentation_ui_message(message);
     }
 
-    /// Retired dual-path residual: presentation events map to AudioManager via
-    /// `PresentationFrame::dispatch_audio_events_direct`. Kept for call-site
-    /// source tests; no-op so engine SFX does not double-play.
-    /// Retired dual-path residual: presentation events map to AudioManager via
-    /// `PresentationFrame::dispatch_audio_events_direct`. No-op so engine SFX
-    /// does not double-play construction/production/upgrade cues.
-    pub(super) fn play_presentation_event_sfx(
-        &mut self,
-        _frame: &crate::presentation_frame::PresentationFrame,
-    ) {
-        let _ = self;
-    }
-
     pub(super) fn apply_presentation_to_huds(
         &mut self,
         pres: &crate::presentation_frame::PresentationFrame,

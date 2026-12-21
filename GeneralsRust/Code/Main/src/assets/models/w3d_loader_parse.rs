@@ -1170,11 +1170,6 @@ impl W3DLoader {
         Ok(vertices)
     }
 
-    /// Legacy parse vertices for backward compatibility
-    pub(super) fn parse_vertices(&self, data: &[u8]) -> Result<Vec<[f32; 3]>> {
-        self.parse_vertices_with_count(data, None)
-    }
-
     /// Parse normals array
     pub(super) fn parse_normals(&self, data: &[u8]) -> Result<Vec<[f32; 3]>> {
         if !data.len().is_multiple_of(12) {
@@ -1689,57 +1684,6 @@ impl W3DLoader {
         );
 
         Ok(material)
-    }
-
-    /// Parse a single W3D_CHUNK_MATERIAL3 and extract texture filenames from DC_MAP chunks
-    pub(super) fn parse_single_material3_chunk(&self, data: &[u8]) -> Result<Vec<String>> {
-        let mut offset = 0;
-        let mut texture_names: Vec<String> = Vec::new();
-
-        while offset + 8 <= data.len() {
-            let chunk_type = u32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            let raw_chunk_size = u32::from_le_bytes([
-                data[offset + 4],
-                data[offset + 5],
-                data[offset + 6],
-                data[offset + 7],
-            ]);
-            let chunk_size = (raw_chunk_size & 0x7FFF_FFFF) as usize;
-
-            let is_container_chunk = (chunk_type & 0x80000000) != 0;
-            let chunk_type = chunk_type & 0x7FFFFFFF;
-
-            if offset + 8 + chunk_size > data.len() {
-                break;
-            }
-
-            let chunk_data = &data[offset + 8..offset + 8 + chunk_size];
-
-            match chunk_type {
-                W3D_CHUNK_MATERIAL3_DC_MAP => {
-                    debug!("Found W3D_CHUNK_MATERIAL3_DC_MAP, extracting texture filename");
-                    if is_container_chunk {
-                        // Parse the DC_MAP container to find the filename
-                        if let Ok(filename) = self.parse_material3_dc_map_chunk(chunk_data) {
-                            debug!("Found texture filename from material3 DC_MAP: {}", filename);
-                            texture_names.push(filename);
-                        }
-                    }
-                }
-                _ => {
-                    debug!("Unknown material3 sub-chunk: 0x{:08X}", chunk_type);
-                }
-            }
-
-            offset += 8 + chunk_size;
-        }
-
-        Ok(texture_names)
     }
 
     /// Parse W3D_CHUNK_MATERIAL3_DC_MAP to extract texture filename

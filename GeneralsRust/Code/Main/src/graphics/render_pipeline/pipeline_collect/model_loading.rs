@@ -36,22 +36,13 @@ impl FailedModelResolutions {
         }
     }
 
-    /// Invalidate only this pipeline after an asset-provider change.
+    #[cfg(test)]
     pub(super) fn clear(&mut self) {
-        let cleared = self.keys.len();
         self.keys.clear();
-        if cleared > 0 {
-            info!("Cleared {cleared} failed model resolutions for late archive provider recovery");
-        }
     }
 }
 
 impl RenderPipeline {
-    /// Late-provider recovery invalidates only this pipeline's retry history.
-    pub(in crate::graphics::render_pipeline) fn clear_failed_model_resolutions(&mut self) {
-        self.failed_model_resolutions.clear();
-    }
-
     pub(in crate::graphics::render_pipeline) fn resolve_object_world_cull_sphere(
         &mut self,
         graphics_system: &GraphicsSystem,

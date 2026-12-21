@@ -90,6 +90,7 @@ fn resolved_original_color(slot: &SkirmishSlotConfig, color: i32) -> bool {
 }
 
 impl SavedSkirmishAdmission {
+    #[cfg(test)]
     pub(super) fn capture(
         config: &SkirmishMatchConfig,
         assigned: &[SkirmishSlotConfig],
@@ -239,6 +240,7 @@ impl SavedSkirmishAdmission {
 
     /// Import only facts present in a genuine original v4 stream. Original
     /// GameLogic wire remains a separate capability of the save reader.
+    #[cfg(test)]
     pub(crate) fn from_original_in(
         info: SkirmishGameInfo,
         store: &game_engine::common::rts::player_template::PlayerTemplateStore,
@@ -484,6 +486,7 @@ impl SavedSkirmishAdmission {
     }
 
     /// Validate actual receiving definitions before any candidate reset/map IO.
+    #[cfg(test)]
     pub(crate) fn validate_definitions(
         &self,
         definitions: Option<&game_engine::common::rts::player_template::PlayerTemplateStore>,

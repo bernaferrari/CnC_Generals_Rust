@@ -63,6 +63,7 @@ pub(crate) fn read(world: &WorldSnapshot) -> SaveLoadResult<Option<Box<SavedSkir
 }
 
 /// Resolves source metadata against the definitions of the receiving session.
+#[cfg(test)]
 pub(crate) fn read_for_restore(
     world: &WorldSnapshot,
     definitions: Option<&PlayerTemplateStore>,

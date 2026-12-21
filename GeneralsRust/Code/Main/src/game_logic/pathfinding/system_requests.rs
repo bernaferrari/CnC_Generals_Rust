@@ -575,6 +575,7 @@ impl PathfindingSystem {
     /// bridge/wall footprints do not identify the layer chosen by the search.
     /// World points for searched cells. Layers stay on the cell pairs —
     /// use `crate_path_to_world_layered` when the host Movement must keep them.
+    #[cfg(test)]
     pub(super) fn crate_path_to_world(
         &self,
         cells: &[(GridCoord, PathfindLayerEnum)],
@@ -584,6 +585,7 @@ impl PathfindingSystem {
     }
 
     /// C++ Path::appendNode(pos, layer): coordinates and PathNode layers together.
+    #[cfg(test)]
     pub(super) fn crate_path_to_world_layered(
         &self,
         cells: &[(GridCoord, PathfindLayerEnum)],

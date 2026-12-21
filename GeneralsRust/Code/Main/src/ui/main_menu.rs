@@ -59,6 +59,7 @@ enum ButtonId {
 /// Main menu button
 struct MenuButton {
     id: ButtonId,
+    #[cfg(test)]
     text: String,
     position: (i32, i32),
     size: (u32, u32),
@@ -71,8 +72,11 @@ struct MenuButton {
 
 impl MenuButton {
     fn new(id: ButtonId, text: String, x: i32, y: i32) -> Self {
+        #[cfg(not(test))]
+        let _ = text;
         Self {
             id,
+            #[cfg(test)]
             text,
             position: (x, y),
             size: (layout::MENU_BUTTON_WIDTH, layout::MENU_BUTTON_HEIGHT),
@@ -131,8 +135,6 @@ pub struct MainMenu {
     buttons: Vec<MenuButton>,
     /// Currently hovered button
     hovered_button: Option<ButtonId>,
-    /// Game version string
-    version_text: String,
     /// Background animation time
     background_time: f32,
     /// Menu animation progress
@@ -162,10 +164,6 @@ impl MainMenu {
             state: MainMenuState::Main,
             buttons: Vec::new(),
             hovered_button: None,
-            version_text: localization::localize(
-                "menu.version",
-                "Command & Conquer Generals Zero Hour v1.04",
-            ),
             background_time: 0.0,
             animation_progress: 0.0,
             screen_size: (1024, 768),
@@ -489,17 +487,6 @@ impl MainMenu {
             center_x,
             start_y + spacing * 5,
         ));
-    }
-
-    /// Get menu title for current state
-    fn get_menu_title(&self) -> String {
-        match self.state {
-            MainMenuState::Main => Self::text("menu.title.main", "Main Menu"),
-            MainMenuState::SinglePlayer => Self::text("menu.title.single_player", "Single Player"),
-            MainMenuState::Multiplayer => Self::text("menu.title.multiplayer", "Multiplayer"),
-            MainMenuState::Options => Self::text("menu.title.options", "Options"),
-            MainMenuState::Credits => Self::text("menu.title.credits", "Credits"),
-        }
     }
 }
 

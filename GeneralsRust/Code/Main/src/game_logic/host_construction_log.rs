@@ -20,9 +20,11 @@ impl ConstructionEvents {
             template_name: template_name.into(),
         });
     }
+    #[cfg(test)]
     pub(crate) fn pending(&self) -> &[HostConstructionEvent] {
         &self.pending
     }
+    #[cfg(test)]
     pub(crate) fn has_pending(&self, object: ObjectId) -> bool {
         self.pending.iter().any(|event| event.id == object)
     }

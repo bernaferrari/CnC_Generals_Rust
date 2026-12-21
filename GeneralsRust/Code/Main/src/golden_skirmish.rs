@@ -456,21 +456,6 @@ fn is_produced_ranger(name: &str) -> bool {
     is_retail_ranger_name(name) || name.contains("Ranger")
 }
 
-/// Retail / map supply sources that USA_Dozer / Chinook gather from (not
-/// faction SupplyCenter drop-off buildings).
-fn is_retail_supply_source_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    lower == "supplydock"
-        || lower == "supplypile"
-        || lower == "supplypilesmall"
-        || lower == "tempsupplydock"
-        || lower.contains("supplydock")
-        || lower.contains("supplypile")
-        || lower.contains("supplywarehouse")
-        || (lower.contains("supply")
-            && (lower.contains("dock") || lower.contains("pile") || lower.contains("crate")))
-}
-
 /// C++ ActionManager::canDockAt / canTransferSuppliesAt for a collector: the
 /// target runs a SupplyWarehouseDockUpdate that still holds boxes. Retail
 /// SupplyDock authors `KindOf = ... SUPPLY_SOURCE` with that dock module

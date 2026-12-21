@@ -486,32 +486,6 @@ impl GraphicsSystem {
         Arc::clone(&self.device)
     }
 
-    pub(crate) fn stage_texture_name(
-        material: &crate::assets::W3DMaterial,
-        stage: usize,
-    ) -> Option<&String> {
-        match stage {
-            0 => material
-                .stage0_mapping
-                .texture_name
-                .as_ref()
-                .or(material.texture_name.as_ref()),
-            1 => material
-                .stage1_mapping
-                .as_ref()
-                .and_then(|mapping| mapping.texture_name.as_ref()),
-            2 => material
-                .stage2_mapping
-                .as_ref()
-                .and_then(|mapping| mapping.texture_name.as_ref()),
-            3 => material
-                .stage3_mapping
-                .as_ref()
-                .and_then(|mapping| mapping.texture_name.as_ref()),
-            _ => None,
-        }
-    }
-
     /// Access the wgpu queue.
     pub fn queue(&self) -> &wgpu::Queue {
         &self.queue

@@ -191,6 +191,7 @@ pub fn status_bits_ini_modules_for_template(
     status_bits_modules_from_definition(&def, upgrade_name)
 }
 
+#[cfg(test)]
 pub(crate) fn collect_status_bits_for_object(
     upgrade_name: &str,
     object: &crate::game_logic::Object,

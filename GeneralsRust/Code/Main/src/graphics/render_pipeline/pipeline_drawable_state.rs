@@ -516,21 +516,6 @@ fn retain_fire_starts_impl<'a>(
     }
 }
 
-fn discharges_from_valid_plans(
-    plans: &[crate::presentation_frame::FrozenWeaponVisualDispatchPlan],
-    object_id: crate::game_logic::ObjectId,
-    draw_module_index: u32,
-    source_template_name: &str,
-    draw_model: &crate::assets::AuthoredDrawModel,
-) -> (
-    Vec<(u8, u8, u64)>,
-    Option<crate::presentation_frame::FrozenWeaponVisualImpulse>,
-) {
-    discharges_from_valid_plan_indices(
-        plans, object_id, draw_module_index, source_template_name, draw_model, None,
-    )
-}
-
 #[allow(clippy::too_many_arguments)]
 fn discharges_from_valid_plan_indices(
     plans: &[crate::presentation_frame::FrozenWeaponVisualDispatchPlan],

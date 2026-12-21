@@ -116,6 +116,7 @@ impl GameLogic {
     }
 
     /// Advance RadarScan residual: shrink FOW + expire + undo.
+    #[cfg(test)]
     pub(in super::super) fn update_radar_scans(&mut self) {
         self.update_radar_scans_with_effects(&mut Default::default());
     }

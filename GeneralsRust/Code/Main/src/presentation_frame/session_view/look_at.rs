@@ -60,6 +60,7 @@ pub(crate) fn receiving_look_at_target(
 }
 
 impl SessionView {
+    #[cfg(test)]
     pub(crate) fn receiving_look_at(
         &mut self,
         requested: Vec3,

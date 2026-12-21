@@ -294,10 +294,6 @@ pub(super) fn object_condition_facts(
             obj.stored_resources.supplies,
             |_| obj.carried_supply_boxes().max(0) as u32,
         ),
-        structure_topple_matrix: obj
-            .structure_topple_data
-            .as_ref()
-            .map(|_| obj.get_transform_matrix()),
         topple_lean_radians: obj.presentation_topple_lean_radians(),
         under_construction: under_construction,
         user_1: obj.model_condition_bits

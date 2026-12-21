@@ -106,6 +106,7 @@ impl Default for HostFlightDeckState {
 
 impl GameLogic {
     /// C++ `FlightDeckBehavior::update` — first-build, replacements, taxi, launch.
+    #[cfg(test)]
     pub(crate) fn tick_flight_decks(&mut self) -> generals_sim::GameLogicResult<()> {
         self.tick_flight_decks_with_effects(&mut Default::default())
     }
@@ -914,6 +915,7 @@ impl GameLogic {
     }
 
     /// C++ `FlightDeckBehavior::aiDoCommand` — carrier is a stump; orders go to jets.
+    #[cfg(test)]
     pub(crate) fn flight_deck_ai_do_command(
         &mut self,
         carrier_id: ObjectId,

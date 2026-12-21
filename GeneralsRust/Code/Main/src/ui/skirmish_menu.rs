@@ -208,10 +208,6 @@ impl ActionBtn {
     fn trigger_click(&mut self) {
         self.click_spring.trigger();
     }
-
-    fn click_scale(&self) -> f32 {
-        self.click_spring.scale()
-    }
 }
 
 /// Skirmish Setup Menu (from C++ SkirmishGameOptionsMenu.cpp)
@@ -230,8 +226,6 @@ pub struct SkirmishMenu {
     /// this menu deliberately retains an explicit seed instead of inventing a
     /// wall-clock value at Start time.
     random_seed: u32,
-    /// Map preview available
-    has_map_preview: bool,
     /// Action buttons
     action_buttons: Vec<ActionBtn>,
     /// Screen dimensions
@@ -267,7 +261,6 @@ impl SkirmishMenu {
             rules: GameRules::default(),
             map_name: "Default Map".to_string(),
             random_seed: 0,
-            has_map_preview: false,
             action_buttons: Vec::new(),
             screen_size: (1024, 768),
             animation_progress: 0.0,

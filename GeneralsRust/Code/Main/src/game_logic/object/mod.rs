@@ -128,6 +128,7 @@ pub(in crate::game_logic) use physics_landing::{
     ContactDamage, ContactStep, MotionContact, StampContact, StunContact,
 };
 mod physics_motion;
+#[cfg(test)]
 pub(in crate::game_logic) use physics_damage::{PhysicsDamageServices, PhysicsDamageSources};
 pub(in crate::game_logic) use physics_motion::{
     OverlapCrushDamage, OverlapCrushResume, OverlapCrushStep,

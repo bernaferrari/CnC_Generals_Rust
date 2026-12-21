@@ -28,7 +28,9 @@ pub const WAVE_Y_SIZE: f32 = 400.0;
 pub const WAVE_LINEAR_SPACING: f32 = 20.0;
 pub const WAVE_BEND_MAGNITUDE: f32 = 0.0;
 /// Retail `Object WaveGuide` `LoopingSound` / `RandomSplashSound`.
+#[cfg(test)]
 pub const WAVE_LOOPING_SOUND: &str = "DamBreakWaveLoop";
+#[cfg(test)]
 pub const WAVE_RANDOM_SPLASH_SOUND: &str = "WaveRandomSplash";
 
 /// Immutable data of the driving object's authored WaveGuideUpdate module.

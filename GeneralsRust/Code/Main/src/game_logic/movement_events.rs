@@ -21,9 +21,11 @@ pub(crate) struct MovementEvent {
 #[derive(Debug, Default)]
 pub(crate) struct MovementBatch {
     events: Vec<MovementEvent>,
+    #[cfg(test)]
     shadow_applied_prefix: usize,
 }
 
+#[cfg(test)]
 impl MovementBatch {
     pub(crate) fn events(&self) -> &[MovementEvent] {
         &self.events
@@ -61,6 +63,7 @@ pub(crate) struct MovementEvents {
 }
 
 impl MovementEvents {
+    #[cfg(test)]
     pub(crate) fn session(&self) -> &MovementSessionId {
         &self.session
     }
@@ -107,6 +110,7 @@ impl MovementEvents {
         batch
     }
 
+    #[cfg(test)]
     pub(crate) fn set_early_batch(&mut self, batch: MovementBatch) {
         assert!(self.early_batch.is_none(), "unconsumed movement handoff");
         assert!(
@@ -122,6 +126,7 @@ impl MovementEvents {
     }
 
     /// Protect newer owner destinations from experimental reverse writes.
+    #[cfg(test)]
     pub(crate) fn has_pending(&self, object: ObjectId) -> bool {
         self.pending.iter().any(|event| event.unit == object)
             || self.early_batch.as_ref().is_some_and(|batch| {
@@ -132,14 +137,12 @@ impl MovementEvents {
             })
     }
 
-    pub(crate) fn len(&self) -> usize {
-        self.pending.len()
-    }
-
+    #[cfg(test)]
     pub(crate) fn snapshot_pending(&self) -> &[MovementEvent] {
         &self.pending
     }
 
+    #[cfg(test)]
     pub(crate) fn snapshot_completed(&self) -> &[MovementEvent] {
         &self.completed
     }

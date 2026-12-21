@@ -22,8 +22,6 @@ pub(crate) const GOLD_EDGE: u32 = 0xffcf4aff;
 pub(crate) const CYAN_EDGE: u32 = 0x8fe3ffff;
 /// Edge of an owned or completed item.
 pub(crate) const TEAL_EDGE: u32 = 0x3fae86ff;
-/// Glowing hairline used between sections.
-pub(crate) const RULE: u32 = 0x3fb9d6ff;
 
 /// A panel: a gunmetal rim with a dark inner edge around teal glass. Size
 /// and place the returned element; its glass is a column for the content.
@@ -100,26 +98,6 @@ pub(crate) fn header(title: impl Into<SharedString>, subtitle: Option<String>) -
         )
 }
 
-/// A hairline that glows in the middle and fades out at both ends.
-pub(crate) fn rule(color: u32) -> Div {
-    let clear = color & 0xffff_ff00;
-    div()
-        .w_full()
-        .h(px(1.))
-        .flex_none()
-        .flex()
-        .child(div().flex_1().h_full().bg(linear_gradient(
-            90.,
-            linear_color_stop(rgba(clear), 0.),
-            linear_color_stop(rgba(color), 1.),
-        )))
-        .child(div().flex_1().h_full().bg(linear_gradient(
-            90.,
-            linear_color_stop(rgba(color), 0.),
-            linear_color_stop(rgba(clear), 1.),
-        )))
-}
-
 /// Glass fill of a key, tinted gold when chosen. Nearly flat: a strong
 /// vertical ramp reads as a cheap web button.
 pub(crate) fn glass(chosen: bool) -> gpui_kit::Background {
@@ -137,21 +115,6 @@ pub(crate) fn glass_hot(chosen: bool) -> gpui_kit::Background {
         linear_color_stop(rgba(if chosen { 0x3a2f12ff } else { 0x13303aff }), 0.),
         linear_color_stop(rgba(if chosen { 0x33290fff } else { 0x102832ff }), 1.),
     )
-}
-
-/// A glass key: black edge, cyan on hover, gold edge and tint when
-/// `chosen`. Interactive; give it content and a click handler.
-pub(crate) fn key(id: impl Into<gpui_kit::ElementId>, chosen: bool) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .rounded(px(2.))
-        .border_1()
-        .border_color(rgba(if chosen { GOLD_EDGE } else { 0x000000e0 }))
-        .bg(glass(chosen))
-        .cursor_pointer()
-        .hover(move |d| d.border_color(rgba(if chosen { 0xfff0b0ff } else { CYAN_EDGE })))
 }
 
 /// A gold primary action, such as Close, Continue or Start.

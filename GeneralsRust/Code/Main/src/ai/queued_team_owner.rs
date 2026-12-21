@@ -106,6 +106,7 @@ impl GameLogic {
     }
 
     /// Initial-map destruction and factory callbacks observe the installed AI.
+    #[cfg(test)]
     pub(crate) fn initialize_owned_skirmish_ai(&mut self, player: u32, data: &AiDataView) {
         self.initialize_owned_skirmish_ai_with_effects(player, data, &mut Default::default())
     }
@@ -240,6 +241,7 @@ impl GameLogic {
 
     /// CPP queueUnits → selectTeamToBuild → immediate queueUnits. The
     /// selection script runs with all canonical controllers installed.
+    #[cfg(test)]
     pub(crate) fn update_owned_ai_military(&mut self, player: u32, now: f32, data: &AiDataView) {
         self.update_owned_ai_military_with_effects(player, now, data, &mut Default::default())
             .expect("owned AI military update failed");
@@ -468,6 +470,7 @@ impl GameLogic {
     }
 
     // Explicit UI-only adapter for standalone callers; native roots lend both domains.
+    #[cfg(test)]
     pub(crate) fn update_owned_ai_military_with_ui(
         &mut self,
         player: u32,
@@ -494,6 +497,7 @@ impl GameLogic {
     }
 
     /// Commit queue admission before its synchronous production-condition action.
+    #[cfg(test)]
     pub(crate) fn build_owned_specific_ai_team(
         &mut self,
         player: u32,
@@ -661,6 +665,7 @@ impl GameLogic {
         true
     }
 
+    #[cfg(test)]
     pub(crate) fn execute_owned_ai_condition(
         &mut self,
         engine: crate::game_logic::ScriptExecution<'_>,
@@ -706,6 +711,7 @@ impl GameLogic {
 
     /// Only the queue-decision borrow survives within one phase. Scripts and
     /// destruction execute with every controller installed in its session.
+    #[cfg(test)]
     pub(crate) fn check_owned_ai_queued_teams(&mut self, player: u32, now: f32) {
         self.check_owned_ai_queued_teams_with_effects(player, now, &mut Default::default())
     }

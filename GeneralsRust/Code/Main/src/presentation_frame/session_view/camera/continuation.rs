@@ -54,14 +54,6 @@ pub(crate) struct SessionCameraState {
 }
 
 impl SessionCameraState {
-    pub(crate) fn historical_registers(
-        &self,
-    ) -> crate::presentation_frame::camera::registers::RotationRegisters {
-        crate::presentation_frame::camera::registers::RotationRegisters::import_v7_scalar(
-            self.camera_yaw_start,
-            self.camera_yaw_target,
-        )
-    }
     pub(crate) fn validate_register_observation(
         &self,
         state: &crate::presentation_frame::camera::registers::RotationRegistersState,
@@ -78,17 +70,6 @@ impl SessionCameraState {
         Ok(())
     }
 
-    pub(crate) fn historical_rotation(
-        &self,
-        time: crate::presentation_frame::camera::rotation::RotationTime,
-    ) -> crate::presentation_frame::camera::rotation::RotationTiming {
-        crate::presentation_frame::camera::rotation::RotationTiming::historical(
-            self.camera_yaw_duration,
-            self.camera_yaw_ease_in,
-            self.camera_yaw_ease_out,
-            time,
-        )
-    }
     pub(crate) fn validate_rotation_observation(
         &self,
         timing: crate::presentation_frame::camera::rotation::RotationTiming,

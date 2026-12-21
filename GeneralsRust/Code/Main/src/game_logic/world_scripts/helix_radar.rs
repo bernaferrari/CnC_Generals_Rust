@@ -7,8 +7,6 @@ use super::super::*;
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum StickyBombInitPosition {
     Target,
-    Specific(glam::Vec3),
-    ScriptPerimeter,
 }
 
 /// C++ `ActionManager.cpp:1652-1672` `SPECIAL_CASH_HACK`.

@@ -46,6 +46,7 @@ impl RenderPipeline {
             super::super::native_frame_receiver::NativeCollectSource::Native(receiver) => {
                 Some(receiver)
             }
+            #[cfg(test)]
             super::super::native_frame_receiver::NativeCollectSource::FrozenPreview => None,
         };
         #[cfg(feature = "game_client")]

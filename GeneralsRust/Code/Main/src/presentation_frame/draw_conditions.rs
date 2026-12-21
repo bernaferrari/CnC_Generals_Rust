@@ -54,7 +54,6 @@ pub(super) struct DrawConditionFacts {
     pub shock_grounded_once: bool,
     pub shock_stun_frames: u32,
     pub stored_supplies: u32,
-    pub structure_topple_matrix: Option<glam::Mat4>,
     pub topple_lean_radians: f32,
     pub under_construction: bool,
     pub user_1: bool,

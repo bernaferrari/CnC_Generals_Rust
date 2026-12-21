@@ -573,6 +573,7 @@ impl ObjectDefinition {
                 identity.playback_key(model.module_index),
                 LiveDrawPlayback {
                     current_index: model.selected_condition_state_index,
+                    #[cfg(test)]
                     next_index: dest_index
                         .filter(|&dest| dest != model.selected_condition_state_index),
                     // isAnimationComplete(nullptr) is true at the next Draw.
@@ -597,6 +598,7 @@ impl ObjectDefinition {
             .entry(identity.playback_key(module_index))
             .or_insert(LiveDrawPlayback {
                 current_index: dest_index,
+                #[cfg(test)]
                 next_index: None,
                 animation_complete: false,
             });
@@ -609,6 +611,7 @@ impl ObjectDefinition {
         let current = replacement.as_ref().unwrap_or(dest);
         *playback = LiveDrawPlayback {
             current_index: current.selected_condition_state_index,
+            #[cfg(test)]
             next_index: (dest_index != current.selected_condition_state_index)
                 .then_some(dest_index),
             // isAnimationComplete(nullptr) is true at the next Draw.

@@ -95,6 +95,7 @@ fn profile_has_widened_bits(profile: HostContextPickProfile) -> bool {
 }
 
 /// Nearest mine/shrubbery/force-attackable under the cursor when the pick profile widens.
+#[cfg(test)]
 pub(super) fn pick_widened_context_target(
     frame: &crate::presentation_frame::PresentationFrame,
     position: glam::Vec3,
@@ -213,32 +214,6 @@ fn opaque_see_thru_chain(
         window = guard.get_parent();
     }
     chain
-}
-
-pub(super) fn closer_presentation_pick(
-    frame: &crate::presentation_frame::PresentationFrame,
-    position: glam::Vec3,
-    standard: Option<ObjectId>,
-    extra: Option<ObjectId>,
-) -> Option<ObjectId> {
-    match (standard, extra) {
-        (Some(s), Some(e)) if s != e => {
-            let sd = frame
-                .objects
-                .iter()
-                .find(|o| o.id == s)
-                .map(|o| o.position.distance(position))
-                .unwrap_or(f32::MAX);
-            let ed = frame
-                .objects
-                .iter()
-                .find(|o| o.id == e)
-                .map(|o| o.position.distance(position))
-                .unwrap_or(f32::MAX);
-            if ed < sd { Some(e) } else { Some(s) }
-        }
-        (s, e) => s.or(e),
-    }
 }
 
 /// Mirror `InGameUI::selectNextIdleWorker`: only exactly one currently
@@ -448,44 +423,6 @@ impl CnCGameEngine {
             .objects
             .iter()
             .any(|object| object.has_flame_weapon && selected.contains(&object.id))
-    }
-
-    pub(super) fn host_find_object_at_position(
-        &self,
-        position: glam::Vec3,
-        command_context: bool,
-    ) -> Option<ObjectId> {
-        const BASE_SELECTION_RADIUS: f32 = 20.0;
-        let has_selected_units = !self.ui_selected_ids(self.current_player_id).is_empty();
-        let frame = self.last_presentation_frame.as_ref()?;
-        let player_team = Some(frame.local_team());
-        let prioritize_enemy_targets = command_context && has_selected_units;
-        let force_attack_mode = self.meta_force_attack_held
-            || self.keys_pressed.contains(&winit::keyboard::Key::Named(
-                winit::keyboard::NamedKey::Control,
-            ));
-        let profile = host_context_pick_profile(
-            force_attack_mode,
-            self.host_armed_gui_command_options(),
-            self.host_selection_has_flame_weapon(),
-        );
-        let standard =
-            crate::unit_control::UnitControlSystem::pick_object_id_at_world_from_presentation(
-                frame,
-                position,
-                player_team,
-                prioritize_enemy_targets,
-                BASE_SELECTION_RADIUS,
-            );
-        let extra = pick_widened_context_target(
-            frame,
-            position,
-            player_team,
-            BASE_SELECTION_RADIUS,
-            profile,
-        );
-        closer_presentation_pick(frame, position, standard, extra)
-            .map(|id| self.remap_ignored_in_gui_pick(frame, id))
     }
 
     /// C++ `W3DView::pickDrawable` + point `iterateDrawablesInRegion`.
@@ -859,59 +796,6 @@ impl CnCGameEngine {
         self.play_sound_effect(SoundType::Select);
     }
 
-    /// Retail-ish SELECT_NEXT/PREV_STRUCTURE residual.
-    pub(super) fn cycle_friendly_structure_selection(&mut self, delta: i32) {
-        if self.modern_production_enabled() {
-            return self.modern_cycle_selection(delta, |o| o.is_structure, "No structures.");
-        }
-        // Presentation-only: InGame always has last_presentation_frame.
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let team = frame.local_team();
-        let mut structures: Vec<ObjectId> = frame
-            .objects
-            .iter()
-            .filter(|o| {
-                !o.destroyed
-                    && o.team == team
-                    && o.is_structure
-                    && crate::unit_control::UnitControlSystem::presentation_is_selectable(o)
-            })
-            .map(|o| o.id)
-            .collect();
-        structures.sort_by_key(|id| id.0);
-        if structures.is_empty() {
-            return;
-        }
-
-        let next = if let Some(current) = self.selected_objects.first().copied() {
-            structures
-                .iter()
-                .position(|id| *id == current)
-                .map(|idx| {
-                    let n = structures.len() as i32;
-                    let i = (idx as i32 + delta).rem_euclid(n) as usize;
-                    structures[i]
-                })
-                .unwrap_or(structures[0])
-        } else if delta >= 0 {
-            structures[0]
-        } else {
-            structures[structures.len() - 1]
-        };
-
-        let cam_pos = frame
-            .objects
-            .iter()
-            .find(|o| o.id == next && !o.destroyed)
-            .map(|o| o.position);
-        self.host_set_selection(self.current_player_id, vec![next]);
-        self.play_sound_effect(SoundType::Select);
-        if let Some(pos) = cam_pos {
-            self.host_player_look_at(pos);
-        }
-    }
     /// Cycle damaged friendly structures residual (for repair response).
 
     /// Cycle unfinished friendly construction residual (Ctrl+Alt+Home/End).
@@ -1004,45 +888,6 @@ impl CnCGameEngine {
             modifier_keys: crate::command_system::ModifierKeys::default(),
         });
         // C++ resume construction has no invented HUD toast.
-    }
-
-    pub(super) fn cycle_unfinished_construction(&mut self, delta: i32) {
-        // Presentation-only: InGame always has last_presentation_frame.
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let team = frame.local_team();
-        let mut ids: Vec<ObjectId> = frame.alive_selectable_friendly_unfinished_ids(team);
-        ids.sort_by_key(|id| id.0);
-        if ids.is_empty() {
-            return;
-        }
-
-        let next = if let Some(current) = self.selected_objects.first().copied() {
-            ids.iter()
-                .position(|id| *id == current)
-                .map(|idx| {
-                    let n = ids.len() as i32;
-                    let i = (idx as i32 + delta).rem_euclid(n) as usize;
-                    ids[i]
-                })
-                .unwrap_or(ids[0])
-        } else if delta >= 0 {
-            ids[0]
-        } else {
-            ids[ids.len() - 1]
-        };
-
-        let cam_pos = frame
-            .objects
-            .iter()
-            .find(|o| o.id == next && !o.destroyed)
-            .map(|o| o.position);
-        self.host_set_selection(self.current_player_id, vec![next]);
-        self.play_sound_effect(SoundType::Select);
-        if let Some(pos) = cam_pos {
-            self.host_player_look_at(pos);
-        }
     }
 
     pub(super) fn cycle_damaged_structure_selection(&mut self, delta: i32) {
@@ -1481,16 +1326,6 @@ impl CnCGameEngine {
         self.play_sound_effect(SoundType::Select);
     }
 
-    /// Toggle attack-order line drawing residual (Ctrl+F4).
-    pub(super) fn toggle_attack_lines_hotkey(&mut self) {
-        self.show_attack_lines = !self.show_attack_lines;
-    }
-
-    /// Toggle movement path line drawing residual (Ctrl+F3).
-    pub(super) fn toggle_move_lines_hotkey(&mut self) {
-        self.show_move_lines = !self.show_move_lines;
-    }
-
     /// Select structures that currently hold garrisoned units residual (Ctrl+Alt+U).
     pub(super) fn select_all_garrisoned_structures(&mut self) {
         // Presentation-only: InGame always has last_presentation_frame.
@@ -1513,10 +1348,6 @@ impl CnCGameEngine {
         // Wave 583: selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, ids);
         self.play_sound_effect(SoundType::Select);
-    }
-
-    pub(super) fn toggle_fps_counter_hotkey(&mut self) {
-        self.show_fps = !self.show_fps;
     }
 
     /// Select all friendly veteran+ units residual (Ctrl+Alt+E).
@@ -1619,10 +1450,6 @@ impl CnCGameEngine {
         // Wave 583: selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, ids);
         self.play_sound_effect(SoundType::Select);
-    }
-
-    pub(super) fn toggle_debug_info_hotkey(&mut self) {
-        self.show_debug_info = !self.show_debug_info;
     }
 
     /// Cycle friendly producers with a non-empty queue residual (Ctrl+Alt+P).

@@ -27,6 +27,7 @@ impl DrawModuleDefinition {
     }
 }
 
+#[cfg(test)]
 impl ObjectDefinition {
     /// No model selection occurs here. A first interface selecting Model=None
     /// must remain first; a later visible module cannot become the camera.

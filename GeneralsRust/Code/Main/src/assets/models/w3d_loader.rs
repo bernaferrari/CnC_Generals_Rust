@@ -541,6 +541,7 @@ impl W3DLoader {
 
     // Non-parity companion source loading and alternate ww3d-assets parsing entrypoints removed.
 
+    #[cfg(test)]
     pub(super) fn stage_channel_to_uv_source(channel: u8) -> UVSource {
         match channel {
             0 => UVSource::UV0,
@@ -550,6 +551,7 @@ impl W3DLoader {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn stage_mapping_mut(
         material: &mut W3DMaterial,
         stage: usize,
@@ -579,6 +581,7 @@ impl W3DLoader {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn apply_material_stage_mappings(material: &mut W3DMaterial, mesh: &W3DMesh) {
         for stage_idx in 0..4 {
             let create = stage_idx == 0

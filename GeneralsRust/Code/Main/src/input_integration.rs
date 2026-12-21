@@ -63,14 +63,6 @@ impl InputProcessor {
         self.presentation_frame = frame;
     }
 
-    /// Wave 949: local team from presentation freeze when available.
-    fn presentation_local_team(&self, game_logic: &GameLogic) -> Team {
-        if let Some(frame) = self.presentation_frame.as_ref() {
-            return frame.local_team;
-        }
-        self.local_player_team(game_logic)
-    }
-
     fn presentation_is_selectable(o: &crate::presentation_frame::RenderableObject) -> bool {
         !o.drawable_hidden && !o.destroyed && o.selectable && o.contained_by.is_none()
     }
@@ -84,13 +76,6 @@ impl InputProcessor {
             && !o.masked
             && !o.unattackable
             && PresentationFrame::object_has_kind(o, KindOf::Attackable)
-    }
-
-    fn local_player_team(&self, game_logic: &GameLogic) -> Team {
-        game_logic
-            .get_player(self.local_player_id)
-            .map(|player| player.team)
-            .unwrap_or(Team::Neutral)
     }
 
     /// Process input and execute game commands
@@ -659,53 +644,6 @@ impl InputProcessor {
     /// Get music enabled status
     pub fn is_music_enabled(&self) -> bool {
         self.music_enabled
-    }
-
-    // Static helper methods for internal processing
-    fn handle_left_click_internal(
-        world_pos: Vec3,
-        input: &mut RtsInputSystem,
-        game_logic: &mut GameLogic,
-    ) {
-        println!("Left click at world position: {:?}", world_pos);
-        // Implementation would handle unit selection logic
-    }
-
-    fn handle_right_click_internal(world_pos: Vec3, game_logic: &mut GameLogic) {
-        println!("Right click at world position: {:?}", world_pos);
-        // Implementation would handle unit movement/attack commands
-    }
-
-    fn handle_box_selection_internal(
-        start_screen: Vec2,
-        end_screen: Vec2,
-        input: &mut RtsInputSystem,
-        game_logic: &mut GameLogic,
-        window_size: (f32, f32),
-    ) {
-        println!("Box selection from {:?} to {:?}", start_screen, end_screen);
-        // Implementation would handle box selection of units
-    }
-
-    fn select_all_units_internal(game_logic: &mut GameLogic) {
-        println!("Select all units command");
-        // Implementation would select all player units
-    }
-
-    fn delete_selected_units_internal(game_logic: &mut GameLogic) {
-        println!("Delete selected units command");
-        // Implementation would destroy selected units
-    }
-
-    fn toggle_pause_internal(game_logic: &mut GameLogic) {
-        let is_paused = game_logic.is_paused();
-        game_logic.set_paused(!is_paused);
-        println!("Game pause toggled: {}", !is_paused);
-    }
-
-    fn cycle_units_internal(game_logic: &mut GameLogic) {
-        println!("Cycle units command");
-        // Implementation would cycle through available units
     }
 }
 

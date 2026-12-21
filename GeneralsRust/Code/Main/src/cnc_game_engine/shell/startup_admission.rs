@@ -582,7 +582,7 @@ impl CnCGameEngine {
         let mut visual_phase = None::<String>;
         let mut visual_progress = None::<f32>;
         match &mut self.startup_load_state {
-            StartupLoadState::Idle | StartupLoadState::Complete => return Ok(()),
+            StartupLoadState::Complete => return Ok(()),
             StartupLoadState::InProgress {
                 receiver,
                 started_at,

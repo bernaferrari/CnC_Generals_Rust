@@ -353,6 +353,7 @@ impl CnCGameEngine {
     /// Inspect every `NewGame` on the common stream without removing it.
     /// Prefers the last non-Shell NewGame so leftover GAME_SHELL from
     /// showShellMap cannot hide a later GAME_SKIRMISH Start.
+    #[cfg(test)]
     pub(super) fn peek_new_game_dispatch_from_common_stream(
         stream: &game_engine::common::message_stream::MessageStream,
     ) -> Option<StartupNewGameDispatch> {
@@ -687,27 +688,6 @@ impl CnCGameEngine {
         Ok(request)
     }
 
-    pub(super) fn build_start_request_from_pending_globals(
-        &mut self,
-        dispatch: Option<StartupNewGameDispatch>,
-    ) -> Option<HostStartRequest> {
-        self.build_start_request_from_pending_globals_at_source(dispatch, false, None)
-    }
-
-    pub(super) fn build_start_request_from_pending_globals_at_source(
-        &mut self,
-        dispatch: Option<StartupNewGameDispatch>,
-        receiving: bool,
-        campaign_launch: Option<&game_engine::common::message_stream::ClientCampaignLaunch>,
-    ) -> Option<HostStartRequest> {
-        self.build_start_request_from_pending_globals_at_source_with_map(
-            dispatch,
-            receiving,
-            campaign_launch,
-            None,
-        )
-    }
-
     pub(super) fn build_start_request_from_pending_globals_at_source_with_map(
         &mut self,
         dispatch: Option<StartupNewGameDispatch>,
@@ -1027,13 +1007,6 @@ impl CnCGameEngine {
             "gla" | "factiongla" => Some("GLA".to_string()),
             _ => None,
         }
-    }
-
-    pub(super) const MENU_CAUSTIC_WARMUP_DELAY_FRAMES: u64 = 120;
-    pub(super) const CAUSTIC_WARMUP_RETRY_INTERVAL: Duration = Duration::from_secs(10);
-
-    pub(super) fn runtime_host_enabled(&self) -> bool {
-        self.runtime_host_active
     }
 
     /// Honest OS-window residual for status.txt.

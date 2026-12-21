@@ -4,10 +4,6 @@
 //! Null / DistLOD / Dazzle / ParticleEmitter in addition to Mesh/HLod/HModel.
 
 use super::W3DModel;
-use super::w3d_collection_aggregate::{W3dAggregateProto, W3dCollectionProto, W3dDistLodProto};
-use super::w3d_dazzle_loader::W3dDazzleProto;
-use super::w3d_emitter_loader::W3dEmitterProto;
-use super::w3d_primitive_protos::{W3dBoxProto, W3dNullProto, W3dRingProto, W3dSphereProto};
 
 /// Extra prototype kinds stored on [`W3DModel`] after the live loader parse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,11 +17,6 @@ pub enum W3dExtraPrototypeKind {
     Collection { collection_index: usize },
     Aggregate { aggregate_index: usize },
     DistLod { dist_lod_index: usize },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct W3dExtraPrototypeRef {
-    pub full_name: &'static str,
 }
 
 pub fn extra_prototypes(model: &W3DModel) -> Vec<(String, W3dExtraPrototypeKind)> {
@@ -85,40 +76,4 @@ where
         }
         out.push((name.to_string(), kind(index)));
     }
-}
-
-pub fn emitter_at(model: &W3DModel, index: usize) -> Option<&W3dEmitterProto> {
-    model.emitters.get(index)
-}
-
-pub fn dazzle_at(model: &W3DModel, index: usize) -> Option<&W3dDazzleProto> {
-    model.dazzles.get(index)
-}
-
-pub fn box_at(model: &W3DModel, index: usize) -> Option<&W3dBoxProto> {
-    model.boxes.get(index)
-}
-
-pub fn ring_at(model: &W3DModel, index: usize) -> Option<&W3dRingProto> {
-    model.rings.get(index)
-}
-
-pub fn sphere_at(model: &W3DModel, index: usize) -> Option<&W3dSphereProto> {
-    model.spheres.get(index)
-}
-
-pub fn null_at(model: &W3DModel, index: usize) -> Option<&W3dNullProto> {
-    model.nulls.get(index)
-}
-
-pub fn collection_at(model: &W3DModel, index: usize) -> Option<&W3dCollectionProto> {
-    model.collections.get(index)
-}
-
-pub fn aggregate_at(model: &W3DModel, index: usize) -> Option<&W3dAggregateProto> {
-    model.aggregates.get(index)
-}
-
-pub fn dist_lod_at(model: &W3DModel, index: usize) -> Option<&W3dDistLodProto> {
-    model.dist_lods.get(index)
 }

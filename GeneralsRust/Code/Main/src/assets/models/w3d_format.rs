@@ -13,7 +13,6 @@ pub(super) const W3D_CHUNK_MESH: u32 = 0x00000000;
 pub(super) const W3D_CHUNK_MESH_HEADER: u32 = 0x0000001F; // W3dMeshHeader3Struct
 pub(super) const W3D_CHUNK_VERTICES: u32 = 0x00000002;
 pub(super) const W3D_CHUNK_VERTEX_NORMALS: u32 = 0x00000003;
-pub(super) const W3D_CHUNK_MESH_USER_TEXT: u32 = 0x0000000C;
 pub(super) const W3D_CHUNK_VERTEX_INFLUENCES: u32 = 0x0000000E;
 /// `sizeof(W3dVertInfStruct)` in the original MSVC W3D loader: one u16
 /// `BoneIdx` followed by six opaque padding bytes, once per mesh vertex.
@@ -43,7 +42,6 @@ pub(super) const W3D_CHUNK_MATERIAL3_NAME: u32 = 0x00000017;
 pub(super) const W3D_CHUNK_MATERIAL3_INFO: u32 = 0x00000018;
 pub(super) const W3D_CHUNK_MATERIAL3_DC_MAP: u32 = 0x00000019;
 pub(super) const W3D_CHUNK_MAP3_FILENAME: u32 = 0x0000001A;
-pub(super) const W3D_CHUNK_MAP3_INFO: u32 = 0x0000001B;
 pub(super) const W3D_CHUNK_TEXTURES: u32 = 0x00000030; // FIXED: Was 0x32
 pub(super) const W3D_CHUNK_TEXTURE: u32 = 0x00000031; // FIXED: Was 0x33
 pub(super) const W3D_CHUNK_TEXTURE_NAME: u32 = 0x00000032; // FIXED: Was 0x34
@@ -61,7 +59,6 @@ pub(super) const W3D_CHUNK_PER_FACE_TEXCOORD_IDS: u32 = 0x0000004B;
 // Additional W3D chunks
 pub(super) const W3D_CHUNK_VERTEX_COLORS: u32 = 0x00000008;
 pub(super) const W3D_CHUNK_TEXCOORDS: u32 = 0x00000005;
-pub(super) const W3D_CHUNK_MATERIALS: u32 = 0x00000028;
 pub(super) const W3D_CHUNK_HIERARCHY: u32 = 0x00000100;
 pub(super) const W3D_CHUNK_ANIMATION: u32 = 0x00000200;
 pub(super) const W3D_CHUNK_HMODEL: u32 = 0x00000300;
@@ -69,7 +66,9 @@ pub(super) const W3D_CHUNK_HMODEL_HEADER: u32 = 0x00000301;
 pub(super) const W3D_CHUNK_HMODEL_NODE: u32 = 0x00000302;
 pub(super) const W3D_CHUNK_HMODEL_COLLISION_NODE: u32 = 0x00000303;
 pub(super) const W3D_CHUNK_HMODEL_SKIN_NODE: u32 = 0x00000304;
+#[cfg(test)]
 pub(super) const W3D_CHUNK_HMODEL_OBSOLETE_AUX_DATA: u32 = 0x00000305;
+#[cfg(test)]
 pub(super) const W3D_CHUNK_HMODEL_OBSOLETE_SHADOW_NODE: u32 = 0x00000306;
 pub(super) const W3D_CHUNK_LODMODEL: u32 = 0x00000400;
 pub(super) const W3D_CHUNK_LODMODEL_HEADER: u32 = 0x00000401;
@@ -106,19 +105,19 @@ pub(super) const W3D_CHUNK_PIVOTS: u32 = 0x00000102;
 pub(super) const W3D_CHUNK_PIVOT_FIXUPS: u32 = 0x00000103;
 
 // Animation sub-chunk types
+#[cfg(test)]
 pub(super) const W3D_CHUNK_ANIMATION_HEADER: u32 = 0x00000201;
+#[cfg(test)]
 pub(super) const W3D_CHUNK_ANIMATION_CHANNEL: u32 = 0x00000202;
+#[cfg(test)]
 pub(super) const W3D_CHUNK_BIT_CHANNEL: u32 = 0x00000203;
 
 // Compressed animation chunk types (timecoded and adaptive delta)
 pub(super) const W3D_CHUNK_COMPRESSED_ANIMATION: u32 = 0x00000280;
+#[cfg(test)]
 pub(super) const W3D_CHUNK_COMPRESSED_ANIMATION_HEADER: u32 = 0x00000281;
 pub(super) const W3D_CHUNK_COMPRESSED_ANIMATION_CHANNEL: u32 = 0x00000282;
 pub(super) const W3D_CHUNK_COMPRESSED_BIT_CHANNEL: u32 = 0x00000283;
-
-// Compressed animation flavor constants — C++ ANIM_FLAVOR_*
-pub(super) const ANIM_FLAVOR_TIMECODED: u16 = 0;
-pub(super) const ANIM_FLAVOR_ADAPTIVE_DELTA: u16 = 1;
 
 /// W3D fixed-length name size (matches C++ W3D_NAME_LEN = 16)
 pub(super) const W3D_NAME_LEN: usize = 16;
@@ -131,7 +130,9 @@ pub(super) const W3D_HTREE_ROOT_VERSION: u32 = 3 << 16;
 /// C++ `W3D_CURRENT_HTREE_VERSION` / `W3D_CURRENT_HANIM_VERSION`.  These are
 /// used only by source-shaped modern fixtures; production parsing accepts any
 /// version and applies the pre-3.0 compatibility rule above where required.
+#[cfg(test)]
 pub(super) const W3D_CURRENT_HTREE_VERSION: u32 = (4 << 16) | 1;
+#[cfg(test)]
 pub(super) const W3D_CURRENT_HANIM_VERSION: u32 = (4 << 16) | 1;
 
 /// Bone pivot from W3D hierarchy chunk. C++ parity: W3dPivotStruct (w3d_file.h:1322)

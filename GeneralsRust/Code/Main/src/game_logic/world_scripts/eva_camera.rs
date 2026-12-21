@@ -1275,14 +1275,6 @@ impl GameLogic {
         Some(obj.get_position())
     }
 
-    /// Execute a single command
-    pub(in super::super) fn execute_command(
-        &mut self,
-        command: crate::command_system::GameCommand,
-    ) {
-        self.execute_command_with_effects(command, Default::default());
-    }
-
     pub(in super::super) fn execute_command_with_effects(
         &mut self,
         command: crate::command_system::GameCommand,

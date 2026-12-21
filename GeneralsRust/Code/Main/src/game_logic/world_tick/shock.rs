@@ -1699,11 +1699,7 @@ impl GameLogic {
                 primary_damage: crate::game_logic::weapon_bootstrap::seed_primary_damage_radius_for(
                     name,
                 ),
-                secondary_damage:
-                    crate::game_logic::weapon_bootstrap::seed_secondary_damage_radius_for(name),
                 scatter: crate::game_logic::weapon_bootstrap::seed_scatter_radius_for(name),
-                scatter_infantry:
-                    crate::game_logic::weapon_bootstrap::seed_scatter_radius_vs_infantry_for(name),
                 scatter_target_scalar: 0.0,
             },
         }

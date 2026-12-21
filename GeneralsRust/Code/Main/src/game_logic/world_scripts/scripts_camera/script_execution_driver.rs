@@ -108,6 +108,7 @@ pub(super) struct HostScriptExecutionDriver<'a> {
 }
 
 impl<'a> HostScriptExecutionDriver<'a> {
+    #[cfg(test)]
     pub(super) fn new(world: &'a mut GameLogic) -> Self {
         Self {
             world,

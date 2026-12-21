@@ -9,16 +9,6 @@ use generals_sim::team_production::{
 use crate::lock_factory;
 
 impl AIPlayer {
-    /// Pick candidate team name for the current strategy (same as select_team_to_build).
-    pub(in super::super) fn candidate_team_name(&self) -> Option<String> {
-        match self.current_strategy {
-            AIStrategy::EarlyGame => self.select_early_game_team(),
-            AIStrategy::MidGame => self.select_mid_game_team(),
-            AIStrategy::LateGame => self.select_late_game_team(),
-            AIStrategy::Desperate => self.select_desperate_team(),
-        }
-    }
-
     pub(in super::super) fn can_attempt_team_selection(
         &self,
         game_logic: &(impl AiReadSource + ?Sized),
@@ -47,6 +37,7 @@ impl AIPlayer {
     /// C++ `AIPlayer::selectTeamToBuild` — player TeamPrototypes only.
     /// Reinforce returns before the TeamSeconds arm. A new pick then sets
     /// `next_team_time` from TeamSeconds*FPS / wealth rate (no difficulty).
+    #[cfg(test)]
     pub(in super::super) fn select_team_to_build(
         &mut self,
         game_logic: &mut GameLogic,
@@ -130,6 +121,7 @@ impl AIPlayer {
     /// TeamSeconds*FPS divided by TeamsPoorRate / TeamsWealthyRate only.
     /// Difficulty does not rewrite TeamSeconds (`setAIDifficulty` assigns
     /// `m_difficulty` only).
+    #[cfg(test)]
     pub(in super::super) fn arm_team_timer_after_build(
         &mut self,
         game_logic: &(impl AiReadSource + ?Sized),
@@ -177,6 +169,7 @@ impl AIPlayer {
     }
 
     /// C++ `AIPlayer::isAGoodIdeaToBuildTeam`.
+    #[cfg(test)]
     pub(in super::super) fn is_a_good_idea_to_build_team(
         &self,
         game_logic: &(impl AiReadSource + ?Sized),
@@ -255,6 +248,7 @@ impl AIPlayer {
     }
 
     /// C++ `AIPlayer::selectTeamToReinforce` (`AIPlayer.cpp:1513-1625`).
+    #[cfg(test)]
     pub(in super::super) fn select_team_to_reinforce(
         &mut self,
         game_logic: &mut GameLogic,
@@ -394,24 +388,6 @@ impl AIPlayer {
                     .collect(),
             })
             .collect()
-    }
-
-    pub(in super::super) fn count_owned_template_units(
-        &self,
-        game_logic: &(impl AiReadSource + ?Sized),
-        template_name: &str,
-    ) -> u32 {
-        let game_logic = &AiWorldView::new(game_logic);
-        game_logic
-            .host_objects()
-            .registered_values()
-            .filter(|object| {
-                Self::pad_object_still_ours(object, self.player_id, self.team)
-                    && object.is_alive()
-                    && !object.is_kind_of(KindOf::Structure)
-                    && object.template_name.eq_ignore_ascii_case(template_name)
-            })
-            .count() as u32
     }
 
     pub(in super::super) fn team_home_or_base(&self, team_name: &str) -> Vec3 {
@@ -581,15 +557,6 @@ impl AIPlayer {
             .map(ObjectId)
 
     
-    }
-
-    pub(in super::super) fn recruit_waiting_work_orders(&mut self, game_logic: &mut GameLogic) {
-        game_logic.with_own_services_mut(|game_logic| {
-
-            let ai_data = AiDataView::from_world(game_logic);
-            self.recruit_waiting_work_orders_with_ai_data(game_logic, &ai_data);
-    
-        })
     }
 
     pub(in super::super) fn recruit_waiting_work_orders_with_ai_data(

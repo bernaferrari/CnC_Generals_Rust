@@ -96,6 +96,7 @@ impl GameLogic {
     }
 
     /// Bounded owned continuation after this object's real motion/arrival phase.
+    #[cfg(test)]
     pub(crate) fn finish_transport_return_phase(&mut self, id: ObjectId) -> generals_sim::GameLogicResult<()> {
         self.finish_transport_return_phase_with_effects(id, &mut Default::default())
     }

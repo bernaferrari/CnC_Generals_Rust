@@ -60,6 +60,7 @@ impl RenderPipeline {
     }
 
     /// Source getDrawModules on the same installed owner, through a bounded loan.
+    #[cfg(test)]
     pub(crate) fn consume_native_camera_conditions(
         &mut self,
         id: crate::game_logic::ObjectId,
@@ -67,17 +68,6 @@ impl RenderPipeline {
     ) {
         self.borrow_native_installed_poses()
             .consume_native_camera_conditions(id, graphics);
-    }
-    fn install_native_condition(
-        &mut self,
-        id: crate::game_logic::ObjectId,
-        index: u32,
-        world: Mat4,
-        sync_ms: u32,
-        graphics: &mut GraphicsSystem,
-    ) {
-        self.borrow_native_installed_poses()
-            .install_native_condition(id, index, world, sync_ms, graphics);
     }
 }
 
@@ -789,25 +779,6 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
 // These are the same dirty/consume phases used by the actual native receiver;
 // ownership stays with ObjectVisualState, independent of graphics allocation.
 impl ObjectVisualState {
-    /// Shared actual transform/support producer for display observers and an
-    /// immediate current-object camera query. It never constructs a Drawable.
-    pub(super) fn receive_native_source_transform(
-        &mut self,
-        source: &crate::presentation_frame::UnitRenderInput,
-    ) {
-        let Some(identity) = source.draw_playback_identity.as_ref() else {
-            return;
-        };
-        self.receive_native_transform_observations(
-            identity,
-            source.mesh_scale,
-            source.float_yaw,
-            source.float_pitch,
-            source.under_construction,
-            source.construction_percent,
-            source.max_height_above_position,
-        );
-    }
     pub(super) fn receive_native_transform_observations(
         &mut self,
         identity: &crate::assets::LiveDrawPlaybackIdentity,

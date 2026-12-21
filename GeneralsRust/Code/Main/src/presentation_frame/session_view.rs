@@ -100,6 +100,7 @@ impl SessionView {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn enqueue(
         &mut self,
         position: Vec3,
@@ -118,6 +119,7 @@ impl SessionView {
 }
 
 impl SessionViewImpulse {
+    #[cfg(test)]
     pub(crate) fn enqueue(
         &mut self,
         position: Vec3,

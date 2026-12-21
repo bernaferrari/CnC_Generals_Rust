@@ -156,6 +156,7 @@ impl ForwardPass {
     /// The live forward path uses
     /// [`Self::sample_bone_palette_for_item_with_model_resolver`] so a strict
     /// child mesh can retain a separately owned HMODEL palette source.
+    #[cfg(test)]
     pub(in super::super) fn sample_bone_palette_for_item(
         w3d_model: &crate::assets::W3DModel,
         item: &RenderItem,

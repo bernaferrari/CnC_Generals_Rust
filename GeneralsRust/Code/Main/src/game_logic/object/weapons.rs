@@ -596,6 +596,7 @@ impl Object {
     /// at reload start. Live host defers that refill until `ClipReloadTime`
     /// elapses so `ammo == 0` can still mark `RELOADING_CLIP`. Completing here
     /// matches leftover `Weapon::update` late refill + C++ `getStatus` READY.
+    #[cfg(test)]
     fn complete_elapsed_auto_reload_clips(&mut self, current_time: f32) -> bool {
         self.complete_elapsed_auto_reload_clips_with_optional_solo_set(current_time, None, None)
     }
@@ -2106,10 +2107,12 @@ impl Object {
 
     /// Specialized lanes already completed the one canonical tracker update.
     /// Apply only PER_SHOT re-arm and shared reload synchronization.
+    #[cfg(test)]
     pub(crate) fn finish_shot_after_specialized_tracker(&mut self) {
         self.finish_shot_engagement();
     }
 
+    #[cfg(test)]
     fn finish_shot_engagement(&mut self) {
         self.pre_attack_ready_at = 0.0;
         self.sync_shared_weapon_reload_with_optional_solo_set(None, None);

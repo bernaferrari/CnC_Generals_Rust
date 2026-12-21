@@ -90,6 +90,7 @@ pub(in crate::game_logic) enum StunContact {
     SettledRest,
 }
 impl Object {
+    #[cfg(test)]
     pub(in crate::game_logic) fn drive_standalone_contact<S, T>(
         &mut self,
         mut state: S,
@@ -459,6 +460,7 @@ impl Object {
         }
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn step_motion_contact(
         &mut self,
         state: MotionContact,
@@ -706,6 +708,7 @@ impl Object {
         }
         ContactStep::Complete(tail.bounced)
     }
+    #[cfg(test)]
     pub(in crate::game_logic) fn step_stun_contact(
         &mut self,
         state: StunContact,
@@ -872,6 +875,7 @@ impl Object {
             }
         }
     }
+    #[cfg(test)]
     pub(super) fn begin_contact_bounce(
         &mut self,
         old_y: f32,
@@ -985,6 +989,7 @@ impl Object {
 impl crate::game_logic::GameLogic {
     /// Drive one physics domain operation at its original call site. No object
     /// loan survives the synchronous score/onDie/Armor boundary.
+    #[cfg(test)]
     pub(in crate::game_logic) fn drive_owned_contact<S, T>(
         &mut self,
         id: ObjectId,

@@ -9,14 +9,6 @@ pub(super) use crate::presentation_frame::camera::projection::{
 pub(super) const DEFAULT_LOADING_PHASE: &str = "Loading assets...";
 pub(super) const SHELL_MENU_WINDOW_TITLE: &str = "Command & Conquer Generals Zero Hour";
 
-// Window names from ShellGameLoadScreen.wnd (C++ parity: winCreateFromScript)
-pub(super) const LOAD_SCREEN_ROOT: &str = "ShellGameLoadScreen.wnd:ParentShellGameLoadScreen";
-pub(super) const LOAD_SCREEN_PROGRESS: &str = "ShellGameLoadScreen.wnd:ProgressLoad";
-
-pub(super) fn pack_ui_mouse_data(x: i32, y: i32) -> u32 {
-    ((y as u32) << 16) | ((x as u32) & 0xFFFF)
-}
-
 pub(super) fn should_keep_logic_running_while_iconic(mode: GameMode) -> bool {
     matches!(
         mode,
@@ -28,11 +20,6 @@ pub(super) fn query_window_is_iconic(window: &HostWindow, fallback: bool) -> boo
     let size = window.inner_size();
     let zero_sized = size.width == 0 || size.height == 0;
     window.is_minimized().unwrap_or(fallback || zero_sized) || zero_sized
-}
-
-/// Window dimensions in the points used by WND layout, hit tests and tactical input.
-pub(super) fn logical_window_extent(window: &HostWindow) -> (u32, u32) {
-    logical_surface_extent(window.inner_size(), window.scale_factor())
 }
 
 /// Logical extent honoring headless offscreen targets created at exact
@@ -460,6 +447,7 @@ pub(crate) struct StartupNewGameDispatch {
     pub(crate) game_mode_code: i32,
     pub(crate) game_mode: GameMode,
     pub(crate) difficulty_code: i32,
+    #[allow(dead_code)] // Read by StartupNewGameDispatch unit tests verifying decoded difficulty.
     pub(crate) difficulty: GameDifficulty,
     pub(crate) rank_points: i32,
     pub(crate) max_fps: Option<i32>,
@@ -584,17 +572,6 @@ impl PendingWeaponCommand {
     pub(super) fn attacks_object_position(&self) -> bool {
         const ATTACK_OBJECTS_POSITION: u32 = 0x0000_1000;
         self.options & ATTACK_OBJECTS_POSITION != 0
-    }
-    /// C++ `ALLOW_MINE_TARGET` (`Command.h` bit 11).
-    pub(super) fn allows_mine_target(&self) -> bool {
-        const ALLOW_MINE_TARGET: u32 = 0x0000_0800;
-        self.options & ALLOW_MINE_TARGET != 0
-    }
-
-    /// C++ `ALLOW_SHRUBBERY_TARGET` (`Command.h` bit 4).
-    pub(super) fn allows_shrubbery_target(&self) -> bool {
-        const ALLOW_SHRUBBERY_TARGET: u32 = 0x0000_0010;
-        self.options & ALLOW_SHRUBBERY_TARGET != 0
     }
 }
 
@@ -924,7 +901,6 @@ pub struct CnCGameEngine {
     pub(crate) application_assets: Arc<std::sync::Mutex<crate::assets::manager::AssetManager>>,
     /// Native subsystems share this engine's lifetime and are updated in C++ order.
     pub(crate) subsystem_manager: crate::subsystem_manager::SubsystemManager,
-    pub(crate) camera_rule_base: game_engine::common::ini::ini_game_data::CameraContentRules,
     pub(crate) window: Arc<HostWindow>,
     #[cfg(gpui_menu_native)]
     pub(super) gpui_menu: Option<super::gpui_menu_host::GpuiMenuHost>,
@@ -973,7 +949,6 @@ pub struct CnCGameEngine {
     pub(crate) startup_stall_events: u32,
     pub(crate) startup_max_stall_duration: Duration,
     pub(crate) startup_health_summary_logged: bool,
-    pub(crate) last_caustic_warmup_attempt: Option<Instant>,
     pub(crate) loading_overlay_active: bool,
     #[cfg(feature = "game_client")]
     pub(crate) active_load_screen: Option<game_client::gui::load_screen::LoadScreenKind>,
@@ -1323,7 +1298,6 @@ pub struct CnCGameEngine {
     pub(crate) runtime_host_pending_capture: bool,
 
     // Model loading state
-    pub(crate) models_loaded: bool,
     pub(crate) pending_shell_model_prewarm: VecDeque<String>,
     pub(crate) menu_enter_frame: Option<u64>,
     pub(crate) shell_ui_enqueued_frame: Option<u64>,
@@ -1442,77 +1416,6 @@ pub(crate) struct StartupCameraDefaults {
     pub(crate) yaw_degrees: f32,
     pub(crate) camera_height: f32,
     pub(crate) max_camera_height: f32,
-}
-
-#[cfg(feature = "game_client")]
-pub(super) struct RegisteredGameClientBridge {
-    pub(crate) client: crate::subsystem_manager::GameClientSubsystem,
-    pub(crate) active: bool,
-    pub(crate) state: SubsystemState,
-}
-
-#[cfg(feature = "game_client")]
-impl RegisteredGameClientBridge {
-    pub(super) fn new() -> SubsystemResult<Self> {
-        Ok(Self {
-            client: crate::subsystem_manager::GameClientSubsystem::new(),
-            active: true,
-            state: SubsystemState::Uninitialized,
-        })
-    }
-}
-
-#[cfg(feature = "game_client")]
-impl GameClientInterface for RegisteredGameClientBridge {
-    fn init(&mut self) -> SubsystemResult<()> {
-        self.state = SubsystemState::Initializing;
-        self.client
-            .init()
-            .map_err(|err| SubsystemError::InitializationFailed(err.to_string()))?;
-        self.state = SubsystemState::Running;
-        Ok(())
-    }
-
-    fn update(&mut self, delta_time: std::time::Duration) -> SubsystemResult<()> {
-        self.client
-            .update(delta_time.as_secs_f32())
-            .map_err(|err| SubsystemError::UpdateFailed(err.to_string()))
-    }
-
-    fn render(&mut self) -> SubsystemResult<()> {
-        // Rendering is owned by the Main runtime event loop.
-        Ok(())
-    }
-
-    fn reset(&mut self) -> SubsystemResult<()> {
-        self.client
-            .reset()
-            .map_err(|err| SubsystemError::OperationFailed(err.to_string()))?;
-        self.state = SubsystemState::Running;
-        Ok(())
-    }
-
-    fn shutdown(&mut self) -> SubsystemResult<()> {
-        self.state = SubsystemState::ShuttingDown;
-        self.client
-            .shutdown()
-            .map_err(|err| SubsystemError::OperationFailed(err.to_string()))?;
-        self.active = false;
-        self.state = SubsystemState::Shutdown;
-        Ok(())
-    }
-
-    fn get_state(&self) -> SubsystemState {
-        self.state
-    }
-
-    fn is_active(&self) -> bool {
-        self.active
-    }
-
-    fn set_active(&mut self, active: bool) {
-        self.active = active;
-    }
 }
 
 #[cfg(feature = "game_client")]

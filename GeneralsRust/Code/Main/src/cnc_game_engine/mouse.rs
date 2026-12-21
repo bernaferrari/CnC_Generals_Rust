@@ -16,6 +16,7 @@ const LOOKAT_MMB_CLICK_PIXEL_OFFSET: f32 = 5.0;
 /// C++ `LookAtXlat.cpp:298` `const Real FACTOR = 0.01f`.
 const LOOKAT_MMB_YAW_FACTOR: f32 = 0.01;
 /// C++ `View.cpp` / `W3DView` default pitch when GameData CameraPitch is ~0.
+#[cfg(test)]
 pub(super) const LOOKAT_DEFAULT_PITCH_DEG: f32 = 37.5;
 /// C++ `LookAtXlat.cpp:45` `edgeScrollSize`.
 pub(super) const EDGE_SCROLL_SIZE: f32 = 3.0;
@@ -28,13 +29,17 @@ pub(super) const PATHFIND_CELL_SIZE_F: f32 = 10.0;
 const SCROLL_RESOLUTION: f32 = 250.0;
 
 /// C++ CameraShakerSystem axis caps (radians).
+#[cfg(test)]
 pub(super) const SHAKE_AXIS_PITCH: f32 = 7.5 * std::f32::consts::PI / 180.0;
+#[cfg(test)]
 pub(super) const SHAKE_AXIS_YAW: f32 = 15.0 * std::f32::consts::PI / 180.0;
+#[cfg(test)]
 pub(super) const SHAKE_AXIS_ROLL: f32 = 5.0 * std::f32::consts::PI / 180.0;
-/// C++ `camerashakesystem.cpp` MIN/MAX/END omega (radians/s). 12.5-15Hz → 1Hz.
+/// C++ `camerashakesystem.cpp` MIN/MAX omega (radians/s). 12.5-15Hz.
+#[cfg(test)]
 pub(super) const SHAKE_MIN_OMEGA: f32 = 12.5 * std::f32::consts::TAU;
+#[cfg(test)]
 pub(super) const SHAKE_MAX_OMEGA: f32 = 15.0 * std::f32::consts::TAU;
-pub(super) const SHAKE_END_OMEGA: f32 = std::f32::consts::TAU;
 
 /// C++ `Mouse.cpp` `m_dragTolerance` default / leftover `selection_xlat.rs` `DRAG_TOLERANCE`.
 const MODERN_ZOOM_LIMIT: f32 = 2.5;
@@ -83,18 +88,6 @@ pub(super) enum ScriptedCameraPlayerCancel {
 }
 
 impl ScriptedCameraPlayerCancel {
-    pub(super) fn cancels_move(self) -> bool {
-        matches!(self, Self::Set | Self::LookAt)
-    }
-
-    pub(super) fn cancels_set(self) -> bool {
-        matches!(self, Self::Set)
-    }
-
-    pub(super) fn cancels_rotate(self) -> bool {
-        matches!(self, Self::Set | Self::LookAt)
-    }
-
     fn raise(self, next: Self) -> Self {
         match (self, next) {
             (Self::Set, _) | (_, Self::Set) => Self::Set,
@@ -213,6 +206,7 @@ impl LookAtContinuation {
     }
 }
 
+#[cfg(test)]
 pub fn height_after_zoom_steps(
     current_hag: f32,
     steps: f32,
@@ -230,6 +224,7 @@ pub fn height_after_zoom_steps(
 
 /// C++ `W3DView::setDefaultView`: `m_maxHeightAboveGround = GlobalData.max * scale`,
 /// floored to `m_minHeightAboveGround`. Wheel / settle use that View max.
+#[cfg(test)]
 pub fn live_view_height_clamp(min_h: f32, max_h: f32, script_max_height_scale: f32) -> (f32, f32) {
     let scale = if script_max_height_scale.is_finite() {
         script_max_height_scale.max(0.0)
@@ -372,6 +367,7 @@ fn lookat_scroll_world_delta(
 }
 
 /// Full-display adapter for the shared C++ integer constraint-pick operation.
+#[cfg(test)]
 pub(super) fn w3d_camera_constraint_offset(
     view: Mat4,
     projection: Mat4,
@@ -494,6 +490,7 @@ fn lookat_keyboard_rotate_delta(speed: f32, dt: f32, logic_fps: f32) -> f32 {
     speed * scroll_dt * logic_fps
 }
 
+#[cfg(test)]
 pub(crate) fn lookat_view_slot(key: NamedKey) -> Option<usize> {
     match key {
         NamedKey::F1 => Some(0),
@@ -658,6 +655,7 @@ fn placement_screen_drag_exceeds_threshold(dx: f32, dy: f32) -> bool {
 
 /// C++ `MetaEvent.cpp:601-608`: the release region is built from two integer
 /// client pixels. A click below tolerance collapses to its upper-left corner.
+#[cfg(test)]
 fn left_release_region(down: (f32, f32), up: (f32, f32)) -> (Vec2, Vec2) {
     left_release_with_threshold(down, up, host_mouse_drag_tolerance_px())
 }
@@ -676,6 +674,7 @@ fn left_release_with_threshold(down: (f32,f32), up: (f32,f32), tolerance: f32) -
 
 /// C++ `SelectionXlat.cpp:399-418` latches area selection on a raw cursor
 /// update and keeps it active until release, even when the cursor returns.
+#[cfg(test)]
 fn track_area_selection_motion(
     release: LeftMouseReleaseBehavior,
     anchor: (f32, f32),

@@ -80,6 +80,7 @@ struct FrozenGlobalLights {
     infantry_scale: f32,
 }
 
+#[cfg(test)]
 fn infantry_light_scale_for(global_data: &AuthoredGlobalData, time_index: usize) -> f32 {
     // C++ W3DScene.cpp:856-860 — script override wins when not -1.
     if global_data.script_override_infantry_light_scale != -1.0 {
@@ -93,6 +94,7 @@ fn infantry_light_scale_for(global_data: &AuthoredGlobalData, time_index: usize)
     }
 }
 
+#[cfg(test)]
 fn freeze_all_game_data_lighting(global_data: &AuthoredGlobalData) -> Option<FrozenGlobalLights> {
     let time_index = match global_data.time_of_day {
         TimeOfDay::Invalid => return None,
@@ -127,6 +129,7 @@ fn freeze_all_game_data_lighting(global_data: &AuthoredGlobalData) -> Option<Fro
 /// time of day. Unknown/invalid time-of-day state is deliberately omitted:
 /// callers preserve any explicit map metadata rather than inventing a name or
 /// time-based lighting fallback.
+#[cfg(test)]
 pub(crate) fn freeze_primary_game_data_lighting(
     global_data: &AuthoredGlobalData,
 ) -> Option<(

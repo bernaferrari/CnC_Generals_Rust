@@ -312,6 +312,7 @@ pub fn transition_event_for_damage(
 
 /// C++ `TransitionDamageFX::onBodyDamageStateChange` — always destroy old
 /// state's particle systems; create new ones only when `IS_CONDITION_WORSE`.
+#[cfg(test)]
 pub fn on_body_damage_state_change(
     data: &HostTransitionDamageFxData,
     old_state: BodyDamageType,
@@ -825,8 +826,6 @@ pub struct HostDamageFxVictim {
     pub name: String,
     pub id: u32,
     pub vet: usize,
-    /// Host Y-up world position (C++ `damageSource->getPosition()`).
-    pub pos: glam::Vec3,
 }
 
 /// C++ `source ? source->getVeterancyLevel() : LEVEL_REGULAR` (Rookie = 0).
@@ -844,7 +843,6 @@ pub fn snapshot_damage_fx_source(obj: &crate::game_logic::Object) -> HostDamageF
         name: obj.template_name.clone(),
         id: obj.id.0,
         vet: veterancy_to_damage_fx_level(obj.experience.level),
-        pos: obj.get_position(),
     }
 }
 

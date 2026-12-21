@@ -2,6 +2,7 @@
 use super::*;
 use glam::Mat4;
 impl SessionView {
+    #[cfg(test)]
     pub(crate) fn commit_native_slave_world(&mut self, camera_world: Mat4) -> bool {
         self.camera
             .commit_native_slave_world(&mut self.target, camera_world)
