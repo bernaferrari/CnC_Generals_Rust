@@ -375,6 +375,7 @@ fn direct_archive_bad_terrain_companion_preserves_running_foreign_world() {
                     preferred_height: 0,
                 },
             );
+            let map_source = SaveMapSource::capture(&source, &mut info).unwrap();
             manager
                 .save_to_file(
                     &manager.get_save_path("invalid_tail"),
@@ -385,7 +386,7 @@ fn direct_archive_bad_terrain_companion_preserves_running_foreign_world() {
                     None,
                     SAVED_GAME_MODE_SINGLE_PLAYER,
                     &game_engine::System::CampaignManagerXferState::default(),
-                    MapAdmissionIntent::Authored,
+                    map_source,
                 )
                 .unwrap();
             let mut running = file_backed_world(&directory.path().join("foreign.map"), 90);

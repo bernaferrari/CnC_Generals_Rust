@@ -29,7 +29,7 @@ fn archive(
             None,
             SAVED_GAME_MODE_SINGLE_PLAYER,
             &game_engine::System::CampaignManagerXferState::default(),
-            MapAdmissionIntent::Authored,
+            SaveMapSource { intent: MapAdmissionIntent::Authored, file: None },
         )
         .unwrap();
     let archive = std::fs::read(&path).unwrap();

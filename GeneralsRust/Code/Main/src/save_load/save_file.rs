@@ -176,11 +176,46 @@ fn encode_existing_save(archive: &SaveArchive) -> SaveLoadResult<Vec<u8>> {
     })
 }
 
+// Admission and embedding are independent. A missing authored map still
+// requires admission, and a mapless snapshot can carry an explicit file.
+struct SaveMapSource {
+    intent: MapAdmissionIntent,
+    file: Option<(PathBuf, Vec<u8>)>,
+}
+
+impl SaveMapSource {
+    fn capture(world: &GameLogic, info: &mut SaveGameInfo) -> SaveLoadResult<Self> {
+        use crate::game_logic::script_loader;
+        let intent = if world.map_definition_source.is_some() {
+            info.map_name = world.get_current_map_name().to_owned();
+            MapAdmissionIntent::Authored
+        } else {
+            MapAdmissionIntent::Mapless
+        };
+        let name = &info.map_name;
+        if info.save_type == SaveFileType::Mission || name.is_empty() {
+            return Ok(Self { intent, file: None });
+        }
+        // GameStateMap.cpp:59 reads through the same mounts as the running map.
+        let file = if let Some(assets) = world.application_assets() {
+            let mut assets = crate::lock_or_recover(&assets);
+            script_loader::read_owned_map_source(assets.archive_file_system_mut(), name)
+        } else {
+            world.with_own_services(|| script_loader::read_map_source(name))
+        }
+        .map_err(|err| {
+            SaveLoadError::Serialization(format!("cannot read map '{name}' for save: {err}"))
+        })?;
+        Ok(Self { intent, file })
+    }
+}
+
 fn capture_save_map_archive(
     save_info: &SaveGameInfo,
     save_directory: &Path,
     source: Option<&game_engine::common::system::skirmish_game_info::SkirmishGameInfo>,
     game_mode: i32,
+    map_source: Option<(PathBuf, Vec<u8>)>,
 ) -> SaveMapArchive {
     let mut leaf = map_leaf_name(&save_info.map_name);
     let pristine_source = save_info
@@ -192,24 +227,20 @@ fn capture_save_map_archive(
         .to_string();
     let portable_pristine =
         super::map_paths::to_portable(pristine_source, save_directory, &user_data);
-    let mut map_bytes = Vec::new();
-    if !save_info.map_name.is_empty() {
-        if let Some(path) = crate::game_logic::script_loader::find_map_file(&save_info.map_name) {
-            map_bytes = std::fs::read(&path).unwrap_or_default();
-            if !map_bytes.is_empty()
-                && !is_archived_map_leaf(&leaf)
-                && let Some(resolved_leaf) = path.file_name().and_then(std::ffi::OsStr::to_str)
-                && is_archived_map_leaf(resolved_leaf)
-            {
-                leaf = resolved_leaf.to_owned();
+    let map_bytes = match map_source {
+        Some((path, bytes)) => {
+            if !is_archived_map_leaf(&leaf) {
+                leaf = path
+                    .file_name()
+                    .and_then(std::ffi::OsStr::to_str)
+                    .filter(|name| is_archived_map_leaf(name))
+                    .unwrap_or("embedded.map")
+                    .to_owned();
             }
-        } else if Path::new(&save_info.map_name).is_file() {
-            map_bytes = std::fs::read(&save_info.map_name).unwrap_or_default();
+            bytes
         }
-    }
-    if !map_bytes.is_empty() && !is_archived_map_leaf(&leaf) {
-        leaf = "embedded.map".to_owned();
-    }
+        None => Vec::new(),
+    };
     let source_game_info = source.map(|source| {
         let mut source = source.clone();
         source.map_name =
@@ -675,14 +706,7 @@ impl SaveFileManager {
         if effective_info.pristine_map_name.is_none() {
             effective_info.pristine_map_name = game_logic.map_definition_source.clone();
         }
-        // The owner, not a UI label or filesystem lookup, determines whether
-        // this archive needs an authored map on admission.
-        let map_intent = if game_logic.map_definition_source.is_some() {
-            effective_info.map_name = game_logic.get_current_map_name().to_owned();
-            MapAdmissionIntent::Authored
-        } else {
-            MapAdmissionIntent::Mapless
-        };
+        let map_source = SaveMapSource::capture(game_logic, &mut effective_info)?;
         #[cfg(feature = "game_client")]
         let (native_water, tree_records) = match terrain {
             Some(visual) => (Some(visual.capture_water_state()), visual.capture_tree_records()),
@@ -706,7 +730,7 @@ impl SaveFileManager {
             particle_system_archive.as_ref(),
             encode_saved_game_mode(game_logic.game_mode()),
             &campaign_state,
-            map_intent,
+            map_source,
         )?;
 
         // C++ GameState::saveGame never deletes existing saves.
@@ -1020,7 +1044,7 @@ impl SaveFileManager {
         particle_system_archive: Option<&generals_particles::archive::ParticleSystemManagerArchive>,
         supplied_game_mode: i32,
         campaign_state: &game_engine::System::CampaignManagerXferState,
-        map_intent: MapAdmissionIntent,
+        source: SaveMapSource,
     ) -> SaveLoadResult<()> {
         let mut normalized_save_info = save_info.clone();
         normalized_save_info.display_name = cpp_display_label(&normalized_save_info);
@@ -1059,6 +1083,7 @@ impl SaveFileManager {
                 &self.save_directory,
                 source_game_info.as_ref(),
                 mode,
+                source.file,
             ));
             world_snapshot
         };
@@ -1067,7 +1092,7 @@ impl SaveFileManager {
             save_info,
             snapshot,
             campaign_state: Some(campaign_state),
-            map_admission_intent: map_intent,
+            map_admission_intent: source.intent,
             saved_game_mode,
             game_client_archive: client_archive,
             terrain_visual_archive,

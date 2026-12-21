@@ -207,7 +207,7 @@ fn mapless_bad_companion_and_late_snapshot_failure_preserve_live_grid_factory_an
                         None,
                         SAVED_GAME_MODE_NONE,
                         &game_engine::System::CampaignManagerXferState::default(),
-                        MapAdmissionIntent::Mapless,
+                        SaveMapSource { intent: MapAdmissionIntent::Mapless, file: None },
                     )
                     .unwrap();
                 let error = manager

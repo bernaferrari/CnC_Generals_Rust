@@ -193,6 +193,13 @@ pub fn inspect_map_chunks_from_chunky(chunky: &ChunkyMap) -> Option<Vec<String>>
 
 /// Load and decompress a chunky map file, returning metadata for further parsing.
 pub fn load_chunky_map(map_name: &str) -> LoaderResult<Option<ChunkyMap>> {
+    read_map_source(map_name)?
+        .map(|(path, bytes)| decode_map_bytes(path, bytes))
+        .transpose()
+}
+
+// GameStateMap saves the original stream, including any map compression.
+pub(crate) fn read_map_source(map_name: &str) -> LoaderResult<Option<(PathBuf, Vec<u8>)>> {
     let Some(path) = locate_map_file(map_name) else {
         return Ok(None);
     };
@@ -203,7 +210,7 @@ pub fn load_chunky_map(map_name: &str) -> LoaderResult<Option<ChunkyMap>> {
             path.display()
         ))
     })?;
-    decode_map_bytes(path, raw_bytes).map(Some)
+    Ok(Some((path, raw_bytes)))
 }
 
 fn decode_map_bytes(path: PathBuf, raw_bytes: Vec<u8>) -> LoaderResult<ChunkyMap> {
@@ -262,6 +269,15 @@ pub(crate) fn load_owned_chunky_map(
     filesystem: &mut crate::assets::archive::ArchiveFileSystem,
     map_name: &str,
 ) -> LoaderResult<Option<ChunkyMap>> {
+    read_owned_map_source(filesystem, map_name)?
+        .map(|(path, bytes)| decode_map_bytes(path, bytes))
+        .transpose()
+}
+
+pub(crate) fn read_owned_map_source(
+    filesystem: &mut crate::assets::archive::ArchiveFileSystem,
+    map_name: &str,
+) -> LoaderResult<Option<(PathBuf, Vec<u8>)>> {
     for candidate in owned_map_candidates(map_name) {
         let filename = candidate.to_string_lossy();
         let bytes = filesystem
@@ -270,7 +286,7 @@ pub(crate) fn load_owned_chunky_map(
                 "Failed to read map '{}': {error}", candidate.display()
             )))?;
         if let Some(bytes) = bytes {
-            return decode_map_bytes(candidate, bytes).map(Some);
+            return Ok(Some((candidate, bytes)));
         }
     }
     Ok(None)

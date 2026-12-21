@@ -8,11 +8,7 @@ use crate::game_logic::{GameLogic, GameMode, Player, Team};
 use crate::save_load::{GameDifficulty, SaveFileManager, SaveFileType};
 use std::time::SystemTime;
 
-fn retail_map_path_for_test() -> String {
-    crate::game_logic::script_loader::find_map_file("Lone Eagle")
-        .expect("licensed Lone Eagle map required for staged restore acceptance");
-    "Lone Eagle".to_string()
-}
+use crate::fixture_content::retail_lone_eagle as retail_map_path_for_test;
 
 // GameStateMap restores resolved initial participants before loading map sides.
 // Admit a real native configuration once instead of guessing a source roster
@@ -286,7 +282,6 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
         "staged_restore_requires_the_saved_retail_map_before_snapshot_restore",
         || {
             let map_name = retail_map_path_for_test();
-
             let temp = tempfile::tempdir().expect("temporary save directory");
             let mut saves = SaveFileManager::with_save_directory(temp.path());
             saves.init().expect("initialize temporary save directory");
@@ -468,13 +463,18 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
                 "restore map overrides must not mutate the source session catalog"
             );
             let extracted_map = std::path::Path::new(&restored.info.map_name);
-            let expected_leaf = format!("{map_name}.map");
+            let expected_leaf = map_name.rsplit(['/', '\\']).next().unwrap();
             assert_eq!(
                 extracted_map.file_name().and_then(|name| name.to_str()),
-                Some(expected_leaf.as_str()),
+                Some(expected_leaf),
                 "C++ GameStateMap.cpp:248-251 extracts the embedded map under the leaf of the resolved map file, extension included; clearScratchPadMaps only reclaims *.map scratch leaves"
             );
-            assert!(extracted_map.exists(), "the saved map must exist on disk");
+            assert_eq!(extracted_map.parent(), Some(temp.path()));
+            let (_, bytes) = source
+                .with_own_services(|| crate::game_logic::script_loader::read_map_source(&map_name))
+                .expect("read original map")
+                .expect("retail source still mounted");
+            assert!(std::fs::read(extracted_map).expect("read extracted map") == bytes);
             assert_eq!(
                 restored.shroud, expected_shroud,
                 "staged restore must carry exact saved FOW rather than map-start reveals"
