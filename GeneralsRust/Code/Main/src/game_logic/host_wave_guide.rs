@@ -73,7 +73,7 @@ pub fn wave_shape_world_points(pos_x: f32, pos_z: f32, facing: f32) -> Vec<(f32,
 
 #[inline]
 pub fn ms_to_frames(ms: u32) -> u32 {
-    ((ms as f32) * WAVE_GUIDE_LOGIC_FPS / 1000.0).round() as u32
+    crate::game_logic::host_types::host_ms_to_frames_round_mul(ms)
 }
 
 pub fn wave_speed_per_frame() -> f32 {

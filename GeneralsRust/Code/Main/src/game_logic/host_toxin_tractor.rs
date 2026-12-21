@@ -349,11 +349,7 @@ pub fn anthrax_tier_from_flags(
 /// Convert msec residual → logic frames @ 30 FPS (ceil for non-integer like Delay 40ms).
 #[cfg(test)]
 pub fn toxin_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    let frames = (ms as f32) * TOXIN_LOGIC_FPS / 1000.0;
-    frames.ceil() as u32
+    crate::game_logic::host_types::host_ms_to_frames_ceil_mul(ms)
 }
 
 /// Primary stream damage residual (salvage + anthrax tier).

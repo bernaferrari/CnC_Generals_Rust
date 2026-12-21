@@ -83,10 +83,7 @@ pub const AVENGER_PDL_SCAN_RANGE: f32 = 200.0;
 /// C++ ConvertDurationFromMsecsToFrames + REAL_TO_INT_CEIL (ActiveBody.cpp:463-464).
 #[cfg(test)]
 pub fn avenger_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * AVENGER_LOGIC_FPS / 1000.0).ceil() as u32
+    crate::game_logic::host_types::host_ms_to_frames_ceil_mul(ms)
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

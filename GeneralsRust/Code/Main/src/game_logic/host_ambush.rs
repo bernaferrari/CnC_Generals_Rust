@@ -617,10 +617,7 @@ pub const AMBUSH_FADE_IN: bool = true;
 /// Convert residual msec → logic frames @ 30 FPS (round half-up).
 #[cfg(test)]
 pub fn ambush_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * AMBUSH_LOGIC_FPS / 1000.0).round() as u32
+    crate::game_logic::host_types::host_ms_to_frames_round_mul(ms)
 }
 
 #[cfg(test)]

@@ -85,10 +85,7 @@ pub const TECHNICAL_BUILD_TIME_FRAMES: u32 = 150;
 /// Convert residual milliseconds to logic frames @ 30 FPS.
 #[cfg(test)]
 pub fn technical_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) / (1000.0 / TECHNICAL_LOGIC_FPS)).round() as u32
+    crate::game_logic::host_types::host_ms_to_frames_round_div(ms)
 }
 
 /// Multi-weapon salvage residual tier (WEAPONSET_CRATEUPGRADE).

@@ -91,10 +91,7 @@ pub const BUNKER_BUSTER_DETONATION_FX: &str =
 /// Convert residual milliseconds to logic frames @ 30 FPS (round half-up).
 #[cfg(test)]
 pub fn bunker_buster_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * BUNKER_BUSTER_LOGIC_FPS / 1000.0).round() as u32
+    crate::game_logic::host_types::host_ms_to_frames_round_mul(ms)
 }
 
 /// C++ `parseDurationUnsignedInt(571)` crash-through cadence in logic frames.

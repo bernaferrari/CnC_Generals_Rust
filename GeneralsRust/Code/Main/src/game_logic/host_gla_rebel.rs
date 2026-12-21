@@ -64,10 +64,7 @@ pub const REBEL_CAPTURE_AWARD_XP: u32 = 12;
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 #[cfg(test)]
 pub fn rebel_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * REBEL_LOGIC_FPS / 1000.0).round() as u32
+    crate::game_logic::host_types::host_ms_to_frames_round_mul(ms)
 }
 
 /// Whether template is a residual GLA Rebel infantry.

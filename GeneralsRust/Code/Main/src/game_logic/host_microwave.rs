@@ -62,10 +62,7 @@ pub const MICROWAVE_DISABLE_AUDIO: &str = "MicrowaveWeaponLoop";
 /// Convert msec residual → logic frames @ 30 FPS (ceil).
 #[cfg(test)]
 pub fn microwave_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * MICROWAVE_LOGIC_FPS / 1000.0).ceil() as u32
+    crate::game_logic::host_types::host_ms_to_frames_ceil_mul(ms)
 }
 
 /// Whether template is a residual Microwave Tank source.

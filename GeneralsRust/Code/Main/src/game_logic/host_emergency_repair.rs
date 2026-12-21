@@ -75,10 +75,7 @@ pub const EMERGENCY_REPAIR_MARKER_DELETION_LIFETIME_FRAMES: u32 = 0;
 /// Convert msec residual → logic frames @ 30 FPS (C++ parseDurationUnsignedInt ceil).
 #[cfg(test)]
 pub fn emergency_repair_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * (EMERGENCY_REPAIR_LOGIC_FPS / 1000.0)).ceil() as u32
+    crate::game_logic::host_types::host_ms_to_frames_ceil_pre_mul(ms)
 }
 
 /// Residual Emergency Repair science tier → HealingAmount.

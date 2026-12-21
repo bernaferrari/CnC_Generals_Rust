@@ -182,10 +182,7 @@ impl PropagandaTowerRules {
 /// Convert msec residual → logic frames @ 30 FPS (C++ parseDurationUnsignedInt ceil).
 #[cfg(test)]
 pub fn propaganda_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * (PROPAGANDA_LOGIC_FPS / 1000.0)).ceil() as u32
+    crate::game_logic::host_types::host_ms_to_frames_ceil_pre_mul(ms)
 }
 
 /// Whether template is a residual propaganda / speaker tower source.

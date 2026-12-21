@@ -74,10 +74,7 @@ pub const STEALTH_JET_MISSILE_KILL_SELF_DELAY_FRAMES: u32 = 60;
 /// Convert msec residual → logic frames @ 30 FPS.
 #[cfg(test)]
 pub fn stealth_fighter_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * STEALTH_FIGHTER_LOGIC_FPS / 1000.0).round() as u32
+    crate::game_logic::host_types::host_ms_to_frames_round_mul(ms)
 }
 
 /// Normalize science / template identity (alphanumeric lower).

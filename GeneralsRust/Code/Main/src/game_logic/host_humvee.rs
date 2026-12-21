@@ -229,10 +229,7 @@ pub const HUMVEE_LOCOMOTOR_SPEED: f32 = 60.0;
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 #[cfg(test)]
 pub fn humvee_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) / (1000.0 / HUMVEE_LOGIC_FPS)).round() as u32
+    crate::game_logic::host_types::host_ms_to_frames_round_div(ms)
 }
 
 /// Whether template is a residual America Humvee.

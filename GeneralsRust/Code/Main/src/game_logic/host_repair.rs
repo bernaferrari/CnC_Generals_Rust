@@ -294,10 +294,7 @@ pub const TECH_REPAIR_PAD_TEMPLATE: &str = "TechRepairPad";
 /// Convert msec residual → logic frames @ 30 FPS (C++ parseDurationUnsignedInt ceil).
 #[cfg(test)]
 pub fn repair_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * (REPAIR_LOGIC_FPS / 1000.0)).ceil() as u32
+    crate::game_logic::host_types::host_ms_to_frames_ceil_pre_mul(ms)
 }
 
 /// Dozer structure-repair residual HP/sec from RepairHealthPercentPerSecond.

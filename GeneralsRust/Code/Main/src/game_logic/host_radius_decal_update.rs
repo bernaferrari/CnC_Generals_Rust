@@ -68,7 +68,7 @@ pub const ANTHRAX_BOMB_DECAL_TEXTURE: &str = "SCCAnthraxBomb_GLA";
 pub const ANTHRAX_BOMB_DECAL_COLOR: u32 = 0xFF21_FF43;
 
 pub fn radius_decal_ms_to_frames(ms: u32) -> u32 {
-    ((ms as f32) * RADIUS_DECAL_LOGIC_FPS / 1000.0).round() as u32
+    crate::game_logic::host_types::host_ms_to_frames_round_mul(ms)
 }
 
 /// Template residual for a delivery decal.
