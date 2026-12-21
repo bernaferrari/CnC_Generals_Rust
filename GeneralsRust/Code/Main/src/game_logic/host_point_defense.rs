@@ -128,7 +128,7 @@ pub fn pdl_ms_to_frames(ms: u32) -> u32 {
 /// Whether template is a residual King Raptor (Air Force General jet with PDL).
 ///
 /// Retail: only `AirF_AmericaJetRaptor` has PointDefenseLaserUpdate — regular
-/// `AmericaJetRaptor` does **not**. Fail-closed name residual.
+/// `AmericaJetRaptor` does **not**.
 pub fn is_king_raptor_carrier(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {
@@ -148,7 +148,7 @@ pub fn is_king_raptor_carrier(template_name: &str) -> bool {
         return false;
     }
     // Air Force General King Raptor: AirF_AmericaJetRaptor / AirF_*Raptor*
-    // Fail-closed: regular AmericaJetRaptor (no AirF_ prefix) is NOT a PDL carrier.
+    // Regular AmericaJetRaptor (no AirF_ prefix) is NOT a PDL carrier.
     if n.starts_with("airf_") && n.contains("raptor") {
         return true;
     }
@@ -158,7 +158,7 @@ pub fn is_king_raptor_carrier(template_name: &str) -> bool {
 /// Whether template is residual Air Force Combat Chinook with PointDefenseLaser.
 ///
 /// Retail: only `AirF_AmericaVehicleChinook` has PDL — vanilla `AmericaVehicleChinook`
-/// does **not**. Fail-closed name residual.
+/// does **not**.
 pub fn is_combat_chinook_pdl_carrier(template_name: &str) -> bool {
     crate::game_logic::host_combat_chinook::is_combat_chinook_template(template_name)
 }
@@ -194,7 +194,6 @@ pub(crate) fn authored_modules(object: &crate::game_logic::Object) -> Vec<PointD
 /// Whether template is a residual PointDefenseLaser carrier
 /// (Paladin / Avenger / King Raptor / Combat Chinook).
 ///
-/// Fail-closed: name residual (not full INI PointDefenseLaserUpdate module matrix).
 pub fn is_point_defense_carrier(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     // Explicit residual test names.
@@ -289,8 +288,7 @@ pub fn pdl_scan_rate_frames(template_name: &str) -> u32 {
 }
 
 ///
-/// Fail-closed: constant exposed for residual math; full C++ velocity seeker
-/// not simulated in host intercept destroy path.
+/// Constant exposed for residual math.
 #[cfg(test)]
 pub fn pdl_velocity_predict(template_name: &str) -> f32 {
     if is_combat_chinook_pdl_carrier(template_name) {
@@ -351,7 +349,7 @@ pub fn pdl_has_secondary_infantry(template_name: &str) -> bool {
 /// Whether residual target is a primary intercept candidate (missile / projectile).
 ///
 /// Retail PrimaryTargetTypes = BALLISTIC_MISSILE SMALL_MISSILE.
-/// Fail-closed: KindOf::Projectile + name residual (missile/rocket/scud/tomahawk).
+/// KindOf::Projectile + name residual (missile/rocket/scud/tomahawk).
 #[cfg(test)]
 pub fn is_primary_intercept_target(
     is_projectile_kind: bool,
@@ -458,7 +456,7 @@ mod tests {
         assert!(is_point_defense_carrier("AirF_AmericaVehicleChinook"));
         assert!(is_point_defense_carrier("TestCombatChinook"));
         assert!(is_combat_chinook_pdl_carrier("AirF_AmericaVehicleChinook"));
-        // Regular Raptor / vanilla Chinook have no PDL modules — fail-closed.
+        // Regular Raptor / vanilla Chinook have no PDL modules.
         assert!(!is_point_defense_carrier("AmericaJetRaptor"));
         assert!(!is_king_raptor_carrier("AmericaJetRaptor"));
         assert!(!is_point_defense_carrier("AmericaVehicleChinook"));

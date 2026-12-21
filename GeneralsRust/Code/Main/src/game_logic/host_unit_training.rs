@@ -18,11 +18,6 @@
 //! - Free unit residual: free always-Veteran path (no ScienceRequired) for
 //!   USA Pilot + SCIENCE_GattlingTankTraining science residual (StartingLevel
 //! - America AdvancedTraining ExperienceScalarUpgrade AddXPScalar **1.0** residual
-//!
-//! - Not full PrerequisiteSciences rank tree / control-bar science visibility
-//! - Not full IsTrainable / experience tracker exclusive module matrix
-//! - Not full SCIENCE_GattlingTankTraining → stock Gattling module wire
-//! - Not network science / veterancy replication (network deferred)
 
 use super::VeterancyLevel;
 use serde::{Deserialize, Serialize};
@@ -204,7 +199,6 @@ pub fn unit_training_level_for_object(
 
 /// Resolve residual starting level for a template given player sciences.
 ///
-/// Fail-closed: name residual + science match only (not full INI module matrix).
 pub fn unit_training_level_for_template(
     template_name: &str,
     unlocked_sciences: &[String],
@@ -391,7 +385,7 @@ pub fn veterancy_weapon_set_condition(level: VeterancyLevel) -> Option<&'static 
 
 /// Authored WeaponTemplateSet slots whose Conditions include this rank.
 ///
-/// Fail-closed: missing asset manager / no matching row → None (keep current set).
+/// Missing asset manager / no matching row → None (keep current set).
 #[cfg(test)]
 pub fn authored_veterancy_weapon_set(
     template_name: &str,
@@ -608,7 +602,7 @@ mod tests {
         let sciences = vec![SCIENCE_INFA_RED_GUARD_TRAINING.to_string()];
         assert!(unit_training_level_for_template("Infa_ChinaInfantryMiniGunner", &sciences).is_none());
 
-        // Fail-closed: no science → no grant.
+        // No science → no grant.
         assert!(unit_training_level_for_template("ChinaInfantryRedguard", &[]).is_none());
     }
 

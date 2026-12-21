@@ -9,7 +9,7 @@
 //! - After OrbitTime → DEPARTING: panic + afterburners + doors CLOSING,
 //!   fly facing * 99999, destroy when off-map
 //!
-//! Leftover `spectre_gunship_update.rs` already matches C++ but Wave 325
+//! Leftover `spectre_gunship_update.rs` already matches C++, but
 //! empty-gates on the live host (`OBJECT_REGISTRY` empty). This residual
 //! is the live spawn-plan path.
 //!

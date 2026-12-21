@@ -1,4 +1,4 @@
-//! Wave 98 residual peels: Dock residual peels / Contain residual deepen /
+//! Residual peels: Dock residual peels / Contain residual deepen /
 //! Exit residual peels / Heal residual deepen.
 //!
 //! transport contain), 71 (ambulance/heal pack), 81/usa_pilot (AutoFindHealing
@@ -25,12 +25,6 @@
 //! - AutoFindHealingUpdate ctor defaults NeverHeal **0.95** / AlwaysHeal **0.25**
 //! - ParkingPlaceBehavior HealAmountPerSecond default **0**; Airfield **10**/Rows**2**/Cols**2**
 //! - RepairDock / HealContain / GarrisonContain heal sliver formulas
-//!
-//! Fail-closed:
-//! - Not full DockUpdate bone load / approach path AI residual
-//! - Not full OpenContain exit-door bone matrix / fire-point garrison residual
-//! - Not full ExitInterface production door anim residual
-//! - Not full AutoHealBehavior multi-healer exclusive / particle pulse residual
 
 // ---------------------------------------------------------------------------
 // Shared residual helpers

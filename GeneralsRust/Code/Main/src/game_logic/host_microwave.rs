@@ -14,13 +14,11 @@
 //! - Disable residual: PrimaryDamage **50** SUBDUAL_BUILDING, Delay **100**ms → **3**f,
 //!   FireSoundLoopTime **120**ms, LaserName MicrowaveDisableStream
 //! - Ally filter residual: RadiusDamageAffects ALLIES ENEMIES NEUTRALS in INI,
-//!   host residual cooks enemy/neutral only (fail-closed vs ally griefing)
+//!   host residual cooks enemy/neutral only
 //! - Weapon residual: clearer PrimaryDamage **1** KILL_GARRISONED, Delay **100**ms,
 //!   emitter Delay **250**ms → **8**f, DamageType MICROWAVE / DeathType BURNED
 //!
 //! - MicrowaveDisableStream laser attach residual closed (LaserName + WEAPON02 bone)
-//! - Not full vehicle disabler (retail WeaponSet has VehicleDisabler commented out)
-//! - Not network microwave replication (network deferred)
 
 use serde::{Deserialize, Serialize};
 
@@ -72,7 +70,6 @@ pub fn microwave_ms_to_frames(ms: u32) -> u32 {
 
 /// Whether template is a residual Microwave Tank source.
 ///
-/// Fail-closed: name residual (not full INI WeaponSet / FireWeaponUpdate matrix).
 pub fn is_microwave_tank(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {
@@ -101,7 +98,7 @@ pub fn is_microwave_tank(template_name: &str) -> bool {
 /// Whether residual target can be subdued by a Microwave building disabler.
 ///
 /// Retail: SUBDUAL_BUILDING on structures; RadiusDamageAffects ALLIES ENEMIES NEUTRALS
-/// but residual only cooks enemy/neutral (fail-closed vs ally disable griefing).
+/// but residual only cooks enemy/neutral.
 pub fn is_legal_microwave_disable_target(
     is_structure: bool,
     is_alive: bool,
@@ -118,7 +115,7 @@ pub fn is_microwave_hostile_team(
     target_is_neutral: bool,
 ) -> bool {
     if microwave_team_is_neutral {
-        // Neutral microwave residual does not cook anyone (fail-closed).
+        // Neutral microwave residual does not cook anyone.
         return false;
     }
     !same_team || target_is_neutral

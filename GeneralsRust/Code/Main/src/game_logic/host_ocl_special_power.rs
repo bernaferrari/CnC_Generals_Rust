@@ -3,7 +3,7 @@
 //! C++: `OCLSpecialPower::doSpecialPowerAtLocation` / `findOCL`
 //! - Select OCL via science UpgradeOCL pairs (first owned science wins) else default
 //! - Create deliverer at CreateLocation relative to source/target
-//! - Optional passable-cell adjust (fail-closed residual flag)
+//! - Optional passable-cell adjust (residual flag)
 //!
 //! Retail AmericaCommandCenter peels (`FactionBuilding.ini`):
 //! | Power | Default OCL | CreateLocation | UpgradeOCL |
@@ -18,9 +18,8 @@
 //! | SuperweaponLeafletDrop | SUPERWEAPON_LeafletDrop | EDGE_NEAR_SOURCE | — |
 //! | SuperweaponRebelAmbush | SUPERWEAPON_RebelAmbush1 | AT_LOCATION + adjust | Ambush3/2 + Chem/Demo/Slth |
 //!
-//! Fail-closed: not full ObjectCreationList::create deliverer/payload matrix.
 //! OCLAdjustPositionToPassable snaps via findPositionAround(CLEAR_CELLS_ONLY, r=500);
-//! a failed search keeps the original click (C++ fail-closed).
+//! a failed search keeps the original click (matches C++).
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};

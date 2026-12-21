@@ -19,9 +19,7 @@
 //! - Radiation residual: tick **750**ms → **23**f, lifetime **30000**ms → **900**f.
 //!
 //! - NukeCannonShell DumbProjectile Bezier flight residual closed (First/SecondHeight 50/150)
-//! - Not full DeployStyleAIUpdate unpack / pack animation matrix
 //! - ScatterRadiusVsInfantry **30** residual miss cone closed (deterministic aim offset)
-//! - Not network nuke-cannon / radiation replication (network deferred)
 
 use super::ObjectId;
 use glam::Vec3;

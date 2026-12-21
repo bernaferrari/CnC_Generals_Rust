@@ -85,7 +85,7 @@ pub const SMALL_RADIATION_AUDIO: &str = "RadiationPoolAmbientLoop";
 
 /// Whether template is eligible for Nuclear Tanks residual (Battlemaster / Overlord / Emperor).
 ///
-/// Fail-closed: name residual. Excludes portable payloads, shells, Helix, Dragon, Inferno.
+/// Excludes portable payloads, shells, Helix, Dragon, Inferno.
 pub fn is_nuclear_tanks_eligible(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {

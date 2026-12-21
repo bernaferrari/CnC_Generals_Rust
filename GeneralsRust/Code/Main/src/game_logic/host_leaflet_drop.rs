@@ -9,19 +9,13 @@
 //!   container death position. Its pre-start update returns UPDATE_SLEEP_FOREVER,
 //!   so the Delay field never produces a later cloud or walk-in pulse in retail.
 //!
-//! Wave 70 residual pack (retail SpecialPower.ini / WeaponObjects.ini / OCL):
+//! Residual pack (retail SpecialPower.ini / WeaponObjects.ini / OCL):
 //! - Special power residual: SuperweaponLeafletDrop ReloadTime **300000**ms → **9000**f,
 //!   RadiusCursor **110**, ViewObjectDuration **30000**ms → **900**f / Range **250**,
 //!   RequiredScience **SCIENCE_LeafletDrop**, SharedSyncedTimer **Yes**.
 //! - Container residual: Delay **2500**ms → **75**f, DisabledDuration **20000**ms → **600**f,
 //!   AffectRadius **110**, MaxHealth **100**, Geometry radius **30**,
 //!   LeafletFX **LeafletParticles1**.
-//!
-//! Fail-closed honesty:
-//! - Not full OCL AmericaJetB52 / LeafletContainer drawable
-//! - Not full relationship matrix beyond player ENEMIES (C++ getRelationship)
-//! - Not EarlyLeafletDrop science shortcut timer matrix
-//! - Not network leaflet replication (network deferred)
 
 use super::ObjectId;
 use crate::command_system::SpecialPowerType;

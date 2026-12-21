@@ -19,13 +19,9 @@
 //! - Cannon ScatterRadiusVsInfantry **10**; RPG FireSound TunnelRocketWeapon
 //! - VeterancyGainCreate residual: StartingLevel VETERAN + SCIENCE_TechnicalTraining
 //!
-//! - Not full SalvageCrate collate / W3D gunner subobject swap matrix
-//! - Not PassengersAllowedToFire (retail Technical passengers do not fire)
 //! - TechnicalRPGMissile MissileAI flight residual (Tier Two RPG: seek, Fuel 1000ms, InitialVelocity 150)
-//! - Not full chassis reskin (ChassisOne/Two/Three) visual matrix
 //! - TechnicalCannonWeapon GenericTankShell DumbProjectile Bezier lob residual (Tier One)
 //! - Cannon ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
-//! - Not network salvage / transport replication (network deferred)
 
 use super::Weapon;
 use glam::Vec3;
@@ -132,7 +128,6 @@ pub fn is_technical_weapon_name(weapon_name: &str) -> bool {
 
 /// Whether template is a residual Technical vehicle.
 ///
-/// Fail-closed: name residual (not full Salvage / chassis reskin matrix).
 /// Excludes weapons / projectiles / training science tokens.
 pub fn is_technical_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();

@@ -20,11 +20,7 @@
 //!   BuildCost **1500**
 //!
 //! - ClipSize=3 in-clip DelayBetweenShots + ClipReload 500ms volley residual closed
-//! - Not full knife PreAttackDelay anim lock / PER_ATTACK state machine interleave
-//! - Not full StealthUpdate pulse / ChemicalSuits / AdvancedTraining residual matrix
 //! - RemoteC4Charge/TimedC4Charge SpecialObject + MaxSpecialObjects residual closed
-//! - Not full StickyBombUpdate attach bone matrix / live max-charge list UI
-//! - Not network sniper / knife / charge replication (network deferred)
 
 use super::Weapon;
 use crate::game_logic::host_red_guard::delay_frames_to_reload_secs;
@@ -99,7 +95,7 @@ pub fn burton_ms_to_frames(ms: u32) -> u32 {
 
 /// Whether template is a residual Colonel Burton hero.
 ///
-/// Fail-closed: name residual. Excludes weapons / science / debris tokens.
+/// Excludes weapons / science / debris tokens.
 #[cfg(test)]
 pub fn is_colonel_burton_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
@@ -138,7 +134,7 @@ pub fn is_colonel_burton_template(template_name: &str) -> bool {
     n.contains("colonelburton") || n.contains("colonel_burton") || n.contains("burton")
 }
 
-/// Sniper delay frames residual (base DelayBetweenShots; clip reload fail-closed).
+/// Sniper delay frames residual (base DelayBetweenShots).
 #[cfg(test)]
 pub fn burton_sniper_delay_frames() -> u32 {
     BURTON_SNIPER_BASE_DELAY_FRAMES

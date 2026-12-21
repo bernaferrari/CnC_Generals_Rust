@@ -12,11 +12,6 @@
 //!   BuildTime **3**s → **90**f, TransportSlotCount **1**.
 //! - Supply residual: MaxBoxes **1**, SupplyCenterActionDelay **150**ms → **5**f,
 //!   mine-disarm weapon residual name **WorkerMineDisarmingWeapon**.
-//!
-//! - Not full WorkerAIUpdate BoredTime/Range auto-task matrix
-//! - Not full SupplyWarehouseActionDelay / SupplyCenterActionDelay timing matrix
-//! - Not full fake-building CommandSetUpgrade residual
-//! - Not network WorkerShoes / supply-boost replication (network deferred)
 
 use serde::{Deserialize, Serialize};
 
@@ -64,7 +59,7 @@ fn contains_ascii_icase(haystack: &str, needle_lower: &[u8]) -> bool {
 
 /// Whether template is a residual GLA Worker.
 ///
-/// Fail-closed: name residual. Excludes weapons / science / rebel / dozer USA.
+/// Excludes weapons / science / rebel / dozer USA.
 pub fn is_gla_worker_template(template_name: &str) -> bool {
     // Every accepted pattern below requires "worker" (ASCII case-insensitive).
     if !contains_ascii_icase(template_name, b"worker") {
@@ -105,7 +100,7 @@ pub fn is_gla_worker_template(template_name: &str) -> bool {
 /// Residual cash added on supply-center deposit when WorkerShoes is active for
 /// a residual GLA worker carrier.
 ///
-/// Fail-closed: 0 when shoes not unlocked or unit is not a worker.
+/// 0 when shoes not unlocked or unit is not a worker.
 #[cfg(test)]
 pub fn residual_worker_shoes_drop_off_boost(is_worker: bool, has_worker_shoes: bool) -> u32 {
     if is_worker && has_worker_shoes {

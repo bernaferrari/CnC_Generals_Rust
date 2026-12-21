@@ -9,9 +9,6 @@
 //! - HeightDie TargetHeight **15**, OnlyWhenMovingDown
 //! - Mass **500**, IgnitionFX **FX_ScudStormIgnition**
 //! - ClipSize **9** scatter via `scud_storm_points`
-//!
-//! Fail-closed: not full MissileAIUpdate physics / locomotor spring matrix /
-//! exhaust particle systems.
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};

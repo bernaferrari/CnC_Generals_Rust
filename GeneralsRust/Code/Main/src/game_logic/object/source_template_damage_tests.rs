@@ -1,5 +1,5 @@
 //! ActiveBody.cpp:341-346 — freeze DamageInfo.sourceTemplate at impact so
-//! AttackedByType still resolves after the shooter is gone (hq-e8k5u).
+//! AttackedByType still resolves after the shooter is gone.
 use super::*;
 use crate::game_logic::combat::DamageType;
 use crate::game_logic::host_usa_pilot::HostDeathType;

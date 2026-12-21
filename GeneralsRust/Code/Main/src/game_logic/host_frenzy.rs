@@ -21,12 +21,8 @@
 //!
 //! Residual limits:
 //! - Frenzy_InvisibleMarker spawn + DeletionUpdate 1-frame residual closed
-//! - Not full KindOf multi-mask engine beyond residual Required/Forbidden filters
 //! - Ally filter uses player relationship (Allies), not faction Team equality
 //! - Contained recurse on in-range ally containers (garrison/transport)
-//! - Not full player science ownership matrix beyond residual name tier gate
-//! - Not full FrenzyCloud particle / red TINT_STATUS_FRENZY drawable path
-//! - Not network Frenzy replication (network deferred)
 //!
 //! Note: Retail Frenzy is a **China** Generals power (not GLA). Host residual
 //! still applies to whatever team activates it (playability / tests).
@@ -143,7 +139,7 @@ pub enum HostFrenzyLevel {
 }
 
 impl HostFrenzyLevel {
-    /// Parse residual level from 1..=3 (fail-closed: unknown → One).
+    /// Parse residual level from 1..=3 (unknown → One).
     pub fn from_u8(level: u8) -> Self {
         match level {
             2 => HostFrenzyLevel::Two,
@@ -230,7 +226,7 @@ impl HostFrenzyLevel {
     }
 }
 
-/// Map science residual name → Frenzy level (fail-closed: unknown → One).
+/// Map science residual name → Frenzy level (unknown → One).
 #[cfg(test)]
 pub fn frenzy_level_from_science(science: &str) -> HostFrenzyLevel {
     match science {
@@ -239,7 +235,7 @@ pub fn frenzy_level_from_science(science: &str) -> HostFrenzyLevel {
         SCIENCE_FRENZY1 | "Early_SCIENCE_Frenzy1" | _ => HostFrenzyLevel::One,
     }
 }
-/// Select highest unlocked Frenzy science tier (fail-closed → Level1).
+/// Select highest unlocked Frenzy science tier (default → Level1).
 pub fn highest_frenzy_level_from_sciences<'a, I>(sciences: I) -> HostFrenzyLevel
 where
     I: IntoIterator<Item = &'a str>,
@@ -471,7 +467,7 @@ mod tests {
         assert_eq!(HostFrenzyLevel::from_u8(1), HostFrenzyLevel::One);
         assert_eq!(HostFrenzyLevel::from_u8(2), HostFrenzyLevel::Two);
         assert_eq!(HostFrenzyLevel::from_u8(3), HostFrenzyLevel::Three);
-        assert_eq!(HostFrenzyLevel::from_u8(99), HostFrenzyLevel::One); // fail-closed
+        assert_eq!(HostFrenzyLevel::from_u8(99), HostFrenzyLevel::One);
         assert_eq!(HostFrenzyLevel::One.marker_template(), FRENZY_MARKER_LEVEL1);
         assert_eq!(HostFrenzyLevel::Two.science_name(), SCIENCE_FRENZY2);
     }

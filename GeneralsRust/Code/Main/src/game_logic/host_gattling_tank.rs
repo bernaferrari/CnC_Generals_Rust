@@ -9,11 +9,6 @@
 //!   - FAST (after > ContinuousFireTwo=6 consecutive): RATE_OF_FIRE **300%** → 4 frames
 //!   - Coast **1000**ms (30 frames) without fire resets spin-down residual
 //! - Chain Guns PLAYER_UPGRADE residual (`Upgrade_ChinaChainGuns`): damage × **1.25**
-//!
-//! - Not full FiringTracker model-condition CONTINUOUS_FIRE_* animation matrix
-//! - Not full VoiceRapidFire / muzzle-smoke particle on FAST residual
-//! - Not Overlord/Helix/building gattling payload matrix (structure uses host_base_defense)
-//! - Not network continuous-fire / chain-gun replication (network deferred)
 
 use super::Weapon;
 
@@ -93,8 +88,7 @@ impl GattlingFireLevel {
 
 /// Whether template is a residual Gattling Tank vehicle.
 ///
-/// Fail-closed: name residual. Excludes structure Gattling Cannon, Overlord/Helix
-/// payloads, weapons, and science tokens.
+/// Excludes structure Gattling Cannon, Overlord/Helix payloads, weapons, and science tokens.
 pub fn is_gattling_tank_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {
@@ -331,7 +325,7 @@ pub fn gattling_on_shot_fired(
 /// (FiringTracker.cpp:106-110) where the next-shot frame was computed with the
 /// bonus at fire time — speedUp runs after firing (Weapon.cpp:2645-2647).
 ///
-/// Fail-closed: uses current_frame + delay_frames + coast (not full PossibleNextShotFrame).
+/// Uses current_frame + delay_frames + coast (not full PossibleNextShotFrame).
 pub fn gattling_coast_until_after_shot(current_frame: u32, level: GattlingFireLevel) -> u32 {
     let delay = gattling_delay_frames_for_level(level);
     current_frame

@@ -1,4 +1,4 @@
-//! hq-2qedt.40 / hq-fndvwq: a creation callback that replaces the producer
+//! A creation callback that replaces the producer
 //! (same ObjectId, new birth) during SpawnUnit must leave the newborn alive but
 //! unlinked: no producer_id, no inherited factory orientation.
 use super::*;

@@ -363,8 +363,8 @@ impl GameLogic {
         if crate::game_logic::host_battle_bus::is_battle_bus_template(template_name) {
             object.install_battle_bus_transport();
         }
-        // C++ HighlanderBody.cpp:33-34 is the authored Body module only
-        // (hq-2qedt combat4); no template-name peel.
+        // C++ HighlanderBody.cpp:33-34 is the authored Body module only;
+        // no template-name peel.
         let highlander = object
             .thing()
             .template
@@ -445,18 +445,18 @@ impl GameLogic {
 
         // Host residual: GLA Technical TransportContain Slots=5 (infantry passengers).
         // PRIMARY binds from the authored WeaponSet above (C++
-        // WeaponSet::updateWeaponSet), not a template-name peel (hq-2qedt.143).
+        // WeaponSet::updateWeaponSet), not a template-name peel.
         // Fail-closed: not chassis reskin / PassengersAllowedToFire.
         if crate::game_logic::host_technical::is_technical_template(template_name) {
             object.install_technical_transport();
         }
 
         // China Battlemaster PRIMARY binds from the authored WeaponSet above (C++
-        // WeaponSet::updateWeaponSet), not a template-name peel (hq-2qedt.144).
+        // WeaponSet::updateWeaponSet), not a template-name peel.
         // Uranium/horde/nationalism stay on refresh_battlemaster_weapon.
 
         // GLA Marauder PRIMARY binds from the authored WeaponSet above (C++
-        // WeaponSet::updateWeaponSet), not a template-name peel (hq-2qedt.145).
+        // WeaponSet::updateWeaponSet), not a template-name peel.
 
         // C++ StealthDetectorUpdate is an authored module: every template
         // declaring it detects with its own data (StealthDetectorUpdate.cpp).
@@ -517,7 +517,7 @@ impl GameLogic {
             object.install_troop_crawler_transport();
             // PRIMARY binds from the authored WeaponSet above (C++
             // WeaponSet::updateWeaponSet from ThingTemplate), not a
-            // template-name host table (hq-2qedt.141).
+            // template-name host table.
             // VisionRange residual (175) for effective_detection_range fallback.
             object.template_mut().sight_range = object
                 .thing()
@@ -532,51 +532,48 @@ impl GameLogic {
             object.install_humvee_transport();
         }
         // Humvee PRIMARY binds from the authored WeaponSet above (C++
-        // WeaponSet::updateWeaponSet); no create-time name peel (hq-2qedt.140).
+        // WeaponSet::updateWeaponSet); no create-time name peel.
 
         // USA Avenger PRIMARY/SECONDARY bind from the authored WeaponSet
         // above (C++ WeaponSet::updateWeaponSet from ThingTemplate), not a
-        // template-name host table (hq-2qedt.138).
+        // template-name host table.
 
         // Patriot PRIMARY/SECONDARY(assist)/TERTIARY(AA) bind from the authored
         // WeaponSet above (C++ WeaponSet::updateWeaponSet), no host override.
 
         // USA Crusader / Paladin (incl. Lazr_) PRIMARY binds from the
         // authored WeaponSet above (C++ WeaponSet::updateWeaponSet), not a
-        // usa_tanks template-name peel (hq-2qedt.104).
+        // usa_tanks template-name peel.
 
         // USA Tomahawk PRIMARY binds from the authored WeaponSet above
         // (C++ WeaponSet::updateWeaponSet from ThingTemplate), not a
-        // template-name host table (hq-2qedt.102).
+        // template-name host table.
 
         // America Fire Base PRIMARY howitzer binds from the authored
         // WeaponSet above (C++ WeaponSet::updateWeaponSet), not a
-        // template-name peel (hq-2qedt.105). SPAWNS_ARE_THE_WEAPONS /
+        // template-name peel. SPAWNS_ARE_THE_WEAPONS /
         // garrison HiveStructure matrix stays out of scope.
 
         // USA Stealth Fighter PRIMARY binds from the authored WeaponSet
         // above (C++ WeaponSet::updateWeaponSet from ThingTemplate), not a
-        // template-name host table (hq-2qedt.110).
+        // template-name host table.
 
         // USA Comanche PRIMARY/SECONDARY bind from the authored WeaponSet
         // above (C++ WeaponSet::updateWeaponSet from ThingTemplate), not a
-        // template-name host table (hq-2qedt.109).
+        // template-name host table.
 
         // Battle Drone PRIMARY binds from the authored WeaponSet above
-        // (C++ WeaponSet::updateWeaponSet), not a template-name peel
-        // (hq-2qedt.130).
+        // (C++ WeaponSet::updateWeaponSet), not a template-name peel.
 
         // China Red Guard PRIMARY binds from the authored WeaponSet above
-        // (C++ WeaponSet::updateWeaponSet), not a template-name peel
-        // (hq-2qedt.131).
+        // (C++ WeaponSet::updateWeaponSet), not a template-name peel.
 
         // China Tank Hunter PRIMARY binds from the authored WeaponSet above
-        // (C++ WeaponSet::updateWeaponSet), not a template-name peel
-        // (hq-2qedt.132).
+        // (C++ WeaponSet::updateWeaponSet), not a template-name peel.
 
         // Colonel Burton PRIMARY binds from the authored WeaponSet above
-        // (C++ WeaponSet::updateWeaponSet), not a template-name peel
-        // (hq-2qedt.133). Knife residual stays at fire-time.
+        // (C++ WeaponSet::updateWeaponSet), not a template-name peel.
+        // Knife residual stays at fire-time.
 
         // C++ VeterancyGainCreate.cpp:68-71 — IsPilot companion StartingLevel
         // still goes through ExperienceTracker::setMinVeterancyLevel (trainable
@@ -608,7 +605,7 @@ impl GameLogic {
         // Laser is AutoChooseSources SECONDARY NONE (special-only).
         if crate::game_logic::host_missile_defender::is_missile_defender_template(template_name) {
             // PRIMARY binds from the authored WeaponSet above (C++
-            // WeaponSet::updateWeaponSet), not a template-name peel (hq-2qedt.146).
+            // WeaponSet::updateWeaponSet), not a template-name peel.
             use crate::game_logic::host_missile_defender::missile_defender_laser_guided_weapon;
             object.secondary_weapon = Some(missile_defender_laser_guided_weapon());
             object.template_mut().apply_retail_button_only_auto_choose();

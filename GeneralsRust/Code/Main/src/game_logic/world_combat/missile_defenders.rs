@@ -519,7 +519,7 @@ impl GameLogic {
                 .template
                 .contain_module
                 .has_supported_rider_change_roster();
-        // hq-2qedt.275: gate on container state (installed residual transport
+        // Gate on container state (installed residual transport
         // or authored RiderChangeContain), never the template basename.
         if !obj.is_combat_cycle_style_container() && !parsed_rider_change {
             return false;

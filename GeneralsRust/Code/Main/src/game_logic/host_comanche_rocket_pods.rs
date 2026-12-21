@@ -13,13 +13,8 @@
 //!   FIRE_WEAPON at position (NEED_TARGET_POS); host residual uses tertiary
 //!   slot + AttackingGround / active_weapon_slot lock.
 //!
-//! - Not full WeaponSet condition/auto-choose matrix beyond explicit primary,
-//!   secondary, and tertiary host slots
 //! - ComancheRocketPodRocket projectile + ScatterTarget offset residual closed
 //!   (deterministic clip ordinal; not full C++ GameLogicRandom shuffle)
-//! - Not full JetAIUpdate turret move-and-fire matrix
-//! - Not dual-volley antitank ClipSize cadence matrix
-//! - Not network upgrade / clip replication (network deferred)
 
 use super::Weapon;
 
@@ -100,7 +95,7 @@ pub const ROCKET_POD_DEATH_TYPE: &str = "EXPLODED";
 ///
 /// Offsets are unit-normalized; multiply by `ROCKET_POD_SCATTER_TARGET_SCALAR`
 /// for world residual. Host residual: deterministic index into table by shot
-/// ordinal (fail-closed vs full C++ clip shuffle).
+/// ordinal.
 #[cfg(test)]
 pub const ROCKET_POD_SCATTER_TARGETS: &[(f32, f32)] = &[
     (0.000, 0.133),
@@ -141,7 +136,6 @@ pub fn rocket_pod_scatter_offset(shot_index: u32) -> (f32, f32) {
 
 /// Whether template is a residual Comanche that receives rocket pods / combat residual.
 ///
-/// Fail-closed: name residual (not full JetAIUpdate / helipad matrix).
 pub fn is_comanche_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {
@@ -156,7 +150,7 @@ pub fn is_comanche_template(template_name: &str) -> bool {
 
 /// Whether an object carries the retail Comanche WeaponSet (authored
 /// PRIMARY `Comanche20mmCannonWeapon`), the C++ WeaponSetUpgrade recipient
-/// for the rocket-pod TERTIARY (hq-2qedt.255).
+/// for the rocket-pod TERTIARY.
 pub fn carries_comanche_weapon_set(authored_primary: Option<&str>) -> bool {
     authored_primary == Some(COMANCHE_PRIMARY_WEAPON)
 }

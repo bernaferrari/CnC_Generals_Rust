@@ -31,7 +31,7 @@
 //! - ClusterMines / EMPPulse residual: X:**20** Y:**20** Z:**0**.
 //! - CarpetBomb residual: X:**30** Y:**40** Z:**0**.
 //! - Apply residual: when axis variance **> 0**, add `sample ∈ [-1,1] * variance`
-//!   (fail-closed vs full `GameLogicRandomValueReal` stream).
+//!   (deterministic residual vs full `GameLogicRandomValueReal` stream).
 //!
 //! Residual VisiblePayload bomb-rack bookkeeping (A10 Thunderbolt OCL):
 //! - VisibleNumBones **6**, VisibleItemsDroppedPerInterval **2**.
@@ -43,13 +43,6 @@
 //! - Geometry BOX Major/Minor **12**, Height **12**, IsSmall **Yes**, Mass **75**.
 //! - MoneyProvided **250** residual (BuildingPickup path owned by host_money_crate).
 //! - No ActiveBody MaxHealth residual (crate collide object; no body floor).
-//!
-//! - Not full CreateAtEdge cargo-plane Object / full pathfinder locomotor matrix
-//! - Not full AI state-machine command ignore / ultra-accurate locomotor flags
-//! - Not full GameLogic RNG stream for DropVariance (host unit-sample residual closed)
-//! - Not full AmericaCrateParachute container Object / W3D pristine bone extract GPU
-//! - Not full VisiblePayload ThingFactory spawn / W3D showSubObject GPU bomb rack
-//! - Not network DeliverPayload replication (network deferred)
 
 use super::ObjectId;
 use super::Team;
@@ -103,7 +96,7 @@ pub use registry::{
 pub const DELIVER_PAYLOAD_LOGIC_FPS: f32 = 30.0;
 
 /// Residual cargo-plane approach delay before delivery state
-/// (fail-closed vs full CreateAtEdge transit + DeliveryDistance approach).
+/// (residual approach delay).
 /// ~3s @ 30 FPS — matches host paradrop / DaisyCutter family residual.
 pub const CARGO_PLANE_APPROACH_DELAY_FRAMES: u32 = 90;
 /// OCL superweapon bomb approach residual (Daisy/MOAB/A10 DeliverPayload).
@@ -164,7 +157,6 @@ pub const CRATE_PARACHUTE_OPEN_DIST: f32 = 12.5;
 pub const CRATE_PARACHUTE_SPEED_LIMIT_Z: f32 = 15.0;
 
 /// Host residual freefall sink (units/frame) before AmericaCrateParachute opens.
-/// Fail-closed vs full CrateFreeFallLocomotor gravity/PhysicsUpdate.
 pub const CRATE_PARACHUTE_FREEFALL_PER_FRAME: f32 = 10.0;
 
 /// Host residual open-chute sink (units/frame) after OpenDist.

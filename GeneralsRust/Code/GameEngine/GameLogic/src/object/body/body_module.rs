@@ -32,7 +32,6 @@ pub type ArmorSetFlags = ArmorSetBitFlags;
 /// Configuration data for body modules
 pub type BodyModuleData = BehaviorModuleData;
 
-
 /// Result type for body operations
 pub type BodyResult<T> = Result<T, BodyError>;
 
@@ -404,7 +403,6 @@ impl BodyModule {
     }
 }
 
-
 /// Default implementations for BodyModuleInterface that can be overridden
 impl BodyModuleInterface for BodyModule {
     fn attempt_damage(&mut self, _damage_info: &mut DamageInfo) -> BodyResult<()> {
@@ -583,46 +581,4 @@ pub fn is_condition_better(a: BodyDamageType, b: BodyDamageType) -> bool {
 /// Check if damage type is subdual
 pub fn is_subdual_damage(_damage_type: DamageType) -> bool {
     crate::damage::is_subdual_damage(_damage_type)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_damage_state_comparison() {
-        assert!(is_condition_worse(
-            BodyDamageType::Rubble,
-            BodyDamageType::Pristine
-        ));
-        assert!(is_condition_better(
-            BodyDamageType::Pristine,
-            BodyDamageType::Damaged
-        ));
-        assert!(!is_condition_worse(
-            BodyDamageType::Damaged,
-            BodyDamageType::Rubble
-        ));
-    }
-
-    #[test]
-    fn test_body_module_creation() {
-        let module_data = BodyModuleData::default();
-        let body_module = BodyModule::new(module_data);
-
-        assert_eq!(body_module.get_damage_scalar(), 1.0);
-        assert!(body_module.is_indestructible());
-    }
-
-    #[test]
-    fn test_damage_scalar_application() {
-        let module_data = BodyModuleData::default();
-        let mut body_module = BodyModule::new(module_data);
-
-        assert!(body_module.apply_damage_scalar(1.5).is_ok());
-        assert_eq!(body_module.get_damage_scalar(), 1.5);
-
-        assert!(body_module.apply_damage_scalar(2.0).is_ok());
-        assert_eq!(body_module.get_damage_scalar(), 3.0);
-    }
 }

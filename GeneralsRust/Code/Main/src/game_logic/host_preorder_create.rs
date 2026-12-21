@@ -9,8 +9,6 @@
 //! - Player `did_preorder` flag (skirmish/shell residual)
 //! - MODELCONDITION_PREORDER bit **95** (ALLOW_SURRENDER-off layout)
 //! - Applied on structure construction complete for PreorderCreate templates
-//!
-//! Fail-closed: not full ControlBar preorder UI / multiplayer preorder_mask matrix.
 
 use serde::{Deserialize, Serialize};
 

@@ -21,14 +21,10 @@
 //!   BuildCost **300**, BuildTime **5**s → **150**f, TransportSlotCount **1**,
 //!   Locomotor Speed **20**/Damaged **10**, Geometry CYLINDER r**10**/h**12**.
 //!
-//! - Not full SpecialAbilityUpdate flee-after / MaxSpecialObjects=8 list / attach bones
 //! - TankHunterMissile projectile flight residual closed (MissileAI peels + splash)
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
-//! - Not full projectile exhaust FX matrix
-//! - Not full HordeUpdate RubOffRadius honorary-member matrix
 //! - Fanaticism weapon-bonus nests under Nationalism (C++ evaluateMoraleBonus)
 
-//! - Not network TNT / RPG replication (network deferred)
 
 use super::Weapon;
 use crate::game_logic::host_battlemaster::has_nationalism_upgrade;
@@ -79,7 +75,7 @@ pub fn tank_hunter_ms_to_frames(ms: u32) -> u32 {
     ((ms as f32) * TANK_HUNTER_LOGIC_FPS / 1000.0).round() as u32
 }
 
-/// Authored Tank Hunter PRIMARY weapon (hq-2qedt.262).
+/// Authored Tank Hunter PRIMARY weapon.
 pub fn is_tank_hunter_missile_weapon(weapon_name: &str) -> bool {
     weapon_name.eq_ignore_ascii_case(TANK_HUNTER_MISSILE_WEAPON)
 }
@@ -91,7 +87,7 @@ fn contains_ascii_ci(haystack: &str, needle_lower: &str) -> bool {
 
 /// Whether template is a residual Tank Hunter infantry.
 ///
-/// Fail-closed: name residual. Excludes weapons/debris/science tokens.
+/// Excludes weapons/debris/science tokens.
 pub fn is_tank_hunter_template(template_name: &str) -> bool {
     if !(contains_ascii_ci(template_name, "tankhunter")
         || contains_ascii_ci(template_name, "tank_hunter"))
@@ -189,7 +185,7 @@ pub fn tank_hunter_weapon(in_horde: bool, has_nationalism: bool) -> Weapon {
 /// Splash residual damage at distance from impact.
 ///
 /// Intended target takes full PrimaryDamage; others within PrimaryDamageRadius
-/// take full PrimaryDamage residual (fail-closed vs continuous falloff).
+/// take full PrimaryDamage residual.
 #[cfg(test)]
 pub fn tank_hunter_splash_damage_at(
     is_intended_target: bool,

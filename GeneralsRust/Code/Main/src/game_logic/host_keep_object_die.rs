@@ -8,9 +8,6 @@
 //! - Templates matching KeepObjectDie peels do not enqueue destroy/remove
 //! - Death marks effectively-dead rubble (HP 0, rubble body state, unselectable)
 //! - Object remains in the world store for presentation (RUBBLE mesh)
-//!
-//! Fail-closed: not full DieModule masks, garrison-contain built-in die, or
-//! pathfind rubble cell registration.
 
 use serde::{Deserialize, Serialize};
 

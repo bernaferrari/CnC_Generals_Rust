@@ -21,10 +21,6 @@
 //! - PartitionFilterRelationship ALLOW_ALLIES
 //! - SCORE kinds + hasAnyDamageWeapon for weapon bonus
 //! - Stealthed PulseFX suppress for non-local owners
-//!
-//! - Not full C++ multi-tower ObjectTracker influence matrix beyond residual map
-//! - Not full player vs object UpgradeType switch matrix beyond residual tag
-//! - Not network propaganda replication (network deferred)
 
 use super::ObjectId;
 use std::collections::HashMap;
@@ -194,7 +190,6 @@ pub fn propaganda_ms_to_frames(ms: u32) -> u32 {
 
 /// Whether template is a residual propaganda / speaker tower source.
 ///
-/// Fail-closed: name-based residual (not full INI PropagandaTowerBehavior module matrix).
 /// Excludes PropagandaCenter (research building) and Listening Outpost
 /// (`ChinaVehicleListeningOutpost` has no PropagandaTowerBehavior).
 pub fn is_propaganda_tower(template_name: &str) -> bool {

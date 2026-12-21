@@ -22,8 +22,6 @@
 //! - Live host queues PackSound / UnpackSound / PrepSoundLoop (HackerPack /
 //!   HackerUnpack / HackerPrepLoop) on the HDB channel; leftover TheAudio
 //!   still never runs on live host objects
-//! - Not full CashHackSpecialPower victim money clamp / floating text path
-//! - Not network disable-building replication (network deferred)
 
 use crate::game_logic::host_hacker_income::is_hacker_template;
 

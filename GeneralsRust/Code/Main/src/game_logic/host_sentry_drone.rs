@@ -10,12 +10,6 @@
 //! - DeployStyleAIUpdate pack/unpack residual: PackTime/UnpackTime **1000**ms →
 //! - StealthUpdate residual: StealthDelay **2000**ms → **60** frames re-cloak,
 //!   forbidden FIRING_PRIMARY + MOVING residual names.
-//!
-//! - Not full DeployStyleAIUpdate pack/unpack state machine /
-//!   TurretsFunctionOnlyWhenDeployed animation matrix
-//! - Not full StealthUpdate opacity / OrderIdleEnemies reveal path
-//! - Not full IR detector FX / ExtraRequiredKindOf filters
-//! - Not network detector / upgrade replication (network deferred)
 
 /// Logic frames per second residual (C++ LOGICFRAMES_PER_SECOND).
 #[cfg(test)]
@@ -80,7 +74,6 @@ fn contains_ascii_ci(haystack: &str, needle_lower: &str) -> bool {
 
 /// Whether template is a residual Sentry Drone.
 ///
-/// Fail-closed: name residual (not full DeployStyleAIUpdate / DRONE kind matrix).
 /// Excludes hulk debris / death OCL / weapon-token names that are not the living drone.
 pub fn is_sentry_drone_template(template_name: &str) -> bool {
     if !contains_ascii_ci(template_name, "sentry") {

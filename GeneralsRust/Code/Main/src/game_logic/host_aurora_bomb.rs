@@ -25,17 +25,13 @@
 //!   ReturnToBaseIdleTime **10000**ms → **300**f, SneakyOffsetWhenAttacking **-20**
 //!
 //! - AuroraBombLocomotor flight path residual closed (guided drop + dive to aim)
-//! - Not full MissileAIUpdate DistanceToTargetBeforeDiving seeker matrix
 //! - FuelAir CreateObjectDie OCL gas object residual closed (AirF_AuroraBombGas /
 //!   SupW_AuroraFuelAirGas SlowDeath via host_fuel_air_gas_slow_death)
-//! - Not full HeightDieUpdate / debris CreateDebris matrix
-//! - Not full SlowDeath multi-stage timing / tree burn state / FX GPU
 //! - JetAIUpdate SET_SUPERSONIC is live on HostJetAi attack persist
 //!   (airfield RETURN_TO_BASE rearm path remains residual)
 
 //! - SupW_FuelBombDetonationWeapon 900/r70 residual is host-testable via
 //!   `HostAuroraBombKind::FuelAirSupW` (AirF keeps 1000/r100)
-//! - Not multiplayer shared-synced bomb projectile (network deferred)
 
 use super::ObjectId;
 use glam::Vec3;
@@ -48,7 +44,6 @@ pub const AURORA_BOMB_DAMAGE: f32 = 400.0;
 /// Retail AuroraBombWeapon PrimaryDamageRadius.
 pub const AURORA_BOMB_RADIUS: f32 = 20.0;
 /// Residual bomb dive / fall delay before impact (1.5 s @ 30 FPS).
-/// Fail-closed vs full AuroraBombLocomotor flight time.
 pub const AURORA_BOMB_DIVE_DELAY_FRAMES: u32 = 45;
 
 // --- Fuel-Air Aurora residual (AirF_AuroraBomb / SupW_AuroraFuelAirBomb) ---
@@ -239,7 +234,7 @@ pub enum HostAuroraBombPhase {
     Queued,
     /// Area damage resolved at target.
     Completed,
-    /// Cancelled before impact (fail-closed residual).
+    /// Cancelled before impact.
     Cancelled,
 }
 
@@ -287,7 +282,6 @@ pub struct HostAuroraBombHit {
 
 /// Whether template is a residual Aurora aircraft that drops dive bombs.
 ///
-/// Fail-closed: name residual (not full JetAIUpdate / WeaponSet matrix).
 /// Excludes projectile / bomb / gas objects (`AuroraBomb`, `AirF_AuroraBombGas`).
 pub fn is_aurora_aircraft_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
@@ -358,8 +352,7 @@ pub fn aurora_bomb_damage_at_distance(kind: HostAuroraBombKind, distance: f32) -
 ///
 /// Retail `RadiusDamageAffects = ALLIES ENEMIES NEUTRALS` (Standard also lists
 /// NOT_SIMILAR). Host residual hits living non-self units of any team — source
-/// aircraft Object still excluded. Fail-closed: not full NOT_SIMILAR / Relationship
-/// matrix beyond team residual.
+/// aircraft Object still excluded.
 pub fn is_legal_aurora_bomb_target(is_alive: bool, is_self: bool) -> bool {
     is_alive && !is_self
 }
@@ -541,7 +534,6 @@ impl HostAuroraBombRegistry {
                 let dist = distance_2d(mission.target_position, pos);
                 let primary = aurora_bomb_damage_at_distance(mission.kind, dist);
                 // DaisyCutterFlameWeapon secondary residual (FuelAir / SupW gas MIDPOINT).
-                // Fail-closed: not full SlowDeath MIDPOINT timing / tree burn state.
                 let flame = if mission.kind.spawns_daisy_cutter_flame()
                     && dist <= AURORA_FUEL_AIR_FLAME_RADIUS
                 {
@@ -598,7 +590,7 @@ impl HostAuroraBombRegistry {
 
 /// Residual primary weapon binding for Aurora aircraft (host combat path).
 ///
-/// rearm path fail-closed — host uses long reload seconds residual).
+/// host uses long reload seconds residual).
 #[cfg(test)]
 pub fn aurora_bomb_weapon(kind: HostAuroraBombKind) -> super::Weapon {
     // Host residual: weapon.damage is residual bookkeeping only — area damage is

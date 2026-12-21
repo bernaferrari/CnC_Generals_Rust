@@ -24,9 +24,6 @@
 //!   `GLABikerKellSniperRifle` Delay **750**ms → **23**f (not auto-applied on foot)
 //!
 //! - SECONDARY AutoChooseSources=NONE is honored by the live chooser
-//! - Not full StealthUpdate / Camouflage / Science prereq residual matrix
-//! - Not full biker sniper Delay 750ms when dismounted (infantry stays 1000ms)
-//! - Not network sniper / AP Bullets replication (network deferred)
 
 use super::Weapon;
 use crate::game_logic::host_red_guard::delay_frames_to_reload_secs;
@@ -80,7 +77,7 @@ pub fn jarmen_ms_to_frames(ms: u32) -> u32 {
 
 /// Whether template is a residual Jarmen Kell hero infantry.
 ///
-/// Fail-closed: name residual. Excludes weapons / science / biker tokens as unit.
+/// Excludes weapons / science / biker tokens as unit.
 pub fn is_jarmen_kell_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {

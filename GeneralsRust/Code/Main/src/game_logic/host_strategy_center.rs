@@ -28,7 +28,7 @@
 //!   (`setSDEnabled(true)` residual). DetectionRate residual: first scan
 //!   immediate, then sleep **15** frames; `markAsDetected(rate+1=**16**)`.
 //!   VisionObjectName createVisionObject is disabled in retail C++
-//!   (ShroudRevealToAllRange path) — fail-closed.
+//!   (ShroudRevealToAllRange path).
 //!
 //! - **Pack/unpack door model-condition residual**: retail AnimationTime
 //!   **7000**ms → **210** frames for all three plans; TransitionIdleTime **0**.
@@ -84,7 +84,7 @@
 //! - **Partition / AI vision mood range residual**: idle mood-target acquire is
 //!   gated by Strategy Center VisionRange **400** (SearchAndDestroy × **2.0**
 //!   scalar when ACTIVE). Host residual of getNextMoodTarget vision filter +
-//!   weapon range band. Fail-closed: not full PartitionManager filter stack.
+//!   weapon range band.
 //!
 //! - Battle plan army residuals: Bombardment DAMAGE **120%**, HoldTheLine armor
 //!   scalar **0.9**, SearchAndDestroy RANGE **120%** + Sight **1.2**
@@ -94,13 +94,6 @@
 //! - BattlePlanChangeParalyzeTime **5000**ms → **150**f
 //! - Strategy Center body residual: BuildCost **2500**, BuildTime **60**s → **1800**f,
 //!   MaxHealth **1500**, Vision/Shroud **400**, EnergyProduction **-2**
-//!
-//! - Not full PartitionManager filter stack / AI pathfinder mood matrix
-//!   (vision range + weapon band host residual closed)
-//! - Not full W3D Turret/TurretPitch bone hierarchy GPU draw
-//! - Not full VisionObjectName spawn residual (createVisionObject disabled retail)
-//! - Not full ScatterRadius / ScaleWeaponSpeed artillery lob matrix
-//! - Not network battle-plan replication (network deferred)
 
 use super::{ObjectId, Weapon};
 use generals_sim::battle_plan::BattlePlanBonuses;

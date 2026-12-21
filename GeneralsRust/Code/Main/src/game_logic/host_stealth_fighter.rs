@@ -4,7 +4,7 @@
 //!   Airforce General `AirF_*` variants are free (no science Prerequisite).
 //! - `AmericaJetStealthFighter` / USA_ / SupW_/Lazr_ + AirF_ spawn with PRIMARY
 //!   `StealthJetMissileWeapon` residual: PrimaryDamage **100** / radius **5**,
-//!   (RETURN_TO_BASE full clip matrix fail-closed).
+//!   (RETURN_TO_BASE residual).
 //! - Fire residual: intended + PrimaryDamageRadius **5** splash take full PrimaryDamage.
 //!   Ground residual only (retail AntiAirborneVehicle/Infantry = No).
 //! - Bunker Buster PLAYER_UPGRADE residual remains in host_bunker_buster (structure
@@ -23,13 +23,9 @@
 //!   UpgradeRequired **Upgrade_AmericaBunkerBusters**, SeismicRadius **200**,
 //!   Magnitude **5**, Shockwave **BunkerBusterShockwaveWeaponSmall**
 //!
-//! - Not full PrerequisiteSciences rank tree / control-bar science visibility
 //! - JetAIUpdate RETURN_TO_BASE ClipReload airfield rearm residual (8000ms)
 //! - StealthJetMissile MissileAI flight residual closed (seeker + KillSelfDelay 60f)
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
-//! - Not full crash-through bone FX matrix
-//! - Not full BunkerBusterBehavior seismic sim path (see host_bunker_buster)
-//! - Not network stealth-fighter / science replication (network deferred)
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};

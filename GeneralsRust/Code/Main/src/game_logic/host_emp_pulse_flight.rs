@@ -8,8 +8,6 @@
 //! - Spawn ChinaJetCargoPlane transport residual toward target
 //! - Drop EMPPulseBomb near DeliveryDistance
 //! - Bomb falls; on ground impact triggers host EMP disable field
-//!
-//! Fail-closed: not full pathfinder / spheroid GPU scale-tint residual.
 
 
 /// Retail SUPERWEAPON_EMPPulse does not set PreOpenDistance → 0 residual

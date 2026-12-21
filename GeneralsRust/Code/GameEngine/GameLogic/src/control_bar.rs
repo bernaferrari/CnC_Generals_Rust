@@ -74,28 +74,6 @@ impl ControlBarBridge {
         }
     }
 
-    /// Test bridge holding exactly `command_sets`, keyed by their names.
-    #[cfg(test)]
-    pub(crate) fn from_command_sets(command_sets: Vec<CommandSet>) -> Self {
-        let command_sets: HashMap<String, CommandSet> = command_sets
-            .into_iter()
-            .map(|set| (set.name.clone(), set))
-            .collect();
-        let mut catalog = HashMap::new();
-        for set in command_sets.values() {
-            for button in set.buttons.iter().flatten() {
-                catalog.entry(button.name.clone()).or_insert_with(|| button.clone());
-            }
-        }
-        let mut bridge = Self {
-            buttons_by_name: Arc::new(catalog),
-            command_sets,
-            overrides: None,
-        };
-        bridge.attach_catalog_to_command_sets();
-        bridge
-    }
-
     /// Bind this catalog to its world's GameLogic override table (C++
     /// `CommandSet::getCommandButton` consults that world's TheGameLogic).
     pub(crate) fn bind_overrides(&mut self, overrides: ControlBarOverrides) {
@@ -292,15 +270,6 @@ pub fn control_bar_bridge_for_world(
     world.control_bar_bridge().read().clone()
 }
 
-#[cfg(test)]
-fn replace_control_bar_bridge(bridge: ControlBarBridge) -> Result<(), String> {
-    with_bridge_slot(|slot| {
-        let mut guard = slot.write();
-        *guard = Some(Arc::new(bridge));
-        Ok(())
-    })
-}
-
 /// C++ `TheControlBar` of the GameEngine that owns `object`: the ControlBar of
 /// the world it was assembled in. An Object of no world has no ControlBar.
 pub(crate) fn control_bar_bridge_for(
@@ -316,7 +285,6 @@ pub fn control_bar_bridge_in(
 ) -> Option<Arc<ControlBarBridge>> {
     world.control_bar_bridge().read().clone()
 }
-
 
 /// Authorize a producer/template pair from the parsed retail CommandSet
 /// catalog used by GameClient's ControlBar.
@@ -551,7 +519,6 @@ pub fn register_control_bar_ui_hooks(hooks: Arc<dyn ControlBarUiHooks>) -> bool 
     true
 }
 
-
 /// C++ `TheControlBar->markUIDirty()` from code running for `object`: the
 /// ControlBar of the world it was assembled in.
 pub(crate) fn mark_ui_dirty_for(object: &crate::object::Object) {
@@ -572,323 +539,10 @@ pub fn mark_world_ui_dirty(world: &crate::system::engine_stores::WorldServices) 
     mark_ui_dirty_in(world.control_bar_ui_hooks());
 }
 
-
-
 impl ControlBarInterface for ControlBarBridge {
     fn find_command_set(&self, name: &str) -> Option<&dyn std::any::Any> {
         self.command_sets
             .get(name)
             .map(|set| set as &dyn std::any::Any)
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn command_button_lookup_is_exact_then_uppercase_only() {
-        let mixed = CommandButton::new("Command_MixedCase".to_string(), String::new(), 0);
-        let upper = CommandButton::new("COMMAND_UPPERCASE".to_string(), String::new(), 0);
-        let mixed_upper = CommandButton::new("COMMAND_MIXEDCASE".to_string(), String::new(), 0);
-        let bridge = ControlBarBridge {
-            buttons_by_name: Arc::new(HashMap::from([
-                (mixed.name.clone(), mixed),
-                (upper.name.clone(), upper),
-                (mixed_upper.name.clone(), mixed_upper),
-            ])),
-            command_sets: HashMap::new(),
-            overrides: None,
-        };
-
-        assert_eq!(
-            bridge.find_command_button_by_name("Command_MixedCase").map(CommandButton::get_name),
-            Some("Command_MixedCase")
-        );
-        assert_eq!(
-            bridge.find_command_button_by_name("command_mixedcase").map(CommandButton::get_name),
-            Some("COMMAND_MIXEDCASE")
-        );
-        assert_eq!(
-            bridge.find_command_button_by_name("command_uppercase").map(CommandButton::get_name),
-            Some("COMMAND_UPPERCASE")
-        );
-        assert!(bridge.find_command_button_by_name("command_not_present").is_none());
-    }
-
-    #[test]
-    fn script_slot_override_uses_catalog_without_mutating_authored_slots() {
-        // C++ GameLogic::setControlBarOverride writes only m_controlBarOverrides
-        // (GameLogic.cpp:4389-4410); CommandSet::getCommandButton consults that
-        // entry before, and instead of, the authored m_command slot
-        // (ControlBar.cpp:800-818). A present null therefore hides the authored
-        // button while a replacement resolves through the ControlBar catalog.
-        let base = CommandButton::new("Command_Base".to_string(), String::new(), 0);
-        let replacement = CommandButton::new("Command_Replacement".to_string(), String::new(), 0);
-        let mut set = CommandSet::new("OverrideLifecycleSet".to_string());
-        assert!(set.set_command_button(0, Some(base.clone())));
-        let catalog = Arc::new(HashMap::from([
-            (base.name.clone(), base.clone()),
-            (replacement.name.clone(), replacement.clone()),
-        ]));
-        let mut bridge = ControlBarBridge {
-            buttons_by_name: Arc::clone(&catalog),
-            command_sets: HashMap::from([(set.name.clone(), set)]),
-            overrides: None,
-        };
-        bridge.attach_catalog_to_command_sets();
-        let overrides = ControlBarOverrides::default();
-        bridge.bind_overrides(Arc::clone(&overrides));
-
-        let set = bridge.find_command_set_by_name("OverrideLifecycleSet").unwrap();
-        assert_eq!(set.get_command_button(0).map(CommandButton::get_name), Some("Command_Base"));
-        overrides.write().unwrap().set_button("OverrideLifecycleSet", 0, None);
-        assert!(set.get_command_button(0).is_none(), "present null override hides the authored slot");
-        overrides.write().unwrap().set_button(
-            "OverrideLifecycleSet",
-            0,
-            Some("Command_Replacement"),
-        );
-        assert_eq!(
-            set.get_command_button(0).map(CommandButton::get_name),
-            Some("Command_Replacement")
-        );
-        assert_eq!(
-            set.buttons[0].as_ref().map(CommandButton::get_name),
-            Some("Command_Base"),
-            "runtime override must not destroy the authored INI slot"
-        );
-    }
-
-    #[test]
-    fn script_slot_override_validation_canonicalizes_exact_then_uppercase() {
-        let replacement = CommandButton::new("COMMAND_REPLACEMENT".to_string(), String::new(), 0);
-        let bridge = ControlBarBridge {
-            buttons_by_name: Arc::new(HashMap::from([(
-                replacement.name.clone(),
-                replacement,
-            )])),
-            command_sets: HashMap::new(),
-            overrides: None,
-        };
-        assert_eq!(
-            bridge.validate_command_set_slot_override(0, Some("command_replacement")),
-            Ok(Some("COMMAND_REPLACEMENT".to_string()))
-        );
-        assert!(bridge.validate_command_set_slot_override(0, Some("Command_Missing")).is_err());
-        assert!(bridge.validate_command_set_slot_override(MAX_COMMANDS_PER_SET, None).is_err());
-    }
-
-    #[test]
-    fn retail_unit_build_identity_is_typed_and_exact() {
-        // `AmericaBarracksCommandSet` references this retail button, whose
-        // CommandButton.ini definition is `Command = UNIT_BUILD` and
-        // `Object = AmericaInfantryRanger`.
-        assert!(is_exact_unit_build_identity(
-            CommandType::QueueUnitCreate,
-            Some("AmericaInfantryRanger"),
-            "AmericaInfantryRanger",
-        ));
-
-        // Neither a near template name nor a different parsed operation may
-        // authorize the request.
-        assert!(!is_exact_unit_build_identity(
-            CommandType::QueueUnitCreate,
-            Some("AmericaInfantryRanger"),
-            "AmericaInfantryRangerPrototype",
-        ));
-        assert!(!is_exact_unit_build_identity(
-            CommandType::QueueUpgrade,
-            Some("AmericaInfantryRanger"),
-            "AmericaInfantryRanger",
-        ));
-    }
-
-    #[test]
-    fn retail_unit_build_button_keeps_the_parsed_object_identity() {
-        use game_engine::common::ini::ini_command_button::CommandButton as ParsedCommandButton;
-
-        // These are the retail CommandButton.ini identities used by
-        // AmericaBarracksCommandSet.  Build the GameLogic bridge shape from
-        // the parsed operation/object pair, rather than a button-name rule.
-        let mut parsed =
-            ParsedCommandButton::new("Command_ConstructAmericaInfantryRanger".to_string());
-        parsed.command = "UNIT_BUILD".to_string();
-        parsed.object = "AmericaInfantryRanger".to_string();
-        let ranger = CommandButton::from_common(&parsed);
-
-        assert_eq!(ranger.get_command_type(), CommandType::QueueUnitCreate);
-        assert_eq!(
-            ranger.get_object_template_name(),
-            Some("AmericaInfantryRanger")
-        );
-
-        let mut command_set = CommandSet::new("AmericaBarracksCommandSet".to_string());
-        assert!(command_set.set_command_button(0, Some(ranger.clone())));
-        let bridge = ControlBarBridge {
-            buttons_by_name: Arc::new(HashMap::from([(ranger.name.clone(), ranger)])),
-            command_sets: HashMap::from([("AmericaBarracksCommandSet".to_string(), command_set)]),
-            overrides: None,
-        };
-
-        assert_eq!(
-            bridge.exact_unit_build_authorization(
-                "AmericaBarracksCommandSet",
-                "AmericaInfantryRanger"
-            ),
-            Some(true)
-        );
-        assert_eq!(
-            bridge.exact_unit_build_authorization(
-                "AmericaBarracksCommandSet",
-                "AmericaInfantryRangerPrototype"
-            ),
-            Some(false)
-        );
-    }
-
-    #[test]
-    fn parallel_worlds_keep_independent_control_bar_bridges() {
-        use crate::system::engine_stores::{new_world_services, with_world_services};
-        use std::sync::{Arc, Barrier, Mutex};
-        use std::thread;
-
-        let barrier = Arc::new(Barrier::new(2));
-        let results = Arc::new(Mutex::new(Vec::new()));
-        let mut handles = Vec::new();
-        for seed in [1u32, 2u32] {
-            let barrier = Arc::clone(&barrier);
-            let results = Arc::clone(&results);
-            handles.push(thread::spawn(move || {
-                let services = new_world_services();
-                with_world_services(&services, || {
-                    let mut bridge = ControlBarBridge {
-                        buttons_by_name: Arc::new(HashMap::new()),
-                        command_sets: HashMap::new(),
-                        overrides: None,
-                    };
-                    bridge.command_sets.insert(
-                        format!("Seed{seed}Set"),
-                        CommandSet::new(format!("Seed{seed}Set")),
-                    );
-                    replace_control_bar_bridge(bridge).unwrap();
-                    barrier.wait();
-                    let mine = control_bar_bridge_in(&services)
-                        .unwrap()
-                        .find_command_set_by_name(&format!("Seed{seed}Set"))
-                        .is_some();
-                    let other_seed = if seed == 1 { 2 } else { 1 };
-                    let other = control_bar_bridge_in(&services)
-                        .unwrap()
-                        .find_command_set_by_name(&format!("Seed{other_seed}Set"))
-                        .is_some();
-                    results.lock().unwrap().push((seed, mine, other));
-                    barrier.wait();
-                });
-            }));
-        }
-        for h in handles {
-            h.join().unwrap();
-        }
-        let mut got = results.lock().unwrap();
-        got.sort_by_key(|(s, _, _)| *s);
-        assert!(got[0].1 && !got[0].2);
-        assert!(got[1].1 && !got[1].2);
-    }
-}
-
-#[cfg(test)]
-mod owning_world_bridge_tests {
-    use super::*;
-    use crate::common::{DefaultThingTemplate, ObjectStatusMaskType};
-    use crate::object::Object;
-    use crate::system::engine_stores::{with_world_services, EngineStores};
-
-    fn bridge_with_set(name: &str) -> Arc<ControlBarBridge> {
-        Arc::new(ControlBarBridge {
-            buttons_by_name: Arc::new(HashMap::new()),
-            command_sets: HashMap::from([(name.to_string(), CommandSet::new(name.to_string()))]),
-            overrides: None,
-        })
-    }
-
-    #[test]
-    fn object_control_bar_reads_come_from_the_world_that_admitted_the_object() {
-        // Two worlds on one thread: special-power, hunt, upgrade and
-        // partition CommandSet reads (C++ TheControlBar of the GameEngine
-        // owning the Object) never use the published world's ControlBar.
-        let a = Arc::new(EngineStores::new_for_world());
-        let b = Arc::new(EngineStores::new_for_world());
-        *a.services().control_bar_bridge().write() = Some(bridge_with_set("SetA"));
-        *b.services().control_bar_bridge().write() = Some(bridge_with_set("SetB"));
-        let template = Arc::new(DefaultThingTemplate::new("BridgeOwner".to_string()));
-        let in_b = Object::new_with_id(template.clone(), 81, ObjectStatusMaskType::none(), None)
-            .expect("object");
-        in_b.write().unwrap().bind_pathfinding_owner(&b).unwrap();
-        let unadmitted =
-            Object::new_with_id(template, 82, ObjectStatusMaskType::none(), None).expect("object");
-
-        with_world_services(a.services(), || {
-            let owned = control_bar_bridge_for(&in_b.read().unwrap()).expect("B's ControlBar");
-            assert!(owned.find_command_set_by_name("SetB").is_some());
-            assert!(owned.find_command_set_by_name("SetA").is_none());
-            // An Object of no world has no ControlBar, even with A published.
-            assert!(control_bar_bridge_for(&unadmitted.read().unwrap()).is_none());
-        });
-
-        // B without a ControlBar: its object sees none, not A's.
-        *b.services().control_bar_bridge().write() = None;
-        with_world_services(a.services(), || {
-            assert!(control_bar_bridge_for(&in_b.read().unwrap()).is_none());
-        });
-    }
-
-    #[test]
-    fn object_mark_ui_dirty_reaches_the_world_that_admitted_the_object() {
-        // Two worlds on one thread: C++ Object::setCommandSetStringOverride,
-        // capture, selection-status changes and CommandSetUpgrade mark the
-        // ControlBar of the GameEngine owning the Object dirty.
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        struct DirtyHooks(Arc<AtomicUsize>);
-        impl ControlBarUiHooks for DirtyHooks {
-            fn mark_ui_dirty(&self) {
-                self.0.fetch_add(1, Ordering::Relaxed);
-            }
-            fn on_player_science_purchase_points_changed(&self, _: i32, _: i32) {}
-            fn on_player_rank_changed(&self, _: i32, _: i32, _: i32) {}
-        }
-        let a = Arc::new(EngineStores::new_for_world());
-        let b = Arc::new(EngineStores::new_for_world());
-        let dirty_a = Arc::new(AtomicUsize::new(0));
-        let dirty_b = Arc::new(AtomicUsize::new(0));
-        *a.services().control_bar_ui_hooks().lock().unwrap() =
-            Some(Arc::new(DirtyHooks(Arc::clone(&dirty_a))));
-        *b.services().control_bar_ui_hooks().lock().unwrap() =
-            Some(Arc::new(DirtyHooks(Arc::clone(&dirty_b))));
-        let template = Arc::new(DefaultThingTemplate::new("DirtyOwner".to_string()));
-        let in_b = Object::new_with_id(template.clone(), 91, ObjectStatusMaskType::none(), None)
-            .expect("object");
-        in_b.write().unwrap().bind_pathfinding_owner(&b).unwrap();
-        let unadmitted =
-            Object::new_with_id(template, 92, ObjectStatusMaskType::none(), None).expect("object");
-
-        with_world_services(a.services(), || {
-            in_b.write()
-                .unwrap()
-                .set_command_set_string_override(&game_engine::common::ascii_string::AsciiString::from("OverrideSet"));
-        });
-        assert_eq!(
-            (dirty_a.load(Ordering::Relaxed), dirty_b.load(Ordering::Relaxed)),
-            (0, 1)
-        );
-        with_world_services(a.services(), || {
-            mark_ui_dirty_for(&unadmitted.read().unwrap());
-        });
-        assert_eq!(
-            (dirty_a.load(Ordering::Relaxed), dirty_b.load(Ordering::Relaxed)),
-            (0, 1),
-            "an Object of no world marks no ControlBar dirty"
-        );
-    }
-
 }

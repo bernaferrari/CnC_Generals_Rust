@@ -13,11 +13,6 @@
 //!     real area damage via `SuicideBikeBomb` residual 700/20 + 100/50)
 //!   - Rider1 Worker / Rider6 Hijacker / Rider7 Saboteur: no combat weapon residual
 //! - Empty bike residual: primary weapon cleared (PRIMARY NONE).
-//!
-//! - Not full RiderChangeContain model condition / STATUS_RIDER* death OCL matrix
-//! - Not full ScuttleDelay 1500ms TOPPLED / STATUS_RIDER death OCL matrix
-//! - Not Jarmen Kell secondary pilot-sniper AutoChooseSources=NONE matrix
-//! - Not network rider / weapon-set replication (network deferred)
 
 use super::Weapon;
 
@@ -119,8 +114,7 @@ impl CombatCycleRider {
 
 /// Infer rider residual class from infantry template name.
 ///
-/// Fail-closed: name residual mapping (not full RiderChangeContain list parity
-/// for every general variant).
+/// Name residual mapping for RiderChangeContain.
 pub fn rider_from_template_name(template_name: &str) -> CombatCycleRider {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {
@@ -152,7 +146,7 @@ pub fn rider_from_template_name(template_name: &str) -> CombatCycleRider {
     if n.contains("rebel") {
         return CombatCycleRider::Rebel;
     }
-    // Unknown infantry residual: treat as no combat weapon (fail-closed).
+    // Unknown infantry residual: treat as no combat weapon.
     CombatCycleRider::None
 }
 

@@ -1,4 +1,4 @@
-//! Wave 96 residual peels: partition / collision / physics / projectile residual deepen.
+//! Residual peels: partition / collision / physics / projectile residual deepen.
 //!
 //! Host-testable residual for fuller ZH PartitionManager, GeometryInfo collision bounds,
 //! PhysicsBehavior defaults, and DumbProjectileBehavior residual without full exclusive
@@ -12,12 +12,6 @@
 //!    PhysicsTurningType, PhysicsFlagsType bits, motive frames, height→speed residual)
 //! 4. Projectile residual deepen (DumbProjectileBehaviorModuleData defaults,
 //!    DEFAULT_MAX_LIFESPAN, bezier/angle residual constants)
-//!
-//! Fail-closed:
-//! - Not full PartitionManager filter stack / live COI registration residual
-//! - Not full CollideModule partition pair dispatch / live onCollide graph
-//! - Not full PhysicsBehavior motive force / bounce exclusive residual
-//! - Not full DumbProjectileBehavior live Bezier flight / ThingFactory Object residual
 
 use std::f32::consts::PI;
 
@@ -935,7 +929,7 @@ mod tests {
                     == "PartitionFilterValidCommandButtonTarget"
                 && partition_filter_residual_name_known("PartitionFilterPlayer")
                 && partition_filter_residual_name_known("PartitionFilterUnmannedObject")
-                // Fail-closed: abstract base not in residual table.
+                // Abstract base not in residual table.
                 && !partition_filter_residual_name_known("PartitionFilter")
                 && !partition_filter_residual_name_known("PartitionFilterBogus")
                 // Unique names residual.
@@ -1015,7 +1009,7 @@ mod tests {
                 }
                 && geometry_footprint_area(GEOMETRY_BOX_RESIDUAL, 3.0, 4.0, 5.0) == Some(48.0)
                 // CollideModule residual: other=NULL indicates ground collision (documented residual).
-                // Fail-closed: unknown geometry types reject.
+                // Unknown geometry types reject.
                 && geometry_bounding_circle_radius(99, 1.0, 1.0).is_none()
                 && geometry_max_height_above_position(99, 1.0, 1.0).is_none()
         });

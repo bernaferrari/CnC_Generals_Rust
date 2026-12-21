@@ -18,10 +18,8 @@
 //!   Forbidden ATTACKING USING_ABILITY TAKING_DAMAGE
 //! - RebuildHole residual: GLAHoleTunnelNetwork HoleMaxHealth **500**
 //!
-//! - Not CaveSystem multi-index (player TunnelTracker last-tunnel cave-in IS live)
 //! - ExitStart/End walk is OpenContain inherit (default NumberOfExitPaths=1)
 //! - Sneak-attack PRIMARY is `TunnelNetworkGunDUMMY` (0.01 / 175 / 1000ms)
-//! - Not network tunnel-network replication (network deferred)
 
 use super::{ObjectId, Team, Weapon};
 use serde::{Deserialize, Serialize};

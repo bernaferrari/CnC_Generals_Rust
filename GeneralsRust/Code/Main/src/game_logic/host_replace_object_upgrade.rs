@@ -9,9 +9,6 @@
 //! - FakeGLA* / Chem_/Demo_/Slth_FakeGLA* + Upgrade_BecomeRealGLA* → drop "Fake"
 //! - Upgrade_AmericaMOAB → SCIENCE_MOAB grant
 //! - China Mines / EMP mines / common CommandSet peels set command_set_override
-//!
-//! Fail-closed: not full onBuildComplete create-module cascade / ControlBar UI dirty /
-//! CommandSetUpgrade Internet Center alt-trigger matrix / pathfinder cell marks.
 
 use serde::{Deserialize, Serialize};
 

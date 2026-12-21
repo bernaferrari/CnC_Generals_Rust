@@ -20,8 +20,6 @@
 //!   Delay **500**ms → **15**f; death FX FX_StructureSmallDeath
 //! - KindOf residual FS_BLACK_MARKET + FortifiedStructure armor upgrade residual
 //!
-//! - Not full InGameUI::addFloatingText GPU draw / Unicode GameText localization
-//! - Not full InitialCaptureBonus (retail = 0) / UpgradedBoost (none in GLABlackMarket)
 //! - Oil derrick / hacker residuals live in host_oil_derrick / host_hacker_income
 //!   (this module is black-market only)
 //! - C++ GameLogic.cpp sleepy skip: AutoDeposit freezes while `isDisabled`

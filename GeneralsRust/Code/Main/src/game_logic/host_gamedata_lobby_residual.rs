@@ -1,18 +1,11 @@
-//! Wave 86 residual peels: GameData.ini constants / multiplayer options host-only /
+//! Residual peels: GameData.ini constants / multiplayer options host-only /
 //! map selection residual / crate residual deepen.
-//!
 //!
 //! Sources (retail ZH INI + C++):
 //! - GameData.ini — FPS/camera/scroll/gravity/shroud/economy residual constants
 //! - multiplayer.ini MultiplayerSettings + MultiplayerColor table (host-only; not network play)
 //! - GameData ShellMapName / MapCache.ini official multiplayer anchors (Defcon6, etc.)
 //! - Crate.ini SalvageCrate / dollar matrix / veterancy EffectRange / UnitCrate residual
-//!
-//! Fail-closed:
-//! - Not full GlobalData live INI reload / View camera GPU path
-//! - Not full MultiplayerSettings lobby combo / network matchmaking residual
-//! - Not full MapCache.ini parse / MapSelect UI GPU residual
-//! - Not full SalvageCrateCollide W3D subobject / weapon-set upgrade matrix
 
 // ---------------------------------------------------------------------------
 // 1. GameData.ini FPS + camera residual

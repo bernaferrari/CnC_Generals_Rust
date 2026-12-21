@@ -17,11 +17,6 @@
 //! - VisionRange **200**, ShroudClearingRange **400**, BuildCost **600**, MaxHealth **120**
 //! - Sniper AP upgrade WeaponBonus DAMAGE **125%** residual
 //! - No pack/unpack (not a SpecialAbility unit residual)
-//!
-//! - Not full StealthUpdate pulse / FriendlyOpacity drawable interleave
-//! - Not full IR detector FX / CanDetectWhileGarrisoned matrix beyond residual flags
-//! - Not full SCIENCE purchase UI / command-button prereq graph
-//! - Not network detector / stealth replication (network deferred)
 
 /// Logic frames per second (host fixed step).
 #[cfg(test)]
@@ -70,7 +65,6 @@ pub fn is_pathfinder_science_name(name: &str) -> bool {
 
 /// Whether residual spawn is gated on SCIENCE_Pathfinder residual.
 ///
-/// Fail-closed: host residual checks name/science flag; not full player science graph.
 #[cfg(test)]
 pub fn pathfinder_spawn_requires_science(has_science_pathfinder: bool) -> bool {
     has_science_pathfinder

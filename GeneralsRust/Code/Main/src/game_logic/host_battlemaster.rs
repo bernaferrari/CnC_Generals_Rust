@@ -29,9 +29,7 @@
 
 //! - BattleMasterTankShell DumbProjectile Bezier flight residual closed
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
-//! - Not full Nuclear Tanks death weapon / locomotor upgrade residual
 //! - SCIENCE_BattlemasterTraining ELITE spawn residual closed in host_unit_training
-//! - Not network uranium / horde replication (network deferred)
 
 use super::Weapon;
 use glam::Vec3;
@@ -127,7 +125,7 @@ pub fn battlemaster_ms_to_frames(ms: u32) -> u32 {
 
 /// Whether template is a residual Battlemaster tank chassis.
 ///
-/// Fail-closed: name residual. Excludes weapons/shells/debris/science tokens.
+/// Excludes weapons/shells/debris/science tokens.
 pub fn is_battlemaster_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     is_battlemaster_template_lowercase(&n)
@@ -277,7 +275,7 @@ pub fn battlemaster_weapon(has_uranium: bool, in_horde: bool, has_nationalism: b
 /// Splash residual damage at distance from impact.
 ///
 /// Intended target takes full PrimaryDamage; others within PrimaryDamageRadius
-/// take full PrimaryDamage residual (fail-closed vs continuous falloff).
+/// take full PrimaryDamage residual.
 #[cfg(test)]
 pub fn battlemaster_splash_damage_at(
     is_intended_target: bool,

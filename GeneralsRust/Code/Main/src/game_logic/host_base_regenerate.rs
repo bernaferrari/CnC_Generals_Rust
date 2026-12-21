@@ -14,9 +14,6 @@
 //! Module is attached only where the template authors `Behavior = BaseRegenerateUpdate`
 //! with an empty INI body (ModuleFactory admission); there is no KindOf or
 //! template-name fallback.
-//!
-//! Fail-closed: not full DamageModule onHealing / underpowered disable mask
-//! integration beyond allowing heal while underpowered / GlobalData runtime override.
 
 use serde::{Deserialize, Serialize};
 

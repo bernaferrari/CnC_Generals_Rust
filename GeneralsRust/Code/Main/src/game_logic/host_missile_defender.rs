@@ -24,11 +24,9 @@
 //!   **MissileDefenderVoiceAttackLaser**.
 //! - Body residual: MaxHealth **100**, Vision **150**, Shroud **400**, BuildCost **300**.
 //!
-//! - LaserBeam SpecialObject residual closed (Muzzle01 attach matrix / WGPU W3DLaserDraw fail-closed)
+//! - LaserBeam SpecialObject residual closed
 //! - MissileDefenderMissile projectile flight residual closed (MissileAI peels + splash)
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
-//! - Not full PLAYER_UPGRADE DAMAGE 125% live weapon-bonus apply matrix
-//! - Not network laser-lock replication (network deferred)
 
 use super::Weapon;
 use crate::game_logic::host_red_guard::delay_frames_to_reload_secs;
@@ -205,7 +203,7 @@ pub fn missile_defender_weapon_stats(slot: u8) -> (f32, f32, u32, f32, f32) {
 /// Splash residual damage at distance from impact.
 ///
 /// Intended target takes full PrimaryDamage; others within PrimaryDamageRadius
-/// take full PrimaryDamage residual (fail-closed vs continuous falloff).
+/// take full PrimaryDamage residual.
 #[cfg(test)]
 pub fn missile_defender_splash_damage_at(
     is_intended_target: bool,

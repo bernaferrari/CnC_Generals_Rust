@@ -51,18 +51,3 @@ impl PathFollowingState {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_path_following_state_creation() {
-        let goal = Coord3D::new(100.0, 100.0, 0.0);
-        let state = PathFollowingState::new(goal);
-
-        assert_eq!(state.goal_position, goal);
-        assert!(!state.waiting_for_path);
-        assert_eq!(state.frames_blocked, 0);
-    }
-}

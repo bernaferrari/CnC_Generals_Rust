@@ -25,7 +25,7 @@ pub enum HostAiAttitude {
 
 impl HostAiAttitude {
     /// Parse residual attitude from C++ AttitudeType ordinals (-2..=2).
-    /// Fail-closed: unknown → Normal.
+    /// Unknown → Normal.
     pub fn from_i8(v: i8) -> Self {
         match v {
             -2 => HostAiAttitude::Sleep,

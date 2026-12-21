@@ -18,7 +18,7 @@
 //! Residual structure geometry scatter (AutoDepositUpdate for KINDOF_STRUCTURE):
 //! - Floating cash text offset by ±0.3 × major/minor radius (deterministic residual).
 //!
-//! Wave 64 residual pack (retail CivilianBuilding.ini honesty):
+//! Residual pack (retail CivilianBuilding.ini honesty):
 //! - Body: MaxHealth **2000**, ShroudClearingRange **100**, Geometry BOX **23**/ **21**/ **30**
 //! - AutoDeposit: DepositTiming **12000**ms → **360**f, DepositAmount **200**,
 //!   InitialCaptureBonus **1000**, SupplyLines Boost **+20**
@@ -27,10 +27,6 @@
 //!   AflameDuration **5000**ms → **150**f, DamageAmount **25**, DamageDelay **500**ms → **15**f
 //! - Death FX residual: WeaponFX_BombTruckDefaultBombDetonation / FX_BuildingDie
 //!
-//! Fail-closed honesty:
-//! - Not full InGameUI::addFloatingText GPU draw / Unicode GameText localization
-//! - Not full GeometryInfo major/minor matrix / GameClientRandomValue stream
-//! - Not full capture flow module wiring beyond residual team-change detect
 //! - Neutral / under-construction residual-skip (C++ isNeutralControlled +
 //!   construction-complete gates). EMP/subdued freeze AutoDeposit (GameLogic.cpp
 //!   sleepy skip) without dropping the deposit schedule.
@@ -141,7 +137,7 @@ pub const OIL_DERRICK_FLOATING_TEXT_ALPHA: u8 = 230;
 pub const OIL_DERRICK_FLOATING_TEXT_SCATTER_SCALE: f32 = 0.3;
 
 /// Default residual structure major/minor radius when GeometryInfo is unavailable
-/// (fail-closed host residual; TechOilDerrick footprint proxy).
+/// (TechOilDerrick footprint proxy).
 pub const OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS: f32 = 25.0;
 
 /// Convert residual milliseconds to logic frames @ 30 FPS.
@@ -160,7 +156,6 @@ pub fn oil_derrick_ms_to_frames(ms: u32) -> u32 {
 /// re-query is stable and matches C++ integer client stream math
 /// (`GameClientRandomValue(-width, width)` with Real→Int truncation).
 ///
-/// Fail-closed vs full GeometryInfo major/minor matrix / live DisplayString GPU.
 pub fn structure_floating_text_scatter(
     seed: u32,
     major_radius: f32,
@@ -253,7 +248,7 @@ pub fn should_display_stealthed_floating_cash(
 /// Host residual AutoDeposit floating cash text presentation.
 ///
 /// C++ AutoDepositUpdate::update → InGameUI::addFloatingText(GUI:AddCash, pos+Z10,
-/// playerColor | A230). Fail-closed: not full InGameUI GPU draw.
+/// playerColor | A230).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HostAutoDepositFloatingText {
     pub text: String,

@@ -219,7 +219,7 @@ fn battle_plan_constants_match_retail_residual() {
     assert_eq!(HostAiAttitude::from_i8(0), HostAiAttitude::Normal);
     assert_eq!(HostAiAttitude::from_i8(1), HostAiAttitude::Alert);
     assert_eq!(HostAiAttitude::from_i8(2), HostAiAttitude::Aggressive);
-    assert_eq!(HostAiAttitude::from_i8(99), HostAiAttitude::Normal); // fail-closed
+    assert_eq!(HostAiAttitude::from_i8(99), HostAiAttitude::Normal);
     assert!(HostAiAttitude::Sleep.idle_mood_ignore_all());
     assert!(!HostAiAttitude::Passive.idle_mood_ignore_all());
     assert!(HostAiAttitude::Passive.idle_mood_wait_for_attack());
@@ -561,7 +561,7 @@ fn plan_multipliers_and_parse() {
     assert_eq!(HostBattlePlan::from_u8(1), HostBattlePlan::Bombardment);
     assert_eq!(HostBattlePlan::from_u8(2), HostBattlePlan::HoldTheLine);
     assert_eq!(HostBattlePlan::from_u8(3), HostBattlePlan::SearchAndDestroy);
-    assert_eq!(HostBattlePlan::from_u8(99), HostBattlePlan::Bombardment); // fail-closed
+    assert_eq!(HostBattlePlan::from_u8(99), HostBattlePlan::Bombardment);
     assert!((HostBattlePlan::Bombardment.army_damage_multiplier() - 1.20).abs() < 0.001);
     assert!((HostBattlePlan::HoldTheLine.army_armor_damage_scalar() - 0.9).abs() < 0.001);
     assert!((HostBattlePlan::SearchAndDestroy.army_range_multiplier() - 1.20).abs() < 0.001);

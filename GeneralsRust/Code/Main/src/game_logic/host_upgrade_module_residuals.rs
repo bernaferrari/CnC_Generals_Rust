@@ -10,9 +10,6 @@
 //! - AP Bullets/Rockets, Uranium Shells, Laser Missiles, Chain Guns, Camo, Composite Armor
 //!   set PLAYER_UPGRADE weapon-bonus condition bit
 //! - Cost multiplier applied at train/construct afford+spend residual
-//!
-//! Fail-closed: not full KindOf mask multi-bit TEST_KINDOFMASK_MULTI matrix /
-//! SpecialPowerModule pausedPercent frame-slide Xfer / WeaponBonus.ini table merge.
 
 use crate::command_system::SpecialPowerType;
 use crate::game_logic::host_enum_table_residual::weapon_bonus_condition_name_index;

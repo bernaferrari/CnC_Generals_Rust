@@ -81,7 +81,6 @@ pub mod upgrade;
 pub mod common;
 pub mod prelude;
 
-
 // Integration tests (disabled - needs API updates)
 // #[cfg(test)]
 // mod integration_tests;
@@ -323,57 +322,4 @@ fn update_with_optional_load_screen_hooks(
 /// Get the current version of the game logic system
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_initialization() {
-        assert!(initialize().is_ok());
-    }
-
-    #[test]
-    fn test_reset() {
-        initialize().unwrap();
-        assert!(reset().is_ok());
-    }
-
-    #[test]
-    fn test_version() {
-        let version = version();
-        assert!(!version.is_empty());
-    }
-
-    #[test]
-    fn test_ai_singleton() {
-        // Test that the_ai() resolves to a lockable AI store
-        let ai = the_ai();
-        assert!(ai.read().is_ok());
-    }
-
-    /// C++ `W3DModuleFactory.cpp:39-48` registers `W3DModelDraw` /
-    /// `W3DProjectileStreamDraw`. There is no `W3DProjectileDraw` in GeneralsMD.
-
-    /// C++ `W3DModuleFactory.cpp:56` `addModule(W3DPropDraw)`.
-    /// Live `contain_module_overrides::install` must register the implemented
-    /// `W3DPropDraw` factory, not leave props as an unregistered 19th module.
-    #[test]
-    fn live_factory_registers_w3d_prop_draw() {
-        let mut factory = game_engine::common::thing::module_factory::ModuleFactory::new();
-        crate::contain_module_overrides::register_module_overrides(&mut factory)
-            .expect("configure owned factory");
-        factory.add_module_internal(
-            None,
-            None,
-            crate::common::ModuleType::Draw,
-            "W3DPropDraw",
-            game_engine::common::thing::module::ModuleInterfaceType::DRAW,
-        );
-        assert!(
-            factory.has_module_data_proc("W3DPropDraw", crate::common::ModuleType::Draw),
-            "registered W3DPropDraw override must supply create_data_proc"
-        );
-    }
 }

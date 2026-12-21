@@ -1506,7 +1506,7 @@ impl Object {
     }
 
     /// C++ OCL `ContainInsideSourceObject` portable-structure admission:
-    /// native HelixContain slot or authored OverlordContain (hq-2qedt.1).
+    /// native HelixContain slot or authored OverlordContain.
     pub(crate) fn admits_ocl_portable_structure(&self) -> bool {
         let contain = &self.thing().template.contain_module;
         (self.is_helix_transport && contain.is_helix_contain) || contain.is_overlord_contain
@@ -1548,7 +1548,7 @@ impl Object {
 
     /// C++ Emperor shape: innate `PropagandaTowerBehavior` authored on an
     /// `OverlordContain` host (TankGeneral.ini Tank_ChinaTankEmperor), rather
-    /// than granted by the portable tower addon (hq-2qedt.256).
+    /// than granted by the portable tower addon.
     pub fn authors_innate_propaganda_tower(&self) -> bool {
         self.authors_behavior_module("PropagandaTowerBehavior")
             && self.authors_behavior_module("OverlordContain")

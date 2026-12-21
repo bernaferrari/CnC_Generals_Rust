@@ -1,4 +1,4 @@
-//! Wave 82 + Wave 84: residual enum / bit-name table honesty packs.
+//! Residual enum / bit-name table honesty packs.
 //!
 //! Freezes C++ ordered name tables used by INI parsers and save/load:
 //!
@@ -15,12 +15,6 @@
 //! - TheRelationshipNames (GameCommon.cpp) — ENEMIES/NEUTRAL/ALLIES **3**
 //! - GeometryNames (Geometry.h) — GEOMETRY_NUM_TYPES **3**
 //! - TheShadowNames (Shadow.h) — bit-name list **7**
-//!
-//! Fail-closed:
-//! - Not full armor/weapon combat application of every discriminant
-//! - Not full W3D MODELCONDITION anim draw matrix
-//! - Not full ObjectStatus Xfer rebind / StatusBitsUpgrade matrix
-//! - Not full KindOf mask runtime / WeaponSet fire matrix / Geometry collision
 
 use game_engine::common::bit_flags::ModelConditionFlags;
 
@@ -1380,7 +1374,7 @@ mod tests {
                 && weapon_slot_type_name_index("SECONDARY") == Some(1)
                 && weapon_slot_type_name_index("TERTIARY") == Some(2)
                 && weapon_slot_type_name_index("primary") == Some(0)
-                // Fail-closed: no fourth slot residual.
+                // No fourth slot.
                 && weapon_slot_type_name_index("QUATERNARY").is_none()
         });
         assert_eq!(weapon_slot_type_name_index("TERTIARY"), Some(2));
@@ -1403,7 +1397,7 @@ mod tests {
                 && veterancy_level_name_index("VETERAN") == Some(1)
                 && veterancy_level_name_index("ELITE") == Some(2)
                 && veterancy_level_name_index("HEROIC") == Some(3)
-                // Fail-closed: ROOKIE is not a C++ name (REGULAR is level 0).
+                // ROOKIE is not a C++ name (REGULAR is level 0).
                 && veterancy_level_name_index("ROOKIE").is_none()
         });
         assert_eq!(veterancy_level_name_index("HEROIC"), Some(3));
@@ -1424,7 +1418,7 @@ mod tests {
                 && relationship_name_index("ENEMIES") == Some(0)
                 && relationship_name_index("NEUTRAL") == Some(1)
                 && relationship_name_index("ALLIES") == Some(2)
-                // Fail-closed: NEUTRALS plural is not the C++ name (NEUTRAL singular).
+                // NEUTRALS plural is not the C++ name (NEUTRAL singular).
                 && relationship_name_index("NEUTRALS").is_none()
                 && relationship_name_index("FRIENDLY").is_none()
         });
@@ -1446,7 +1440,7 @@ mod tests {
                 && geometry_type_name_index("SPHERE") == Some(0)
                 && geometry_type_name_index("CYLINDER") == Some(1)
                 && geometry_type_name_index("BOX") == Some(2)
-                // Fail-closed: no capsule/mesh residual geometry type.
+                // No capsule/mesh geometry type.
                 && geometry_type_name_index("CAPSULE").is_none()
         });
         assert_eq!(geometry_type_name_index("CYLINDER"), Some(1));
@@ -1532,13 +1526,6 @@ mod tests {
 // - GeometryNames (Geometry.h) — GEOMETRY_NUM_TYPES **3**
 // - TheShadowNames (Shadow.h) — bit-name list **7** (SHADOW_NONE not named; bit 0 = DECAL)
 //
-// Fail-closed:
-// - Not full KindOf mask runtime on every ThingTemplate
-// - Not full WeaponSet fire/slot selection matrix
-// - Not full veterancy XP thresholds / health bonus application
-// - Not full relationship matrix Player/Team wiring
-// - Not full GeometryInfo collision / partition residual
-// - Not full Shadow volume/decal GPU draw residual
 
 // ---------------------------------------------------------------------------
 // KindOf residual bit-name table (KindOf.cpp; ALLOW_SURRENDER off)

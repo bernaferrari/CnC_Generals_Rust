@@ -27,9 +27,6 @@
 //!
 //! - JetAIUpdate RETURN_TO_BASE ClipReload airfield rearm residual (8000ms/2000ms Black)
 //! - NapalmMissile MissileAI flight residual closed (InitialVelocity 75, Fuel 10000ms)
-//! - Not full HistoricBonus FirestormSmallCreationWeapon multi-missile matrix
-//! - Not full MediumRadiationField for Nuke_NukeMissileWeapon residual
-//! - Not network MiG / BlackNapalm / TacticalNuke replication (network deferred)
 
 use super::Weapon;
 use std::collections::HashSet;
@@ -127,7 +124,7 @@ fn alnum_lower(s: &str) -> String {
 
 /// Whether template is a residual living MiG jet.
 ///
-/// Fail-closed: name residual. Excludes missiles / weapons / hulks / cargo / napalm striker.
+/// Excludes missiles / weapons / hulks / cargo / napalm striker.
 #[cfg(test)]
 pub fn is_mig_template(template_name: &str) -> bool {
     let n = alnum_lower(template_name);

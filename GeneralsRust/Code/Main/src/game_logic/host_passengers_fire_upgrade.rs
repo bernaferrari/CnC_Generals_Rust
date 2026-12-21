@@ -13,9 +13,6 @@
 //! Overlord BattleBunker TransportContain (`OverlordContain.cpp:553`)
 //! allows infantry (and portable structures) to fire when the bunker is
 //! installed — host residual sets `passengers_allowed_to_fire` on that peel.
-//!
-//! Fail-closed: not full ContainModule Xfer of m_passengerAllowedToFire /
-//! rider weapon-set PLAYER_UPGRADE while firing from hatch.
 
 use serde::{Deserialize, Serialize};
 

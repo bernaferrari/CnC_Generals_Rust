@@ -10,10 +10,7 @@
 //! - StealthDetectorUpdate residual (DetectionRate **500**ms; DetectionRange 0 →
 //!   uses VisionRange **300**).
 //!
-//! - SpySatellitePing object spawn residual closed (GridDecalTemplate GPU fail-closed)
-//! - Not multiplayer shared-synced timer / academy / shortcut UI / radius cursor
-//! - Not Common `Radar` minimap-cell scan list Xfer tables
-//! - Not CIA Intelligence / SpyVisionUpdate setUnitsVisionSpied enemy-vision path
+//! - SpySatellitePing object spawn residual closed
 
 use super::ObjectId;
 use glam::Vec3;

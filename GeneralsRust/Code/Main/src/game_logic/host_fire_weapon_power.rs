@@ -6,9 +6,6 @@
 //! - MaxShotsToFire default **1**, retail peels **3**
 //! - On activate: queue attack-position or attack-object residual with shot count
 //! - Disabled objects skip
-//!
-//! Fail-closed: not full turret slot matrix / SpecialPowerModule base recharge
-//! beyond host special power registry.
 
 use super::ObjectId;
 use serde::{Deserialize, Serialize};

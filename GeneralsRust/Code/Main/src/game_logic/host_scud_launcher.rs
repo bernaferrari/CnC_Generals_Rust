@@ -19,10 +19,6 @@
 //!
 //! - SCUDMissile projectile lob residual closed (MissileAI peel + HeightDie impact)
 //! - ScatterRadiusVsInfantry **30** residual miss cone closed (deterministic aim offset)
-//! - Not full PreAttackDelay PER_SHOT animation lock matrix
-//! - Not full salvage PlusOne/PlusTwo range/damage weapon-set matrix
-//! - Not full Anthrax Gamma particle bone / salvage PlusOne-Two matrix
-//! - Not network SCUD / toxin replication (network deferred)
 
 #[cfg(test)]
 use super::ObjectId;
@@ -110,7 +106,6 @@ pub const SCUD_POISON_AUDIO: &str = "ToxicPoolAmbientLoop";
 
 /// Whether template is a residual SCUD launcher vehicle.
 ///
-/// Fail-closed: name residual (not full Salvage / DeployStyle matrix).
 /// Excludes SCUD Storm superweapon / missile projectiles.
 pub fn is_scud_launcher_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();

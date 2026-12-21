@@ -1,7 +1,7 @@
 //! Host movement regression fixtures — invalid position airborne and stuck.
 use super::*;
 
-/// hq-g9idj: invalid terrain runs 3×3 fixInvalidPosition shove.
+/// Invalid terrain runs 3×3 fixInvalidPosition shove.
 #[test]
 fn fix_invalid_position_3x3_shoves_off_water() {
     let mut logic = GameLogic::new();
@@ -41,7 +41,7 @@ fn fix_invalid_position_3x3_shoves_off_water() {
     );
 }
 
-/// hq-i4tcw: ALLOW_INVALID_POSITION skips fixInvalidPosition 3x3 shove.
+/// ALLOW_INVALID_POSITION skips fixInvalidPosition 3x3 shove.
 #[test]
 fn allow_invalid_position_skips_3x3_shove() {
     let mut logic = GameLogic::new();
@@ -74,7 +74,7 @@ fn allow_invalid_position_skips_3x3_shove() {
     );
 }
 
-/// hq-i4tcw: AIEnterState sets ALLOW_INVALID_POSITION; exit clears it.
+/// AIEnterState sets ALLOW_INVALID_POSITION; exit clears it.
 #[test]
 fn enter_state_sets_allow_invalid_position() {
     let mut unit = ranger_at(9722, Vec3::ZERO);
@@ -91,7 +91,7 @@ fn enter_state_sets_allow_invalid_position() {
     );
 }
 
-/// hq-qdgxx: stamped CloseEnoughDist plants before the 1wu default.
+/// Stamped CloseEnoughDist plants before the 1wu default.
 #[test]
 fn close_enough_dist_plants_before_default_one() {
     let mut logic = GameLogic::new();
@@ -118,7 +118,7 @@ fn close_enough_dist_plants_before_default_one() {
     );
 }
 
-/// hq-qdgxx: ground sanity refuses to finish if last node is > 4 cells away.
+/// Ground sanity refuses to finish if last node is > 4 cells away.
 #[test]
 fn close_enough_ground_sanity_refuses_far_last_node() {
     let mut logic = GameLogic::new();
@@ -142,7 +142,7 @@ fn close_enough_ground_sanity_refuses_far_last_node() {
     assert!(obj.status.moving, "must keep marching toward last node");
 }
 
-/// hq-i9ywj: treatAsAirborne is -(3*3)*gravity (~0.64wu), not 9.0.
+/// treatAsAirborne is -(3*3)*gravity (~0.64wu), not 9.0.
 #[test]
 fn treat_as_airborne_uses_three_frame_gravity() {
     let mut logic = GameLogic::new();
@@ -163,7 +163,7 @@ fn treat_as_airborne_uses_three_frame_gravity() {
     );
 }
 
-/// hq-7f4ct: NoSlowDown still runs the far-from-goal IS_BRAKING clear.
+/// NoSlowDown still runs the far-from-goal IS_BRAKING clear.
 #[test]
 fn no_slow_down_does_not_latch_is_braking_after_path_raise() {
     let mut logic = GameLogic::new();
@@ -202,7 +202,7 @@ fn no_slow_down_does_not_latch_is_braking_after_path_raise() {
     );
 }
 
-/// hq-ryf26: lift uses goal Y only when PRECISE_Z_POS.
+/// Lift uses goal Y only when PRECISE_Z_POS.
 /// C++ calcLiftToUseAtPt only allows negative lift in ULTRA_ACCURATE.
 #[test]
 fn lift_ignores_goal_y_without_precise_z_pos() {
@@ -238,7 +238,7 @@ fn lift_ignores_goal_y_without_precise_z_pos() {
     );
 }
 
-/// hq-2e10h: PRECISE_Z_POS lift seeks runway/pad goal Y, not cruise PreferredHeight.
+/// PRECISE_Z_POS lift seeks runway/pad goal Y, not cruise PreferredHeight.
 #[test]
 fn landing_lift_tracks_runway_goal_y() {
     let mut tmpl = ThingTemplate::new("AmericaJetRaptor");
@@ -265,7 +265,7 @@ fn landing_lift_tracks_runway_goal_y() {
     );
 }
 
-/// hq-hq4t8: treatAsAirborne must not freeze path advance / arrival plant.
+/// treatAsAirborne must not freeze path advance / arrival plant.
 #[test]
 fn treat_as_airborne_still_plants_near_goal() {
     let mut logic = GameLogic::new();
@@ -294,7 +294,7 @@ fn treat_as_airborne_still_plants_near_goal() {
     );
 }
 
-/// hq-hq4t8: IS_BRAKING pose cheat still runs when treatAsAirborne.
+/// IS_BRAKING pose cheat still runs when treatAsAirborne.
 #[test]
 fn treat_as_airborne_still_applies_braking_cheat() {
     let mut logic = GameLogic::new();
@@ -317,7 +317,7 @@ fn treat_as_airborne_still_applies_braking_cheat() {
     );
 }
 
-/// hq-ygdfb: SurfaceRelative Y is lift+Euler, not preferred+surface snap.
+/// SurfaceRelative Y is lift+Euler, not preferred+surface snap.
 #[test]
 fn surface_relative_is_lift_not_kinematic_snap() {
     let mut tmpl = ThingTemplate::new("ComancheSnap");
@@ -352,7 +352,7 @@ fn surface_relative_is_lift_not_kinematic_snap() {
     );
 }
 
-/// hq-0rri4: AbsoluteHeight Y is lift+Euler, not preferred-height snap.
+/// AbsoluteHeight Y is lift+Euler, not preferred-height snap.
 #[test]
 fn absolute_height_is_lift_not_kinematic_snap() {
     let mut tmpl = ThingTemplate::new("ComancheAbs");
@@ -387,7 +387,7 @@ fn absolute_height_is_lift_not_kinematic_snap() {
     );
 }
 
-/// hq-g8oig: leftover lift is desiredAccel - gravity; Y Euler must add
+/// Leftover lift is desiredAccel - gravity; Y Euler must add
 /// leftover gravity so hover/wings hold preferred height instead of climb.
 #[test]
 fn hover_at_preferred_height_does_not_climb() {
@@ -417,7 +417,7 @@ fn hover_at_preferred_height_does_not_climb() {
     );
 }
 
-/// hq-si460: leftover Other/Hover slide keeps yaw when ULTRA_ACCURATE
+/// Leftover Other/Hover slide keeps yaw when ULTRA_ACCURATE
 /// and inside parse_duration_real(SlideIntoPlaceTime) * per-frame speed.
 #[test]
 fn hover_ultra_accurate_slides_without_yaw() {
@@ -529,7 +529,7 @@ fn hover_ultra_accurate_slides_without_yaw() {
     );
 }
 
-/// hq-zx7lx: production march must dispatch Thrust to the 3D mover
+/// Production march must dispatch Thrust to the 3D mover
 /// (orient-to-velocity), not the generic yaw-at-goal hover-car path.
 #[test]
 fn thrust_march_orients_to_velocity_not_goal() {
@@ -571,7 +571,7 @@ fn thrust_march_orients_to_velocity_not_goal() {
     );
 }
 
-/// hq-7soel: SMALL_TURN must not recap goalSpeed after IS_BRAKING overwrite.
+/// SMALL_TURN must not recap goalSpeed after IS_BRAKING overwrite.
 #[test]
 fn wheeled_small_turn_does_not_recap_after_approach_brake() {
     let mut logic = GameLogic::new();
@@ -610,7 +610,7 @@ fn wheeled_small_turn_does_not_recap_after_approach_brake() {
     );
 }
 
-/// hq-xlays: idle Wings lift off terrain, not own altitude.
+/// Idle Wings lift off terrain, not own altitude.
 #[test]
 fn wings_idle_maintain_z_uses_terrain_not_own_altitude() {
     let mut logic = GameLogic::new();
@@ -689,7 +689,7 @@ fn wings_maintain_does_not_rearm_an_expired_motive_deadline() {
 }
 
 
-/// hq-jg55x: FACE leftover handleBehaviorZ is leftover-terrain, not pose-Y.
+/// FACE leftover handleBehaviorZ is leftover-terrain, not pose-Y.
 /// Hover at preferred must not climb via preferredHeight+currentY.
 #[test]
 fn face_angle_does_not_double_lift_off_own_altitude() {
@@ -724,7 +724,7 @@ fn face_angle_does_not_double_lift_off_own_altitude() {
     );
 }
 
-/// hq-v9inf / hq-ij10w: leftover CloseEnoughDist3D keep-Z + 3D remaining.
+/// Leftover CloseEnoughDist3D keep-Z + 3D remaining.
 #[test]
 fn close_enough_dist_3d_does_not_plant_while_high() {
     let mut logic = GameLogic::new();

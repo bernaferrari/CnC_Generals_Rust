@@ -14,11 +14,8 @@
 //! - DeletionUpdate Min/MaxLifetime = 0 (immediate one-pulse)
 //! - ParticleSysBone RepairCloud residual name
 //!
-//! - RepairVehiclesInArea_InvisibleMarker spawn residual closed (RepairCloud GPU fail-closed)
+//! - RepairVehiclesInArea_InvisibleMarker spawn residual closed
 //! - Ally filter is C++ PartitionFilterRelationship ALLOW_ALLIES (player relationship)
-//! - Not full player science ownership matrix beyond residual name tier gate
-//! - Not KindOf aircraft-as-vehicle edge cases beyond residual Vehicle KindOf
-//! - Not network EmergencyRepair replication (network deferred)
 
 use super::ObjectId;
 use glam::Vec3;
@@ -96,7 +93,7 @@ pub enum HostEmergencyRepairLevel {
 }
 
 impl HostEmergencyRepairLevel {
-    /// Parse residual level from 1..=3 (fail-closed: unknown → One).
+    /// Parse residual level from 1..=3 (unknown → One).
     pub fn from_u8(level: u8) -> Self {
         match level {
             2 => HostEmergencyRepairLevel::Two,
@@ -142,7 +139,7 @@ impl HostEmergencyRepairLevel {
     }
 }
 
-/// Map science residual name → Emergency Repair level (fail-closed: unknown → One).
+/// Map science residual name → Emergency Repair level (unknown → One).
 #[cfg(test)]
 pub fn emergency_repair_level_from_science(science: &str) -> HostEmergencyRepairLevel {
     match science {
@@ -158,7 +155,7 @@ pub fn emergency_repair_level_from_science(science: &str) -> HostEmergencyRepair
     }
 }
 
-/// Select highest unlocked EmergencyRepair science tier (fail-closed → Level1).
+/// Select highest unlocked EmergencyRepair science tier (default → Level1).
 pub fn highest_emergency_repair_level_from_sciences<'a, I>(sciences: I) -> HostEmergencyRepairLevel
 where
     I: IntoIterator<Item = &'a str>,
@@ -408,7 +405,7 @@ mod tests {
         assert_eq!(
             HostEmergencyRepairLevel::from_u8(99),
             HostEmergencyRepairLevel::One
-        ); // fail-closed
+        );
     }
 
     #[test]

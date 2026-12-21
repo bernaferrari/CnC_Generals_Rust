@@ -150,7 +150,6 @@ pub struct HostVisiblePayloadDropEvent {
 
 /// Host residual VisiblePayload bomb-rack bookkeeping (A10 / ArtilleryBarrage family).
 ///
-/// Fail-closed vs full Drawable showSubObject / pristine bone extract / ThingFactory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostVisiblePayloadRack {
     pub drop_bone_base: String,

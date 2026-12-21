@@ -1,4 +1,4 @@
-//! hq-2qedt.27: mine runtime binds from admitted module declarations
+//! Mine runtime binds from admitted module declarations
 //! (MinefieldBehavior.cpp:59-69, DemoTrapUpdate.cpp:46-55), not the name.
 use super::*;
 use crate::game_logic::host_mines::{DemoTrapMode, HostMineKind};
@@ -57,7 +57,7 @@ fn mine_name_without_mine_module_stays_inert() {
     assert!(world.host_object(id).unwrap().mine_data.is_none());
 }
 
-// hq-2qedt.36: StickyBombUpdate.cpp:83-104 — timed vs remote is decided by
+// StickyBombUpdate.cpp:83-104 — timed vs remote is decided by
 // whether the Object declares a LifetimeUpdate module, not by its name.
 const STICKY_BODY: &str = " KindOf = IMMOBILE\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\nBehavior = StickyBombUpdate StickyTag\nEnd\n";
 

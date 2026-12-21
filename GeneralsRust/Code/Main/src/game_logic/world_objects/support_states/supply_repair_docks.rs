@@ -953,8 +953,8 @@ impl GameLogic {
         self.heal_repair_dock_drone_with_effects(dock_id, drone_id, presentation_effects);
     }
 
-    // Ordered player-team traversal requires canonical admission/capture closure
-    // (hq-g0626). Keep this known lookup gap separate from receiving Body ownership.
+    // Ordered player-team traversal requires canonical admission/capture closure.
+    // Keep this known lookup gap separate from receiving Body ownership.
     fn find_repair_dock_drone(&self, master_id: ObjectId) -> Option<ObjectId> {
         self.objects.registered().find_map(|(id, object)| {
             (object.is_kind_of(KindOf::Drone) && object.producer_id == Some(master_id))

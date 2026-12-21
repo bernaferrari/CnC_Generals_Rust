@@ -1,5 +1,5 @@
 //! ActiveBody.cpp:365-450 — KillPilot / KillGarrisoned mutate the borrowed
-//! Body owner without reacquiring a target Object write lock (hq-cxq51).
+//! Body owner without reacquiring a target Object write lock.
 use super::*;
 use crate::game_logic::combat::DamageType;
 use crate::game_logic::game_logic::PlayerSideRole;

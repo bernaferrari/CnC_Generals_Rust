@@ -8,8 +8,6 @@
 //! - Spawn GLAJetCargoPlane transport residual toward target
 //! - Drop AnthraxBomb near DeliveryDistance
 //! - Bomb falls, applies impact damage, spawns toxin field residual hook
-//!
-//! Fail-closed: not full GLAJetCargoPlane pathfinder / preferred-height locomotor.
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};

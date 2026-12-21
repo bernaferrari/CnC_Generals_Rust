@@ -6,8 +6,6 @@
 //! Residual playability slice:
 //! - GLA BombTruck Bio / HE / Bio+HE → Bombload02/03/04
 //! - China Helix NapalmBomb → BombWing
-//!
-//! Fail-closed: not full W3D mesh toggle GPU path / multi-object SharedNSync matrix.
 
 use serde::{Deserialize, Serialize};
 

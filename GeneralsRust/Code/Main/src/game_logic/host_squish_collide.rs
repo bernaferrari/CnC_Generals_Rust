@@ -10,7 +10,7 @@
 //!   (`HijackerUpdate` exists OR `SPECIAL_TANKHUNTER_TNT_ATTACK` is active)
 //! - Victim geom forced to 1.0 major/minor then `geomCollidesWithGeom`
 //!
-//! Fail-closed: HijackerUpdate presence is template-module peel (C++
+//! HijackerUpdate presence is template-module peel (C++
 //! `findUpdateModule("HijackerUpdate")`); TNT-active is host SpecialAbility
 //! state on the victim.
 

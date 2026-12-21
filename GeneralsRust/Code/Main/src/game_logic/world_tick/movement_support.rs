@@ -422,8 +422,7 @@ impl GameLogic {
                     }
                     // C++ Locomotor.cpp:1055 — treatAsAirborne skips appearance
                     // 2D motive only. handleBehaviorZ, IS_BRAKING, braking cheat,
-                    // path advance, hover OVER_WATER, and arrival still run
-                    // (hq-hq4t8).
+                    // path advance, hover OVER_WATER, and arrival still run.
                     let allow_2d_motive = obj.allows_airborne_motive_force()
                         || !obj
                             .height_treats_as_airborne(obj.get_position().y - ground_y - deck_drop);

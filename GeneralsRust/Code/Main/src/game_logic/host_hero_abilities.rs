@@ -20,7 +20,7 @@
 //!   MoneyAmount **1000**, SCIENCE_CashHack2 **2000**, SCIENCE_CashHack3 **4000**,
 //!   ReloadTime **240000**ms → **7200**f, RequiredScience SCIENCE_CashHack1
 //! - Black Lotus StealCashHack EffectValue **1000** residual (unit special;
-//!   not science-tiered — fail-closed vs SuperweaponCashHack money matrix)
+//!   not science-tiered)
 //! - BlackMarket cash-generator residual: name/kind gates for GLABlackMarket /
 //! - Special ability timers residual from INI:
 //!   - CaptureBuilding: Unpack **6730**ms → **202**f, Pack **2800**ms → **84**f,
@@ -36,11 +36,6 @@
 //!
 //! - Leftover steal/disable/plant run C++ unpack/prep/pack + NeedToFace + flee-after-plant
 //! - RemoteC4Charge/TimedC4Charge SpecialObject + MaxSpecialObjects residual closed
-//! - Not full StickyBombUpdate attach bone matrix / geometry splash / max-charge list UI
-//! - Not full CashHackSpecialPower victim money clamp / floating text path
-//! - Not combat-bike rider-eject / academy sniped-vehicle stats
-//! - Not full LaserUpdate bone-attach matrix / VoiceDisableVehicleComplete
-//! - Not full ActionManager canCapture edge matrix (stealth / garrison / shroud)
 
 use super::ObjectId;
 use glam::Vec3;
@@ -154,7 +149,7 @@ pub fn hero_ms_to_frames(ms: u32) -> u32 {
 
 /// Whether template is a residual Black Lotus hero.
 ///
-/// Fail-closed: name residual. Excludes weapons / science / debris tokens.
+/// Excludes weapons / science / debris tokens.
 pub fn is_black_lotus_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {
@@ -258,7 +253,7 @@ pub fn disable_vehicle_until_frame(current_frame: u32) -> u32 {
 
 /// True when a template/building is a residual cash-hack target (C++ KINDOF_CASH_GENERATOR).
 ///
-/// Fail-closed name residual for supply centers, black markets, supply drop zones.
+/// Name residual for supply centers, black markets, supply drop zones.
 pub fn is_cash_hack_target_template(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     n.contains("supplycenter")
@@ -332,7 +327,7 @@ pub fn cash_hack_money_for_science_tier(tier: u8) -> u32 {
     }
 }
 
-/// Select highest unlocked SCIENCE_CashHack* tier (1/2/3), fail-closed → 1.
+/// Select highest unlocked SCIENCE_CashHack* tier (1/2/3), defaulting to 1.
 pub fn highest_cash_hack_tier_from_sciences<'a, I>(sciences: I) -> u8
 where
     I: IntoIterator<Item = &'a str>,

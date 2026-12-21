@@ -19,7 +19,6 @@
 //!   CashBounty1→2→3.
 //! - Floating text residual: GUI:AddCash, Z lift **10**, yellow RGBA.
 //!
-//! - Not full InGameUI GPU draw / Unicode GameText localization
 //! - calcCostToBuild uses victim owner production/kindof/handicap (Player.cpp:2409)
 //! - Network deferred
 

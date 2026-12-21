@@ -591,10 +591,7 @@ impl GameLogic {
         for id in rubble_ids {
             self.tensile_formation_reg.record_rubble();
             if let Some(o) = self.objects.get_mut(&id) {
-                // Wave 749: under damage authority, do not zero host HP mid-frame
-                // (dual with GW HP writeback). Project lethal via damage log;
-                // non-authority path keeps host HP clear. Tensile rubble flags
-                // remain host residual either way.
+                // Tensile rubble flags remain host residual.
                 {
                     o.internal_change_health(-o.health.current);
                 }

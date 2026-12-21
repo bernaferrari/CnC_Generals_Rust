@@ -67,7 +67,7 @@ impl GameLogic {
         object.is_kind_of(KindOf::Aircraft) || object.object_type == ObjectType::Aircraft
     }
 
-    /// C++ `KINDOF_PRODUCED_AT_HELIPAD` — authored KindOf bit only (hq-mzd8i).
+    /// C++ `KINDOF_PRODUCED_AT_HELIPAD` — authored KindOf bit only.
     pub(crate) fn template_is_produced_at_helipad(
         template: &crate::game_logic::ThingTemplate,
     ) -> bool {

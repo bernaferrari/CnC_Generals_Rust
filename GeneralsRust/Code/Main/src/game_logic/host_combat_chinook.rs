@@ -23,10 +23,6 @@
 //! - Body MaxHealth **350**, VisionRange **300**, ShroudClearingRange **600**,
 //!   BuildCost **1200**, ChinookLocomotor Speed **150**, PreferredHeight **100**
 //!
-//! - Not multi-door exit paths / ExitStart bone matrix
-//! - Not full WeaponSet chooser / model condition icon matrix
-//! - Not full passenger contact-weapon exclusion edge cases / nested contain
-//! - Not full PointDefenseLaserUpdate velocity prediction (see `host_point_defense` residual)
 //! - Host ChinookAI residual covers auto-land, KindOf attack, evac/HeadOffMap,
 //!   MoveToBldg combat-drop, MOVE_TO_AND_LAND repair, RappelSpeed, pad search +
 //!   supply dump + layer, and idle-only passenger follow. Not leftover dual-world ropes.
@@ -222,7 +218,7 @@ pub fn combat_chinook_ms_to_frames(ms: u32) -> u32 {
 
 /// True when template name is Air Force Combat Chinook residual template.
 /// Matches `AirF_AmericaVehicleChinook`, `TestCombatChinook`, etc.
-/// Fail-closed: vanilla `AmericaVehicleChinook` (no passenger fire / armed riders).
+/// Vanilla `AmericaVehicleChinook` (no passenger fire / armed riders).
 pub fn is_combat_chinook_template(template_name: &str) -> bool {
     let lower = template_name.to_ascii_lowercase();
     if lower.is_empty() {
@@ -244,7 +240,7 @@ pub fn is_combat_chinook_template(template_name: &str) -> bool {
 /// Authored AirF Combat Chinook: a Chinook hull whose TransportContain has
 /// `PassengersAllowedToFire = Yes` (retail `AirF_AmericaVehicleChinook`).
 /// Vanilla `AmericaVehicleChinook` TransportContain leaves it No. Keys on the
-/// parsed contain module, not the template name (hq-2qedt.269).
+/// parsed contain module, not the template name.
 pub fn is_authored_combat_chinook(template: &crate::game_logic::ThingTemplate) -> bool {
     let contain = &template.contain_module;
     is_chinook_hull_template(&template.name)
@@ -732,7 +728,7 @@ mod tests {
         assert_eq!(ai.dest, spawn);
     }
 
-    /// hq-o3j2d: landing / combat-drop dump Object crates, not just residual counter.
+    /// landing / combat-drop dump Object crates, not just residual counter.
     #[test]
     fn diverted_chinook_drops_object_crates() {
         use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
@@ -822,7 +818,6 @@ mod tests {
     }
 
 
-    /// hq-2qedt.269
     #[test]
     fn combat_chinook_install_keys_on_authored_contain_not_template_name() {
         use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};

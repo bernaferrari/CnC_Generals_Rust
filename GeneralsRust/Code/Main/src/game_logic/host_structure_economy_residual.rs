@@ -1,4 +1,4 @@
-//! Wave 83 residual peels: production queue / supply warehouse / dozer build /
+//! Residual peels: production queue / supply warehouse / dozer build /
 //! capture building / power plant energy / command center.
 //!
 //! Host-testable INI residual packs for core base-economy structures and the
@@ -18,14 +18,6 @@
 //! - America/China/GLA CommandCenter BuildCost **2000** / BuildTime **45**s /
 //!   MaxHealth **5000**; GameData CommandCenterHealRange **500** /
 //!   HealAmount **0.01** per logic frame
-//!
-//! Fail-closed:
-//! - Not full ProductionUpdate door-anim / QuantityModifier / parking-place matrix
-//! - Not full SupplyWarehouseDockUpdate approach-bone path / ResourceGatheringManager
-//! - Not full DozerAIUpdate primary state machine / construct scaffolding
-//! - Not full CaptureBuilding BinaryDataStream / ActionManager edge matrix
-//! - Not full PowerPlantUpgrade model-condition rod draw / OverchargeBehavior
-//! - Not full CommandCenter radar-extend / PreorderCreate / grant-upgrade radar
 
 use crate::game_logic::buildings::DEFAULT_PRODUCTION_QUEUE_LIMIT;
 

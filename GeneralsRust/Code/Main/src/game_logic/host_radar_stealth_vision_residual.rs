@@ -1,4 +1,4 @@
-//! Wave 97 residual peels: Radar residual deepen / Spotter residual peels /
+//! Residual peels: Radar residual deepen / Spotter residual peels /
 //! Stealth residual deepen / Detector residual deepen / Vision residual peels.
 //!
 //! ordinals), 93 (drawable opacity/shroud), and unit-level stealth packs.
@@ -14,12 +14,6 @@
 //! - ThingTemplate VisionRange / ShroudClearingRange / ShroudRevealToAll defaults
 //! - AI.h AI_VISIONFACTOR_* + AIData.ini Guard/Alert/Aggressive vision modifiers
 //! - DynamicShroudClearingRangeUpdate defaults + GRID_FX_DECAL_COUNT **30**
-//!
-//! Fail-closed:
-//! - Not full W3DRadar GPU atlas / event marker draw residual
-//! - Not full StealthUpdate exclusive allowedToStealth matrix / disguise path
-//! - Not full StealthDetectorUpdate partition iterate / IR particle GPU residual
-//! - Not full PartitionManager looker refresh / FOW multi-layer streaming
 
 // ---------------------------------------------------------------------------
 // Shared residual helpers

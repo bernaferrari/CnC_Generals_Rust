@@ -3,7 +3,7 @@ use game_engine::common::ini::ini_locomotor::LocomotorStore;
 use generals_sim::aircraft_producer::AircraftProducerLocation;
 use generals_sim::airfield_circling::{AirfieldSearchCadence, fuel_damage_per_update};
 
-/// C++ `JetAIUpdate` live-host residual (Wave 12).
+/// C++ `JetAIUpdate` live-host residual.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct HostJetAi {
     /// C++ `m_returnToBaseFrame` (0 = unset).
@@ -580,7 +580,7 @@ impl Object {
         if let Some(data) = self.jet_ai_data() {
             return data.lockon_time;
         }
-        // Keyed on the authored weapon, not the template name (hq-2qedt.225).
+        // Keyed on the authored weapon, not the template name.
         if self.primary_weapon_name()
             == Some(crate::game_logic::host_stealth_fighter::STEALTH_JET_MISSILE_WEAPON)
         {

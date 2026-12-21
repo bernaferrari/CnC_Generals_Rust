@@ -1,4 +1,4 @@
-//! Wave 80: SpecialPower enum residual discriminants.
+//! SpecialPower enum residual discriminants.
 //!
 //! Freezes C++ `SpecialPowerType.h` / `SpecialPowerMaskType::s_bitNameList`
 //! residual for host superweapon kinds + full ordered name table length.
@@ -6,10 +6,6 @@
 //! - `SPECIALPOWER_COUNT` residual **67** (Invalid..Battleship + Count).
 //! - Host superweapon → retail `SPECIAL_*` / faction variant names.
 //! - Host `command_system::SpecialPowerType` → C++ enum name residual bridge.
-//!
-//! Fail-closed:
-//! - Not full SpecialPowerStore INI load / save ordinal rebind matrix
-//! - Not full SpecialPowerMask bit ops across all 67 discriminants in host
 
 use crate::command_system::SpecialPowerType as HostCommandSpecialPowerType;
 use crate::game_logic::special_power_strikes::HostSuperweaponKind;
@@ -102,20 +98,15 @@ pub fn special_power_bit_name_index(name: &str) -> Option<usize> {
     SPECIAL_POWER_BIT_NAME_LIST.iter().position(|&n| n == name)
 }
 
-///
-/// Fail-closed: not full SpecialPowerStore Xfer rebind / mask ops.
-
 /// Residual SpecialPower ReloadTime in seconds for host cooldown consume path.
 ///
-/// Fail-closed: unknown powers keep object template cooldown (caller default).
+/// Unknown powers keep object template cooldown (caller default).
 
 /// C++ `SpecialPowerTemplate::m_sharedNSync` / INI `SharedSyncedTimer` residual.
 ///
 /// Superweapons shared across a player's command centers return `true`.
 /// Unit special abilities (TNT, capture, disable, laser lock, charges) return
 /// `false` and keep per-object timers only.
-///
-/// Fail-closed: not full SpecialPowerStore template ID binding / PublicTimer UI.
 
 /// C++ `SpecialPowerTemplate::m_requiredScience` residual (SpecialPower.ini).
 ///
@@ -123,7 +114,6 @@ pub fn special_power_bit_name_index(name: &str) -> Option<usize> {
 /// Tier-1 science name residual: higher tiers still satisfy via player unlock
 /// of that same key or a higher tier when callers unlock them explicitly.
 ///
-/// Fail-closed: not full ScienceStore purchase graph / multi-template aliases.
 pub fn special_power_required_science(
     power: &crate::command_system::SpecialPowerType,
 ) -> Option<&'static str> {
@@ -189,7 +179,6 @@ pub fn special_power_required_science(
 /// C++ SpecialPowerTemplate::hasPublicTimer residual (SpecialPower.ini PublicTimer=Yes).
 ///
 /// These powers show on the InGameUI superweapon countdown list for the local player.
-/// Fail-closed: not full InGameUI font flash / multi-object SW map / script hide.
 
 pub fn special_power_has_public_timer(power: &crate::command_system::SpecialPowerType) -> bool {
     use crate::command_system::SpecialPowerType as P;
@@ -311,7 +300,7 @@ pub fn special_power_uses_shared_synced_timer(
         | P::RadarScan
         | P::Invalid => false,
         // Unknown residual: prefer shared for superweapon-like names is unsafe;
-        // fail-closed to per-object so unit abilities never block teammates.
+        // Default to per-object so unit abilities never block teammates.
         _ => false,
     }
 }

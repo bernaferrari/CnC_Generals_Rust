@@ -202,9 +202,8 @@ impl GameLogic {
 
         // C++ initiateIntent: if prior gunship exists, only `m_gunshipID = INVALID_ID`.
         // `disengageAndDepartAO` is commented out — prior ship keeps orbiting.
-        // Clear prior gunship residual = unbind id, never destroy.
-        // Wave 750: no mid-frame HP zero, no host_damage_log::record, no
-        // gameworld_damage_authority_live() kill path (C++ never kills on recast).
+        // Clear prior gunship residual = unbind id, never destroy
+        // (C++ never kills on recast).
         if plan.replace_prior.is_some() {
             if let Some(dep) = self
                 .objects

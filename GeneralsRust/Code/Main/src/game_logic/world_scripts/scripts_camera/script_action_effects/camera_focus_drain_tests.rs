@@ -1,4 +1,4 @@
-//! hq-g90ur: actual authored/action-boundary and external queue OLD/GREEN controls.
+//! Authored/action-boundary and external queue regression controls.
 use super::*;
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,

@@ -7,7 +7,7 @@ use crate::game_logic::host_move_ambient_audio::{
 
 /// Existing Main policy for failed permanent-loop restart attempts. C++
 /// `Drawable::update` retries every update; the Rust backoff is retained here
-/// as parity debt hq-rei1p. AudioSettings supplies its configured interval.
+/// as parity debt. AudioSettings supplies its configured interval.
 const DEFAULT_DRAWABLE_AMBIENT_RETRY_FRAMES: u32 = 30;
 
 impl GameLogic {

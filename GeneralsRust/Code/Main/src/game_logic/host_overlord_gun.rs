@@ -17,15 +17,11 @@
 //! - Uranium residual: Upgrade_ChinaUraniumShells DAMAGE **125%** → **100**/**25**.
 //! - Body residual: MaxHealth **1100**, Vision **150**, Shroud **200**, BuildCost **2000**,
 //!   BuildTime **20**s → **600**f, TransportSlotCount **3**.
-//!   NuclearTankDeathWeapon (fail-closed not full death weapon matrix).
+//!   NuclearTankDeathWeapon.
 //!
-//! - Not full ClipSize=2 DelayBetweenShots 300ms dual-volley cadence matrix
 //! - OverlordTankShell DumbProjectile Bezier flight residual closed
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
-//! - Not full W3D bone matrix
-//! - Not full Nuclear Tanks death weapon residual
 //! - HelixMinigun residual closed 2026-07-13 (host_helix_minigun path; not re-opened here)
-//! - Not network uranium / dual-radius replication (network deferred)
 
 use super::Weapon;
 use crate::game_logic::host_overlord_addons::is_overlord_tank_template;
@@ -81,7 +77,7 @@ pub fn overlord_ms_to_frames(ms: u32) -> u32 {
 
 /// Whether template is a residual Overlord / Emperor chassis that fires OverlordTankGun.
 ///
-/// Fail-closed: name residual. Excludes portable payloads, Helix, shells, debris.
+/// Excludes portable payloads, Helix, shells, debris.
 pub fn is_overlord_gun_chassis(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {

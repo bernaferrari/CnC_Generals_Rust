@@ -14,11 +14,8 @@
 //! - Body residual: MaxHealth **1000**, Vision/Shroud **360**, BuildCost **1000**,
 //!   BuildTime **25**s → **750**f, EnergyProduction **0**.
 //!
-//! - Not full SPAWNS_ARE_THE_WEAPONS / garrison-howitzer HiveStructureBody matrix
 //! - GenericTankShell ScaleWeaponSpeed lob Bezier flight residual closed
-//! - Not full Turret pitch drawable matrix
 //! - ScatterRadiusVsInfantry **15** residual miss cone closed (deterministic aim offset)
-//! - Not network Fire Base replication (network deferred)
 
 use super::Weapon;
 use glam::Vec3;
@@ -51,7 +48,7 @@ fn alnum_lower(s: &str) -> String {
 
 /// Whether template is a residual America Fire Base structure.
 ///
-/// Fail-closed: name residual. Excludes howitzer projectiles / armor tokens / hulks.
+/// Excludes howitzer projectiles / armor tokens / hulks.
 pub fn is_fire_base_template(template_name: &str) -> bool {
     let n = alnum_lower(template_name);
     if n.is_empty() {

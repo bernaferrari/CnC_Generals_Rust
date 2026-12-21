@@ -659,7 +659,7 @@ fn crush_overlap_collision_kills_infantry() {
 #[test]
 fn own_tank_is_blocked_by_own_infantry() {
     // C++ AIUpdate.cpp:1289-1290: canCrushOrSquish is false for ALLIES,
-    // so blockedBy stays true. hq-8y2zz.
+    // so blockedBy stays true.
     let mut vt = ThingTemplate::new("OwnCrushTank");
     vt.add_kind_of(KindOf::Vehicle);
     let mut tank = Object::new(vt, ObjectId(501), Team::USA);
@@ -700,7 +700,7 @@ fn crushable_car_uses_front_back_not_instant_squish() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     // C++ PhysicsUpdate.cpp:1466-1743 TEST_CRUSH_ONLY: cars use crush points,
-    // not SquishCollide HUGE. hq-y3ueg.
+    // not SquishCollide HUGE.
     let mut vt = ThingTemplate::new("CarCrushTank");
     vt.add_kind_of(KindOf::Vehicle);
     let mut tank = Object::new(vt, ObjectId(511), Team::USA);
@@ -988,7 +988,7 @@ fn vehicle_crash_into_structure_residual() {
         VehicleCrashImmobileOutcome::None
     );
 
-    // Tossed infantry/debris: destroyObject, no crash weapon (hq-w78f4).
+    // Tossed infantry/debris: destroyObject, no crash weapon.
     let mut it = ThingTemplate::new("TossedRanger");
     it.add_kind_of(KindOf::Infantry);
     let mut inf = Object::new(it, ObjectId(53), Team::USA);
@@ -1535,7 +1535,7 @@ fn motion_step_bounce_rights_tilted_not_just_flipped() {
 fn motion_step_bounce_keeps_inverted_roll_for_stun_kill() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
-    // hq-p6amn: leftover handle_bounce 0-or-PI must survive the live Euler.
+    // Leftover handle_bounce 0-or-PI must survive the live Euler.
     // Inverted stunned wrecks die; inverted non-stunned poses stay flipped.
     let mut st = ThingTemplate::new("StunFlipStep");
     st.add_kind_of(KindOf::Vehicle);
@@ -1578,7 +1578,7 @@ fn motion_step_bounce_keeps_inverted_roll_for_stun_kill() {
 fn shock_bounce_keep_flip_before_stun_test() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
-    // hq-p6amn: handle_shock_ground_bounce must 0-or-PI right before
+    // handle_shock_ground_bounce must 0-or-PI right before
     // testStunned so a flip discretized from up-Y still kills.
     let mut tmpl = ThingTemplate::new("ShockFlip");
     tmpl.add_kind_of(KindOf::Vehicle);
@@ -2794,7 +2794,7 @@ fn extra_friction_overlap_force_and_rest_kill() {
     inf.apply_overlap_collide_force(Vec3::new(1.0, 0.0, 0.0), 9.0, 0);
     assert!((inf.physics_accel.x + 5.0).abs() < 1e-4);
 
-    // Airborne: 3D delta includes host Y (hq-xvcet).
+    // Airborne: 3D delta includes host Y.
     inf.set_position(Vec3::new(0.0, 10.0, 0.0));
     inf.ground_height = 0.0;
     inf.physics_accel = Vec3::ZERO;
@@ -3098,7 +3098,7 @@ End
     world.templates["AuthoredLockonJet"].clone()
 }
 
-/// hq-2qedt.129: C++ JetAIUpdateModuleData::m_lockonTime defaults to 0
+/// C++ JetAIUpdateModuleData::m_lockonTime defaults to 0
 /// (JetAIUpdate.cpp:1640); only authored `LockonTime` arms lockon.
 #[test]
 fn jet_lockon_time_comes_from_authored_jet_ai_not_template_name() {

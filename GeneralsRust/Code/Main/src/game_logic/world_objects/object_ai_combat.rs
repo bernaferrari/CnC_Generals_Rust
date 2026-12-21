@@ -760,8 +760,8 @@ mod live_upgrade_mux_tests {
 
     #[test]
     fn host_complete_runs_replace_object_mux() {
-        // C++ Object.cpp:2410 updateUpgradeModules → ReplaceObjectUpgrade
-        // (hq-xmqu4). Live complete must call apply_upgrade_to_object.
+        // C++ Object.cpp:2410 updateUpgradeModules → ReplaceObjectUpgrade.
+        // Live complete must call apply_upgrade_to_object.
         use crate::fixture_content::{admit_fixture_objects, FixtureObject};
         let mut logic = GameLogic::new();
         add_player(&mut logic, 2, Team::GLA);
@@ -837,7 +837,7 @@ mod live_upgrade_mux_tests {
 
     #[test]
     fn object_scoped_bunker_does_not_fan_out() {
-        // C++ OBJECT upgrade giveUpgrade is producer-only (hq-w4syv).
+        // C++ OBJECT upgrade giveUpgrade is producer-only.
         let mut logic = GameLogic::new();
         add_player(&mut logic, 1, Team::China);
         crate::game_logic::host_upgrade_rules::register_test_upgrade(
@@ -905,7 +905,7 @@ mod live_upgrade_mux_tests {
 
     #[test]
     fn china_command_center_radar_requires_research() {
-        // C++ RadarUpgrade TriggeredBy Upgrade_ChinaRadar (hq-zx8e6).
+        // C++ RadarUpgrade TriggeredBy Upgrade_ChinaRadar.
         let mut logic = GameLogic::new();
         add_player(&mut logic, 1, Team::China);
         let mut t = ThingTemplate::new("ChinaCommandCenter");
@@ -936,7 +936,7 @@ mod live_upgrade_mux_tests {
 
     #[test]
     fn gla_command_center_does_not_grant_radar() {
-        // Leftover/INI: GLACommandCenter has no RadarUpgrade (hq-0clzf).
+        // Leftover/INI: GLACommandCenter has no RadarUpgrade.
         let mut logic = GameLogic::new();
         add_player(&mut logic, 1, Team::GLA);
         let mut t = ThingTemplate::new("GLACommandCenter");
@@ -960,7 +960,7 @@ mod live_upgrade_mux_tests {
 
     #[test]
     fn emp_revokes_command_center_radar_via_leftover_disabled_edge() {
-        // leftover Object::on_disabled_edge removeRadar (hq-13kyr).
+        // leftover Object::on_disabled_edge removeRadar.
         let mut logic = GameLogic::new();
         add_player(&mut logic, 1, Team::USA);
         let mut t = ThingTemplate::new("AmericaCommandCenter");

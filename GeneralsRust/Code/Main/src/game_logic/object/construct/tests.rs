@@ -58,7 +58,7 @@ fn is_selectable_keeps_contained_masked_and_hijacker_like_cpp() {
 
 #[test]
 fn set_contained_by_sets_unselectable_and_masked() {
-    // hq-4ai0f: C++ Object::onContainedBy / onRemovedFrom.
+    // C++ Object::onContainedBy / onRemovedFrom.
     let mut template = ThingTemplate::new("Ranger");
     template.add_kind_of(KindOf::Selectable);
     let mut obj = Object::new(template, ObjectId(4), Team::USA);

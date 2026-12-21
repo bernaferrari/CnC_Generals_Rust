@@ -11,10 +11,7 @@
 //! - NumberApproachPositions = **5** residual (dock approach bones)
 //! - Host flat HP/sec fallback retained for path that has no max-health context
 //!
-//! - Not full C++ sole-benefactor multi-dozer reject-on-reject path
 //! - RepairDock drone heal + DockWaiting bones are on the live host path
-//! - Not full bridge scaffolding path
-//! - Not network repair replication (network deferred)
 
 use crate::game_logic::buildings::BuildingType;
 use glam::Vec3;
@@ -348,7 +345,7 @@ pub fn repair_dock_hp_per_sec_from_missing(max_health: f32, current_health: f32)
 /// Whether a building type can service vehicle GetRepaired residual.
 ///
 /// Retail: USA Repair Bay (RepairPad / TechRepairPad); China War Factory docks vehicles
-/// (`RepairDockUpdate` on WarFactory). Fail-closed: not per-template module matrix.
+/// (`RepairDockUpdate` on WarFactory).
 #[cfg(test)]
 pub fn building_provides_vehicle_repair(building_type: BuildingType) -> bool {
     matches!(
@@ -515,7 +512,7 @@ mod tests {
 
     #[test]
     fn complete_end_dock_uses_stored_action_not_current_pose() {
-        // hq-pogoh: C++ newTask stores END from ACTION; complete falls back
+        // C++ newTask stores END from ACTION; complete falls back
         // to current pose only if that dock is missing.
         let building = Vec3::ZERO;
         let action = Vec3::new(20.0, 0.0, 0.0);

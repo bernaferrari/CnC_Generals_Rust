@@ -27,7 +27,7 @@ pub const BATTLE_PLAN_LOGIC_FPS: f32 = 30.0;
 /// Retail BattlePlanChangeParalyzeTime → frames at 30 FPS (5000 / (1000/30) = 150).
 pub const BATTLE_PLAN_PARALYZE_FRAMES: u32 = 150;
 
-/// Residual announcement audio (pack/unpack sounds fail-closed).
+/// Residual announcement audio.
 pub const BATTLE_PLAN_BOMBARDMENT_AUDIO: &str = "StrategyCenter_BombardmentPlanAnnouncement";
 pub const BATTLE_PLAN_HOLD_THE_LINE_AUDIO: &str = "StrategyCenter_HoldTheLineAnnouncement";
 pub const BATTLE_PLAN_SEARCH_AND_DESTROY_AUDIO: &str =
@@ -122,7 +122,7 @@ pub enum HostBattlePlan {
 }
 
 impl HostBattlePlan {
-    /// Parse residual plan from 1..=3 (fail-closed: unknown → Bombardment).
+    /// Parse residual plan from 1..=3 (unknown → Bombardment).
     pub fn from_u8(v: u8) -> Self {
         match v {
             2 => HostBattlePlan::HoldTheLine,
@@ -244,7 +244,6 @@ fn contains_ascii_ci(haystack: &str, needle_lower: &str) -> bool {
 
 /// Whether template is a residual USA Strategy Center building.
 ///
-/// Fail-closed: name residual (not full BattlePlanUpdate module matrix).
 pub fn is_strategy_center_template(template_name: &str) -> bool {
     // Fast zero-allocation prefilter: every strategy center name contains
     // "strategy" (case-insensitively) even before stripping punctuation.

@@ -25,9 +25,6 @@
 //! - FireOCLAfterWeaponCooldown: MinShots=4 + coast spawn residual (primary stream still live)
 //! - ToxinTruckStreamProjectile MissileAI flight residual (Fuel 500ms, InitialVelocity 120,
 //!   stream points via ProjectileStreamRegistry / ToxinStream)
-//! - Not full spigot bone / turret pitch matrix / gamma particle bones
-//! - Not full gamma particle bones / HazardousMaterialArmor damage stack
-//! - Not network toxin replication (network deferred)
 
 use super::ObjectId;
 use glam::Vec3;
@@ -334,7 +331,6 @@ pub fn is_anthrax_gamma_upgrade_name(name: &str) -> bool {
 
 /// Resolve anthrax residual tier from upgrade tags + Chem template baseline.
 ///
-/// Fail-closed: not full WeaponSet PLAYER_UPGRADE module matrix / science prereqs.
 #[cfg(test)]
 pub fn anthrax_tier_from_flags(
     has_gamma: bool,
@@ -502,7 +498,7 @@ pub fn toxin_field_clearable_by_cleanup(
     in_radius_2d(cleanup_center, field_pos, cleanup_radius)
 }
 
-/// Name residual for cleanup-hazard kindof (fail-closed vs full KindOf mask).
+/// Name residual for cleanup-hazard kindof.
 #[cfg(test)]
 pub fn is_toxin_cleanup_hazard_name(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();

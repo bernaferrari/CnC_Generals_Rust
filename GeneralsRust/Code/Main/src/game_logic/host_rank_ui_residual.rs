@@ -1,6 +1,5 @@
-//! Wave 89 residual peels: rank skill-point application / experience tables /
+//! Residual peels: rank skill-point application / experience tables /
 //! hotkey CommandMap / host chat / local replay / options residual.
-//!
 //!
 //! Sources (retail ZH INI + C++):
 //! - Player.cpp addSkillPoints / setRankLevel / resetRank / addSkillPointsForKill
@@ -10,14 +9,6 @@
 //! - InGameChat.cpp chat types / labels / replay block
 //! - Recorder.h/.cpp local replay modes / paths (not network)
 //! - OptionPreferences defaults (OptionsMenu.cpp + AudioSettings.ini)
-//!
-//! Fail-closed:
-//! - Not full RankInfoStore live INI load / GeneralsExperience skill-point UI GPU
-//! - Not full ExperienceTracker exclusive module matrix / XP sink live path
-//! - Not full HotKeyManager WND binding / MetaEvent message stream GPU
-//! - Not full InGameChat.wnd GPU / network chat replication
-//! - Not full Recorder .rep I/O / TiVo playback GPU residual
-//! - Not full OptionsMenu.wnd GPU / Options.ini write residual
 
 // ---------------------------------------------------------------------------
 // 1. Rank residual deepen — skill-points application residual
@@ -198,7 +189,7 @@ pub fn experience_value_for_kill_residual(
 /// C++ Player::addSkillPointsForKill residual skill value when template SkillPointValue
 /// is unset (USE_EXP_VALUE_FOR_SKILL_VALUE → ExperienceValue).
 ///
-/// Host residual defaults by victim kind (fail-closed vs full ThingTemplate INI peel):
+/// Host residual defaults by victim kind:
 /// - Infantry: Ranger ExperienceValue ladder Regular **20**
 /// - Vehicle / aircraft: standard air residual Regular **50**
 /// - Structure: flat **200**

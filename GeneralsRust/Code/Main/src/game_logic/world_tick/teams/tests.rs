@@ -178,7 +178,7 @@ fn host_wander_issue_path_offsets_goal_by_wander_width_factor() {
     logic.logic_random.set_seed_words(seed);
     // C++ privateWander clears/re-enters the state for each order. Issue
     // this changed route in the same frame: a prior path timestamp must
-    // not make the replacement reuse the zero-width route (hq-h4jfb).
+    // not make the replacement reuse the zero-width route.
     logic.test_host_wander_issue_path(id, &[via, goal]);
     let unit = logic.host_object(id).unwrap();
     let dest = unit.requested_destination.expect("offset final goal");

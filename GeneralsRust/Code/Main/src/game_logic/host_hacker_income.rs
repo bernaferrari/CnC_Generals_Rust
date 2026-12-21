@@ -16,8 +16,6 @@
 //! - Internet Center geometry scatter residual (±0.3 major/minor radius).
 //!
 //! - Pack/unpack applies authored `PackUnpackVariationFactor` via logic RNG (no anim loop-duration GPU matrix)
-//! - Not full InGameUI GPU draw / Unicode GameText localization
-//! - Not full DISABLED_HACKED microwave interrupt resume matrix beyond skip-while-disabled
 //! - `XpPerCashUpdate` is applied from parsed module metadata
 //! - Network deferred
 
@@ -102,7 +100,6 @@ pub fn should_display_hacker_floating_cash(
 ///
 /// Uses pure ADC RandomValue algorithm seeded by `seed` (hacker_id + frame) so
 /// re-query is stable and matches C++ integer client stream math.
-/// Fail-closed vs full GeometryInfo major/minor matrix / live DisplayString GPU.
 pub fn internet_center_floating_text_scatter(
     seed: u32,
     major_radius: f32,

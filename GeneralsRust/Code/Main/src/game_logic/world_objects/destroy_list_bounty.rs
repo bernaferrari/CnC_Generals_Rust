@@ -264,7 +264,7 @@ impl GameLogic {
                     );
                 }
 
-                // C++ death audio is DamageFX + FXList Sound nuggets (Wave 535 particles).
+                // C++ death audio is DamageFX + FXList Sound nuggets.
                 // Never invent UnitDie / BuildingDie / UnitDieBurned.
 
                 // Containment onDie completed while this object was installed.
@@ -724,7 +724,7 @@ mod tests {
 
     #[test]
     fn tunnel_occupant_immune_to_entrance_splash() {
-        // hq-vsp1v: C++ Weapon.cpp dealDamageInternal partition-world only.
+        // C++ Weapon.cpp dealDamageInternal partition-world only.
         let (mut logic, t1, _t2, uid, key) = setup_two_tunnels_and_rider();
         logic
             .players
@@ -759,7 +759,7 @@ mod tests {
 
     #[test]
     fn tunnel_occupant_death_frees_shared_slot() {
-        // hq-vsp1v: C++ removeFromContain → TunnelTracker::removeFromContain.
+        // C++ removeFromContain → TunnelTracker::removeFromContain.
         let (mut logic, _t1, _t2, uid, key) = setup_two_tunnels_and_rider();
         assert_eq!(logic.tunnel_network.contain_count(key), 1);
         let _ = logic.mark_object_for_destruction(uid, None);
@@ -954,7 +954,7 @@ End
 
     #[test]
     fn transport_death_kills_riders_not_free_to_exit() {
-        // hq-yz6vy: amphibious / out-of-grid hull — infantry cannot stand → kill.
+        // Amphibious / out-of-grid hull — infantry cannot stand → kill.
         let (mut logic, transport, rider) =
             setup_zero_damage_transport(false, glam::Vec3::new(10_000.0, 0.0, 10_000.0));
         let _ = logic.mark_object_for_destruction(transport, None);
@@ -982,7 +982,7 @@ End
 
     #[test]
     fn transport_death_scatters_survivors_when_damage_percent_below_100() {
-        // hq-lkiem / hq-j0ggx / hq-c77h2: Technical-style 10% DamagePercentToUnits
+        // Technical-style 10% DamagePercentToUnits
         // survivors use leftover scatterToNearbyPosition, not the Idle 8-unit ring.
         let hull = glam::Vec3::new(10_000.0, 40.0, 10_000.0);
         let (mut logic, transport, rider) = setup_zero_damage_transport(true, hull);
@@ -1076,7 +1076,7 @@ End
 
     #[test]
     fn score_the_kill_gates_destroy_and_lost_counters() {
-        // hq-oiyeg: C++ Object::scoreTheKill — lost only with a killer + playable
+        // C++ Object::scoreTheKill — lost only with a killer + playable
         // victim; destroyed only for ENEMIES and not self.
         let mut logic = GameLogic::new();
         let mut usa = Player::new(0, Team::USA, "USA", true);
@@ -1212,7 +1212,7 @@ End
 
     #[test]
     fn score_the_kill_playable_side_uses_player_template_not_name() {
-        // hq-yzafi: C++ Player::isPlayableSide is PlayerTemplate.PlayableSide only.
+        // C++ Player::isPlayableSide is PlayerTemplate.PlayableSide only.
         let mut logic = GameLogic::new();
         let mut usa = Player::new(0, Team::USA, "Civilian", true);
         usa.alliance_team = 1;

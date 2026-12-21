@@ -18,11 +18,7 @@
 //! - Stealth Fighter body residual: MaxHealth **120**, Vision **180**, Shroud **300**,
 //!   BuildCost **1600**, BuildTime **25**s → **750**f, SCIENCE_StealthFighter.
 //!
-//! - Not full BunkerBusterBehavior seismic sim path
 //! - StealthJetMissile projectile residual closed via host_stealth_fighter spawn path
-//! - Not full MissileAIUpdate seeker / crash-through bone FX matrix
-//! - Not full GarrisonContain isBustable / TunnelContain crash-guard matrix
-//! - Not network bunker-buster replication (network deferred)
 
 use serde::{Deserialize, Serialize};
 
@@ -48,7 +44,6 @@ pub const BUNKER_BUSTER_OCCUPANT_WEAPON: &str = "BunkerBusterAntiTunnelGarrisonW
 pub const MICROWAVE_BUILDING_CLEARER_WEAPON: &str = "MicrowaveTankBuildingClearer";
 
 /// Residual structure damage multiplier vs bunkers when bunker-buster residual hits.
-/// Fail-closed: not full armor / STEALTHJET_MISSILES damage-FX matrix.
 pub const BUNKER_BUSTER_STRUCTURE_DAMAGE_MULT: f32 = 1.5;
 
 /// C++ `bustTheBunker` hardcoded 100. Leftover already matches; live host wires that amount.
@@ -131,7 +126,7 @@ pub fn is_kill_garrisoned_clearer(template_name: &str) -> bool {
     // Microwave clearer + flame/ranger residual clearers that retail marks
     // AllowAttackGarrisonedBldgs (KILL_GARRISONED / occupant-clear path).
     // Dragon garrison-clear comes from authored DragonTankFlameWeapon
-    // (AllowAttackGarrisonedBldgs), not a chassis-name token (hq-2qedt.242).
+    // (AllowAttackGarrisonedBldgs), not a chassis-name token.
     n.contains("microwave")
         || n == "testmicrowave"
         || n.contains("buildingclearer")

@@ -19,10 +19,6 @@
 //!   SpecialAbilityBoobyTrap Reload **7500**ms → **225**f — host not full plant matrix).
 //!
 //! - ClipSize=3 in-clip DelayBetweenShots 100ms + ClipReload 700ms volley residual closed
-//! - Not full CaptureBuilding BinaryDataStream attach / packing anim matrix
-//! - Not full BoobyTrap SpecialObject plant / MaxSpecialObjects list UI
-//! - Not full StealthUpdate forbidden-condition matrix (Camouflage closed elsewhere)
-//! - Not network AP / fire / capture replication (network deferred)
 
 use super::Weapon;
 use crate::game_logic::host_red_guard::delay_frames_to_reload_secs;
@@ -76,7 +72,7 @@ pub fn rebel_ms_to_frames(ms: u32) -> u32 {
 
 /// Whether template is a residual GLA Rebel infantry.
 ///
-/// Fail-closed: name residual. Excludes weapons/biker/science/debris tokens.
+/// Excludes weapons/biker/science/debris tokens.
 pub fn is_gla_rebel_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {
@@ -153,7 +149,7 @@ pub fn rebel_damage_with_ap(has_ap_bullets: bool) -> f32 {
     }
 }
 
-/// Delay frames residual (base DelayBetweenShots; clip reload fail-closed).
+/// Delay frames residual (base DelayBetweenShots).
 pub fn rebel_delay_frames() -> u32 {
     REBEL_BASE_DELAY_FRAMES
 }

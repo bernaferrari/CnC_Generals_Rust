@@ -116,7 +116,7 @@ fn garrison_exit_occupant_via_door_bursts_from_center() {
         );
 }
 
-/// hq-ppag1: Fire Base exit snaps station height to Patch 1.01 ground Z.
+/// Fire Base exit snaps station height to Patch 1.01 ground Z.
 #[test]
 fn firebase_exit_snaps_station_height_to_ground() {
     let mut logic = GameLogic::new();

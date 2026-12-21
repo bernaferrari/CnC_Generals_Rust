@@ -19,10 +19,6 @@
 //! - PDL residual: AvengerPointDefenseLaserOne/Two ScanRange **200**.
 //!
 //! - AvengerLaserBeam SpecialObject residual closed (LifetimeUpdate 205ms)
-//! - Not full portable AmericaTankAvengerLaserTurret OverlordContain passenger
-//! - Not full dual independent AirLaser streams / bone attach matrix
-//! - Not full StatusDamageHelper Xfer / multi-status exclusivity matrix
-//! - Not network FAERIE_FIRE / Avenger replication (network deferred)
 
 use super::Weapon;
 use serde::{Deserialize, Serialize};
@@ -125,7 +121,6 @@ impl HostAvengerRegistry {
 
 /// Whether template is a residual America Avenger AA vehicle.
 ///
-/// Fail-closed: name residual (not full OverlordContain turret matrix).
 /// Excludes laser beams, designator FX, and pure weapon names.
 pub fn is_avenger_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();

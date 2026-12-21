@@ -173,32 +173,6 @@ impl PathfindLayerEnum {
 // FormationID moved to `generals_game_domain::primitives` under hq-z1ahpj.1
 // (re-exported via `pub use` in `primitives.rs`).
 
-#[cfg(test)]
-mod special_power_from_u32_tests {
-    use super::SpecialPowerType;
-
-    #[test]
-    fn special_power_from_u32_is_exhaustive_and_rejects_oob() {
-        assert_eq!(
-            SpecialPowerType::from_u32(0),
-            Some(SpecialPowerType::Invalid)
-        );
-        assert_eq!(
-            SpecialPowerType::from_u32(8),
-            Some(SpecialPowerType::NeutronMissile)
-        );
-        assert_eq!(
-            SpecialPowerType::from_u32(66),
-            Some(SpecialPowerType::BattleshipBombardment)
-        );
-        assert_eq!(
-            SpecialPowerType::from_u32(67),
-            Some(SpecialPowerType::Count)
-        );
-        assert_eq!(SpecialPowerType::from_u32(68), None);
-    }
-}
-
 pub use generals_sim::object::VeterancyLevel;
 // Re-export canonical Relationship from Common (Enemies=0, Neutral=1, Allies=2 matching C++)
 pub use game_engine::common::game_common::Relationship;

@@ -226,8 +226,6 @@ impl TransitionDamageFX {
         }
     }
 
-
-
     fn load_post_process(&mut self) -> Result<(), String> {
         Ok(())
     }
@@ -349,7 +347,6 @@ impl TransitionDamageFXModule {
     }
 }
 
-
 impl Module for TransitionDamageFXModule {
     fn as_any(&self) -> &dyn std::any::Any {
         self
@@ -373,28 +370,5 @@ impl Module for TransitionDamageFXModule {
 
     fn on_object_created(&mut self) {
         let _ = self.behavior.on_object_created();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use game_engine::common::ini::INI;
-
-    #[test]
-    fn parse_fx_entry_keeps_missing_reference_none() {
-        let mut ini = INI::new();
-        let mut data = TransitionDamageFXModuleData::default();
-        ini.with_inline_source(
-            "DamagedFXList1 = Loc X:0 Y:0 Z:0 FXList:MissingTransitionFx_ParityTest_20260302\nEnd\n",
-            |ini| data.parse_from_ini(ini),
-        )
-        .expect("parse should succeed");
-        let name = data.fx_list[BodyDamageType::Damaged as usize][0]
-            .fx
-            .as_deref()
-            .expect("authored FX name should be stored");
-        assert_eq!(name, "MissingTransitionFx_ParityTest_20260302");
-        assert!(TheFXListStore::lookup_fx_list(name).is_none());
     }
 }

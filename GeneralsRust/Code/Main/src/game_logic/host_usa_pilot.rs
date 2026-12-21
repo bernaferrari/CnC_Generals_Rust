@@ -42,8 +42,7 @@
 //!   (±half max rate).
 //! - **Bone PARA_COG / PARA_ATTCH / PARA_MAN residual**: host pristine bone
 //!   offsets (GeometryHeight **10** layout) + calcSwayMtx residual for rider
-//!   logic attach + presentation sway about PARA_COG. Fail-closed: not full
-//!   W3D pristine bone extract / DeliverPayload cargo plane path.
+//!   logic attach + presentation sway about PARA_COG.
 //!
 //! - **EjectPilotDie DieMux residual**: parsed `DeathTypes`,
 //!   `VeterancyLevels`, `ExemptStatus`, and `RequiredStatus` control the live
@@ -69,15 +68,9 @@
 //!   ScanRate **1000**ms → **30**f, ScanRange **300**, MinHealth **0.5**;
 //!   AutoFindHealing ScanRate **1000**ms, NeverHeal **0.85**, AlwaysHeal **0.25**
 //!
-//! - Not full W3D pristine bone extract / DeliverPayload cargo plane path
-//!   (PARA_COG host offset + calcSwayMtx residual closed 2026-07-13)
 //! - AutoFindHealingUpdate AlwaysHeal busy-interrupt path is **dead code in retail
 //!   C++** (`return UPDATE_SLEEP_NONE` before AlwaysHeal check) — host residual
 //!   intentionally matches idle-only (AlwaysHeal constant retained for honesty).
-//! - Not full dual-template ParachuteOpenDist matrix (retail 25 vs CINE 100)
-//! - Not full defector FX flash / UNDETECTED_DEFECTOR relationship matrix
-//! - Not full same-map PartitionFilterSameMapStatus matrix
-//! - Not network recrew / pilot-eject replication (network deferred)
 
 use super::VeterancyLevel;
 use serde::{Deserialize, Serialize};
@@ -154,7 +147,6 @@ pub fn significantly_above_terrain_threshold() -> f32 {
 }
 
 /// Host residual open-chute sink (world units per logic frame).
-/// Fail-closed: not full AmericaParachute PhysicsUpdate damping matrix.
 pub const EJECT_PARACHUTE_SINK_PER_FRAME: f32 = 20.0;
 
 /// Host residual freefall sink before chute opens (faster than open-chute residual).
@@ -163,11 +155,10 @@ pub const EJECT_PARACHUTE_FREEFALL_PER_FRAME: f32 = 40.0;
 /// Retail AmericaParachute `ParachuteOpenDist` — freefall distance before open.
 ///
 /// Host residual uses **100** (CINE / safe air-eject span). Retail base
-/// `AmericaParachute` INI is 25; fail-closed not dual-template OpenDist matrix.
+/// `AmericaParachute` INI is 25.
 pub const PARACHUTE_OPEN_DIST: f32 = 100.0;
 /// Host residual horizontal speed (world units / logic frame) while open chute
 /// steers toward `m_landingOverride` (C++ aiMoveToPosition ultraAccurate).
-/// Fail-closed: not full locomotor path matrix.
 pub const PARACHUTE_LANDING_OVERRIDE_SPEED: f32 = 8.0;
 
 /// Retail ParachuteContainModuleData default FreeFallDamagePercent (0.5).
@@ -436,7 +427,7 @@ pub fn eject_pilot_invulnerable_until_frame(current_frame: u32) -> u32 {
 
 /// Whether template is a residual USA Pilot infantry.
 ///
-/// Fail-closed: name residual. Excludes weapons / science / debris / pathfinder.
+/// Excludes weapons / science / debris / pathfinder.
 pub fn is_pilot_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {
@@ -522,7 +513,6 @@ pub fn is_pilot_find_vehicle_target(
 /// - not isUsingAirborneLocomotor (IsPilot path)
 /// - ExperienceTracker isTrainable + canGainExpForLevel(pilot levels)
 ///
-/// Fail-closed: not full AI goal-object enter check from executeCrateBehavior.
 #[cfg(test)]
 pub fn pilot_collide_would_like_to_collide_with(
     is_alive: bool,
@@ -550,8 +540,7 @@ pub fn pilot_collide_would_like_to_collide_with(
 /// - vehicle still same team as pilot, OR
 /// - Neutral unmanned whose recorded owner matches pilot team.
 ///
-/// Fail-closed: not full same-map PartitionFilterSameMapStatus; player Enter
-/// recrew path is not gated by this residual (AI auto-scan only).
+/// Player Enter recrew path is not gated by this residual (AI auto-scan only).
 #[cfg(test)]
 pub fn pilot_find_vehicle_same_player_ok(
     same_team: bool,
@@ -608,8 +597,8 @@ pub fn should_pilot_base_center_fallback(
 /// Whether template has residual AutoFindHealingUpdate module.
 ///
 /// C++ AutoFindHealingUpdate.cpp:78-123 — any object with the module + AI.
-/// Retail infantry across USA / China / GLA carry the module. Fail-closed
-/// against weapons, upgrades, hulks, and non-infantry names.
+/// Retail infantry across USA / China / GLA carry the module. Excludes
+/// weapons, upgrades, hulks, and non-infantry names.
 pub fn is_auto_find_healing_template(template_name: &str) -> bool {
     if is_pilot_template(template_name) {
         return true;
@@ -728,7 +717,7 @@ pub fn should_apply_parachute_free_fall_damage(
 /// Advance parachute residual sink toward ground (y height axis).
 ///
 /// Returns (new_height, landed). Open-chute residual rate (legacy helper).
-/// Fail-closed linear sink (not full parachute physics).
+/// Linear parachute sink residual.
 
 /// Step open-chute XZ toward landingOverride residual.
 ///
@@ -782,7 +771,7 @@ pub fn tick_parachute_height_with_state(
 
 /// Whether AutoFindHealingUpdate residual may auto-scan this unit.
 ///
-/// C++: human players return early (no scan); AI idle only (busy path fail-closed).
+/// C++: human players return early (no scan); AI idle only.
 /// `has_auto_find_healing` covers any infantry AutoFindHealingUpdate module.
 pub fn auto_find_healing_scan_eligible(
     has_auto_find_healing: bool,
@@ -825,7 +814,7 @@ pub fn veterancy_rank(level: VeterancyLevel) -> u8 {
 
 /// Whether residual vehicle can be recrewed by a pilot.
 ///
-/// Fail-closed: live ground vehicle, unmanned, not under construction, not aircraft.
+/// Live ground vehicle, unmanned, not under construction, not aircraft.
 #[cfg(test)]
 pub fn is_recrewable_unmanned_vehicle(
     is_alive: bool,

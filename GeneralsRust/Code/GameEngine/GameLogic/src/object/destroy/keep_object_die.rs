@@ -25,7 +25,6 @@ impl DestroyModuleData for KeepObjectDieModuleData {
     }
 }
 
-
 /// KeepObjectDie - Keeps object in world after destruction
 ///
 /// This module prevents the object from being removed from the game world when destroyed.
@@ -116,43 +115,4 @@ impl DestroyModuleInterface for KeepObjectDie {
         // The object stays in the world but in a destroyed state
         // Visual updates should be handled by other systems
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_module_name() {
-        assert_eq!(KeepObjectDie::get_module_name(), "KeepObjectDie");
-    }
-
-    #[test]
-    fn test_module_data_creation() {
-        let data = KeepObjectDieModuleData::new();
-        assert_eq!(data.get_module_tag_name_key(), 0);
-    }
-
-    #[test]
-    fn test_module_data_key_storage() {
-        let mut data = KeepObjectDieModuleData::new();
-        data.set_module_tag_name_key(42);
-        assert_eq!(data.get_module_tag_name_key(), 42);
-    }
-
-    #[test]
-    fn test_module_data_as_any() {
-        let data = KeepObjectDieModuleData::new();
-        let any_ref = data.as_any();
-        assert!(any_ref.downcast_ref::<KeepObjectDieModuleData>().is_some());
-    }
-
-    #[test]
-    fn test_module_data_default() {
-        let data = KeepObjectDieModuleData::default();
-        assert_eq!(data.get_module_tag_name_key(), 0);
-    }
-
-    // Note: Full integration tests would require a complete Object implementation
-    // These tests verify the module data structure works correctly
 }

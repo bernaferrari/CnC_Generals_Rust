@@ -732,7 +732,7 @@ fn climber_slows_on_steep_slope() {
     );
 }
 
-/// hq-tb3v5: path lead must keep goal Y so FLAG_CLIMBING latches.
+/// Path lead must keep goal Y so FLAG_CLIMBING latches.
 #[test]
 fn climber_path_lead_keeps_goal_y_and_latches_climbing() {
     let mut logic = GameLogic::new();
@@ -774,7 +774,7 @@ fn climber_path_lead_keeps_goal_y_and_latches_climbing() {
     );
 }
 
-/// hq-tb3v5: descent while CLIMBING faces away and drives reverse toward goal.
+/// Descent while CLIMBING faces away and drives reverse toward goal.
 #[test]
 fn climber_descent_reverses_toward_goal() {
     let mut logic = GameLogic::new();
@@ -1107,7 +1107,7 @@ fn wheeled_can_move_backwards_reverses_nearby_rear_goal() {
     );
 }
 
-/// hq-t505c: live march must yaw about TurnPivotOffset, not hull center.
+/// Live march must yaw about TurnPivotOffset, not hull center.
 #[test]
 fn march_yaws_around_turn_pivot_offset() {
     let mut logic = GameLogic::new();
@@ -1142,7 +1142,7 @@ fn march_yaws_around_turn_pivot_offset() {
     );
 }
 
-/// hq-py0re: Wings idle hold circles instead of freezing at last waypoint.
+/// Wings idle hold circles instead of freezing at last waypoint.
 #[test]
 fn wings_idle_hold_circles_at_min_speed() {
     let mut logic = GameLogic::new();
@@ -1190,7 +1190,7 @@ fn wings_idle_hold_circles_at_min_speed() {
     assert_eq!((after.x, after.z), (held.x, held.z), "contact must not fly another horizontal step");
 }
 
-/// hq-66eos: SET_NORMAL cliff member activates on CELL_CLIFF.
+/// SET_NORMAL cliff member activates on CELL_CLIFF.
 #[test]
 fn choose_good_locomotor_switches_on_cliff_cell() {
     let mut logic = GameLogic::new();
@@ -1228,7 +1228,7 @@ fn choose_good_locomotor_switches_on_cliff_cell() {
     );
 }
 
-/// hq-66eos: known SET_NORMAL members bind from template name (no manual list).
+/// Known SET_NORMAL members bind from template name (no manual list).
 #[test]
 fn choose_good_locomotor_fills_burton_set_from_template_name() {
     let mut logic = GameLogic::new();
@@ -1263,7 +1263,7 @@ fn choose_good_locomotor_fills_burton_set_from_template_name() {
     );
 }
 
-/// hq-ene6j: Hover OVER_WATER is sampled from the water table.
+/// Hover OVER_WATER is sampled from the water table.
 #[test]
 fn hover_sets_over_water_from_water_table() {
     let mut logic = GameLogic::new();
@@ -1320,7 +1320,7 @@ fn hover_sets_over_water_from_water_table() {
     }
 }
 
-/// hq-89bqp: blocked-wait caps speed before the march via bumpSpeedLimit.
+/// Blocked-wait caps speed before the march via bumpSpeedLimit.
 #[test]
 fn blocked_wait_caps_speed_before_march() {
     let mut logic = GameLogic::new();
@@ -1534,7 +1534,7 @@ fn dist_along_path_is_remaining_not_lead() {
     );
 }
 
-/// hq-wwtka: hover/air flight-dist is projected remaining, not closest-point winding.
+/// Hover/air flight-dist is projected remaining, not closest-point winding.
 #[test]
 fn flight_dist_to_goal_does_not_snap_to_later_dogleg() {
     let path = [
@@ -1705,7 +1705,7 @@ fn goal_none_snap_updates_only_the_receiving_worlds_destination() {
     assert!(advancing.final_position.is_pending());
 }
 
-/// hq-99njb: blocked locoUpdate scrubs 2D motive when already at/above cap.
+/// Blocked locoUpdate scrubs 2D motive when already at/above cap.
 #[test]
 fn blocked_loco_update_scrubs_instead_of_marching() {
     let mut logic = GameLogic::new();

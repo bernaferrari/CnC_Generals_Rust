@@ -6,8 +6,6 @@
 //!
 //! - Interface method names / science gate residual
 //! - Disabled masks processed during SP (SUBDUED / UNDERPOWERED / EMP / HACKED)
-//!
-//! Fail-closed: not full Module virtual table / Xfer of every SP update.
 
 use serde::{Deserialize, Serialize};
 

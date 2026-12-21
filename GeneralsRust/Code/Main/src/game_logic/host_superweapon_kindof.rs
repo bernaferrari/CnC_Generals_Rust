@@ -1,4 +1,4 @@
-//! Wave 80: Object KindOf residual packs for common superweapon buildings.
+//! Object KindOf residual packs for common superweapon buildings.
 //!
 //! Retail `FactionBuilding.ini` KindOf / BuildCost / BuildTime / MaxHealth /
 //! EnergyProduction residual for:
@@ -8,10 +8,6 @@
 //!
 //! Shared residual tokens: STRUCTURE SELECTABLE IMMOBILE CAPTURABLE
 //! FS_TECHNOLOGY FS_SUPERWEAPON MP_COUNT_FOR_VICTORY (+ faction SCORE variants).
-//!
-//! Fail-closed:
-//! - Not full ThingTemplate KindOf bit matrix / INI parse
-//! - Not live MaxSimultaneousOfType superweapon restriction UI
 
 use serde::{Deserialize, Serialize};
 

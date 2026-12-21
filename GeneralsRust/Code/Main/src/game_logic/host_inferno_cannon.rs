@@ -22,10 +22,6 @@
 //! - InfernoTankShell DumbProjectile Bezier flight residual closed (50/150, 20%/90%)
 //! - ScatterRadiusVsInfantry **30** residual miss cone closed (deterministic aim offset)
 //! - OCL_FireFieldSmall / FireFieldSmall object spawn residual (DeletionUpdate 2500ms)
-//! - Not full FireWeaponWhenDeadBehavior multi-shell HistoricBonus matrix
-//! - Not HistoricBonus FirestormSmallCreationWeapon multi-shell matrix
-//! - Not upgraded particle bone attach (InfernoCannonFireUpgraded) matrix
-//! - Not multiplayer shared-synced fire field / particle bone attach parity
 
 #[cfg(test)]
 use super::ObjectId;
@@ -61,7 +57,6 @@ pub const INFERNO_FIRE_BURN_AUDIO: &str = "InfernoCannonFire";
 
 /// Whether template is a residual Inferno Cannon that spawns fire zones.
 ///
-/// Fail-closed: name residual (not full INI WeaponSet / Artillery style matrix).
 /// Excludes projectile shells (`InfernoTankShell`).
 
 pub fn is_inferno_cannon_template(template_name: &str) -> bool {

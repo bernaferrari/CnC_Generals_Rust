@@ -19,11 +19,6 @@
 //!   BuildTime **15**s → **450**f, slots **1**, Geometry CYLINDER **10**/**12**,
 //!   Speed **30**/Damaged **20**, IsTrainable **No**, StealthDelay **2500**ms → **75**f.
 //! - Focused tests assert the effect/body constants and registry counters directly.
-//!
-//! - Not full BuildingPickup CrateCollide goal-object gate edge matrix
-//! - Not full EVA / floating-text / radar infiltration FX matrix
-//! - Not full internet-center spy-vision / contained-hacker disable iterate
-//! - Not network saboteur replication (network deferred)
 
 use crate::game_logic::{GameLogic, KindOf, Object};
 use game_engine::common::system::kind_of::KindOfMask;
@@ -302,7 +297,7 @@ impl HostSaboteurRegistry {
 
 /// Whether template is a residual living GLA Saboteur infantry.
 ///
-/// Fail-closed: name residual. Excludes weapons / science / command tokens.
+/// Excludes weapons / science / command tokens.
 pub fn is_saboteur_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {

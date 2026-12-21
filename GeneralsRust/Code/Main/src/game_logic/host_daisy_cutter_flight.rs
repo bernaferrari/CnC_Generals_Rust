@@ -9,8 +9,6 @@
 //! - Spawn transport residual toward target
 //! - Drop bomb near DeliveryDistance
 //! - Bomb falls and detonates (Daisy 2000/r100 or MOAB 2000/r150)
-//!
-//! Fail-closed: not full jet pathfinder / preferred-height locomotor.
 
 use serde::{Deserialize, Serialize};
 

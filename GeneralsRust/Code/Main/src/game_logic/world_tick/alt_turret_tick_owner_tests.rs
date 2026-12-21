@@ -1,4 +1,4 @@
-//! hq-2qedt.2.3.3: TurretAI SM ticks drive both m_turretAI[TURRET_MAIN] and
+//! TurretAI SM ticks drive both m_turretAI[TURRET_MAIN] and
 //! m_turretAI[TURRET_ALT] (AIUpdate.cpp AIUpdateInterface::update loops
 //! `for (int i = 0; i < MAX_TURRETS; ++i) if (m_turretAI[i]) m_turretAI[i]->updateTurretAI();`).
 use super::super::*;
@@ -52,7 +52,7 @@ fn primary_only_turret_unchanged_by_alt_ticking() {
     assert!(obj.alt_turret_ai.is_none() && obj.alt_turret_runtime.is_none());
 }
 
-/// hq-2qedt.2.3.4: setTurretTarget* lands on the TurretAI that controls the
+/// setTurretTarget* lands on the TurretAI that controls the
 /// active weapon slot (AIStates getWhichTurretForCurWeapon).
 fn alt_tank(logic: &mut GameLogic, id: ObjectId, active_slot: u8) {
     let mut unit = Object::new(ThingTemplate::new("AltTank"), id, Team::USA);

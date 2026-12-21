@@ -1,7 +1,7 @@
 //! C++ `TurretAI` pose / state-machine residual.
 //!
 //! Formerly inline on `Object`; extracted so the AltTurret slot can own a
-//! second copy later (hq-2qedt.2.3.2). Primary-only for now: `Object` holds
+//! second copy later. Primary-only for now: `Object` holds
 //! exactly one `TurretAiState`. Field names and serde attributes are kept
 //! verbatim so bincode saves stay byte-identical.
 

@@ -603,7 +603,7 @@ impl GameLogic {
         // C++ FireWeaponWhenDeadBehavior::onDie is synchronous at death
         // start, before SlowDeath/KeepObjectDie can defer physical removal.
         self.apply_fire_weapon_when_dead_with_effects(id, presentation_effects)?;
-        // Wave 754: C++ EjectPilotDie::onDie at death start (before SlowDeath defer).
+        // C++ EjectPilotDie::onDie at death start (before SlowDeath defer).
         self.maybe_apply_eject_pilot_die_with_effects(
             id, input.and_then(|hit| hit.source), topple_interpreter, presentation_effects,
         )?;
@@ -656,7 +656,7 @@ impl GameLogic {
                 }
             }
         }
-        // Wave 482: BuildAssistant sell finish removes the object immediately.
+        // BuildAssistant sell finish removes the object immediately.
         // Do not defer into StructureTopple/Collapse / SlowDeath / KeepObjectDie —
         // those combat-death peels left sold structures alive forever in host-only tests.
         let (sold, is_rebuild_hole) = self
@@ -664,7 +664,7 @@ impl GameLogic {
             .get(&id)
             .map(|o| (o.status.sold, o.rebuild_hole.present))
             .unwrap_or((false, false));
-        // Wave 715: MSG_DOZER_CANCEL_CONSTRUCT / unfinished builds remove immediately
+        // MSG_DOZER_CANCEL_CONSTRUCT / unfinished builds remove immediately
         // through their cancellation path, not through combat death. C++ has no
         // UNDER_CONSTRUCTION guard in StructureToppleUpdate or SlowDeathBehavior:
         // a partially built structure killed by damage still runs its authored
@@ -776,7 +776,7 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return Ok(false);
         };
-        // Wave 775: StructureCollapse/Topple already ran their presentation; after Done
+        // StructureCollapse/Topple already ran their presentation; after Done
         // allow normal destroy instead of KeepObjectDie forever-defer (civilian barns).
         let collapse_done = obj
             .structure_collapse_data

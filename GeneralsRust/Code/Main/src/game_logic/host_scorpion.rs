@@ -14,12 +14,8 @@
 //!   WeaponBonus DAMAGE **125%** on primary + secondary rings.
 //!   collapses to same reload with ClipSize=2 flag; not full dual-shot cadence).
 //!
-//! - Not full SalvageCrate W3D turret / missile-rack subobject swap matrix
-//! - Not full ClipSize=2 DelayBetweenShots 200ms dual-volley cadence
 //! - ScorpionTankShell DumbProjectile Bezier + ScorpionMissile MissileAI flight residual closed
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
-//! - Not full projectile exhaust FX matrix
-//! - Not network salvage / rocket replication (network deferred)
 
 use super::Weapon;
 use glam::Vec3;

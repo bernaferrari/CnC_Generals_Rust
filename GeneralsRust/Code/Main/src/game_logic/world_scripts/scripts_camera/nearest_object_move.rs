@@ -108,8 +108,7 @@ impl GameLogic {
         // C++ uses the Coord3D overload, so no receiver is excluded. These
         // filters also omit PartitionFilterAlive: retained dead/queued bodies
         // remain candidates until their physical partition removal.
-        // Keep the current production visitation order and strict tie rule;
-        // exact equivalence/partition ordering is tracked in hq-llakh.
+        // Keep the current production visitation order and strict tie rule.
         for (&id, object) in self.objects.registered() {
             if object.status.off_map != source_off_map
                 || !names.iter().any(|name| object.template_name == *name)

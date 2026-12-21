@@ -25,13 +25,8 @@
 //!   BuildTime **12**s → **360**f (shares vision/shroud/turret/locomotor residual).
 //! - Composite Armor residual: AddMaxHealth **100** + ADD_CURRENT_HEALTH_TOO.
 //!
-//! - Not full ArmorSet PLAYER_UPGRADE UpgradedTankArmor matrix
 //! - GenericTankShell DumbProjectile Bezier flight residual closed (non-laser gun)
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
-//! - Not full turret recoil drawable matrix
-//! - Not full LaserName / LaserBoneName drawable beam matrix (Lazr residual)
-//! - Not SCIENCE_PaladinTank prereq gate / ProductionUpdate door UI
-//! - Not network composite / tank gun / laser-tank replication (network deferred)
 
 use super::Weapon;
 use glam::Vec3;
@@ -92,7 +87,6 @@ pub fn usa_tanks_ms_to_frames(ms: u32) -> u32 {
 
 /// Whether template is a residual Crusader tank chassis.
 ///
-/// Fail-closed: name residual; excludes debris / weapons / pure Paladin.
 pub fn is_crusader_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {
@@ -118,7 +112,6 @@ pub fn is_crusader_template(template_name: &str) -> bool {
 
 /// Whether template is a residual Paladin tank chassis.
 ///
-/// Fail-closed: name residual; PointDefenseLaser modules already host residual.
 pub fn is_paladin_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {
@@ -149,7 +142,6 @@ pub fn is_composite_armor_unit_template(template_name: &str) -> bool {
 
 /// Whether template is a Laser General residual chassis (Lazr_ prefix or name).
 ///
-/// Fail-closed: name residual (not full general-science production gate).
 pub fn is_laser_general_tank_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     n.starts_with("lazr_")

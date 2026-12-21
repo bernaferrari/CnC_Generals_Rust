@@ -17,10 +17,8 @@
 //! - Scan residual: SpecialPowerRadarVanScan Reload **30000**ms → **900**f,
 //!   RadiusCursor **150**, Upgrade_GLARadarVanScan unpause gate.
 //!
-//! - Not full RadarUpgrade / RadarUpdate extend-animation / grant-upgrade matrix
 //! - Disable-proof vs brownout: `Player::has_radar` honors `disable_proof_radar_count`
 //! - leftover Object::onDisabledEdge: EMP/hacked/held applied RadarUpgrade removeRadar
-//! - Not full capture / sabotage / shared-allied radar edge cases
 //! - Fake / GLA command centers residual-skip (no RadarUpgrade on GLACommandCenter)
 
 use game_engine::common::system::radar::{Coord3D, RadarEventType};

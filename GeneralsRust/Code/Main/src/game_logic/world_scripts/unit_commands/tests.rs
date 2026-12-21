@@ -90,7 +90,7 @@ fn switch_weapons_cycles_to_tertiary_when_it_is_next_available_slot() {
     assert_eq!(object.weapon_lock_type, WeaponLockType::LockedPermanently);
 }
 
-/// hq-65aus: path fail must not set_destination (straight-line through obstacles).
+/// Path fail must not set_destination (straight-line through obstacles).
 #[test]
 fn attack_move_path_fail_does_not_set_destination() {
     use crate::game_logic::host_deploy_style::{HostDeployStyleData, HostDeployStyleState};
@@ -249,7 +249,7 @@ fn production_exit_interface_keeps_priority_over_open_contain() {
     assert_eq!(object.open_contain_rally_point, None);
 }
 
-/// hq-9fqep: player attack/move replaces AI_HUNT; hunt does not resume.
+/// Player attack/move replaces AI_HUNT; hunt does not resume.
 fn hunting_infantry_pair() -> (GameLogic, ObjectId, ObjectId) {
     use crate::fixture_content::{admit_fixture_objects, FixtureObject};
     let mut logic = GameLogic::new();

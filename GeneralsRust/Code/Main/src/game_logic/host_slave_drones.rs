@@ -30,13 +30,9 @@
 //!   ClipSize **1**, Projectile **MissileDefenderMissile**
 //!
 //! - Hellfire ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
-//! - Not full SlavedUpdate AI wander pathfinding / master layer lock beyond residual flags
 //! - ObjectCreationUpgrade ConflictsWith mux: Scout/Battle/Hellfire pairwise exclusive
 //!   (leftover UpgradeMux::wouldUpgrade already matches C++; host objects have no leftover
 //!   modules, so live queue/giveUpgrade uses the retail name residual)
-//! - Not full drone armor MaxHealthUpgrade / death OCL explode matrix beyond residual constants
-//! - Not full Battle Drone arm pack/unpack weld FX anim interleave (duty cycle is live)
-//! - Not network drone / upgrade replication (network deferred)
 
 use super::Weapon;
 use glam::Vec3;
@@ -322,7 +318,6 @@ pub fn is_battle_drone_template(template_name: &str) -> bool {
 
 /// Masters that may residual-attach Scout/Hellfire/Battle (Humvee / Crusader / etc.).
 ///
-/// Fail-closed: name residual (not full ObjectCreationUpgrade carrier table).
 pub fn is_slave_drone_master_template(template_name: &str) -> bool {
     let n = alnum_lower(template_name);
     if n.is_empty() || n.contains("drone") {

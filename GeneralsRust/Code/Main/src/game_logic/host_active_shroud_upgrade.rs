@@ -8,9 +8,6 @@
 //!
 //! No retail ZH INI peels found in extracted packs (module still pooled in C++).
 //! Residual exposes peel table + apply API for future INI wiring / script paths.
-//!
-//! Fail-closed: not full PartitionManager shroud cell stamp / under-construction
-//! gate / drawable fog mesh.
 
 use serde::{Deserialize, Serialize};
 

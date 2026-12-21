@@ -16,10 +16,6 @@
 //! - Default FOW vision radius residual **150**.
 //!
 //! - BonusDurationPerCaptured from caster ContainModule count residual closed
-//! - Not full SpyVisionUpdate module timers / upgrade mux / self-powered path
-//! - Not per-kindof SpyOnKindof filter / sabotage-disable matrix
-//! - Not multiplayer shared-synced timer / academy / shortcut UI parity
-//! - Not Common Player::setUnitsVisionSpied full OBJECT_REGISTRY iteration
 
 use super::ObjectId;
 use glam::Vec3;

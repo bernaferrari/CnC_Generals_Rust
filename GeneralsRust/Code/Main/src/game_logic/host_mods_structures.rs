@@ -59,9 +59,6 @@ pub(super) mod host_preorder_create;
 #[path = "host_propaganda.rs"]
 pub mod host_propaganda;
 
-#[path = "host_radar.rs"]
-pub mod host_radar;
-
 #[path = "host_repair.rs"]
 pub mod host_repair;
 

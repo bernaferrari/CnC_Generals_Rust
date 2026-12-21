@@ -491,7 +491,7 @@ impl GameLogic {
                 // else destroy hijacker immediately.
                 // C++: if target has EjectPilotDie and hijacker is infantry
                 // (HijackerUpdate) → hide in vehicle; else consume attacker.
-                // Wave 753: ride-hide only for infantry; non-infantry steal
+                // Ride-hide only for infantry; non-infantry steal
                 // destroys immediately. SlowDeath must not clear destroyed —
                 // hijacker consume is same-frame (begin_slow_death clears the
                 // destroyed flag for delayed peels).

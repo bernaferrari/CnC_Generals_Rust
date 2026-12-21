@@ -17,10 +17,6 @@
 //!   HeightDieUpdate (TargetHeight 1) and FireWeaponWhenDeadBehavior
 //!   (DeathWeapon=CarpetBombWeapon / ChinaCarpetBombWeapon) handle the fall,
 //!   the kill and the authored warhead. There is no manual radius damage.
-//!
-//! Fail-closed: not full AmericaJetB52 pathfinder / preferred-height locomotor,
-//! and C++ STATE_FAILURE re-approach is residual (a straight-flight transport
-//! that leaves the band stops releasing; remaining payload stays contained).
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};

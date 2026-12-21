@@ -47,7 +47,7 @@ fn receiving_client_module_definitions_are_owned_and_starter_refresh_is_complete
     let mut a = GameLogic::new();
     let mut b = GameLogic::new();
     // Both worlds refresh already admitted starter templates. New model-less
-    // template eligibility is a separate production obligation (hq-icfmc).
+    // template eligibility is a separate production obligation.
     for world in [&mut a, &mut b] {
         world.templates.insert(
             "ReceivingClient".into(),

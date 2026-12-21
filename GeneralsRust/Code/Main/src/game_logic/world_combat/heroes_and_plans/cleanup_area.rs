@@ -490,8 +490,6 @@ impl GameLogic {
             self.objects.replace_cleanup_stream_flight(id, None);
             let team = self.objects.get(&id).map(|o| o.team);
             if let Some(o) = self.objects.get_mut(&id) {
-                // Wave 752: under damage authority, do not zero host HP mid-frame
-                // (dual with GW HP writeback). Project lethal via damage log + flags.
                 {
                     o.internal_change_health(-o.health.current);
                 }

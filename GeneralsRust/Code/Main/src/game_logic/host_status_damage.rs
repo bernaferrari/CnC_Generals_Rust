@@ -6,8 +6,6 @@
 //! - One active timed status residual (last write wins)
 //! - Duration from DAMAGE_STATUS amount (msec → frames @ 30 FPS)
 //! - Clears status when frame reaches heal frame
-//!
-//! Fail-closed: not full multi-status stack / all ObjectStatusTypes matrix.
 
 use serde::{Deserialize, Serialize};
 

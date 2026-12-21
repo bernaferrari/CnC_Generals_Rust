@@ -15,9 +15,6 @@
 //! - Physics: slope inertia * 0.95 friction + tensor blend 0.93/0.07
 //! - Propagate dislodgement every 30 frames within 100 units
 //! - Life > 300 → rubble / sleep forever
-//!
-//! Fail-closed: not full PartitionManager iterate / pathfinder wall footprint /
-//! shrubbery topple / terrain normal mesh fidelity.
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};

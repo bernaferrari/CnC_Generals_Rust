@@ -603,7 +603,7 @@ fn airfield_producer_receipt_accepts_queued_dead_but_rejects_equal_id_peer_birth
 
 #[test]
 fn defect_parked_units_uses_height_above_ground_and_jet_ai_flags() {
-    // hq-yb52u / C++ ParkingPlaceBehavior.cpp:575-610 — same height + JetAI
+    // C++ ParkingPlaceBehavior.cpp:575-610 — same height + JetAI
     // takeoff/landing contract as killAllParkedUnits. Runway reservation alone
     // is not takeoff/landing and must release rather than defect when airborne.
     for (label, ground, height, takeoff, landing, runway, should_defect) in [

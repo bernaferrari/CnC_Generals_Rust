@@ -12,9 +12,6 @@
 //! - Destroy gas object after final
 //! - AirF_AuroraBombGas / SupW_AuroraFuelAirGas object spawn residual closed via
 //!   Host Aurora FuelAir impact path
-//!
-//! Fail-closed: not full SlowDeath probability matrix / particle destroy-at-height /
-//! tree fire propagation beyond flame weapon residual / HeightDie 40 vs 15 matrix.
 
 use serde::{Deserialize, Serialize};
 

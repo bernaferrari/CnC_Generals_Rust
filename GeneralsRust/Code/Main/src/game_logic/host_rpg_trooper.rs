@@ -18,9 +18,6 @@
 //!
 //! - TunnelDefenderMissile projectile flight residual closed (MissileAI peels + splash)
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
-//! - Not full projectile exhaust / VeterancyProjectileExhaust FX matrix
-//! - Not full Salvager crate matrix
-//! - Not network AP / RPG replication (network deferred)
 
 use super::Weapon;
 use crate::game_logic::host_red_guard::delay_frames_to_reload_secs;
@@ -54,7 +51,7 @@ pub const RPG_AP_DAMAGE_MULT: f32 = 1.25;
 
 /// Whether template is a residual RPG Trooper / Tunnel Defender infantry.
 ///
-/// Fail-closed: name residual. Excludes weapons/biker/debris tokens.
+/// Excludes weapons/biker/debris tokens.
 pub fn is_rpg_trooper_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {
@@ -162,7 +159,7 @@ pub fn rpg_trooper_weapon(has_ap_rockets: bool) -> Weapon {
 /// Splash residual damage at distance from impact.
 ///
 /// Intended target takes full PrimaryDamage; others within PrimaryDamageRadius
-/// take full PrimaryDamage residual (fail-closed vs continuous falloff).
+/// take full PrimaryDamage residual.
 #[cfg(test)]
 pub fn rpg_trooper_splash_damage_at(
     is_intended_target: bool,

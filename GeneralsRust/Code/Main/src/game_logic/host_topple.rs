@@ -6,8 +6,6 @@
 //! - On down + kill_when_toppled: death DEATH_TOPPLED via unresistable kill
 //! - Collide residual: crusher_level > 1 applies topple force away from crusher
 //!
-//! Fail-closed:
-//! - Not full drawable sway stop / left-or-right fence constraint
 //! - Script `adjustToppleDirection` is not applied
 
 use serde::{Deserialize, Serialize};

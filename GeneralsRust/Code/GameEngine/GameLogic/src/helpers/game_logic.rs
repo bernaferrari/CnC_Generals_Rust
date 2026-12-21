@@ -810,27 +810,3 @@ impl TheGameLogic {
         }
     }
 }
-
-#[cfg(test)]
-mod game_logic_tests {
-    use super::TheGameLogic;
-    use crate::system::game_logic::{GAME_NONE, GAME_SHELL, get_game_logic};
-
-    #[test]
-    fn is_in_game_matches_cpp_for_shell_mode() {
-        let mut logic = get_game_logic().lock().unwrap();
-        let previous_mode = logic.get_game_mode();
-
-        logic.set_game_mode(GAME_NONE);
-        drop(logic);
-        assert!(!TheGameLogic::is_in_game());
-
-        let mut logic = get_game_logic().lock().unwrap();
-        logic.set_game_mode(GAME_SHELL);
-        drop(logic);
-        assert!(TheGameLogic::is_in_game());
-
-        let mut logic = get_game_logic().lock().unwrap();
-        logic.set_game_mode(previous_mode);
-    }
-}

@@ -383,7 +383,7 @@ mod tests {
         assert!(!a.started_on_ground);
     }
 
-    /// hq-2qedt.41: C++ JetSlowDeathBehavior.cpp:133-144 grounded destroy is same frame;
+    /// C++ JetSlowDeathBehavior.cpp:133-144 grounded destroy is same frame;
     /// airborne peer keeps authored DelayFinalBlowUpFromHitGround untouched.
     #[test]
     fn jet_ground_same_frame_destroy_isolated_from_airborne_peer_final_delay() {

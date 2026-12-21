@@ -7,8 +7,6 @@
 //! - Launch (no location): set DOOR_1_OPENING on source tower
 //! - Detonate at location: spawn detonation template + arm Neutron multi-blast
 //! - Audio / FX list residual names
-//!
-//! Fail-closed: not full script-only GLA endgame cinematic / pad ambient loop.
 
 use serde::{Deserialize, Serialize};
 

@@ -4,7 +4,7 @@
 //! `LaserName` between shooter and target. Host residual freezes a short-lived
 //! beam descriptor for PresentationFrame / laser_segment_upload.
 //!
-//! Fail-closed: ThingFactory laser object residual closed for combat LaserName
+//! ThingFactory laser object residual closed for combat LaserName
 //! (AvengerLaserBeam etc.); not full bone attach matrix or WGPU W3DLaserDraw
 //! texture sample parity.
 

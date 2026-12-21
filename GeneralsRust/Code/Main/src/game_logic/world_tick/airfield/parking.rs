@@ -132,7 +132,7 @@ impl GameLogic {
             if jet.status.effectively_dead {
                 continue;
             }
-            // hq-yb52u / C++ ParkingPlaceBehavior.cpp:575-610 — same eligibility as
+            // C++ ParkingPlaceBehavior.cpp:575-610 — same eligibility as
             // killAllParkedUnits: Object::isAboveTerrain + JetAI takeoff/landing
             // flags. Runway reservation alone is not takeoff/landing.
             let takeoff_or_landing =

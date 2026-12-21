@@ -23,10 +23,6 @@
 //!
 //! - HumveeMissile / PatriotMissile MissileAI flight residual (ground TOW non-seek + air TOW seek)
 //! - Ground TOW ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
-//! - Not full WeaponSet PLAYER_UPGRADE visual turret swap
-//! - Not full TransportAIUpdate multi-exit-path / GoAggressiveOnExit matrix
-//! - Not Battle/Scout/Hellfire drone ObjectCreationUpgrade (see host_slave_drones)
-//! - Not network TOW / transport replication (network deferred)
 
 #[cfg(test)]
 use super::Weapon;
@@ -189,7 +185,7 @@ pub const HUMVEE_AIR_TOW_CLIP_RELOAD_MS: u32 = 2_000;
 #[cfg(test)]
 pub const HUMVEE_AIR_TOW_CLIP_RELOAD_FRAMES: u32 = 60;
 /// Retail DelayBetweenShots 1000ms + ClipReload 2000ms residual cycle ≈ 90 frames.
-/// Fail-closed: use 30 frames (Delay) + 60 frames (reload) collapsed to 90.
+/// Use 30 frames (Delay) + 60 frames (reload) collapsed to 90.
 #[cfg(test)]
 pub const HUMVEE_AIR_TOW_CYCLE_FRAMES: u32 = 90;
 /// Retail air TOW WeaponSpeed residual.

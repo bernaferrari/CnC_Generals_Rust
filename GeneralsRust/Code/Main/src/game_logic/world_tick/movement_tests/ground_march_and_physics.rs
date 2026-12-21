@@ -3,7 +3,7 @@ use super::*;
 
 /// C++ computePath can retain a findClosestPath prefix after findPath fails
 /// (AIUpdate.cpp:1692-1701). It must never install a direct target through
-/// the sealed wall, including the former `distance < 20` skip (hq-3plv).
+/// the sealed wall, including the former `distance < 20` skip.
 #[test]
 fn blocked_astar_does_not_install_direct_through_obstacle_move() {
     let mut logic = GameLogic::new();
@@ -209,7 +209,7 @@ fn live_march_turns_at_turn_rate_not_snap() {
 }
 
 /// C++ `Pathfinder::worldToGrid` uses `REAL_TO_INT` truncate-toward-zero
-/// (AIPathfind.h:856-858, BaseType.h:213). Host must not round (hq-i1ut).
+/// (AIPathfind.h:856-858, BaseType.h:213). Host must not round.
 #[test]
 fn host_world_to_grid_truncates_like_cpp_real_to_int() {
     let g = PathfindingGrid::new(200.0, 200.0, 10.0);
@@ -229,7 +229,7 @@ fn host_world_to_grid_truncates_like_cpp_real_to_int() {
 }
 
 /// C++ GameLogic.cpp:3677-3718 skips UpdateModules while disabled
-/// (EMP / hack / unmanned / leaflet). Host `update_movement` must halt (hq-psal).
+/// (EMP / hack / unmanned / leaflet). Host `update_movement` must halt.
 #[test]
 fn disabled_unit_does_not_advance_in_update_movement() {
     let mut logic = GameLogic::new();
@@ -249,7 +249,7 @@ fn disabled_unit_does_not_advance_in_update_movement() {
     assert_eq!(obj.movement.velocity, Vec3::ZERO);
 }
 
-/// hq-vpocc: ReallyDamaged uses SpeedDamaged, not pristine max.
+/// ReallyDamaged uses SpeedDamaged, not pristine max.
 #[test]
 fn really_damaged_unit_uses_speed_damaged() {
     let mut logic = GameLogic::new();
@@ -274,7 +274,7 @@ fn really_damaged_unit_uses_speed_damaged() {
     assert!(speed > 1.0, "must still move, got {speed}");
 }
 
-/// hq-fll0r: wander weave offsets heading so two units diverge.
+/// Wander weave offsets heading so two units diverge.
 #[test]
 fn legs_wander_offsets_heading() {
     let mut logic = GameLogic::new();
@@ -400,7 +400,7 @@ fn locomote_then_integrate(logic: &mut GameLogic, ids: &[ObjectId]) {
 
 /// C++ `Locomotor::handleBehaviorZ` Z_SURFACE_RELATIVE_HEIGHT
 /// (Locomotor.cpp:2288-2316): lift force + Euler, never kinematic snap
-/// to preferredHeight+surface (hq-ygdfb).
+/// to preferredHeight+surface.
 #[test]
 fn hover_surface_relative_follows_preferred_height() {
     let mut logic = GameLogic::new();
@@ -435,7 +435,7 @@ fn hover_surface_relative_follows_preferred_height() {
 }
 
 /// Idle hover maintain still applies lift toward preferredHeight
-/// (Locomotor.cpp:2473 / :2288-2316) — no kinematic snap (hq-ygdfb).
+/// (Locomotor.cpp:2473 / :2288-2316) — no kinematic snap.
 #[test]
 fn idle_hover_maintain_holds_preferred_height() {
     let mut logic = GameLogic::new();

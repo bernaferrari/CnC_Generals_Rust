@@ -6,7 +6,7 @@
 //! - `ArmedRidersUpgradeMyWeaponSet = Yes` — set WEAPONSET_PLAYER_UPGRADE residual
 //!   when any armed infantry rider is loaded (BattleBusPassengerDummyWeapon bind)
 //!
-//! Wave 58 residual pack (retail GLAVehicle.ini / Weapon.ini honesty):
+//! Residual pack (retail GLAVehicle.ini / Weapon.ini honesty):
 //! - TransportContain: Slots **8**, ExitDelay **250**ms → **8**f, NumberOfExitPaths **5**,
 //!   DamagePercentToUnits **100%**, AllowInsideKindOf INFANTRY,
 //!   PassengersAllowedToFire **Yes**, ArmedRidersUpgradeMyWeaponSet **Yes**,
@@ -24,12 +24,6 @@
 //!   OCL_BattleBusDeath
 //! - VisionRange **150**, ShroudClearingRange **200**, BuildCost **1000**,
 //!   BattleBusLocomotor Speed **70**
-//!
-//! Fail-closed honesty:
-//! - Not multi-door exit paths / ExitStart bone matrix
-//! - Not full WeaponSet chooser / model condition icon matrix
-//! - Not full passenger contact-weapon exclusion edge cases / nested contain
-//! - Not full SlowDeath probability / FX-OCL phase matrix (first-life undeath residual only)
 
 use super::Weapon;
 use serde::{Deserialize, Serialize};
@@ -254,9 +248,9 @@ pub struct HostBattleBusRegistry {
     pub passenger_fires: u32,
     /// Times armed-riders upgraded the bus weapon set residual.
     pub weapon_set_upgrades: u32,
-    /// Wave 58: residual undeath / first-life detonate transitions booked.
+    /// Residual undeath / first-life detonate transitions booked.
     pub undeath_detonates: u32,
-    /// Wave 58: residual empty-hulk destruction residual bookings.
+    /// Residual empty-hulk destruction residual bookings.
     pub empty_hulk_destructions: u32,
 }
 

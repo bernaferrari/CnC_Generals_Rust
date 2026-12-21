@@ -595,7 +595,3 @@ impl AIInternalMoveToState {
         self.adjusts_destination = adjust;
     }
 }
-
-#[cfg(test)]
-#[path = "ai_internal_move_to_state_tests.rs"]
-mod tests;

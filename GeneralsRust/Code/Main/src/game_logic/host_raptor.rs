@@ -2,7 +2,7 @@
 //!
 //! - `AmericaJetRaptor` / `USA_Raptor` / SupW_/Lazr_ variants spawn with PRIMARY
 //!   `RaptorJetMissileWeapon` (PrimaryDamage **100** / radius **5**, range **320**,
-//!   (RETURN_TO_BASE full clip matrix fail-closed).
+//!   (RETURN_TO_BASE residual).
 //! - Airforce General King Raptor (`AirF_AmericaJetRaptor`) uses
 //!   `AirF_RaptorJetMissileWeapon` residual: PrimaryDamage **125** / range **350**,
 //!   `host_point_defense` (not re-opened).
@@ -23,9 +23,6 @@
 //! - JetAIUpdate RETURN_TO_BASE ClipReload airfield rearm residual (8000ms/2000ms King)
 //! - RaptorJetMissile MissileAI flight residual closed (InitialVelocity 75, Fuel 10000ms)
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
-//! - Not full projectile exhaust FX matrix
-//! - Not full CountermeasuresBehavior flare volley residual
-//! - Not network laser-missiles / raptor fire replication (network deferred)
 
 use super::Weapon;
 use glam::Vec3;
@@ -80,7 +77,7 @@ fn alnum_lower(s: &str) -> String {
 
 /// Whether template is a residual living Raptor jet (incl. King Raptor).
 ///
-/// Fail-closed: name residual. Excludes missiles / weapons / hulks / PDL modules.
+/// Excludes missiles / weapons / hulks / PDL modules.
 #[cfg(test)]
 pub fn is_raptor_template(template_name: &str) -> bool {
     let n = alnum_lower(template_name);
@@ -126,7 +123,7 @@ pub fn is_king_raptor_template(template_name: &str) -> bool {
     n.starts_with("airf") || n.contains("kingraptor")
 }
 
-/// hq-2qedt.249: whether authored WeaponSet names (PRIMARY base / PLAYER_UPGRADE row)
+/// whether authored WeaponSet names (PRIMARY base / PLAYER_UPGRADE row)
 /// carry a Raptor jet missile. `king`: Some(true) = AirF only, Some(false) = standard only.
 pub fn authors_raptor_missile(names: [Option<&str>; 2], king: Option<bool>) -> bool {
     names.into_iter().flatten().any(|n| {

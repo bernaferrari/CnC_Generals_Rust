@@ -32,13 +32,13 @@ impl GameLogic {
 
         // China Dragon Tank PRIMARY binds from the authored WeaponSet (C++
         // WeaponSet::updateWeaponSet from ThingTemplate), not a template-name
-        // host table (hq-2qedt.158). Black Napalm refresh stays upgrade-time.
+        // host table. Black Napalm refresh stays upgrade-time.
 
         // Host residual: China Gattling Tank dual ground/AA + continuous-fire ramp state.
         // Fail-closed: not Overlord/Helix/building gattling payloads.
         // Keyed on the authored PRIMARY weapon (GattlingTankGun), not the
         // template name — C++ WeaponSet::updateWeaponSet binds whatever the
-        // authored WeaponSet names (hq-2qedt.159).
+        // authored WeaponSet names.
         if crate::game_logic::host_gattling_tank::is_gattling_tank_template(template_name)
             && object
                 .weapon_name_for_slot(0)
@@ -64,7 +64,7 @@ impl GameLogic {
 
         // Host residual: China Gattling Cannon structure dual ground/AA + continuous-fire ramp.
         // Fail-closed: not full CONTINUOUS_FIRE_* model-condition animation matrix.
-        // Keyed on the authored weapon, not the template name (hq-2qedt.266).
+        // Keyed on the authored weapon, not the template name.
         if crate::game_logic::host_base_defense::is_authored_gattling_building(
             object.weapon_name_for_slot(0),
         ) {
@@ -88,20 +88,20 @@ impl GameLogic {
         }
         // C++ Object::initObject builds a fresh FiringTracker per object, so
         // continuous-fire ramp state starts cold for every chassis; Gattling
-        // Tank/Cannon weapons bind from the authored WeaponSet (hq-2qedt.159/
-        // .160), not a template-name gate (hq-2qedt.240). Chain-guns refresh
+        // Tank/Cannon weapons bind from the authored WeaponSet,
+        // not a template-name gate. Chain-guns refresh
         // stays upgrade-time.
         reset_continuous_fire_state(object);
 
         // Stinger Site PRIMARY/SECONDARY bind from the authored WeaponSet
-        // (C++ WeaponSet::updateWeaponSet), not a template-name peel
-        // (hq-2qedt.163). AP rockets refresh stays on the upgrade path.
+        // (C++ WeaponSet::updateWeaponSet), not a template-name peel.
+        // AP rockets refresh stays on the upgrade path.
 
         // GLA Scorpion PRIMARY binds from the authored WeaponSet (C++
-        // WeaponSet::updateWeaponSet from ThingTemplate), not a name peel
-        // (hq-2qedt.154). Residual: PLAYER_UPGRADE rocket SECONDARY only.
+        // WeaponSet::updateWeaponSet from ThingTemplate), not a name peel.
+        // Residual: PLAYER_UPGRADE rocket SECONDARY only.
         // Gate keys on authored PRIMARY (ScorpionTankGun family), not a
-        // template-name sniff (hq-2qedt.208; C++ WeaponSetUpgrade).
+        // template-name sniff (C++ WeaponSetUpgrade).
         // Fail-closed: not full SalvageCrate missile-rack W3D subobject matrix.
         if super::super::super::world_combat::ocl_and_scud::authored_scorpion_gun(object) {
             use crate::game_logic::host_scorpion::{
@@ -125,15 +125,15 @@ impl GameLogic {
         }
 
         // USA Raptor / King Raptor PRIMARY binds from the authored WeaponSet
-        // (C++ WeaponSet::updateWeaponSet), not a template-name peel
-        // (hq-2qedt.220). Laser Missiles refresh stays on the upgrade path.
+        // (C++ WeaponSet::updateWeaponSet), not a template-name peel.
+        // Laser Missiles refresh stays on the upgrade path.
 
         // China MiG PRIMARY binds from the authored WeaponSet (C++
-        // WeaponSet::updateWeaponSet from ThingTemplate), not a name peel
-        // (hq-2qedt.156). Black Napalm / Tactical Nuke upgrade refresh is unchanged.
+        // WeaponSet::updateWeaponSet from ThingTemplate), not a name peel.
+        // Black Napalm / Tactical Nuke upgrade refresh is unchanged.
 
         // USA Comanche PRIMARY/SECONDARY bind from the authored WeaponSet
-        // (C++ WeaponSet::updateWeaponSet), not this name peel (hq-2qedt.109).
+        // (C++ WeaponSet::updateWeaponSet), not this name peel.
         // Retail rocket pods are a PLAYER_UPGRADE TERTIARY weapon; only expose
         // pods after the team owns the real upgrade.
         if !object.thing().template.has_receiving_weapon_sets()
@@ -162,18 +162,18 @@ impl GameLogic {
         }
 
         // China Overlord / Emperor PRIMARY binds from the authored WeaponSet
-        // (C++ WeaponSet::updateWeaponSet), not a template-name peel
-        // (hq-2qedt.164). Uranium refresh stays on the upgrade path.
+        // (C++ WeaponSet::updateWeaponSet), not a template-name peel.
+        // Uranium refresh stays on the upgrade path.
 
         // GLA Jarmen Kell PRIMARY binds from the authored WeaponSet
-        // (C++ WeaponSet::updateWeaponSet), not a template-name peel
-        // (hq-2qedt.165). AP refresh stays on the upgrade path.
+        // (C++ WeaponSet::updateWeaponSet), not a template-name peel.
+        // AP refresh stays on the upgrade path.
         // Pilot-snipe is AutoChooseSources SECONDARY NONE (button/special only),
         // read from the authored WeaponSet (WeaponSet.cpp:816-822), not the name.
 
         // Host residual: GLA Rebel PRIMARY machine gun residual.
         // Fail-closed: not full ClipSize volley / CaptureBuilding / BoobyTrap matrix.
-        // Keys on the authored GLARebelMachineGun primary, not chassis name (hq-2qedt.243).
+        // Keys on the authored GLARebelMachineGun primary, not chassis name.
         if object.authored_weapon_name_for_slot(0).is_some_and(|w| {
             w.eq_ignore_ascii_case(crate::game_logic::host_gla_rebel::REBEL_MACHINE_GUN)
         }) {
@@ -191,8 +191,7 @@ impl GameLogic {
         // — parity with neutron shells / rocket pods: residual map may name the weapon,
         // but create strips it unless research is unlocked or template explicitly seeds it.
         // Fail-closed: not full SURRENDER surrender-AI / garrison clear matrix.
-        // Keys on the authored RangerAdvancedCombatRifle / FlashBang slots, not chassis
-        // name (hq-2qedt.244).
+        // Keys on the authored RangerAdvancedCombatRifle / FlashBang slots, not chassis name.
         if object.authored_weapon_name_for_slot(0).is_some_and(|w| {
             w.eq_ignore_ascii_case(crate::game_logic::host_ranger::RANGER_RIFLE_WEAPON)
         }) || object.authored_weapon_name_for_slot(1).is_some_and(|w| {
@@ -202,7 +201,7 @@ impl GameLogic {
                 UPGRADE_AMERICA_FLASHBANG, has_flashbang_equipped, ranger_flashbang_weapon,
             };
             // PRIMARY binds from the authored WeaponSet above (C++
-            // WeaponSet::updateWeaponSet), not a name peel (hq-2qedt.168).
+            // WeaponSet::updateWeaponSet), not a name peel.
             let has_flashbang = has_flashbang_equipped(
                 false,
                 if allow_upgrades {
@@ -228,8 +227,8 @@ impl GameLogic {
         }
 
         // China MiniGunner PRIMARY/SECONDARY bind from the authored WeaponSet
-        // (C++ WeaponSet::updateWeaponSet), not a template-name peel
-        // (hq-2qedt.166). Chain-guns refresh stays in refresh_minigunner_weapon.
+        // (C++ WeaponSet::updateWeaponSet), not a template-name peel.
+        // Chain-guns refresh stays in refresh_minigunner_weapon.
         if object.authors_minigunner_gun() {
             reset_continuous_fire_state(object);
         }
@@ -237,11 +236,11 @@ impl GameLogic {
         // Host residual: GLA RPG Trooper / Tunnel Defender PRIMARY rocket residual.
         // Fail-closed: not full ScatterRadiusVsInfantry / projectile exhaust FX matrix.
         // RPG Trooper PRIMARY binds from the authored WeaponSet (C++
-        // WeaponSet::updateWeaponSet), not a template-name peel (hq-2qedt.149).
+        // WeaponSet::updateWeaponSet), not a template-name peel.
         // AP Rockets stay on refresh_rpg_trooper_weapon.
 
         // GLA Terrorist PRIMARY binds from the authored WeaponSet above (C++
-        // WeaponSet::updateWeaponSet), not a name peel (hq-2qedt.169).
+        // WeaponSet::updateWeaponSet), not a name peel.
         // Death-profile / demo charge residuals live in host_terrorist.
 
         // Bootstrap the remaining residual families. MaxHealthUpgrade runs

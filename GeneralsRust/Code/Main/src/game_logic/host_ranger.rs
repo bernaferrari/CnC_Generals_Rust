@@ -16,12 +16,9 @@
 //! - Body residual: MaxHealth **180**, Vision **100**, Shroud **400**, BuildCost **225**,
 //!   BuildTime **5**s → **150**f, TransportSlotCount **1**, BasicHuman Speed **20**/Damaged **10**.
 //!
-//! - Not full SURRENDER DamageType infantry-surrender AI / garrison clear matrix
 //! - ClipSize=3 in-clip DelayBetweenShots + ClipReload 700ms volley residual closed
 //! - RangerFlashBangGrenade DumbProjectile Bezier lob residual closed (50/150, 30%/70%)
 //! - ScatterRadius **4** residual miss cone closed (deterministic aim offset, all targets)
-//! - Not full PreAttackDelay flashbang anim lock
-//! - Not network flashbang / fire replication (network deferred)
 
 use super::Weapon;
 use crate::game_logic::host_red_guard::delay_frames_to_reload_secs;
@@ -86,7 +83,7 @@ pub fn ranger_ms_to_frames(ms: u32) -> u32 {
 
 /// Whether template is a residual USA Ranger infantry.
 ///
-/// Fail-closed: name residual. Excludes weapons / flashbang / science / debris.
+/// Excludes weapons / flashbang / science / debris.
 pub fn is_ranger_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {

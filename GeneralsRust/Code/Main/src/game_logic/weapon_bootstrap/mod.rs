@@ -85,9 +85,11 @@ pub(crate) use shock_damage::{seed_primary_damage_radius_for, seed_secondary_dam
 mod projectile_sound;
 pub use projectile_sound::*;
 mod projectile_flight;
-mod projectile_lifecycle;
 pub use projectile_flight::*;
-pub use projectile_lifecycle::*;
+pub use generals_sim::combat::projectile_lifecycle::ProjectileLifecycle as HostProjectileLifecycle;
+pub(crate) use generals_sim::combat::projectile_lifecycle::{
+    parse_dumb_projectile_lifecycle, parse_missile_lifecycle,
+};
 mod damage_kinds;
 pub use damage_kinds::*;
 mod estimate;

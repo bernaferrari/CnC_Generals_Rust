@@ -283,7 +283,7 @@ impl GameLogic {
                 .with_priority(140),
         );
 
-        // hq-2qedt.126: no shooter muzzle at impact (C++ FireFX is fire-time
+        // No shooter muzzle at impact (C++ FireFX is fire-time
         // only; impact presentation is OCL_FireFieldSmall below).
 
         // OCL_FireFieldSmall / FireFieldUpgradedSmall object residual.

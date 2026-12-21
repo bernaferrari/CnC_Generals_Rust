@@ -1,4 +1,4 @@
-//! First live authored `OCLSpecialPower` Attack delivery (hq-2qedt.282).
+//! First live authored `OCLSpecialPower` Attack delivery.
 //! C++ ObjectCreationList.cpp:163-195 locks the authored slot, orders
 //! aiAttackPosition(CMD_FROM_AI), then stamps the authored RadiusDecalUpdate
 //! delivery decal. The pad's own weapons discharge through the shared shot

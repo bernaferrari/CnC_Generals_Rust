@@ -67,7 +67,7 @@ mod tests {
         assert!((armed5 - 25.0).abs() < f32::EPSILON);
         assert!(base10 > base5);
         assert!(armed5 > base5);
-        // hq-gvqkn: dead members must reduce DPS; 0 live members deal 0.
+        // dead members must reduce DPS; 0 live members deal 0.
         assert!((angry_mob_damage_for_tick(0, false)).abs() < f32::EPSILON);
         assert!((angry_mob_damage_for_tick(3, false) - 12.0).abs() < f32::EPSILON);
     }

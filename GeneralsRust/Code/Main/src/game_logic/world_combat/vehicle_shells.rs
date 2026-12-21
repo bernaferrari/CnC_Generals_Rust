@@ -12,7 +12,7 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&object_id) else {
             return false;
         };
-        // hq-2qedt.249: key on authored Raptor missile PRIMARY (WeaponStore identity).
+        // Key on authored Raptor missile PRIMARY (WeaponStore identity).
         if !crate::game_logic::host_raptor::authors_raptor_missile(
             obj.authored_primary_weapon_names(),
             None,

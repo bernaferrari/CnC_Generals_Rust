@@ -33,7 +33,7 @@ impl GameLogic {
         self.remove_self_as_jet_targeter_from_current_victim(unit_id);
     }
 
-    /// hq-2qedt.2.3.4: C++ AIStates `getWhichTurretForCurWeapon()` →
+    /// C++ AIStates `getWhichTurretForCurWeapon()` →
     /// `setTurretTarget*(tur, ..)` (AIStates.cpp:2615-2620, AIUpdate.cpp:756-770).
     /// True when the active weapon slot is controlled by TURRET_ALT.
     fn cur_weapon_on_alt_turret(&self, unit_id: ObjectId) -> bool {
@@ -143,7 +143,7 @@ impl GameLogic {
     }
 
     /// C++ TurretAI::setTurretTargetPosition (TurretAI.cpp:589-626), routed to
-    /// the turret controlling the active weapon slot (hq-2qedt.2.3.4).
+    /// the turret controlling the active weapon slot.
     pub fn set_turret_target_position(&mut self, unit_id: ObjectId, pos: Option<glam::Vec3>) {
         if self.cur_weapon_on_alt_turret(unit_id) && self.swap_alt_turret_slot(unit_id) {
             self.set_turret_target_position_on_slot0(unit_id, pos);

@@ -1089,7 +1089,7 @@ mod tests {
     #[test]
     fn object_scoped_addons_target_only_producer() {
         // C++ Upgrade.h UpgradeType OBJECT + ProductionUpdate giveUpgrade
-        // on the producing object only (hq-w4syv).
+        // on the producing object only.
         assert!(is_object_scoped_upgrade_residual(
             "Upgrade_ChinaOverlordBattleBunker"
         ));
@@ -1412,7 +1412,6 @@ impl HostCamoStealthLook {
 /// - stealthed + enemy + detected → VisibleDetected
 /// - stealthed + enemy + !detected → Invisible
 ///
-/// Fail-closed: not full disguise / mine heat-vision hack / W3D second pass GPU.
 pub fn camo_netting_stealth_look(
     stealthed: bool,
     detected: bool,

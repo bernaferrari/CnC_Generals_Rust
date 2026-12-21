@@ -450,7 +450,7 @@ impl GameLogic {
     /// - OBJECT_STATUS_REPULSOR flag, OR
     /// - Relationship ENEMIES (not team label) and: structure only if
     ///   able-to-attack; KINDOF_INERT rejects; otherwise able-to-attack.
-    /// Order mirrors PartitionManager.cpp:4985-5022 (hq-2qedt.48).
+    /// Order mirrors PartitionManager.cpp:4985-5022.
     pub(in crate::game_logic) fn find_closest_repulsor(
         &self,
         unit_id: ObjectId,

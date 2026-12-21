@@ -181,7 +181,6 @@ impl Object {
                     )
                 {
                     self.model_condition_bits &= !(1u128 << bit);
-                    // Wave 487: clear prone model bit into GW.
                 }
             }
         }
@@ -208,8 +207,6 @@ impl Object {
         // the equivalent behavior is simply not to decrement recharge time
         // while any non-HELD disabled type is active. Explicit script/upgrade
         // pauses remain independent per-timer refcounts.
-        // Under SPECIAL_POWER_AUTHORITY+shadow, GameWorld sole-ticks countdown;
-        // host only refreshes ready aggregate after writeback (Wave 618 ready-log).
 
         let countdown_frozen = self.has_disabled_type_except_held();
         if dt > 0.0 && !countdown_frozen {

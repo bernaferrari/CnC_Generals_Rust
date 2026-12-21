@@ -28,9 +28,7 @@
 //! - Infantry count only HordeUpdate infantry (Red Guard / Tank Hunter / MiniGunner)
 //! - Fanaticism weapon-bonus nests under Nationalism (C++ evaluateMoraleBonus)
 
-//! - Not full WeaponSet tertiary auto-choose / pre-attack anim lock matrix
 //! - SCIENCE_RedGuardTraining VETERAN spawn residual closed in host_unit_training
-//! - Not network horde / nationalism replication (network deferred)
 
 use super::Weapon;
 use crate::game_logic::host_battlemaster::{UPGRADE_NATIONALISM, has_nationalism_upgrade};
@@ -60,7 +58,7 @@ pub const BAYONET_RANGE: f32 = 2.0;
 /// Bayonet DelayBetweenShots 1900ms → 57 frames @ 30 FPS.
 #[cfg(test)]
 pub const BAYONET_DELAY_FRAMES: u32 = 57;
-/// Bayonet PreAttackDelay 1400ms residual (fail-closed vs full pre-attack lock).
+/// Bayonet PreAttackDelay 1400ms residual.
 #[cfg(test)]
 pub const BAYONET_PRE_ATTACK_FRAMES: u32 = 42;
 
@@ -75,7 +73,7 @@ pub const INFANTRY_FANATICISM_ROF_MULT: f32 = 1.25;
 
 /// Whether template is a residual Red Guard infantry.
 ///
-/// Fail-closed: name residual. Excludes weapons/science/debris tokens.
+/// Excludes weapons/science/debris tokens.
 pub fn is_red_guard_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {
@@ -102,7 +100,7 @@ pub fn is_red_guard_template(template_name: &str) -> bool {
     n.contains("redguard") || n.contains("red_guard") || n == "china_soldier" || n == "testredguard"
 }
 
-/// Authored Red Guard PRIMARY weapon (hq-2qedt.262).
+/// Authored Red Guard PRIMARY weapon.
 pub fn is_red_guard_machine_gun_weapon(weapon_name: &str) -> bool {
     weapon_name.eq_ignore_ascii_case(REDGUARD_MACHINE_GUN)
 }

@@ -13,11 +13,6 @@
 //!   AntiAirborneVehicle **No** / AntiAirborneInfantry **Yes**.
 //! - Body residual: MaxHealth **300**, Vision **200**, Shroud **600**,
 //!   BuildCost **1500**, BuildTime **20**s → **600**f.
-//!
-//! - Not full ChinookAIUpdate rotor wash / AutoAcquire idle matrix beyond host AI
-//! - Not full COMANCHE_VULCAN damage-type Stinger-site soldier-preserve matrix
-//! - Not full Helix gattling addon dual-stream simultaneous fire matrix
-//! - Not network Helix minigun replication (network deferred)
 
 /// Logic frames per second (host fixed step).
 #[cfg(test)]

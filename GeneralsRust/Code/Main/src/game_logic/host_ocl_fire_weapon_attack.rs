@@ -11,11 +11,8 @@
 //! - `SUPERWEAPON_ScudStorm` → Attack PRIMARY NumberOfShots=9 DeliveryDecalRadius=200
 //!
 //! - Weapon → projectile template peel (NeutronMissile / CruiseMissile / ScudStormMissile)
-//! - Spawn projectile residual at primary aiming secondary (fail-closed vs full loft)
+//! - Spawn projectile residual at primary aiming secondary
 //! - Attack nugget queues multi-shot attack-position residual + delivery decal radius
-//!
-//! Fail-closed: not full WeaponStore temp weapon matrix / projectile update loft /
-//! clip scatter / full RadiusDecalUpdate kill-when-not-attacking path.
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};

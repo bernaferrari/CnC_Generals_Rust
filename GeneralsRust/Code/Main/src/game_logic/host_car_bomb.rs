@@ -1,7 +1,7 @@
 //! Host GLA Hijack / ConvertToCarBomb residual.
 //!
 //! - `Hijack`: infantry walks to enemy ground vehicle → transfer team +
-//!   OBJECT_STATUS_HIJACKED; hijacker is consumed (fail-closed residual of
+//!   OBJECT_STATUS_HIJACKED; hijacker is consumed (residual of
 //!   ConvertToHijackedVehicleCrateCollide + HijackerUpdate hide-in-vehicle;
 //!   always consume, never eject-pilot re-spawn). Rejects ImmuneToCapture,
 //!   aircraft, boats, drones, occupied transports, and already-hijacked
@@ -24,9 +24,6 @@
 //! - Range residual: AttackRange **5**, ClipSize **1**, AutoReloadsClip **No**
 //!
 //! - CARBOMB fixed query uses source SparseMatchFinder scoring; model/icon matrix remains separate
-//! - Not full HijackerUpdate hide-in-partition / eject-pilot re-spawn path
-//! - Not full SuicideCarBomb secondary radius / NOT_SIMILAR ally filtering
-//! - Not full radar re-add / EVA vehicle-stolen / script name transfer
 
 use super::Weapon;
 use serde::{Deserialize, Serialize};

@@ -585,7 +585,7 @@ End
     );
 }
 
-/// hq-2qedt.60: C++ ObjectCreationList.cpp:996-1001 calls the exact
+/// C++ ObjectCreationList.cpp:996-1001 calls the exact
 /// `ExperienceTracker::setVeterancyLevel` (ExperienceTracker.cpp:82-95),
 /// not setMinVeterancyLevel, after construction/onCreate already seeded the
 /// receiving rank (Object.cpp:456, VeterancyGainCreate). The inherited
@@ -774,7 +774,7 @@ End
     assert!(debris.drawable_fade_opacity(40 + debris.drawable_fade_frames) > 0.99);
 }
 
-/// hq-2qedt.1: C++ ObjectCreationUpgrade -> OCL CreateObject
+/// C++ ObjectCreationUpgrade -> OCL CreateObject
 /// ContainInsideSourceObject -> OverlordContain (TransportContain)
 /// addToContain. The retail gattling rider must be admitted, and the
 /// host_overlord_addons occupant path must reuse it (no double spawn).

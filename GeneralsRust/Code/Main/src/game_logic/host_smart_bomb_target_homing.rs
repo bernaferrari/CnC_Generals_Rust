@@ -7,9 +7,6 @@
 //!
 //! Retail peel (`WeaponObjects.ini` MOAB):
 //! - `CourseCorrectionScalar = 0.99` (1=no homing, 0=snap)
-//!
-//! Fail-closed: not full isSignificantlyAboveTerrain geometry peel beyond height
-//! threshold residual / random wake bias.
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};

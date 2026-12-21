@@ -615,7 +615,7 @@ impl crate::game_logic::GameLogic {
         result
     }
 
-    /// Same fail-closed policy as the original emission boundary; no Core local identity.
+    /// Matches the original emission boundary; no Core local identity.
     pub(crate) fn host_fx_object_is_shrouded(&self, id: u32) -> bool {
         Self::host_fx_visibility_for(self.local_player_id(), self.world_services.shroud(), id)
     }

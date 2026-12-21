@@ -11,7 +11,6 @@
 //! - Queue named FX/audio residual keys for presentation + audio
 //! - Template peels for DamagedFXList / SoundOnDamaged / VoiceFear
 //!
-//! Fail-closed:
 //! - Bone-local offsets resolved via leftover pristine bones when present
 //! - Particle IDs tracked so previous-state systems are destroyed
 //! - Leftover DamageFXTypes / DamageOCLTypes / DamageParticleTypes gate play
@@ -182,7 +181,7 @@ impl HostTransitionDamageFxData {
     pub fn generic_structure_residual() -> Self {
         // C++ TransitionDamageFX plays only authored PSys slots. Inventing
         // BuildingDamageSmoke/Fire (not in ParticleSystem.ini) made every
-        // structure billow generic smoke (hq-uzzbc). Audio is ActiveBody.
+        // structure billow generic smoke. Audio is ActiveBody.
         Self {
             enabled: true,
             fx_for_state: [None, None, None, None],

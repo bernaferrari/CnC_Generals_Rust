@@ -6,9 +6,6 @@
 //! - Template peels with known DeathWeapon residual packs
 //! - On die: dual-ring primary/secondary splash around corpse
 //! - Skips under-construction objects
-//!
-//! Fail-closed: not full UpgradeMux activation masks / RequiresAllTriggers /
-//! WeaponStore temp-weapon projectile path.
 
 use serde::{Deserialize, Serialize};
 

@@ -1057,7 +1057,7 @@ fn borrowed_script_topple_override_reaches_immediate_named_and_negative_team_dea
 
 #[test]
 fn team_move_admits_roster_order_before_waypoint_and_keeps_membership_when_missing() {
-    // hq-exam6e / C++ ScriptActions::doMoveToWaypoint:
+    // C++ ScriptActions::doMoveToWaypoint:
     // createGroup → getTeamAsAIGroup (roster order) → waypoint lookup → groupMove.
     // C++ Team::addMember prepends (Object.cpp:853); registration order must not
     // replace that roster walk.

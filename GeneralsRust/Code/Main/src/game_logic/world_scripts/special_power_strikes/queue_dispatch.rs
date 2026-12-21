@@ -434,7 +434,7 @@ impl GameLogic {
         );
 
         // C++ SpecialPowerModule.cpp:622-628 getInitiateAtTargetSound at click.
-        // Distinct from source InitiateSound (CommandXlat / hq-yip5e).
+        // Distinct from source InitiateSound (CommandXlat).
         let at_location = kind.retail_initiate_at_location_sound();
         if !at_location.is_empty() {
             self.queue_audio_event(
@@ -592,7 +592,7 @@ impl GameLogic {
     }
 
     /// C++ ParticleUplinkCannonUpdate::setClientStatus — play authored loops
-    /// on CHARGING / PREPARING / FIRING (hq-l0dl2).
+    /// on CHARGING / PREPARING / FIRING.
     pub(super) fn drain_puc_loop_audio(&mut self) {
         let events = self.special_power_strikes.take_puc_loop_audio_this_frame();
         for (object_id, position, cue) in events {

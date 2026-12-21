@@ -135,7 +135,6 @@ pub fn booby_ms_to_frames(ms: u32) -> u32 {
 
 /// Whether template is a residual Rebel that can plant BoobyTrap after upgrade.
 ///
-/// Fail-closed: name residual (not full CommandSet / UnpauseSpecialPowerUpgrade matrix).
 #[cfg(test)]
 pub fn is_booby_trap_planter_template(template_name: &str) -> bool {
     crate::game_logic::host_gla_rebel::is_gla_rebel_template(template_name)

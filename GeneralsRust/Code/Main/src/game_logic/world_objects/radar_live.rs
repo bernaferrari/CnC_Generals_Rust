@@ -665,7 +665,7 @@ impl GameLogic {
     #[cfg(test)]
     /// C++ `RadarObject::isTemporarilyHidden` + overlay draw use live Object
     /// pose/stealth each frame. Re-stamp every host object so cloaking,
-    /// detection, and movement update the blip (hq-sn4a0).
+    /// detection, and movement update the blip.
     pub(in super::super) fn host_radar_sync_live_objects(&mut self) {
         self.host_radar_sync_live_objects_with_effects(&mut Default::default())
     }

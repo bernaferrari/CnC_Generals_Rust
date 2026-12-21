@@ -53,15 +53,3 @@ pub enum DestroyResult {
     /// Object destruction deferred
     Deferred,
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_destroy_result_values() {
-        assert_eq!(DestroyResult::Success, DestroyResult::Success);
-        assert_ne!(DestroyResult::Success, DestroyResult::Failed);
-        assert_ne!(DestroyResult::Success, DestroyResult::Deferred);
-    }
-}

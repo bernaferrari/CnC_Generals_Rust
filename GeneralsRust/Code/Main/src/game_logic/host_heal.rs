@@ -18,10 +18,7 @@
 //!   (AllowInsideKindOf=INFANTRY).
 //! - Sole-benefactor: Object `attemptHealingFromSoleBenefactor` for HealingDelay frames.
 //!
-//! - Not full particle / world-anim heal pulse FX
-//! - Not full TransportContain embark/exit door matrix / DamagePercentToUnits combat
 //! - HealthRegen%PerSec embark heal is applied by leftover host tick
-//! - Not network heal replication (network deferred)
 
 use super::ObjectId;
 use crate::game_logic::GameLogic;
@@ -283,7 +280,6 @@ fn contains_ascii_ci(haystack: &str, needle_lower: &str) -> bool {
 
 /// Whether template is a residual ambulance / medic healer unit.
 ///
-/// Fail-closed: name-based residual (not full INI AutoHealBehavior module matrix).
 pub fn is_ambulance_healer(template_name: &str) -> bool {
     let bytes = template_name.as_bytes();
     contains_ascii_ci(template_name, "ambulance")

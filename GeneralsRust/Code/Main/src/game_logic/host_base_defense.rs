@@ -68,8 +68,6 @@
 //!   Each residual slave stores SpawnPoint Z-rotation facing (outward from site),
 //!   AI attack order residual (`orderSlavesToAttackTarget` / `orderSlavesToGoIdle`),
 //!   and a presentation attach matrix (world XZ + facing) for drawable consumers.
-//!   Fail-closed: not full GLAInfantryStingerSoldier Object / full AI module /
-//!   W3D model bone attach GPU.
 //!
 //! - **W3DLaserDraw arc segment residual** (PatriotBinaryDataStream):
 //!   Host samples cosine arc points from start→end using retail ArcHeight **30**
@@ -80,23 +78,10 @@
 //!   InnerColor green A**180**, tileFactor = length/width×aspect×scalar,
 //!   ground-skim Z = max(z, ground+**2**). Host builds **20** Line3D segment
 //!   descriptors; `PresentationFrame.laser_beams` freezes them; CPU
-//!   `LaserSegmentUpload` packs interleaved vertices for WGPU. Fail-closed: not
-//!   live SegLineRenderer queue write / texture sample.
+//!   `LaserSegmentUpload` packs interleaved vertices for WGPU.
 //!
 //! - Patriot ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
 //! - Stinger ScatterRadiusVsInfantry **10** runs through authored weapon scatter, not hull fire
-//! - Not full WeaponSet PRIMARY/SECONDARY/TERTIARY chooser beyond air/ground residual
-//!   (assist SECONDARY is residual-separate; host dual-slot still maps AA to residual
-//!   secondary for auto-acquire)
-//! - Not full W3DLaserDraw live WGPU SegLineRenderer queue write for assist beams
-//!   (endpoint track + draw-param + arc + tile/Line3D + presentation freeze + CPU
-//!   vertex pack residual closed)
-//! - Not full SpawnBehavior physical soldier Object / full AI / W3D bone GPU
-//!   (getClosestSlave + facing/order/attach presentation host residual closed)
-//! - Not full WGPU SegLineRenderer texture upload (host UV polyline residual closed)
-//! - Not full PointDefenseLaserUpdate missile intercept matrix
-//! - Not full CONTINUOUS_FIRE_* model-condition animation / VoiceRapidFire matrix
-//! - Not network base-defense replication (network deferred)
 
 use super::{ObjectId, Weapon};
 use crate::game_logic::host_gattling_tank::{GATTLING_CHAIN_GUN_DAMAGE_MULT, GattlingFireLevel};
@@ -142,7 +127,7 @@ pub const PATRIOT_DELAY_FRAMES: u32 = 8;
 /// Retail PatriotMissileWeapon ClipSize residual (in-clip volley size).
 pub const PATRIOT_CLIP_SIZE: u32 = 4;
 /// Retail Patriot ClipReloadTime 2000ms → 60 frames residual between clips.
-/// Fail-closed host residual: use clip-reload as effective shot cadence.
+/// Use clip-reload as effective shot cadence.
 pub const PATRIOT_CLIP_RELOAD_FRAMES: u32 = 60;
 /// Retail PatriotMissileWeapon ScatterRadiusVsInfantry residual.
 pub const PATRIOT_SCATTER_RADIUS_VS_INFANTRY: f32 = 10.0;
@@ -265,7 +250,7 @@ pub fn patriot_laser_arc_z_boost(t: f32, arc_height: f32) -> f32 {
 ///
 /// C++ builds Segments residual ground samples then raises Z by cos-arc.
 /// Host residual: lerp start→end XY + linear Z base, then add arc boost.
-/// Fail-closed: not ground-height skimming / full Line3D GPU.
+/// Not ground-height skimming / full Line3D GPU.
 pub fn sample_patriot_laser_arc_point(
     from: (f32, f32, f32),
     to: (f32, f32, f32),
@@ -354,7 +339,7 @@ pub const PATRIOT_LASER_GROUND_SKIM_PAD: f32 = 2.0;
 /// `tileFactor = length / width * textureAspectRatio * tilingScalar`.
 ///
 /// Used by SegLineRenderer Set_Texture_Tile_Factor. Host residual is pure math
-/// for presentation consumers — fail-closed vs full Line3D GPU draw.
+/// for presentation consumers.
 pub fn patriot_laser_texture_tile_factor(
     segment_length: f32,
     beam_width: f32,
@@ -389,7 +374,7 @@ pub fn patriot_laser_segment_length(a: (f32, f32, f32), b: (f32, f32, f32)) -> f
 /// C++ ground-skim residual: `MAX(z, groundHeight + 2)`.
 ///
 /// Host residual of doDrawModule laser point Z clamp so beams skim rather than
-/// penetrate terrain. Fail-closed: not full terrain sample matrix.
+/// penetrate terrain.
 pub fn patriot_laser_ground_skim_z(segment_z: f32, ground_height: f32) -> f32 {
     segment_z.max(ground_height + PATRIOT_LASER_GROUND_SKIM_PAD)
 }
@@ -461,8 +446,7 @@ pub fn build_patriot_laser_line3d_segments(
 /// BinaryDataStream assist beams.
 ///
 /// Mirrors tile factor, UV offset, color, width, and polyline points that a
-/// WGPU SegLineRenderer would consume. Fail-closed: not full texture upload /
-/// GPU draw path.
+/// WGPU SegLineRenderer would consume.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HostSegLineRendererState {
     /// Retail texture residual name.
@@ -637,7 +621,6 @@ pub const GATTLING_BUILDING_RAPID_FIRE_AUDIO: &str = "VoiceRapidFire";
 
 /// Whether template is a residual base-defense structure that should auto-fire.
 ///
-/// Fail-closed: name + FSBaseDefense kind residual (not full INI module matrix).
 /// Excludes Overlord/Helix/tank-mounted gattling payloads (not structures).
 pub fn is_base_defense_structure(
     template_name: &str,
@@ -670,7 +653,7 @@ pub fn is_base_defense_structure(
 
 /// Whether template is a residual USA Patriot battery (ground + AA residual).
 ///
-/// Fail-closed: name residual. Excludes projectile / weapon / debris names.
+/// Excludes projectile / weapon / debris names.
 pub fn is_patriot_battery_structure(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {
@@ -712,7 +695,7 @@ pub fn is_patriot_battery_structure(template_name: &str) -> bool {
 
 /// Whether template is a residual GLA Stinger Site (SPAWNS_ARE_THE_WEAPONS residual).
 ///
-/// Fail-closed: name residual. Excludes soldier / weapon / hole debris.
+/// Excludes soldier / weapon / hole debris.
 pub fn is_stinger_site_structure(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {
@@ -739,14 +722,14 @@ pub fn is_stinger_site_structure(template_name: &str) -> bool {
 
 /// Whether the authored PRIMARY is the Gattling Cannon structure gun
 /// (`GattlingBuildingGun`). Keys the building ramp/AA residual on the
-/// WeaponSet instead of the template name (hq-2qedt.266).
+/// WeaponSet instead of the template name.
 pub fn is_authored_gattling_building(primary_weapon: Option<&str>) -> bool {
     primary_weapon == Some(GATTLING_BUILDING_PRIMARY_WEAPON)
 }
 
 /// Whether template is a residual China Gattling Cannon structure (ramp + AA).
 ///
-/// Fail-closed: name residual. Excludes tank / Overlord / Helix payloads.
+/// Excludes tank / Overlord / Helix payloads.
 pub fn is_gattling_cannon_structure(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {
@@ -791,8 +774,7 @@ pub fn is_gattling_cannon_structure(template_name: &str) -> bool {
 }
 
 /// C++ Laser General Patriot identity from authored data: the weapon is a
-/// `Lazr_PatriotMissileWeapon` family weapon, not a `Lazr_` template name
-/// (hq-2qedt.270).
+/// `Lazr_PatriotMissileWeapon` family weapon, not a `Lazr_` template name.
 pub fn is_laser_patriot_weapon_name(name: &str) -> bool {
     [
         LAZR_PATRIOT_PRIMARY_WEAPON,
@@ -808,14 +790,13 @@ pub fn is_laser_patriot_primary(primary_weapon: Option<&str>) -> bool {
     primary_weapon.is_some_and(is_laser_patriot_weapon_name)
 }
 
-/// Whether the object authors a Laser Patriot WeaponSet PRIMARY (hq-2qedt.270).
+/// Whether the object authors a Laser Patriot WeaponSet PRIMARY.
 pub fn authors_laser_patriot_weapon_set(object: &crate::game_logic::Object) -> bool {
     is_laser_patriot_primary(object.authored_weapon_name_for_slot(0))
 }
 
 /// Whether template is a Superweapon General EMP Patriot residual (SupW_ prefix).
 ///
-/// Fail-closed: name residual (not full general production gate / EMP drawable).
 pub fn is_supw_patriot_template(template_name: &str) -> bool {
     if !is_patriot_battery_structure(template_name) {
         return false;
@@ -934,7 +915,7 @@ pub fn secondary_weapon_name_for_defense(template_name: &str) -> Option<&'static
 /// Whether this base defense uses dual ground/AA residual slots.
 ///
 /// Gattling Cannon is keyed on its authored `GattlingBuildingGun` by callers
-/// (`is_authored_gattling_building`), not on the template name (hq-2qedt.268).
+/// (`is_authored_gattling_building`), not on the template name.
 pub fn is_dual_slot_base_defense(template_name: &str) -> bool {
     is_stinger_site_structure(template_name) || is_patriot_battery_structure(template_name)
 }
@@ -1053,7 +1034,7 @@ pub fn patriot_ground_weapon_for_template(
             PATRIOT_GROUND_RANGE
         },
         min_range: 0.0,
-        // Fail-closed: effective cadence ≈ clip reload (ClipSize residual not full matrix).
+        // Effective cadence ≈ clip reload.
         reload_time: delay_frames_to_reload_secs(PATRIOT_DELAY_FRAMES),
         last_fire_time: 0.0,
         last_fire_frame: 0,
@@ -1185,7 +1166,7 @@ pub fn patriot_assist_weapon_name_for_template(
 /// Whether two Patriot residual templates are "equivalent" for assist requests.
 ///
 /// C++ `ThingTemplate::isEquivalentTo` residual: same general family (stock / Lazr /
-/// SupW). Fail-closed: not full reskin / faction-building inheritance matrix.
+/// SupW).
 pub fn patriots_are_assist_equivalent(
     requester: &str,
     requester_primary: Option<&str>,
@@ -1243,9 +1224,9 @@ pub struct PendingPatriotAssist {
     pub next_shot_frame: u32,
     /// Template name snapshot for EMP family residual.
     pub assistant_template: String,
-    /// Authored AssistingWeaponSlot (consumed by weapon lock in hq-2qedt.31).
+    /// Authored AssistingWeaponSlot (consumed by weapon lock).
     pub weapon_slot: u8,
-    /// Assistant authors the Lazr Patriot WeaponSet (hq-2qedt.270).
+    /// Assistant authors the Lazr Patriot WeaponSet.
     pub assistant_laser: bool,
 }
 
@@ -1490,10 +1471,10 @@ pub fn gattling_building_has_chain_guns(applied_upgrades: &HashSet<String>) -> b
     crate::game_logic::host_gattling_tank::has_chain_guns_upgrade(applied_upgrades)
 }
 
-/// Whether the object authors a Patriot WeaponSet PRIMARY (hq-2qedt.258).
+/// Whether the object authors a Patriot WeaponSet PRIMARY.
 /// Authored data: the WeaponSet PRIMARY is a
 /// `PatriotMissileWeapon` family weapon (stock / Lazr_ / SupW_), not the
-/// template name (hq-2qedt.258).
+/// template name.
 pub fn is_patriot_primary_weapon_name(name: &str) -> bool {
     [
         PATRIOT_PRIMARY_WEAPON,
@@ -1680,7 +1661,7 @@ mod tests {
             secondary_weapon_name_for_defense("USA_Patriot"),
             Some(PATRIOT_SECONDARY_WEAPON)
         );
-        // hq-2qedt.266: Gattling Cannon names no longer map a weapon here;
+        // Gattling Cannon names no longer map a weapon here;
         // the authored WeaponSet is the only source.
         assert_eq!(
             primary_weapon_name_for_defense("China_GattlingCannon"),
@@ -1699,7 +1680,7 @@ mod tests {
             Some(STINGER_SECONDARY_WEAPON)
         );
         assert_eq!(
-            // Lazr_ name no longer selects the family; authored WeaponSet does (hq-2qedt.270).
+            // Lazr_ name no longer selects the family; authored WeaponSet does.
             primary_weapon_name_for_defense("Lazr_AmericaPatriotBattery"),
             Some(PATRIOT_PRIMARY_WEAPON)
         );
@@ -1740,7 +1721,7 @@ mod tests {
         assert!(!is_laser_patriot_primary(Some(PATRIOT_PRIMARY_WEAPON)));
         assert!(!is_laser_patriot_primary(None));
         let lazr = Some(LAZR_PATRIOT_PRIMARY_WEAPON);
-        // Authored weapon, not the Lazr_ name, selects the family (hq-2qedt.270).
+        // Authored weapon, not the Lazr_ name, selects the family.
         let g = patriot_ground_weapon_for_template("AmericaPatriotBattery", lazr);
         assert!((g.damage - LAZR_PATRIOT_GROUND_DAMAGE).abs() < 0.01);
         let stock_named_lazr = patriot_ground_weapon_for_template(

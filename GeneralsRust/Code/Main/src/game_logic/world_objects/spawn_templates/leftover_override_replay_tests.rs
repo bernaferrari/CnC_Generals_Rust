@@ -1,4 +1,4 @@
-//! hq-0v6gq: Common `record_object_create_override` already overlays the live
+//! Common `record_object_create_override` already overlays the live
 //! catalog once (C++ ThingFactory::parseObjectDefinition -> newOverride, once
 //! per parse). Host pending/all retrieval must read that result, not replay
 //! AddModule onto the already-overlaid definition.

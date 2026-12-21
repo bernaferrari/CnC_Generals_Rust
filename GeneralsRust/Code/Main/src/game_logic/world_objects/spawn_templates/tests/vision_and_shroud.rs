@@ -256,7 +256,7 @@ fn host_coi_visibility_and_unlook_expiry_are_instance_owned() {
     );
 }
 
-/// hq-rxwoc: object FOW mix reads leftover DiscreteCircle looker cells,
+/// Object FOW mix reads leftover DiscreteCircle looker cells,
 /// not world_partition_manager()'s square `±ceil(r/40)` + world `r²` reject.
 #[test]
 fn object_fow_mix_reads_leftover_discrete_circle_not_square() {

@@ -20,10 +20,6 @@
 //!
 //! - TomahawkMissile projectile lob residual closed (MissileAI peels + impact splash)
 //! - ScatterRadiusVsInfantry **20** residual miss cone closed (deterministic aim offset)
-//! - Not full CapableOfFollowingWaypoints multi-leg path matrix
-//! - Not full PreAttackDelay PER_SHOT anim / hide-show missile bone matrix
-//! - Not Scout/Battle/Hellfire drone payload residual (see host_slave_drones)
-//! - Not network tomahawk replication (network deferred)
 
 use super::Weapon;
 use glam::Vec3;
@@ -80,7 +76,7 @@ pub fn tomahawk_ms_to_frames(ms: u32) -> u32 {
 
 /// Whether template is a residual Tomahawk launcher vehicle.
 ///
-/// Fail-closed: name residual. Excludes missiles/projectiles/hulks.
+/// Excludes missiles/projectiles/hulks.
 pub fn is_tomahawk_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {

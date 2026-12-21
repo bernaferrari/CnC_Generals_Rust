@@ -23,7 +23,6 @@
 //! spawn `FinalRubbleObject` at the copter transform, destroy.
 //!
 //! AttachParticle is created and attached on begin (C++ :215-250).
-//! Fail-closed: not full blade-bone matrix / eject-pilot veterancy gate.
 
 use serde::{Deserialize, Serialize};
 

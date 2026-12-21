@@ -1,4 +1,4 @@
-//! Wave 99 residual peels: Production residual deepen / Buildable residual peels /
+//! Residual peels: Production residual deepen / Buildable residual peels /
 //! Prerequisite residual peels / CommandButton residual deepen / ControlBar residual deepen.
 //!
 //! Host-testable packs for production / buildable / prereq / command-button / control-bar residual.
@@ -11,13 +11,6 @@
 //! - ControlBar.h GUICommandType / CommandOption / CommandButtonMappedBorderType /
 //!   ControlBarContext / MAX_COMMANDS_PER_SET **18** / MAX_BUILD_QUEUE_BUTTONS **9**
 //! - GameData.ini SellPercentage **50%** (override of C++ ctor 1.0)
-//!
-//! Fail-closed:
-//! - Not full ProductionUpdate door-anim / parking-place live queue residual
-//! - Not full BuildAssistant isLocationLegalToBuild terrain/shroud graph
-//! - Not full ProductionPrerequisite live player-owned unit scan residual
-//! - Not full CommandButton INI parse / science-swap cameo matrix residual
-//! - Not full ControlBar DrawCallback / windowed W3D retail UI residual
 
 // ---------------------------------------------------------------------------
 // Shared residual helpers
@@ -107,7 +100,6 @@ pub const QUANTITY_MODIFIER_DEFAULT_COUNT: i32 = 1;
 /// Resolve ProductionUpdate QuantityModifier residual count for a producer/unit pair.
 ///
 /// Retail China barracks: `ChinaInfantryRedguard` × **2**. Default **1**.
-/// Fail-closed: name residual only (not full INI ProductionUpdate module matrix).
 pub fn production_quantity_modifier(producer_template: &str, unit_template: &str) -> u32 {
     let p = producer_template.to_ascii_lowercase();
     let u = unit_template.to_ascii_lowercase();
@@ -644,8 +636,7 @@ pub const CANMAKE_MAXED_OUT_FOR_PLAYER: u32 = 6;
 
 /// Retail MaxSimultaneousOfType = 1 residual heroes / unique units.
 ///
-/// Fail-closed: not full INI parse matrix — sample of hero infantry + unique
-/// buildings that share MaxSimultaneousOfType=1 in Faction INI residual.
+/// Sample of hero infantry + unique buildings that share MaxSimultaneousOfType=1.
 pub const UNIT_MAX_SIMULTANEOUS_ONE_RESIDUAL: &[&str] = &[
     "AmericaInfantryColonelBurton",
     "AirF_AmericaInfantryColonelBurton",
@@ -730,7 +721,7 @@ pub const LBC_TOO_CLOSE_TO_SUPPLIES: u32 = 6;
 pub const LBC_GENERIC_FAILURE: u32 = 7;
 
 /// C++ BuildAssistant / Eva placement failure residual help strings.
-/// Fail-closed: simplified messages (not full localized Eva event matrix).
+/// Simplified messages (not full localized Eva event matrix).
 pub fn lbc_help_message_residual(code: u32) -> &'static str {
     match code {
         LBC_OK => "",

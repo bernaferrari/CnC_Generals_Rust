@@ -672,7 +672,7 @@ mod common_target_parity {
     fn idle_enter_delays_the_mood_check_then_jitters_once() {
         use game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE;
         let mut logic = GameLogic::new();
-        // hq-6tx39: C++ resetNextMoodCheckTime uses AIData.forceIdleFramesCount.
+        // C++ resetNextMoodCheckTime uses AIData.forceIdleFramesCount.
         logic.set_ai_definition_base(game_engine::common::ini::AIData {
             force_idle_frames_count: 3,
             ..Default::default()
@@ -1622,7 +1622,7 @@ mod mood_matrix_cluster {
     };
     use crate::game_logic::{GameLogic, KindOf, Object, ObjectId, Player, Team, ThingTemplate};
 
-    /// Cluster proof for hq-24ekcg (+ human/mob exemptions used by hq-5ep2s callers):
+    /// Human/mob mood exemptions:
     /// controlling PlayerType and IGNORED_IN_GUI infantry force ACTION_OK.
     #[test]
     fn ai_update_cluster_mood_matrix_human_and_mob_exemptions() {

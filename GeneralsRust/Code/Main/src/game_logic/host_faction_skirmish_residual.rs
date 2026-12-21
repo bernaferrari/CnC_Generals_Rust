@@ -1,6 +1,5 @@
-//! Wave 85 residual peels: faction side table / player template / starting cash /
+//! Residual peels: faction side table / player template / starting cash /
 //! skirmish AI personality (SideInfo) / victory condition residual.
-//!
 //!
 //! Sources (retail ZH INI + C++):
 //! - PlayerTemplate.ini — FactionAmerica/China/GLA + ZH generals + Civilian/Observer/Boss
@@ -9,12 +8,6 @@
 //! - AIData.ini SideInfo ResourceGatherers / BaseDefenseStructure1 / SkillSet residual
 //! - VictoryConditions.h VictoryType NOBUILDINGS=1 / NOUNITS=2; default both set
 //! - GameCommon.h MAX_PLAYER_COUNT **16**
-//!
-//! Fail-closed:
-//! - Not full PlayerTemplateStore INI parse / ControlBarScheme side binding
-//! - Not full MultiplayerSettings live lobby combo wiring
-//! - Not full AIPlayer SideInfo skill-set purchase / SkirmishBuildList path
-//! - Not full VictoryConditions multiplayer killPlayer / alliance reveal residual
 
 use crate::ai::AIDifficulty;
 #[cfg(test)]

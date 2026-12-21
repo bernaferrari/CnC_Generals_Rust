@@ -1,4 +1,4 @@
-//! hq-2qedt.30: Patriot assist slot/clip bind from the admitted
+//! Patriot assist slot/clip bind from the admitted
 //! AssistedTargetingUpdate module (AssistedTargetingUpdate.cpp:74-75,
 //! AssistedTargetingUpdate.h:26-27 defaults), not hardcoded clip 4 / slot 0.
 use super::*;
@@ -109,7 +109,7 @@ fn negative_authored_assist_clip_is_handed_to_ai_as_signed_budget() {
     assert_eq!(o.target, Some(victim));
 }
 
-/// hq-2qedt.31: AssistedTargetingUpdate.cpp:74-75 — assistAttack locks the
+/// AssistedTargetingUpdate.cpp:74-75 — assistAttack locks the
 /// authored slot LOCKED_TEMPORARILY then aiAttackObject(victim, clipSize).
 /// No instant clip damage is dealt by the assist path itself.
 #[test]
@@ -144,7 +144,7 @@ fn pending_assist_locks_authored_slot_and_attacks_with_clip() {
     assert!(w.pending_patriot_assists.is_empty(), "clip handed to AI attack");
 }
 
-/// hq-2qedt.32.2: retail FactionBuilding.ini AmericaPatriotBattery WeaponSet is
+/// Retail FactionBuilding.ini AmericaPatriotBattery WeaponSet is
 /// PRIMARY PatriotMissileWeapon / SECONDARY PatriotMissileAssistWeapon /
 /// TERTIARY PatriotMissileWeaponAir (AssistingWeaponSlot = SECONDARY).
 /// Weapon.ini PatriotMissileAssistWeapon: dmg 25, range 450, ClipSize 4, AntiGround.
@@ -171,7 +171,7 @@ fn patriot_runtime_slots_match_retail_weapon_set() {
     assert!(air.can_target_air && !air.can_target_ground);
 }
 
-/// hq-2qedt.24: AssistedTargetingUpdate::assistAttack (AssistedTargetingUpdate.cpp:66-75)
+/// AssistedTargetingUpdate::assistAttack (AssistedTargetingUpdate.cpp:66-75)
 /// has no assistant-to-victim weapon-range gate: it always locks the slot and
 /// issues aiAttackObject(victim, clipSize); range is the attack machine's job.
 #[test]
@@ -203,7 +203,7 @@ fn pending_assist_issues_attack_even_when_victim_beyond_assist_weapon_range() {
     assert_eq!(o.target, Some(victim));
 }
 
-/// hq-2qedt.136: C++ binds PRIMARY/SECONDARY/TERTIARY from the template
+/// C++ binds PRIMARY/SECONDARY/TERTIARY from the template
 /// WeaponSet at create (WeaponSet::updateWeaponSet), not a template-name host
 /// table. A Patriot-named template authoring different weapons keeps them.
 #[test]
@@ -232,7 +232,7 @@ fn patriot_create_weapons_come_from_authored_weapon_set() {
     assert_eq!(prim.damage, ter.damage, "PRIMARY/TERTIARY both authored HumveeGun");
 }
 
-/// hq-2qedt.167: GLA Rebel PRIMARY binds from the authored WeaponSet at
+/// GLA Rebel PRIMARY binds from the authored WeaponSet at
 /// create (WeaponSet::updateWeaponSet), not the `rebel_weapon` name peel.
 #[test]
 fn rebel_create_primary_comes_from_authored_weapon_set() {
@@ -250,7 +250,7 @@ fn rebel_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.168: USA Ranger PRIMARY comes only from the authored WeaponSet
+/// USA Ranger PRIMARY comes only from the authored WeaponSet
 /// (WeaponSet::updateWeaponSet); no `ranger_rifle_weapon` name peel at create.
 #[test]
 fn ranger_create_primary_has_no_name_peel_without_authored_weapon_set() {
@@ -267,7 +267,7 @@ fn ranger_create_primary_has_no_name_peel_without_authored_weapon_set() {
     assert!(!is_peel, "Ranger PRIMARY seeded by ranger_rifle_weapon name peel: {prim:?}");
 }
 
-/// hq-2qedt.169: GLA Terrorist PRIMARY comes only from the authored WeaponSet
+/// GLA Terrorist PRIMARY comes only from the authored WeaponSet
 /// (WeaponSet::updateWeaponSet); no `terrorist_suicide_weapon_for_profile` name peel at create.
 #[test]
 fn terrorist_create_primary_has_no_suicide_name_peel_without_authored_weapon_set() {
@@ -281,7 +281,7 @@ fn terrorist_create_primary_has_no_suicide_name_peel_without_authored_weapon_set
     assert!(!is_peel, "Terrorist PRIMARY seeded by terrorist_suicide_weapon_for_profile peel: {prim:?}");
 }
 
-/// hq-2qedt.192: an unauthored Ranger gets no PRIMARY at create; C++
+/// An unauthored Ranger gets no PRIMARY at create; C++
 /// WeaponSet::updateWeaponSet leaves the slot empty with no authored WeaponSet.
 #[test]
 fn unauthored_ranger_create_primary_is_empty_as_cpp() {

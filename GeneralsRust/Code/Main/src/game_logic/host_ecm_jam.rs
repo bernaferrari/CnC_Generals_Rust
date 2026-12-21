@@ -21,7 +21,6 @@
 //!
 //! - Authored FireWeaponUpdate uses its own weapon and the latest slot shot.
 //!   The legacy missile residual is only used without an authored update module.
-//! - Not network jam replication (network deferred)
 
 /// Logic frames per second (host fixed step).
 #[cfg(test)]
@@ -78,8 +77,6 @@ pub fn ecm_ms_to_frames(ms: u32) -> u32 {
 }
 
 /// Whether template is a residual ECM tank / frequency jammer source.
-///
-/// Fail-closed: name-based residual (not full INI FireWeaponUpdate / WeaponSet matrix).
 
 /// C++ `MissileAIUpdate::projectileNowJammed` (MissileAIUpdate.cpp:793-794):
 /// `targetPosition.x += GameLogicRandomValue(-scatter, scatter)` then the same
@@ -268,7 +265,7 @@ pub fn is_ecm_hostile_team(
     target_is_neutral: bool,
 ) -> bool {
     if jammer_team_is_neutral {
-        // Neutral jammer residual does not jam anyone (fail-closed).
+        // Neutral jammer residual does not jam anyone.
         return false;
     }
     !same_team || target_is_neutral

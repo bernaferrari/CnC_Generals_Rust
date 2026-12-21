@@ -220,7 +220,7 @@ pub fn strategy_center_turret_aim_at(
 ///
 /// C++ `isTurretInNaturalPosition`: NaturalTurretAngle/Pitch equality.
 /// Host residual also treats busy gun (attacking / target / recent fire) as
-/// non-natural so pack waits for recenter (fail-closed busy coast).
+/// non-natural so pack waits for recenter.
 pub fn strategy_center_turret_is_natural(
     is_attacking: bool,
     has_target: bool,

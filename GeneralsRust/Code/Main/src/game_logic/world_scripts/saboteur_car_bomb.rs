@@ -969,7 +969,7 @@ impl GameLogic {
     /// HiveStructureBody residual with optional shooter for getClosestSlave.
     ///
     /// Live skirmish `Object::take_damage_from_typed` now runs the same
-    /// propagate/swallow matrix (hq-c5cin / hq-j6a24). This API remains for
+    /// propagate/swallow matrix. This API remains for
     /// tests (closest-slave / swallow stats).
     ///
     /// `shooter_xz`: world (x, z) of damage source. When set, residual damages

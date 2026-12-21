@@ -17,12 +17,6 @@
 //! - Body residual: MaxHealth **220**, Vision **150**, Shroud **200**,
 //!   BuildCost **1200**, BuildTime **15**s → **450**f, TransportSlotCount **3**,
 //!   BombTruckLocomotor Speed **50**/Damaged **50**.
-//!
-//! - Not full StealthUpdate transition opacity / half-point model swap
-//! - Not full drawable indicator-color night/day matrix for disguised players
-//! - Not full academy stats on disguise
-//! - Not full radar / selection portrait swap to disguise template art
-//! - Not network disguise replication (network deferred)
 
 use super::{ObjectId, Team};
 use serde::{Deserialize, Serialize};
@@ -116,7 +110,6 @@ fn alnum_lower(s: &str) -> String {
 
 /// Whether template is a residual bomb truck (disguise caster).
 ///
-/// Fail-closed: name residual (not full KINDOF_DISGUISER matrix).
 pub fn is_bomb_truck_template(template_name: &str) -> bool {
     let n = alnum_lower(template_name);
     if n.is_empty() {

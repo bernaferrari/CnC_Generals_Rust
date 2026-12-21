@@ -1,9 +1,6 @@
 //! Source-order construction footprint mine callbacks.
 use super::*;
 
-#[path = "construction_collision.rs"]
-mod construction_collision;
-
 impl GameLogic {
     /// C++ Object::setStatus runs its callbacks before returning to its caller.
     /// No Object borrow spans a mine's synchronous Body/Die/Destroy callbacks.
@@ -122,7 +119,7 @@ impl GameLogic {
             .partition_manager
             .ids_in_radius_iterator_order(position.x, position.z, radius, |id| {
                 self.objects.get(&ObjectId(id)).is_some_and(|object| {
-                    construction_collision::object_would_collide(
+                    crate::game_logic::partition_geometry::object_would_collide(
                         position,
                         building.geometry_info(),
                         building.get_orientation(),

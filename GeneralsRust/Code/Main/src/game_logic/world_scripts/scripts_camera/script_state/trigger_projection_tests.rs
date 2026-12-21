@@ -1,4 +1,4 @@
-//! hq-3dabn: OLD/GREEN behavior controls at the ordinary Main script update.
+//! Trigger-projection behavior controls at the ordinary Main script update.
 use super::*;
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,

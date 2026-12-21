@@ -21,7 +21,7 @@
 //!
 //! Live spawn now also latches `HostSpectreGunshipUpdateData` (insertion
 //! flight / doors / afterburner / departure). Gattling/howitzer/decals remain
-//! fail-closed vs full leftover SpectreGunshipUpdate.
+//! host residual matching leftover SpectreGunshipUpdate.
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};

@@ -285,7 +285,7 @@ impl GameLogic {
                 .with_position(target_position)
                 .with_priority(170),
         );
-        // hq-2qedt.126: no launch muzzle here; callers run inside the
+        // No launch muzzle here; callers run inside the
         // accepted-shot path where shared dispatch already plays FireFX once.
         let _ = frame;
         let _ = AURORA_BOMB_LAUNCH_AUDIO; // name residual documented via activate_audio

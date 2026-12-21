@@ -1425,7 +1425,7 @@ mod tests {
         );
     }
 
-    /// hq-w1rig: hitch chain is stamped at station and cleared on depart.
+    /// hitch chain is stamped at station and cleared on depart.
     #[test]
     fn station_stop_stamps_train_and_carriage_wall() {
         let mut logic = GameLogic::new();

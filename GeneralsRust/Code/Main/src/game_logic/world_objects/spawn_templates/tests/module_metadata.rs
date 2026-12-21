@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn authored_produced_at_helipad_kindof_survives_object_ini_parsing() {
-    // hq-mzd8i: C++ KINDOF_PRODUCED_AT_HELIPAD is an authored token, not a
+    // C++ KINDOF_PRODUCED_AT_HELIPAD is an authored token, not a
     // basename heuristic. Tagged custom names keep the bit; aircraft without
     // the token do not.
     use std::sync::Arc;

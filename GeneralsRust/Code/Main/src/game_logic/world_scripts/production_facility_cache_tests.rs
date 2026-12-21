@@ -1,4 +1,4 @@
-//! hq-wq7g6y: build-facility name set is cached per world and invalidated on template mutation.
+//! Build-facility name set is cached per world and invalidated on template mutation.
 use crate::game_logic::{GameLogic, KindOf, ThingTemplate};
 
 #[test]

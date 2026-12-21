@@ -175,7 +175,7 @@ fn actual_secondary_pitch_definition_is_independent_of_limited_primary() {
 
 /// C++ Weapon.cpp:2757 `isWithinTargetPitch`: `isContactWeapon() ||
 /// !isPitchLimited()` → true before any DZ/geometry check. Contact is the
-/// authored-range rule (Weapon.cpp:531), not a name heuristic (hq-2qedt.50).
+/// authored-range rule (Weapon.cpp:531), not a name heuristic.
 #[test]
 fn contact_range_pitch_limited_weapon_bypasses_target_pitch_like_cpp() {
     const CONTACT: &str = "__RustPitchLimitedTouch";

@@ -87,7 +87,7 @@ impl GameLogic {
                 if let Some(enemy_id) = self.get_next_mood_target(object_id, true, false) {
                     // C++ AIAttackMoveToState::update: friend_endingMove +
                     // setGoalObject + AI_ATTACK_OBJECT. No Hold / FindNewTarget
-                    // second opinion (hq-6p7c2).
+                    // second opinion.
                     return Some(AICommand::AttackTarget {
                         object_id,
                         target_id: enemy_id,
@@ -282,8 +282,8 @@ impl GameLogic {
                         }
                     }
                     // C++ AIHuntState::update: setGoalObject + AI_ATTACK_OBJECT.
-                    // No Hold / should_attack wrap (hq-q7xo1). Attack-object paths
-                    // to the map-wide victim the same way attack-move does (hq-6p7c2).
+                    // No Hold / should_attack wrap. Attack-object paths
+                    // to the map-wide victim the same way attack-move does.
                     if let Some(enemy_id) = victim {
                         return Some(AICommand::AttackTarget {
                             object_id,
@@ -423,7 +423,7 @@ impl GameLogic {
                 // exact position; the support-states deposit arm owns claim +
                 // deposit once within range.  The old raw MoveTo{center} from
                 // this layer preempted that arm every tick and snapped the goal
-                // off the exact center position (hq-mik7s).
+                // off the exact center position.
                 let owner_player_id = self
                     .objects
                     .get(&object_id)
@@ -624,7 +624,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Remaining defensive direct-hit adapter (hq-ls4mk).
+    /// Remaining defensive direct-hit adapter.
     /// Strategy-center splash, Patriot assistance and deployed/slave defenses
     /// still need their own authored weapon lifecycle migration. Contained
     /// passengers use `fire_owned_passive_weapon` and never reach this path.
@@ -1333,7 +1333,7 @@ mod hq_m6gcj_tests {
 
     #[test]
     fn weaponless_hunt_still_scans_and_exits() {
-        // C++ AIHuntState::update has no isAbleToAttack gate (hq-grlpr).
+        // C++ AIHuntState::update has no isAbleToAttack gate.
         let mut logic = GameLogic::new();
         let mut worker = Object::new(ThingTemplate::new("Worker"), ObjectId(1), Team::USA);
         worker.set_hunting(true);
@@ -1634,7 +1634,7 @@ mod hq_m6gcj_tests {
         enemy
     }
 
-    /// hq-6p7c2: mood victim is engaged even when should_attack would Hold
+    /// Mood victim is engaged even when should_attack would Hold
     /// (distance > weapon.range * 1.5).
     #[test]
     fn attack_move_mood_target_skips_should_attack_hold() {
@@ -1667,7 +1667,7 @@ mod hq_m6gcj_tests {
         );
     }
 
-    /// hq-65aus: blocked / unfinished dest sleeps 3s and decrements retry.
+    /// Blocked / unfinished dest sleeps 3s and decrements retry.
     #[test]
     fn attack_move_blocked_path_sleeps_three_seconds() {
         let dest = Vec3::new(200.0, 0.0, 0.0);
@@ -1696,7 +1696,7 @@ mod hq_m6gcj_tests {
         assert_eq!(unit.requested_destination, Some(dest));
     }
 
-    /// hq-65aus: after ATTACK_RETRY_COUNT sleeps, still-far dest gives up.
+    /// After ATTACK_RETRY_COUNT sleeps, still-far dest gives up.
     #[test]
     fn attack_move_blocked_path_gives_up_after_five_retries() {
         let mut logic = attack_move_world();
@@ -1745,7 +1745,7 @@ mod hq_m6gcj_tests {
         assert_eq!(logic.objects[&id].attack_move_retry_count, 4);
     }
 
-    /// hq-65aus: within 8 pathfind cells, accept the move result.
+    /// Within 8 pathfind cells, accept the move result.
     #[test]
     fn attack_move_close_enough_does_not_retry() {
         let mut logic = attack_move_world();
@@ -1775,7 +1775,7 @@ mod hq_m6gcj_tests {
         );
     }
 
-    /// hq-65aus: during the 3s sleep the unit can still mood-attack.
+    /// During the 3s sleep the unit can still mood-attack.
     #[test]
     fn attack_move_sleep_still_mood_attacks() {
         let mut logic = attack_move_world();
@@ -1894,7 +1894,7 @@ mod hq_m6gcj_tests {
         );
     }
 
-    /// hq-q7xo1: hunt engages the map-wide victim even when should_attack
+    /// Hunt engages the map-wide victim even when should_attack
     /// would Hold (distance > weapon.range * 1.5).
     #[test]
     fn hunt_map_wide_victim_skips_should_attack_hold() {
@@ -1943,7 +1943,7 @@ mod hq_m6gcj_tests {
         );
     }
 
-    /// hq-qqw8d: Hunt scan is per-unit m_nextEnemyScanTime, not frame%30.
+    /// Hunt scan is per-unit m_nextEnemyScanTime, not frame%30.
     #[test]
     fn hunt_scan_uses_per_unit_clock_not_frame_mod_30() {
         let mut logic = GameLogic::new();

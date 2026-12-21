@@ -387,7 +387,7 @@ impl Object {
         match self.loco_appearance {
             LocomotorAppearance::Wings => {
                 // 2D circle only. C++ handleBehaviorZ runs after with
-                // getSurfaceHtAtPt (hq-xlays) — not own altitude.
+                // getSurfaceHtAtPt — not own altitude.
                 self.maintain_position_wings_with_effects(dt.max(1.0 / 30.0), frame, effects);
                 return true;
             }

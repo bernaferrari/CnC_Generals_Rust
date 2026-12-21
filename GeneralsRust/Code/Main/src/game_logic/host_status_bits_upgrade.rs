@@ -6,14 +6,11 @@
 //! Bit names follow `ObjectStatusMaskType::s_bitNameList`
 //! ([host_enum_table_residual::OBJECT_STATUS_BIT_NAME_LIST]).
 //!
-//! Residual peels (playability slice; full INI module matrix fail-closed):
+//! Residual peels:
 //! - `Upgrade_GLABoobyTrap` → set `BOOBY_TRAPPED` on tagged structures
 //! - `Upgrade_AmericaRangerFlashBangGrenade` residual path may clear `NO_ATTACK`
 //!   when a unit gains attack ability via upgrade modules (synthetic host peel)
 //! - Generic apply API for future INI-driven module data
-//!
-//! Fail-closed: not full UpgradeModule TriggeredBy multi-upgrade AND matrix /
-//! ObjectStatus Xfer rebind / Drawable status reflection.
 
 use crate::game_logic::host_enum_table_residual::{
     OBJECT_STATUS_BIT_NAME_LIST, OBJECT_STATUS_COUNT, object_status_bit_name_index,
@@ -110,7 +107,7 @@ pub struct StatusBitsUpgradeIni {
 /// Parse an ObjectStatusMaskType INI token list (`StatusToSet` / `StatusToClear`).
 ///
 /// C++ `ObjectStatusMaskType::parseFromINI`: whitespace-separated bit names,
-/// optional `+` prefix. Unknown names fail-closed (dropped).
+/// optional `+` prefix. Unknown names are dropped.
 pub fn parse_status_mask_tokens(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for raw in text.split(|c: char| c.is_whitespace() || c == ',') {
@@ -352,7 +349,7 @@ mod tests {
 
     #[test]
     fn non_peel_upgrade_honors_parsed_status_lists() {
-        // hq-kpm9g: upgrades outside the 3 hardcoded peels must still apply
+        // upgrades outside the 3 hardcoded peels must still apply
         // authored StatusToSet/StatusToClear.
         assert!(peels_for_upgrade("Upgrade_DemoSuicideCarbomb").is_empty());
         let parsed =

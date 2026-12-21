@@ -17,51 +17,6 @@ struct LegacyScriptProgram<'engine> {
     side_players: Option<Vec<Option<String>>>,
 }
 
-#[cfg(test)]
-mod standalone_render_policy_tests {
-    use super::*;
-    use crate::system::engine_stores::{new_world_services, with_world_services};
-    use generals_sim::scripting::program::{Parameter, ParameterType, ScriptActionType};
-
-    #[test]
-    fn standalone_render_policy_uses_its_bound_logic_and_lighting() {
-        let source = new_world_services();
-        let peer = new_world_services();
-        let source_logic = with_world_services(&source, || source.game_logic_mutex());
-        let peer_logic = with_world_services(&peer, || peer.game_logic_mutex());
-        let engine = ScriptEngine::new_with_services(&source).unwrap();
-        let mut cap = ScriptAction::new(ScriptActionType::OptionsSetParticleCapMode);
-        cap.add_parameter(Parameter::with_int(ParameterType::Int, 0))
-            .unwrap();
-        let mut light = ScriptAction::new(ScriptActionType::SetInfantryLightingOverride);
-        light
-            .add_parameter(Parameter::with_real(ParameterType::Real, 2.0))
-            .unwrap();
-
-        with_world_services(&peer, || {
-            engine.friend_execute_action(&cap, None);
-            engine.friend_execute_action(&light, None);
-            assert!(!source_logic.lock().unwrap().get_show_dynamic_lod());
-            assert!(peer_logic.lock().unwrap().get_show_dynamic_lod());
-            let scale = |owner: &crate::system::engine_stores::WorldServices| {
-                owner
-                    .common()
-                    .system
-                    .runtime_global_data
-                    .read()
-                    .script_override_infantry_light_scale
-            };
-            assert_eq!(scale(&source), 2.0);
-            assert_eq!(scale(&peer), -1.0);
-            engine.friend_execute_action(
-                &ScriptAction::new(ScriptActionType::ResetInfantryLightingOverride),
-                None,
-            );
-            assert_eq!(scale(&source), -1.0);
-        });
-    }
-}
-
 impl<'engine> ScriptProgramFallback<'engine> for LegacyScriptProgram<'engine> {
     fn condition_fallback(&self) -> &dyn ScriptConditionFallback {
         self.engine

@@ -11,10 +11,6 @@
 //! - INITIAL / DELAY / BURST / FINAL FX and OCL via `doPhaseStuff`
 //! - GameLogic-stream collapse delay, phase-list selection, burst selection,
 //!   and burst delay draws
-//!
-//! Fail-closed:
-//! - Not full bone debris or full drawable instance-matrix client shudder
-//! - Not full DieMux death-type filters
 
 use game_engine::common::random_value::SessionRandom;
 

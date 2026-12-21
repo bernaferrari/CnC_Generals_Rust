@@ -19,10 +19,7 @@
 //!   BuildTime **10**s → **300**f, slots **1**, Geometry CYLINDER **10**/**12**,
 //!   Speed **25**/Damaged **15**, Horde Radius **30**/Count **5**.
 //!
-//! - Not full FiringTracker model-condition CONTINUOUS_FIRE_* animation matrix
-//! - Not full bayonet tertiary / CaptureBuilding special residual
 //! - Authored VeterancyGainCreate controls training rank on spawn
-//! - Not network continuous-fire / chain-gun / horde replication (network deferred)
 
 use super::Weapon;
 use crate::game_logic::host_gattling_tank::GattlingFireLevel;
@@ -72,7 +69,7 @@ pub const MINIGUNNER_RAPID_FIRE_AUDIO: &str = "VoiceRapidFire";
 
 /// Whether template is a residual China MiniGunner infantry.
 ///
-/// Fail-closed: name residual. Excludes weapons / science / debris tokens.
+/// Excludes weapons / science / debris tokens.
 pub fn is_minigunner_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {

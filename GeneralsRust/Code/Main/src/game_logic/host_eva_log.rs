@@ -108,7 +108,7 @@ impl HostEvaAnnouncements {
 }
 
 /// Map C++ `EvaEvent` residual → C++ `TheEvaMessageNames` token (no `EVA_` prefix).
-/// Wave 536: exact table tokens so GameClient `EvaMessage::from_name` resolves.
+/// Exact table tokens so GameClient `EvaMessage::from_name` resolves.
 pub fn eva_event_table_token(event: EvaEvent) -> &'static str {
     use EvaEvent::*;
     match event {

@@ -515,7 +515,7 @@ fn actual_direct_delete_retains_original_scalar_residual_but_lethal_body_clears_
 /// C++ Object.cpp:4818-4826/4868-4876 gates only on ShroudClearingRange > 0
 /// and stores m_howFar = getVisionRange() verbatim; PartitionManager.cpp:4094-4096
 /// clamps only the derived cell radius. The stored stamp must keep authored
-/// zero/subunit vision instead of an Object-side `max(1.0)` radius (hq-v8bz6).
+/// zero/subunit vision instead of an Object-side `max(1.0)` radius.
 #[test]
 fn receiving_threat_stamp_keeps_authored_zero_and_subunit_vision_radius() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(

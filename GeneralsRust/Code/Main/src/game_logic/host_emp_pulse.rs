@@ -16,12 +16,8 @@
 //!   StartColor **R32 G64 B255**, EndColor **R0 G0 B0**, EMPSparks FX
 //! - EMP_HARDENED residual name markers (cargo plane / bomber / A10 / Spectre path)
 //!
-//! - EMPPulseEffectSpheroid object spawn residual closed (GPU scale/tint fail-closed)
+//! - EMPPulseEffectSpheroid object spawn residual closed
 //! - Cargo plane + EMPPulseBomb flight residual closed; not full projectile physics
-//! - Not full EMPSparks particle volume / GPU tint path
-//! - Not full subdual / reject-mask ally matrix beyond residual kindof filters
-//! - Not multiplayer shared-synced timer / academy / shortcut UI parity
-//! - Not network EMP replication (network deferred)
 
 use super::ObjectId;
 use glam::Vec3;
@@ -82,7 +78,6 @@ pub const EMP_SPHEROID_END_COLOR: (u8, u8, u8) = (0, 0, 0);
 pub const EMP_SPHEROID_DISABLE_FX: &str = "EMPSparks";
 
 /// Retail KindOf EMP_HARDENED residual name markers (cargo / bomber / A10 / Spectre).
-/// Fail-closed vs full KindOf mask matrix — name residual only.
 pub const EMP_HARDENED_NAME_MARKERS: &[&str] = &[
     "emphardened",
     "emp_hardened",
@@ -294,7 +289,7 @@ pub fn leftover_emp_spark_dome_clamp(offset: glam::Vec3, victim_height: f32) -> 
     }
 }
 
-/// Name-based EMP_HARDENED residual (fail-closed vs full KindOf mask matrix).
+/// Name-based EMP_HARDENED residual.
 ///
 /// carpet bomber / napalm MIG / SUPW Patriot paths.
 pub fn is_emp_hardened_name(template_name: &str) -> bool {

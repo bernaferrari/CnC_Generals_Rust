@@ -3,7 +3,7 @@
 //! - Spawns with PRIMARY `DragonTankFlameWeapon` (dmg **10** / primary radius **5** /
 //!   secondary dmg **1** / secondary radius **10** / range **75** / Delay **40**ms).
 //! - Fire residual: intended + units in PrimaryDamageRadius take full primary;
-//!   units in SecondaryDamageRadius take secondary residual (fail-closed falloff).
+//!   units in SecondaryDamageRadius take secondary residual.
 //! - BlackNapalm PLAYER_UPGRADE residual (`Upgrade_ChinaBlackNapalm`):
 //!   `DragonTankFlameWeaponUpgraded` dmg **12.5** / sec **1.25** (same radii/range).
 //! - FireWall / Firestorm secondary is already covered by `host_firewall` special-power
@@ -21,11 +21,6 @@
 //! Residual limits:
 //! - DragonTankFlameProjectile MissileAI flight residual (Fuel 350ms, InitialVelocity 120,
 //!   DetonateOnNoFuel, stream points via ProjectileStreamRegistry / DragonTankFlameStream)
-//! - Not full BoneFX particle trail / garrison-hit kill matrix FX GPU
-//! - Not InchForward FireWallSegment crawl (see host_firewall)
-//! - Not AllowAttackGarrisonedBldgs garrison-clear matrix
-//! - Not multi-select FIRE_WEAPON command-button AI matrix
-//! - Not network flame / upgrade replication (network deferred)
 
 use super::Weapon;
 

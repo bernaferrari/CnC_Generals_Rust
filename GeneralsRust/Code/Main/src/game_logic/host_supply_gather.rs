@@ -20,7 +20,7 @@ pub fn is_live_dock_ai_state(state: &crate::game_logic::AIState) -> bool {
 }
 
 /// Retail `NumberApproachPositions` for the live dock kinds the host owns.
-/// Unknown / unauthored docks stay `0` (fail-closed: reserve refuses).
+/// Unknown / unauthored docks stay `0` (reserve refuses).
 pub fn number_approach_positions_for_dock(
     template_name: &str,
     dock_kind: DockKind,
@@ -338,7 +338,7 @@ pub fn dock_is_clear_to_act(active: Option<ObjectId>, docker: ObjectId) -> bool 
 /// C++ `SupplyWarehouseDockUpdate::action` (`SupplyWarehouseDockUpdate.cpp:89-111`)
 /// tentatively `--m_boxesStored`, then `SupplyTruckAIUpdate::gainOneBox`
 /// (`SupplyTruckAIUpdate.cpp:134-135`). Already at MaxBoxes fails and the
-/// warehouse `++m_boxesStored` takes the box back. Fail-closed: no transfer.
+/// warehouse `++m_boxesStored` takes the box back; otherwise no transfer.
 pub fn warehouse_action_transfer_one_box(
     warehouse_boxes: i32,
     collector_boxes: i32,

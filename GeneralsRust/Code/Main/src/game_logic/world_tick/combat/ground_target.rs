@@ -231,7 +231,7 @@ impl GameLogic {
             // C++ has no pitch gate for ground-position fire:
             // Weapon::isWithinTargetPitch(source, victim) is only reached
             // for Object victims (WeaponSet.cpp:414 isAnyWithinTargetPitch,
-            // :842 chooseBestWeaponForTarget). hq-2qedt.49.
+            // :842 chooseBestWeaponForTarget).
             let weapon_damage = self
                 .objects
                 .get(&attacker_id)

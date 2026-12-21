@@ -1948,9 +1948,8 @@ mod select_object_cpp_parity_tests {
         {
             let (o, partition) = logic.host_object_and_partition_mut(rider).expect("rider");
             o.set_contained_by_with_partition_owner(Some(ObjectId(99)), true, partition);
-            // hq-90dsv: control-group recall is not this bead. Live selectObject
-            // still gates is_selectable; clear UNSELECTABLE so this test stays
-            // the contained/MASKED (no-contained-gate) check.
+            // Live selectObject still gates is_selectable; clear UNSELECTABLE
+            // so this test stays the contained/MASKED (no-contained-gate) check.
             o.set_status_unselectable(false);
             o.set_ai_state(
                 crate::game_logic::AIState::Garrisoned,

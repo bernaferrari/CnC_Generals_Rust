@@ -14,20 +14,13 @@
 //! - Trigger residual: `TerroristSuicideWeapon` AttackRange **1**, PrimaryDamage **999999**,
 //!   LeechRangeWeapon **Yes**, ClipSize **1**, AutoReloadsClip **No**,
 //!   DamageDealtAtSelfPosition **Yes**, DamageType **EXPLOSION**, DeathType **SUICIDED**.
-//!   Host combat path uses dynamite AttackRange **5** residual (fail-closed vs exact 1).
+//!   Host combat path uses dynamite AttackRange **5** residual.
 //! - Death weapon residual: dual rings Primary **500**/r**18** + Secondary **300**/r**50**,
 //!   FireFX **WeaponFX_SuicideDynamitePackDetonation**, FireSound **CarBomberDie**,
 //!   RadiusAffects SELF SUICIDE ALLIES ENEMIES NEUTRALS NOT_SIMILAR.
 //! - Chem/Demo profile residual: Gamma primary **600**, Demo primary **700**,
 //!   Demo FireFX **WeaponFX_DemoSuicideDynamitePackDetonation**.
 //! - Body residual: MaxHealth **120**, Vision **150**, Shroud **200**, BuildCost **200**.
-//!
-//! - Not full ConvertToCarBombCrateCollide matrix (separate host_car_bomb residual)
-//! - Not full SlowDeath SUICIDED fling / OCL poison particle bone matrix
-//! - Not Demo_SuicideDynamitePackPlusFire SUICIDED path for non-terrorists
-//!   (host residual closed in host_demo_suicide_bomb TertiarySuicide path;
-//!   terrorists stay on Demo_SuicideDynamitePack 700 primary)
-//! - Not network suicide replication (network deferred)
 
 use super::Weapon;
 use crate::game_logic::host_toxin_tractor::AnthraxResidualTier;
@@ -167,7 +160,7 @@ pub fn terrorist_ms_to_frames(ms: u32) -> u32 {
 
 /// Whether template is a residual GLA infantry Terrorist (not combat-bike).
 ///
-/// Fail-closed: name residual. Excludes weapons, combat bike, debris tokens.
+/// Excludes weapons, combat bike, debris tokens.
 pub fn is_terrorist_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {
@@ -216,7 +209,7 @@ pub fn is_terrorist_template(template_name: &str) -> bool {
 /// Host residual uses SuicideDynamitePack primary damage as the attack-damage
 /// flag so combat fire path can detect suicide residual; real AOE is applied
 /// via `suicide_dynamite_damage_at_profile`. Host AttackRange uses dynamite
-/// range **5** (fail-closed vs trigger weapon range **1**).
+/// range **5**.
 #[cfg(test)]
 pub fn terrorist_suicide_weapon() -> Weapon {
     terrorist_suicide_weapon_for_profile(TerroristDeathProfile::Standard)
@@ -252,7 +245,7 @@ pub fn terrorist_suicide_weapon_for_profile(profile: TerroristDeathProfile) -> W
 /// SuicideDynamitePack residual damage at distance from terrorist (standard).
 ///
 /// Step residual (full primary inside primary radius, full secondary inside
-/// secondary radius) — fail-closed vs continuous falloff / NOT_SIMILAR filter.
+/// secondary radius).
 #[cfg(test)]
 pub fn suicide_dynamite_damage_at(distance: f32) -> f32 {
     suicide_dynamite_damage_at_profile(TerroristDeathProfile::Standard, distance)

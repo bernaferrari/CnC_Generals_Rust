@@ -983,8 +983,7 @@ mod tests {
     }
 
     /// C++ Weapon.cpp:531 `isContactWeapon` is purely
-    /// `getAttackRange() < PATHFIND_CELL_SIZE`; the weapon name is irrelevant
-    /// (hq-2qedt.45).
+    /// `getAttackRange() < PATHFIND_CELL_SIZE`; the weapon name is irrelevant.
     #[test]
     fn contact_weapon_is_range_only_not_name_heuristic() {
         use crate::game_logic::{Team, ThingTemplate, Weapon};

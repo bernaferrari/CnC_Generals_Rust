@@ -10,9 +10,6 @@
 //! - Retake damage amount = last poison hit dealt
 //! - DeathType POISONED residual
 //! - Presentation tint poisoned while active
-//!
-//! Fail-closed: not full Drawable tint pulse matrix / sleep-frame optimizer /
-//! death-type beta/gamma matrix beyond residual death type field.
 
 use crate::game_logic::host_usa_pilot::HostDeathType;
 use serde::{Deserialize, Serialize};

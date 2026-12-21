@@ -244,7 +244,7 @@ impl Object {
     }
 
     /// Whether the authored PRIMARY is a Quad Cannon gun at any barrel tier
-    /// (hq-2qedt.286: WeaponSet identity, not the chassis template name).
+    /// (WeaponSet identity, not the chassis template name).
     pub(in crate::game_logic) fn authors_quad_cannon_gun(&self) -> bool {
         use crate::game_logic::host_quad_cannon::{
             QuadCannonBarrelTier, quad_weapon_names_for_tier,
@@ -261,7 +261,7 @@ impl Object {
     }
 
     /// Whether any authored WeaponSet slot is the Red Guard machine gun
-    /// (hq-2qedt.262 nationalism gate replacing the template-name sniff).
+    /// (nationalism gate replacing the template-name sniff).
     pub fn authors_red_guard_machine_gun(&self) -> bool {
         (0u8..3).any(|slot| {
             self.authored_weapon_name_for_slot(slot)
@@ -270,7 +270,7 @@ impl Object {
     }
 
     /// Whether any authored WeaponSet slot is the Tank Hunter missile launcher
-    /// (hq-2qedt.262 nationalism gate replacing the template-name sniff).
+    /// (nationalism gate replacing the template-name sniff).
     pub fn authors_tank_hunter_missile(&self) -> bool {
         (0u8..3).any(|slot| {
             self.authored_weapon_name_for_slot(slot)

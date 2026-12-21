@@ -18,11 +18,6 @@
 //!   Geometry BOX **20**/ **10**/ **22**
 //! - Dummy weapon: ListeningOutpostUpgradedDummyWeapon dmg **0.1** / range **90** /
 //!   Delay **1000**ms → **30**f
-//!
-//! - Not full FriendlyOpacity (OrderIdleEnemiesToAttackMe runs in the generic StealthUpdate port)
-//! - Not full IR detector FX / CanDetectWhileGarrisoned matrix
-//! - Not multi-door ExitStart bone matrix / HealthRegen%PerSec embark heal
-//! - Not network detect / transport replication (network deferred)
 
 use super::Weapon;
 use serde::{Deserialize, Serialize};
@@ -152,7 +147,6 @@ fn contains_ascii_ci(haystack: &str, needle_lower: &str) -> bool {
 
 /// Whether template is a residual China Listening Outpost vehicle.
 ///
-/// Fail-closed: name residual (not full StealthUpdate / TransportContain matrix).
 /// Excludes debris / hulk / weapon tokens.
 pub fn is_listening_outpost_template(template_name: &str) -> bool {
     // Cheap zero-allocation prefilter before normalized-name allocation.

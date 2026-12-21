@@ -381,7 +381,7 @@ impl GameLogic {
                 self.remove_owned_occupant_with_bonus_callback(container_id, *pid, presentation_effects);
             }
             if let Some(p) = self.objects.get_mut(pid) {
-                // Wave 201: host_contain_log last-writer (do not bypass set_contained_by).
+                // Do not bypass set_contained_by.
                 let containment_actor_id = p.id;
                 if !is_cave && !is_tunnel {
                     Self::set_owned_containment_in_parts(

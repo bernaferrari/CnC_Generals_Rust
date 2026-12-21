@@ -15,10 +15,6 @@
 //!   dual DeliverPayload planes **2**, OCL SUPERWEAPON_Paradrop3
 //! - DeliveryDecal residual: SCCParadrop_USA / SHADOW_ALPHA_DECAL /
 //!   Color **R:227 G:229 B:22** / OpacityMin/Max **25%/50%** / Throb **500**ms
-//!
-//! - Not full OCL DeliverPayload cargo plane path
-//! - Not full parachute containers / AmericaParachute fall physics
-//! - Not live dual-plane spawn Object / multiplayer shared timer
 
 use super::ObjectId;
 use crate::command_system::SpecialPowerType;

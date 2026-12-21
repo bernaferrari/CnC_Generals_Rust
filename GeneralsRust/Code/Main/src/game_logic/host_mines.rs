@@ -35,8 +35,6 @@
 //! - C++ StickyBombUpdate plant-XY freeze + UnitBombPing
 //! - C++ GenerateMinefieldBehavior SmartBorder / EMP swap
 //! - RemoteC4Charge / TimedC4Charge SpecialObject names + MaxSpecialObjects residual closed
-//! - Not full StickyBombUpdate attach bones / geometry-based splash / live max-charge list UI
-//! - Not full OCL ClusterMinesBomb aircraft path
 
 use super::ObjectId;
 use crate::game_logic::host_toxin_tractor::{AnthraxResidualTier, is_chem_general_template};
@@ -285,7 +283,7 @@ impl DemoTrapProfile {
 
 /// Whether template is Demo General residual (Demo_ prefix).
 ///
-/// Fail-closed: does **not** match bare `TestDemoTrap` (standard residual test name).
+/// Does **not** match bare `TestDemoTrap` (standard residual test name).
 pub fn is_demo_general_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     n.starts_with("demo_")
@@ -403,7 +401,7 @@ pub struct HostMineData {
     /// an authored TimedDemoCharge expires on its native LifetimeUpdate die
     /// frame (LifetimeUpdate.cpp:69-74), never on this field.
     pub detonate_at_frame: Option<u32>,
-    /// Optional sticky target (fail-closed residual bookkeeping).
+    /// Optional sticky target (residual bookkeeping).
     pub attached_to: Option<ObjectId>,
     /// Source that placed this residual (producer).
     pub producer_id: Option<ObjectId>,
@@ -1156,7 +1154,6 @@ pub fn retail_timed_charge_lifetime_frames(template_name: &str) -> u32 {
 }
 
 /// Whether residual unit can clear mines (C++ KINDOF_DOZER / Worker + DISARM weapon residual).
-/// Fail-closed: not full weapon-set / AntiMine bit matrix.
 pub fn is_mine_clearer(is_worker: bool, template_name: &str) -> bool {
     if is_worker {
         return true;

@@ -45,8 +45,6 @@ pub(crate) fn parse_ini_bool_field(
     Ok(())
 }
 
-
-
 /// C++ UpdateModule packs the absolute wake into the high 30 bits and
 /// the fixed phase into the low two bits of its Xfer clock.
 #[derive(Default)]
@@ -195,7 +193,6 @@ pub enum ScaffoldTargetMotion {
 /// BehaviorModuleData - Configuration data for behavior modules
 pub type BehaviorModuleData = game_engine::common::thing::module::BaseModuleData;
 
-
 /// BehaviorModule - Base implementation for all behavior modules
 pub struct BehaviorModule {
     pub object_id: ObjectID,
@@ -251,19 +248,3 @@ impl BehaviorModule {
 
 pub use crate::common::{ObjectTemplate, Team};
 pub use game_engine::common::thing::module::ModuleType;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_behavior_module_creation() {
-        // Test basic behavior module functionality
-        // This would require mock implementations of dependencies
-    }
-
-    #[test]
-    fn test_behavior_interfaces() {
-        // Test interface functionality
-    }
-}

@@ -2,7 +2,7 @@
 //!
 //! Deck geometry comes from the receiving world's authored logical bones.
 //!
-//! Fail-closed: no FlightDeckBehavior module on the template means no deck.
+//! No FlightDeckBehavior module on the template means no deck.
 
 use crate::game_logic::{AIState, GameLogic, ObjectId};
 use glam::Vec3;

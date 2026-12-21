@@ -22,7 +22,6 @@
 //!   VEHICLE|INFANTRY (ThingTemplate.cpp:384-409) or innate_stealth, then
 //!   Object::flash_as_selected (selection_flash_remaining = 4).
 //! - C++ PartitionFilterRelationship ALLOW_ALLIES (same player or allied players)
-//! - Not network GPS Scrambler replication (network deferred)
 //!
 //! Note: Older module comments claiming "disables enemy radar" are incorrect for ZH
 //! retail — GPS Scrambler is GrantStealth on allies, not radar jam.

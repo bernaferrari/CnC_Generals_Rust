@@ -17,11 +17,8 @@
 //! - AssaultTransportAIUpdate: MembersGetHealedAtLifeRatio **0.5**
 //! - TroopCrawlerAssault DEPLOY residual: dmg ~0 / range **175** / Delay **1000**ms → **30**f
 //!
-//! - Not full multi-exit-path ExitStart01-nn / ExitDelay 250ms stagger
 //! - HealthRegen%PerSec embark heal is applied by leftover host tick
 //!   (`host_heal::update_transport_health_regen`); not DamagePercentToUnits matrix
-//! - Not full IR detector FX / IRParticleSys bones
-//! - Not network transport / deploy replication (network deferred)
 //! - AssaultTransportAIUpdate wounded retrieve / healthy eject use aiEnter / aiExit walks
 
 use super::Weapon;
@@ -147,7 +144,6 @@ impl HostTroopCrawlerRegistry {
 
 /// Whether template is a residual China Troop Crawler vehicle.
 ///
-/// Fail-closed: name residual (not full AssaultTransportAIUpdate / KindOf matrix).
 /// Excludes weapons / debris / command tokens.
 pub fn is_troop_crawler_template(template_name: &str) -> bool {
     // Every accepting form contains "troop"; skip the per-frame allocation.
@@ -238,7 +234,7 @@ pub fn should_apply_troop_crawler_assault_deploy(is_troop_crawler: bool) -> bool
 
 /// Resolve preferred InitialPayload infantry template from a name present set.
 ///
-/// Fail-closed: returns None when neither retail nor alias template is available.
+/// Returns None when neither retail nor alias template is available.
 pub fn resolve_payload_template_name(has_template: impl Fn(&str) -> bool) -> Option<&'static str> {
     if has_template(TROOP_CRAWLER_PAYLOAD_TEMPLATE) {
         Some(TROOP_CRAWLER_PAYLOAD_TEMPLATE)

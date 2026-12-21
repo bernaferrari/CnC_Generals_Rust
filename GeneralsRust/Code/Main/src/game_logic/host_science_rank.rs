@@ -1,14 +1,10 @@
-//! Wave 80: SCIENCE rank residual table completeness (Rank.ini).
+//! SCIENCE rank residual table completeness (Rank.ini).
 //!
 //! Retail `Data/INI/Rank.ini` freezes ranks **1–5** only (Zero Hour):
 //! - SkillPointsNeeded: **0 / 800 / 1500 / 2500 / 5000**
 //! - SciencePurchasePointsGranted: **1 / 1 / 1 / 1 / 3**
 //! - SciencesGranted: SCIENCE_Rank1 … SCIENCE_Rank5
 //! - RankName keys: INI:RankLevel1 … INI:RankLevel5
-//!
-//! Fail-closed:
-//! - Not full RankInfoStore INI load / multiplayer rank override matrix
-//! - Not GeneralsExperience skill-points live grant UI
 
 use serde::{Deserialize, Serialize};
 

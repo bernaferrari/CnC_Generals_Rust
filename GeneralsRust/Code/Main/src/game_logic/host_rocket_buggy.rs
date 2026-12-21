@@ -5,7 +5,7 @@
 //! - On fire: intended target takes PrimaryDamage (20); nearby units within
 //!   SecondaryDamageRadius (10) take SecondaryDamage (5) residual splash.
 //! - `ScatterRadiusVsInfantry` residual: vs infantry, rockets may miss primary
-//!   (fail-closed deterministic scatter) while still applying splash ring.
+//!   (deterministic scatter) while still applying splash ring.
 //!
 //! - Rocket residual: Primary **20**/r**0** + Secondary **5**/r**10**, range **300**/min **50**,
 //!   Delay **200**ms → **6**f, Clip **6**/**12**, ClipReload **6000**ms → **180**f,
@@ -17,10 +17,6 @@
 //!
 //! - RocketBuggyMissile projectile flight residual closed (MissileAI peels + impact)
 //! - ScatterRadiusVsInfantry **20** residual miss cone closed (deterministic aim offset)
-//! - Not full MissileCallsOnDie toxin shell / AP rocket damage mult matrix
-//! - Not full AutoReloadWhenIdle clip timer beyond host reload residual
-//! - Not full Salvage / junk repair visual matrix
-//! - Not network weapon replication (network deferred)
 
 use glam::Vec3;
 
@@ -82,7 +78,6 @@ pub fn buggy_primary_damage_with_ap(has_ap_rockets: bool) -> f32 {
 ///
 /// Retail ScatterRadiusVsInfantry aims at a random offset; host residual uses
 /// (frame ^ target_id) parity so tests can force miss/hit by frame choice.
-/// Fail-closed: not full continuous random circle sample.
 /// Whether BuggyRocketWeapon residual misses intended infantry via ScatterRadiusVsInfantry (**20**).
 #[cfg(test)]
 pub fn rocket_buggy_scatter_misses_infantry(

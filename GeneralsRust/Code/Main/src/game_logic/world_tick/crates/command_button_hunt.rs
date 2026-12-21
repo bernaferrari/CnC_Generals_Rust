@@ -753,7 +753,7 @@ mod hq_tb5nn_tests {
         KindOf, Object, ObjectId, Team, ThingTemplate, Weapon, WeaponLockType,
     };
 
-    /// hq-tb5nn: C++ huntWeapon UPDATE_SLEEP_NONE re-arms LOCKED_TEMPORARILY
+    /// C++ huntWeapon UPDATE_SLEEP_NONE re-arms LOCKED_TEMPORARILY
     /// every frame after fireCurrentWeapon releases the temp lock on clip reload.
     #[test]
     fn fire_weapon_command_button_hunt_relocks_every_frame() {

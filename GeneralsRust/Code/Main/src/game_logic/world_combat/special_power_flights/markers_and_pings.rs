@@ -387,8 +387,6 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&mid) {
             o.emergency_repair_marker = true;
             // DeletionUpdate Lifetime 0 residual: die immediately after pulse.
-            // Wave 752: under damage authority, do not zero host HP mid-frame
-            // (dual with GW HP writeback). Project lethal via damage log + flags.
             {
                 o.internal_change_health(-o.health.current);
             }
@@ -551,7 +549,6 @@ impl GameLogic {
         // C++ InchForwardLocomotor residual: segments crawl along wall direction.
         // Keep registry damage zones and live segment objects in lockstep.
         self.fire_walls.crawl_segments();
-        // Wave 809: under coupled shadow, object crawl/expire owned by GW.
         {}
         let mut has_segments = false;
         let crawlers: Vec<(ObjectId, f32, f32)> = self
@@ -602,8 +599,6 @@ impl GameLogic {
             .collect();
         for id in due {
             if let Some(o) = self.objects.get_mut(&id) {
-                // Wave 752: under damage authority, do not zero host HP mid-frame
-                // (dual with GW HP writeback). Project lethal via damage log + flags.
                 {
                     o.internal_change_health(-o.health.current);
                 }
@@ -778,8 +773,6 @@ impl GameLogic {
             .collect();
         for id in due {
             if let Some(o) = self.objects.get_mut(&id) {
-                // Wave 752: under damage authority, do not zero host HP mid-frame
-                // (dual with GW HP writeback). Project lethal via damage log + flags.
                 {
                     o.internal_change_health(-o.health.current);
                 }
@@ -939,8 +932,6 @@ impl GameLogic {
             .collect();
         for id in due {
             if let Some(o) = self.objects.get_mut(&id) {
-                // Wave 752: under damage authority, do not zero host HP mid-frame
-                // (dual with GW HP writeback). Project lethal via damage log + flags.
                 {
                     o.internal_change_health(-o.health.current);
                 }

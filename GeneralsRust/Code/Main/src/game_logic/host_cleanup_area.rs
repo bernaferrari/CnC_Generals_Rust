@@ -17,9 +17,6 @@
 //!
 //! - CleanupStreamProjectile MissileAI flight residual (Fuel 600ms, InitialVelocity 120,
 //!   stream points via ProjectileStreamRegistry / CleanupHazardProjectileStream)
-//! - Not full CleanupHazardUpdate continuous scan/shot/clip idle-patrol matrix
-//! - Not full HazardousMaterialArmor object stack / CLEANUP_HAZARD KindOf matrix
-//! - Not full rubble geometry / pathfind ground-rubble zone clear
 
 //! - Network CleanupArea replication (network deferred)
 
@@ -35,8 +32,7 @@ pub const CLEANUP_AREA_LOGIC_FPS: f32 = 30.0;
 pub const HOST_CLEANUP_AREA_RADIUS: f32 = 50.0;
 
 /// Retail CleanupHazardUpdate ScanRange residual (= 100).
-/// Fail-closed: host uses PrimaryDamageRadius for the ordered clear; scan is
-/// deferred to auto-path residual elsewhere.
+/// Uses PrimaryDamageRadius for the ordered clear; scan is deferred to auto-path residual elsewhere.
 pub const HOST_CLEANUP_SCAN_RANGE: f32 = 100.0;
 
 /// Retail CleanupHazardUpdate ScanRate residual (msec).

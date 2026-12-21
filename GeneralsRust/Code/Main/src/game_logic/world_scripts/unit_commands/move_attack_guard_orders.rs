@@ -1216,7 +1216,7 @@ impl GameLogic {
         }
         let destination = self.clip_player_goal(id, destination);
         let path_ok = self.assign_unit_path(id, destination, &[]);
-        // C++ does not walk a raw dest line when pathing fails (hq-65aus).
+        // C++ does not walk a raw dest line when pathing fails.
         // assign false is not always onEnter failure: a queue, a deploy
         // block, !can_move, and an already-there route stay out of AI_IDLE.
         // Only computePath's closest-path miss matches STATE_FAILURE.

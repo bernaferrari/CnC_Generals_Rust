@@ -1,4 +1,4 @@
-//! hq-mqi4c: JetAI attack/return locomotor types come from authored module data
+//! JetAI attack/return locomotor types come from authored module data
 //! (C++ JetAIUpdate.cpp:1636 defaults NORMAL; Aurora authors SET_SUPERSONIC).
 
 use crate::game_logic::{GameLogic, KindOf, ObjectId, Player, Team, ThingTemplate};

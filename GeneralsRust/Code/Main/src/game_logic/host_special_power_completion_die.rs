@@ -7,9 +7,6 @@
 //!   RodsExtendTime frames clears to POWER_PLANT_UPGRADED.
 //!
 //! - Advanced Control Rods starts UPGRADING, completes after RodsExtendTime
-//!
-//! Fail-closed: not full ScriptEngine condition evaluation matrix /
-//! multi-creator edge cases / drawable-only radar extend path.
 
 use serde::{Deserialize, Serialize};
 
@@ -27,7 +24,7 @@ pub fn rods_extend_frames_for_template(template_name: &str) -> u32 {
 }
 
 /// C++ SpecialPowerCompletionDieModuleData::m_specialPowerTemplate.
-/// Fail-closed: only templates that author the die module (or residual peels).
+/// Only templates that author the die module (or residual peels).
 pub fn completion_die_power_for_template(template_name: &str) -> Option<String> {
     if let Some(power) = authored_completion_die_power(template_name) {
         return Some(power);

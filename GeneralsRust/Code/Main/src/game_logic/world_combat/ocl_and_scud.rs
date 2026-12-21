@@ -1951,7 +1951,7 @@ impl GameLogic {
 
 }
 
-/// hq-2qedt.179: Scorpion gun/rocket refresh keys on the authored PRIMARY
+/// Scorpion gun/rocket refresh keys on the authored PRIMARY
 /// (ScorpionTankGun family) rather than a template-name sniff; C++ crate /
 /// WeaponSetUpgrade paths only flip WeaponSet conditions on the authored set.
 pub(in crate::game_logic) fn authored_scorpion_gun(obj: &crate::game_logic::Object) -> bool {

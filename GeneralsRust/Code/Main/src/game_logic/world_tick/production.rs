@@ -1640,7 +1640,7 @@ impl GameLogic {
                 continue;
             };
             log::info!(
-                "Wave 831/832: seeded starting building {} for player {} at {:?}",
+                "Seeded starting building {} for player {} at {:?}",
                 starting_building,
                 pid,
                 base_pos
@@ -1712,7 +1712,7 @@ impl GameLogic {
                         self.notify_script_object_count_changed(effects.script_interpreter())?;
                     }
                     log::info!(
-                        "Wave 832: starting unit player={} team={:?} spawned {} id={:?}",
+                        "Starting unit player={} team={:?} spawned {} id={:?}",
                         pid,
                         player.team,
                         unit_name,

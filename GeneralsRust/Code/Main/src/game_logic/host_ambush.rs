@@ -9,7 +9,6 @@
 //! - FadeIn residual: spawned rebels STEALTHED until FadeTime elapses
 //! - Science tier Ambush1/2/3 payload counts via leftover UpgradeOCL
 //! - DiesOnBadLand residual: underwater/cliff spawn cells kill rebels (drown)
-//! - Fail-closed: not full ObjectCreationList spread-nugget / SharedSyncedTimer
 
 use super::ObjectId;
 use crate::command_system::SpecialPowerType;

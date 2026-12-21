@@ -20,10 +20,6 @@
 //!
 //! - MarauderTankShell DumbProjectile Bezier flight residual closed (10/10, 50%/90%)
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
-//! - Not full SalvageCrate collate / W3D turret subobject (Turret / TurretUp01/02) swap
-//! - Not full ClipReloadTime 100ms dual-shot cadence matrix (tier 2 uses faster reload)
-//! - Not Min/MaxTargetPitch matrix
-//! - Not network salvage / weapon-set replication (network deferred)
 
 #[cfg(test)]
 use super::Weapon;
@@ -190,7 +186,7 @@ pub fn marauder_weapon_for_tier(tier: MarauderWeaponTier) -> Weapon {
 /// Splash residual damage at distance from impact.
 ///
 /// Intended target takes full PrimaryDamage; others within PrimaryDamageRadius
-/// take full PrimaryDamage residual (fail-closed vs continuous falloff).
+/// take full PrimaryDamage residual.
 #[cfg(test)]
 pub fn marauder_splash_damage_at(is_intended_target: bool, distance_from_impact: f32) -> f32 {
     if is_intended_target {

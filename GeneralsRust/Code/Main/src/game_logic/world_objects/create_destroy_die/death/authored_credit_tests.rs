@@ -245,7 +245,7 @@ fn slow_death_final_destroy_keeps_admitted_team_after_source_dies() {
     assert_eq!(world.get_player(2).unwrap().statistics.units_lost(), 1);
 }
 
-/// hq-1ubws: C++ Object::onDie routes every SlowDeathBehavior through its
+/// C++ Object::onDie routes every SlowDeathBehavior through its
 /// DieMux (isDieApplicable) and then picks one by ProbabilityModifier weight.
 #[test]
 fn multiple_authored_slow_deaths_select_through_die_mux_and_probability() {

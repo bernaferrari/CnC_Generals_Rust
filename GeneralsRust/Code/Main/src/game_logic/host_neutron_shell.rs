@@ -19,10 +19,6 @@
 //!
 //! - NeutronCannonShell DumbProjectileBehavior bezier flight residual closed
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
-//! - Not full FlightPathAdjustDistPerSecond live seeker retarget matrix
-//! - Not full AffectAirborne / ally Relationship matrix beyond residual flags
-//! - Not full WeaponSet chooser command-button toggle beyond active_weapon_slot
-//! - Not network neutron replication (network deferred)
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -108,7 +104,6 @@ pub fn neutron_ms_to_frames(ms: u32) -> u32 {
 
 /// Whether template is a residual Nuke Cannon that receives neutron secondary.
 ///
-/// Fail-closed: name residual (not full INI WeaponSet / DeployStyleAIUpdate matrix).
 /// Excludes projectile shells (`NukeCannonShell` / `NeutronCannonShell`).
 pub fn is_nuke_cannon_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();

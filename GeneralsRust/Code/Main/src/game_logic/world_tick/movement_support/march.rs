@@ -576,7 +576,7 @@ impl GameLogic {
         };
         // C++ Locomotor.cpp:2344-2361 ULTRA_ACCURATE slide-into-place.
         // Appearance 2D (rotate + motive Euler) is skipped when
-        // treatAsAirborne && !AllowAirborneMotiveForce (hq-hq4t8).
+        // treatAsAirborne && !AllowAirborneMotiveForce.
         let march_from = obj.get_position();
         let mut new_position = march_from;
         // C++ Locomotor.cpp:1054, before the airborne-motive gate at :1055.
@@ -938,7 +938,7 @@ impl MarchAim {
             // C++ Locomotor.cpp:1316-1323 SMALL_TURN cap on
             // desiredSpeed BEFORE approach-brake (:1393-1430).
             // Once IS_BRAKING latches, goalSpeed is actual-braking
-            // and must not recap to turnSpeed (hq-7soel).
+            // and must not recap to turnSpeed.
             let turn_speed = obj.wheeled_turn_speed_floor_for(rules);
             speed = if rules.enhanced() {
                 // Ease out of a bend without switching between cruise and
@@ -1138,8 +1138,8 @@ impl GameLogic {
         }
         // C++ locoUpdate_moveTowardsPosition LOCO_THRUST
         // → moveTowardsPositionThrust (Locomotor.cpp:1104-1107).
-        // Live `move_towards_thrust` already ports the 3D mover
-        // (hq-sw06m); production march must dispatch it (hq-zx7lx).
+        // Live `move_towards_thrust` already ports the 3D mover;
+        // production march must dispatch it.
         if matches!(obj.loco_appearance, LocomotorAppearance::Thrust) {
             let Approach {
                 on_path_dist,

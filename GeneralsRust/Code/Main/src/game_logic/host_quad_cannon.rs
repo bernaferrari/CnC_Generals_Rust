@@ -17,10 +17,6 @@
 //! - AP Bullets residual: Upgrade_GLAAPBullets DAMAGE **125%**.
 //! - Body residual: MaxHealth **300**, Vision **150**, Shroud **300**, BuildCost **700**,
 //!   BuildTime **6**s → **180**f, TransportSlotCount **3**.
-//!
-//! - Not full SalvageCrate collate / W3D turret subobject swap matrix
-//! - Not full Heroic VeterancyFireFX / pitch-turret AI matrix
-//! - Not network salvage / weapon-set replication (network deferred)
 
 /// Retail primary ground gun.
 pub const QUAD_CANNON_GUN: &str = "QuadCannonGun";
@@ -86,7 +82,6 @@ impl QuadCannonBarrelTier {
 
 /// Whether template is a residual Quad Cannon vehicle.
 ///
-/// Fail-closed: name residual (not full Salvage / W3D turret matrix).
 #[cfg(test)]
 pub fn is_quad_cannon_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
@@ -112,7 +107,6 @@ pub fn target_is_airborne_for_quad(is_aircraft: bool, airborne_target: bool) -> 
 
 /// Slot residual for Quad Cannon: 1 = AA secondary, 0 = ground primary.
 ///
-/// Fail-closed: not full PreferredAgainst matrix beyond air/ground anti masks.
 #[cfg(test)]
 pub fn preferred_quad_slot(target_is_air: bool) -> u8 {
     if target_is_air { 1 } else { 0 }

@@ -321,7 +321,7 @@ mod authored_raptor_gate_tests {
     use super::UpgradeRecipients;
     use crate::game_logic::*;
 
-    /// hq-2qedt.249: Laser Missiles (WeaponSetUpgrade) keys on authored Raptor missile
+    /// Laser Missiles (WeaponSetUpgrade) keys on authored Raptor missile
     /// PRIMARY, not template-name sniffing (team + direct apply paths).
     #[test]
     fn raptor_laser_missiles_keys_on_authored_missile_not_template_name() {

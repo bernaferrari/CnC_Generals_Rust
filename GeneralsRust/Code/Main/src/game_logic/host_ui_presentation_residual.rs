@@ -1,4 +1,4 @@
-//! Wave 91 residual peels: Tooltip / HelpBox / Message / EVA / Video names /
+//! Residual peels: Tooltip / HelpBox / Message / EVA / Video names /
 //! mission briefing residual.
 //!
 //! ZH INI + C++ residual constants used by mouse tooltips, ControlBar help box
@@ -13,13 +13,6 @@
 //! - Video.ini internal name + filename residual (names only; not Bink codec)
 //! - CampaignManager.h MAX_OBJECTIVE_LINES / MAX_DISPLAYED_UNITS + Campaign.ini
 //!   TRAINING / USA / GLA / China mission briefing residual
-//!
-//! Fail-closed:
-//! - Not full Mouse tooltip GPU draw / ControlBar help-box animate residual
-//! - Not full UIMessage DisplayString / FloatingText GPU residual
-//! - Not full Eva speech Miles playback residual
-//! - Not full Bink video codec / stream decode residual
-//! - Not full LoadScreen objective GPU / briefing voice playback residual
 
 // ---------------------------------------------------------------------------
 // Shared logic-frame residual

@@ -375,7 +375,7 @@ fn combat_chinook_vehicle_rider_does_not_residual_fire() {
     );
 }
 
-/// hq-8eobz: C++ onSubdualChange → orderAllPassengersToIdle.
+/// C++ onSubdualChange → orderAllPassengersToIdle.
 #[test]
 fn subdued_transport_stops_passenger_residual_fire() {
     let mut logic = GameLogic::new();
@@ -786,7 +786,7 @@ fn garrison_enter_deselects_occupant() {
     assert!(!r.is_selectable());
 }
 
-/// hq-4ai0f: live enter path sets UNSELECTABLE/MASKED (enclosing bunker).
+/// Live enter path sets UNSELECTABLE/MASKED (enclosing bunker).
 #[test]
 fn support_states_enter_sets_unselectable_and_masked() {
     let mut logic = GameLogic::new();
@@ -833,7 +833,7 @@ fn support_states_enter_sets_unselectable_and_masked() {
     assert!(!r.is_selectable());
 }
 
-/// hq-4ai0f: Fire Base (IsEnclosingContainer=No) is UNSELECTABLE but not MASKED.
+/// Fire Base (IsEnclosingContainer=No) is UNSELECTABLE but not MASKED.
 #[test]
 fn support_states_firebase_enter_does_not_mask() {
     let mut logic = GameLogic::new();
@@ -1650,7 +1650,7 @@ fn walk_unit_via_open_contain_exit_cycles_humvee_paths() {
 
 #[test]
 fn walk_unit_via_open_contain_exit_resets_mood_and_plays_template_audio() {
-    // hq-j0ggx / hq-c77h2: execute_exit walk resets next_mood_check_time
+    // execute_exit walk resets next_mood_check_time
     // and admits receiving onRemoving SoundExit + SoundFallingFromPlane.
     use crate::game_logic::containment_audio_test_support as audio;
     let mut logic = GameLogic::new();
@@ -1718,7 +1718,7 @@ End
 }
 #[test]
 fn walk_unit_via_open_contain_exit_airborne_falls_without_invented_hull_kick() {
-    // hq-qhzox: C++ onRemoving setAllowToFall when above terrain.
+    // C++ onRemoving setAllowToFall when above terrain.
     // KeepContainerVelocityOnExit defaults false; do not invent hull motive.
     let mut logic = GameLogic::new();
     let mut t = ThingTemplate::new("AIR_DROP_T");
@@ -1757,7 +1757,7 @@ fn walk_unit_via_open_contain_exit_airborne_falls_without_invented_hull_kick() {
 
 #[test]
 fn walk_unit_via_open_contain_exit_keep_velocity_applies_authored_kick() {
-    // hq-qhzox: leftover/C++ kick only when KeepContainerVelocityOnExit is Yes.
+    // Leftover/C++ kick only when KeepContainerVelocityOnExit is Yes.
     let mut logic = GameLogic::new();
     let mut t = ThingTemplate::new("KEEP_VEL_T");
     t.add_kind_of(KindOf::Vehicle);
@@ -1797,7 +1797,7 @@ fn walk_unit_via_open_contain_exit_keep_velocity_applies_authored_kick() {
 
 #[test]
 fn walk_unit_via_open_contain_exit_opens_and_closes_leftover_door() {
-    // hq-jl6xr: leftover DoorOpenTime default 1 flashes OPENING then CLOSING.
+    // Leftover DoorOpenTime default 1 flashes OPENING then CLOSING.
     use crate::game_logic::host_enum_table_residual::{
         door_1_closing_model_bit, door_1_opening_model_bit,
     };
@@ -1915,7 +1915,7 @@ fn walk_unit_via_open_contain_exit_door_open_time_zero_skips() {
 
 #[test]
 fn walk_unit_via_open_contain_exit_copies_layer_and_gates_allow_to_fall() {
-    // hq-csdhg: leftover set_layer(owner) + temp setAllowToFall(false).
+    // Leftover set_layer(owner) + temp setAllowToFall(false).
     let mut logic = GameLogic::new();
     let mut t = ThingTemplate::new("LAYER_HV");
     t.add_kind_of(KindOf::Vehicle);
@@ -2136,7 +2136,7 @@ fn defector_uses_authored_special_power_detection_time() {
     assert_eq!(logic.defector_special.last_detection_frames, 123);
 }
 
-/// hq-am2jn: garrison auto-fire must skip undetected stealth (C++ acquire filters).
+/// Garrison auto-fire must skip undetected stealth (C++ acquire filters).
 #[test]
 fn garrison_residual_fire_skips_undetected_stealth() {
     let mut logic = GameLogic::new();
@@ -2211,7 +2211,7 @@ fn garrison_residual_fire_skips_undetected_stealth() {
     );
 }
 
-/// hq-nzyae: garrison fire uses GARRISONED 133% range, not raw weapon.range.
+/// Garrison fire uses GARRISONED 133% range, not raw weapon.range.
 #[test]
 fn garrison_residual_fire_uses_garrisoned_133_range() {
     let mut logic = GameLogic::new();
@@ -2284,7 +2284,7 @@ fn garrison_residual_fire_uses_garrisoned_133_range() {
     assert!(logic.garrison_residual_fires() > 0);
 }
 
-/// hq-nzyae: Helix infantry stay Docked but still get GARRISONED 133% range.
+/// Helix infantry stay Docked but still get GARRISONED 133% range.
 #[test]
 fn helix_infantry_residual_fire_uses_garrisoned_133_range() {
     let mut logic = GameLogic::new();
@@ -2452,7 +2452,7 @@ fn garrison_gun_template() -> ThingTemplate {
     t
 }
 
-/// hq-xr8yk: TunnelContain is not garrisonable — occupants do not fire out.
+/// TunnelContain is not garrisonable — occupants do not fire out.
 #[test]
 fn tunnel_occupants_do_not_garrison_fire() {
     use crate::game_logic::{ContainAdmission, ContainModuleKind, ContainModuleMetadata};
@@ -2553,7 +2553,7 @@ fn tunnel_occupants_do_not_garrison_fire() {
     );
 }
 
-/// hq-8fh9p: Fire Base (IsEnclosingContainer=No) never creates GarrisonGun.
+/// Fire Base (IsEnclosingContainer=No) never creates GarrisonGun.
 #[test]
 fn firebase_does_not_spawn_garrison_gun() {
     let mut logic = GameLogic::new();
@@ -2633,7 +2633,7 @@ fn firebase_does_not_spawn_garrison_gun() {
     let _ = enemy;
 }
 
-/// hq-r3dcp: DAMAGE_POISON occupant shots skip window FIRING_A muzzle.
+/// DAMAGE_POISON occupant shots skip window FIRING_A muzzle.
 #[test]
 fn poison_garrison_shot_skips_muzzle_flash() {
     use crate::game_logic::host_enum_table_residual::MC_BIT_FIRING_A;
@@ -2715,7 +2715,7 @@ fn poison_garrison_shot_skips_muzzle_flash() {
     let _ = enemy;
 }
 
-/// hq-csl6v: GarrisonGun barrels aim at the occupant's victim.
+/// GarrisonGun barrels aim at the occupant's victim.
 #[test]
 fn garrison_gun_aims_at_occupant_target() {
     let mut logic = GameLogic::new();
@@ -2794,7 +2794,7 @@ fn garrison_gun_aims_at_occupant_target() {
 
 #[test]
 fn partial_exit_recalcs_hide_garrisoned_state() {
-    // hq-ct5z2: C++ GarrisonContain::onRemoving always recals hide.
+    // C++ GarrisonContain::onRemoving always recals hide.
     let mut logic = GameLogic::new();
     logic.templates.insert(
         "CivBunker".into(),
@@ -2919,7 +2919,7 @@ fn occupant_death_recalcs_hide_garrisoned_state() {
 
 #[test]
 fn player_who_entered_pulses_one_frame() {
-    // hq-5yuxu: C++ OpenContain::update zeros the mask; BUILDING_ENTERED is not sticky.
+    // C++ OpenContain::update zeros the mask; BUILDING_ENTERED is not sticky.
 
     let mut logic = GameLogic::new();
     logic

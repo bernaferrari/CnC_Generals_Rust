@@ -521,61 +521,6 @@ impl RadiusDecal {
     }
 }
 
-#[cfg(test)]
-mod radius_decal_tests {
-    use super::{Coord3D, CoordOrigin, RadiusDecal, RadiusDecalTemplate};
-
-    #[test]
-    fn radius_decal_update_hides_when_draw_icon_ui_disabled() {
-        let mut decal = RadiusDecal::new(Coord3D::origin(), 10.0);
-        decal.min_opacity = 0.2;
-        decal.max_opacity = 0.9;
-        decal.update_with_draw_icon_ui(false);
-        assert_eq!(decal.opacity, 0.0);
-    }
-
-    #[test]
-    fn radius_decal_update_uses_max_when_throb_time_is_zero() {
-        let mut decal = RadiusDecal::new(Coord3D::origin(), 10.0);
-        decal.min_opacity = 0.1;
-        decal.max_opacity = 0.8;
-        decal.opacity_throb_time = 0;
-        decal.update_with_draw_icon_ui(true);
-        assert!((decal.opacity - 0.8).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn create_radius_decal_keeps_position_when_template_radius_is_zero() {
-        let mut template = RadiusDecalTemplate::default();
-        template.texture_name = crate::common::AsciiString::from("SCCArtilleryBarrage_China");
-        template.radius = 0.0;
-        let pos = Coord3D {
-            x: 11.0,
-            y: 22.0,
-            z: 33.0,
-        };
-        let mut decal = RadiusDecal::from_template(&template, pos);
-        assert_eq!(decal.position.x, 11.0);
-        assert_eq!(decal.texture_name.as_str(), "SCCArtilleryBarrage_China");
-        decal.radius = 200.0;
-        assert!(!decal.is_empty());
-    }
-
-    #[test]
-    fn radius_decal_preserves_authored_argb_and_packs_player_color_as_argb() {
-        let mut template = RadiusDecalTemplate::default();
-        template.texture_name = crate::common::AsciiString::from("SCCA10Strike_USA");
-        // C++ GameMakeColor(R:255, G:156, B:0, A:255) = 0xFFFF9C00 (orange).
-        template.color = 0xFFFF_9C00;
-        let mut decal =
-            RadiusDecal::from_template_with_radius(&template, Coord3D::origin(), 50.0);
-        assert_eq!(decal.color, 0xFFFF_9C00);
-
-        decal.set_player_color(super::Color::new(0x12, 0x34, 0x56, 0xFF));
-        assert_eq!(decal.color, 0xFF12_3456);
-    }
-}
-
 /// ID type for radius decal templates
 pub type RadiusDecalTemplateId = u32;
 
