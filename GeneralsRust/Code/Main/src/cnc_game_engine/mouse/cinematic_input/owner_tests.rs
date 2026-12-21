@@ -17,7 +17,7 @@ struct NativeFields {
     modes: LookAtHostModes,
     selected: Vec<ObjectId>,
     selected_receipt: Option<Vec<ObjectId>>,
-    presentation: Option<std::rc::Rc<crate::presentation_frame::PresentationFrame>>,
+    presentation: Option<std::sync::Arc<crate::presentation_frame::PresentationFrame>>,
     rotating: bool,
     rotate_anchor: Option<(f32, f32)>,
     scrolling: bool,

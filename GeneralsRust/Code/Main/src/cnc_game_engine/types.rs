@@ -986,7 +986,7 @@ pub struct CnCGameEngine {
     pub(crate) presentation_terrain_cache: PresentationTerrainCache,
     /// Immutable presentation feed for client/render after last logic step.
     pub(crate) last_presentation_frame:
-        Option<std::rc::Rc<crate::presentation_frame::PresentationFrame>>,
+        Option<std::sync::Arc<crate::presentation_frame::PresentationFrame>>,
     /// Persistent heat, wetness, disturbance and scorch fed by presented
     /// frames and shared by every environmental consumer.
     pub(crate) world_environment: crate::presentation_frame::WorldEnvironment,

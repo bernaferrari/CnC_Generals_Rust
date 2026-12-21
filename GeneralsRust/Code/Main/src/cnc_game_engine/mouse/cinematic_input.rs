@@ -9,7 +9,7 @@ pub(in crate::cnc_game_engine) struct CinematicInputLoan<'a> {
     pub(in crate::cnc_game_engine) selected_receipt:
         &'a mut Option<Vec<crate::game_logic::ObjectId>>,
     pub(in crate::cnc_game_engine) presentation:
-        &'a mut Option<std::rc::Rc<crate::presentation_frame::PresentationFrame>>,
+        &'a mut Option<std::sync::Arc<crate::presentation_frame::PresentationFrame>>,
     pub(in crate::cnc_game_engine) rotating: &'a mut bool,
     pub(in crate::cnc_game_engine) rotate_anchor: &'a mut Option<(f32, f32)>,
     pub(in crate::cnc_game_engine) scrolling: &'a mut bool,
@@ -60,7 +60,7 @@ impl CinematicInputLoan<'_> {
         self.selected.clear();
         *self.selected_receipt = Some(Vec::new());
         if let Some(frame) = self.presentation.as_mut() {
-            let frame = std::rc::Rc::make_mut(frame);
+            let frame = std::sync::Arc::make_mut(frame);
             frame.selected.clear();
             for object in &mut frame.objects {
                 object.selected = false;

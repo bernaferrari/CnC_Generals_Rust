@@ -318,18 +318,19 @@ impl RenderPipeline {
         // C++ constructor-prepended Drawable visitation; render depth sorting
         // remains a later stage and never chooses callback execution priority.
         for candidate in candidates {
+            #[cfg(feature = "game_client")]
+            let mut actor = None;
             let index = match candidate {
                 Candidate::Mesh(index) => index,
                 #[cfg(feature = "game_client")]
                 Candidate::NativeActor(index, key) => {
-                    if !native_receiver
+                    let Some(observation) = native_receiver
                         .as_deref()
                         .expect("native candidate requires native source")
-                        .actor_draw_candidate_is_current(key, &unit_inputs[index])
+                        .observe_drawable_mesh(key, &mut unit_inputs[index])
                         .map_err(anyhow::Error::msg)?
-                    {
-                        continue;
-                    }
+                    else { continue };
+                    actor = Some((key, observation));
                     index
                 }
                 #[cfg(feature = "game_client")]
@@ -367,16 +368,15 @@ impl RenderPipeline {
             // for this draw. Its canonical mutable owner remains in GameClient;
             // asset drawScale is baked separately from frozen instance scale.
             #[cfg(feature = "game_client")]
-            let NativeDrawableMeshObservation {
-                instance,
-                scene_light_tint,
-            } = if let Some(receiver) = native_receiver.as_deref() {
-                receiver
-                    .observe_drawable_mesh(u)
-                    .map_err(anyhow::Error::msg)?
-            } else {
-                NativeDrawableMeshObservation::default()
-            };
+            let (
+                binding,
+                NativeDrawableMeshObservation {
+                    instance,
+                    scene_light_tint,
+                },
+            ) = actor
+                .map(|(key, observation)| (Some(key), observation))
+                .unwrap_or_default();
             #[cfg(not(feature = "game_client"))]
             let scene_light_tint = None;
             #[cfg(not(feature = "game_client"))]
@@ -397,11 +397,11 @@ impl RenderPipeline {
             );
             #[cfg(feature = "game_client")]
             let particle_draw_modules = match (
-                native_receiver.as_deref_mut(),
+                native_receiver.as_deref_mut().zip(binding),
                 u.receiving_draw_models.as_deref(),
                 u.draw_playback_identity.as_ref(),
             ) {
-                (Some(receiver), Some(source), Some(identity)) => {
+                (Some((receiver, key)), Some(source), Some(identity)) => {
                     let mut pending = Vec::new();
                     for (module, module_tag) in source.transition_particle_modules() {
                         let Some(phase) = self
@@ -418,7 +418,7 @@ impl RenderPipeline {
                         // This stage also retires previous particles from a
                         // Model=None or transition row that submits no mesh.
                         match receiver.receive_installed_state_particles(
-                            u,
+                            key,
                             module_tag,
                             phase.current_index,
                             rows.is_empty().then_some(&[]),
@@ -883,7 +883,8 @@ impl RenderPipeline {
                                     .map_err(|error| format!("{error:?}"))
                                     .and_then(|rows| {
                                         receiver.receive_installed_state_particles(
-                                            u,
+                                            binding
+                                                .expect("particle rows require an admitted actor"),
                                             module_tag,
                                             *state_index,
                                             Some(&rows),

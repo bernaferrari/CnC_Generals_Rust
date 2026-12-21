@@ -218,6 +218,7 @@ impl TrafficShape {
 /// must be both a structure and visible, and visibility is exactly membership
 /// in this set, so the per-entry swept test is identical to
 /// `GameLogic::airflow_clear`.
+#[derive(Default)]
 pub(crate) struct VisibleShelterHulls {
     combined_min: Vec3,
     combined_max: Vec3,
@@ -225,6 +226,14 @@ pub(crate) struct VisibleShelterHulls {
 }
 
 impl VisibleShelterHulls {
+    /// Foundation rendering and smoke probes use the very same resolved
+    /// hulls, including the reduced height of a collapsing building.
+    pub(crate) fn obstacles(
+        &self,
+    ) -> impl Iterator<Item = generals_sim::airflow::AirObstacle> + '_ {
+        self.entries.iter().map(|(_, _, hull)| hull.air_obstacle())
+    }
+
     /// Exact parity with `GameLogic::airflow_clear` for the visibility set
     /// these hulls were collected from.
     pub(crate) fn airflow_clear(&self, from: Vec3, to: Vec3) -> bool {
@@ -441,6 +450,16 @@ impl super::super::GameLogic {
 }
 
 impl Hull {
+    fn air_obstacle(&self) -> generals_sim::airflow::AirObstacle {
+        use glam::Vec3Swizzles;
+        generals_sim::airflow::AirObstacle {
+            center: self.center,
+            half: self.half,
+            axis: self.axes[0].xz(),
+            round: self.round,
+        }
+    }
+
     pub(super) fn of(o: &Object) -> Self {
         let g = super::collide_dispatch::host_object_footprint(o);
         let dir = o.unit_direction_vector_2d();
@@ -765,11 +784,7 @@ impl crate::game_logic::GameLogic {
     pub(crate) fn air_obstacle(
         &self, id: super::super::ObjectId,
     ) -> Option<generals_sim::airflow::AirObstacle> {
-        use glam::Vec3Swizzles;
-        let h = self.structure_hull(id)?;
-        Some(generals_sim::airflow::AirObstacle {
-            center: h.center, half: h.half, axis: h.axes[0].xz(), round: h.round,
-        })
+        Some(self.structure_hull(id)?.air_obstacle())
     }
 
     /// Test the actual segment, including oblique travel across a floor edge.

@@ -67,7 +67,7 @@ fn sync_entry(
 }
 
 fn world() -> (
-    Rc<PresentationFrame>,
+    Arc<PresentationFrame>,
     game_client::core::GameClient,
     NativeMaterialObservation,
 ) {
@@ -81,7 +81,7 @@ fn world() -> (
         .unwrap();
     let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     frame.fow_shell_bypass = true;
-    let frame = Rc::new(frame);
+    let frame = Arc::new(frame);
     assert!(
         frame
             .direct_host_drawables
@@ -183,7 +183,7 @@ fn completed_receiver_material_reaches_main_inputs_and_refreshes_same_frozen_fra
     // Earlier completed render input never tracks the live owner after capture.
     old.apply_to_inputs(&frame, &shroud, &mut inputs);
     assert_eq!(inputs[0].second_material_pass_opacity, 0.8);
-    let replacement = Rc::new((*frame).clone());
+    let replacement = Arc::new((*frame).clone());
     current.apply_to_inputs(&replacement, &shroud, &mut inputs);
     assert_eq!(inputs[0].second_material_pass_opacity, 0.);
     let mut stale = shroud.clone();

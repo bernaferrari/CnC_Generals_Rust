@@ -346,7 +346,7 @@ impl CnCGameEngine {
         if let Some(pres) = self
             .last_presentation_frame
             .as_mut()
-            .map(std::rc::Rc::make_mut)
+            .map(std::sync::Arc::make_mut)
         {
             pres.pending_popup_messages.clear();
         }

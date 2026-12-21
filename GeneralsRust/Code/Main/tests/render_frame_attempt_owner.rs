@@ -29,13 +29,6 @@ struct Receiver {
 }
 
 impl NativeFrameRenderReceiver for Receiver {
-    fn actor_draw_candidate_is_current(
-        &self,
-        _: PresentationDirectDrawableBindingKey,
-        _: &UnitRenderInput,
-    ) -> Result<bool, String> {
-        Ok(true)
-    }
     fn native_draw_candidates(&mut self) -> Result<Vec<NativeDrawCandidate>, String> {
         if self.fail_collect {
             Err("injected native collection failure".into())
@@ -51,13 +44,14 @@ impl NativeFrameRenderReceiver for Receiver {
     }
     fn observe_drawable_mesh(
         &self,
+        _: PresentationDirectDrawableBindingKey,
         _: &mut UnitRenderInput,
-    ) -> Result<NativeDrawableMeshObservation, String> {
-        Ok(NativeDrawableMeshObservation::default())
+    ) -> Result<Option<NativeDrawableMeshObservation>, String> {
+        Ok(Some(NativeDrawableMeshObservation::default()))
     }
     fn receive_installed_state_particles(
         &mut self,
-        _: &UnitRenderInput,
+        _: PresentationDirectDrawableBindingKey,
         _: &str,
         _: u32,
         _: Option<&[generals_presentation::draw::InstalledStateParticleRow]>,
@@ -165,8 +159,8 @@ fn failed_collection_discards_only_its_frame_work_before_retry() {
     let mut peer_world = GameLogic::new();
     let owner_frame = PresentationFrame::try_build_from_logic(&mut owner_world, 0).unwrap();
     let peer_frame = PresentationFrame::try_build_from_logic(&mut peer_world, 0).unwrap();
-    owner.set_presentation_frame(Some(std::rc::Rc::new(owner_frame)));
-    peer.set_presentation_frame(Some(std::rc::Rc::new(peer_frame)));
+    owner.set_presentation_frame(Some(std::sync::Arc::new(owner_frame)));
+    peer.set_presentation_frame(Some(std::sync::Arc::new(peer_frame)));
     let stale = Arc::new(AtomicUsize::new(0));
     let peer_calls = Arc::new(AtomicUsize::new(0));
     let stale_capture = stale.clone();

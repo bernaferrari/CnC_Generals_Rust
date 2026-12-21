@@ -1,11 +1,14 @@
-//! The render side consumes immutable rows while the driving thread runs client
-//! callbacks. No game, drawable, asset manager or mutable frame crosses threads.
-use super::{FrameObjects, PresentationFrame, UnitRenderInput};
-use std::rc::{Rc, Weak};
-use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+//! A bounded handoff of immutable snapshots. No borrowed world, UI, renderer,
+//! or mutable GPU state crosses threads. The worker and inline fallback use
+//! the same projection, including resident-only draws and disguise selection.
+use super::{PresentationFrame, UnitRenderInput};
+use std::sync::{
+    Arc, Weak,
+    mpsc::{Receiver, SyncSender, sync_channel},
+};
 use std::thread::{self, JoinHandle};
 
-type Rows = Vec<(usize, UnitRenderInput)>;
+type Rows = Vec<UnitRenderInput>;
 
 #[derive(Debug)]
 pub(super) struct Pending {
@@ -14,10 +17,7 @@ pub(super) struct Pending {
 }
 
 struct Job {
-    objects: FrameObjects,
-    snow: bool,
-    night: bool,
-    tick: u32,
+    frame: Weak<PresentationFrame>,
     reply: SyncSender<Rows>,
 }
 
@@ -27,49 +27,24 @@ pub(crate) struct UnitPreparation {
     thread: Option<JoinHandle<()>>,
 }
 
-fn can_prepare(o: &super::RenderableObject) -> bool {
-    !o.destroyed && !o.engine_bridged && !o.drawable_hidden && o.receiving_draw_models.is_some()
-}
-
 impl UnitPreparation {
-    pub(crate) fn schedule(&mut self, frame: &Rc<PresentationFrame>) {
-        // Small scenes are cheaper inline. The fallback selector requires the
-        // owning asset manager, so only dispatch rows with a frozen selector.
-        const MIN_ROWS: usize = 128;
-        if frame.objects.len() < MIN_ROWS || frame.render_memo.pending.borrow().is_some() {
-            return;
-        }
-        if frame
-            .objects
-            .iter()
-            .filter(|o| can_prepare(o))
-            .nth(MIN_ROWS - 1)
-            .is_none()
-        {
+    pub(crate) fn schedule(&mut self, frame: &Arc<PresentationFrame>) {
+        // Small scenes stay inline. At most one queued frame, and an expired
+        // frame can be dropped before doing any work.
+        if frame.objects.len() < 128 || frame.render_memo.pending.lock().is_some() {
             return;
         }
         if self.sender.is_none() {
             let (sender, receiver) = sync_channel::<Job>(1);
             let Ok(worker) = thread::Builder::new()
-                .name("Unit draw preparation".into())
+                .name("Scene preparation".into())
                 .spawn(move || {
                     while let Ok(job) = receiver.recv() {
-                        let rows = job
-                            .objects
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, o)| can_prepare(o))
-                            .map(|(index, object)| {
-                                (
-                                    index,
-                                    UnitRenderInput::from_renderable_with_environment(
-                                        None, object, job.snow, job.night, job.tick,
-                                    ),
-                                )
-                            })
-                            .collect();
-                        // A discarded frame never holds up the next one.
-                        let _ = job.reply.send(rows);
+                        if let Some(frame) = job.frame.upgrade() {
+                            let rows = frame.build_unit_render_inputs();
+                            drop(frame);
+                            let _ = job.reply.send(rows);
+                        }
                     }
                 })
             else {
@@ -79,18 +54,13 @@ impl UnitPreparation {
             self.sender = Some(sender);
         }
         let (reply, result) = sync_channel(1);
+        let owner = Arc::downgrade(frame);
         let job = Job {
-            objects: frame.objects.clone(),
-            snow: frame.world_env.is_snow,
-            night: frame.world_env.night_model_condition,
-            tick: frame.frame.0,
+            frame: owner.clone(),
             reply,
         };
         if self.sender.as_ref().unwrap().try_send(job).is_ok() {
-            frame.render_memo.pending.replace(Some(Pending {
-                owner: Rc::downgrade(frame),
-                result,
-            }));
+            *frame.render_memo.pending.lock() = Some(Pending { owner, result });
         }
     }
 }
@@ -105,16 +75,17 @@ impl Drop for UnitPreparation {
 }
 
 impl PresentationFrame {
-    pub(super) fn take_prepared(&self) -> Rows {
+    pub(super) fn take_prepared(&self) -> Option<Rows> {
         if !self.render_memo.is_armed() {
-            return Vec::new();
+            return None;
         }
-        self.render_memo
-            .pending
-            .take()
-            .filter(|p| std::ptr::eq(p.owner.as_ptr(), self) && p.owner.strong_count() != 0)
-            .and_then(|p| p.result.recv().ok())
-            .unwrap_or_default()
+        // A copy-on-write edit can move the value to a different allocation.
+        // Never hold a memo lock across the handoff.
+        let pending = self.render_memo.pending.lock().take()?;
+        if !std::ptr::eq(pending.owner.as_ptr(), self) {
+            return None;
+        }
+        pending.result.recv().ok()
     }
 }
 
@@ -122,9 +93,10 @@ impl PresentationFrame {
 mod tests {
     use super::*;
     use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
+    use crate::presentation_frame::FrameObjects;
     use glam::Vec3;
 
-    fn crowd() -> Rc<PresentationFrame> {
+    fn crowd() -> Arc<PresentationFrame> {
         let mut logic = GameLogic::new();
         let mut template = ThingTemplate::new("WorkerTank");
         template.add_kind_of(KindOf::Vehicle);
@@ -148,7 +120,7 @@ mod tests {
                 row
             })
             .collect();
-        Rc::new(frame)
+        Arc::new(frame)
     }
 
     #[test]
@@ -157,10 +129,10 @@ mod tests {
         let expected = frame.unit_render_inputs();
         let mut worker = UnitPreparation::default();
         worker.schedule(&frame);
-        assert!(frame.render_memo.pending.borrow().is_some());
+        assert!(frame.render_memo.pending.lock().is_some());
         frame.arm_render_memo();
-        assert_eq!(frame.take_unit_render_inputs(), expected);
-        assert!(frame.render_memo.pending.borrow().is_none());
+        assert_eq!(frame.take_prepared().expect("worker result"), expected);
+        assert!(frame.render_memo.pending.lock().is_none());
         frame.disarm_render_memo();
     }
 
@@ -183,12 +155,12 @@ mod tests {
         let mut frame = crowd();
         let mut worker = UnitPreparation::default();
         worker.schedule(&frame);
-        Rc::make_mut(&mut frame).objects[0].position.x = 1234.0;
+        Arc::make_mut(&mut frame).objects[0].position.x = 1234.0;
         frame.arm_render_memo();
-        assert!(frame.take_prepared().is_empty());
+        assert!(frame.take_prepared().is_none());
         frame.disarm_render_memo();
         worker.schedule(&frame);
         frame.disarm_render_memo();
-        assert!(frame.render_memo.pending.borrow().is_none());
+        assert!(frame.render_memo.pending.lock().is_none());
     }
 }

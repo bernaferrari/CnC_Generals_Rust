@@ -168,6 +168,14 @@ impl CnCGameEngine {
                 self.collapse_dust.observe(&frame, &self.game_logic);
                 self.crash_breakup.observe(&frame, &self.game_logic);
             }
+            // Initial observation or a rewind can reset the environment.
+            let surfaces = &mut self.world_environment.surfaces;
+            surfaces.capture(&frame, &self.game_logic);
+            crate::cnc_game_engine::slide_spray::capture(
+                &frame,
+                &self.game_logic,
+                &mut surfaces.spray,
+            );
         }
         #[cfg(feature = "game_client")]
         frame.scene_lines.extend(
@@ -270,7 +278,7 @@ impl CnCGameEngine {
         if let Some(pres) = self
             .last_presentation_frame
             .as_mut()
-            .map(std::rc::Rc::make_mut)
+            .map(std::sync::Arc::make_mut)
         {
             pres.match_over = false;
         }

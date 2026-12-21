@@ -4,7 +4,7 @@
 use super::*;
 use crate::presentation_frame::{PresentationFrame, UnitRenderInput};
 use game_client::core::game_client::PresentationDirectDrawableBindingKey;
-use std::rc::Weak;
+use std::sync::Weak;
 
 struct CompletedMaterialDraw {
     opacity: f32,
@@ -22,7 +22,7 @@ pub(super) struct FrozenMaterialDrawFrame {
 
 impl FrozenMaterialDrawFrame {
     pub(super) fn capture(
-        frame: &Rc<PresentationFrame>,
+        frame: &Arc<PresentationFrame>,
         client: &game_client::core::GameClient,
         host_epoch: u64,
     ) -> Self {
@@ -59,18 +59,18 @@ impl FrozenMaterialDrawFrame {
             })
             .collect();
         Self {
-            frame: Rc::downgrade(frame),
+            frame: Arc::downgrade(frame),
             values,
         }
     }
 
     pub(super) fn apply_to_inputs(
         &self,
-        frame: &Rc<PresentationFrame>,
+        frame: &Arc<PresentationFrame>,
         shroud: &HashMap<ObjectID, FrozenDirectDrawableShroudState>,
         inputs: &mut [UnitRenderInput],
     ) {
-        let matching_frame = self.frame.ptr_eq(&Rc::downgrade(frame));
+        let matching_frame = self.frame.ptr_eq(&Arc::downgrade(frame));
         for input in inputs {
             // Missing/replaced bindings never inherit another owner's value.
             input.second_material_pass_opacity = 0.0;

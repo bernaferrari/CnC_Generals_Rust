@@ -118,7 +118,7 @@ impl CnCGameEngine {
                 });
         };
         if let Some(frame) = self.last_presentation_frame.as_mut() {
-            forget(std::rc::Rc::make_mut(frame));
+            forget(std::sync::Arc::make_mut(frame));
         }
         if let Some(frame) = self.render_pipeline.presentation_frame_mut() {
             forget(frame);

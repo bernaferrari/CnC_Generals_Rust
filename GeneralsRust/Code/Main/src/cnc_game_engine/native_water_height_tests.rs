@@ -239,7 +239,6 @@ fn motion_blur_retained_scene_does_not_advance_the_receiving_wake() {
     use game_client::render_bridge::RenderBridge;
     use game_client::snow::SnowRenderState;
     use game_client::terrain::height_map::HeightMap;
-    use std::rc::Rc;
 
     let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
         width: 32,
@@ -299,7 +298,8 @@ fn motion_blur_retained_scene_does_not_advance_the_receiving_wake() {
                      frame: u32| {
         world.with_own_services_mut(|world| {
             world.set_current_frame(u64::from(frame));
-            let presentation = Rc::new(PresentationFrame::try_build_from_logic(world, 0).unwrap());
+            let presentation =
+                std::sync::Arc::new(PresentationFrame::try_build_from_logic(world, 0).unwrap());
             pipeline.set_presentation_frame(Some(presentation));
             let mut modes = crate::cnc_game_engine::mouse::LookAtHostModes::default();
             let mut receiver = super::NativeFrameReceiver {

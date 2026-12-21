@@ -184,14 +184,25 @@ mod tests {
     fn receiving_terrain_motion_only_shelters_with_visible_structures() {
         use crate::game_logic::{Object, ThingTemplate};
         let mut world = GameLogic::new();
-        world.add_object(Object::new(ThingTemplate::new("Warehouse"), ObjectId(77), Team::USA));
+        let mut warehouse = ThingTemplate::new("Warehouse");
+        warehouse.add_kind_of(KindOf::Structure);
+        world.add_object(Object::new(warehouse, ObjectId(77), Team::USA));
         let mut frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
         let wall = &mut frame.objects[0];
         wall.kind_of = vec![KindOf::Structure].into();
         wall.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
         wall.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
         assert_eq!(frame.visible_shelters().next(), Some(ObjectId(77)));
+        let mut inputs = crate::presentation_frame::environment::SurfaceDrawInputs::default();
+        inputs.capture(&frame, &world);
+        let expected = world.air_obstacle(ObjectId(77)).unwrap();
+        let frozen = inputs.shelters.obstacles().next().unwrap();
+        assert_eq!(frozen.center, expected.center);
+        assert_eq!(frozen.half, expected.half);
         frame.objects[0].effectively_stealthed = true;
+        assert_eq!(inputs.shelters.obstacles().count(), 1);
+        inputs.capture(&frame, &world);
+        assert_eq!(inputs.shelters.obstacles().count(), 0);
         assert_eq!(frame.visible_shelters().next(), None);
         frame.objects[0].effectively_stealthed = false;
         frame.objects[0].drawable_shroud.raw_status = PresentationObjectShroudStatus::Fogged;

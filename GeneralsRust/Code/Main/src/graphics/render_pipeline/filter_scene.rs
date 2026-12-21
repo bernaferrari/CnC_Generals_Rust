@@ -12,19 +12,7 @@ pub(super) fn camera_lock_binding(
 ) -> Option<FrozenDirectDrawableSceneCandidate> {
     let object_id = object_id?;
     candidates.iter().copied().find(|candidate| {
-        candidate.object_id == object_id
-            && frozen_direct_scene_decision_matches_current_binding(
-                sidecar,
-                host_epoch,
-                candidates,
-                FrozenDirectDrawableSceneDecision {
-                    host_epoch: candidate.host_epoch,
-                    object_id,
-                    drawable_id: candidate.drawable_id,
-                    binding_generation: candidate.binding_generation,
-                    outcome: FrozenDirectDrawableSceneOutcome::HiddenDirectDrawable,
-                },
-            )
+        candidate.object_id == object_id && current_direct_candidate(sidecar, host_epoch, candidate)
     })
 }
 

@@ -2,7 +2,7 @@ use super::*;
 use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
 use game_client::core::PresentationSpecializedDrawKind;
 
-fn frame_and_input() -> (Rc<PresentationFrame>, UnitRenderInput) {
+fn frame_and_input() -> (Arc<PresentationFrame>, UnitRenderInput) {
     let mut logic = GameLogic::new();
     let mut template = ThingTemplate::new("SpecializedBundleTank");
     template.add_kind_of(KindOf::Vehicle);
@@ -10,7 +10,7 @@ fn frame_and_input() -> (Rc<PresentationFrame>, UnitRenderInput) {
     logic
         .create_object("SpecializedBundleTank", Team::USA, Vec3::ZERO)
         .unwrap();
-    let frame = Rc::new(PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap());
+    let frame = Arc::new(PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap());
     let input = UnitRenderInput::from_renderable(&frame.objects[0]);
     (frame, input)
 }
@@ -35,19 +35,19 @@ fn snapshot(id: ObjectID, tread_uv: f32) -> PresentationSpecializedDrawSnapshot 
 fn fresh_seed_and_exact_shared_frame_keep_bundle_without_copying_frame() {
     let (frame, mut input) = frame_and_input();
     let state = snapshot(input.id, 0.25);
-    let identity = Rc::as_ptr(&frame);
-    let strong_count = Rc::strong_count(&frame);
+    let identity = Arc::as_ptr(&frame);
+    let strong_count = Arc::strong_count(&frame);
     // First-frame seeding captures before the pipeline installs its frame.
     let mut bundle = Some(FrozenSpecializedDrawFrame::capture(
         &frame,
         1,
         [(input.id.0, &state)],
     ));
-    assert_eq!(Rc::strong_count(&frame), strong_count);
-    assert_eq!(Rc::as_ptr(&frame), identity);
-    assert_eq!(Rc::weak_count(&frame), 1);
+    assert_eq!(Arc::strong_count(&frame), strong_count);
+    assert_eq!(Arc::as_ptr(&frame), identity);
+    assert_eq!(Arc::weak_count(&frame), 1);
     FrozenSpecializedDrawFrame::retain_for_frame(&mut bundle, Some(&frame));
-    let same = Rc::clone(&frame);
+    let same = Arc::clone(&frame);
     FrozenSpecializedDrawFrame::retain_for_frame(&mut bundle, Some(&same));
     assert!(bundle.is_some());
     assert_eq!(
@@ -58,8 +58,8 @@ fn fresh_seed_and_exact_shared_frame_keep_bundle_without_copying_frame() {
         1
     );
     assert_eq!(input.specialized_draw.as_ref().unwrap().tread_uv, 0.25);
-    assert_eq!(Rc::as_ptr(&frame), identity);
-    assert_eq!(Rc::strong_count(&frame), strong_count + 1);
+    assert_eq!(Arc::as_ptr(&frame), identity);
+    assert_eq!(Arc::strong_count(&frame), strong_count + 1);
 }
 
 #[test]
@@ -71,9 +71,9 @@ fn replacement_even_at_same_logic_frame_and_none_clear_bundle() {
         1,
         [(input.id.0, &state)],
     ));
-    let replacement = Rc::new((*frame).clone());
+    let replacement = Arc::new((*frame).clone());
     assert_eq!(replacement.frame, frame.frame);
-    assert!(!Rc::ptr_eq(&replacement, &frame));
+    assert!(!Arc::ptr_eq(&replacement, &frame));
     FrozenSpecializedDrawFrame::retain_for_frame(&mut bundle, Some(&replacement));
     assert!(bundle.is_none());
     bundle = Some(FrozenSpecializedDrawFrame::capture(
@@ -131,7 +131,7 @@ fn one_lookup_per_object_shares_names_across_all_meshes_and_freezes_old_inputs()
         0.5
     );
     assert_eq!(inputs[0].specialized_draw.as_ref().unwrap().tread_uv, 0.25);
-    let other_frame = Rc::new((*frame).clone());
+    let other_frame = Arc::new((*frame).clone());
     assert_eq!(next.apply_to_inputs(&other_frame, &mut next_inputs), 0);
     assert!(next_inputs[0].specialized_draw.is_none());
 }
@@ -156,11 +156,11 @@ fn paused_selection_frame_fork_recaptures_once_and_same_frame_never_reads_source
         .as_ref()
         .unwrap()
         .apply_to_inputs(&frame, &mut old_inputs);
-    let installed_pipeline_frame = Rc::clone(&frame);
-    let old_identity = Rc::as_ptr(&frame);
+    let installed_pipeline_frame = Arc::clone(&frame);
+    let old_identity = Arc::as_ptr(&frame);
     // Actual selection path changes its immutable host frame while paused.
-    Rc::make_mut(&mut frame).selected.push(input.id);
-    assert_ne!(Rc::as_ptr(&frame), old_identity);
+    Arc::make_mut(&mut frame).selected.push(input.id);
+    assert_ne!(Arc::as_ptr(&frame), old_identity);
     assert_eq!(frame.frame, installed_pipeline_frame.frame);
     FrozenSpecializedDrawFrame::retain_for_frame(&mut bundle, Some(&frame));
     assert!(bundle.is_none());
@@ -207,7 +207,7 @@ fn paused_selection_frame_fork_recaptures_once_and_same_frame_never_reads_source
         ),
         retained_pointer
     );
-    // A new world epoch forces recapture even if a caller reused the frame Rc.
+    // A new world epoch forces recapture even if a caller reused the frame Arc.
     assert!(FrozenSpecializedDrawFrame::ensure_for_frame(
         &mut bundle,
         &frame,
@@ -234,7 +234,7 @@ fn capture_keeps_normal_fallback_and_resident_rubble_but_not_absent_or_nonreside
     removed.object.id = ObjectID(70_002);
     removed.resident = false;
     owned.direct_host_drawables.extend([rubble, removed]);
-    let frame = Rc::new(owned);
+    let frame = Arc::new(owned);
     let normal_state = snapshot(input.id, 0.25);
     let rubble_state = snapshot(ObjectID(70_001), 0.5);
     let removed_state = snapshot(ObjectID(70_002), 0.75);

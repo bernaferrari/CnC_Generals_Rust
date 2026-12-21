@@ -7,7 +7,7 @@
 use super::*;
 use crate::presentation_frame::{PresentationFrame, UnitRenderInput};
 use game_client::core::PresentationSpecializedDrawSnapshot;
-use std::rc::Weak;
+use std::sync::Weak;
 
 pub(super) struct FrozenSpecializedDrawFrame {
     frame: Weak<PresentationFrame>,
@@ -17,14 +17,14 @@ pub(super) struct FrozenSpecializedDrawFrame {
 
 impl FrozenSpecializedDrawFrame {
     pub(super) fn capture<'a>(
-        frame: &Rc<PresentationFrame>,
+        frame: &Arc<PresentationFrame>,
         host_epoch: u64,
         snapshots: impl IntoIterator<Item = (u32, &'a PresentationSpecializedDrawSnapshot)>,
     ) -> Self {
         let mut snapshots = snapshots.into_iter().peekable();
         if snapshots.peek().is_none() {
             return Self {
-                frame: Rc::downgrade(frame),
+                frame: Arc::downgrade(frame),
                 host_epoch,
                 snapshots: HashMap::new(),
             };
@@ -44,7 +44,7 @@ impl FrozenSpecializedDrawFrame {
             )
             .collect();
         Self {
-            frame: Rc::downgrade(frame),
+            frame: Arc::downgrade(frame),
             host_epoch,
             snapshots: snapshots
                 .filter(|(id, _)| roster.contains(&ObjectID(*id)))
@@ -58,7 +58,7 @@ impl FrozenSpecializedDrawFrame {
     /// that replacement requires recapture from the explicitly driving client.
     pub(super) fn ensure_for_frame<'a, I>(
         bundle: &mut Option<Self>,
-        frame: &Rc<PresentationFrame>,
+        frame: &Arc<PresentationFrame>,
         host_epoch: u64,
         snapshots: impl FnOnce() -> I,
     ) -> bool
@@ -75,13 +75,13 @@ impl FrozenSpecializedDrawFrame {
         true
     }
 
-    fn matches(&self, frame: &Rc<PresentationFrame>) -> bool {
-        self.frame.ptr_eq(&Rc::downgrade(frame))
+    fn matches(&self, frame: &Arc<PresentationFrame>) -> bool {
+        self.frame.ptr_eq(&Arc::downgrade(frame))
     }
 
     pub(super) fn retain_for_frame(
         bundle: &mut Option<Self>,
-        frame: Option<&Rc<PresentationFrame>>,
+        frame: Option<&Arc<PresentationFrame>>,
     ) {
         if !bundle
             .as_ref()
@@ -95,7 +95,7 @@ impl FrozenSpecializedDrawFrame {
     /// the exact number of map lookups, independent of the object's mesh count.
     pub(super) fn apply_to_inputs(
         &self,
-        frame: &Rc<PresentationFrame>,
+        frame: &Arc<PresentationFrame>,
         inputs: &mut [UnitRenderInput],
     ) -> usize {
         if !self.matches(frame) {

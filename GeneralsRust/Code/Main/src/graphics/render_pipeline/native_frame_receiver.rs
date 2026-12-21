@@ -19,12 +19,6 @@ pub trait NativeFrameRenderReceiver {
         None
     }
 
-    fn actor_draw_candidate_is_current(
-        &self,
-        key: game_client::core::PresentationDirectDrawableBindingKey,
-        input: &crate::presentation_frame::UnitRenderInput,
-    ) -> Result<bool, String>;
-
     fn native_draw_candidates(
         &mut self,
     ) -> Result<Vec<game_client::core::game_client::NativeDrawCandidate>, String>;
@@ -33,13 +27,16 @@ pub trait NativeFrameRenderReceiver {
         receipt: &game_client::core::game_client::NativeAuxiliaryReceipt,
     ) -> Result<Option<game_client::core::game_client::NativeAuxiliaryDrawObservation>, String>;
 
+    /// Validate the world birth and Drawable generation together. A stale
+    /// candidate never reaches pose, materials or particle installation.
     fn observe_drawable_mesh(
         &self,
+        key: game_client::core::PresentationDirectDrawableBindingKey,
         input: &mut crate::presentation_frame::UnitRenderInput,
-    ) -> std::result::Result<NativeDrawableMeshObservation, String>;
+    ) -> std::result::Result<Option<NativeDrawableMeshObservation>, String>;
     fn receive_installed_state_particles(
         &mut self,
-        input: &crate::presentation_frame::UnitRenderInput,
+        key: game_client::core::PresentationDirectDrawableBindingKey,
         module_tag: &str,
         state_index: u32,
         rows: Option<&[generals_presentation::draw::InstalledStateParticleRow]>,

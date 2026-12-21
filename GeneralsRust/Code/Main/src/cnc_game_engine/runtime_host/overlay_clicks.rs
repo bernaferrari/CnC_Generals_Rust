@@ -229,7 +229,7 @@ impl CnCGameEngine {
                 }
             };
             self.apply_presentation_eva_alerts(&pres);
-            self.last_presentation_frame = Some(std::rc::Rc::new(pres));
+            self.last_presentation_frame = Some(std::sync::Arc::new(pres));
         }
         self.runtime_host_last_gameplay_cmd = if wnd_ok {
             format!("click_eva_ok_wnd_{action}")

@@ -31,8 +31,48 @@ const FRAME_SECONDS: f32 = generals_sim::time::LOGIC_FRAME_TIMESTEP;
 /// Ambient breeze scale: the script breeze is a lean in -1..1.
 const BREEZE_SPEED: f32 = 12.;
 
+/// Per-publication surface facts shared by terrain and particle draws.
+/// No entity lookup, terrain lock or weather query is needed to replay them.
+#[cfg(feature = "game_client")]
+#[derive(Default)]
+pub(crate) struct SurfaceDrawInputs {
+    pub(crate) shelters: crate::game_logic::game_logic::VisibleShelterHulls,
+    pub(crate) wings: Vec<generals_sim::airflow::WingWake>,
+    pub(crate) decks: Vec<[glam::Vec3; 4]>,
+    pub(crate) spray: Vec<game_client::effects::particle_renderer::SlideSpray>,
+    pub(crate) rain: Option<f32>,
+}
+
+#[cfg(feature = "game_client")]
+impl SurfaceDrawInputs {
+    pub(crate) fn capture(
+        &mut self,
+        frame: &PresentationFrame,
+        world: &crate::game_logic::GameLogic,
+    ) {
+        self.shelters = world.collect_visible_shelter_hulls(frame.visible_shelters());
+        self.wings.clear();
+        self.wings.extend(frame.wing_wakes());
+        self.decks.clear();
+        if let Ok(terrain) = world.world_services.terrain().read() {
+            self.decks
+                .extend(terrain.geometry().bridges.iter().filter_map(|bridge| {
+                    let b = bridge.get_bridge_info();
+                    (b.cur_damage_state != generals_sim::object::BodyDamageType::Rubble)
+                        .then_some([b.from_left, b.from_right, b.to_right, b.to_left])
+                }));
+        }
+        self.rain = world
+            .motion_rules
+            .enhanced()
+            .then(|| world.weather_state().rain_intensity());
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct WorldEnvironment {
+    #[cfg(feature = "game_client")]
+    pub(crate) surfaces: SurfaceDrawInputs,
     field: EnvironmentField,
     /// Enhanced presentation-only unified field; `None` until initialized in Enhanced mode.
     unified: Option<UnifiedWorldField>,

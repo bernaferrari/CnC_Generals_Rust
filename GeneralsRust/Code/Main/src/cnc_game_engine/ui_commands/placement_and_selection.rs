@@ -643,7 +643,7 @@ impl CnCGameEngine {
         if let Some(pres) = self
             .last_presentation_frame
             .as_mut()
-            .map(std::rc::Rc::make_mut)
+            .map(std::sync::Arc::make_mut)
         {
             let selected_set: std::collections::HashSet<_> = ids.iter().copied().collect();
             for o in &mut pres.objects {

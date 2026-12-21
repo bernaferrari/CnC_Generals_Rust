@@ -29,7 +29,7 @@ fn borrowed_filter_finishes_on_current_renderer_frame_and_peak_is_not_replayed()
     let graphics = GraphicsSystem::new(device, queue, color_format, depth_format).unwrap();
     let mut pipeline = RenderPipeline::initialize(engine.clone(), &graphics).unwrap();
     let mut logic = crate::game_logic::GameLogic::new();
-    let presentation = Rc::new(
+    let presentation = Arc::new(
         crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap(),
     );
     let mut filter = ViewFilterState::new();
@@ -41,7 +41,7 @@ fn borrowed_filter_finishes_on_current_renderer_frame_and_peak_is_not_replayed()
     let mut peaks = Vec::new();
     for logic_frame in 1..=13 {
         for offer in 0..4 {
-            pipeline.set_presentation_frame(Some(Rc::clone(&presentation)));
+            pipeline.set_presentation_frame(Some(Arc::clone(&presentation)));
             let resources = &mut pipeline.view_filter_resources;
             if logic_frame > 1 || offer > 0 {
                 assert!(

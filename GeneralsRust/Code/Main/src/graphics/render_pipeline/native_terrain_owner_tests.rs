@@ -33,7 +33,7 @@ fn installed_terrain_water_tracks_completed_frame_changes() {
         .unwrap();
     let mut logic = crate::game_logic::GameLogic::new();
     let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    let dry = Rc::new(frame.clone());
+    let dry = Arc::new(frame.clone());
     frame.world_env.water_areas.push(PresentationWaterArea {
         points: vec![
             [10., 10., 12.],
@@ -44,8 +44,8 @@ fn installed_terrain_water_tracks_completed_frame_changes() {
         is_river: false,
         river_start: 0,
     });
-    let wet = Rc::new(frame);
-    for (frame, has_water) in [(Rc::clone(&wet), true), (dry, false), (wet, true)] {
+    let wet = Arc::new(frame);
+    for (frame, has_water) in [(Arc::clone(&wet), true), (dry, false), (wet, true)] {
         render.set_presentation_frame(Some(frame));
         assert_eq!(
             render.native_terrain().unwrap().polygon_water_mesh_count() > 0,
@@ -357,7 +357,7 @@ fn terrain_shroud_draw_uses_frozen_border_levels_and_tint() {
     let device = graphics.device_arc();
     let queue = graphics.queue_arc();
     let paint = |render: &mut RenderPipeline, frame: Option<PresentationFrame>| {
-        render.set_presentation_frame(frame.map(Rc::new));
+        render.set_presentation_frame(frame.map(Arc::new));
         render.update_minimap_fow_texture().unwrap();
         terrain_shroud_pixels(render.native_terrain_mut().unwrap(), &device, &queue, false)
     };
@@ -784,7 +784,7 @@ End
         world_matrix,
         None,
     );
-    render.set_presentation_frame(Some(Rc::new(frame)));
+    render.set_presentation_frame(Some(Arc::new(frame)));
 
     // The rasterizer covers whole terrain cells. Simulate the off-white
     // compressed edge of ShadowI: clamping it outside the decal would

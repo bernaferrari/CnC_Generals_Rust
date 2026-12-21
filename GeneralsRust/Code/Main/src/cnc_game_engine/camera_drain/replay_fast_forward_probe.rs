@@ -1277,7 +1277,7 @@ fn actual_team_failure_stops_native_shell_and_fast_forward(engine: &mut CnCGameE
         "failed early first step cannot commit or run steps2-4"
     );
     match (&old_presentation, &engine.last_presentation_frame) {
-        (Some(old), Some(now)) => assert!(std::rc::Rc::ptr_eq(old, now)),
+        (Some(old), Some(now)) => assert!(std::sync::Arc::ptr_eq(old, now)),
         (None, None) => {}
         _ => panic!("failed step published a new presentation"),
     }

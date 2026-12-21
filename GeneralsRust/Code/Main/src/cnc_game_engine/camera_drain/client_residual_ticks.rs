@@ -80,7 +80,7 @@ impl CnCGameEngine {
                 logic.take_pending_movie();
             }
             if let Some(installed) = self.last_presentation_frame.as_mut() {
-                let installed = std::rc::Rc::make_mut(installed);
+                let installed = std::sync::Arc::make_mut(installed);
                 if installed.pending_movie.as_deref() == Some(name.as_str()) {
                     installed.pending_movie = None;
                 }
@@ -92,7 +92,7 @@ impl CnCGameEngine {
                 logic.take_pending_radar_movie();
             }
             if let Some(installed) = self.last_presentation_frame.as_mut() {
-                let installed = std::rc::Rc::make_mut(installed);
+                let installed = std::sync::Arc::make_mut(installed);
                 if installed.pending_radar_movie.as_deref() == Some(name.as_str()) {
                     installed.pending_radar_movie = None;
                 }

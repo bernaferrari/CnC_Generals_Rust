@@ -179,7 +179,7 @@ impl RenderPipeline {
     /// Provide full presentation snapshot for the next collect_render_items pass.
     pub fn set_presentation_frame(
         &mut self,
-        frame: Option<Rc<crate::presentation_frame::PresentationFrame>>,
+        frame: Option<Arc<crate::presentation_frame::PresentationFrame>>,
     ) {
         #[cfg(feature = "game_client")]
         if let (Some(terrain), Some(frame)) = (self.native_terrain.as_mut(), frame.as_ref()) {
@@ -237,7 +237,7 @@ impl RenderPipeline {
     #[cfg(feature = "game_client")]
     pub(crate) fn capture_specialized_draw_inputs(
         &mut self,
-        frame: &Rc<crate::presentation_frame::PresentationFrame>,
+        frame: &Arc<crate::presentation_frame::PresentationFrame>,
         client: &game_client::core::GameClient,
         host_epoch: u64,
     ) {
@@ -253,7 +253,7 @@ impl RenderPipeline {
     #[cfg(feature = "game_client")]
     pub(crate) fn ensure_specialized_draw_inputs(
         &mut self,
-        frame: &Rc<crate::presentation_frame::PresentationFrame>,
+        frame: &Arc<crate::presentation_frame::PresentationFrame>,
         client: &game_client::core::GameClient,
         host_epoch: u64,
     ) {
@@ -270,7 +270,7 @@ impl RenderPipeline {
     #[cfg(feature = "game_client")]
     pub(crate) fn capture_material_draw_inputs(
         &mut self,
-        frame: &Rc<crate::presentation_frame::PresentationFrame>,
+        frame: &Arc<crate::presentation_frame::PresentationFrame>,
         client: &game_client::core::GameClient,
         host_epoch: u64,
     ) {
@@ -392,25 +392,25 @@ impl RenderPipeline {
     #[inline]
     pub fn presentation_frame_handle(
         &self,
-    ) -> Option<Rc<crate::presentation_frame::PresentationFrame>> {
+    ) -> Option<Arc<crate::presentation_frame::PresentationFrame>> {
         self.presentation_frame.clone()
     }
 
     /// Diagnostic identity check: render/UI consumers retain one frozen roster.
     pub fn shares_presentation_frame(
         &self,
-        frame: &Rc<crate::presentation_frame::PresentationFrame>,
+        frame: &Arc<crate::presentation_frame::PresentationFrame>,
     ) -> bool {
         self.presentation_frame
             .as_ref()
-            .is_some_and(|installed| Rc::ptr_eq(installed, frame))
+            .is_some_and(|installed| Arc::ptr_eq(installed, frame))
     }
 
     #[inline]
     pub fn presentation_frame_mut(
         &mut self,
     ) -> Option<&mut crate::presentation_frame::PresentationFrame> {
-        self.presentation_frame.as_mut().map(Rc::make_mut)
+        self.presentation_frame.as_mut().map(Arc::make_mut)
     }
 
     #[cfg(feature = "game_client")]
@@ -480,18 +480,18 @@ mod presentation_handle_tests {
     #[test]
     fn presentation_handles_share_frozen_frame_and_mutation_detaches() {
         let mut logic = crate::game_logic::GameLogic::new();
-        let mut host: Rc<crate::presentation_frame::PresentationFrame> =
+        let mut host: Arc<crate::presentation_frame::PresentationFrame> =
             crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0)
                 .unwrap()
                 .into();
         let original_supplies = host.local_supplies;
         let renderer = host.clone();
         let ui = renderer.clone();
-        assert!(Rc::ptr_eq(&host, &renderer));
-        assert!(Rc::ptr_eq(&renderer, &ui));
-        Rc::make_mut(&mut host).local_supplies = original_supplies.wrapping_add(1);
-        assert!(!Rc::ptr_eq(&host, &renderer));
-        assert!(Rc::ptr_eq(&renderer, &ui));
+        assert!(Arc::ptr_eq(&host, &renderer));
+        assert!(Arc::ptr_eq(&renderer, &ui));
+        Arc::make_mut(&mut host).local_supplies = original_supplies.wrapping_add(1);
+        assert!(!Arc::ptr_eq(&host, &renderer));
+        assert!(Arc::ptr_eq(&renderer, &ui));
         assert_eq!(renderer.local_supplies, original_supplies);
         assert_eq!(ui.local_supplies, original_supplies);
         assert_eq!(host.local_supplies, original_supplies.wrapping_add(1));

@@ -10,22 +10,21 @@ use glam::{Vec2, Vec3};
 
 /// One spray source per side of the running gear for every presented
 /// vehicle whose contacts slide past their onset or skid under hard braking.
-pub(crate) fn slide_spray_sources(frame: &PresentationFrame, world: &GameLogic) -> Vec<SlideSpray> {
+pub(crate) fn capture(frame: &PresentationFrame, world: &GameLogic, sources: &mut Vec<SlideSpray>) {
+    sources.clear();
     let rules = world.motion_rules;
     if !rules.enhanced() || world.is_paused() {
-        return Vec::new();
+        return;
     }
     let surface = world.ground_surface.as_ref();
-    let mut sources = Vec::new();
     for o in &frame.objects {
         let Some(obj) = world.objects.get(&o.id) else { continue };
         let Some((slip, load)) = obj.contact_scrub(rules, surface) else { continue };
-        sources.extend(contacts(obj, slip, load));
+        contacts(obj, slip, load, sources);
     }
-    sources
 }
 
-fn contacts(obj: &crate::game_logic::Object, slip: Vec2, load: f32) -> Vec<SlideSpray> {
+fn contacts(obj: &crate::game_logic::Object, slip: Vec2, load: f32, sources: &mut Vec<SlideSpray>) {
     let p = obj.get_position();
     let dir = obj.unit_direction_vector_2d();
     let geometry = obj.geometry_info();
@@ -40,7 +39,7 @@ fn contacts(obj: &crate::game_logic::Object, slip: Vec2, load: f32) -> Vec<Slide
     let velocity = Vec2::new(obj.movement.velocity.x, obj.movement.velocity.z);
     let single = obj.loco_appearance == crate::game_logic::LocomotorAppearance::Motorcycle;
     let offsets: &[(Vec2, u32)] = if single { &[(Vec2::ZERO, 0)] } else { &[(side, 0), (-side, 1)] };
-    offsets
+    sources.extend(offsets
         .iter()
         .map(|&(offset, lane)| {
             let at = Vec2::new(p.x, p.z) + rear + offset;
@@ -54,8 +53,7 @@ fn contacts(obj: &crate::game_logic::Object, slip: Vec2, load: f32) -> Vec<Slide
                 in_water: false,
                 seed: obj.id.0.wrapping_mul(2).wrapping_add(lane),
             }
-        })
-        .collect()
+        }));
 }
 
 #[cfg(test)]
@@ -106,7 +104,16 @@ mod tests {
         assert!(slider(WheelsFour, ahead, false).contact_scrub(enhanced, Some(&mud)).is_none());
         // Each side of the running gear sprays; a motorcycle has one track.
         let unit = slider(Treads, sideways, false);
-        assert_eq!(contacts(&unit, slip, load).len(), 2);
-        assert_eq!(contacts(&slider(LocomotorAppearance::Motorcycle, sideways, false), slip, load).len(), 1);
+        let mut spray = Vec::new();
+        contacts(&unit, slip, load, &mut spray);
+        assert_eq!(spray.len(), 2);
+        spray.clear();
+        contacts(
+            &slider(LocomotorAppearance::Motorcycle, sideways, false),
+            slip,
+            load,
+            &mut spray,
+        );
+        assert_eq!(spray.len(), 1);
     }
 }

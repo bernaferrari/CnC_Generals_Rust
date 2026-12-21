@@ -257,9 +257,9 @@ impl PresentationFrame {
 
     /// Read-only view of `unit_render_inputs()`; inside an armed render the
     /// derivation runs once for every consumer of this frame.
-    pub fn unit_render_inputs_shared(&self) -> std::rc::Rc<Vec<UnitRenderInput>> {
+    pub fn unit_render_inputs_shared(&self) -> std::sync::Arc<Vec<UnitRenderInput>> {
         if !self.render_memo.is_armed() {
-            return std::rc::Rc::new(self.compute_unit_render_inputs());
+            return std::sync::Arc::new(self.compute_unit_render_inputs());
         }
         self.render_memo
             .unit_inputs(|| self.compute_unit_render_inputs())
@@ -282,6 +282,13 @@ impl PresentationFrame {
     }
 
     fn compute_unit_render_inputs(&self) -> Vec<UnitRenderInput> {
+        self.take_prepared()
+            .unwrap_or_else(|| self.build_unit_render_inputs())
+    }
+
+    /// Pure projection of a published frame. The worker never reads host or
+    /// drawable state, nor does it consult the render memo it is filling.
+    pub(super) fn build_unit_render_inputs(&self) -> Vec<UnitRenderInput> {
         // Wave 502: stealth mesh residual from frozen presentation only.
         // Skip passengers enclosed by their containers.
         // C++ StealthUpdate computes a viewer-relative look. Invisible
@@ -302,14 +309,14 @@ impl PresentationFrame {
                 && !self.local_viewer_hides_stealthed(object)
         };
         let make_input =
-            |object: &RenderableObject, prepared: Option<UnitRenderInput>| {
-                let mut input = prepared.unwrap_or_else(|| UnitRenderInput::from_renderable_with_environment(
+            |object: &RenderableObject| {
+                let mut input = UnitRenderInput::from_renderable_with_environment(
                     self.asset_owner.0.as_deref(),
                     object,
                     self.world_env.is_snow,
                     self.world_env.night_model_condition,
                     self.frame.0,
-                ));
+                );
                 input.object_pose = self.object_poses.get(&object.id).copied();
                 // The spectator camera has no player to signal camouflage to.
                 // Keep explicit script fades and actual visibility filtering.
@@ -433,12 +440,7 @@ impl PresentationFrame {
         }
 
         let mut inputs = Vec::with_capacity(self.objects.len().max(residents.len()));
-        let mut prepared = self.take_prepared().into_iter().peekable();
-        for (index, object) in self.objects.iter().enumerate() {
-            let staged = prepared.next_if(|(i, _)| *i == index).map(|(_, input)| input);
-            if object.drawable_hidden {
-                continue;
-            }
+        for object in self.drawable_objects() {
             if object.engine_bridged {
                 // RenderBridge owns this ID even if a host Drawable is resident.
                 if let Some((_, owned)) = residents.get_mut(&object.id) {
@@ -449,7 +451,7 @@ impl PresentationFrame {
             if !mesh_allowed(object, false) {
                 continue;
             }
-            let mut input = make_input(object, staged);
+            let mut input = make_input(object);
             if let Some((visual, owned)) = residents.get_mut(&object.id) {
                 if let Some(direct) = visual {
                     apply_direct(&mut input, direct);
@@ -469,7 +471,7 @@ impl PresentationFrame {
             }
             *owned = true;
 
-            let mut input = make_input(&direct.object, None);
+            let mut input = make_input(&direct.object);
             // Direct visual identity is frozen from immutable ThingTemplate /
             // committed disguise state, never mutable Object template bookkeeping.
             apply_direct(&mut input, direct);

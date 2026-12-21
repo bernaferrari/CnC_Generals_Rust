@@ -532,17 +532,14 @@ impl CnCGameEngine {
                     frame.observe_surface_motion(terrain);
                     terrain.present_surface_wakes(view, wakes, interpolation_alpha);
                     terrain.set_surface_cover(
-                        view, frame.wing_wakes(),
-                        frame.visible_shelters().filter_map(|id| self.game_logic.air_obstacle(id)),
+                        view,
+                        self.world_environment.surfaces.wings.iter().copied(),
+                        self.world_environment.surfaces.shelters.obstacles(),
                     );
-                    if terrain.needs_wind_shelter()
-                        && let Ok(world) = self.game_logic.world_services.terrain().read()
-                    {
-                        terrain.set_wind_shelter(world.geometry().bridges.iter().filter_map(|bridge| {
-                            let b = bridge.get_bridge_info();
-                            (b.cur_damage_state != generals_sim::object::BodyDamageType::Rubble)
-                                .then_some([b.from_left, b.from_right, b.to_right, b.to_left])
-                        }));
+                    if terrain.needs_wind_shelter() {
+                        terrain.set_wind_shelter(
+                            self.world_environment.surfaces.decks.iter().copied(),
+                        );
                     } else {
                         terrain.set_wind_shelter([]);
                     }
@@ -550,7 +547,7 @@ impl CnCGameEngine {
                     terrain.clear_surface_motion();
                     if let Some(frame) = surfaces {
                         terrain.set_foundations(frame.world_env.terrain_motion.frame,
-                            frame.visible_shelters().filter_map(|id| self.game_logic.air_obstacle(id)));
+                            self.world_environment.surfaces.shelters.obstacles());
                     }
                 }
                 self.render_pipeline.scene_projection(effects, projection_matrix, view_matrix)
@@ -607,14 +604,15 @@ impl CnCGameEngine {
                         // Resolve every visible shelter hull once per frame;
                         // the per-particle probe then tests swept hulls
                         // directly instead of walking the partition manager.
-                        let shelter_hulls = self.game_logic
-                            .collect_visible_shelter_hulls(scene.visible_shelters());
+                        let surfaces = &self.world_environment.surfaces;
                         let clear = |from: glam::Vec3, to: glam::Vec3| {
                             use glam::Vec3Swizzles;
                             grid.particle_drift_clear(&terrain, from, to)
-                                && shelter_hulls.airflow_clear(from.xzy(), to.xzy())
+                                && surfaces.shelters.airflow_clear(from.xzy(), to.xzy())
                         };
-                        let air = map.surface_airflow(wind).with_wings(scene.wing_wakes());
+                        let air = map
+                            .surface_airflow(wind)
+                            .with_wings(surfaces.wings.iter().copied());
                         let thermal = |pos: glam::Vec3| {
                             use glam::Vec3Swizzles;
                             self.world_environment.ground().thermal_in_column(pos.xzy(), || {
@@ -627,14 +625,14 @@ impl CnCGameEngine {
                             if wall(pos.x, pos.y) { return None; }
                             contact(pos).rotor_pickup(|| surface(pos))
                         });
-                        if self.game_logic.motion_rules.enhanced() {
+                        if let Some(rain) = surfaces.rain {
                             let ground = self.world_environment.ground();
                             let sample = |p: glam::Vec3| ground.sample_on(contact(p).receiver(), p.truncate());
                             frame.apply_ground_memory(
                                 &sample,
-                                self.game_logic.weather_state().rain_intensity(),
+                                rain,
                                 &self.collapse_dust.sources(scene.frame.0),
-                                &super::slide_spray::slide_spray_sources(scene, &self.game_logic),
+                                &surfaces.spray,
                             );
                             let lag = interpolation_alpha.map_or(0., |a| 1. - a);
                             frame.add_crash_breakup(&self.crash_breakup.sources(scene.frame.0, lag), &sample);

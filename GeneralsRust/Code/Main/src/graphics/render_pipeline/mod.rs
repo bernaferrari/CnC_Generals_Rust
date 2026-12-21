@@ -18,7 +18,6 @@ use anyhow::Result;
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use log::{debug, error, info, trace, warn};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::rc::Rc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -556,44 +555,27 @@ pub(super) fn frozen_direct_scene_candidate(
     })
 }
 
-/// Whether a Main-owned direct scene decision still describes the exact
-/// current frozen direct binding and a candidate which actually produced
-/// source geometry in this collection.
+/// Admit the exact identity once per collected candidate. At most one
+/// binding per ObjectID can match the current world's sidecar.
 #[inline]
-pub(super) fn frozen_direct_scene_decision_matches_current_binding(
+fn current_direct_candidate(
     sidecar: &HashMap<ObjectID, FrozenDirectDrawableShroudState>,
     host_epoch: Option<u64>,
-    candidates: &[FrozenDirectDrawableSceneCandidate],
-    decision: FrozenDirectDrawableSceneDecision,
+    candidate: &FrozenDirectDrawableSceneCandidate,
 ) -> bool {
-    if Some(decision.host_epoch) != host_epoch
-        || decision.host_epoch == 0
-        || decision.object_id.0 == 0
-        || decision.drawable_id == 0
-        || decision.binding_generation == 0
-    {
-        return false;
-    }
-
-    let Some(state) = sidecar.get(&decision.object_id) else {
-        return false;
-    };
-    if state.host_epoch != decision.host_epoch
-        || state.object_id != decision.object_id
-        || state.drawable_id != decision.drawable_id
-        || state.binding_generation != decision.binding_generation
-        || state.scene_effectively_hidden
-        || state.fully_obscured
-    {
-        return false;
-    }
-
-    candidates.iter().any(|candidate| {
-        candidate.host_epoch == decision.host_epoch
-            && candidate.object_id == decision.object_id
-            && candidate.drawable_id == decision.drawable_id
-            && candidate.binding_generation == decision.binding_generation
-    })
+    Some(candidate.host_epoch) == host_epoch
+        && candidate.host_epoch != 0
+        && candidate.object_id.0 != 0
+        && candidate.drawable_id != 0
+        && candidate.binding_generation != 0
+        && sidecar.get(&candidate.object_id).is_some_and(|state| {
+            state.host_epoch == candidate.host_epoch
+                && state.object_id == candidate.object_id
+                && state.drawable_id == candidate.drawable_id
+                && state.binding_generation == candidate.binding_generation
+                && !state.scene_effectively_hidden
+                && !state.fully_obscured
+        })
 }
 
 /// Check the direct scene result's self-contained C++ projected-pass rule.
@@ -632,74 +614,58 @@ pub(super) fn apply_frozen_direct_scene_decisions_to_render_items(
     candidates: &[FrozenDirectDrawableSceneCandidate],
     decisions: impl IntoIterator<Item = FrozenDirectDrawableSceneDecision>,
 ) {
-    type DirectBindingKey = (u64, ObjectID, u32, u64);
-
-    let mut accepted_by_binding =
-        HashMap::<DirectBindingKey, FrozenDirectDrawableSceneDecision>::new();
-    let mut ambiguous_bindings = HashSet::<DirectBindingKey>::new();
+    if candidates.is_empty() {
+        return;
+    }
+    enum Verdict {
+        Waiting,
+        Accepted(FrozenDirectDrawableSceneOutcome),
+        Conflict,
+    }
+    let mut ledger = game_engine::common::fast_hash::FxHashMap::with_capacity_and_hasher(
+        candidates.len(),
+        Default::default(),
+    );
+    for candidate in candidates {
+        if current_direct_candidate(sidecar, host_epoch, candidate) {
+            ledger.insert(candidate.object_id, (candidate, Verdict::Waiting));
+        }
+    }
     for decision in decisions {
-        if !frozen_direct_scene_decision_matches_current_binding(
-            sidecar, host_epoch, candidates, decision,
-        ) || !frozen_direct_scene_outcome_has_valid_pass_eligibility(decision.outcome)
+        let Some((candidate, verdict)) = ledger.get_mut(&decision.object_id) else { continue };
+        if candidate.host_epoch != decision.host_epoch
+            || candidate.drawable_id != decision.drawable_id
+            || candidate.binding_generation != decision.binding_generation
+            || !frozen_direct_scene_outcome_has_valid_pass_eligibility(decision.outcome)
         {
             continue;
         }
-
-        let binding_key = (
-            decision.host_epoch,
-            decision.object_id,
-            decision.drawable_id,
-            decision.binding_generation,
-        );
-        if let Some(previous) = accepted_by_binding.insert(binding_key, decision) {
-            if previous != decision {
-                ambiguous_bindings.insert(binding_key);
+        match verdict {
+            Verdict::Waiting => *verdict = Verdict::Accepted(decision.outcome),
+            Verdict::Accepted(previous) if *previous != decision.outcome => {
+                *verdict = Verdict::Conflict;
             }
+            _ => {}
         }
     }
-    for binding_key in ambiguous_bindings {
-        accepted_by_binding.remove(&binding_key);
-    }
 
-    // Current sidecar validation makes ObjectID a safe short-lived index only
-    // after the full binding key above has been accepted.
-    let accepted_by_object: HashMap<ObjectID, FrozenDirectDrawableSceneDecision> =
-        accepted_by_binding
-            .into_values()
-            .map(|decision| (decision.object_id, decision))
-            .collect();
-
-    render_items.retain(|item| {
-        let RenderItemOwner::Object(object_id) = item.owner else {
-            return true;
-        };
-        !matches!(
-            accepted_by_object
-                .get(&object_id)
-                .map(|decision| decision.outcome),
-            Some(FrozenDirectDrawableSceneOutcome::HiddenDirectDrawable)
-        )
+    render_items.retain_mut(|item| {
+        let RenderItemOwner::Object(id) = item.owner else { return true };
+        let Some((_, Verdict::Accepted(outcome))) = ledger.get(&id) else { return true };
+        match *outcome {
+            FrozenDirectDrawableSceneOutcome::HiddenDirectDrawable => false,
+            FrozenDirectDrawableSceneOutcome::RenderDrawable {
+                final_status,
+                pushes_projected_shroud_pass,
+            } => {
+                item.set_frozen_direct_scene_shroud(FrozenDirectSceneShroudRenderState {
+                    final_status,
+                    pushes_projected_shroud_pass,
+                });
+                true
+            }
+        }
     });
-
-    for item in render_items {
-        let RenderItemOwner::Object(object_id) = item.owner else {
-            continue;
-        };
-        let Some(decision) = accepted_by_object.get(&object_id) else {
-            continue;
-        };
-        let FrozenDirectDrawableSceneOutcome::RenderDrawable {
-            final_status,
-            pushes_projected_shroud_pass,
-        } = decision.outcome
-        else {
-            continue;
-        };
-        item.set_frozen_direct_scene_shroud(FrozenDirectSceneShroudRenderState {
-            final_status,
-            pushes_projected_shroud_pass,
-        });
-    }
 }
 
 /// Final camera after the synchronous filter postRender continuation.
@@ -831,7 +797,7 @@ pub struct RenderPipeline {
     /// Last actual WW3D Sync admitted by NativeDisplay; not a refresh clock.
     animation_sync_ms: u32,
     /// When set, collect_render_items prefers presentation-owned transforms/model keys.
-    presentation_frame: Option<Rc<crate::presentation_frame::PresentationFrame>>,
+    presentation_frame: Option<Arc<crate::presentation_frame::PresentationFrame>>,
     unit_preparation: crate::presentation_frame::render_worker::UnitPreparation,
     /// Frozen specialized module values bound to this exact immutable frame.
     #[cfg(feature = "game_client")]

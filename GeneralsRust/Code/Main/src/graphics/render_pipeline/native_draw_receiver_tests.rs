@@ -492,7 +492,7 @@ fn real_receiver_owns_constructor_dirty_setters_and_peer_reset_lifetimes_before_
     // its real Drawable still owns the saved HAnim and must serve a camera.
     a.add_object(Object::new(template(DRAW), ObjectId(99), Team::USA));
     a.objects.get_mut(&ID).unwrap().contained_by = Some(ObjectId(99));
-    let frame = Rc::new(PresentationFrame::try_build_from_logic(&mut a, 0).unwrap());
+    let frame = Arc::new(PresentationFrame::try_build_from_logic(&mut a, 0).unwrap());
     assert!(!frame.unit_render_inputs().iter().any(|unit| unit.id == ID));
     let reset = frame
         .native_resident_drawable_inputs()

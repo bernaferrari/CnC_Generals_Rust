@@ -33,24 +33,6 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
         Some(self.ground)
     }
 
-    fn actor_draw_candidate_is_current(
-        &self,
-        key: game_client::core::PresentationDirectDrawableBindingKey,
-        input: &crate::presentation_frame::UnitRenderInput,
-    ) -> std::result::Result<bool, String> {
-        if self.drawables.binding_key(key.host_epoch, key.object_id) != Some(key) {
-            return Ok(false);
-        }
-        let Some(object) = self.world.host_object(input.id) else {
-            return Ok(false);
-        };
-        let identity = input
-            .draw_playback_identity
-            .as_ref()
-            .ok_or("native actor candidate has no frozen birth")?;
-        Ok(self.world.matches_live_draw_playback_identity(object, identity))
-    }
-
     fn native_draw_candidates(
         &mut self,
     ) -> std::result::Result<Vec<game_client::core::game_client::NativeDrawCandidate>, String> {
@@ -72,27 +54,24 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
 
     fn observe_drawable_mesh(
         &self,
+        key: game_client::core::PresentationDirectDrawableBindingKey,
         input: &mut crate::presentation_frame::UnitRenderInput,
-    ) -> std::result::Result<NativeDrawableMeshObservation, String> {
-        if !input.drawable_shroud.lifetime.is_direct_host_object() {
-            return Ok(NativeDrawableMeshObservation::default());
+    ) -> std::result::Result<Option<NativeDrawableMeshObservation>, String> {
+        if key.host_epoch != self.host_epoch
+            || key.object_id != input.id.0
+            || self.drawables.binding_key(key.host_epoch, key.object_id) != Some(key)
+        {
+            return Ok(None);
         }
-
-        let identity = input
-            .draw_playback_identity
-            .as_ref()
-            .ok_or_else(|| "native draw instance has no frozen source birth".to_owned())?;
-        let object = self
-            .world
-            .host_object(input.id)
-            .ok_or_else(|| "native draw instance source is absent".to_owned())?;
+        let Some(object) = self.world.host_object(input.id) else { return Ok(None) };
+        let identity = input.draw_playback_identity.as_ref()
+            .ok_or("native actor candidate has no frozen birth")?;
         if !self.world.matches_live_draw_playback_identity(object, identity) {
-            return Err("native draw instance source belongs to another Object birth/world".into());
+            return Ok(None);
         }
-        let key = self
-            .drawables
-            .binding_key(self.host_epoch, input.id.0)
-            .ok_or_else(|| "native draw instance has no receiving Drawable binding".to_owned())?;
+        if !input.drawable_shroud.lifetime.is_direct_host_object() {
+            return Ok(Some(NativeDrawableMeshObservation::default()));
+        }
         let (instance, physics) = self
             .drawables
             .native_draw_mesh_pose(key)
@@ -108,25 +87,21 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
         } else {
             None
         };
-        Ok(NativeDrawableMeshObservation {
+        Ok(Some(NativeDrawableMeshObservation {
             instance: Some(instance),
             scene_light_tint,
-        })
+        }))
     }
 
     fn receive_installed_state_particles(
         &mut self,
-        input: &crate::presentation_frame::UnitRenderInput,
+        key: game_client::core::PresentationDirectDrawableBindingKey,
         module_tag: &str,
         state_index: u32,
         rows: Option<&[generals_presentation::draw::InstalledStateParticleRow]>,
     ) -> std::result::Result<bool, String> {
-        let Some(key) = self.drawables.binding_key(self.host_epoch, input.id.0) else {
-            return Ok(false);
-        };
-        if !self.actor_draw_candidate_is_current(key, input)? {
-            return Ok(false);
-        }
+        // The actor observation above admits this birth for one uninterrupted
+        // draw. The receiving particle owner rechecks the generation on write.
         self.drawables.receive_installed_state_particle_rows(
             key, module_tag, state_index, rows, self.logic_frame,
         )

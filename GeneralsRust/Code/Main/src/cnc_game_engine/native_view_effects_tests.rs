@@ -1670,7 +1670,7 @@ fn actual_tree_prop_render_collection_preserves_constructor_retirement_and_peer(
         );
         let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
         frame.fow_shell_bypass = true;
-        pipeline.set_presentation_frame(Some(std::rc::Rc::new(frame)));
+        pipeline.set_presentation_frame(Some(std::sync::Arc::new(frame)));
         let (installed, items) =
             pipeline.collect_native_retirement_acceptance_frame(&mut graphics, id.0);
         assert!(installed > 0, "the Drawable keeps its installed registration");
@@ -2141,7 +2141,7 @@ End
         } else {
             object.clear_under_construction_model_conditions();
         }
-        let frame = std::rc::Rc::new(PresentationFrame::try_build_from_logic(&mut world, 0).unwrap());
+        let frame = std::sync::Arc::new(PresentationFrame::try_build_from_logic(&mut world, 0).unwrap());
         let source = frame.native_resident_drawable_inputs().into_iter()
             .find(|source| source.id == ID).unwrap();
         let expected_destination = if bits == active { "ScaffoldModel" } else { "" };
