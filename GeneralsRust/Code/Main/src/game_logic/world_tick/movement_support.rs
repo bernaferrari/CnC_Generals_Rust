@@ -491,7 +491,12 @@ impl GameLogic {
                             // Use the same forward-only cursor for steering and
                             // waypoint consumption, including optimized links.
                             let movement = &mover.movement;
-                            let start = if self.motion_rules.enhanced() {
+                            // A fresh route still points at the origin. Let the
+                            // first projection establish the incoming leg before
+                            // ground_progress can advance it around corners.
+                            let start = if self.motion_rules.enhanced()
+                                && movement.path_cursor.previous().is_some()
+                            {
                                 let cursor = generals_sim::object::path_progression::ground_progress(
                                     &movement.path, movement.path_cursor, mover.get_position(),
                                 );

@@ -1761,22 +1761,16 @@ fn leftover_compute_quick_path_nodes_are_start_and_dest() {
 
 #[test]
 fn leftover_off_map_start_gate_matches_leftover_ai_path() {
-    use glam::Vec3 as Coord3D;
-    use gamelogic::object::unit::leftover_should_force_direct_path_for_off_map_start;
-    if let Ok(mut terrain) = gamelogic::terrain::get_terrain_logic().write() {
-        terrain.reset();
+    // AIUpdate.cpp:1663–1671 tests both points against the maximum
+    // authored boundary. Exercise the same predicate as the live grid,
+    // using an owned reset terrain instead of resetting the active match.
+    let mut terrain = gamelogic::terrain::TerrainLogic::new();
+    terrain.reset();
+    let extent = terrain.geometry().maximum_pathfind_extent();
+    let dest = Vec3::new(-50.0, -25.0, 9.0);
+    for start in [Vec3::new(-100.0, -100.0, 5.0), Vec3::new(0.0, 0.0, 5.0)] {
+        assert!(generals_sim::pathfinding::off_map_quick_path(&extent, start, dest));
     }
-    assert!(leftover_should_force_direct_path_for_off_map_start(
-        &Coord3D::new(-100.0, -100.0, 5.0),
-        &Coord3D::new(-50.0, -25.0, 9.0),
-    ));
-    // C++ W3DTerrainLogic::getMaximumPathfindExtent starts at zero and
-    // scans loaded boundaries. After reset there are none; Region3D uses
-    // strict bounds, so even the origin is outside that empty extent.
-    assert!(leftover_should_force_direct_path_for_off_map_start(
-        &Coord3D::new(0.0, 0.0, 5.0),
-        &Coord3D::new(-50.0, -25.0, 9.0),
-    ));
     let sys = PathfindingSystem::new(200.0, 200.0);
     assert!(
         sys.leftover_should_force_direct_path_for_off_map_start(
