@@ -502,6 +502,19 @@ client_random: &mut self.client_random,
             }
 
             // C++ InGameUI::updateAndDrawWorldAnimations (InGameUI.cpp:5323-5418).
+            let mut badges = Vec::new();
+            let zoom_scale = if world_anims.is_empty() {
+                1.0
+            } else {
+                with_tactical_view_ref(|view| {
+                    let zoom = view.zoom();
+                    if zoom > 0.0 {
+                        view.max_zoom() / zoom
+                    } else {
+                        1.0
+                    }
+                })
+            };
             for (animation, prepared) in world_anims.iter().zip(&prepared_animations) {
                 let Some(pos) = *prepared else {
                     continue;
@@ -514,14 +527,24 @@ client_random: &mut self.client_random,
                 else {
                     continue;
                 };
-                let zoom_scale = with_tactical_view_ref(|view| {
-                    let zoom = view.zoom();
-                    if zoom > 0.0 {
-                        view.max_zoom() / zoom
-                    } else {
-                        1.0
+                let owner = &mut self.owned_world_animations;
+                if owner.promotion_template.as_deref() == Some(animation.template.as_str()) {
+                    let Some(def) = owner.definitions.get(&animation.template) else { continue };
+                    let Some(image) = def.frames.iter().flatten()
+                        .find_map(|name| owner.images.find_image_by_name(name)) else { continue };
+                    if let Some((rect, opacity)) = world_animation_draw_geometry(
+                        screen.x as f32,
+                        screen.y as f32,
+                        image.get_image_width(),
+                        image.get_image_height(),
+                        zoom_scale,
+                        alpha,
+                    ) && opacity > 0.0
+                    {
+                        owner.group_promotion(&mut badges, animation, rect, def.period());
                     }
-                });
+                    continue;
+                }
                 self.owned_world_animations.draw(
                     animation,
                     screen.x as f32,
@@ -532,6 +555,8 @@ client_random: &mut self.client_random,
                     renderer,
                 );
             }
+            self.owned_world_animations
+                .draw_promotions(badges, zoom_scale, renderer);
 
             // C++ W3DMouse.cpp:565-567 / Mouse.cpp:963-1023 — tooltip after delay.
             if let Some(mouse) = self.subsystem_manager.input_mouse.as_mut() {

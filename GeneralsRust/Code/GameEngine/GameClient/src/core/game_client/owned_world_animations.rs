@@ -17,6 +17,7 @@ struct OwnedWorldAnimations {
     images: crate::display::image::ImageCollection,
     instances: std::collections::BTreeMap<u64, WorldAnimationPlayback>,
     host_epoch: Option<u64>,
+    promotion_template: Option<String>,
     paused: bool,
     logic_frame: u32,
 }
@@ -44,6 +45,7 @@ impl OwnedWorldAnimations {
             images: owned_images,
             instances: std::collections::BTreeMap::new(),
             host_epoch: None,
+            promotion_template: None,
             paused: false,
             logic_frame: 0,
         }
@@ -62,6 +64,7 @@ impl OwnedWorldAnimations {
     fn clear_runtime(&mut self) {
         self.instances.clear();
         self.host_epoch = None;
+        self.promotion_template = None;
         self.paused = false;
         self.logic_frame = 0;
     }
@@ -119,7 +122,9 @@ impl OwnedWorldAnimations {
                 state.expired = true;
                 return None;
             }
-            if event.rise != 0.0 {
+            // Project enhanced promotions at the original anchor. The group
+            // rises together after visibility and overlap are known.
+            if event.rise != 0.0 && self.promotion_template.as_deref() != Some(&event.template) {
                 state.position[2] += event.rise / 30.0;
             }
         }
@@ -188,16 +193,6 @@ impl OwnedWorldAnimations {
             return false;
         };
         let drawn = (|| {
-            if image.get_gpu_texture().is_none()
-                && image
-                    .create_gpu_texture(renderer.device(), renderer.queue())
-                    .is_err()
-            {
-                return false;
-            }
-            let Some(gpu) = image.get_gpu_texture() else {
-                return false;
-            };
             let Some((rect, alpha)) = world_animation_draw_geometry(
                 x,
                 y,
@@ -206,6 +201,16 @@ impl OwnedWorldAnimations {
                 zoom,
                 alpha,
             ) else {
+                return false;
+            };
+            if image.get_gpu_texture().is_none()
+                && image
+                    .create_gpu_texture(renderer.device(), renderer.queue())
+                    .is_err()
+            {
+                return false;
+            }
+            let Some(gpu) = image.get_gpu_texture() else {
                 return false;
             };
             let uv = image.get_uv();
@@ -220,7 +225,9 @@ impl OwnedWorldAnimations {
         })();
         // CPP draw submits the CURRENT image, then advances at most once.
         // Pause gates world expiry/rise, not Anim2D's own per-draw delay check.
-        state.after_draw(definition, now);
+        if self.promotion_template.as_deref() != Some(&event.template) {
+            state.after_draw(definition, now);
+        }
         drawn
     }
 }
@@ -287,6 +294,7 @@ struct WorldAnimationPlayback {
     position: [f32; 3],
     alpha: f32,
     expired: bool,
+    spin: PromotionSpin,
 }
 impl WorldAnimationPlayback {
     fn new(event: &game_engine::common::world_animation::WorldAnimationPresentation) -> Self {
@@ -302,6 +310,7 @@ impl WorldAnimationPlayback {
             position: event.position,
             alpha: 1.0,
             expired: false,
+            spin: PromotionSpin::new(event.spawn_frame),
         }
     }
     fn after_draw(&mut self, definition: &WorldAnimationDefinition, now: u32) {
@@ -372,7 +381,143 @@ impl WorldAnimationPlayback {
     }
 }
 
+/// A promotion can extend the remaining time, never enqueue another
+/// revolution. The turn containing the last gain counts as the first.
+#[derive(Debug, Clone, Copy)]
+struct PromotionSpin {
+    start: u32,
+    count: u32,
+}
+
+impl PromotionSpin {
+    fn new(start: u32) -> Self {
+        Self { start, count: 1 }
+    }
+
+    fn remaining(self, last: u32, now: u32, period: u32) -> u32 {
+        let turn_start = last - last.saturating_sub(self.start) % period;
+        turn_start
+            .saturating_add(period.saturating_mul(2))
+            .saturating_sub(now)
+    }
+}
+
+struct PromotionBadge<'a> {
+    event: &'a game_engine::common::world_animation::WorldAnimationPresentation,
+    rect: crate::gui::ui_renderer::UIRect,
+    spin: PromotionSpin,
+}
+
+impl OwnedWorldAnimations {
+    // Shroud and projection are checked before admission. Newest first:
+    // transfer the old phase and total to the latest birth, then retire
+    // the old playback so repeated snapshots never count it again.
+    fn group_promotion<'a>(
+        &mut self,
+        groups: &mut Vec<PromotionBadge<'a>>,
+        event: &'a game_engine::common::world_animation::WorldAnimationPresentation,
+        rect: crate::gui::ui_renderer::UIRect,
+        period: u32,
+    ) {
+        let Some(state) = self.instances.get_mut(&event.identity) else { return };
+        if state.expired || rect.width <= 0. || rect.height <= 0. {
+            return;
+        }
+        if state
+            .spin
+            .remaining(event.spawn_frame, self.logic_frame, period)
+            == 0
+        {
+            state.expired = true;
+            return;
+        }
+        for badge in groups.iter_mut() {
+            let other = badge.rect;
+            if rect.x < other.x + other.width
+                && other.x < rect.x + rect.width
+                && rect.y < other.y + other.height
+                && other.y < rect.y + rect.height
+            {
+                badge.spin.start = badge.spin.start.min(state.spin.start);
+                badge.spin.count = badge.spin.count.saturating_add(state.spin.count);
+                state.expired = true;
+                return;
+            }
+        }
+        groups.push(PromotionBadge {
+            event,
+            rect,
+            spin: state.spin,
+        });
+    }
+
+    fn draw_promotions(
+        &mut self,
+        groups: Vec<PromotionBadge<'_>>,
+        zoom: f32,
+        renderer: &mut crate::gui::ui_renderer::UIRenderer,
+    ) {
+        for PromotionBadge { event, mut rect, spin } in groups {
+            let Some(definition) = self.definitions.get(&event.template) else { continue };
+            let Some(state) = self.instances.get_mut(&event.identity) else { continue };
+            state.spin = spin;
+            let period = definition.period();
+            let age = self.logic_frame.saturating_sub(spin.start);
+            let remaining = spin.remaining(event.spawn_frame, self.logic_frame, period);
+            let alpha = state.alpha.min(remaining as f32 / 6.);
+            let index = (age % period) / u32::from(definition.delay.max(1));
+            state.current =
+                ((index + u32::from(event.initial_frame)) % definition.frames.len() as u32) as u16;
+            // Limit lift on long chains so the counter stays by its source.
+            rect.y -= rect.height * 0.30 * (age as f32 / period as f32).min(1.0);
+            if !self.draw(
+                event,
+                rect.x + rect.width * 0.5,
+                rect.y + rect.height * 0.5,
+                zoom,
+                alpha,
+                self.logic_frame,
+                renderer,
+            ) || spin.count < 2
+            {
+                continue;
+            }
+            let label = spin.count.to_string();
+            let size = (rect.height * 0.34).clamp(9.0, 22.0);
+            let at = glam::Vec2::new(rect.x + rect.width * 0.78, rect.y + rect.height * 0.56);
+            let shadow = [0.07, 0.04, 0.01, alpha];
+            let gold = [1.0, 0.92, 0.38, alpha];
+            let _ = renderer.draw_text_simple_named(
+                &label,
+                at + glam::Vec2::splat(1.5),
+                size,
+                shadow,
+                "Arial",
+                true,
+            );
+            let _ = renderer.draw_text_simple_named(&label, at, size, gold, "Arial", true);
+        }
+    }
+}
+
+impl WorldAnimationDefinition {
+    fn period(&self) -> u32 {
+        (self.frames.len() as u32)
+            .max(1)
+            .saturating_mul(u32::from(self.delay.max(1)))
+    }
+}
+
 impl GameClient {
+    /// The session selects its authored level-up template. Other world
+    /// animations (including pickups) retain independent playback.
+    pub fn set_grouped_promotion_template(&mut self, template: Option<&str>) {
+        let current = &mut self.owned_world_animations.promotion_template;
+        if current.as_deref() != template {
+            *current = template.map(str::to_owned);
+        }
+    }
+
     /// Admit the exact immutable template/image definitions captured for this
     /// application. Mutable GPU materialization stays local to this client.
     pub fn admit_owned_world_animations(
@@ -414,6 +559,69 @@ mod owned_world_animation_tests {
             .insert("SameName".into(), definition(count, 5, Anim2DMode::Loop));
         result
     }
+    #[test]
+    fn fifty_promotions_share_two_turns_and_repeated_draws_do_not_recount() {
+        use crate::gui::ui_renderer::UIRect;
+        let mut owner = owner(21);
+        owner.promotion_template = Some(event().template);
+        let mut events = (1..=50)
+            .map(|identity| Event {
+                identity,
+                spawn_frame: if identity == 1 { 100 } else { 113 },
+                ..event()
+            })
+            .collect::<Vec<_>>();
+        events.reverse();
+        for now in [113, 113, 119, 141, 142] {
+            owner.logic_frame = now;
+            let mut groups = Vec::new();
+            for e in &events {
+                if owner.prepare_draw(e, now).is_some() {
+                    let rect = UIRect::new(20. + (e.identity % 3) as f32, 40., 32., 32.);
+                    owner.group_promotion(&mut groups, e, rect, 21);
+                }
+            }
+            if now == 142 {
+                assert!(groups.is_empty());
+                continue;
+            }
+            assert_eq!(groups.len(), 1);
+            assert_eq!(groups[0].spin.count, 50);
+            assert_eq!(groups[0].spin.start, 100);
+            owner.instances.get_mut(&50).unwrap().spin = groups[0].spin;
+        }
+    }
+
+    #[test]
+    fn gain_during_second_turn_finishes_that_turn_and_one_more() {
+        let spin = PromotionSpin::new(100);
+        assert_eq!(spin.remaining(113, 113, 21), 8 + 21);
+        assert_eq!(spin.remaining(130, 130, 21), 12 + 21);
+        assert_eq!(spin.remaining(130, 163, 21), 0);
+        assert_eq!(spin.remaining(142, 142, 21), 42);
+    }
+
+    #[test]
+    fn distinct_promotion_anchors_keep_independent_counts() {
+        use crate::gui::ui_renderer::UIRect;
+        let mut owner = owner(21);
+        owner.logic_frame = 100;
+        let mut groups = Vec::new();
+        let events = [
+            event(),
+            Event {
+                identity: 2,
+                ..event()
+            },
+        ];
+        for (e, y) in events.iter().zip([40., 72.]) {
+            owner.prepare_draw(e, 100).unwrap();
+            owner.group_promotion(&mut groups, e, UIRect::new(20., y, 32., 32.), 21);
+        }
+        assert_eq!(groups.len(), 2);
+        assert!(groups.iter().all(|g| g.spin.count == 1));
+    }
+
     #[test]
     fn original_last_frame_zero_and_no_elapsed_catchup() {
         crate::test_support::ensure_ambient_host();

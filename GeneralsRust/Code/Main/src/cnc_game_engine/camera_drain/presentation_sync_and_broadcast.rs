@@ -623,6 +623,16 @@ impl CnCGameEngine {
                 .iter()
                 .map(|animation| animation.native())
                 .collect::<Vec<_>>();
+            self.game_client.set_grouped_promotion_template(
+                self.game_logic.motion_rules.enhanced().then_some(
+                    self.game_logic
+                        .session_view
+                        .definitions
+                        .rules
+                        .animation_name
+                        .as_str(),
+                ),
+            );
             self.game_client.apply_presentation_world_anims(
                 self.host_direct_visual_world_epoch,
                 pres.frame.0,
