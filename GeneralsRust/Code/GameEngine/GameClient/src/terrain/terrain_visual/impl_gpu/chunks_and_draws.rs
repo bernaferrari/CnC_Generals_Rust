@@ -41,24 +41,27 @@ fn align_dirty_span(span: DirtyByteSpan, buffer_len: usize) -> Option<DirtyByteS
 
 /// Deterministically align, sort, and coalesce overlapping or adjacent byte spans.
 fn coalesce_dirty_spans(spans: &mut Vec<DirtyByteSpan>, buffer_len: usize) {
-    let mut aligned: Vec<DirtyByteSpan> = spans
-        .drain(..)
-        .filter_map(|span| align_dirty_span(span, buffer_len))
-        .collect();
-    if aligned.is_empty() {
-        return;
-    }
-    aligned.sort_unstable_by_key(|span| (span.start, span.end));
-    let mut current = aligned[0];
-    for next in aligned.into_iter().skip(1) {
-        if next.start <= current.end {
-            current.end = current.end.max(next.end);
-        } else {
-            spans.push(current);
-            current = next;
+    spans.retain_mut(|span| {
+        let Some(aligned) = align_dirty_span(*span, buffer_len) else {
+            return false;
+        };
+        *span = aligned;
+        true
+    });
+    spans.sort_unstable_by_key(|span| span.start);
+    merge_upload_ranges(spans, 0);
+}
+
+/// Sorted ranges refer to the same complete CPU snapshot. Re-uploading a
+/// short unchanged gap avoids a staging allocation and GPU copy per island.
+fn merge_upload_ranges(spans: &mut Vec<DirtyByteSpan>, gap: usize) {
+    spans.dedup_by(|next, current| {
+        if next.start > current.end.saturating_add(gap) {
+            return false;
         }
-    }
-    spans.push(current);
+        current.end = current.end.max(next.end);
+        true
+    });
 }
 
 /// Compute the byte span for columns `[start_col, end_col)` within one row.
@@ -238,13 +241,16 @@ fn rebake_chunk_lights_localized(
     let mode = ChunkLightMode::for_scene(mesh.light_bounds.as_ref(), lights);
     let mut bytes_written = 0usize;
     if mode != mesh.light_mode || mode == ChunkLightMode::PossiblyLit {
-        let spans = update_light_runs_dirty_spans(
+        let mut spans = update_light_runs_dirty_spans(
             &mut mesh.light_runs,
             &mut mesh.vertices,
             &mesh.static_colors,
             lights,
         );
         if !spans.is_empty() && mesh.vertex_buffer.usage().contains(wgpu::BufferUsages::COPY_DST) {
+            // A moving light often touches alternating triangle corners.
+            // Keep widely separated patches independent of one another.
+            merge_upload_ranges(&mut spans, 2048);
             bytes_written = flush_dirty_byte_spans(
                 queue,
                 &mesh.vertex_buffer,
@@ -1974,6 +1980,30 @@ mod chunk_buffer_update_tests {
         assert_eq!(partial_row_byte_span(0, 64, 6, 4, 4), None);
         assert_eq!(partial_row_byte_span(1, 16, 2, 5, 4), None);
         assert_eq!(partial_row_byte_span(usize::MAX, 16, 0, 1, 4), None);
+    }
+
+    #[test]
+    fn light_upload_batches_copy_the_same_bytes_and_skip_distant_gaps() {
+        let mut spans = vec![
+            DirtyByteSpan { start: 0, end: 4 },
+            DirtyByteSpan { start: 12, end: 20 },
+            DirtyByteSpan { start: 28, end: 32 },
+            DirtyByteSpan { start: 44, end: 48 },
+        ];
+        let mut snapshot = [0u8; 48];
+        for range in &spans {
+            snapshot[range.start..range.end].fill(1);
+        }
+        merge_upload_ranges(&mut spans, 8);
+        assert_eq!(spans, [
+            DirtyByteSpan { start: 0, end: 32 },
+            DirtyByteSpan { start: 44, end: 48 },
+        ]);
+        let mut uploaded = [0u8; 48];
+        for range in spans {
+            uploaded[range.start..range.end].copy_from_slice(&snapshot[range.start..range.end]);
+        }
+        assert_eq!(uploaded, snapshot);
     }
 
     #[test]

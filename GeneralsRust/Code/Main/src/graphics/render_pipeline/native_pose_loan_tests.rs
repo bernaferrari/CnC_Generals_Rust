@@ -22,7 +22,7 @@ fn admitted(identity: LiveDrawPlaybackIdentity) -> ObjectVisualState {
         native_instance_scale: Some(1.0),
         native_condition_supported: true,
         installed_draw_pose: InstalledDrawObject::NoRenderObject,
-        native_pending_condition: Some(crate::assets::AuthoredDrawModel::default()),
+        native_pending_condition: Some(crate::assets::AuthoredDrawModel::default().into()),
         ..Default::default()
     }
 }

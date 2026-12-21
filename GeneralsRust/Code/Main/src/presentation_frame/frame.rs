@@ -620,11 +620,11 @@ impl PresentationFrame {
                 } else {
                     None
                 };
-                if let Some(color) = tint {
+                if let Some(color) = tint && object.team_color != color {
                     object.team_color = color;
                 }
             }
-            if reduce_motion {
+            if reduce_motion && (object.selection_flash_remaining != 0 || object.selection_flash_color.is_some()) {
                 object.selection_flash_remaining = 0;
                 object.selection_flash_color = None;
             }

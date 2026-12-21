@@ -362,6 +362,25 @@ impl PartitionManager {
         self.pending_cell_updates.contains(&id)
     }
 
+    /// Reject a disjoint contact using only the compact cell row. The extra
+    /// 0.02 covers sub-threshold position drift beyond the exact test's 0.01.
+    /// A pending move or resize makes the cached circle unreliable.
+    #[inline]
+    pub(super) fn may_reach_occupant(
+        &self,
+        center: glam::Vec3,
+        radius: f32,
+        occupant: &CellOccupant,
+    ) -> bool {
+        let dx = center.x - occupant.x;
+        let dz = center.z - occupant.z;
+        let reach = radius + occupant.contact_radius + 0.01 + 0.02;
+        if dx * dx + dz * dz > reach * reach {
+            return self.is_pending_cell_update(occupant.id);
+        }
+        true
+    }
+
     /// Iterate every occupied cell (dense row-major, then overflow) exactly
     /// for consumers whose result is order-independent after their own sort.
     pub(super) fn for_each_occupied_cell<'a>(&'a self, mut visit: impl FnMut((i32, i32), &'a [CellOccupant])) {
@@ -860,12 +879,12 @@ impl PartitionManager {
         from: glam::Vec3,
         to: glam::Vec3,
         radius: f32,
-        mut visit: impl FnMut(u32),
+        mut visit: impl FnMut(&CellOccupant),
     ) {
         self.for_each_swept_segment_cell(from, to, radius, |cx, cz| {
             if let Some(occupants) = self.cell_slice(cx, cz) {
                 for occupant in occupants {
-                    visit(occupant.id);
+                    visit(occupant);
                 }
             }
         });
@@ -1536,8 +1555,8 @@ mod tests {
             let radius = 8.0 + (t * 3.0) % 24.0;
             let mut visited = std::collections::HashSet::new();
             let mut visited_cells = std::collections::HashSet::new();
-            pm.visit_swept_segment_candidates(from, to, radius, |id| {
-                visited.insert(id);
+            pm.visit_swept_segment_candidates(from, to, radius, |row| {
+                visited.insert(row.id);
             });
             pm.for_each_swept_segment_cell(from, to, radius, |cx, cz| {
                 visited_cells.insert((cx, cz));
@@ -1675,13 +1694,18 @@ mod tests {
         // real contact (distance 1.5 < reach 1.0 + 1.0 + 0.01 + 0.02); with
         // the stale entry pose at x = 5.0 it would have falsely rejected.
         let other = occupants.iter().find(|o| o.id == 2).expect("unit 2 occupant");
-        let dx = 6.5 - other.x;
-        let dz = 5.0 - other.z;
-        let reach = 1.0 + other.contact_radius + 0.01 + 0.02;
-        assert!(
-            dx * dx + dz * dz <= reach * reach,
-            "pre-rejection must not drop the real contact"
-        );
+        assert!(pm.may_reach_occupant(glam::Vec3::new(6.5, 0., 5.), 1., other));
+    }
+
+    #[test]
+    fn stale_or_near_contact_always_reaches_the_exact_test() {
+        let mut pm = PartitionManager::new();
+        let birth = std::sync::Arc::new(());
+        let row = CellOccupant::of(7, 10., 0., HostPartitionFootprint::small_circle(1.));
+        assert!(!pm.may_reach_occupant(glam::Vec3::ZERO, 1., &row));
+        assert!(pm.may_reach_occupant(glam::Vec3::new(7.976, 0., 0.), 1., &row));
+        pm.attach_receiving_identity_for_test(7, &birth);
+        assert!(pm.may_reach_occupant(glam::Vec3::ZERO, 1., &row));
     }
 
     #[test]

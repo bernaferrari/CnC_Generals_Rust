@@ -893,6 +893,15 @@ fn modern_display_preferences_style_retained_models_without_identifying_disguise
         .create_object("RetainedUnit", Team::China, glam::Vec3::ONE)
         .unwrap();
     let mut snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    let row = snap.objects.iter().find(|o| o.id == id).unwrap();
+    let direct = &snap.direct_host_drawables.iter().find(|d| d.object.id == id).unwrap().object;
+    assert!(std::ptr::eq(&**row, &**direct));
+    let mut edited = row.clone();
+    edited.status_tint = [0.5; 3];
+    assert!(std::ptr::eq(&*edited, &**row));
+    edited.position.x += 10.0;
+    assert_ne!(edited.position, direct.position);
+    assert_eq!(row.position, direct.position);
     snap.objects.retain(|o| o.id != id);
     let direct = snap
         .direct_host_drawables

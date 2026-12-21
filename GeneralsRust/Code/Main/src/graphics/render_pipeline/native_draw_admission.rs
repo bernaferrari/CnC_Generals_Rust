@@ -1,5 +1,5 @@
 //! Synchronous native Drawable mutations admitted to the existing RenderObj owner.
-use super::installed_draw_pose::InstalledDrawObject;
+use super::installed_draw_pose::{DrawCondition, InstalledDrawObject};
 use super::native_draw_source::NativeDrawSource;
 use super::*;
 use game_client::core::game_client::PresentationDrawableMutation;
@@ -418,7 +418,7 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
                     return;
                 };
                 let world = Mat4::from_cols_array_2d(&initial_transform.elements).transpose();
-                for model in models.iter() {
+                for (position, model) in models.iter().enumerate() {
                     let index = model.module_index;
                     let state = self
                         .drawable_visual_states
@@ -436,7 +436,7 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
                         source.mesh_scale.is_finite().then_some(source.mesh_scale);
                     state.native_condition_bits = Some(0);
                     state.native_drawable_transform = world;
-                    state.native_pending_condition = Some(model.clone());
+                    state.native_pending_condition = Some(DrawCondition::at(&models, position));
                     self.install_native_condition_for_owner(owner, index, world, sync_ms, graphics);
                 }
             }
@@ -507,12 +507,12 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
                     }
                     return;
                 };
-                for model in models.iter() {
+                for (position, model) in models.iter().enumerate() {
                     let state = self
                         .drawable_visual_states
                         .entry((owner, model.module_index))
                         .or_default();
-                    state.mark_native_condition(bits, model);
+                    state.mark_native_condition(bits, || DrawCondition::at(&models, position));
                 }
                 let fully_supported = self
                     .drawable_visual_states
@@ -858,15 +858,15 @@ impl ObjectVisualState {
     pub(super) fn mark_native_condition(
         &mut self,
         bits: u128,
-        selected: &crate::assets::AuthoredDrawModel,
+        select: impl FnOnce() -> DrawCondition,
     ) {
         if self.native_condition_bits != Some(bits) || !self.native_condition_supported {
             self.native_condition_bits = Some(bits);
-            self.native_pending_condition = Some(selected.clone());
+            self.native_pending_condition = Some(select());
         }
     }
 
-    fn take_native_condition_to_install(&mut self) -> Option<crate::assets::AuthoredDrawModel> {
+    fn take_native_condition_to_install(&mut self) -> Option<DrawCondition> {
         let selected = self.native_pending_condition.take()?;
         if self.native_instance_scale.is_none() {
             // The previous condition is no longer admitted. When supported
@@ -890,6 +890,22 @@ mod condition_recovery_tests {
     use super::*;
 
     #[test]
+    fn retained_condition_uses_its_row_after_selection_eviction() {
+        let rows: Arc<[_]> = [3, 8].map(|module_index| crate::assets::AuthoredDrawModel {
+            module_index,
+            model_key: format!("Draw{module_index}"),
+            ..Default::default()
+        }).into();
+        let second = DrawCondition::at(&rows, 1);
+        assert!(std::ptr::eq(&*second, &rows[1]));
+        assert_ne!(second, DrawCondition::at(&rows, 0));
+        let retained = second.clone();
+        drop(rows);
+        assert!(std::ptr::eq(&*second, &*retained));
+        assert_eq!(retained.model_key, "Draw8");
+    }
+
+    #[test]
     fn unsupported_source_then_same_bits_requeues_actual_native_condition() {
         let previous = crate::assets::AuthoredDrawModel {
             model_key: "ModelA".into(),
@@ -903,13 +919,13 @@ mod condition_recovery_tests {
             native_instance_scale: Some(1.0),
             native_condition_supported: true,
             native_condition_bits: Some(0),
-            native_selected_condition: Some(previous),
+            native_selected_condition: Some(previous.into()),
             installed_draw_pose: InstalledDrawObject::NoRenderObject,
             ..Default::default()
         };
         let peer = state.clone();
         state.native_instance_scale = None;
-        state.mark_native_condition(1, &next);
+        state.mark_native_condition(1, || next.clone().into());
         assert!(state.take_native_condition_to_install().is_none());
         assert!(!state.native_condition_supported);
         assert!(matches!(
@@ -920,8 +936,8 @@ mod condition_recovery_tests {
         state.native_instance_scale = Some(1.0);
         // Main's actual GameClient observer emits ConditionsMarked every sync.
         // No bit change, recreation, or alternate camera is needed to recover.
-        state.mark_native_condition(1, &next);
-        assert_eq!(state.take_native_condition_to_install(), Some(next));
+        state.mark_native_condition(1, || next.clone().into());
+        assert_eq!(state.take_native_condition_to_install().as_deref(), Some(&next));
         assert!(
             !state.native_condition_supported,
             "asset install still must complete"

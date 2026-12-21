@@ -230,15 +230,45 @@ fn default_terrain_decal_none() -> u8 {
 
 /// One renderable object as seen after a completed logic step.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct RenderableObject {
+    // The gameplay row and the direct Drawable observe the same snapshot at
+    // publication. Retained Drawables and accessibility edits can later diverge.
+    data: std::sync::Arc<RenderableObjectData>,
+    /// Ephemeral client sample; durable envelope bytes remain in DrawableXferPersist.
+    #[serde(skip)]
+    pub(crate) status_tint: [f32; 3],
+}
+
+impl From<RenderableObjectData> for RenderableObject {
+    fn from(data: RenderableObjectData) -> Self {
+        Self { data: std::sync::Arc::new(data), status_tint: [0.0; 3] }
+    }
+}
+
+impl std::ops::Deref for RenderableObject {
+    type Target = RenderableObjectData;
+
+    fn deref(&self) -> &Self::Target {
+        &self.data
+    }
+}
+
+impl std::ops::DerefMut for RenderableObject {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        std::sync::Arc::make_mut(&mut self.data)
+    }
+}
+
+/// Immutable on the normal display path. Preserve the original wire fields.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename = "RenderableObject")]
+pub struct RenderableObjectData {
     /// Actual receiving condition table, retained through diagnostic overlays.
     /// Runtime-only content is rebound by building a frame from its session.
     #[serde(skip)]
     pub(crate) receiving_draw_models:
         Option<std::sync::Arc<crate::game_logic::thing::ReceivingDrawModels>>,
-    /// Ephemeral client sample; durable envelope bytes remain in DrawableXferPersist.
-    #[serde(skip)]
-    pub(crate) status_tint: [f32; 3],
     /// Runtime-only handle to this Main world's drawable playback state.
     /// Serialized/frozen replay records do not retain live completion targets.
     #[serde(skip, default)]

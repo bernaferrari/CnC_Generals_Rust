@@ -1078,9 +1078,8 @@ impl PresentationFrame {
                     .unwrap_or_default()
             };
             let geom = obj.geometry_info();
-            let renderable = RenderableObject {
+            let renderable = RenderableObject::from(RenderableObjectData {
                 receiving_draw_models: template.receiving_draw_models(),
-                status_tint: [0.0; 3],
                 draw_playback_identity: Some(draw_identity),
                 id: obj.id,
                 template_name: obj.template_name.clone(),
@@ -1625,7 +1624,7 @@ impl PresentationFrame {
                     obj.drawable_explicit_opacity
                 },
                 camo_heat_vision_opacity: obj.pending_second_material_pass().unwrap_or(0.0),
-            };
+            });
             if renderable.drawable_hidden {
                 objects.push(renderable);
                 continue;

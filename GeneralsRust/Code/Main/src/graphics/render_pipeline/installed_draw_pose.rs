@@ -4,6 +4,43 @@
 //! returned explicitly until the corresponding native lifecycle is connected.
 use super::*;
 
+/// W3DModelDraw::setModelState keeps a pointer to the selected module row.
+/// Keep the immutable selection alive across cache eviction. A module's
+/// authored index may be sparse, so store its position in this selection.
+#[derive(Clone, Debug)]
+pub(super) struct DrawCondition {
+    rows: Arc<[crate::assets::AuthoredDrawModel]>,
+    position: usize,
+}
+
+impl DrawCondition {
+    pub(super) fn at(rows: &Arc<[crate::assets::AuthoredDrawModel]>, position: usize) -> Self {
+        debug_assert!(position < rows.len());
+        Self { rows: Arc::clone(rows), position }
+    }
+}
+
+impl From<crate::assets::AuthoredDrawModel> for DrawCondition {
+    fn from(model: crate::assets::AuthoredDrawModel) -> Self {
+        Self { rows: Arc::new([model]), position: 0 }
+    }
+}
+
+impl std::ops::Deref for DrawCondition {
+    type Target = crate::assets::AuthoredDrawModel;
+
+    fn deref(&self) -> &Self::Target {
+        &self.rows[self.position]
+    }
+}
+
+impl PartialEq for DrawCondition {
+    fn eq(&self, other: &Self) -> bool {
+        (self.position == other.position && Arc::ptr_eq(&self.rows, &other.rows))
+            || **self == **other
+    }
+}
+
 /// Unified renderer-local state for a single `(ObjectId, Draw-module)`.
 /// Animation may be absent while recoil remains meaningful: a selected Draw
 /// state with no HAnim is bind pose, not an instruction to lose a real gun
@@ -14,8 +51,8 @@ pub(super) struct ObjectVisualState {
     pub native_instance_scale: Option<f32>,
     pub native_condition_supported: bool,
     pub native_condition_bits: Option<u128>,
-    pub native_pending_condition: Option<crate::assets::AuthoredDrawModel>,
-    pub native_selected_condition: Option<crate::assets::AuthoredDrawModel>,
+    pub native_pending_condition: Option<DrawCondition>,
+    pub native_selected_condition: Option<DrawCondition>,
     pub native_drawable_transform: Mat4,
     pub native_transform_revision: Option<u64>,
     pub native_host_identity: Option<crate::assets::LiveDrawPlaybackIdentity>,

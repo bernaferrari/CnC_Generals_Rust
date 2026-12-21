@@ -43,7 +43,7 @@ impl RenderPipeline {
         let mut records = Vec::new();
         {
             let mut poses = self.borrow_native_installed_poses();
-            for model in selected.iter() {
+            for (position, model) in selected.iter().enumerate() {
                 let index = model.module_index;
                 let state = poses
                     .drawable_visual_states
@@ -51,7 +51,9 @@ impl RenderPipeline {
                     .ok_or_else(|| {
                         anyhow::anyhow!("auxiliary Draw module missing from constructor roster")
                     })?;
-                state.mark_native_condition(observation.condition_bits, model);
+                state.mark_native_condition(observation.condition_bits, || {
+                    super::installed_draw_pose::DrawCondition::at(&selected, position)
+                });
                 poses.install_native_condition_for_owner(owner, index, world, sync, graphics);
                 let state = poses
                     .drawable_visual_states

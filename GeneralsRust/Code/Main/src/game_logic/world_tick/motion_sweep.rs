@@ -586,12 +586,17 @@ impl GameLogic {
         // the box's diagonal corner slack is shed, and long diagonal sweeps
         // visit O(length) cells instead of O(length^2).
         let capsule_radius = size + margin;
-        self.partition_manager.visit_swept_segment_candidates(from, to, capsule_radius, |id| {
+        let partition = &self.partition_manager;
+        partition.visit_swept_segment_candidates(from, to, capsule_radius, |occupant| {
+            let id = occupant.id;
             if seen[id as usize & 63].replace(id) == Some(id) {
                 return;
             }
             let id = ObjectId(id);
             if Some(id) == owner || id == o.id || o.ignored_obstacle_id == Some(id) {
+                return;
+            }
+            if !partition.may_reach_occupant(bounds.position, bounds.radius, occupant) {
                 return;
             }
             let Some(other) = self.objects.get(&id) else {
