@@ -76,6 +76,38 @@ mod tests {
     }
 
     #[test]
+    fn a_single_push_in_a_forest_only_streams_its_visible_mover() {
+        crate::test_support::ensure_ambient_host();
+        let mut forest = W3DTreeBuffer::new();
+        forest.set_bounds(TreeRegion2D::new(Vec2::ZERO, Vec2::splat(2048.)));
+        for id in 0..1024 {
+            forest.add_tree(id, Vec3::new(id as f32, 1., 0.), 1., 0., 0.,
+                TreeModuleData { model_name: "Fir".into(), texture_name: "FirT".into(),
+                    frames_to_move_outward: 4, frames_to_move_inward: 4, ..Default::default() },
+                TreeSphere { center: Vec3::ZERO, radius: 1. }).unwrap();
+        }
+        forest.cull_trees(Vec3::Y, |bounds| bounds.center.x < 32.);
+        assert_eq!(forest.visible_trees.as_ref().unwrap().len(), 32);
+        for tree in &mut forest.trees { tree.buffer_ndx = 0; }
+        forest.tick_cpu(false, |_| panic!("stationary trees need no shroud"));
+        assert!(forest.motion_trees.is_empty());
+        for id in [900, 7] {
+            forest.push_aside_tree(id, Vec3::ZERO, Vec2::X, 123, 8);
+        }
+        forest.tick_cpu(false, |_| unreachable!());
+        assert_eq!(forest.pending_vertex_update_trees, [7]);
+        assert_eq!(forest.trees[900].push_aside, 0.25);
+        forest.tick_cpu(true, |_| unreachable!());
+        assert_eq!(forest.pending_vertex_update_trees, [7]);
+        forest.cull_trees(Vec3::Y, |bounds| bounds.center.x > 800.);
+        forest.tick_cpu(false, |_| unreachable!());
+        assert_eq!(forest.pending_vertex_update_trees, [900]);
+        for _ in 0..8 { forest.tick_cpu(false, |_| unreachable!()); }
+        assert!(forest.motion_trees.is_empty());
+        assert!(forest.pending_vertex_update_trees.is_empty());
+    }
+
+    #[test]
     fn hard_diagonal_impact_cannot_spring_the_tree_upright() {
         crate::test_support::ensure_ambient_host();
         let root = Vec3::new(1400., 850., 33.);
@@ -90,7 +122,7 @@ mod tests {
         };
         buffer.add_tree(7, root, 1., 0., 0., data,
             TreeSphere { center: Vec3::ZERO, radius: 2. }).unwrap();
-        let tree = &mut buffer.trees[0];
+        let tree = buffer.tree_mut(0).unwrap();
         tree.topple_state = W3DToppleState::Falling;
         tree.topple_direction = Vec3::ONE.normalize();
         tree.angular_velocity = 2.;
@@ -124,7 +156,7 @@ mod tests {
             };
             buffer.add_tree(7, root, 1., 0., 0., data,
                 TreeSphere { center: Vec3::ZERO, radius: 2. }).unwrap();
-            let tree = &mut buffer.trees[0];
+            let tree = buffer.tree_mut(0).unwrap();
             tree.topple_state = W3DToppleState::Falling;
             tree.topple_direction = Vec3::X;
             tree.angular_velocity = 0.1;
@@ -161,7 +193,7 @@ mod tests {
         let root = Vec3::splat(10.);
         buffer.add_tree(7, root, 1., 0., 0., data,
             TreeSphere { center: Vec3::ZERO, radius: 2. }).unwrap();
-        let tree = &mut buffer.trees[0];
+        let tree = buffer.tree_mut(0).unwrap();
         tree.topple_state = W3DToppleState::Falling;
         tree.topple_direction = Vec3::Y;
         tree.angular_velocity = ANGULAR_LIMIT * 0.6;
@@ -202,7 +234,7 @@ mod tests {
         };
         buffer.add_tree(7, root, 1., 0., 0., data,
             TreeSphere { center: Vec3::ZERO, radius: 2. }).unwrap();
-        let tree = &mut buffer.trees[0];
+        let tree = buffer.tree_mut(0).unwrap();
         tree.topple_state = W3DToppleState::Falling;
         tree.topple_direction = Vec3::Y;
         tree.visible = true;
@@ -303,7 +335,7 @@ mod tests {
         let original = buffer.cpu_vertices().to_vec();
         let indices = buffer.cpu_indices().to_vec();
         {
-            let tree = &mut buffer.trees[0];
+            let tree = buffer.tree_mut(0).unwrap();
             tree.push_aside = 0.5;
             tree.push_aside_delta = 0.1;
             tree.push_aside_sin = 1.0;
@@ -327,7 +359,7 @@ mod tests {
         }
 
         buffer.trees[0].push_aside = 0.2;
-        buffer.trees[0].push_aside_delta = -0.3;
+        buffer.tree_mut(0).unwrap().push_aside_delta = -0.3;
         let mut enhanced = buffer.clone();
         let mut timed = enhanced.begin_timed_cpu_draw(1, false);
         assert!(enhanced.advance_cpu_draw(&mut timed, |_| TreeShroudStatus::Clear).is_none());

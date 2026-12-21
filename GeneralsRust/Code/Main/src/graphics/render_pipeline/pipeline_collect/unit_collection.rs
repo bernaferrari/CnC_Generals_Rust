@@ -75,44 +75,17 @@ impl RenderPipeline {
             self.prepare_pending_client_drawable_restore_for_frame(frame);
         }
 
-        let visual_plans: Vec<crate::presentation_frame::FrozenWeaponVisualDispatchPlan> =
-            presentation
-                .as_ref()
-                .map(|frame| {
-                    frame
-                        .events
-                        .iter()
-                        .filter_map(|event| match event {
-                            crate::presentation_frame::PresentationEvent::WeaponDischarged {
-                                visual_plan,
-                                ..
-                            } => visual_plan.clone().filter(|plan| plan.is_valid()),
-                            _ => None,
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-        // Retain all weapon fire-starts once per frame before any object's
-        // animation advance inspects recoil state; per-object retention of the
-        // same plans is an exact no-op thanks to the discharge-sequence guard.
-        if !visual_plans.is_empty() {
-            super::super::pipeline_drawable_state::retain_fire_starts_from_plans(
-                &mut self.native_draw_world.drawable_visual_states,
-                &visual_plans,
-            );
-        }
-        // Group valid plan indices by discharge source so each object scans
-        // only its own plans instead of the full slice.
-        let mut visual_plan_indices_by_source: game_engine::common::fast_hash::FxHashMap<
-            crate::game_logic::ObjectId,
-            Vec<usize>,
-        > = game_engine::common::fast_hash::FxHashMap::default();
-        for (index, plan) in visual_plans.iter().enumerate() {
-            visual_plan_indices_by_source
-                .entry(plan.discharge.source)
-                .or_default()
-                .push(index);
-        }
+        let shots = pipeline_drawable_state::index_fire_starts(
+            &mut self.native_draw_world.drawable_visual_states,
+            presentation.iter().flat_map(|frame| &frame.events).filter_map(|event| {
+                match event {
+                    crate::presentation_frame::PresentationEvent::WeaponDischarged {
+                        visual_plan, ..
+                    } => visual_plan.as_ref(),
+                    _ => None,
+                }
+            }),
+        );
         let mut frame_binding_cache =
             super::super::pipeline_drawable_state::FrameAnimationBindingCache::default();
         let mut frame_topology_cache =
@@ -312,6 +285,13 @@ impl RenderPipeline {
                 Candidate::Mesh(index) => index,
                 #[cfg(feature = "game_client")]
                 Candidate::NativeActor(index, key) => {
+                    let identity = unit_inputs[index].draw_playback_identity.as_ref()
+                        .ok_or_else(|| anyhow::anyhow!("native actor candidate has no frozen birth"))?;
+                    if !native_draw_world::matches_actor_binding(
+                        &self.native_draw_world.native_drawable_lifetimes, identity, key,
+                    ) {
+                        continue;
+                    }
                     let Some(observation) = native_receiver
                         .as_deref()
                         .expect("native candidate requires native source")
@@ -654,8 +634,7 @@ impl RenderPipeline {
                                     draw_model,
                                     u.draw_animation_completion_target(draw_module_index),
                                     pending_client_drawable_restore,
-                                    &visual_plans,
-                                    Some(visual_plan_indices_by_source.get(&object_id).map_or(&[][..], Vec::as_slice)),
+                                    shots.get(&object_id).map_or(&[], Vec::as_slice),
                                     &mut frame_binding_cache,
                                     &mut frame_topology_cache,
                                 );

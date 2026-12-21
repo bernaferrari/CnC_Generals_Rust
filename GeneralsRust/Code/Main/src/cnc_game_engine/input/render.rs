@@ -74,19 +74,21 @@ impl CnCGameEngine {
     pub fn render(&mut self) -> Result<()> {
         #[cfg(target_os = "macos")]
         self.ww3d.lock().wait_for_window_submit();
-        // One render sees one frozen frame: its per-frame derivations are
-        // computed once for every consumer, never across renders.
-        if let Some(frame) = self.render_pipeline.presentation_frame() {
-            frame.arm_render_memo();
+        // A normal draw has one shared publication. During boot the pipeline
+        // can still hold a previous frame. Retire exactly the frames we armed,
+        // even if setup replaces one or a later GPU pass fails.
+        let published = self.last_presentation_frame.clone();
+        if let Some(frame) = &published {
+            self.render_pipeline.prepare_published_units(frame);
         }
-        if let Some(frame) = self.last_presentation_frame.as_deref() {
+        let previous = self.render_pipeline.presentation_frame_handle().filter(|installed| {
+            published.as_ref().is_none_or(|frame| !Arc::ptr_eq(installed, frame))
+        });
+        for frame in published.iter().chain(&previous) {
             frame.arm_render_memo();
         }
         let result = self.render_frozen_frame();
-        if let Some(frame) = self.render_pipeline.presentation_frame() {
-            frame.disarm_render_memo();
-        }
-        if let Some(frame) = self.last_presentation_frame.as_deref() {
+        for frame in published.iter().chain(&previous) {
             frame.disarm_render_memo();
         }
         result
@@ -171,23 +173,11 @@ impl CnCGameEngine {
         if let Some(path) = &capture_shell_backdrop {
             self.ww3d.lock().make_screenshot(path);
         }
-        let (use_shadow_decals, occluded_luminance) = if skip_world_scene {
-            (false, None)
-        } else {
-            let settings = self
-                .game_logic
-                .world_services
-                .common()
-                .system
-                .runtime_global_data
-                .read();
-            (
-                settings.writable.use_shadow_decals,
-                (settings.enable_behind_building_markers
-                    && self.game_logic.show_behind_building_markers())
-                    .then_some(settings.occluded_luminance_scale),
-            )
-        };
+        self.host_ensure_presentation_frame_for_render()
+            .map_err(anyhow::Error::msg)?;
+        let (use_shadow_decals, occluded_luminance) = self.last_presentation_frame.as_deref()
+            .filter(|_| !skip_world_scene)
+            .map_or((false, None), |frame| (frame.use_shadow_decals, frame.occluded_luminance));
         #[cfg(feature = "game_client")]
         {
             let waypoints = self.game_client.in_game_ui_subsystem()
@@ -251,16 +241,7 @@ impl CnCGameEngine {
                 render_call, skip_world_scene, self.current_state
             );
         }
-        // The display owner already committed camera/view/projection before
-        // native CPU Draw. GPU collection consumes those exact matrices.
-        // Full presentation snapshot for render collect (transforms/model/selection/health).
-        // Boot/Menu residual: if no frame yet, freeze one from host logic so execute
-        // never dual-reads live GameLogic (immutable presentation boundary).
-        // Wave 590: boot/render presentation seed via helper.
-        self.host_ensure_presentation_frame_for_render()
-            .map_err(anyhow::Error::msg)?;
-        self.render_pipeline
-            .set_presentation_frame(self.last_presentation_frame.clone());
+        self.render_pipeline.begin_presentation_draw(self.last_presentation_frame.as_ref());
         // Use the presentation deadline between fixed ticks. Legacy hosts
         // retain the explicit -interpolate accumulator path.
         let phase = self.render_limit.alpha();
@@ -610,31 +591,15 @@ impl CnCGameEngine {
             }
         }
         #[cfg(feature = "game_client")]
-        let render_result = {
+        let (render_result, feedback) = {
             let world_bounds = self.presentation_world_bounds();
-            // This operation owns GameLogic for its entire render continuation.
-            // The only Client callback evaluates shroud outcomes; it cannot
-            // create/remove/rebind a Drawable or change this camera's slave name.
-            // Capture current source/association facts, never a previous pose.
-            let slave_source = self
-                .game_logic
-                .session_view
-                .camera
-                .camera_slave_mode
-                .as_ref()
-                .map(|mode| {
-                    self.game_logic
-                        .owned_named_script_object(&mode.thing_template_name, None)
-                        .map(|id| {
-                            self.game_logic
-                                .current_native_slave_source(id, self.current_player_id)
-                        })
-                        .transpose()
-                })
-                .transpose()
-                .map_err(anyhow::Error::msg)?
-                .flatten();
-            let slave_binding_key = slave_source.as_ref().and_then(|source| {
+            // The frame supplies the camera attachment's identity. Only the
+            // matching client binding is eligible to supply a current pose.
+            let slave_source = self.last_presentation_frame.as_deref()
+                .and_then(|frame| frame.camera_attachment.as_ref())
+                .map(|source| source.as_ref().map_err(|reason| anyhow::Error::msg(*reason)))
+                .transpose()?;
+            let slave_binding_key = slave_source.and_then(|source| {
                 self.game_client
                     .presentation_direct_drawable_state(
                         self.host_direct_visual_world_epoch,
@@ -726,18 +691,16 @@ impl CnCGameEngine {
                 };
             let mut receiver = super::native_frame_receiver::NativeFrameReceiver {
                 ground: self.world_environment.ground(),
-                audio: super::native_audio_effects::NativeAudioService::receiving(
-                    &mut self.subsystem_manager,
-                ),
-                world: &mut self.game_logic,
+                view: &mut self.game_logic.session_view,
+                terrain: self.game_logic.world_services.terrain(),
+                shroud: self.last_presentation_frame.as_deref().map(|frame| frame.fow_grid()),
+                feedback: Default::default(),
                 drawables: scene_drawables,
                 look_at_modes: &mut self.look_at_modes,
                 world_bounds,
                 slave_source,
                 slave_binding_key,
                 host_epoch: self.host_direct_visual_world_epoch,
-                local_player_id: self.current_player_id,
-                assets: self.application_assets.as_ref(),
                 logic_frame: presentation_logic_frame,
                 use_shadow_decals,
             };
@@ -759,10 +722,12 @@ impl CnCGameEngine {
                 presentation_logic_frame,
                 Some(&mut ui_overlay),
             );
-            result
+            (result, receiver.feedback)
         };
         #[cfg(feature = "game_client")]
         {
+            // Consume exactly once, even if a later GPU pass failed after the draw advanced.
+            self.apply_native_frame_feedback(feedback);
             render_result?;
         }
         #[cfg(not(feature = "game_client"))]

@@ -131,6 +131,8 @@ pub struct UnitRenderInput {
     /// Send-safe object/world identity frozen from the source host Drawable.
     /// Mutable transition playback belongs to the receiving RenderPipeline.
     pub(crate) draw_playback_identity: Option<crate::assets::LiveDrawPlaybackIdentity>,
+    #[cfg(feature = "game_client")]
+    pub(crate) native_emp_update: bool,
     pub(crate) draw_animation_completion_targets:
         Vec<crate::assets::LiveDrawAnimationCompletionTarget>,
     /// Local transform completed once by the driving visual owner. Matrix
@@ -455,6 +457,8 @@ impl UnitRenderInput {
             model_key,
             draw_models,
             draw_playback_identity: ro.draw_playback_identity.clone(),
+            #[cfg(feature = "game_client")]
+            native_emp_update: ro.native_emp_update,
             draw_animation_completion_targets: Vec::new(),
             physics_visual_local: None,
             object_pose: None,

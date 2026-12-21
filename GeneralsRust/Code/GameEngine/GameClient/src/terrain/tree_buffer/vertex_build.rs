@@ -19,33 +19,35 @@ impl W3DTreeBuffer {
 
         let tex_w = self.texture_width.max(1) as f32;
         let tex_h = self.texture_height.max(1) as f32;
-        let mut cur_tree = 0usize;
-        let num_trees = self.trees.len();
+        let visible = self.visible_trees.as_deref();
+        let num_trees = visible.map_or(self.trees.len(), <[usize]>::len);
+        let mut slot = 0usize;
 
         for b_ndx in 0..MAX_BUFFERS {
             self.cur_num_tree_vertices[b_ndx] = 0;
             self.cur_num_tree_indices[b_ndx] = 0;
-            if cur_tree >= num_trees {
+            if slot >= num_trees {
                 break;
             }
 
-            while cur_tree < num_trees {
+            while slot < num_trees {
+                let cur_tree = visible.map_or(slot, |indices| indices[slot]);
                 let type_idx = self.trees[cur_tree].tree_type;
                 if type_idx < 0 {
-                    cur_tree += 1;
+                    slot += 1;
                     continue;
                 }
                 if !self.trees[cur_tree].visible {
-                    cur_tree += 1;
+                    slot += 1;
                     continue;
                 }
                 let type_idx = type_idx as usize;
                 let Some(tree_type) = self.tree_types.get(type_idx) else {
-                    cur_tree += 1;
+                    slot += 1;
                     continue;
                 };
                 let Some(mesh) = tree_type.mesh.as_ref() else {
-                    cur_tree += 1;
+                    slot += 1;
                     continue;
                 };
 
@@ -191,7 +193,7 @@ impl W3DTreeBuffer {
                     self.cur_num_tree_indices[b_ndx] += 3;
                 }
 
-                cur_tree += 1;
+                slot += 1;
             }
         }
     }
@@ -243,7 +245,13 @@ impl W3DTreeBuffer {
 
     /// Update the admitted mover ranges using C++ `updateVertexBuffer`.
     pub(super) fn update_moving_tree_vertex_ranges(&mut self) -> Vec<TreeVertexRangeUpdate> {
-        let mut updates = Vec::with_capacity(self.pending_vertex_update_trees.len());
+        // Relief, landing and bending may touch the same tree this tick.
+        let pending = &mut self.pending_vertex_update_trees;
+        if !pending.is_sorted() {
+            pending.sort_unstable();
+        }
+        pending.dedup();
+        let mut updates = Vec::with_capacity(pending.len());
         for pending_index in 0..self.pending_vertex_update_trees.len() {
             let tree_index = self.pending_vertex_update_trees[pending_index];
             let Some(tree) = self.trees.get(tree_index) else {
@@ -272,7 +280,7 @@ impl W3DTreeBuffer {
             {
                 continue;
             }
-            self.any_push_changed = true;
+            // Uploading an observed pose does not dirty the following draw.
             let darkening = 1.0 - tree_type.data.darkening * tree.push_aside;
             let dynamic_vertices = self.cpu_vertices[first_vertex..end_vertex]
                 .iter_mut()
@@ -362,6 +370,7 @@ impl W3DTreeBuffer {
         self.trees[index].angular_velocity = topple_speed * data.initial_velocity_percent;
         self.trees[index].angular_acceleration = topple_speed * data.initial_accel_percent;
         self.trees[index].topple_state = W3DToppleState::Falling;
+        self.motion_trees.insert(index);
         self.active_falls.push(index);
         self.trees[index].options = options;
         if let Some(fx_name) = data.topple_fx.clone() {

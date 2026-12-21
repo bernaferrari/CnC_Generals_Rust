@@ -455,34 +455,17 @@ pub type FrameAnimationBindingCache = game_engine::common::fast_hash::FxHashMap<
     game_engine::common::fast_hash::FxHashMap<String, crate::assets::W3dAnimationBinding>,
 >;
 
-pub(crate) fn retain_fire_starts_from_plans(
-    drawable_visual_states: &mut native_draw_world::DrawableVisualStates,
-    plans: &[crate::presentation_frame::FrozenWeaponVisualDispatchPlan],
-) {
-    retain_fire_starts_from_plan_indices(drawable_visual_states, plans, None)
-}
+type Shot = crate::presentation_frame::FrozenWeaponVisualDispatchPlan;
 
-pub(crate) fn retain_fire_starts_from_plan_indices(
+/// Admit each discharge once, in event order, including culled emitters. The
+/// per-source lists borrow the original snapshot through the entire draw.
+pub(super) fn index_fire_starts<'a>(
     drawable_visual_states: &mut native_draw_world::DrawableVisualStates,
-    plans: &[crate::presentation_frame::FrozenWeaponVisualDispatchPlan],
-    plan_indices: Option<&[usize]>,
-) {
-    match plan_indices {
-        Some(indices) => {
-            retain_fire_starts_impl(drawable_visual_states, indices.iter().map(|&i| &plans[i]))
-        }
-        None => retain_fire_starts_impl(drawable_visual_states, plans.iter()),
-    }
-}
-
-fn retain_fire_starts_impl<'a>(
-    drawable_visual_states: &mut native_draw_world::DrawableVisualStates,
-    iter: impl Iterator<Item = &'a crate::presentation_frame::FrozenWeaponVisualDispatchPlan>,
-) {
-    for plan in iter {
-        if !plan.is_valid() {
-            continue;
-        }
+    plans: impl Iterator<Item = &'a Shot>,
+) -> game_engine::common::fast_hash::FxHashMap<crate::game_logic::ObjectId, Vec<&'a Shot>> {
+    let mut by_source = game_engine::common::fast_hash::FxHashMap::default();
+    for plan in plans.filter(|plan| plan.is_valid()) {
+        by_source.entry(plan.discharge.source).or_insert_with(Vec::new).push(plan);
         for target in &plan.targets {
             if !target.starts_recoil_or_muzzle {
                 continue;
@@ -514,40 +497,11 @@ fn retain_fire_starts_impl<'a>(
             state.last_seen_weapon_discharge_sequence = plan.discharge.sequence;
         }
     }
+    by_source
 }
 
-#[allow(clippy::too_many_arguments)]
-fn discharges_from_valid_plan_indices(
-    plans: &[crate::presentation_frame::FrozenWeaponVisualDispatchPlan],
-    object_id: crate::game_logic::ObjectId,
-    draw_module_index: u32,
-    source_template_name: &str,
-    draw_model: &crate::assets::AuthoredDrawModel,
-    plan_indices: Option<&[usize]>,
-) -> (
-    Vec<(u8, u8, u64)>,
-    Option<crate::presentation_frame::FrozenWeaponVisualImpulse>,
-) {
-    match plan_indices {
-        Some(indices) => discharges_impl(
-            indices.iter().map(|&i| &plans[i]),
-            object_id,
-            draw_module_index,
-            source_template_name,
-            draw_model,
-        ),
-        None => discharges_impl(
-            plans.iter(),
-            object_id,
-            draw_module_index,
-            source_template_name,
-            draw_model,
-        ),
-    }
-}
-
-fn discharges_impl<'a>(
-    iter: impl Iterator<Item = &'a crate::presentation_frame::FrozenWeaponVisualDispatchPlan>,
+fn module_discharges(
+    plans: &[&Shot],
     object_id: crate::game_logic::ObjectId,
     draw_module_index: u32,
     source_template_name: &str,
@@ -558,10 +512,8 @@ fn discharges_impl<'a>(
 ) {
     let mut discharges = Vec::new();
     let mut impulse = None;
-    for plan in iter {
-        if !plan.is_valid() || plan.discharge.source != object_id {
-            continue;
-        }
+    for plan in plans {
+        debug_assert_eq!(plan.discharge.source, object_id);
         let Some(target_index) = plan
             .targets
             .iter()
@@ -888,8 +840,7 @@ impl RenderPipeline {
         draw_model: &crate::assets::AuthoredDrawModel,
         completion_target: Option<&crate::assets::LiveDrawAnimationCompletionTarget>,
         pending_restore: Option<ClientDrawableStateSnapshot>,
-        visual_plans: &[crate::presentation_frame::FrozenWeaponVisualDispatchPlan],
-        visual_plan_indices: Option<&[usize]>,
+        visual_plans: &[&Shot],
         frame_binding_cache: &mut FrameAnimationBindingCache,
         frame_topology_cache: &mut FrameWeaponTopologyCache,
     ) -> (
@@ -907,11 +858,6 @@ impl RenderPipeline {
             );
             return (None, 0.0, Vec::new());
         };
-        retain_fire_starts_from_plan_indices(
-            &mut self.native_draw_world.drawable_visual_states,
-            visual_plans,
-            visual_plan_indices,
-        );
         let key = (NativeDrawOwnerId::Actor(object_id.0), draw_module_index);
         let state = self
             .native_draw_world
@@ -977,13 +923,12 @@ impl RenderPipeline {
                 state.last_seen_weapon_discharge_sequence = sequence;
             }
         }
-        let (discharges, loco_impulse) = discharges_from_valid_plan_indices(
+        let (discharges, loco_impulse) = module_discharges(
             visual_plans,
             object_id,
             draw_module_index,
             source_template_name,
             draw_model,
-            visual_plan_indices,
         );
         if let Some(impulse) = loco_impulse {
             state.loco_acceleration_pitch_rate += impulse.loco_pitch_delta();
@@ -1670,7 +1615,8 @@ End
         };
         assert!(plan.is_valid());
         let mut states = std::collections::BTreeMap::new();
-        retain_fire_starts_from_plans(&mut states, &[plan]);
+        let shots = index_fire_starts(&mut states, std::iter::once(&plan));
+        assert!(std::ptr::eq(shots[&plan.discharge.source][0], &plan));
         let state = states
             .get(&(crate::assets::NativeDrawOwnerId::Actor(41), 2))
             .expect("retained visual state");

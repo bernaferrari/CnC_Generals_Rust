@@ -1044,6 +1044,8 @@ impl PresentationFrame {
             let mut renderable = RenderableObject::from(RenderableObjectData {
                 receiving_draw_models: template.receiving_draw_models(),
                 draw_playback_identity: Some(draw_identity),
+                #[cfg(feature = "game_client")]
+                native_emp_update: obj.has_native_emp_update(),
                 id: obj.id,
                 template_name: obj.template_name.clone(),
                 has_flame_weapon: (0..3).any(|slot| {
@@ -2395,7 +2397,23 @@ impl PresentationFrame {
             fx_sound_names.insert(template_name.clone(), sounds);
         }
         let (beacons, new_beacons) = crate::command_executor::freeze_host_beacon_positions(logic);
+        let (use_shadow_decals, occluded_luminance) = {
+            let settings = logic.world_services.common().system.runtime_global_data.read();
+            (
+                settings.writable.use_shadow_decals,
+                (settings.enable_behind_building_markers && logic.show_behind_building_markers())
+                    .then_some(settings.occluded_luminance_scale),
+            )
+        };
+        #[cfg(feature = "game_client")]
+        let camera_attachment = logic.session_view.camera.camera_slave_mode.as_ref()
+            .and_then(|mode| logic.owned_named_script_object(&mode.thing_template_name, None))
+            .map(|id| logic.current_native_slave_source(id, local_player_id));
         let mut frame = Self {
+            use_shadow_decals,
+            occluded_luminance,
+            #[cfg(feature = "game_client")]
+            camera_attachment,
             asset_owner: PresentationAssetOwner(application_assets),
             health_bars: Default::default(),
             high_contrast: false,

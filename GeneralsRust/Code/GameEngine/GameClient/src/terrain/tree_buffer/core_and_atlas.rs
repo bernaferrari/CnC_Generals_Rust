@@ -26,6 +26,9 @@ impl W3DTreeBuffer {
             last_sway_frame: None,
             last_motion_frame: None,
             simulation_frame: None,
+            visible_trees: Some(Vec::new()),
+            sampled_relief: None,
+            motion_trees: Default::default(),
             active_falls: Vec::new(),
             pending_landings: Vec::new(),
             cur_sway_offset: [0.0; MAX_SWAY_TYPES],
@@ -60,7 +63,13 @@ impl W3DTreeBuffer {
     }
 
     pub fn tree_mut(&mut self, index: usize) -> Option<&mut TreeEntry> {
-        self.trees.get_mut(index)
+        let tree = self.trees.get_mut(index)?;
+        // A raw edit may change either visibility or motion. Reclassify on
+        // the next walk, including externally restored poses.
+        self.visible_trees = None;
+        self.sampled_relief = None;
+        self.motion_trees.insert(index);
+        Some(tree)
     }
 
     pub fn tree_types(&self) -> &[TreeTypeInfo] {
@@ -79,7 +88,10 @@ impl W3DTreeBuffer {
         &self,
         enhanced: bool,
     ) -> impl Iterator<Item = (TreeDecalCaster, Vec3)> + '_ {
-        self.trees.iter().filter_map(move |tree| {
+        let visible = self.visible_trees.as_deref();
+        let count = visible.map_or(self.trees.len(), <[usize]>::len);
+        (0..count).filter_map(move |i| {
+            let tree = &self.trees[visible.map_or(i, |indices| indices[i])];
             if !tree.visible {
                 return None;
             }
@@ -146,21 +158,63 @@ impl W3DTreeBuffer {
         changed
     }
 
+    /// A field revision is only unique inside its world. New arrivals in the
+    /// camera margin are sampled before their first mesh upload, even if the
+    /// crater that affected them has long since stopped changing.
+    pub fn sync_visible_relief(
+        &mut self,
+        field: Option<&generals_sim::environment::EnvironmentField>,
+    ) {
+        let field = field.filter(|g| !g.relief().is_empty());
+        let source = field.map(|g| g.revision_source());
+        let revision = field.map_or(0, |g| g.relief().revision());
+        if let Some((previous, old)) = &self.sampled_relief {
+            let same = match (previous, source) {
+                (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            };
+            if same && *old == revision {
+                return;
+            }
+        }
+        let visible = self.visible_trees.as_deref();
+        let count = visible.map_or(self.trees.len(), <[usize]>::len);
+        for i in 0..count {
+            let index = visible.map_or(i, |list| list[i]);
+            let tree = &mut self.trees[index];
+            if tree.visible && tree.tree_type >= 0 {
+                let sink = field.map_or(0., |g| g.relief().sink_at(tree.location.truncate()));
+                if Self::settle_root(tree, sink) {
+                    if self.last_motion_frame.is_some() && tree.buffer_ndx >= 0 {
+                        self.pending_vertex_update_trees.push(index);
+                        self.any_push_changed = true;
+                    } else {
+                        self.anything_changed = true;
+                    }
+                }
+            }
+        }
+        self.sampled_relief = Some((source.cloned(), revision));
+    }
+
+    fn settle_root(tree: &mut TreeEntry, sink: f32) -> bool {
+        let next = if sink.is_finite() { sink.min(0.) } else { 0. };
+        if (next - tree.relief_sink).abs() > 0.02 || (next == 0.) != (tree.relief_sink == 0.) {
+            tree.relief_sink = next;
+            return true;
+        }
+        false
+    }
+
     /// Enhanced: rest each tree on the terrain's relief sink at its root
     /// (`sink` maps the C++ ground plane to the drop; `None` in Classic).
     /// Rebuilds the vertices only when some tree visibly moved.
     pub fn settle_on_relief(&mut self, sink: Option<&dyn Fn(Vec2) -> f32>) {
-        let mut moved = false;
+        self.sampled_relief = None;
         for tree in self.trees.iter_mut().filter(|t| t.tree_type >= 0) {
             let next = sink.map_or(0., |sink| sink(tree.location.truncate()));
-            let next = if next.is_finite() { next.min(0.) } else { 0. };
-            if (next - tree.relief_sink).abs() > 0.02 || (next == 0.) != (tree.relief_sink == 0.) {
-                tree.relief_sink = next;
-                moved = true;
-            }
-        }
-        if moved {
-            self.force_vertex_rebuild();
+            self.anything_changed |= Self::settle_root(tree, next);
         }
     }
 
@@ -530,13 +584,19 @@ impl W3DTreeBuffer {
         mut is_visible: impl FnMut(&TreeSphere) -> bool,
     ) {
         self.camera_look_at_vector = camera_look_at_vector;
-        for tree in &mut self.trees {
+        let admitted = self.visible_trees.get_or_insert_with(Vec::new);
+        admitted.clear();
+        for (index, tree) in self.trees.iter_mut().enumerate() {
             let mut update_key = false;
             let visible = is_visible(&tree.bounds);
+            if visible && tree.tree_type >= 0 {
+                admitted.push(index);
+            }
             if visible != tree.visible {
                 tree.visible = visible;
                 self.anything_changed = true;
                 if visible {
+                    self.sampled_relief = None;
                     update_key = true;
                 }
             }

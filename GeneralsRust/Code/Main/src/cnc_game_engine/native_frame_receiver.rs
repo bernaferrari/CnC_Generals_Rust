@@ -4,18 +4,27 @@ use crate::graphics::render_pipeline::{
     FilterCameraMatrices, FrozenDirectDrawableSceneCandidate, FrozenDirectDrawableSceneDecision,
     NativeDrawableMeshObservation, NativeFrameRenderReceiver, native_pose_loan::NativeInstalledPoseLoan,
 };
+/// Ordered output of a draw. Only the host may feed it back to game logic.
+#[derive(Default)]
+pub(super) struct NativeFrameFeedback {
+    cancel_look_at: bool,
+    tree_fx: Vec<game_client::terrain::TreeFxEvent>,
+}
+
+type MapTerrain = std::sync::RwLock<gamelogic::terrain::TerrainLogic>;
+
 pub(super) struct NativeFrameReceiver<'a> {
     pub ground: &'a generals_sim::environment::EnvironmentField,
-    pub audio: Option<super::native_audio_effects::NativeAudioService<'a>>,
-    pub world: &'a mut crate::game_logic::GameLogic,
+    pub view: &'a mut crate::presentation_frame::SessionView,
+    pub terrain: &'a MapTerrain,
+    pub shroud: Option<&'a crate::fow_rendering::PresentationFowGrid>,
+    pub feedback: NativeFrameFeedback,
     pub drawables: game_client::core::game_client::NativeDrawableOwner<'a>,
     pub look_at_modes: &'a mut super::mouse::LookAtHostModes,
     pub world_bounds: (Vec3, Vec3),
-    pub slave_source: Option<crate::game_logic::NativeSlaveSource>,
+    pub slave_source: Option<&'a crate::game_logic::NativeSlaveSource>,
     pub slave_binding_key: Option<game_client::core::PresentationDirectDrawableBindingKey>,
     pub host_epoch: u64,
-    pub local_player_id: u32,
-    pub assets: &'a dyn crate::assets::pristine_bones::PristineBoneAssets,
     pub logic_frame: u32,
     pub use_shadow_decals: bool,
 }
@@ -63,12 +72,6 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
         {
             return Ok(None);
         }
-        let Some(object) = self.world.host_object(input.id) else { return Ok(None) };
-        let identity = input.draw_playback_identity.as_ref()
-            .ok_or("native actor candidate has no frozen birth")?;
-        if !self.world.matches_live_draw_playback_identity(object, identity) {
-            return Ok(None);
-        }
         if !input.drawable_shroud.lifetime.is_direct_host_object() {
             return Ok(Some(NativeDrawableMeshObservation::default()));
         }
@@ -77,7 +80,7 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
             .native_draw_mesh_pose(key)
             .map_err(|error| error.to_string())?;
         input.physics_visual_local = physics;
-        let scene_light_tint = if object.has_native_emp_update() {
+        let scene_light_tint = if input.native_emp_update {
             let (scale, color) = self
                 .drawables
                 .observe_emp_visual(key)
@@ -166,10 +169,10 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
                     .collect()
     }
     fn view_filter(&self) -> &game_client::display::view_filter::ViewFilterState {
-        &self.world.session_view.filter
+        &self.view.filter
     }
     fn view_filter_mut(&mut self) -> &mut game_client::display::view_filter::ViewFilterState {
-        &mut self.world.session_view.filter
+        &mut self.view.filter
     }
     fn complete_filter_camera(
         &mut self,
@@ -177,23 +180,21 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
         poses: &mut NativeInstalledPoseLoan<'_>,
         graphics: &mut GraphicsSystem,
     ) -> std::result::Result<FilterCameraMatrices, String> {
-        let terrain_owner = Arc::clone(self.world.world_services.terrain());
-        let terrain = terrain_owner
+        let terrain = self.terrain
             .read()
             .map_err(|_| "receiving filter LookAt terrain poisoned".to_owned())?;
-        let (_, target, impulse, mut cancellation, native) = self.world.split_filter_camera_owner();
         let mut camera = super::camera_filter::NativeFilterCameraContext {
             look_at_modes: self.look_at_modes,
-            target,
-            impulse,
-            native,
+            target: &mut self.view.target,
+            impulse: self.view.impulse.offset,
+            native: &mut self.view.camera,
             world_bounds: self.world_bounds,
             terrain: terrain.height_map(),
         };
-        let source = &self.slave_source;
+        let source = self.slave_source;
         let binding = self.slave_binding_key;
-        camera.finish(point, &mut || cancellation.cancel(), &mut |mode| {
-            source.as_ref().map_or(
+        camera.finish(point, &mut || self.feedback.cancel_look_at = true, &mut |mode| {
+            source.map_or(
                 crate::presentation_frame::camera::build::SlaveCameraSample::MissingObject,
                 |source| {
                     super::native_view_effects::sample_installed_slave(
@@ -211,18 +212,18 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
         &self,
         visual: &mut game_client::terrain::terrain_visual::TerrainVisualImpl,
     ) -> game_client::terrain::TerrainResult<()> {
-        flush_receiving_water_tracks(self.world, visual)
+        flush_receiving_water_tracks(self.terrain, visual)
     }
     fn complete_tree_cpu_draw(
         &mut self,
         terrain: &mut game_client::terrain::terrain_visual::TerrainVisualImpl,
         mut poses: NativeInstalledPoseLoan<'_>,
-        graphics: &mut GraphicsSystem,
+        _graphics: &mut GraphicsSystem,
         motion: game_client::terrain::terrain_visual::TerrainVisualMotion,
     ) -> std::result::Result<Option<game_client::terrain::TreeCpuDrawReceipt>, String> {
-        let mut tree_random = ReceivingTreeRandom(&mut self.world.session_view.client_random);
+        let mut tree_random = ReceivingTreeRandom(&mut self.view.client_random);
         poses.admit_pending_native_trees(terrain, &mut tree_random);
-        transfer_tree_center_refresh(&mut self.world.session_view.camera, terrain);
+        transfer_tree_center_refresh(&mut self.view.camera, terrain);
         let Some(mut cursor) = terrain.begin_owned_tree_cpu_draw(
             motion,
             &mut tree_random,
@@ -232,32 +233,19 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
         // Classic queues the authored upright decal before motion. Enhanced
         // projects the final pose, including all catch-up ticks in this draw.
         let posed_shadows = terrain.surface_detail_enabled();
+        // Culling has admitted this view. Settle newly visible roots before
+        // both decal projection and mesh upload, including on a camera cut.
+        terrain.tree_buffer_mut().sync_visible_relief(posed_shadows.then_some(self.ground));
         if !posed_shadows {
             terrain.observe_projected_tree_decals(self.use_shadow_decals);
         }
         loop {
-            // A real shroud owner is borrowed only until the next FX suspension.
-            // No guard or buffer loan spans authored FX.
             let event = terrain
                 .tree_buffer_mut()
                 .try_advance_cpu_draw(&mut cursor, |tree| {
-                    let shroud = self
-                        .world
-                        .world_services
-                        .shroud()
-                        .lock()
-                        .map_err(|_| "receiving tree shroud poisoned".to_owned())?;
-                    let position = glam::Vec3 {
-                        x: tree.location.x,
-                        y: tree.location.y,
-                        z: tree.location.z,
-                    };
-                    let player = self.world.local_player_id().unwrap_or(0);
-                    let status = shroud
-                        .prop_shroud_status(player, &position)
-                        .ok_or_else(|| {
-                            "native tree draw requires its admitted shroud grid".to_owned()
-                        })?;
+                    let status = self.shroud
+                        .ok_or("native tree draw requires its published shroud grid")?
+                        .prop_shroud_status(tree.location.x, tree.location.y);
                     Ok::<_, String>(match status {
                         generals_sim::object::ObjectShroudStatus::Fogged => {
                             game_client::terrain::TreeShroudStatus::Fogged
@@ -271,36 +259,7 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
             let Some(event) = event else {
                 break;
             };
-            let policy =
-                super::native_view_effects::receiving_native_drawable_policy_for(self.world);
-            let mut retirement = game_client::core::game_client::NativeParticleRetirementService;
-            let mut view = super::native_view_effects::NativeRendererViewEffects::new(
-                poses.reborrow(),
-                graphics,
-                self.drawables.reborrow(),
-                self.host_epoch,
-                self.local_player_id,
-                policy,
-                &mut retirement,
-            );
-            view.set_motion_rules(self.world.motion_rules);
-            let audio = &mut self.audio;
-            self.world
-                .dispatch_fx_list_at_host_position_oriented_with_effects(
-                    &event.fx_name,
-                    Vec3::new(event.position.x, event.position.z, event.position.y),
-                    None,
-                    0.0,
-                    0.0,
-                    None,
-                    &mut crate::game_logic::ScriptPresentationEffects {
-                        pristine_bones: Some(self.assets),
-                        terrain: Some(terrain),
-                        view: Some(&mut view),
-                        audio: audio.as_mut().map(|audio| audio.receiver()),
-                        ..Default::default()
-                    },
-                );
+            self.feedback.tree_fx.push(event);
         }
         let receipt = terrain.tree_buffer_mut().finish_cpu_draw(cursor).map_err(str::to_owned)?;
         if posed_shadows {
@@ -310,12 +269,58 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
     }
 }
 
+impl CnCGameEngine {
+    pub(super) fn apply_native_frame_feedback(&mut self, feedback: NativeFrameFeedback) {
+        if feedback.cancel_look_at {
+            self.game_logic.split_filter_camera_owner().3.cancel();
+        }
+        if feedback.tree_fx.is_empty() {
+            return;
+        }
+        let mut audio = super::native_audio_effects::NativeAudioService::receiving(
+            &mut self.subsystem_manager,
+        );
+        for event in feedback.tree_fx {
+            let (poses, terrain) = self.render_pipeline.borrow_native_installed_poses_and_terrain();
+            let policy =
+                super::native_view_effects::receiving_native_drawable_policy_for(&self.game_logic);
+            let mut retirement = game_client::core::game_client::NativeParticleRetirementService;
+            let mut view = super::native_view_effects::NativeRendererViewEffects::new(
+                poses,
+                &mut self.graphics_system,
+                self.game_client.borrow_native_drawable_owner(),
+                self.host_direct_visual_world_epoch,
+                self.current_player_id,
+                policy,
+                &mut retirement,
+            );
+            view.set_motion_rules(self.game_logic.motion_rules);
+            self.game_logic
+                .dispatch_fx_list_at_host_position_oriented_with_effects(
+                    &event.fx_name,
+                    Vec3::new(event.position.x, event.position.z, event.position.y),
+                    None,
+                    0.0,
+                    0.0,
+                    None,
+                    &mut crate::game_logic::ScriptPresentationEffects {
+                        pristine_bones: Some(self.application_assets.as_ref()),
+                        terrain: terrain.map(|t| t as &mut dyn crate::game_logic::NativeTerrainEffects),
+                        view: Some(&mut view),
+                        audio: audio.as_mut().map(|audio| audio.receiver()),
+                        ..Default::default()
+                    },
+                );
+        }
+    }
+}
+
 fn flush_receiving_water_tracks(
-    world: &crate::game_logic::GameLogic,
+    map: &MapTerrain,
     visual: &mut game_client::terrain::terrain_visual::TerrainVisualImpl,
 ) -> game_client::terrain::TerrainResult<()> {
     if visual.has_water_tracks_to_draw() {
-        let terrain = world.world_services.terrain().read().map_err(|_| {
+        let terrain = map.read().map_err(|_| {
             game_client::terrain::TerrainError::WaterError("receiving map terrain poisoned".into())
         })?;
         visual.flush_water_tracks_with_regions(terrain.regions());

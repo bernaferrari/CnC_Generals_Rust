@@ -167,7 +167,15 @@ impl RenderLimit {
         if now + Duration::from_micros(20) < deadline {
             return false;
         }
-        self.next_tick = Some(Self::advance(deadline, now, period));
+        // A missed draw can be dropped. A short render stall must not also
+        // erase a simulation tick. Keep one overdue tick for the next host
+        // wake, without looping inside an input callback. Rebase on prolonged
+        // stalls (suspend, breakpoint, map load) to bound recovery work.
+        self.next_tick = Some(if now.saturating_duration_since(deadline) >= period * 2 {
+            now + period
+        } else {
+            deadline + period
+        });
         true
     }
 
@@ -345,6 +353,27 @@ mod tests {
                 assert!(limit.wake().is_none() && limit.alpha().is_none());
             }
         }
+    }
+
+    #[test]
+    fn a_missed_draw_preserves_one_tick_without_replaying_presentation() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        limit.rate = 120;
+        let start = Instant::now();
+        let tick = Duration::from_secs_f64(1. / 30.);
+        let cadence = Some((1, tick));
+        assert!(limit.begin(start, cadence));
+        assert!(limit.due(start));
+
+        let late = start + tick * 2 + Duration::from_millis(4);
+        assert!(limit.begin(late, cadence));
+        assert!(limit.due(late));
+        assert_eq!(limit.alpha(), Some(1.));
+        assert_eq!(limit.wake(), Some(start + tick * 2));
+        assert!(limit.begin(late, cadence));
+        assert!(!limit.due(late));
+        assert!(!limit.begin(late, cadence));
+        assert!(limit.begin(start + tick * 3, cadence));
     }
 
     #[test]

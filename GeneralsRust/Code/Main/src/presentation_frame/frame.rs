@@ -152,6 +152,15 @@ impl<'a> IntoIterator for &'a mut FrameObjects {
 pub struct PresentationFrame {
     #[serde(skip)]
     pub(crate) asset_owner: PresentationAssetOwner,
+    /// Session decisions captured once per publication, including the target
+    /// birth for scripted camera attachment. The actual bone is sampled at draw.
+    #[serde(skip)]
+    pub(crate) use_shadow_decals: bool,
+    #[serde(skip)]
+    pub(crate) occluded_luminance: Option<f32>,
+    #[cfg(feature = "game_client")]
+    #[serde(skip)]
+    pub(crate) camera_attachment: Option<Result<crate::game_logic::NativeSlaveSource, &'static str>>,
     /// Local display preferences are never part of a recorded match.
     #[serde(skip)]
     pub(crate) health_bars: HealthBars,

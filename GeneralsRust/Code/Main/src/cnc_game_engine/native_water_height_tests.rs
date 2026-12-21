@@ -210,7 +210,7 @@ fn flush_native(world: &GameLogic, visual: &mut TerrainVisualImpl) {
             .update_native_after_tree_cpu_with_water_tracks(
                 motion,
                 Some(&receipt),
-                Some(&mut |visual| super::flush_receiving_water_tracks(world, visual)),
+                Some(&mut |visual| super::flush_receiving_water_tracks(world.world_services.terrain(), visual)),
             )
             .unwrap();
     });
@@ -304,16 +304,16 @@ fn motion_blur_retained_scene_does_not_advance_the_receiving_wake() {
             let mut modes = crate::cnc_game_engine::mouse::LookAtHostModes::default();
             let mut receiver = super::NativeFrameReceiver {
                 ground: &Default::default(),
-                audio: None,
-                world,
+                view: &mut world.session_view,
+                terrain: world.world_services.terrain(),
+                shroud: None,
+                feedback: Default::default(),
                 drawables: client.borrow_native_drawable_owner(),
                 look_at_modes: &mut modes,
                 world_bounds: (Vec3::ZERO, Vec3::splat(70.0)),
                 slave_source: None,
                 slave_binding_key: None,
                 host_epoch: 19,
-                local_player_id: 0,
-                assets: &assets,
                 logic_frame: frame,
                 use_shadow_decals: true,
             };

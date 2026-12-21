@@ -273,6 +273,9 @@ pub struct RenderableObjectData {
     /// Serialized/frozen replay records do not retain live completion targets.
     #[serde(skip, default)]
     pub(crate) draw_playback_identity: Option<crate::assets::LiveDrawPlaybackIdentity>,
+    #[cfg(feature = "game_client")]
+    #[serde(skip)]
+    pub(crate) native_emp_update: bool,
     pub id: ObjectId,
     pub template_name: String,
     /// Whether the actor has a flame weapon in its current WeaponSet.

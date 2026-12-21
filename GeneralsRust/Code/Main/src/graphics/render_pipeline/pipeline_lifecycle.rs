@@ -204,6 +204,37 @@ impl RenderPipeline {
             &mut self.frozen_specialized_draw,
             frame.as_ref(),
         );
+        self.forward_pass.object_scene_lights =
+            frame.as_ref().map_or_else(Default::default, |frame| {
+                frame.world_env.object_global_lights
+            });
+        self.presentation_frame = frame;
+        if let Some(frame) = &self.presentation_frame {
+            self.unit_preparation.schedule(frame);
+        }
+        self.reset_draw_inputs();
+    }
+
+    /// Start projection before UI and camera work on render-only wakes.
+    /// A newly published frame may already have an outstanding ticket.
+    pub(crate) fn prepare_published_units(&mut self, frame: &Arc<crate::presentation_frame::PresentationFrame>) {
+        self.unit_preparation.schedule(frame);
+    }
+
+    /// Repeated interpolated draws keep the installed map, lighting and
+    /// specialized data. Only per-draw observations need a fresh handoff.
+    pub(crate) fn begin_presentation_draw(
+        &mut self,
+        frame: Option<&Arc<crate::presentation_frame::PresentationFrame>>,
+    ) {
+        if frame.is_some_and(|frame| self.shares_presentation_frame(frame)) {
+            self.reset_draw_inputs();
+        } else {
+            self.set_presentation_frame(frame.cloned());
+        }
+    }
+
+    fn reset_draw_inputs(&mut self) {
         #[cfg(feature = "game_client")]
         {
             // A material capture is completed for one explicit Draw handoff,
@@ -221,14 +252,6 @@ impl RenderPipeline {
         self.native_draw_world
             .pending_client_drawable_imports
             .clear();
-        self.forward_pass.object_scene_lights =
-            frame.as_ref().map_or_else(Default::default, |frame| {
-                frame.world_env.object_global_lights
-            });
-        if let Some(frame) = &frame {
-            self.unit_preparation.schedule(frame);
-        }
-        self.presentation_frame = frame;
     }
 
     /// Capture completed module values after the driving client has synced.

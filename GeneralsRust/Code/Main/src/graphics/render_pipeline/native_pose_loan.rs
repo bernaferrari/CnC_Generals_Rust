@@ -147,13 +147,7 @@ impl NativeInstalledPoseLoan<'_> {
         identity: &crate::assets::LiveDrawPlaybackIdentity,
         key: game_client::core::PresentationDirectDrawableBindingKey,
     ) -> bool {
-        key.object_id == identity.object_id()
-            && self
-                .native_drawable_lifetimes
-                .get(&NativeDrawOwnerId::Actor(identity.object_id()))
-                .is_some_and(|lifetime| {
-                    lifetime.identity == *identity && lifetime.binding == Some(key)
-                })
+        native_draw_world::matches_actor_binding(self.native_drawable_lifetimes, identity, key)
     }
 
     pub(crate) fn current_animation_sync_ms(&self) -> u32 {

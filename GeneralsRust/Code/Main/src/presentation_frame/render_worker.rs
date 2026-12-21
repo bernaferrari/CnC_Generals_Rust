@@ -3,8 +3,8 @@
 //! the same projection, including resident-only draws and disguise selection.
 use super::{PresentationFrame, UnitRenderInput};
 use std::sync::{
-    Arc, Weak,
-    mpsc::{Receiver, SyncSender, sync_channel},
+    Arc, Weak, OnceLock,
+    mpsc::{SyncSender, sync_channel},
 };
 use std::thread::{self, JoinHandle};
 
@@ -13,12 +13,12 @@ type Rows = Vec<UnitRenderInput>;
 #[derive(Debug)]
 pub(super) struct Pending {
     owner: Weak<PresentationFrame>,
-    result: Receiver<Rows>,
+    result: Arc<OnceLock<Rows>>,
 }
 
 struct Job {
     frame: Weak<PresentationFrame>,
-    reply: SyncSender<Rows>,
+    reply: Weak<OnceLock<Rows>>,
 }
 
 #[derive(Default)]
@@ -40,10 +40,17 @@ impl UnitPreparation {
                 .name("Scene preparation".into())
                 .spawn(move || {
                     while let Ok(job) = receiver.recv() {
+                        // Only upgrade the reply for publication. A late draw, a
+                        // cancelled pass or a replacement frame retires the ticket.
+                        if job.reply.strong_count() == 0 {
+                            continue;
+                        }
                         if let Some(frame) = job.frame.upgrade() {
-                            let rows = frame.build_unit_render_inputs();
+                            let rows = frame.project_unit_rows(|| job.reply.strong_count() == 0);
                             drop(frame);
-                            let _ = job.reply.send(rows);
+                            if let (Some(rows), Some(reply)) = (rows, job.reply.upgrade()) {
+                                let _ = reply.set(rows);
+                            }
                         }
                     }
                 })
@@ -53,11 +60,11 @@ impl UnitPreparation {
             self.thread = Some(worker);
             self.sender = Some(sender);
         }
-        let (reply, result) = sync_channel(1);
+        let result = Arc::new(OnceLock::new());
         let owner = Arc::downgrade(frame);
         let job = Job {
             frame: owner.clone(),
-            reply,
+            reply: Arc::downgrade(&result),
         };
         if self.sender.as_ref().unwrap().try_send(job).is_ok() {
             *frame.render_memo.pending.lock() = Some(Pending { owner, result });
@@ -85,7 +92,9 @@ impl PresentationFrame {
         if !std::ptr::eq(pending.owner.as_ptr(), self) {
             return None;
         }
-        pending.result.recv().ok()
+        // Never wait on the prep thread. Taking an unfinished ticket cancels
+        // that projection and the caller computes this same snapshot inline.
+        Arc::try_unwrap(pending.result).ok()?.into_inner()
     }
 }
 
@@ -131,6 +140,7 @@ mod tests {
         worker.schedule(&frame);
         assert!(frame.render_memo.pending.lock().is_some());
         frame.arm_render_memo();
+        drop(worker); // Drain the queue deterministically for the ready path.
         assert_eq!(frame.take_prepared().expect("worker result"), expected);
         assert!(frame.render_memo.pending.lock().is_none());
         frame.disarm_render_memo();
@@ -213,6 +223,23 @@ mod tests {
             sample.sort();
         }
         eprintln!("1024 selected, median linear {:?}, indexed {:?}", samples[0][15], samples[1][15]);
+    }
+
+    #[test]
+    fn stalled_worker_never_blocks_draw_or_publishes_into_the_next_draw() {
+        let frame = crowd();
+        let expected = frame.build_unit_render_inputs();
+        let ticket = Arc::new(OnceLock::new());
+        let late = Arc::downgrade(&ticket);
+        *frame.render_memo.pending.lock() = Some(Pending {
+            owner: Arc::downgrade(&frame),
+            result: ticket,
+        });
+        frame.arm_render_memo();
+        assert_eq!(frame.take_unit_render_inputs(), expected);
+        assert!(late.upgrade().is_none());
+        frame.disarm_render_memo();
+        assert!(frame.project_unit_rows(|| true).is_none());
     }
 
     #[test]

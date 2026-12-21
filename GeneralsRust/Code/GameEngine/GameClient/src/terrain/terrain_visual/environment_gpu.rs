@@ -143,11 +143,6 @@ impl TerrainVisualImpl {
     /// a missing field or a missing device leaves the neutral group bound.
     pub fn sync_ground_memory(&mut self, ground: Option<&generals_sim::environment::EnvironmentField>) {
         let ground = ground.filter(|g| !g.is_empty() && self.surface_detail_enabled());
-        // Trees rest on the same sink the terrain mesh is drawn with.
-        match ground.map(|g| g.relief()).filter(|r| !r.is_empty()) {
-            Some(relief) => self.tree_buffer.settle_on_relief(Some(&|p| relief.sink_at(p))),
-            None => self.tree_buffer.settle_on_relief(None),
-        }
         let (Some(ground), Some(device), Some(queue)) =
             (ground, self.device.clone(), self.queue.clone())
         else {

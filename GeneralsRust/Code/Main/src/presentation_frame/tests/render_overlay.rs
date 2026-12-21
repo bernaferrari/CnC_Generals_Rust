@@ -151,6 +151,8 @@ fn unit_render_input_world_matrix_applies_mesh_scale() {
         specialized_draw: None,
         draw_models: Default::default(),
         draw_playback_identity: None,
+        #[cfg(feature = "game_client")]
+        native_emp_update: false,
         draw_animation_completion_targets: Vec::new(),
         projectile_clip_statuses: [None; 3],
         mesh_scale: 2.0,
@@ -518,6 +520,8 @@ fn unit_render_input_fixture() -> UnitRenderInput {
         specialized_draw: None,
         draw_models: Default::default(),
         draw_playback_identity: None,
+        #[cfg(feature = "game_client")]
+        native_emp_update: false,
         draw_animation_completion_targets: Vec::new(),
         projectile_clip_statuses: [None; 3],
         mesh_scale: 1.0,

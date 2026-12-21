@@ -69,3 +69,35 @@ fn branches_clear_walls_without_moving_the_root_or_classic_mesh() {
     buffer.fit_crowns(&[]);
     assert_eq!(tip(&buffer, true).x, 42.);
 }
+
+#[test]
+fn a_hidden_crater_is_sampled_on_entry_and_reset_on_world_replacement() {
+    use generals_sim::{environment::EnvironmentField, material::Material};
+    let (mut buffer, root) = planted();
+    let field = |p| {
+        let mut ground = EnvironmentField::new(Vec2::ZERO, 160., 160.);
+        ground.set_materials(|_| Material::Turf);
+        ground.crater(p, 24., 1.);
+        ground
+    };
+    let first = field(root.truncate());
+    let second = field(Vec2::splat(120.));
+    assert_eq!(first.relief().revision(), second.relief().revision());
+    buffer.cull_trees(Vec3::Y, |_| false);
+    buffer.sync_visible_relief(Some(&first));
+    assert_eq!(buffer.trees[0].relief_sink, 0.);
+    buffer.cull_trees(Vec3::Y, |_| true);
+    buffer.trees[0].buffer_ndx = 0;
+    buffer.anything_changed = false;
+    let _cursor = buffer.begin_timed_cpu_draw(1, false);
+    buffer.sync_visible_relief(Some(&first));
+    assert!(buffer.trees[0].relief_sink < -0.02);
+    assert_eq!(buffer.pending_vertex_update_trees, [0]);
+    assert!(!buffer.anything_changed());
+    buffer.pending_vertex_update_trees.clear();
+    buffer.sync_visible_relief(Some(&first));
+    assert!(buffer.pending_vertex_update_trees.is_empty());
+    buffer.sync_visible_relief(Some(&second));
+    assert_eq!(buffer.trees[0].relief_sink, 0.);
+    assert_eq!(buffer.pending_vertex_update_trees, [0]);
+}

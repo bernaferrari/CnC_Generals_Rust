@@ -469,6 +469,12 @@ pub struct W3DTreeBuffer {
     last_sway_frame: Option<u32>,
     last_motion_frame: Option<u32>,
     simulation_frame: Option<u32>,
+    // Stable admission indices. A camera cut changes only the visible list.
+    // Motion continues offscreen and can resume across authored FX callbacks.
+    visible_trees: Option<Vec<usize>>,
+    // Outer None means the visible roots have changed since sampling.
+    sampled_relief: Option<(Option<std::sync::Arc<()>>, u64)>,
+    motion_trees: std::collections::BTreeSet<usize>,
     active_falls: Vec<usize>,
     pending_landings: Vec<usize>,
     cur_sway_offset: [f32; MAX_SWAY_TYPES],

@@ -2186,16 +2186,16 @@ End
         pipeline.set_presentation_frame(Some(frame));
         let mut receiver = super::native_frame_receiver::NativeFrameReceiver {
             ground: &Default::default(),
-            audio: None,
-            world: &mut world,
+            view: &mut world.session_view,
+            terrain: world.world_services.terrain(),
+            shroud: None,
+            feedback: Default::default(),
             drawables,
             look_at_modes: &mut modes,
             world_bounds: (Vec3::splat(-100.), Vec3::splat(100.)),
             slave_source: None,
             slave_binding_key: None,
             host_epoch: EPOCH,
-            local_player_id: 0,
-            assets: &assets,
             logic_frame: clock,
             use_shadow_decals: true,
         };

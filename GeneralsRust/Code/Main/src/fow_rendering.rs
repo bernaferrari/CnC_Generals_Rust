@@ -334,10 +334,13 @@ impl PresentationFowGrid {
         {
             return Status::Shrouded;
         }
-        let x = ((world_x - self.cell_size * 0.5 - self.world_origin_xy[0]) / self.cell_size)
-            .floor() as i32;
-        let y = ((world_y - self.cell_size * 0.5 - self.world_origin_xy[1]) / self.cell_size)
-            .floor() as i32;
+        // Match ShroudGrid::world_to_signed_cell at fractional cell boundaries.
+        let inverse = (1.0_f64 / f64::from(self.cell_size)) as f32;
+        let cell_axis = |world: f32, origin: f32| {
+            game_engine::base_type::real_to_int_floor((world - self.cell_size * 0.5 - origin) * inverse)
+        };
+        let x = cell_axis(world_x, self.world_origin_xy[0]);
+        let y = cell_axis(world_y, self.world_origin_xy[1]);
         let cell = |x: i32, y: i32| {
             if x < 0 || y < 0 {
                 Self::CELL_HIDDEN
@@ -1584,6 +1587,30 @@ mod host_fow_fail_open_tests {
         let dimmed = cache.snapshot(&grid, metadata);
         assert!(!Arc::ptr_eq(&tinted.texels, &dimmed.texels));
         assert_eq!(dimmed, ProjectedShroudSnapshot::from_grid(&grid, metadata));
+    }
+
+    #[test]
+    fn published_tree_visibility_matches_four_live_cells_and_survives_world_changes() {
+        let mut manager = ShroudManager::new();
+        manager.init_shroud_grid(400.0, 400.0);
+        manager.do_shroud_reveal(&Coord3D::new(100.0, 80.0, 0.0), 80.0, 1);
+        manager.mark_host_object_seen(0, 41);
+        manager.mark_host_vision_ready();
+        let grid = FOWRenderingBridge::snapshot_cached_terrain_grid(Some(&mut manager), 0, false);
+        assert!(grid.active);
+        for x in [-20., 0., 19.999, 20., 60., 100., 180., 320., 460.] {
+            for y in [0., 20., 59.999, 60., 100., 160., 320., 420.] {
+                assert_eq!(
+                    Some(grid.prop_shroud_status(x, y)),
+                    manager.prop_shroud_status(0, &Coord3D::new(x, y, 0.)),
+                    "tree at ({x}, {y})"
+                );
+            }
+        }
+        let original = grid.prop_shroud_status(320., 320.);
+        reveal_entire_map_for_player(&mut manager, 0);
+        assert_eq!(grid.prop_shroud_status(320., 320.), original);
+        assert_ne!(manager.prop_shroud_status(0, &Coord3D::new(320., 320., 0.)), Some(original));
     }
 
     #[test]

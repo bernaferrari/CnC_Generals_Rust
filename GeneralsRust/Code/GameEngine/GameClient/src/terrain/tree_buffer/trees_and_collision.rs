@@ -6,6 +6,8 @@ impl W3DTreeBuffer {
         self.simulation_frame = None;
         self.active_falls.clear();
         self.pending_landings.clear();
+        self.motion_trees.clear();
+        self.visible_trees.get_or_insert_with(Vec::new).clear();
         self.trees.clear();
         self.bounds = TreeRegion2D::default();
         self.cur_num_tree_indices[0] = 0;
@@ -206,6 +208,12 @@ impl W3DTreeBuffer {
                 {
                     return true;
                 }
+                if self.trees[i].location == location
+                    && self.trees[i].sin == angle.sin() && self.trees[i].cos == angle.cos()
+                {
+                    return true;
+                }
+                self.sampled_relief = None;
                 self.trees[i].location = location;
                 self.trees[i].sin = angle.sin();
                 self.trees[i].cos = angle.cos();
@@ -273,8 +281,8 @@ impl W3DTreeBuffer {
         pusher_id: u32,
         frame: u32,
     ) {
-        for tree in &mut self.trees {
-            if tree.drawable_id != drawable_id {
+        for (index, tree) in self.trees.iter_mut().enumerate() {
+            if tree.tree_type < 0 || tree.drawable_id != drawable_id {
                 continue;
             }
             let last_frame = tree.last_frame_updated;
@@ -301,6 +309,7 @@ impl W3DTreeBuffer {
                 .frames_to_move_outward
                 .max(1);
             tree.push_aside_delta = 1.0 / outward as f32;
+            self.motion_trees.insert(index);
         }
     }
 

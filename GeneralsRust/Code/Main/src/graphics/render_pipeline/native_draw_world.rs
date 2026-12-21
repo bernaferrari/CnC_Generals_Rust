@@ -106,6 +106,19 @@ pub(super) struct NativeDrawableLifetime {
     #[cfg(feature = "game_client")]
     pub(super) binding: Option<game_client::core::PresentationDirectDrawableBindingKey>,
 }
+// Both pose queries and scene submission must match the same installed birth.
+// An object ID alone can be recycled while an older frame is still in flight.
+#[cfg(feature = "game_client")]
+pub(super) fn matches_actor_binding(
+    lifetimes: &game_engine::common::fast_hash::FxHashMap<NativeDrawOwnerId, NativeDrawableLifetime>,
+    identity: &crate::assets::LiveDrawPlaybackIdentity,
+    key: game_client::core::PresentationDirectDrawableBindingKey,
+) -> bool {
+    key.object_id == identity.object_id()
+        && lifetimes.get(&NativeDrawOwnerId::Actor(key.object_id))
+            .is_some_and(|life| life.identity == *identity && life.binding == Some(key))
+}
+
 #[derive(Default)]
 pub(crate) struct NativeDrawWorld {
     #[cfg(feature = "game_client")]

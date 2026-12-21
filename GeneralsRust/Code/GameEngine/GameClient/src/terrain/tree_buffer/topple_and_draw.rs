@@ -198,19 +198,15 @@ impl W3DTreeBuffer {
         // A fresh cursor supersedes any abandoned callback walk; keep the
         // allocation while dropping its stale pending ranges.
         self.pending_vertex_update_trees.clear();
+        // A repeated draw can observe a newly installed pose, but it never
+        // needs to stream an entire forest because one branch moved.
         if pause && self.any_push_changed {
-            self.pending_vertex_update_trees.extend(
-                self.trees
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, tree)| tree.visible && tree.buffer_ndx >= 0)
-                    .map(|(index, _)| index),
-            );
-            self.pending_landings.clear();
-        } else {
-            // Resting trees skip motion uploads. Publish their final pose once.
-            self.pending_vertex_update_trees.append(&mut self.pending_landings);
+            self.pending_vertex_update_trees.extend(self.motion_trees.iter().copied().filter(|&i| {
+                let tree = &self.trees[i];
+                tree.tree_type >= 0 && tree.visible && tree.buffer_ndx >= 0
+            }));
         }
+        self.pending_vertex_update_trees.append(&mut self.pending_landings);
         TreeCpuDrawCursor {
             next: 0,
             remaining_passes: passes.saturating_sub(1),
@@ -290,7 +286,8 @@ impl W3DTreeBuffer {
             return Ok(None);
         }
         loop {
-            if cursor.next >= self.trees.len() {
+            // Resume in admission order even if a callback started a new fall.
+            let Some(index) = self.motion_trees.range(cursor.next..).next().copied() else {
                 if cursor.remaining_passes == 0 {
                     break;
                 }
@@ -298,11 +295,12 @@ impl W3DTreeBuffer {
                 cursor.first_pass = false;
                 cursor.next = 0;
                 continue;
-            }
-            let index = cursor.next;
-            cursor.next += 1;
-            let tree_type = self.trees[index].tree_type;
-            if tree_type < 0 {
+            };
+            cursor.next = index + 1;
+            let tree = &self.trees[index];
+            let tree_type = tree.tree_type;
+            if tree_type < 0 || (tree.topple_state == W3DToppleState::Upright && tree.push_aside_delta == 0.) {
+                self.motion_trees.remove(&index);
                 continue;
             }
             // A fallen trunk at rest has no new vertices to upload. On a
@@ -311,6 +309,7 @@ impl W3DTreeBuffer {
             if self.trees[index].topple_state == W3DToppleState::Down {
                 let data = &self.tree_types[tree_type as usize].data;
                 if !data.kill_when_toppled {
+                    self.motion_trees.remove(&index);
                     continue;
                 }
                 if enhanced
@@ -349,6 +348,7 @@ impl W3DTreeBuffer {
                     let data = &self.tree_types[tree_type as usize].data;
                     if data.kill_when_toppled {
                         if self.trees[index].sink_frames_left == 0 {
+                            self.motion_trees.remove(&index);
                             self.trees[index].tree_type = DELETED_TREE_TYPE;
                             self.anything_changed = true;
                             if enhanced {
@@ -373,6 +373,7 @@ impl W3DTreeBuffer {
                         self.trees[index].push_aside_delta =
                             -1.0 / data.frames_to_move_inward.max(1) as f32;
                     } else if self.trees[index].push_aside <= 0.0 {
+                        self.motion_trees.remove(&index);
                         self.trees[index].push_aside_delta = 0.0;
                         self.trees[index].push_aside = 0.0;
                     }
@@ -510,6 +511,8 @@ impl W3DTreeBuffer {
         self.simulation_frame = None;
         self.active_falls.clear();
         self.pending_landings.clear();
+        self.motion_trees.clear();
+        self.visible_trees.get_or_insert_with(Vec::new).clear();
         self.trees.clear();
         self.area_partition.fill(END_OF_PARTITION);
         self.cur_num_tree_vertices = [0; MAX_BUFFERS];
@@ -551,6 +554,9 @@ impl W3DTreeBuffer {
             tree.angular_velocity = record.angular_velocity;
             tree.topple_direction = record.topple_direction;
             tree.topple_state = record.topple_state;
+            if tree.topple_state != W3DToppleState::Upright {
+                self.motion_trees.insert(index);
+            }
             tree.options = record.options;
             tree.matrix = record.matrix;
             if matches!(tree.topple_state, W3DToppleState::Falling | W3DToppleState::Fogged) {

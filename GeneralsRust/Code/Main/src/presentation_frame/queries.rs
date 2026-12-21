@@ -287,6 +287,10 @@ impl PresentationFrame {
     /// Pure projection of a published frame. The worker never reads host or
     /// drawable state, nor does it consult the render memo it is filling.
     pub(super) fn build_unit_render_inputs(&self) -> Vec<UnitRenderInput> {
+        self.project_unit_rows(|| false).expect("inline projection cannot be cancelled")
+    }
+
+    pub(super) fn project_unit_rows(&self, cancelled: impl Fn() -> bool) -> Option<Vec<UnitRenderInput>> {
         // Wave 502: stealth mesh residual from frozen presentation only.
         // Skip passengers enclosed by their containers.
         // C++ StealthUpdate computes a viewer-relative look. Invisible
@@ -441,7 +445,10 @@ impl PresentationFrame {
             input
         };
         let mut inputs = Vec::with_capacity(self.objects.len().max(residents.len()));
-        for object in self.drawable_objects() {
+        for (index, object) in self.drawable_objects().enumerate() {
+            if index % 64 == 0 && cancelled() {
+                return None;
+            }
             if object.engine_bridged {
                 // RenderBridge owns this ID even if a host Drawable is resident.
                 if let Some((_, owned)) = residents.get_mut(&object.id) {
@@ -459,7 +466,10 @@ impl PresentationFrame {
             inputs.push(assemble(object, direct));
         }
 
-        for direct in &self.direct_host_drawables {
+        for (index, direct) in self.direct_host_drawables.iter().enumerate() {
+            if index % 64 == 0 && cancelled() {
+                return None;
+            }
             if !direct.resident {
                 continue;
             }
@@ -471,7 +481,7 @@ impl PresentationFrame {
 
             inputs.push(assemble(&direct.object, Some(direct)));
         }
-        inputs
+        Some(inputs)
     }
 
     /// ControlBar::showRallyPoint creates a client-only drawable.
