@@ -180,14 +180,14 @@ fn scripts_wander_only_the_receiving_team_using_its_current_locomotor() {
     let _ = install_common_services(std::sync::Arc::clone(&foreign_engine));
     foreign_engine
         .ini
-        .locomotor
+        .locomotor_handle()
         .write()
         .apply_source("Locomotor OwnedWander\n Surfaces = GROUND\n Speed = 20\n WanderAboutPointRadius = 1000\nEnd\n")
         .unwrap();
     let foreign_names = || {
         foreign_engine
             .ini
-            .locomotor
+            .locomotor_handle()
             .read()
             .get_template_names()
             .iter()
