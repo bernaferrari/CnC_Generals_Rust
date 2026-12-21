@@ -10,23 +10,17 @@ fn isolated(name: &str, run: impl FnOnce()) {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(module_path!(), name, run);
 }
 
-fn configured(map: &str, display: &str) -> GameLogic {
+fn configured(
+    definitions: &crate::parallel_harness::RetailWorldDefinitions,
+    map: &str,
+    display: &str,
+) -> GameLogic {
     let mut config = crate::skirmish_config::golden_skirmish_config(map);
     config.slots[0].player_name = display.into();
     config.slots[1].slot_index = 3;
-    // C++ builds every ThingTemplate from INI before NewGame.
-    let mut world = crate::skirmish_config::lobby_definition_tests::slot_world_with_objects(&[
-        crate::fixture_content::FixtureObject::new("PreparedReceivingUnit")
-            .kind_of("INFANTRY")
-            .health(100.0),
-    ]);
+    // The map and scripts must be mounted on each receiving world.
+    let mut world = definitions.boot_skirmish_world().unwrap();
     let config = crate::skirmish_config::lobby_definition_tests::slot_config(&world, &config);
-    // Admit the retail app rule explicitly before this real map load.
-    world.admit_camera_application_movement(
-        game_engine::common::ini::ini_game_data::CameraMovementRules::default()
-            .overlay_ini_text("GameData\n PartitionCellSize = 40\nEnd\n")
-            .unwrap(),
-    );
     crate::skirmish_config::apply_skirmish_config(&mut world, &config).unwrap();
     world
 }
@@ -36,12 +30,10 @@ fn actual_retail_map_factory_uses_prepared_sparse_slots_and_receiving_controller
     isolated(
         "actual_retail_map_factory_uses_prepared_sparse_slots_and_receiving_controllers",
         || {
-            let map = ["Maps/Lone Eagle/Lone Eagle.map", "Lone Eagle"]
-                .into_iter()
-                .find_map(crate::game_logic::script_loader::find_map_file)
-                .expect("retail Lone Eagle required for actual map foundation regression");
-            let map = map.to_str().unwrap();
-            let mut first = configured(map, "First Display");
+            let definitions = crate::parallel_harness::RetailWorldDefinitions::load().unwrap();
+            let map = crate::fixture_content::retail_lone_eagle();
+            let map = map.as_str();
+            let mut first = configured(&definitions, map, "First Display");
             assert!(first.load_map(map));
             let first_before = {
                 let mut factory = first.team_factory.lock().unwrap();
@@ -75,7 +67,7 @@ fn actual_retail_map_factory_uses_prepared_sparse_slots_and_receiving_controller
                 (names, first_slot.get_id(), last_slot.get_id())
             };
             let unit = first
-                .create_object_for_player("PreparedReceivingUnit", 0, Vec3::ZERO)
+                .create_object_for_player("AmericaInfantryRanger", 0, Vec3::ZERO)
                 .unwrap();
             assert_eq!(
                 first.host_object(unit).unwrap().team_instance_name,
@@ -86,7 +78,7 @@ fn actual_retail_map_factory_uses_prepared_sparse_slots_and_receiving_controller
                 first_before.0,
                 "object admission reuses prepared default instead of appending display-name duplicate"
             );
-            let mut second = configured(map, "Second Display");
+            let mut second = configured(&definitions, map, "Second Display");
             assert!(second.load_map(map));
             {
                 let mut factory = second.team_factory.lock().unwrap();

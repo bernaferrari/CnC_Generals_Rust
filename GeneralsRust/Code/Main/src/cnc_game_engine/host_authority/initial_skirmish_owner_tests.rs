@@ -6,15 +6,6 @@ use crate::skirmish_config::{apply_skirmish_config, golden_skirmish_config};
 fn isolated(name: &str, run: impl FnOnce()) {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(module_path!(), name, run);
 }
-fn map() -> String {
-    std::env::var_os("GENERALS_RETAIL_CONTENT_ROOT")
-        .and_then(|root| crate::parallel_harness::explicit_retail_install(std::path::Path::new(&root)).ok())
-        .and_then(|install| crate::parallel_harness::explicit_retail_map(&install).ok())
-        .or_else(|| crate::game_logic::script_loader::find_map_file("Lone Eagle"))
-        .expect("licensed Lone Eagle required")
-        .to_string_lossy()
-        .into_owned()
-}
 /// The definitions C++ GameEngine::init loads before any game
 /// (GameEngine.cpp:428-458): PlayerTemplate, Multiplayer palette, Object INI.
 fn retail_definitions() -> crate::parallel_harness::RetailWorldDefinitions {
@@ -46,7 +37,7 @@ fn retail_world_from(definitions: &crate::parallel_harness::RetailWorldDefinitio
 }
 fn world() -> GameLogic {
     let mut w = retail_world();
-    let map = map();
+    let map = crate::fixture_content::retail_lone_eagle();
     // Slot template indices name the world's own PlayerTemplate catalog
     // (GameLogic.cpp:1318-1319).
     let config = crate::skirmish_config::lobby_definition_tests::slot_config(
@@ -384,7 +375,7 @@ fn actual_client_game_info_capture_survives_foreign_setup_and_original_archive_r
         "actual_client_game_info_capture_survives_foreign_setup_and_original_archive_round_trip",
         || {
             let boot = retail_definitions();
-            let map = map();
+            let map = crate::fixture_content::retail_lone_eagle();
             let lobby = std::sync::Arc::new(std::sync::Mutex::new(
                 game_client::gui::skirmish_setup::SkirmishSetup::default(),
             ));
@@ -636,7 +627,7 @@ fn actual_random_color_client_input_keeps_native_archive_and_nonfirst_local_auth
         "actual_random_color_client_input_keeps_native_archive_and_nonfirst_local_authority",
         || {
             let boot = retail_definitions();
-            let map = map();
+            let map = crate::fixture_content::retail_lone_eagle();
             let lobby = std::sync::Arc::new(std::sync::Mutex::new(
                 game_client::gui::skirmish_setup::SkirmishSetup::default(),
             ));

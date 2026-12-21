@@ -101,6 +101,24 @@ fn zero_hour_install_dirs() -> Vec<std::path::PathBuf> {
     dirs
 }
 
+/// Resolve the same retail map as the skirmish harness. Archive entries
+/// use the portable game spelling so they round-trip through saved GameInfo.
+/// Loose files retain their native path and case.
+pub(crate) fn retail_lone_eagle() -> String {
+    use crate::parallel_harness::{explicit_retail_install, explicit_retail_map};
+    let path = explicit_retail_install(&retail_content_root())
+        .and_then(|install| explicit_retail_map(&install))
+        .ok()
+        .or_else(|| crate::map_frame_scenario::find_lone_eagle_install_and_map().map(|(_, map)| map))
+        .or_else(|| crate::game_logic::script_loader::find_map_file("Lone Eagle"))
+        .expect("licensed Lone Eagle required");
+    if path.is_absolute() || path.is_file() {
+        path.to_string_lossy().into_owned()
+    } else {
+        path.to_string_lossy().replace('/', "\\").to_ascii_lowercase()
+    }
+}
+
 /// Resolve one archive in the selected/discovered Zero Hour installation.
 /// Retail layouts place `.big` files either directly in the install directory
 /// or under its `Data` directory; `install_layout` owns that discovery.
