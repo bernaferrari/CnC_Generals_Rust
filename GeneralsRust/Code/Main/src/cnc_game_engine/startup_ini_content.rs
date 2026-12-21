@@ -178,8 +178,7 @@ mod tests {
     fn mounted_campaign_definitions_initialize_the_receiving_client() {
         use game_engine::common::ini::ini_campaign::CampaignStore;
 
-        let archive = crate::fixture_content::retail_content_root()
-            .join("Command & Conquer Generals Zero Hour/Data/INIZH.big");
+        let archive = crate::fixture_content::retail_zero_hour_big_archive("INIZH.big");
         let mut files = crate::assets::archive::ArchiveFileSystem::new();
         files.set_local_search_roots(Vec::new());
         files

@@ -106,24 +106,6 @@ fn execute(world: &mut GameLogic, source: crate::game_logic::ObjectId) -> String
 }
 #[test]
 fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active_or_peer() {
-    // Several full GameLogic worlds, StagedRestoreWorld return values, a
-    // GameClient, and RenderPipeline live together in unoptimized debug frames
-    // that exceed libtest's 2 MiB default thread stack. Spawn around
-    // isolated_at so TLS CommonServices/MainServices bind to this same thread.
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let worker = std::thread::Builder::new()
-            .stack_size(crate::parallel_harness::HARNESS_THREAD_STACK)
-            .spawn(actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active_or_peer_body)
-            .expect("spawn large-stack test thread");
-        if let Err(panic) = worker.join() {
-            std::panic::resume_unwind(panic);
-        }
-    }
-    #[cfg(target_arch = "wasm32")]
-    actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active_or_peer_body();
-}
-fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active_or_peer_body() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),
         "actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active_or_peer",

@@ -147,13 +147,11 @@ mod tests {
 
     #[test]
     fn mounted_native_dogwoods_share_authored_atlas_and_keep_distinct_hlod_meshes() {
-        let retail = crate::fixture_content::retail_content_root()
-            .join("Command & Conquer Generals Zero Hour/Data");
         let mut assets = AssetManager::new().unwrap();
         let archive = assets.archive_file_system_mut();
         archive.set_local_search_roots(Vec::new());
         for name in ["W3DZH.big", "TerrainZH.big"] {
-            archive.load_big_file(retail.join(name)).unwrap();
+            archive.load_big_file(crate::fixture_content::retail_zero_hour_big_archive(name)).unwrap();
         }
         let assets = Arc::new(Mutex::new(assets));
         let texture = "PTDogwod01.tga";

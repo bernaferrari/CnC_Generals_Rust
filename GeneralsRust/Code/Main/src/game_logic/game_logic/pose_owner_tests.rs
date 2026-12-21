@@ -497,6 +497,9 @@ pub(crate) fn isolated_at(module_path: &str, test: &str, run: impl FnOnce()) {
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", &exact, "--nocapture", "--test-threads=1"])
         .env(CHILD, &exact)
+        // Staged worlds can coexist on this libtest thread. Size it before
+        // the child binds its services so the fixture stays on that thread.
+        .env("RUST_MIN_STACK", crate::parallel_harness::HARNESS_THREAD_STACK.to_string())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()

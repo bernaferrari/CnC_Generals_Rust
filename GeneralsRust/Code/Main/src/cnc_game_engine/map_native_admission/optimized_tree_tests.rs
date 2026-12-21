@@ -159,12 +159,10 @@ fn mounted_optimized_map_tree_retires_its_drawable_on_fresh_and_saved_foundation
             let mut graphics = GraphicsSystem::new(device, queue, color, depth).unwrap();
             let mut pipeline = RenderPipeline::initialize(engine, &graphics).unwrap();
             let mut assets = crate::assets::AssetManager::new().unwrap();
-            let retail = crate::fixture_content::retail_content_root()
-                .join("Command & Conquer Generals Zero Hour/Data");
             let archive = assets.archive_file_system_mut();
             archive.set_local_search_roots(Vec::new());
             for name in ["W3DZH.big", "TerrainZH.big"] {
-                archive.load_big_file(retail.join(name)).unwrap();
+                archive.load_big_file(crate::fixture_content::retail_zero_hour_big_archive(name)).unwrap();
             }
             pipeline.bind_application_assets(std::sync::Arc::new(std::sync::Mutex::new(assets)));
 
