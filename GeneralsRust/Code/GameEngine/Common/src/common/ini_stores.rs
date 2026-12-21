@@ -103,8 +103,6 @@ pub struct WorldIniDefs {
     pub map_data: MapData,
     pub map_cache: MapCache,
     pub object_definitions: HashMap<String, ObjectDefinition>,
-    /// Runtime-registered INI block parsers (client overlays).
-    pub extra_block_parsers: Vec<BlockParse>,
     pub locomotor: LocomotorStore,
 }
 
@@ -118,7 +116,6 @@ impl Default for WorldIniDefs {
             map_data: MapData::new(),
             map_cache: MapCache::new(),
             object_definitions: HashMap::new(),
-            extra_block_parsers: Vec::new(),
             locomotor: LocomotorStore::new(),
         }
     }
@@ -181,6 +178,10 @@ pub struct IniStores {
     pub gameplay_defs: Arc<ParkingRwLock<GameplayIniDefs>>,
     pub asset_defs: Arc<ParkingRwLock<AssetIniDefs>>,
     // Kept separate due to sealed/reentrant callers or independent Arc sharing:
+    /// Runtime-registered INI block parsers (client overlays). Kept off
+    /// `world_defs` so holding a write lock on a world registry (e.g.
+    /// `TerrainTypes`) cannot deadlock `INI::find_block_parser`.
+    pub extra_block_parsers: ParkingRwLock<Vec<BlockParse>>,
     pub video_player: Arc<parking_lot::Mutex<VideoPlayer>>,
     pub fx_list: Arc<ParkingRwLock<FXListStore>>,
     pub game_lod: Arc<ParkingRwLock<GameLODManager>>,
@@ -199,6 +200,7 @@ impl Default for IniStores {
             world_defs: Arc::new(ParkingRwLock::new(WorldIniDefs::default())),
             gameplay_defs: Arc::new(ParkingRwLock::new(GameplayIniDefs::default())),
             asset_defs: Arc::new(ParkingRwLock::new(AssetIniDefs::default())),
+            extra_block_parsers: ParkingRwLock::new(Vec::new()),
             video_player: Arc::new(parking_lot::Mutex::new(VideoPlayer::new())),
             fx_list: Arc::new(ParkingRwLock::new(FXListStore::new())),
             game_lod: Arc::new(ParkingRwLock::new(GameLODManager::new())),

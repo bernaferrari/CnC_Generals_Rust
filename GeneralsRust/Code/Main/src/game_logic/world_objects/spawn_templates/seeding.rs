@@ -28,6 +28,9 @@ impl GameLogic {
         &mut self,
         sources: &[String],
     ) -> Result<(), game_engine::common::thing::module_factory::ReceivingModuleError> {
+        if self.receiving_module_content.is_none() {
+            return Ok(());
+        }
         let has_override_text = sources.iter().any(|source| !source.trim().is_empty());
         if !has_override_text && !self.receiving_map_overrides_applied {
             return Ok(());

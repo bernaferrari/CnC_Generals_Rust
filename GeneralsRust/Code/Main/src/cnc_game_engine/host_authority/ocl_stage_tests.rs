@@ -5,9 +5,9 @@ const MAPPED_ARMOR_SOURCE: &str = "Object MappedArmorActor\n KindOf = VEHICLE\n 
 
 struct OclNativeStageHarness {
     #[cfg(feature = "game_client")]
-    graphics: GraphicsSystem,
+    graphics: Box<GraphicsSystem>,
     #[cfg(feature = "game_client")]
-    pipeline: RenderPipeline,
+    pipeline: Box<RenderPipeline>,
 }
 impl OclNativeStageHarness {
     fn new() -> Self {
@@ -30,8 +30,9 @@ impl OclNativeStageHarness {
                     engine.depth_format(),
                 )
             };
-            let graphics = GraphicsSystem::new(device, queue, color_format, depth_format).unwrap();
-            let pipeline = RenderPipeline::initialize(engine.clone(), &graphics).unwrap();
+            let graphics =
+                Box::new(GraphicsSystem::new(device, queue, color_format, depth_format).unwrap());
+            let pipeline = Box::new(RenderPipeline::initialize(engine.clone(), &graphics).unwrap());
             Self { graphics, pipeline }
         }
         #[cfg(not(feature = "game_client"))]
@@ -105,6 +106,24 @@ fn execute(world: &mut GameLogic, source: crate::game_logic::ObjectId) -> String
 }
 #[test]
 fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active_or_peer() {
+    // Several full GameLogic worlds, StagedRestoreWorld return values, a
+    // GameClient, and RenderPipeline live together in unoptimized debug frames
+    // that exceed libtest's 2 MiB default thread stack. Spawn around
+    // isolated_at so TLS CommonServices/MainServices bind to this same thread.
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let worker = std::thread::Builder::new()
+            .stack_size(crate::parallel_harness::HARNESS_THREAD_STACK)
+            .spawn(actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active_or_peer_body)
+            .expect("spawn large-stack test thread");
+        if let Err(panic) = worker.join() {
+            std::panic::resume_unwind(panic);
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active_or_peer_body();
+}
+fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active_or_peer_body() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),
         "actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active_or_peer",
@@ -150,7 +169,7 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
             )
             .unwrap();
             let mut native = OclNativeStageHarness::new();
-            let mut source = GameLogic::new();
+            let mut source = Box::new(GameLogic::new());
             source
                 .admit_receiving_module_content(
                     crate::assets::ReceivingObjectContent::from_sources([(
@@ -242,14 +261,14 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
             );
             let builder = crate::save_load::snapshot::SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
-            let mut active = GameLogic::new();
+            let mut active = Box::new(GameLogic::new());
             active
                 .admit_ocl_application_sources(&[list("ActiveApplication")])
                 .unwrap();
             active
                 .apply_receiving_ocl_overrides(&[list("ActiveMap")])
                 .unwrap();
-            let mut peer = GameLogic::new();
+            let mut peer = Box::new(GameLogic::new());
             peer.admit_ocl_application_sources(&[list("Peer")]).unwrap();
             active.admit_armor_definitions(armor(2.0));
             peer.admit_armor_definitions(armor(2.0));
@@ -436,7 +455,8 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
             saves.init().unwrap();
             #[cfg(feature = "game_client")]
             {
-                let mut client = game_client::core::game_client::GameClient::new().unwrap();
+                let mut client =
+                    Box::new(game_client::core::game_client::GameClient::new().unwrap());
                 client.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
                     &source.world_services,
                 )));

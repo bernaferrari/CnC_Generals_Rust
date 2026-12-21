@@ -110,23 +110,21 @@ pub struct BlockParse {
 /// Register an additional INI block parser at runtime (used by client-side modules).
 pub fn register_block_parser(token: &'static str, parse: INIBlockParse) -> bool {
     let services = crate::common::common_services::common_services();
-    let mut world = services.ini.world_defs.write();
-    if world
-        .extra_block_parsers
+    let mut parsers = services.ini.extra_block_parsers.write();
+    if parsers
         .iter()
         .any(|entry| entry.token.eq_ignore_ascii_case(token))
     {
         return false;
     }
-    world.extra_block_parsers.push(BlockParse { token, parse });
+    parsers.push(BlockParse { token, parse });
     true
 }
 
 fn get_extra_block_parser(token: &str) -> Option<INIBlockParse> {
     let services = crate::common::common_services::common_services();
-    let world = services.ini.world_defs.read();
-    world
-        .extra_block_parsers
+    let parsers = services.ini.extra_block_parsers.read();
+    parsers
         .iter()
         .find(|entry| entry.token.eq_ignore_ascii_case(token))
         .map(|entry| entry.parse)
