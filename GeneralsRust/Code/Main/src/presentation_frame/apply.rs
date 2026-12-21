@@ -20,24 +20,9 @@ impl PresentationFrame {
         // Under-construction is combat-disabled but must keep CancelConstruction.
         let usable = |o: &RenderableObject| !o.destroyed && !o.sold && !o.unselectable && !o.masked;
         let mut selected_infos = Vec::with_capacity(self.selected.len());
-        match self.selected.as_slice() {
-            [] => {}
-            [id] => {
-                // Match the index's last row on a repeated ID.
-                if let Some(ro) = self.objects.iter().rev().find(|o| o.id == *id)
-                    && usable(ro)
-                {
-                    selected_infos.push(Self::unit_display_info_from_renderable(ro));
-                }
-            }
-            ids => {
-                let by_id: game_engine::common::fast_hash::FxHashMap<_, _> =
-                    self.objects.iter().map(|o| (o.id, o)).collect();
-                for id in ids {
-                    if let Some(ro) = by_id.get(id).copied().filter(|o| usable(o)) {
-                        selected_infos.push(Self::unit_display_info_from_renderable(ro));
-                    }
-                }
+        for &id in &self.selected {
+            if let Some(ro) = self.objects.last_by_id(id).filter(|o| usable(o)) {
+                selected_infos.push(Self::unit_display_info_from_renderable(ro));
             }
         }
         if selected_infos.is_empty() {
@@ -573,9 +558,7 @@ impl PresentationFrame {
                 .or_else(|| self.objects.iter().find(usable).map(|o| o.id))
             {
                 if let Some(ro) = self
-                    .objects
-                    .iter()
-                    .find(|o| o.id == id && !o.destroyed && !o.sold && !o.unselectable && !o.masked)
+                    .objects.matching(id, |o| !o.destroyed && !o.sold && !o.unselectable && !o.masked)
                 {
                     if self.is_owned_by_local(ro) {
                         for p in &ro.production_queue {
@@ -674,8 +657,7 @@ impl PresentationFrame {
         use crate::game_logic::AudioEventRequest;
         let mut out = Vec::new();
         // Snapshot pose lookup for 3D placement (no live GameLogic dual-read).
-        let pose_by_id: std::collections::HashMap<ObjectId, glam::Vec3> =
-            self.objects.iter().map(|o| (o.id, o.position)).collect();
+        let pose = |id: &ObjectId| self.objects.last_by_id(*id).map(|o| o.position);
         for ev in &self.events {
             // Wave 527: FiringTracker loop uses concrete FireSound name when non-empty.
             if let PresentationEvent::WeaponFireLoopStarted { unit, sound } = ev {
@@ -685,8 +667,8 @@ impl PresentationFrame {
                     sound.as_str()
                 };
                 let mut req = AudioEventRequest::new(name).with_object(*unit).looping();
-                if let Some(pos) = pose_by_id.get(unit) {
-                    req = req.with_position(*pos);
+                if let Some(pos) = pose(unit) {
+                    req = req.with_position(pos);
                 }
                 out.push(req);
                 continue;
@@ -700,8 +682,8 @@ impl PresentationFrame {
                     sound.as_str()
                 };
                 let mut req = AudioEventRequest::new(name).with_object(*unit).stopping();
-                if let Some(pos) = pose_by_id.get(unit) {
-                    req = req.with_position(*pos);
+                if let Some(pos) = pose(unit) {
+                    req = req.with_position(pos);
                 }
                 req = req.with_priority(200);
                 out.push(req);
@@ -753,8 +735,8 @@ impl PresentationFrame {
             let mut req = AudioEventRequest::new(kind);
             if let Some(id) = obj {
                 req = req.with_object(id);
-                if let Some(pos) = pose_by_id.get(&id) {
-                    req = req.with_position(*pos);
+                if let Some(pos) = pose(&id) {
+                    req = req.with_position(pos);
                 }
             }
             out.push(req);
@@ -789,9 +771,7 @@ impl PresentationFrame {
                 continue;
             };
             let is_structure = self
-                .objects
-                .iter()
-                .find(|o| o.id == *id)
+                .objects.by_id(*id)
                 .map(|o| o.is_structure)
                 .unwrap_or(false);
             let name = if is_structure {
@@ -802,8 +782,8 @@ impl PresentationFrame {
             let mut req = AudioEventRequest::new(name)
                 .with_object(*id)
                 .with_priority(170);
-            if let Some(pos) = pose_by_id.get(id) {
-                req = req.with_position(*pos);
+            if let Some(pos) = pose(id) {
+                req = req.with_position(pos);
             }
             out.push(req);
         }
@@ -1015,9 +995,7 @@ impl PresentationFrame {
         // selected_unit_display_infos Wave 1106).
         if let Some(id) = panel.primary_object_id {
             if let Some(ro) = self
-                .objects
-                .iter()
-                .find(|o| o.id == id && !o.destroyed && !o.sold && !o.unselectable && !o.masked)
+                .objects.matching(id, |o| !o.destroyed && !o.sold && !o.unselectable && !o.masked)
             {
                 panel.production_queue = ro
                     .production_queue
@@ -1346,7 +1324,7 @@ impl PresentationFrame {
         let selected_object_facts = ids
             .iter()
             .filter_map(|id| {
-                let object = self.objects.iter().find(|object| object.id.0 == *id)?;
+                let object = self.objects.by_id(ObjectId(*id))?;
                 Some(game_client::gui::control_bar::SelectedObjectCommandFacts {
                     object_id: *id,
                     context: game_client::gui::control_bar::SelectedContextFacts {
@@ -1377,9 +1355,7 @@ impl PresentationFrame {
             self.selected
                 .iter()
                 .filter(|id| {
-                    self.objects
-                        .iter()
-                        .any(|o| o.id == **id && usable_selected(&o))
+                    self.objects.matching(**id, |o| usable_selected(&o)).is_some()
                 })
                 .count()
         } else {
@@ -1537,9 +1513,7 @@ impl PresentationFrame {
                 .map(|o| o.id)
         })?;
         let o = self
-            .objects
-            .iter()
-            .find(|o| o.id == primary && usable(&o))?;
+            .objects.matching(primary, |o| usable(&o))?;
         if !o.command_set_name.is_empty() {
             Some(o.command_set_name.as_str())
         } else if !o.command_set_override.is_empty() {
@@ -1556,7 +1530,7 @@ impl PresentationFrame {
         ro.garrisoned_units
             .iter()
             .filter(|id| {
-                self.objects.iter().find(|o| o.id == **id).is_some_and(|o| {
+                self.objects.by_id(**id).is_some_and(|o| {
                     !o.destroyed && o.kind_of.contains(&crate::game_logic::KindOf::CanRappel)
                 })
             })

@@ -306,6 +306,12 @@ impl CnCGameEngine {
         let pipeline_timer = InitTimer::new("✅ RenderPipeline initialized");
         let mut render_pipeline = RenderPipeline::initialize(ww3d.clone(), &graphics_system)?;
         pipeline_timer.finish();
+        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        let overlay_worker = if runtime_host_headless {
+            None
+        } else {
+            render_pipeline.compile_order_overlays()
+        };
         let render_interpolation = command_line.has_option("interpolate");
         render_pipeline.set_render_interpolation_enabled(render_interpolation);
         if render_interpolation {
@@ -382,6 +388,12 @@ impl CnCGameEngine {
             );
         }
         big_reader_timer.finish();
+        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        if let Some(worker) = overlay_worker {
+            let (selection, ribbon) = worker.join()
+                .map_err(|_| anyhow::anyhow!("Order overlay compilation failed"))?;
+            render_pipeline.install_order_overlays(selection, ribbon);
+        }
         info!(
             "BIG archive texture reader wired ({:.2}s total asset setup)",
             asset_duration.as_secs_f32()
@@ -976,11 +988,9 @@ impl CnCGameEngine {
             host_match_victory_winner: None,
             host_match_victory_summary: None,
             host_match_selected_ids: None,
-            host_match_alive_object_ids: None,
             host_match_purchasable_sciences: None,
             host_match_local_science_purchase_points: None,
             host_match_local_supplies: None,
-            host_match_special_power_ready_ids: None,
             host_match_boot_victory_condition: None,
             host_legal_build_cache_frame: None,
             host_legal_build_cache: std::collections::HashMap::new(),

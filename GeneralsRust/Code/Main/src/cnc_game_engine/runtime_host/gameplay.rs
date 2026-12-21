@@ -776,11 +776,7 @@ impl CnCGameEngine {
                 // residuals (refreshed if cold). Default path stays presentation-only.
                 if allow_auto_target && barracks.is_empty() && any.is_empty() {
                     // Ensure residuals are warm (single stamp dual-read if needed).
-                    if self.host_match_local_barracks_ids.is_none()
-                        && self.host_match_local_producer_ids.is_none()
-                    {
-                        self.host_refresh_local_train_producer_residuals();
-                    }
+                    self.ensure_train_producer_residuals();
                     // Force-complete unfinished local producers from residual.
                     if allow_force_complete {
                         let unfinished = self
@@ -1437,11 +1433,7 @@ impl CnCGameEngine {
                     // residual lag after construct), fall back to host-stamped local
                     // barracks/producer residuals (no live get_objects dual-read).
                     if targets.is_empty() {
-                        if self.host_match_local_barracks_ids.is_none()
-                            && self.host_match_local_producer_ids.is_none()
-                        {
-                            self.host_refresh_local_train_producer_residuals();
-                        }
+                        self.ensure_train_producer_residuals();
                         let mut candidates = self
                             .host_match_local_barracks_ids
                             .clone()

@@ -112,9 +112,7 @@ impl PresentationFrame {
         let mut slots_in_use = 0usize;
         for occupant_id in &target.garrisoned_units {
             let occupant = self
-                .objects
-                .iter()
-                .find(|candidate| candidate.id == *occupant_id)?;
+                .objects.by_id(*occupant_id)?;
             let slots = occupant.transport_slot_count;
             if slots == 0 {
                 return None;
@@ -592,9 +590,7 @@ impl PresentationFrame {
             return false;
         };
         let container = self
-            .objects
-            .iter()
-            .find(|candidate| candidate.id == container_id)
+            .objects.by_id(container_id)
             .or_else(|| {
                 self.direct_host_drawables
                     .iter()
@@ -632,9 +628,7 @@ impl PresentationFrame {
             return false;
         };
         let container = self
-            .objects
-            .iter()
-            .find(|candidate| candidate.id == container_id)
+            .objects.by_id(container_id)
             .or_else(|| {
                 self.direct_host_drawables
                     .iter()
@@ -728,7 +722,7 @@ impl PresentationFrame {
             .first()
             .copied()
             .or_else(|| self.objects.iter().find(usable).map(|o| o.id))?;
-        let o = self.objects.iter().find(|o| o.id == primary)?;
+        let o = self.objects.by_id(primary)?;
         if o.destroyed || o.sold || o.unselectable || o.masked || o.disabled {
             return None;
         }
@@ -745,27 +739,24 @@ impl PresentationFrame {
     /// Each selected object's frozen command set, including empty sets.
     /// A missing set must clear the multi-selection intersection.
     pub fn selected_command_set_names(&self) -> Vec<String> {
-        let usable =
-            |o: &&RenderableObject| !o.destroyed && !o.sold && !o.unselectable && !o.masked;
-        let ids: Vec<ObjectId> = if !self.selected.is_empty() {
-            self.selected.clone()
-        } else {
-            self.objects
-                .iter()
-                .filter(|o| o.selected && usable(o))
-                .map(|o| o.id)
-                .collect()
-        };
-        let mut names = Vec::new();
-        for id in ids {
-            let Some(ro) = self.objects.iter().find(|o| o.id == id && usable(&o)) else {
-                continue;
+        let usable = |o: &RenderableObject| !o.destroyed && !o.sold && !o.unselectable && !o.masked;
+        let mut names = Vec::with_capacity(self.selected.len());
+        let mut append = |id| {
+            let Some(ro) = self.objects.matching(id, usable) else {
+                return;
             };
             names.push(if ro.command_set_name.is_empty() {
                 ro.command_set_override.clone()
             } else {
                 ro.command_set_name.clone()
             });
+        };
+        if self.selected.is_empty() {
+            for row in self.objects.iter().filter(|o| o.selected && usable(o)) {
+                append(row.id);
+            }
+        } else {
+            self.selected.iter().copied().for_each(append);
         }
         names
     }
@@ -1045,7 +1036,7 @@ impl PresentationFrame {
         player_team: crate::game_logic::Team,
         in_scope: impl Fn(&RenderableObject, &RenderableObject) -> bool,
     ) -> Vec<ObjectId> {
-        let Some(clicked) = self.objects.iter().find(|o| o.id == clicked_id) else {
+        let Some(clicked) = self.objects.by_id(clicked_id) else {
             return Vec::new();
         };
         if clicked.contained_by.is_some()
@@ -1167,9 +1158,7 @@ impl PresentationFrame {
         use crate::unit_control::UnitControlSystem;
         let _ = player_team;
         // Wave 1103: fail-closed on non-local FOW unless Clear (pick parity).
-        self.objects
-            .iter()
-            .find(|o| o.id == target_id)
+        self.objects.by_id(target_id)
             .map(|o| {
                 self.is_enemy_of_local(o)
                     && o.fow_visibility.visibility_alpha >= 0.95

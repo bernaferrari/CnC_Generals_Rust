@@ -22,10 +22,12 @@ impl CnCGameEngine {
         GameMode::Shell
     }
 
-    /// Wave 848/853/857: single stamp-phase object scan for alive-set, local train
-    /// producers, and special-power-ready ids. Prefer presentation freeze when
-    /// installed (no host dual-read); otherwise one `get_objects` pass fills all
-    /// residual families.
+    pub(in crate::cnc_game_engine) fn ensure_train_producer_residuals(&mut self) {
+        if self.host_match_local_barracks_ids.is_none() {
+            self.host_refresh_local_train_producer_residuals();
+        }
+    }
+
     pub(in crate::cnc_game_engine) fn host_refresh_local_train_producer_residuals(&mut self) {
         let team = self
             .host_match_local_team
@@ -39,17 +41,9 @@ impl CnCGameEngine {
         let mut any = Vec::new();
         let mut unfinished = Vec::new();
         let mut sample = None;
-        let mut alive = std::collections::HashSet::new();
-        let mut special_ready = std::collections::HashSet::new();
 
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             for o in &pres.objects {
-                if !o.destroyed && o.health_current > 0.0 {
-                    alive.insert(o.id.0);
-                    if o.special_power_ready {
-                        special_ready.insert(o.id.0);
-                    }
-                }
                 if o.team != team || o.destroyed || o.health_current <= 0.0 {
                     continue;
                 }
@@ -91,8 +85,6 @@ impl CnCGameEngine {
         self.host_match_local_producer_ids = Some(any);
         self.host_match_local_unfinished_producer_ids = Some(unfinished);
         self.host_match_local_team_sample_pos = sample;
-        self.host_match_alive_object_ids = Some(alive);
-        self.host_match_special_power_ready_ids = Some(special_ready);
     }
 
     pub(in crate::cnc_game_engine) fn host_refresh_match_sim_residuals_from_logic(&mut self) {
@@ -147,8 +139,12 @@ impl CnCGameEngine {
             self.host_match_known_template_names = Some(Default::default());
             self.host_match_unlocked_sciences = Some(std::collections::HashMap::new());
         }
-        // Wave 848: stamp local train producers after other match residuals.
-        self.host_refresh_local_train_producer_residuals();
+        // Only auto-target training needs the sorted producer lists. Expire
+        // all four together on publication, including when the world changes.
+        self.host_match_local_barracks_ids = None;
+        self.host_match_local_producer_ids = None;
+        self.host_match_local_unfinished_producer_ids = None;
+        self.host_match_local_team_sample_pos = None;
         // Wave 861/901: skirmish host is never multiplayer (no dual-read).
         self.host_match_in_multiplayer = Some(false);
         // Wave 862: stamp world bounds residual (freeze first).
@@ -206,8 +202,6 @@ impl CnCGameEngine {
                 .get_or_insert_with(Vec::new)
                 .clone_from(&self.selected_objects);
         }
-        // Wave 851/853: alive residual stamped inside host_refresh_local_train_producer_residuals
-        // (single freeze walk or single host get_objects scan).
         // Wave 852/901: purchasable science residual fail-closed (no can_purchase dual-read).
         {
             let mut map = std::collections::HashMap::new();
@@ -232,8 +226,6 @@ impl CnCGameEngine {
             } else {
                 0
             });
-        // Wave 854/857: special-power-ready residual stamped inside
-        // host_refresh_local_train_producer_residuals (single freeze/host scan).
     }
 
     pub(in crate::cnc_game_engine) fn presentation_or_boot_visual_speed(&self) -> f32 {

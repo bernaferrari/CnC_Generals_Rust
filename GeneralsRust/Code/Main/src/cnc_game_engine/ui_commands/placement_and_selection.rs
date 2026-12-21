@@ -372,9 +372,7 @@ impl CnCGameEngine {
         }
         ids.iter().all(|id| {
             frame
-                .objects
-                .iter()
-                .find(|o| o.id == *id)
+                .objects.by_id(*id)
                 .map(|o| {
                     !o.destroyed
                         && frame.is_owned_by_local(o)
@@ -396,9 +394,7 @@ impl CnCGameEngine {
     ) -> Option<&crate::presentation_frame::RenderableObject> {
         self.last_presentation_frame
             .as_ref()?
-            .objects
-            .iter()
-            .find(|o| o.id == id)
+            .objects.by_id(id)
     }
 
     /// Admit cancellation of one production-queue slot without mutating the

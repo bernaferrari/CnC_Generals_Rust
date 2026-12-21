@@ -151,6 +151,71 @@ mod tests {
     }
 
     #[test]
+    fn frame_lookup_tracks_reorder_duplicates_and_detached_edits() {
+        let mut rows = crowd().objects.clone();
+        let id = rows[0].id;
+        let missing = crate::game_logic::ObjectId(u32::MAX);
+        assert!(rows.by_id(missing).is_none());
+        let original = rows.clone();
+        rows[90].id = id;
+        assert_eq!(rows.by_id(id).unwrap().position.x, 1.);
+        assert_eq!(rows.last_by_id(id).unwrap().position.x, 91.);
+        assert_eq!(rows.matching(id, |o| o.position.x > 10.).unwrap().position.x, 91.);
+        rows.reverse();
+        assert_eq!(rows.by_id(id).unwrap().position.x, 91.);
+        rows.retain(|row| row.id != id);
+        assert!(rows.by_id(id).is_none());
+        assert_eq!(original.last_by_id(id).unwrap().position.x, 1.);
+    }
+
+    #[test]
+    #[ignore = "manual timing of a full selection, including cold index construction"]
+    fn measure_full_roster_selection() {
+        use std::hint::black_box;
+        use std::time::Instant;
+        let mut frame = Arc::unwrap_or_clone(crowd());
+        let seed = frame.objects[0].clone();
+        frame.objects = (1..=1024).map(|i| {
+            let mut row = seed.clone();
+            row.id.0 = i;
+            row.command_set_name = format!("CommandSet{}", i % 4);
+            row
+        }).collect();
+        frame.selected = frame.objects.iter().rev().map(|row| row.id).collect();
+        let linear = |frame: &PresentationFrame| {
+            let mut names = Vec::new();
+            for id in frame.selected.clone() {
+                if let Some(o) = frame.objects.iter().find(|o| {
+                    o.id == id && !o.destroyed && !o.sold && !o.unselectable && !o.masked
+                }) {
+                    names.push(o.command_set_name.clone());
+                }
+            }
+            names
+        };
+        assert_eq!(linear(&frame), frame.selected_command_set_names());
+        let mut samples = [Vec::new(), Vec::new()];
+        for round in 0..31 {
+            for mode in [round % 2, 1 - round % 2] {
+                // Republish exactly the same inputs with an empty index every time.
+                frame.objects = frame.objects.to_vec().into();
+                let start = Instant::now();
+                let names = if mode == 0 {
+                    linear(black_box(&frame))
+                } else {
+                    black_box(&frame).selected_command_set_names()
+                };
+                samples[mode].push(start.elapsed());
+                assert_eq!(black_box(names).len(), 1024);
+            }
+        }
+        for sample in &mut samples {
+            sample.sort();
+        }
+        eprintln!("1024 selected, median linear {:?}, indexed {:?}", samples[0][15], samples[1][15]);
+    }
+
+    #[test]
     fn replaced_or_cancelled_frame_cannot_supply_old_rows() {
         let mut frame = crowd();
         let mut worker = UnitPreparation::default();

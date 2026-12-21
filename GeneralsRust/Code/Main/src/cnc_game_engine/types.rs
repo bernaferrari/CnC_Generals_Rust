@@ -1053,8 +1053,6 @@ pub struct CnCGameEngine {
     pub(crate) host_match_victory_summary: Option<crate::game_logic::VictorySummary>,
     /// Wave 850: host-owned selection residual (peels player_selected_objects boot dual-read).
     pub(crate) host_match_selected_ids: Option<Vec<crate::game_logic::ObjectId>>,
-    /// Wave 851: host-owned alive-object residual (peels object_is_alive boot dual-read).
-    pub(crate) host_match_alive_object_ids: Option<std::collections::HashSet<u32>>,
     /// Wave 852: host-owned purchasable science residual per player.
     pub(crate) host_match_purchasable_sciences:
         Option<std::collections::HashMap<u32, std::collections::HashSet<String>>>,
@@ -1062,8 +1060,6 @@ pub struct CnCGameEngine {
     pub(crate) host_match_local_science_purchase_points: Option<i32>,
     /// Wave 921: local supplies residual (presentation stamp; supplies floor peel).
     pub(crate) host_match_local_supplies: Option<u32>,
-    /// Wave 854/857: host-owned special-power-ready object residual (unified scan stamp).
-    pub(crate) host_match_special_power_ready_ids: Option<std::collections::HashSet<u32>>,
     /// Wave 855: boot victory condition residual (single evaluate stamp).
     /// None = not stamped; Some(None) = no winner yet; Some(Some(cond)) = outcome.
     pub(crate) host_match_boot_victory_condition:

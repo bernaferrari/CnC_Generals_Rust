@@ -38,29 +38,80 @@ impl PartialEq for FrameControlBarBridge {
     }
 }
 
-/// Share one allocation with draw preparation. A writable replay or editor
-/// copy detaches on the first edit, preserving the published rows and wire format.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+/// The index belongs to precisely one version of the published rows. Keep
+/// both ends for imported frames with repeated IDs: find() observes the first,
+/// while audio and selection historically collected into maps (last wins).
+type IdIndex = game_engine::common::fast_hash::FxHashMap<ObjectId, (usize, usize)>;
+
+#[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct FrameObjects(std::sync::Arc<Vec<RenderableObject>>);
+struct PublishedRows {
+    rows: Vec<RenderableObject>,
+    #[serde(skip)]
+    index: std::sync::OnceLock<IdIndex>,
+}
+
+impl Clone for PublishedRows {
+    fn clone(&self) -> Self {
+        Self { rows: self.rows.clone(), index: Default::default() }
+    }
+}
+
+/// Copies share both rows and lookups until a replay or editor mutates the list.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct FrameObjects(std::sync::Arc<PublishedRows>);
+
+impl PartialEq for FrameObjects {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.rows == other.0.rows
+    }
+}
+
+impl FrameObjects {
+    fn index_by_id(&self) -> &IdIndex {
+        self.0.index.get_or_init(|| {
+            let mut index = IdIndex::with_capacity_and_hasher(self.len(), Default::default());
+            for (i, row) in self.iter().enumerate() {
+                index.entry(row.id).or_insert((i, i)).1 = i;
+            }
+            index
+        })
+    }
+
+    pub fn by_id(&self, id: ObjectId) -> Option<&RenderableObject> {
+        self.index_by_id().get(&id).map(|&(first, _)| &self[first])
+    }
+
+    pub(super) fn last_by_id(&self, id: ObjectId) -> Option<&RenderableObject> {
+        self.index_by_id().get(&id).map(|&(_, last)| &self[last])
+    }
+
+    pub(crate) fn matching(&self, id: ObjectId, mut accept: impl FnMut(&RenderableObject) -> bool) -> Option<&RenderableObject> {
+        let &(first, last) = self.index_by_id().get(&id)?;
+        self[first..=last].iter().find(|o| o.id == id && accept(o))
+    }
+}
 
 impl std::ops::Deref for FrameObjects {
     type Target = Vec<RenderableObject>;
 
     fn deref(&self) -> &Self::Target {
-        &self.0
+        &self.0.rows
     }
 }
 
 impl std::ops::DerefMut for FrameObjects {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        std::sync::Arc::make_mut(&mut self.0)
+        let published = std::sync::Arc::make_mut(&mut self.0);
+        published.index.take();
+        &mut published.rows
     }
 }
 
 impl From<Vec<RenderableObject>> for FrameObjects {
     fn from(rows: Vec<RenderableObject>) -> Self {
-        Self(std::sync::Arc::new(rows))
+        Self(std::sync::Arc::new(PublishedRows { rows, index: Default::default() }))
     }
 }
 
@@ -75,7 +126,7 @@ impl IntoIterator for FrameObjects {
     type IntoIter = std::vec::IntoIter<RenderableObject>;
 
     fn into_iter(self) -> Self::IntoIter {
-        std::sync::Arc::unwrap_or_clone(self.0).into_iter()
+        std::sync::Arc::unwrap_or_clone(self.0).rows.into_iter()
     }
 }
 
@@ -495,9 +546,7 @@ impl PresentationFrame {
 impl PresentationFrame {
     /// Lookup snapshot FOW for an object (local player). None if not on the frame.
     pub fn fow_for_object(&self, id: ObjectId) -> Option<ObjectVisibility> {
-        self.objects
-            .iter()
-            .find(|o| o.id == id)
+        self.objects.by_id(id)
             .map(|o| o.fow_visibility)
     }
 

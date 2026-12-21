@@ -61,6 +61,27 @@ fn waypoint_ribbon_uv_uses_goal_ordinals_and_preserves_miter_vertices() {
     assert_eq!(packed[5].position, packed[7].position);
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native WGPU device"]
+fn order_overlay_worker_installs_reusable_scene_pipelines() {
+    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+        width: 64, height: 64, ..Default::default()
+    }).unwrap();
+    let graphics = {
+        let engine = engine.lock();
+        GraphicsSystem::new(engine.device(), engine.queue(), engine.color_format(), engine.depth_format()).unwrap()
+    };
+    let mut render = RenderPipeline::initialize(engine, &graphics).unwrap();
+    let (selection, ribbon) = render.compile_order_overlays().unwrap().join().unwrap();
+    let pipeline = ribbon.clone();
+    render.install_order_overlays(selection, ribbon);
+    render.selection_renderer();
+    render.forward_pass.ensure_waypoint_ribbon(None);
+    assert_eq!(render.debug_selection_renderer_creations(), 1);
+    assert_eq!(render.forward_pass.waypoint_ribbon_gpu.unwrap().pipeline, pipeline);
+}
+
 #[test]
 #[ignore = "requires a native WGPU device and one installed frame receiver"]
 fn native_waypoint_ribbon_is_textured_always_depth_and_precedes_terrain_bibs() {

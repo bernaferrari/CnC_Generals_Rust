@@ -78,7 +78,62 @@ impl NativeWaypointDraw {
     }
 }
 
+// Compile both overlay shaders while the host opens the archives. Only
+// device-local resources cross this boundary. The main thread resolves the
+// authored texture after the owning application's assets have been bound.
+#[cfg(not(target_arch = "wasm32"))]
+impl RenderPipeline {
+    pub(crate) fn compile_order_overlays(&self) -> Option<std::thread::JoinHandle<
+        (crate::graphics::selection_renderer::SelectionRendererCache, wgpu::RenderPipeline),
+    >> {
+        let device = self.forward_pass.device.clone();
+        let queue = self.forward_pass.queue.clone();
+        let format = self.forward_pass.renderer.engine.lock().color_format();
+        std::thread::Builder::new()
+            .name("Order overlays".into())
+            .spawn(move || {
+                let mut selection = crate::graphics::selection_renderer::SelectionRendererCache::default();
+                selection.get_or_create(device.clone(), queue);
+                (selection, WaypointRibbonGpu::compile(&device, format))
+            })
+            .ok()
+    }
+
+    pub(crate) fn install_order_overlays(
+        &mut self,
+        selection: crate::graphics::selection_renderer::SelectionRendererCache,
+        ribbon: wgpu::RenderPipeline,
+    ) {
+        self.selection_renderer_cache = selection;
+        self.forward_pass.ensure_waypoint_ribbon(Some(ribbon));
+    }
+}
+
 impl ForwardPass {
+    fn ensure_waypoint_ribbon(&mut self, compiled: Option<wgpu::RenderPipeline>) {
+        if self.waypoint_ribbon_gpu.is_some() {
+            return;
+        }
+        let authored = self
+            .application_assets
+            .as_ref()
+            .and_then(|assets| assets.lock().ok())
+            .and_then(|mut assets| {
+                assets.prime_texture_raw_blocking(LINE_TEXTURE);
+                assets
+                    .gpu_texture_for_cached_raw(&self.device, &self.queue, LINE_TEXTURE)
+                    .ok()
+                    .map(|resource| resource.view.clone())
+            });
+        let pipeline = compiled.unwrap_or_else(|| {
+            let format = self.renderer.engine.lock().color_format();
+            WaypointRibbonGpu::compile(&self.device, format)
+        });
+        self.waypoint_ribbon_gpu = Some(WaypointRibbonGpu::bind(
+            &self.device, &self.queue, pipeline, authored,
+        ));
+    }
+
     pub(super) fn prepare_native_waypoint_overlay(
         &mut self,
         graphics: &GraphicsSystem,
@@ -148,26 +203,7 @@ impl ForwardPass {
             });
         }
         if !vertices.is_empty() {
-            if self.waypoint_ribbon_gpu.is_none() {
-                let authored = self
-                    .application_assets
-                    .as_ref()
-                    .and_then(|assets| assets.lock().ok())
-                    .and_then(|mut assets| {
-                        assets.prime_texture_raw_blocking(LINE_TEXTURE);
-                        assets
-                            .gpu_texture_for_cached_raw(&self.device, &self.queue, LINE_TEXTURE)
-                            .ok()
-                            .map(|resource| resource.view.clone())
-                    });
-                let format = self.renderer.engine.lock().color_format();
-                self.waypoint_ribbon_gpu = Some(WaypointRibbonGpu::new(
-                    &self.device,
-                    &self.queue,
-                    format,
-                    authored,
-                ));
-            }
+            self.ensure_waypoint_ribbon(None);
             if !self
                 .waypoint_ribbon_gpu
                 .as_mut()
@@ -306,60 +342,12 @@ pub(super) struct WaypointRibbonGpu {
 }
 
 impl WaypointRibbonGpu {
-    fn new(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        format: wgpu::TextureFormat,
-        authored: Option<wgpu::TextureView>,
-    ) -> Self {
-        let camera = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Waypoint camera"),
-            size: 64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let texture = authored.unwrap_or_else(|| {
-            // SegmentedLine has no texture if EXLaser was not admitted.
-            let extent = wgpu::Extent3d {
-                width: 1,
-                height: 1,
-                depth_or_array_layers: 1,
-            };
-            let white = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("Untextured waypoint modulation"),
-                size: extent,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
-            queue.write_texture(
-                white.as_image_copy(),
-                &[255; 4],
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(4),
-                    rows_per_image: Some(1),
-                },
-                extent,
-            );
-            white.create_view(&Default::default())
-        });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
-        });
+    fn compile(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Waypoint ribbon"),
             source: wgpu::ShaderSource::Wgsl(include_str!("native_waypoint_ribbon.wgsl").into()),
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Waypoint ribbon"),
             layout: None,
             vertex: wgpu::VertexState {
@@ -404,6 +392,67 @@ impl WaypointRibbonGpu {
             multisample: Default::default(),
             multiview_mask: None,
             cache: None,
+        })
+    }
+
+    #[cfg(test)]
+    fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        authored: Option<wgpu::TextureView>,
+    ) -> Self {
+        Self::bind(device, queue, Self::compile(device, format), authored)
+    }
+
+    fn bind(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pipeline: wgpu::RenderPipeline,
+        authored: Option<wgpu::TextureView>,
+    ) -> Self {
+        let camera = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Waypoint camera"),
+            size: 64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let texture = authored.unwrap_or_else(|| {
+            // SegmentedLine has no texture if EXLaser was not admitted.
+            let extent = wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            };
+            let white = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("Untextured waypoint modulation"),
+                size: extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            queue.write_texture(
+                white.as_image_copy(),
+                &[255; 4],
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(4),
+                    rows_per_image: Some(1),
+                },
+                extent,
+            );
+            white.create_view(&Default::default())
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Waypoint ribbon bindings"),

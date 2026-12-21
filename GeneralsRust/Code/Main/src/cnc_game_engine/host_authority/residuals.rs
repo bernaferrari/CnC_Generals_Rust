@@ -95,25 +95,12 @@ impl CnCGameEngine {
         None
     }
 
-    /// Wave 584: presentation freeze owns object-alive residual when installed.
-    /// Boot residual without freeze uses host object_is_alive probe.
     #[inline]
     pub(in crate::cnc_game_engine) fn presentation_or_boot_object_alive(
         &self,
         id: crate::game_logic::ObjectId,
     ) -> bool {
-        // Wave 584/851: presentation-first alive residual (ui_object_alive).
-        if self.ui_object_alive(id) {
-            return true;
-        }
-        // Wave 851: host-stamped alive residual before live boot probe.
-        if let Some(alive) = self.host_match_alive_object_ids.as_ref() {
-            return alive.contains(&id.0);
-        }
-        // Wave 895: fail-closed boot default (no dual-read). Alive residual is
-        // stamped via host_refresh_local_train_producer_residuals.
-        let _ = id;
-        false
+        self.ui_object_alive(id)
     }
 
     /// Wave 584: host shell-map tick residual (menu frame budgeted update).
@@ -294,11 +281,9 @@ impl CnCGameEngine {
         self.host_match_victory_winner = None;
         self.host_match_victory_summary = None;
         self.host_match_selected_ids = None;
-        self.host_match_alive_object_ids = None;
         self.host_match_purchasable_sciences = None;
         self.host_match_local_science_purchase_points = None;
         self.host_match_local_supplies = None;
-        self.host_match_special_power_ready_ids = None;
         self.host_match_boot_victory_condition = None;
         self.host_legal_build_cache_frame = None;
         self.host_legal_build_cache.clear();
@@ -345,24 +330,15 @@ impl CnCGameEngine {
         false
     }
 
-    /// Wave 584: host special-power ready residual (boot-only UI fallback).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_is_special_power_ready_for(
         &self,
         id: crate::game_logic::ObjectId,
-        power: &crate::command_system::SpecialPowerType,
+        _power: &crate::command_system::SpecialPowerType,
     ) -> bool {
-        // Wave 584/854: host-stamped ready-set peels obvious negatives before live probe.
-        // If residual is warm and object is not in the ready set, fail closed without
-        // dual-reading GameLogic. Positive residual still defers to live type/cooldown.
-        if let Some(ready) = self.host_match_special_power_ready_ids.as_ref() {
-            // Wave 898: residual owns ready set (no live type/cooldown dual-read).
-            let _ = power;
-            return ready.contains(&id.0);
-        }
-        // Wave 898: fail-closed boot default.
-        let _ = (id, power);
-        false
+        self.last_presentation_frame.as_ref().is_some_and(|frame| {
+            frame.objects.matching(id, |o| !o.destroyed && o.health_current > 0.0 && o.special_power_ready).is_some()
+        })
     }
 
     /// Wave 584: presentation freeze owns victory summary residual when installed.
@@ -553,7 +529,7 @@ impl CnCGameEngine {
         id: crate::game_logic::ObjectId,
     ) -> bool {
         // Wave 583/723/872/917/920/934: barracks ensure via host-support authority.
-        // Skip authority ensure when residual already lists this barracks producer.
+        self.ensure_train_producer_residuals();
         if self
             .host_match_local_barracks_ids
             .as_ref()
@@ -579,7 +555,7 @@ impl CnCGameEngine {
         id: crate::game_logic::ObjectId,
     ) -> bool {
         // Wave 834/872/917/920/934: force barracks ensure via host-support authority.
-        // Skip force ensure when residual already lists this barracks producer.
+        self.ensure_train_producer_residuals();
         if self
             .host_match_local_barracks_ids
             .as_ref()
