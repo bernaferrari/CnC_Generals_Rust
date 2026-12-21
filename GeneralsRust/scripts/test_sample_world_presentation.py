@@ -33,14 +33,14 @@ class GpuTimingTest(unittest.TestCase):
 
 
 class BattleWindowTest(unittest.TestCase):
-    def measure(self, seconds):
-        frames = [dict(state="battle", logic_frame=t, windowed_presented_frames=t,
+    def measure(self, seconds, ticks=(24, 25, 26)):
+        frames = [dict(state="battle", logic_frame=t, windowed_presented_frames=i,
                        host_fixed_logic_ms=t - 20, host_publish_frame_ms=4, host_snapshot_build_ms=3,
-                       windowed_surface_presents=t, windowed_occlusion_frames=0,
+                       windowed_surface_presents=i, windowed_occlusion_frames=0,
                        render_size="3840x2160", present_ms=11, present_period_ms=1000/60)
-                  for t in (24, 25, 26)]
+                  for i, t in enumerate(ticks)]
         with patch("sample_world_presentation.read_status", side_effect=frames), \
-             patch("sample_world_presentation.time.monotonic", side_effect=[0, 1, 2, 3]), \
+             patch("sample_world_presentation.time.monotonic", side_effect=range(len(ticks) + 1)), \
              patch("sample_world_presentation.time.sleep"):
             return sample(Mock(poll=Mock(return_value=None)), Path("."), seconds, 24,
                           states={"battle"}, end_tick=26)
@@ -51,13 +51,18 @@ class BattleWindowTest(unittest.TestCase):
         self.assertEqual(result["samples"][-1]["tick"], 26)
         self.assertEqual(result["seconds"], 2)
         stages = result["sampled_stages_median_ms"]
-        self.assertEqual(stages["host_fixed_logic_ms"], 5)
+        self.assertEqual(stages["host_fixed_logic_ms"], 5.5)
         self.assertEqual(stages["host_publish_frame_ms"], 4)
         self.assertEqual(stages["host_snapshot_build_ms"], 3)
         self.assertNotIn("host_client_shell_ms", stages)
         summary = summarize_runs([result, {}])
         self.assertEqual(summary["cpu_stages_ms"]["host_publish_frame_ms"]["median"]["count"], 1)
         self.assertIn("host_fixed_logic_ms", format_summary(2, summary, [], {}))
+
+    def test_interpolated_frames_do_not_repeat_last_logic_cost(self):
+        result = self.measure(15, ticks=(24, 25, 25, 25, 26))
+        self.assertEqual(result["sampled_stages_median_ms"]["host_fixed_logic_ms"], 5.5)
+        self.assertEqual(result["status_samples"], 5)
 
     def test_partial_battle_is_not_reported_as_complete(self):
         with self.assertRaisesRegex(TimeoutError, "expected 26"):

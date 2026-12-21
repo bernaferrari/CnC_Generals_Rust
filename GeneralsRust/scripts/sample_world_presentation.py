@@ -181,10 +181,9 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     worst = {}
     # Snapshot construction is nested in publication. Like GPU intervals,
     # these measure where time goes and must not all be added together.
-    stages = {key: [] for key in ("host_update_ms", "host_fixed_logic_ms",
-                                  "host_publish_frame_ms", "host_snapshot_build_ms",
-                                  "host_client_shell_ms", "host_hud_and_post_update_ms",
-                                  "host_render_ms", "status_build_ms", "present_collect_ms",
+    update_stages = ("host_fixed_logic_ms", "host_publish_frame_ms", "host_snapshot_build_ms",
+                     "host_client_shell_ms", "host_hud_and_post_update_ms")
+    stages = {key: [] for key in ("host_update_ms", *update_stages, "host_render_ms", "status_build_ms", "present_collect_ms",
                                   "present_terrain_ms", "present_forward_ms",
                                   "begin_frame_ms", "finish_frame_ms", "record_estimate_ms")}
     # Match the same phase of a battle even if two runs advance at different
@@ -227,6 +226,15 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                     if "record_us" in counters:
                         status["record_estimate_ms"] = max(
                             0., int(counters["record_us"]) / 1000 - float(status["begin_frame_ms"]))
+                # The host retains the last fixed-step timers on interpolated frames.
+                # Only count them on observed advances without skipped presents.
+                adjacent = last and int(status["windowed_presented_frames"]) == int(last["windowed_presented_frames"]) + 1
+                advanced = adjacent and tick > int(last["logic_frame"])
+                if not advanced:
+                    for key in update_stages:
+                        status.pop(key, None)
+                if adjacent and "host_update_ms" in status:
+                    by_tick["advanced" if advanced else "unchanged"].append(float(status["host_update_ms"]))
                 for key, values in stages.items():
                     if key in status:
                         values.append(float(status[key]))
@@ -237,11 +245,6 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                     key: float(status[key]) for key in (*stages, "present_ms", "forward_draw_calls")
                     if key in status
                 })
-                # A missed status poll can hide the actual simulation step.
-                if (last and "host_update_ms" in status and
-                        int(status["windowed_presented_frames"]) == int(last["windowed_presented_frames"]) + 1):
-                    group = "advanced" if tick > int(last["logic_frame"]) else "unchanged"
-                    by_tick[group].append(float(status["host_update_ms"]))
                 for key in ("host_update_ms", "record_estimate_ms", "begin_frame_ms", "finish_frame_ms"):
                     if key in status and float(status[key]) > worst.get(key, {}).get(key, -1):
                         worst[key] = {
@@ -577,7 +580,7 @@ def format_summary(repeats, summary, budget_table, digest_verification):
     if stages := summary.get("cpu_stages_ms"):
         lines.extend([
             "",
-            "CPU stages overlap. Publication includes snapshot construction.",
+            "CPU stages overlap. Fixed-step detail covers advancing frames only. Publication includes snapshot construction.",
             f"{'Stage':<31} {'Median (ms)':>14} {'P95 (ms)':>14}",
         ])
         for label, row in stages.items():
