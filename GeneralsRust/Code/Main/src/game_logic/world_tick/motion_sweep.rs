@@ -127,22 +127,38 @@ impl TravelStep {
 #[derive(Default)]
 pub(super) struct TravelPass {
     pub(super) lanes: super::street_traffic::TrafficFrame,
-    bands: std::collections::BTreeMap<i32, Vec<Segment>>,
+    bands: std::collections::BTreeMap<i32, Vec<SegmentBounds>>,
+    segments: Vec<Segment>,
+    // Only vehicles need the additional turret hulls.
+    vehicles: Vec<TrafficShape>,
     widest: f32,
+}
+
+// Keep the broad phase contiguous. Most of a crowded column is out of
+// reach on Z. Only fetch the hull, identity and gun data on actual overlap.
+struct SegmentBounds {
+    index: usize,
+    midpoint: Vec3,
+    extent: Vec3,
 }
 
 struct Segment {
     id: ObjectId,
     birth: std::sync::Weak<()>,
     hull: Hull,
-    traffic: Option<TrafficShape>,
+    vehicle: Option<usize>,
     delta: Vec3,
     end: Vec3,
-    midpoint: Vec3,
-    extent: Vec3,
 }
 
 impl TravelPass {
+    pub(super) fn for_movers(count: usize) -> Self {
+        Self {
+            segments: Vec::with_capacity(count),
+            ..Self::default()
+        }
+    }
+
     /// Moving participants read earlier drivers' committed poses. Restore prepends
     /// objects in archive order, so that list cannot decide right of way.
     /// Keep the usual newest-ID-first priority in both movement passes.
@@ -211,14 +227,15 @@ impl TravelPass {
         let mut first = 1.;
         let mut normal = Vec3::ZERO;
         for (_, segments) in self.bands.range(band(mid.x - range)..=band(mid.x + range)) {
-            for prev in segments {
-                if (mid - prev.midpoint)
+            for bounds in segments {
+                if (mid - bounds.midpoint)
                     .abs()
-                    .cmpgt(extent + prev.extent)
+                    .cmpgt(extent + bounds.extent)
                     .any()
                 {
                     continue;
                 }
+                let prev = &self.segments[bounds.index];
                 let Some(other) = world.objects.get(&prev.id) else {
                     continue;
                 };
@@ -248,8 +265,8 @@ impl TravelPass {
                         normal = n;
                     }
                 };
-                if let (Some(a), Some(b)) = (traffic, prev.traffic) {
-                    for (left, right) in a.pairs(b) {
+                if let (Some(a), Some(vehicle)) = (traffic, prev.vehicle) {
+                    for (left, right) in a.pairs(self.vehicles[vehicle]) {
                         check(left, right);
                     }
                 } else {
@@ -266,19 +283,23 @@ impl TravelPass {
             let midpoint = hull.center + delta * 0.5;
             let extent = span + delta.abs() * 0.5;
             self.widest = self.widest.max(extent.x);
-            self.bands
-                .entry(band(midpoint.x))
-                .or_default()
-                .push(Segment {
-                    id: o.id,
-                    birth: std::sync::Arc::downgrade(&o.visual_draw_identity_token),
-                    hull,
-                    traffic,
-                    delta,
-                    end,
-                    midpoint,
-                    extent,
-                });
+            self.bands.entry(band(midpoint.x)).or_default().push(SegmentBounds {
+                index: self.segments.len(),
+                midpoint,
+                extent,
+            });
+            let vehicle = traffic.map(|shape| {
+                self.vehicles.push(shape);
+                self.vehicles.len() - 1
+            });
+            self.segments.push(Segment {
+                id: o.id,
+                birth: std::sync::Arc::downgrade(&o.visual_draw_identity_token),
+                hull,
+                vehicle,
+                delta,
+                end,
+            });
         }
         step
     }

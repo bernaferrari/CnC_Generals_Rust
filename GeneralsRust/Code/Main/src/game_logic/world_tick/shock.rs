@@ -242,7 +242,7 @@ impl GameLogic {
         });
         debug_assert!(physics_due.next().is_none());
         let mut result = Ok(());
-        let mut travel_pass = super::motion_sweep::TravelPass::default();
+        let mut travel_pass = super::motion_sweep::TravelPass::for_movers(ground_heights.len());
         let order = super::motion_sweep::TravelPass::traffic_order(self, &ground_heights, |entry| entry.0);
         for &(id, ref birth, ground_y) in order {
             let Some(object) = self.objects.get(&id) else { continue };

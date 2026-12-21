@@ -507,7 +507,7 @@ impl CnCGameEngine {
                     caption: o.beacon_caption.clone().unwrap_or_default(),
                     module_admission: direct
                         .receiving_client_template
-                        .as_ref()
+                        .as_deref()
                         .map(crate::game_logic::thing::ReceivingClientTemplate::client_admission)
                         .unwrap_or(game_client::core::game_client::PresentationModuleAdmission::Compatibility),
                     draw_logic_frame: logic_frame,

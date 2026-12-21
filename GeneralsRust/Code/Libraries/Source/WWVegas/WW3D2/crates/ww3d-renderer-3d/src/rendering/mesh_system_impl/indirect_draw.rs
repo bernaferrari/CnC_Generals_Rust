@@ -114,31 +114,81 @@ pub struct IndirectFramePlan {
 
 // Compare exact GPU bytes (including packed pose indices). Keep the unused
 // tail on shrink: it still matches storage until the next capacity change.
-fn changed_instances(old: &[GpuInstanceInput], new: &[GpuInstanceInput]) -> std::ops::Range<usize> {
-    let matches = |i: usize| bytemuck::bytes_of(&old[i]) == bytemuck::bytes_of(&new[i]);
-    let common = old.len().min(new.len());
-    let first = (0..common).find(|&i| !matches(i)).unwrap_or(common);
-    let mut end = new.len();
-    if end <= old.len() {
-        while end > first && matches(end - 1) {
-            end -= 1;
+fn sync_instances(
+    resident: &mut Vec<GpuInstanceInput>,
+    inputs: &[GpuInstanceInput],
+    mut write: impl FnMut(usize, &[GpuInstanceInput]),
+) {
+    // Skip clean pages with a bulk byte comparison. Trim the dirty edges so
+    // two distant moving units need only two records, even in a large scene.
+    const PAGE: usize = 32;
+    const MAX_WRITES: usize = 8;
+    let mut runs = [const { 0..0 }; MAX_WRITES];
+    let mut count = 0;
+    for (page, rows) in inputs.chunks(PAGE).enumerate() {
+        let start = page * PAGE;
+        let end = start + rows.len();
+        if resident.get(start..end).is_some_and(|old| {
+            bytemuck::cast_slice::<_, u8>(old) == bytemuck::cast_slice::<_, u8>(rows)
+        }) {
+            continue;
+        }
+        // Bound queue staging overhead in fragmented or fully animated scenes.
+        if count > 0 && (count == MAX_WRITES || runs[count - 1].end == start) {
+            runs[count - 1].end = end;
+        } else {
+            runs[count] = start..end;
+            count += 1;
         }
     }
-    first..end
+    for mut run in runs.into_iter().take(count) {
+        let matches = |i: usize| {
+            resident.get(i).is_some_and(|old| bytemuck::bytes_of(old) == bytemuck::bytes_of(&inputs[i]))
+        };
+        while matches(run.start) {
+            run.start += 1;
+        }
+        while matches(run.end - 1) {
+            run.end -= 1;
+        }
+        write(run.start, &inputs[run.clone()]);
+        if run.end > resident.len() {
+            resident.truncate(run.start);
+            resident.extend_from_slice(&inputs[run]);
+        } else {
+            resident[run.clone()].copy_from_slice(&inputs[run]);
+        }
+    }
 }
 
 #[test]
 fn instance_updates_preserve_packed_bits_and_resident_tail() {
     use bytemuck::Zeroable;
-    let old = [GpuInstanceInput::zeroed(); 6];
-    let mut next = old;
-    assert_eq!(changed_instances(&[], &next), 0..6);
-    assert_eq!(changed_instances(&old, &next[..4]), 4..4);
-    assert_eq!(changed_instances(&old[..2], &next), 2..6);
-    next[1].normal_and_anim[1][3] = f32::from_bits(1);
-    next[3].world[0][0] = -0.0;
-    assert_eq!(changed_instances(&old, &next), 1..4);
-    assert_eq!(changed_instances(&old[..2], &next), 1..6);
+    let mut next = vec![GpuInstanceInput::zeroed(); 1024];
+    let mut resident = Vec::new();
+    let mut sync = |rows: &[GpuInstanceInput]| {
+        let mut writes = Vec::new();
+        sync_instances(&mut resident, rows, |start, data| writes.push(start..start + data.len()));
+        assert_eq!(bytemuck::cast_slice::<_, u8>(&resident[..rows.len()]), bytemuck::cast_slice::<_, u8>(rows));
+        writes
+    };
+    assert_eq!(sync(&next), [0..1024]);
+    assert!(sync(&next[..4]).is_empty());
+    assert!(sync(&next).is_empty());
+    next[1].normal_and_anim[1][3] = f32::from_bits(0x7fc00001);
+    next[990].world[0][0] = -0.0;
+    assert_eq!(sync(&next), [1..2, 990..991]);
+    assert!(sync(&next).is_empty());
+    for row in next.iter_mut().step_by(64) {
+        row.world[0][1] = 3.0;
+    }
+    assert_eq!(sync(&next).len(), 8);
+    next.push(GpuInstanceInput::zeroed());
+    assert_eq!(sync(&next), [1024..1025]);
+    for row in &mut next {
+        row.world[1][2] = 4.0;
+    }
+    assert_eq!(sync(&next), [0..1025]);
 }
 
 pub struct GpuIndirectDrawSystem {
@@ -299,17 +349,10 @@ impl GpuIndirectDrawSystem {
             return;
         };
         let queue = gpu.queue();
-        let dirty = changed_instances(&self.uploaded, inputs);
-        if !dirty.is_empty() {
-            let offset = (dirty.start * std::mem::size_of::<GpuInstanceInput>()) as u64;
-            queue.write_buffer(input_buffer.as_ref(), offset, bytemuck::cast_slice(&inputs[dirty.clone()]));
-            if dirty.end > self.uploaded.len() {
-                self.uploaded.truncate(dirty.start);
-                self.uploaded.extend_from_slice(&inputs[dirty]);
-            } else {
-                self.uploaded[dirty.clone()].copy_from_slice(&inputs[dirty]);
-            }
-        }
+        sync_instances(&mut self.uploaded, inputs, |start, rows| {
+            let offset = (start * std::mem::size_of::<GpuInstanceInput>()) as u64;
+            queue.write_buffer(input_buffer.as_ref(), offset, bytemuck::cast_slice(rows));
+        });
         // Instance counts are written by compute and must always be reset.
         queue.write_buffer(indirect_buffer.as_ref(), 0, bytemuck::cast_slice(args));
         let uniforms = CullUniforms {

@@ -745,27 +745,29 @@ impl PresentationFrame {
             player_color_cache.insert(pid, (house_rgba, [ir, ig, ib]));
         }
         let receiving_content = logic.receiving_module_content.as_ref();
-        let mut admitted_template_cache: game_engine::common::fast_hash::FxHashMap<
-            &str,
-            Option<std::sync::Arc<game_engine::common::thing::thing_template::AdmittedReceivingTemplate>>,
-        > = game_engine::common::fast_hash::FxHashMap::default();
-        let mut visual_template_cache: game_engine::common::fast_hash::FxHashMap<
-            &str,
-            Option<&crate::game_logic::ThingTemplate>,
-        > = game_engine::common::fast_hash::FxHashMap::default();
-        let mut client_template_cache: game_engine::common::fast_hash::FxHashMap<
-            &str,
-            crate::game_logic::thing::ReceivingClientTemplate,
-        > = game_engine::common::fast_hash::FxHashMap::default();
+        // Resolve authored data once per distinct name in this publication.
+        // The first visual use chooses the installed plan, just as before. A
+        // disguise can use a different plan without changing command ownership.
+        struct FrameTemplate<'a> {
+            visual: Option<&'a crate::game_logic::ThingTemplate>,
+            admitted: Option<std::sync::Arc<game_engine::common::thing::thing_template::AdmittedReceivingTemplate>>,
+            client: std::cell::OnceCell<std::sync::Arc<crate::game_logic::thing::ReceivingClientTemplate>>,
+            legacy_shadow: std::cell::OnceCell<u32>,
+            supply_drop_zone: bool,
+        }
+        let resolve = |name: &str| FrameTemplate {
+            visual: logic.templates.get(name),
+            admitted: receiving_content.and_then(|content| content.admitted_template(name)),
+            client: Default::default(),
+            legacy_shadow: Default::default(),
+            supply_drop_zone: crate::game_logic::host_supply_drop_zone::is_supply_drop_zone_template(name),
+        };
+        let mut templates = game_engine::common::fast_hash::FxHashMap::default();
         let mut fallback_draw_models_cache: game_engine::common::fast_hash::FxHashMap<
             (&str, Option<&str>, u128),
             std::sync::Arc<[crate::assets::AuthoredDrawModel]>,
         > = game_engine::common::fast_hash::FxHashMap::default();
         let mut named_decals = game_engine::common::fast_hash::FxHashMap::default();
-        let mut shadow_type_cache: game_engine::common::fast_hash::FxHashMap<&str, u32> =
-            game_engine::common::fast_hash::FxHashMap::default();
-        let mut supply_drop_zone_cache: game_engine::common::fast_hash::FxHashMap<&str, bool> =
-            game_engine::common::fast_hash::FxHashMap::default();
         let mut read_power = logic.presentation_power_reader();
         for ((obj, fow_visibility, drawable_shroud, remembers_ghost), (ground_height, ground_height_from_terrain)) in
             frozen_object_shrouds.into_iter().zip(ground_heights)
@@ -982,25 +984,15 @@ impl PresentationFrame {
             let (is_crate, is_salvage_crate) = logic.presentation_crate_flags(obj);
             let (bomb_type, bomb_timer_seconds) =
                 freeze_sticky_bomb_overlay(obj, logic_frame_u64 as u32);
-            let shadow_type_bits = obj
-                .debris_draw
-                .as_ref()
-                .map(|debris| debris.shadow_type)
-                .unwrap_or_else(|| {
-                    let authored = template.shadow_type;
-                    if authored != 0 {
-                        authored
-                    } else {
-                        *shadow_type_cache
-                            .entry(obj.template_name.as_str())
-                            .or_insert_with(|| {
-                                crate::game_logic::host_battlemaster::leftover_template_shadow_type(
-                                    &obj.template_name,
-                                    0,
-                                )
-                            })
-                    }
-                });
+            let name = obj.template_name.as_str();
+            let facts = templates.entry(name).or_insert_with(|| resolve(name));
+            let shadow_type_bits = match &obj.debris_draw {
+                Some(debris) => debris.shadow_type,
+                None if template.shadow_type != 0 => template.shadow_type,
+                None => *facts.legacy_shadow.get_or_init(|| {
+                    crate::game_logic::host_battlemaster::leftover_template_shadow_type(name, 0)
+                }),
+            };
             let special_power_module_states = template.special_power_modules.iter()
                 .map(|module| read_power(obj, module))
                 .collect();
@@ -1040,19 +1032,12 @@ impl PresentationFrame {
             let command_set_override = obj.command_set_override.clone().unwrap_or_default();
             let command_set_name = if !command_set_override.is_empty() {
                 command_set_override.clone()
-            } else if let Some(content) = receiving_content {
-                admitted_template_cache
-                    .entry(obj.template_name.as_str())
-                    .or_insert_with(|| content.admitted_template(&obj.template_name))
-                    .as_deref()
+            } else if receiving_content.is_some() {
+                facts.admitted.as_deref()
                     .map(|plan| plan.command_set_name().to_owned())
                     .unwrap_or_default()
             } else {
-                visual_template_cache
-                    .entry(obj.template_name.as_str())
-                    .or_insert_with(|| logic.templates.get(obj.template_name.as_str()))
-                    .map(|template| template.command_set_name.clone())
-                    .unwrap_or_default()
+                facts.visual.map(|template| template.command_set_name.clone()).unwrap_or_default()
             };
             let geom = obj.geometry_info();
             let (health_box_position, health_box_z_offset) = obj.health_box_anchor();
@@ -1303,14 +1288,7 @@ impl PresentationFrame {
                 construction_percent: auth_construction_percent.clamp(0.0, 1.0),
                 // Wave 1031: OCL timer residual for dual-world ControlBar OclTimer context.
                 ocl_timer_seconds:
-                    if *supply_drop_zone_cache
-                        .entry(obj.template_name.as_str())
-                        .or_insert_with(|| {
-                            crate::game_logic::host_supply_drop_zone::is_supply_drop_zone_template(
-                                &obj.template_name,
-                            )
-                        })
-                    {
+                    if facts.supply_drop_zone {
                         logic
                             .supply_drop_zones()
                             .remaining_ocl_timer_seconds(obj.id, logic_frame)
@@ -1641,36 +1619,26 @@ impl PresentationFrame {
             let visual_template_str = direct_host_visual_template_str(obj);
             let visual_mesh_scale =
                 direct_host_visual_mesh_scale(logic, obj, visual_template_str);
-            let visual_template = *visual_template_cache
-                .entry(visual_template_str)
-                .or_insert_with(|| logic.templates.get(visual_template_str));
+            let visual = if name == visual_template_str {
+                facts
+            } else {
+                templates.entry(visual_template_str).or_insert_with(|| resolve(visual_template_str))
+            };
+            let visual_template = visual.visual;
             let object_visual = (visual_template_str == template.name.as_str()).then_some(template);
             let object_plan =
                 object_visual.and_then(|template| template.receiving_client_template.as_ref());
-            let current_admission = receiving_content.and_then(|content| {
-                admitted_template_cache
-                    .entry(visual_template_str)
-                    .or_insert_with(|| content.admitted_template(visual_template_str))
-                    .as_ref()
-            });
-            let receiving_client_template = match current_admission {
-                Some(plan) => {
+            let receiving_client_template = match &visual.admitted {
+                Some(plan) => Some(std::sync::Arc::clone(visual.client.get_or_init(|| {
                     let installed = visual_template
                         .and_then(|template| template.receiving_client_template.as_ref())
                         .or(object_plan);
-                    Some(
-                        client_template_cache
-                            .entry(visual_template_str)
-                            .or_insert_with(|| {
-                                crate::game_logic::thing::ReceivingClientTemplate::for_presentation(
-                                    std::sync::Arc::clone(plan),
-                                    installed,
-                                )
-                            })
-                            .clone(),
-                    )
-                }
-                None => object_plan.cloned(),
+                    std::sync::Arc::new(crate::game_logic::thing::ReceivingClientTemplate::for_presentation(
+                        std::sync::Arc::clone(plan), installed,
+                    ))
+                }))),
+                // Unadmitted compatibility objects can carry independent plans.
+                None => object_plan.cloned().map(std::sync::Arc::new),
             };
             let visual_template_name = visual_template_str.to_owned();
             direct_host_drawables.push(PresentationDirectHostDrawable {

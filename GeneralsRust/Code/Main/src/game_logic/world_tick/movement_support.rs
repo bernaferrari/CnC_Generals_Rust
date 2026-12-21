@@ -244,7 +244,7 @@ impl GameLogic {
         dt: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let mut travel_pass = super::motion_sweep::TravelPass::default();
+        let mut travel_pass = super::motion_sweep::TravelPass::for_movers(object_ids.len());
         let pose_frame = self.frame;
         let enhanced = self.motion_rules.enhanced();
         self.refresh_movement_routes(object_ids);

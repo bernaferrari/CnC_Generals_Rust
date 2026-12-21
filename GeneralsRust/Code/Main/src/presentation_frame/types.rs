@@ -1084,7 +1084,7 @@ pub struct PresentationDirectHostDrawable {
     /// `disguise_as_template`; otherwise this is the immutable ThingTemplate
     /// name, never the mutable Object `template_name` bookkeeping field.
     pub visual_template_name: String,
-    pub(crate) receiving_client_template: Option<crate::game_logic::thing::ReceivingClientTemplate>,
+    pub(crate) receiving_client_template: Option<std::sync::Arc<crate::game_logic::thing::ReceivingClientTemplate>>,
     pub(crate) authored_client_template_required: bool,
     pub(crate) draw_indicator_color: [u8; 3],
     #[cfg(feature = "game_client")]
