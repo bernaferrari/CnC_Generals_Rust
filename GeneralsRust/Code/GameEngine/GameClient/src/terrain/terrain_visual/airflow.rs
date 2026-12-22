@@ -14,7 +14,7 @@ const SAMPLE_TICKS: u32 = 6;
 pub(super) struct WashSamples {
     pub(super) sources: [Sources; 3],
     pub(super) weights: [f32; 4],
-    grid: FlowGrid,
+    pub(super) grid: FlowGrid,
     shelter: WindShelter,
     pub(super) cover: super::flow_grid::SurfaceCover,
 }

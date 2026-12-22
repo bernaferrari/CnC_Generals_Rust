@@ -218,6 +218,19 @@ pub(crate) struct SurfacePulses {
 }
 
 impl SurfacePulses {
+    /// Query exactly the candidate masks read by ground_light and surface_flow.
+    /// The enclosing square includes the edge cells of neighbouring chunks.
+    pub(super) fn affects_ground(&self, wash: &super::airflow::WashSamples, lo: [f32; 2], hi: [f32; 2]) -> bool {
+        let center = (Vec2::from(lo) + Vec2::from(hi)) * 0.5;
+        let radius = (Vec2::from(hi) - Vec2::from(lo)).max_element() * 0.5 + 0.1;
+        let mut active = false;
+        visit_cells(center.x, center.y, radius, |r, c| {
+            let wings = wash.cover.cells[r][c / 2] >> (WINGS * (c % 2));
+            active |= self.cells[r][c] != 0 || wash.grid.cells[r][c] != [0; 4] || wings & 0xffff != 0;
+        });
+        active
+    }
+
     pub(crate) fn collect<'a>(
         lights: impl IntoIterator<Item = &'a crate::fx_list::DisplayDynamicLight>,
         eye: [f32; 3],
@@ -352,6 +365,25 @@ impl SurfaceView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ground_variants_consider_wrapped_lights_history_and_both_wing_cells() {
+        let mut pulses = SurfacePulses::default();
+        let mut wash = super::super::airflow::WashSamples::default();
+        let hit = |p: &SurfacePulses, w: &super::super::airflow::WashSamples| p.affects_ground(w, [-80., -90.], [-65., -75.]);
+        assert!(!hit(&pulses, &wash));
+        pulses.cells[6][6] = 1;
+        assert!(hit(&pulses, &wash));
+        pulses.cells[6][6] = 0;
+        wash.grid.cells[6][6][3] = 1 << 31;
+        assert!(hit(&pulses, &wash));
+        wash.grid.cells[6][6][3] = 0;
+        wash.cover.cells[6][3] = 1 << 31;
+        assert!(!hit(&pulses, &wash));
+        assert!(pulses.affects_ground(&wash, [-64., -90.], [-55., -75.]));
+        wash.cover.cells[6][3] = 1;
+        assert!(hit(&pulses, &wash));
+    }
 
     #[test]
     fn cover_filters_remote_geometry_and_indexes_each_source_independently() {

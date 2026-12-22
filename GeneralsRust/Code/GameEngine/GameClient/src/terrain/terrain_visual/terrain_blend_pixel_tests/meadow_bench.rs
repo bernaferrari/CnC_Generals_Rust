@@ -61,6 +61,30 @@ fn meadow_4k_gpu_cost() {
     );
     assert!(visual.chunk_meshes.values().any(|m|
         m.meadow.as_ref().is_some_and(|patch| patch.work.get().is_some())));
+    assert!(visual.visible_ground().visible.iter()
+        .all(|id| visual.undisturbed_ground(visual.chunk_meshes[id].light_bounds.as_ref())));
+    let quiet = visual.undisturbed_pipeline.take().unwrap();
+    let full = render_terrain_in_wind(&device, &queue, &mut visual, camera, 256, 256, wind);
+    let changed = computed.iter().zip(&full).filter(|(a, b)| a != b).count();
+    assert_eq!(changed, 0, "undisturbed shading changed meadow pixels");
+    visual.undisturbed_pipeline = Some(quiet);
+    // A local impact must restore the full path immediately on the affected
+    // chunks while the rest of the same draw can still use the fast path.
+    let mut field = generals_sim::environment::EnvironmentField::new(Vec2::ZERO, 640., 640.);
+    field.blast(Vec2::new(205., 205.), 38., 1.);
+    field.crater(Vec2::new(205., 205.), 30., 1.);
+    visual.sync_ground_memory(Some(&field));
+    let mixed = render_terrain_in_wind(&device, &queue, &mut visual, camera, 256, 256, wind);
+    let ground = visual.visible_ground();
+    let active = ground.visible.iter().filter(|id|
+        !visual.undisturbed_ground(visual.chunk_meshes[*id].light_bounds.as_ref())).count();
+    assert!(active > 0 && active < ground.visible.len(), "active {active}/{}", ground.visible.len());
+    assert!(mixed != computed, "impact has no visible effect");
+    let quiet = visual.undisturbed_pipeline.take().unwrap();
+    let reference = render_terrain_in_wind(&device, &queue, &mut visual, camera, 256, 256, wind);
+    assert!(mixed == reference, "mixed shading disagrees with the full terrain pipeline");
+    visual.undisturbed_pipeline = Some(quiet);
+    visual.sync_ground_memory(None);
     let compute = visual.meadow_compute.take().unwrap();
     let inline = render_terrain_in_wind(&device, &queue, &mut visual, camera, 256, 256, [1., 0., 0.4, 0.18]);
     let differing = computed.iter().zip(&inline).filter(|(a,b)| a.abs_diff(**b) > 1).count();

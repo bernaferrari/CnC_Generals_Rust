@@ -216,6 +216,7 @@ pub struct TerrainVisualImpl {
     meadow_pipeline: Option<wgpu::RenderPipeline>,
     meadow_compute: Option<MeadowCompute>,
     terrain_pipeline: Option<wgpu::RenderPipeline>,
+    undisturbed_pipeline: Option<wgpu::RenderPipeline>,
     terrain_depth_pipeline: Option<wgpu::RenderPipeline>,
     water_pipeline: Option<wgpu::RenderPipeline>,
     wake_pipeline: Option<wgpu::RenderPipeline>,

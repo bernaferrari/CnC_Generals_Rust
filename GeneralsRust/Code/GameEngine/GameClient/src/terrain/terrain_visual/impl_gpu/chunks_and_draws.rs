@@ -1608,8 +1608,16 @@ impl TerrainVisualImpl {
 
             let draw_ids = ground.visible;
             let mut bound = None;
+            let mut undisturbed = false;
             for chunk_id in &draw_ids {
                 let mesh = &self.chunk_meshes[chunk_id];
+                if let Some(quiet) = &self.undisturbed_pipeline {
+                    let next = self.undisturbed_ground(mesh.light_bounds.as_ref());
+                    if next != undisturbed {
+                        pass.set_pipeline(if next { quiet } else { pipeline });
+                        undisturbed = next;
+                    }
+                }
 
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);

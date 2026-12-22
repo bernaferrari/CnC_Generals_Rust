@@ -17,6 +17,10 @@ pub(super) fn rgba_f32_to_bgra_u32(color: [f32; 4]) -> u32 {
 }
 
 impl ChunkLightBounds {
+    pub(in crate::terrain) fn ground_extent(&self) -> ([f32; 2], [f32; 2]) {
+        ([self.min[0], self.min[1]], [self.max[0], self.max[1]])
+    }
+
     /// Same mesh bounds used for lighting, converted from map XY + height
     /// back to render XZ + Y. Allow room for wind-blown tips and relief.
     /// Return the largest possible projected vertical scale for any point

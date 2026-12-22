@@ -8,8 +8,51 @@
 /// The field changes over seconds; refresh it every few presented frames.
 const GROUND_MEMORY_UPLOAD_INTERVAL: u32 = 4;
 
+/// Inclusive of every nonzero texel, including gaps between marks. Maintained
+/// from the actual uploads so the coverage never leads a throttled GPU field.
+#[derive(Default)]
+struct MarkedRows {
+    cols: usize,
+    spans: Vec<std::ops::Range<usize>>,
+}
+
+impl MarkedRows {
+    fn reset(&mut self, cols: usize, rows: usize) {
+        self.cols = cols;
+        self.spans.clear();
+        self.spans.resize(rows, 0..0);
+    }
+
+    fn update(&mut self, first: usize, words: &[u32]) {
+        for (i, row) in words.chunks_exact(self.cols).enumerate() {
+            self.spans[first + i] = match row.iter().position(|&w| w != 0) {
+                None => 0..0,
+                Some(start) => start..row.iter().rposition(|&w| w != 0).unwrap() + 1,
+            };
+        }
+    }
+
+    fn intersects(&self, origin: [f32; 2], step: f32, lo: [f32; 2], hi: [f32; 2]) -> bool {
+        if self.spans.is_empty() || self.cols == 0 {
+            return false;
+        }
+        // Bilinear reads of cell centres can reach a neighbour on either side.
+        // Off-map positions clamp to the first/last texel just as in WGSL.
+        let footprint = |axis: usize, size: usize| {
+            let a = ((lo[axis] - origin[axis]) / step).floor() as usize;
+            let b = ((hi[axis] - origin[axis]) / step).floor() as usize;
+            a.saturating_sub(1).min(size - 1)..b.saturating_add(2).min(size)
+        };
+        let x = footprint(0, self.cols);
+        self.spans[footprint(1, self.spans.len())].iter()
+            .any(|span| span.end > x.start && span.start < x.end)
+    }
+}
+
 #[derive(Default)]
 struct GroundMemoryGpuState {
+    surface_marks: MarkedRows,
+    relief_marks: MarkedRows,
     layout: Option<Arc<BindGroupLayout>>,
     neutral: Option<BindGroup>,
     foundations: Option<Buffer>,
@@ -55,6 +98,22 @@ fn toward_sun(sun_direction: Vec3) -> [f32; 4] {
 }
 
 impl TerrainVisualImpl {
+    fn undisturbed_ground(&self, bounds: Option<&ChunkLightBounds>) -> bool {
+        use generals_sim::environment::{CELL, relief::RELIEF_CELL};
+        let (Some(bounds), Some(camera)) = (bounds, &self.terrain_uniforms_uploaded) else {
+            return false;
+        };
+        let (lo, hi) = bounds.ground_extent();
+        if camera.grid_center_step[2] > 0. || camera.pulses.affects_ground(&camera.wash, lo, hi) {
+            return false;
+        }
+        let state = &self.ground_memory_gpu;
+        state.bind_group.is_none() || state.last_params.is_some_and(|p| {
+            !state.surface_marks.intersects(p.origin, CELL, lo, hi)
+                && !state.relief_marks.intersects(p.relief_origin, RELIEF_CELL, lo, hi)
+        })
+    }
+
     /// Group 2 of the terrain base and extra-blend pipelines.
     fn ground_memory_layout(&mut self, device: &wgpu::Device) -> Arc<BindGroupLayout> {
         if let Some(layout) = &self.ground_memory_gpu.layout {
@@ -171,6 +230,8 @@ impl TerrainVisualImpl {
             state.cells = Some(cells);
             state.params = Some(params);
             state.relief = Some(relief_words);
+            state.surface_marks.reset(cols, rows);
+            state.relief_marks.reset(relief_cols, relief_rows);
             state.key = Some(key);
             state.source = Some(Arc::clone(ground.revision_source()));
             state.relief_revision = 0;
@@ -201,6 +262,7 @@ impl TerrainVisualImpl {
                 // A fresh binding owns no cells yet; upload the whole grid
                 // once, then track the field's revision like the relief does.
                 ground.pack_rows_into(0, rows - 1, &mut state.upload_scratch);
+                state.surface_marks.update(0, &state.upload_scratch);
                 queue.write_buffer(cells, 0, bytemuck::cast_slice(&state.upload_scratch));
                 state.cell_revision = ground.cell_revision();
             } else if ground.cell_revision() != state.cell_revision {
@@ -209,6 +271,7 @@ impl TerrainVisualImpl {
                 for (r0, r1) in ground.changed_cell_rows(state.cell_revision) {
                     ground.pack_rows_into(r0, r1, &mut state.upload_scratch);
                     let offset = (4 * r0 * cols) as u64;
+                    state.surface_marks.update(r0, &state.upload_scratch);
                     queue.write_buffer(cells, offset, bytemuck::cast_slice(&state.upload_scratch));
                 }
                 state.cell_revision = ground.cell_revision();
@@ -219,7 +282,9 @@ impl TerrainVisualImpl {
             if relief.revision() != state.relief_revision {
                 for (r0, r1) in relief.changed_rows(state.relief_revision) {
                     let offset = (4 * r0 * relief_cols) as u64;
-                    queue.write_buffer(words, offset, bytemuck::cast_slice(&relief.packed_rows(r0, r1)));
+                    let packed = relief.packed_rows(r0, r1);
+                    state.relief_marks.update(r0, &packed);
+                    queue.write_buffer(words, offset, bytemuck::cast_slice(&packed));
                 }
                 state.relief_revision = relief.revision();
             }
@@ -237,6 +302,25 @@ mod ground_memory_gpu_tests {
     use super::*;
     use generals_sim::environment::EnvironmentField;
     use generals_sim::material::Material;
+
+    #[test]
+    fn uploaded_coverage_handles_filter_edges_partial_clears_and_reloads() {
+        let mut rows = MarkedRows::default();
+        rows.reset(6, 6);
+        let touches = |rows: &MarkedRows, x, z| rows.intersects([-20., 10.], 5., [x, z], [x, z]);
+        rows.update(2, &[0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0]);
+        assert!(touches(&rows, -6., 19.));
+        assert!(touches(&rows, -12., 27.));
+        assert!(!touches(&rows, -20., 10.));
+        rows.update(2, &[0; 6]);
+        assert!(!touches(&rows, -6., 19.));
+        assert!(touches(&rows, -12., 27.));
+        rows.update(5, &[1, 0, 0, 0, 0, 1]);
+        assert!(touches(&rows, -80., 70.));
+        assert!(touches(&rows, 80., 70.));
+        rows.reset(6, 6);
+        assert!(!touches(&rows, 80., 70.));
+    }
 
     #[test]
     #[ignore = "requires a serialized native GPU"]

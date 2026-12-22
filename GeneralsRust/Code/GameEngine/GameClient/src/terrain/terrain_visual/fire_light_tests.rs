@@ -30,7 +30,7 @@ fn classic_terrain_never_evaluates_ground_light() {
     let terrain = include_str!("../../shaders/terrain.wgsl");
     let calls: Vec<_> = terrain.match_indices("ground_light(").map(|(i, _)| i).collect();
     assert_eq!(calls.len(), 1);
-    let guard = terrain[..calls[0]].rfind("if ((mode & 4) != 0) {").expect("Enhanced guard");
+    let guard = terrain[..calls[0]].rfind("if (local_effects && (mode & 4) != 0) {").expect("Enhanced guard");
     assert!(!terrain[guard..calls[0]].contains('}'), "call is inside the guard");
     // Roads reach it only through overlay_light, whose callers return early in Classic.
     let road = include_str!("../../shaders/road.wgsl");

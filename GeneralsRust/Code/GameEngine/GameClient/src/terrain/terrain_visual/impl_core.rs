@@ -209,6 +209,7 @@ impl TerrainVisualImpl {
             meadow_pipeline: None,
             meadow_compute: None,
             terrain_pipeline: None,
+            undisturbed_pipeline: None,
             terrain_depth_pipeline: None,
             water_pipeline: None,
             wake_pipeline: None,

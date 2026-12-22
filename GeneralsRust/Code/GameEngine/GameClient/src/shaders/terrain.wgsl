@@ -178,14 +178,21 @@ fn terrain_vertex(vertex: TerrainVertex) -> VertexOutput {
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    return shade_terrain(in);
+    return shade_terrain(in, true);
+}
+
+// The draw selects this entry only for chunks whose uploaded fields and
+// transient effect masks are empty. Constant folding keeps one material model.
+@fragment
+fn fs_undisturbed(in: VertexOutput) -> @location(0) vec4<f32> {
+    return shade_terrain(in, false);
 }
 
 @fragment
 fn fs_extra_blend(in: VertexOutput) -> @location(0) vec4<f32> {
     // C++ TerrainTex.cpp uploads ground RGB with opaque A1. The extra blend
     // samples that atlas and takes coverage from the authored vertex alpha.
-    return vec4<f32>(shade_terrain(in).rgb, in.color.a);
+    return vec4<f32>(shade_terrain(in, true).rgb, in.color.a);
 }
 
 fn meadow_motion(ground: vec2f, bend: f32, flow: vec3f) -> vec3f {
@@ -194,18 +201,10 @@ fn meadow_motion(ground: vec2f, bend: f32, flow: vec3f) -> vec3f {
     if (u32(camera.position.w) & 8u) == 0u { return vec3f(0.); }
     let phase = foliage_phase(ground) + 1.25 * bend;
     let gust = foliage_gust(phase, 0.);
-    // Root texture is stationary. More exposed tips bow further, and
-    // passing aircraft override the breeze rather than sliding the ground.
-    let press = saturate(flow.z);
-    let wind = camera.foliage_wind;
-    let response = saturate(wind.w * 6.) * (0.83 + 0.47 * bend);
-    let sway = 0.38 * wind.z + (0.12 + 0.16 * gust) * response;
-    let breeze = sway;
-    let drift = wind.xy * breeze * (1. - press)
-        + flow.xy * (0.92 / (1. + 0.55 * flow.z));
-    return vec3f(drift, breeze);
+    return meadow_motion_cached(bend, flow, gust);
 }
 
+// Projected turf and raised blades share the same response to wind and wash.
 fn meadow_motion_cached(bend: f32, flow: vec3f, gust: f32) -> vec3f {
     if (u32(camera.position.w) & 8u) == 0u { return vec3f(0.); }
     let press = saturate(flow.z);
@@ -269,7 +268,7 @@ fn grass_cover(a: vec3f) -> f32 {
     return smoothstep(-0.072, 0.25, leaf) * smoothstep(0.023, 0.12, a.g - a.b);
 }
 
-fn shade_terrain(in: VertexOutput) -> vec4<f32> {
+fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
     let weight_sum = in.blend_weights.x + in.blend_weights.y + in.blend_weights.z + in.blend_weights.w;
     let blend = select(in.blend_weights, vec4<f32>(1.0, 0.0, 0.0, 0.0), weight_sum <= 0.0);
     // Explicit gradients keep sampling valid inside the slot switch
@@ -475,7 +474,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let cover = mix(pigment, roots, max(edge, max(0.71 * roots, 0.90 * fringe)));
         let breakup = (0.86 * pocket + 0.47 * mottle) * cover * (1.0 - cover);
         var memory = vec4f(0.);
-        if ground_memory_params.size.x > 0. { memory = ground_memory_at(ground); }
+        if local_effects && ground_memory_params.size.x > 0. { memory = ground_memory_at(ground); }
         let pressed = saturate(max(memory.a, memory.b) + memory.g * 0.33);
         let turf = saturate(cover + breakup - pressed * cover * (1. - cover)) * (1.0 - slope) * earth;
         // Cool shaded growth and straw tips share a broad root zone across
@@ -484,7 +483,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let leaf_tone = mix(vec3f(1.09, 0.935, 0.82), vec3f(0.80, 0.975, 0.96), season);
         let value = dot(stone, vec3f(0.25, 0.63, 0.12));
         stone = mix(stone, mix(stone, vec3f(value), 0.17) * leaf_tone, turf);
-        let has_relief = relief_enabled();
+        let has_relief = local_effects && relief_enabled();
         var worn = 0.;
         if has_relief {
             dent = relief_sample_with_grad(ground);
@@ -522,7 +521,9 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
             * (1. - saturate(compression + memory.g + memory.a + memory.r));
         var flow = vec3f(0.);
         if ((mode & 8) != 0 && standing + powder > 0.002) {
-            flow = surface_flow(in.world_position, in.world_position, 0.6);
+            if local_effects {
+                flow = surface_flow(in.world_position, in.world_position, 0.6);
+            }
             if powder > 0.002 {
                 stone = drifting_grains(stone, ground, flow, powder, snow, mottle, fine);
             }
@@ -629,10 +630,10 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
     var lit_color = vec4<f32>(final_color.rgb * in.color.rgb, final_color.a * in.color.a);
     // Vertex lights already supply broad illumination. Resolve the local
     // bounce inside each pulse here, including flashes smaller than one tile.
-    if ((mode & 4) != 0) {
+    if (local_effects && (mode & 4) != 0) {
         lit_color = vec4f(ground_light(in.world_position, in.normal, final_color.rgb, lit_color.rgb), lit_color.a);
     }
-    if ((mode & 4) != 0 && relief_enabled()) {
+    if (local_effects && (mode & 4) != 0 && relief_enabled()) {
         lit_color = vec4f(lit_color.rgb * relief_shade(in.normal, footprint, dent), lit_color.a);
     }
     if ((mode & 16) != 0) {
@@ -660,6 +661,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
             lit_color = vec4f(mix(lit_color.rgb, sky, haze), lit_color.a);
         }
     }
+    if !local_effects { return lit_color; }
     return apply_placement(lit_color, in.world_position.xz);
 }
 
