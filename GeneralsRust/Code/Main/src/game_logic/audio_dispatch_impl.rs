@@ -500,6 +500,7 @@ pub(crate) struct AdmittedAudioRequest {
     request: crate::game_logic::AudioEventRequest,
     locality: game_engine::common::audio::AudioSubmissionLocality,
     object: Option<AdmittedAudioObject>,
+    pub(crate) acoustic_path: Option<AcousticPath>,
 }
 
 #[derive(Debug, Clone)]
@@ -508,7 +509,44 @@ pub(crate) struct AdmittedAudioObject {
     pub(crate) receiving: Option<(std::sync::Arc<()>, glam::Vec3)>,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct AcousticPath {
+    pub(crate) delay_ms: f32,
+    pub(crate) transmission: f32,
+}
+
+impl crate::game_logic::GameLogic {
+    pub(crate) fn acoustic_path(&self, from: glam::Vec3, ear: glam::Vec3) -> Option<AcousticPath> {
+        if !self.motion_rules.environment() || !from.is_finite() || !ear.is_finite() {
+            return None;
+        }
+        let distance = ear.distance(from);
+        if distance < 40. {
+            return None;
+        }
+        let start = from + glam::Vec3::Y * 2.;
+        let terrain = self.terrain_transmission(start, ear);
+        let walls = self.blast_barriers(start, ear, |_| true).min(4);
+        let transmission = terrain.sqrt() * 0.66_f32.powi(walls as i32);
+        Some(AcousticPath {
+            // Compress distance for RTS scale. Keep distant artillery within
+            // one second of the flash even on the largest maps.
+            delay_ms: ((distance - 40.) * 0.62).min(950.),
+            transmission,
+        })
+    }
+}
+
 impl AdmittedAudioRequest {
+    /// Use the same captured object pose as playback, falling back to a
+    /// fixed point only when the request has no live object binding.
+    pub(crate) fn acoustic_origin(&self) -> Option<glam::Vec3> {
+        self.object.as_ref()
+            .and_then(|o| o.receiving.as_ref())
+            .map(|(_, at)| *at)
+            .or(self.position)
+    }
+
     pub(crate) fn bind_receiving_object(
         &mut self,
         lookup: impl FnOnce(u32) -> Option<(std::sync::Arc<()>, glam::Vec3)>,
@@ -851,6 +889,7 @@ pub(crate) fn admit_audio_request_with_info_lookup(
             receiving: None,
         });
     Some(AdmittedAudioRequest {
+        acoustic_path: None,
         request: event,
         locality: captured,
         object,

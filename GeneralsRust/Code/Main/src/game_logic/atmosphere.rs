@@ -124,22 +124,32 @@ impl GameLogic {
         let mut air = std::mem::take(&mut self.atmosphere);
         // A large detonation in a crowd touches the same partition cells
         // repeatedly. Walk the roster once, and test only powered aircraft.
-        if air.parcels().len() > 8 {
-            let wakes: Vec<_> = self
-                .objects
+        let wakes = (air.parcels().len() > 8).then(|| {
+            self.objects
                 .registered_values()
                 .filter_map(Wake::of)
-                .collect();
-            air.advance(wind, rain, |at| {
-                wakes
+                .collect::<Vec<_>>()
+        });
+        let fetch = wind.normalize_or_zero() * 24.;
+        air.advance_local(rain, |at| {
+            let wake = match &wakes {
+                Some(wakes) => wakes
                     .iter()
                     .map(|w| w.sample(self, at))
                     .sum::<Vec2>()
-                    .clamp_length_max(1.)
-            });
-        } else {
-            air.advance(wind, rain, |at| self.aircraft_airflow(at));
-        }
+                    .clamp_length_max(1.),
+                None => self.aircraft_airflow(at),
+            };
+            let upwind = at - Vec3::new(fetch.x, 0., fetch.y);
+            let exposure = if fetch == Vec2::ZERO {
+                1.
+            } else if self.airflow_clear(upwind, at, |_| true) {
+                self.terrain_transmission(upwind, at)
+            } else {
+                0.12
+            };
+            (wind * exposure, wake)
+        });
         self.atmosphere = air;
     }
 
@@ -166,7 +176,7 @@ impl GameLogic {
         at: Vec3,
         source: Pickup,
     ) -> Option<Spray> {
-        if !self.motion_rules.enhanced() || !at.is_finite() {
+        if !self.motion_rules.environment() || !at.is_finite() {
             return None;
         }
         let level = terrain.regions().water_height_at_location(at.x, at.z)?;
@@ -301,7 +311,7 @@ impl GameLogic {
         owner: ObjectId,
     ) -> Option<f32> {
         use super::combat::DamageType::*;
-        if !self.motion_rules.enhanced() {
+        if !self.motion_rules.environment() {
             return None;
         }
         let explosive = matches!(
@@ -333,7 +343,8 @@ impl GameLogic {
         if kind == Flame {
             self.heat_surface(origin, reach, damage, owner);
         }
-        pressure
+        // Tree toppling and physical impulses belong to interactive rules.
+        pressure.filter(|_| self.motion_rules.enhanced())
     }
 
     pub(super) fn push_air(
@@ -372,7 +383,7 @@ impl GameLogic {
         owner: ObjectId,
         band: std::ops::Range<f32>,
     ) {
-        if !self.motion_rules.enhanced()
+        if !self.motion_rules.environment()
             || !source.is_finite()
             || !amount.is_finite()
             || !radius.is_finite()
@@ -488,6 +499,40 @@ mod tests {
     use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     use generals_sim::world_rules::MotionRules;
+
+    #[test]
+    fn ambient_air_round_trips_without_affecting_combat_or_classic_crc() {
+        use crate::game_logic::combat::DamageType;
+        let mut game = GameLogic::new();
+        let mut loaded = GameLogic::new();
+        river(&mut game);
+        river(&mut loaded);
+        game.motion_rules = MotionRules::Classic;
+        let before = game.logic_crc();
+        game.motion_rules = MotionRules::Ambient;
+        let at = Vec3::new(105., 20., 105.);
+        assert_eq!(
+            game.apply_air_impact(at, 10., DamageType::Explosive, 80., 10., ObjectId(11)),
+            None
+        );
+        assert!(!game.atmosphere.parcels().is_empty());
+        assert!(!game.spray_reaches_fire(at + Vec3::Y, ObjectId(7)));
+        game.heat_surface(at, 10., 36., ObjectId(12));
+        assert!(
+            game.atmosphere
+                .parcels()
+                .iter()
+                .any(|p| p.heat > 0. && p.vapor > 0.)
+        );
+        assert_eq!(game.logic_crc(), before);
+        let builder = crate::save_load::SnapshotBuilder::new();
+        let snapshot = builder.create_world_snapshot(&game).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
+        let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
+        builder.restore_from_snapshot(&decoded, &mut loaded).unwrap();
+        assert_eq!(loaded.motion_rules, MotionRules::Ambient);
+        assert_eq!(loaded.atmosphere, game.atmosphere);
+    }
 
     #[test]
     fn kinetic_splash_makes_cover_then_heat_opens_the_lane_from_below() {

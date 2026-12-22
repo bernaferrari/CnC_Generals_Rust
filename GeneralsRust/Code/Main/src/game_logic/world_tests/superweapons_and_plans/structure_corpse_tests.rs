@@ -1555,7 +1555,7 @@ fn enhanced_collapse_opens_the_footprint_as_rubble_while_classic_waits_for_remov
     use crate::game_logic::host_structure_collapse::HostStructureCollapseState;
     use generals_sim::world_rules::MotionRules;
     bind_test_world();
-    for rules in [MotionRules::Classic, MotionRules::Enhanced] {
+    for rules in [MotionRules::Classic, MotionRules::Ambient, MotionRules::Enhanced] {
         let (mut world, id) = collapse_owner_world(0, "FX_Probe");
         world.motion_rules = rules;
         assert!(world.try_begin_structure_topple_instead_of_destroy(id));
@@ -1594,13 +1594,17 @@ fn enhanced_buildings_slump_away_from_the_blow_and_classic_sinks_straight_down()
     };
     use generals_sim::world_rules::MotionRules;
     bind_test_world();
-    for rules in [MotionRules::Classic, MotionRules::Enhanced] {
+    for rules in [MotionRules::Classic, MotionRules::Ambient, MotionRules::Enhanced] {
         let (mut world, id) = collapse_owner_world(0, "FX_Probe");
         world.motion_rules = rules;
         let attacker = world
             .create_object("SameNameCollapseProbe", Team::USA, Vec3::new(-60.0, 0.0, 0.0))
             .unwrap();
         world.host_object_mut(id).unwrap().last_damage_source = Some(attacker);
+        if !rules.enhanced() {
+            let origin = world.host_object(id).unwrap().get_position();
+            world.note_section_damage(id, origin + Vec3::Z * 10., 100.);
+        }
         assert!(world.try_begin_structure_topple_instead_of_destroy(id));
         let mut fall = None;
         for _ in 0..120 {
@@ -1616,7 +1620,18 @@ fn enhanced_buildings_slump_away_from_the_blow_and_classic_sinks_straight_down()
             let [x, z] = fall.expect("an attacker on record sets the fall");
             assert!((x - 1.0).abs() < 1e-4 && z.abs() < 1e-4, "{x},{z}");
         } else {
-            assert_eq!(fall, None, "Classic keeps the original vertical collapse");
+            assert_eq!(fall, None, "the footprint stays fixed");
+            let obj = world.host_object_mut(id).unwrap();
+            let data = obj.structure_collapse_data.as_mut().unwrap();
+            data.building_height = 40.;
+            data.current_height = -20.;
+            let [x, z] = obj.presentation_collapse_lean();
+            assert_eq!(x, 0.);
+            assert_eq!(z, if rules.environment() { 0.09 } else { 0. });
+            assert_eq!(
+                obj.structure_collapse_data.as_ref().unwrap().slump_offset(),
+                (0., 0.)
+            );
         }
     }
     let mut data = HostStructureCollapseData {

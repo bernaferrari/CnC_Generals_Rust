@@ -416,6 +416,9 @@ pub struct AudioEventRts {
     /// Optional spectral rolloff for this presentation only. The INI and
     /// shared event template must retain their original occlusion settings.
     pub impact_cutoff_hz: Option<f32>,
+    /// Additional flight time for a positional one-shot. Consumed by the
+    /// existing Miles delay queue after filename and variation selection.
+    pub propagation_ms: f32,
     /// Identity of the match or UI owner submitting to a shared mixer.
     pub(crate) receiving_instance: Option<Weak<()>>,
     /// Cell visibility captured when the receiving world admitted this cue.
@@ -466,6 +469,7 @@ impl Clone for AudioEventRts {
             owned_mix_dirty: self.owned_mix_dirty,
             playback_sliders: self.playback_sliders,
             impact_cutoff_hz: self.impact_cutoff_hz,
+            propagation_ms: self.propagation_ms,
             receiving_instance: self.receiving_instance.clone(),
             receiving_shroud_clear: self.receiving_shroud_clear,
             time_of_day: self.time_of_day,
@@ -543,6 +547,7 @@ impl AudioEventRts {
             owned_mix_dirty: false,
             playback_sliders: None,
             impact_cutoff_hz: None,
+            propagation_ms: 0.,
             receiving_instance: None,
             receiving_shroud_clear: None,
             time_of_day: TIME_OF_DAY_AFTERNOON,
@@ -686,7 +691,7 @@ impl AudioEventRts {
         self.adjust_for_localization(&mut localized, sound_type, paths);
         self.filename_to_load = localized;
 
-        self.delay = selection.real(event_info.delay_min, event_info.delay_max);
+        self.delay = selection.real(event_info.delay_min, event_info.delay_max) + self.propagation_ms;
     }
 
     pub fn get_filename(&self) -> &str {
@@ -974,6 +979,7 @@ impl AudioEventRts {
         self.pitch_shift = 1.0;
         self.volume_shift = 0.0;
         self.delay = 0.0;
+        self.propagation_ms = 0.;
         self.loop_count = 1;
         self.playing_audio_index.store(-1, Ordering::Relaxed);
         self.all_count = 0;
@@ -1826,6 +1832,8 @@ mod tests {
     #[test]
     fn test_reset() {
         let mut event = AudioEventRts::with_event_name("test_reset");
+        event.propagation_ms = 275.;
+        assert_eq!(event.clone().propagation_ms, 275.);
         event.set_volume(0.8);
         event.set_pitch_shift(1.5);
         event.set_loop_count(3);
@@ -1833,6 +1841,7 @@ mod tests {
         event.reset();
 
         assert_eq!(event.event_name, "test_reset");
+        assert_eq!(event.propagation_ms, 0.);
         assert_eq!(event.volume, -1.0);
         assert_eq!(event.pitch_shift, 1.0);
         assert_eq!(event.loop_count, 1);

@@ -42,7 +42,7 @@ impl GameLogic {
     /// Enhanced: remember which side of a structure lost `lost` health to a
     /// hit arriving from `from`.
     pub(crate) fn note_section_damage(&mut self, victim: ObjectId, from: Vec3, lost: f32) {
-        if !self.motion_rules.enhanced() || !(lost > 0.) || !from.is_finite() {
+        if !self.motion_rules.environment() || !(lost > 0.) || !from.is_finite() {
             return;
         }
         let Some(o) = self.objects.get_mut(&victim) else { return };
@@ -117,7 +117,7 @@ impl GameLogic {
 
     /// Pressure leaks past a deck, direct heat does not. Both follow
     /// the same ray through ridges, wall cells and elevated spans.
-    pub(super) fn transmission_over_ground(
+    pub(crate) fn transmission_over_ground(
         &self, geometry: &generals_sim::terrain::TerrainGeometry<game_engine::common::ascii_string::AsciiString>,
         from: Vec3, to: Vec3, through_deck: f32,
     ) -> f32 {

@@ -32,6 +32,7 @@ pub(super) fn read_optional_bytes(
 /// Immutable application baselines already admitted before the worker starts.
 /// Map overrides are applied by the receiving candidate after this transfer.
 pub(super) struct StartupSimulationRules {
+    motion: generals_sim::world_rules::MotionRules,
     body: crate::game_logic::body_damage_rules::BodyDamagePolicy,
     damage_fx: game_engine::common::ini::ini_damage_fx::DamageFXStore,
     #[cfg(feature = "game_client")]
@@ -60,6 +61,7 @@ pub(super) struct StartupSimulationRules {
 impl StartupSimulationRules {
     pub(super) fn capture(world: &crate::game_logic::GameLogic) -> Self {
         Self {
+            motion: world.motion_rules,
             body: world.body_damage_baseline(),
             damage_fx: world.damage_fx_base.clone(),
             #[cfg(feature = "game_client")]
@@ -142,6 +144,7 @@ impl StartupSimulationRules {
         Ok(count)
     }
     pub(super) fn admit(self, world: &mut crate::game_logic::GameLogic) -> Result<(), String> {
+        world.motion_rules = self.motion;
         world.admit_body_damage_baseline(self.body);
         world.damage_fx_base = self.damage_fx.clone();
         world.damage_fx_definitions = self.damage_fx;

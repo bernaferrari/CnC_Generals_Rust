@@ -156,6 +156,7 @@ enum SavedMotion {
     #[default]
     Enhanced,
     EnhancedAir(generals_sim::environment::atmosphere::Atmosphere),
+    Ambient(generals_sim::environment::atmosphere::Atmosphere),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -371,7 +372,9 @@ fn capture_world_runtime_impl(
     let mut persist = WorldRuntimeSnapshot::default();
 
     persist.rank_level_limit = game_logic.rank_level_limit();
-    persist.motion_rules = if !game_logic.motion_rules.enhanced() {
+    persist.motion_rules = if game_logic.motion_rules == generals_sim::world_rules::MotionRules::Ambient {
+        SavedMotion::Ambient(game_logic.atmosphere.clone())
+    } else if !game_logic.motion_rules.enhanced() {
         SavedMotion::Classic
     } else if game_logic.atmosphere.is_empty() {
         SavedMotion::Enhanced
@@ -690,7 +693,8 @@ pub(super) fn apply_world_runtime(
         SavedMotion::Classic => (MotionRules::Classic, Default::default()),
         SavedMotion::Enhanced => (MotionRules::Enhanced, Default::default()),
         SavedMotion::EnhancedAir(air) if air.valid() => (MotionRules::Enhanced, air.clone()),
-        SavedMotion::EnhancedAir(_) => return Err(SaveLoadError::Corrupted("invalid atmospheric state".into())),
+        SavedMotion::Ambient(air) if air.valid() => (MotionRules::Ambient, air.clone()),
+        SavedMotion::Ambient(_) | SavedMotion::EnhancedAir(_) => return Err(SaveLoadError::Corrupted("invalid atmospheric state".into())),
     };
     game_logic.set_draw_icon_ui(persist.draw_icon_ui);
     game_logic.set_show_behind_building_markers(persist.show_behind_building_markers);

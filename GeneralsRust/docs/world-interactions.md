@@ -2,6 +2,18 @@
 
 A new vehicle should need a locomotor, a physical footprint and material data. It should inherit soil disturbance, air displacement and water wakes. A unit script should not schedule those effects.
 
+## Choosing the rules
+
+Native launches use **Ambient** by default. Shoot the river with a flame weapon, then drive a boat through the rising mist. A wake pushes spray onto the bank. The damp ground releases less dust as vehicles cross it. The effects leave unit orders, vision, damage, movement and navigation under the original rules.
+
+Use `-interactivephysics` to let the same air and ground affect gameplay, including aircraft turbulence, traction, spray extinguishing fires and vapor screening targets. Use `-classicmotion` for original motion without the new environmental simulation. Classic takes precedence if both switches are present. A native save restores its own rule set. The presentation settings are separate. Use full particle detail and enable surface motion to see all effects.
+
+## How effects combine
+
+The world records destroyed hulls and structures once per completed tick. [Surface transport](../Code/GameEngine/Sim/src/environment/transport.rs) shares a budget of 384 active crests, fragments and fuel patches across the view. It sleeps when empty and advances at 10 Hz. A crest hitting a shore wets the bank and reflects. Debris floats or sinks by density. Fuel flows across terrain and local ruts, drifts on water, and can ignite from ground or air heat. Burning fuel adds heat and scorch to the same field sampled by dust and plumes. It has no damage callback. Ruptures use chassis and material data, with a name fallback for oil storage.
+
+The saved world owns airborne parcels and mapped ground moisture. Local traces, waves, slicks and fragments belong to the receiving view and reset when it is rebuilt. Fog filters releases and their draws. Directional collapse tilt uses damage to the supports. Only interactive rules can open the navigation footprint early. The audio pass samples one listener pose for up to 96 positional cues per update. Only non-looping world sound effects receive the travel delay and cover filtering.
+
 ## Where a change belongs
 
 | Question | Owner and interface |
@@ -111,7 +123,7 @@ WORLD_SCENARIO_UNITS=400 cargo test -p generals_main --features gpui-menu,networ
   -- world_scenarios_crowded_enhanced_tick_cost --ignored --nocapture
 ```
 
-Set `WORLD_SCENARIO_RULES=classic` to run the same scene under Classic, and `WORLD_SCENARIO_TICKS` to change the length (default 300). The synthetic map now has matching terrain, navigation and simulation bounds from 0 to 640. It uses a 40-unit partition cell by default. Set `WORLD_SCENARIO_CELL_SIZE=1` for an extreme visibility grid. Each run retains the full checksum at the native cadence.
+Set `WORLD_SCENARIO_RULES=ambient` or `WORLD_SCENARIO_RULES=classic` to compare the same scene with the default Enhanced fixture, and `WORLD_SCENARIO_TICKS` to change the length (default 300). The synthetic map now has matching terrain, navigation and simulation bounds from 0 to 640. It uses a 40-unit partition cell by default. Set `WORLD_SCENARIO_CELL_SIZE=1` for an extreme visibility grid. Each run retains the full checksum at the native cadence.
 
 The two sweep visitors in [PartitionManager](../Code/Main/src/game_logic/partition_manager.rs) share a live index. Local boxes read cell lists. Wider boxes scan sorted body bounds and check partial overlaps against actual occupied cells, since rotated hulls can leave empty corners. Only callers requiring distinct IDs in order pay for sorting local results.
 

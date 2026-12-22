@@ -397,6 +397,11 @@ impl CnCGameEngine {
     }
 
     pub(super) fn update_runtime_subsystems(&mut self, dt: f32) -> Result<(), String> {
+        // Both logic and presentation have queued their world cues. Probe
+        // once per mixer update, before lending the world to the input phase.
+        if let Some(audio) = self.subsystem_manager.get_mut::<crate::subsystem_manager::AudioManagerSubsystem>() {
+            audio.capture_acoustics(&self.game_logic);
+        }
         #[cfg(feature = "game_client")]
         {
             let timing = self.last_frame_timing;

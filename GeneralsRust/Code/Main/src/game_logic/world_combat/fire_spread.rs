@@ -16,7 +16,7 @@ impl GameLogic {
         use generals_sim::airflow;
         use glam::Vec2;
 
-        if !self.motion_rules.enhanced() {
+        if !self.motion_rules.environment() {
             return Vec2::ZERO;
         }
         let mut flow = Vec2::ZERO;
@@ -571,6 +571,7 @@ End
             (40., true, MotionRules::Enhanced, false),
             (0., false, MotionRules::Enhanced, false),
             (40., false, MotionRules::Classic, false),
+            (40., false, MotionRules::Ambient, false),
         ] {
             let mut world = airflow_world();
             world.motion_rules = rules;
@@ -617,6 +618,72 @@ End
         world.integrate_owned_physics_motion_with_stun_hint(&mut Default::default()).unwrap();
         let delta = world.host_object(id).unwrap().physics_previous_accel - before;
         assert!(delta.length() > 0.01 && delta.length() <= 0.151, "{delta:?}");
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn ambient_hull_loss_publishes_exactly_one_completed_tick() {
+        use crate::game_logic::Team;
+        use generals_sim::world_rules::MotionRules;
+        use glam::Vec3;
+        for mode in [MotionRules::Ambient, MotionRules::Classic] {
+            let mut world = airflow_world();
+            world.motion_rules = mode;
+            crate::game_logic::atmosphere::river(&mut world);
+            let at = Vec3::new(105., 20., 105.);
+            let id = world.create_object("Ferry", Team::Neutral, at).unwrap();
+            world.game_mode = crate::game_logic::GameMode::Shell;
+            let mut env = crate::presentation_frame::WorldEnvironment::default();
+            let mut scene = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+            scene.world_env.world_min = [0.; 3];
+            scene.world_env.world_max = [320.; 3];
+            env.observe(&scene, &world, |_| generals_sim::material::Material::Water);
+            assert!(world.apply_host_damage(id, 1000.).unwrap().0);
+            assert!(world.surface_releases.is_empty());
+            world.update();
+            assert_eq!(world.surface_releases.len(), mode.environment() as usize);
+            if let Some(release) = world.surface_releases.first() {
+                assert_eq!(release.at, at);
+                assert!(release.fuel > 0.);
+            }
+            env.observe_travel_tick(&world, 0);
+            let count = env.transport.patches().len();
+            assert_eq!(count > 0, mode.environment());
+            env.observe_travel_tick(&world, 0);
+            assert_eq!(env.transport.patches().len(), count);
+            world.update();
+            assert!(world.surface_releases.is_empty());
+        }
+    }
+
+    #[test]
+    fn ambient_acoustic_path_delays_distant_cues_and_muffles_only_behind_cover() {
+        use crate::game_logic::Team;
+        use generals_sim::world_rules::MotionRules;
+        use glam::Vec3;
+        let mut world = airflow_world();
+        world.motion_rules = MotionRules::Ambient;
+        let from = Vec3::new(55., 0., 105.);
+        let ear = Vec3::new(155., 3., 105.);
+        assert!(world.acoustic_path(from, from + Vec3::X).is_none());
+        let open = world.acoustic_path(from, ear).unwrap();
+        assert!((37. ..38.).contains(&open.delay_ms));
+        let id = world
+            .create_object("Shelter", Team::Neutral, Vec3::new(105., 0., 105.))
+            .unwrap();
+        world
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
+        let covered = world.acoustic_path(from, ear).unwrap();
+        assert_eq!(covered.delay_ms, open.delay_ms);
+        assert!(covered.transmission < open.transmission);
+        world.host_object_mut(id).unwrap().status.destroyed = true;
+        assert_eq!(
+            world.acoustic_path(from, ear).unwrap().transmission,
+            open.transmission
+        );
+        world.motion_rules = MotionRules::Classic;
+        assert!(world.acoustic_path(from, ear).is_none());
     }
 
     #[test]

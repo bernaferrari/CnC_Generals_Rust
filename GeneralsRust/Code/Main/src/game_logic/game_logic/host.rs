@@ -184,6 +184,10 @@ pub struct GameLogic {
         Vec<game_engine::common::system::radar::RadarObjectInsert>,
     /// Presentation receipt for the last completed step, never serialized.
     #[cfg(feature = "game_client")]
+    pub(crate) pending_releases: Vec<generals_sim::environment::transport::Release>,
+    #[cfg(feature = "game_client")]
+    pub(crate) surface_releases: Vec<generals_sim::environment::transport::Release>,
+    #[cfg(feature = "game_client")]
     pub(crate) surface_impacts: Vec<game_client::terrain::ScorchMark>,
     /// Conservative extra search radius for attachments beyond registered
     /// chassis cells. Derived from resident vehicle meshes, never serialized.

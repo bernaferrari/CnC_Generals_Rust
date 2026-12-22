@@ -1470,7 +1470,7 @@ impl GameLogic {
     /// the original straight-down collapse.
     pub(in crate::game_logic) fn collapse_fall_direction(&self, id: ObjectId) -> Option<[f32; 2]> {
         let obj = self.objects.get(&id)?;
-        if let Some(side) = crate::game_logic::physical_consequences::weakened_side(&obj.section_damage) {
+        if let Some(side) = obj.broken_side() {
             return Some(side);
         }
         let from = self.objects.get(&obj.last_damage_source?)?.get_position();

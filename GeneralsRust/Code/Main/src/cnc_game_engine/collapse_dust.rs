@@ -42,11 +42,11 @@ impl CollapseDustTracker {
     /// nothing; a restart or older save forgets every cloud.
     pub(crate) fn observe(&mut self, frame: &PresentationFrame, world: &GameLogic) {
         let now = frame.frame.0;
-        if !world.motion_rules.enhanced() || self.last_frame.is_some_and(|last| now < last) {
+        if !world.motion_rules.environment() || self.last_frame.is_some_and(|last| now < last) {
             self.clouds.clear();
         }
         self.last_frame = Some(now);
-        if !world.motion_rules.enhanced() {
+        if !world.motion_rules.environment() {
             return;
         }
         self.clouds.retain(|c| now.wrapping_sub(c.start) < COLLAPSE_FRAMES);
@@ -63,7 +63,9 @@ impl CollapseDustTracker {
             let p = obj.get_position();
             let collapse = obj.structure_collapse_data.as_ref();
             let height = collapse.map(|d| d.building_height).unwrap_or(0.);
-            let opening = collapse.and_then(|d| d.fall_dir).map_or(Vec2::ZERO, Vec2::from);
+            let opening = collapse.and_then(|d| d.fall_dir)
+                .or_else(|| obj.broken_side())
+                .map_or(Vec2::ZERO, Vec2::from);
             self.clouds.push(Cloud {
                 id: o.id,
                 center: Vec2::new(p.x, p.z),

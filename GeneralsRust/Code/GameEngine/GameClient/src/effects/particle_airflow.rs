@@ -220,6 +220,7 @@ impl ParticleRenderFrame {
                 FieldShader::Flame { .. } => 0.08,
                 FieldShader::Combustion { .. } => 0.25,
                 FieldShader::Mist { .. } => 0.65,
+                FieldShader::Radiance { .. } => 0.30,
                 FieldShader::Spark { .. } => 0.38,
                 FieldShader::Spray { .. } => 0.42,
                 FieldShader::Plume { .. } => 0.85,
@@ -234,7 +235,8 @@ impl ParticleRenderFrame {
             let end_age = if batch.soil_cloud() { 2. } else { 1. };
             for v in &mut batch.vertices {
                 let age = v.uv_rect[2].clamp(0., end_age);
-                if age == 0. || v.billboard <= 0.5 {
+                let suspended = matches!(batch.field, FieldShader::Mist { .. } | FieldShader::Radiance { .. });
+                if age == 0. || (v.billboard <= 0.5 && !suspended) {
                     continue;
                 }
                 let [x, y, height] = v.position;
@@ -246,7 +248,14 @@ impl ParticleRenderFrame {
                         use glam::Vec3Swizzles;
                         clear(source.xzy(), origin.extend(height))
                     });
-                    let drift = flow.lateral * (response * age * v.size[0].min(38.));
+                    // Radiation and chemical art follows its near-surface
+                    // aerosol only within the footprint of the authored field.
+                    let travel = if suspended {
+                        v.size[0].min(38.) * 0.22
+                    } else {
+                        v.size[0].min(38.)
+                    };
+                    let drift = flow.lateral * (response * age * travel);
                     let (end, _, _) = trace_drift(origin, height, drift, |p, z, _| {
                         clear(origin.extend(z), p.extend(z)).then_some(z)
                     });
@@ -279,6 +288,7 @@ impl ParticleRenderFrame {
                 // never reaches this billboarded airborne path at all.
                 let scatter = match batch.field {
                     FieldShader::Plume { .. } => 1.,
+                    FieldShader::Mist { .. } | FieldShader::Radiance { .. } => 0.6,
                     FieldShader::DustFront { .. } => 0.9,
                     FieldShader::Spray { .. } => 0.6,
                     FieldShader::Grit { .. } => 0.55,
@@ -292,6 +302,19 @@ impl ParticleRenderFrame {
                 // downwash before the deck/solid sweep, never after it.
                 let warm = thermal(end.extend(height));
                 if let Some(sample) = warm.as_ref() {
+                    let gust = (sample.wind_impulse * (age * 0.28 * scatter))
+                        .clamp_length_max(v.size[0].abs() * 0.45);
+                    let pushed = (end + gust).extend(height);
+                    if gust != Vec2::ZERO && clear(end.extend(height), pushed) {
+                        v.position = pushed.to_array();
+                    }
+                    if suspended || is_plume {
+                        let water = sample.wetness.clamp(0., 1.);
+                        v.alpha *= 1. - 0.28 * water * age.min(1.);
+                        for c in &mut v.color[..3] {
+                            *c += (0.83 - *c) * water * 0.18;
+                        }
+                    }
                     let glow = sample.glow();
                     for (channel, light) in v.color[..3].iter_mut().zip(glow) {
                         *channel += (1. - *channel).max(0.) * 0.22 * light * scatter;
@@ -305,7 +328,7 @@ impl ParticleRenderFrame {
                 });
                 let mix = downwash * (age * 3.).min(1.);
                 let drop = v.size[1].min(38.) * 0.30 * mix;
-                let start = end.extend(height);
+                let start = Vec3::from_array(v.position);
                 let target = start + Vec3::Z * (rise - drop);
                 if target != start && clear(start, target) {
                     v.position[2] = target.z;

@@ -244,11 +244,10 @@ impl HostStructureCollapseData {
         (x * reach, z * reach)
     }
 
-    /// Enhanced render-only tilt (radians) toward `fall_dir`, growing to
-    /// ten degrees as the building sinks. It never sets TOPPLED.
+    /// Render-only tilt. The caller supplies a direction from either the
+    /// physical slump or the failed supports, without changing navigation.
     pub fn lean_radians(&self) -> f32 {
-        if self.fall_dir.is_none()
-            || self.state == HostStructureCollapseState::Done
+        if self.state == HostStructureCollapseState::Done
             || self.building_height <= 0.0
         {
             return 0.0;

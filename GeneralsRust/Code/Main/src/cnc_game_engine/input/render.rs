@@ -511,6 +511,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         if prepared_particles.is_none()
             && (self.render_pipeline.native_terrain().is_some_and(|map| map.has_rotor_wash())
+                || !self.world_environment.transport.patches().is_empty()
                 || self.last_presentation_frame.as_ref().is_some_and(|s| s.has_airborne_effects()))
         {
             let min_height = self.last_presentation_frame.as_ref()
@@ -598,8 +599,7 @@ impl CnCGameEngine {
                             use glam::Vec3Swizzles;
                             let mut sample = self.world_environment.ground().thermal_in_column(pos.xzy(), || {
                                 let hit = contact(pos);
-                                hit.plane.exposed_water().is_none()
-                                    .then_some((hit.receiver(), hit.plane.height))
+                                Some((hit.receiver(), hit.plane.exposed_water().unwrap_or(hit.plane.height)))
                             }, |floor| clear(pos.with_z(floor), pos));
                             if let Some(parcels) = scene.airborne.as_deref().filter(|a| !a.is_empty()) {
                                 use generals_sim::environment::atmosphere::Atmosphere;
@@ -612,6 +612,7 @@ impl CnCGameEngine {
                             }
                             sample
                         };
+                        frame.add_surface_transport(scene, self.world_environment.transport.patches());
                         frame.apply_airflow(&air, clear, thermal, |pos| {
                             if wall(pos.x, pos.y) { return None; }
                             contact(pos).rotor_pickup(|| surface(pos))

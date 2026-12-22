@@ -20,6 +20,7 @@ use crate::material::Material;
 pub mod blast;
 pub mod relief;
 pub mod atmosphere;
+pub mod transport;
 
 use glam::{Vec2, Vec3};
 use std::sync::Arc;
@@ -151,6 +152,8 @@ pub struct EnvCell {
     /// Ambient wind lives on the field, not in the cells.
     pub wind_impulse_x: f32,
     pub wind_impulse_z: f32,
+    // The slower return flow follows only blast impulses, never rotors.
+    recoil: Vec2,
 }
 
 /// What any consumer sees at a point.
@@ -205,6 +208,7 @@ impl EnvSample {
         let fade = 1. / (1. + clearance.max(0.) / 40.);
         self.heat *= fade;
         self.disturbance *= fade;
+        self.wind_impulse *= fade;
         self
     }
 
@@ -525,6 +529,7 @@ impl EnvironmentField {
         let settle_k = 0.5f32.powf(dt / DISTURBANCE_HALF_LIFE);
         let scorch_k = 0.5f32.powf(dt / SCORCH_HALF_LIFE);
         let pressure_k = 0.5f32.powf(dt / PRESSURE_HALF_LIFE);
+        let recoil_k = 0.5f32.powf(dt / 0.35);
         let gust_k = 0.5f32.powf(dt / WIND_IMPULSE_HALF_LIFE);
         let rain = self.rain;
         // Under rain the field keeps the world's water balance; the map's
@@ -532,6 +537,17 @@ impl EnvironmentField {
         let drying = if rain > 0. { 1. } else { self.climate.drying() };
         let evolve = |cell: &mut EnvCell, material: Material| {
             let before = *cell;
+            // Difference of exponentials: an outward pulse followed by
+            // inward flow. Vector addition cancels opposing impulses.
+            if cell.recoil != Vec2::ZERO {
+                let kick = cell.recoil * (1. - recoil_k);
+                cell.wind_impulse_x -= kick.x;
+                cell.wind_impulse_z -= kick.y;
+                cell.recoil *= recoil_k;
+                if cell.recoil.length_squared() < 1.0e-6 {
+                    cell.recoil = Vec2::ZERO;
+                }
+            }
             if material == Material::Water {
                 // Open water never dries and quenches heat at once.
                 cell.wetness = 1.;
@@ -554,7 +570,8 @@ impl EnvironmentField {
                 // Wet ground cools faster; hot ground dries faster. Most of a
                 // map is cold and settled: skip the per-cell powers there.
                 if cell.heat != 0. {
-                    cell.heat *= heat_k.powf(1. + 2. * cell.wetness);
+                    let inertia = (material.props().density / 1.5).sqrt().clamp(0.65, 1.6);
+                    cell.heat *= heat_k.powf((1. + 2. * cell.wetness + rain) / inertia);
                 }
                 cell.wetness = next_wetness(cell.wetness, material, cell.heat, rain, dt, drying)
                     .max(background.get(material));
@@ -612,7 +629,7 @@ impl EnvironmentField {
             }
             let c = self.cells[i];
             if c.heat == 0. && c.disturbance == 0. && c.scorch == 0.
-                && c.pressure == 0. && c.wind_impulse_x == 0. && c.wind_impulse_z == 0.
+                && c.recoil == Vec2::ZERO && c.pressure == 0. && c.wind_impulse_x == 0. && c.wind_impulse_z == 0.
                 && (c.wetness == 0. || material == Material::Water)
             {
                 self.scheduled[i] = false;
@@ -715,7 +732,8 @@ impl EnvironmentField {
                     if material == Material::Water {
                         return;
                     }
-                    cell.heat = (cell.heat + amount * w).min(2.);
+                    // A wet surface spends its first heat on the water film.
+                    cell.heat = (cell.heat + amount * w * (1. - 0.75 * cell.wetness)).min(2.);
                     // Snow melts on the environment clock. Repeated flame deposits
                     // must not evaporate the slush before the next tick.
                     if material != Material::Snow {
@@ -883,6 +901,7 @@ impl EnvironmentField {
             cell.pressure = (cell.pressure + w * strength).min(4.);
             let outward = (point - center).normalize_or_zero();
             let gust = outward * (w * strength * BLAST_WIND_SPEED);
+            cell.recoil = (cell.recoil + gust * 1.08).clamp_length_max(WIND_IMPULSE_MAX);
             let x = cell.wind_impulse_x + gust.x;
             let z = cell.wind_impulse_z + gust.y;
             let len = (x * x + z * z).sqrt();
@@ -968,39 +987,35 @@ impl EnvironmentField {
         support: impl FnOnce() -> Option<(Receiver, f32)>,
         clear: impl FnOnce(f32) -> bool,
     ) -> Option<EnvSample> {
-        // Exact cold-field fast path: a cell with heat > 0 can never leave
-        // `active` (retirement requires exact zero heat), and upper floors
-        // are tiny, so when nothing anywhere is hot every thermal_on below
-        // would return None. Larger active frontiers fall through to the
-        // normal exact evaluation rather than scanning per particle.
-        let upper_hot = self
-            .upper
-            .iter()
-            .any(|floor| floor.cells.values().any(|c| c.heat > 0.));
-        if !upper_hot {
-            let terrain_hot = if self.active.len() <= 128 {
-                self.active.iter().any(|&i| self.cells[i].heat > 0.)
-            } else {
-                true
-            };
-            if !terrain_hot {
-                return None;
-            }
+        // Check only the four contributing cells, even under a city-wide
+        // blast. Cold gusts can cross water, heat cannot pass through it.
+        if !point.is_finite() || (self.active.is_empty() && self.upper.is_empty()) {
+            return None;
         }
-        let hot_floor = !self.upper.is_empty() && {
-            let (indices, _) = self.sample_cells(Vec2::new(point.x, point.z));
-            self.upper.iter().any(|floor| indices.iter().any(|i| {
-                floor.cells.get(i).is_some_and(|c| c.heat > 0.)
-            }))
-        };
-        if !hot_floor {
-            return self.thermal_at(point, || {
-                let (receiver, floor) = support()?;
-                (receiver == Receiver::Terrain && clear(floor)).then_some(floor)
-            });
+        let xy = Vec2::new(point.x, point.z);
+        self.cell_at(xy)?;
+        let (indices, _) = self.sample_cells(xy);
+        let moving = |c: &EnvCell| c.heat > 0. || c.wind_impulse_x != 0. || c.wind_impulse_z != 0.;
+        if !indices.iter().any(|&i| moving(&self.cells[i]))
+            && !self
+                .upper
+                .iter()
+                .any(|f| indices.iter().any(|i| f.cells.get(i).is_some_and(moving)))
+        {
+            return None;
         }
         let (receiver, floor) = support()?;
-        self.thermal_on(receiver, point, || clear(floor).then_some(floor))
+        if !floor.is_finite() || floor > point.y {
+            return None;
+        }
+        let mut sample = self.sample_on(receiver, xy);
+        if sample.material == Material::Water {
+            sample.heat = 0.;
+        }
+        if sample.heat <= 0. && sample.wind_impulse == Vec2::ZERO {
+            return None;
+        }
+        clear(floor).then(|| sample.above_ground(point.y - floor))
     }
 
     /// Ground heat cannot reach across decks, through roofs or out of water.
@@ -1039,6 +1054,23 @@ impl EnvironmentField {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cold_gust_moves_particles_only_over_the_exposed_surface() {
+        let mut field = EnvironmentField::new(Vec2::ZERO, 128., 128.);
+        field.impulse_pressure_on(Receiver::Terrain, Vec2::splat(40.), 44., 1., |_| true);
+        let point = Vec3::new(56., 12., 40.);
+        let floor = || Some((Receiver::Terrain, 8.));
+        assert!(field.thermal_in_column(point, floor, |_| false).is_none());
+        let sample = field.thermal_in_column(point, floor, |_| true).unwrap();
+        assert_eq!(sample.heat, 0.);
+        assert!(sample.wind_impulse.x > 0.);
+        assert!(
+            field
+                .thermal_in_column(point, || Some((Receiver::Layer(2), 10.)), |_| unreachable!())
+                .is_none()
+        );
+    }
 
     #[test]
     fn lower_fire_never_lifts_smoke_on_an_unheated_floor() {
@@ -1168,6 +1200,21 @@ mod tests {
         let dry = field.sample(center - side);
         assert_eq!(dry.wetness, 0.);
         assert!(dry.disturbance > 0.);
+    }
+
+    #[test]
+    fn a_blast_draws_air_back_after_the_front_and_debris_settles() {
+        let mut field = EnvironmentField::new(Vec2::ZERO, 256., 256.);
+        field.impulse_pressure(Vec2::splat(100.), 64., 1.);
+        let point = Vec2::new(124., 100.);
+        assert!(field.wind_at(point).x > 0.);
+        for _ in 0..15 {
+            field.advance(0.1);
+        }
+        assert!(field.wind_at(point).x < 0.);
+        field.advance(60.);
+        assert_eq!(field.wind_at(point), Vec2::ZERO);
+        assert!(field.active.is_empty());
     }
 
     #[test]

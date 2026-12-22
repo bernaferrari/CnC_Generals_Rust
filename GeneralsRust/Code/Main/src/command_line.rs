@@ -254,7 +254,7 @@ impl CommandLineArgs {
                     | "noshaders" | "particleedit" | "scriptdebug" | "wincursors"
                     | "constantdebug" | "showteamdot" | "nomovecamera" | "nodraw"
                     | "jumptoframe" | "nomusic" | "noshellanim" | "noshellmap" | "novsync"
-                    | "interpolate" | "classicmotion" => {}
+                    | "interpolate" | "classicmotion" | "interactivephysics" => {}
                     "server" => parsed.server_mode = true,
                     "client" => parsed.client_mode = true,
                     "port" => {
@@ -731,6 +731,7 @@ impl CommandLineArgs {
         println!("    -novideo               Disable video system (server mode only)");
         println!("    -novsync               Request unsynchronized window presentation");
         println!("    -interpolate           Interpolate unit transforms between logic frames (smooth high-FPS rendering)");
+        println!("    -interactivephysics    Allow environmental forces to affect units (default: ambient only)");
         println!("    -classicmotion         Use the exact original movement and contact rules (no Rust-only physics)");
         println!("    -dev, -developer       Enable developer mode");
         println!("    -quickstart            Skip intro videos and menus");

@@ -296,6 +296,17 @@ impl GameLogic {
             after_damage_fx,
             effects,
         );
+        #[cfg(feature = "game_client")]
+        if destroyed
+            && hp_lost > 0.
+            && self.motion_rules.environment()
+            && !context.is_kill()
+            && let Some(body) = self.objects.get(&victim_id)
+            && let Some(release) = body.surface_release()
+            && self.pending_releases.len() < 64
+        {
+            self.pending_releases.push(release);
+        }
         // Only the lethal transition owns a fling. Living shock recipients
         // still use the ordinary force accumulator. Scripted kills have no
         // physical impact and simultaneous fields resolve their own sum.

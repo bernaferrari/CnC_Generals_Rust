@@ -153,6 +153,10 @@ impl GameLogic {
             particle_bone_owners_scratch: Default::default(),
             radar_sync_specs_scratch: Vec::new(),
             #[cfg(feature = "game_client")]
+            pending_releases: Vec::new(),
+            #[cfg(feature = "game_client")]
+            surface_releases: Vec::new(),
+            #[cfg(feature = "game_client")]
             surface_impacts: Vec::new(),
             max_gun_reach: 0.,
             physics_ground_heights_scratch: Vec::new(),
@@ -944,6 +948,10 @@ impl GameLogic {
         self.particle_bone_sync_cache.clear();
         self.particle_bone_owners_scratch.clear();
         self.radar_sync_specs_scratch.clear();
+        #[cfg(feature = "game_client")]
+        self.pending_releases.clear();
+        #[cfg(feature = "game_client")]
+        self.surface_releases.clear();
         #[cfg(feature = "game_client")]
         self.surface_impacts.clear();
         self.max_gun_reach = 0.;

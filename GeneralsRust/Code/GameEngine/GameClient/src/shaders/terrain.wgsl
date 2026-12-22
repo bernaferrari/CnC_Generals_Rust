@@ -512,6 +512,17 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
             // Wet ground darkens, most where fine grains hold the water.
             let wet = memory.g * open_ground * (0.7 + 0.3 * sand);
             stone *= mix(vec3f(1.), vec3f(0.6, 0.62, 0.66), wet);
+            // Water collects in worn wheel tracks and crater bowls first.
+            // Sky reflection grows toward grazing angles as the film fills.
+            let basin = saturate(-dent.x * 1.5 + worn * 0.38);
+            let film = smoothstep(0.27, 0.86, memory.g + 0.36 * basin - 0.25 * memory.r)
+                * open_ground * (1. - slope) * saturate(hard + basin) * saturate(memory.g * 5.);
+            if film > 0. {
+                let ray = camera.position.xyz - in.world_position;
+                let grazing = 1. - saturate(abs(ray.y) / max(length(ray), 0.001));
+                let sky = vec3f(0.51, 0.67, 0.78) * (0.85 + 0.15 * pocket);
+                stone = mix(stone, sky, film * (0.14 + 0.52 * grazing * grazing));
+            }
             // Snow retains meltwater after heat subsides. Disturbance alone
             // packs it down, while sustained thaw exposes the soil in patches.
             if snow > 0.0 {

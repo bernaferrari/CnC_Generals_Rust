@@ -66,6 +66,63 @@ impl Object {
         }
     }
 
+    /// A one-tick presentation fact. Never add a damage volume, fire
+    /// timer, or a second object when an engine or tank ruptures.
+    #[cfg(feature = "game_client")]
+    pub(crate) fn surface_release(&self) -> Option<generals_sim::environment::transport::Release> {
+        use generals_sim::environment::transport::Release;
+        if self.contained_by.is_some() || self.drawable_hidden || self.is_effectively_stealthed() {
+            return None;
+        }
+        let structure = self.is_kind_of(KindOf::Structure);
+        let boat = self.is_kind_of(KindOf::Boat);
+        let bridge = self.is_kind_of(KindOf::Bridge) || self.is_kind_of(KindOf::LandmarkBridge);
+        let tree = self.is_kind_of(KindOf::Shrubbery);
+        let motor = self.road_chassis() || boat;
+        if !structure && !bridge && !motor && !tree {
+            return None;
+        }
+        let storage = structure && {
+            let name = self.template_name.to_ascii_lowercase();
+            [
+                "oilderrick",
+                "oilrefinery",
+                "oiltank",
+                "fueldepot",
+                "fueltank",
+                "gasstation",
+            ]
+            .iter()
+            .any(|word| name.contains(word))
+        };
+        let material = if tree {
+            Material::Wood
+        } else {
+            self.body_material()
+        };
+        let motion = self.movement.velocity;
+        let direction = self
+            .broken_side()
+            .map(glam::Vec2::from)
+            .unwrap_or_else(|| glam::Vec2::new(motion.x, motion.z).normalize_or_zero());
+        Some(Release {
+            at: self.get_position(),
+            radius: self
+                .geometry_info()
+                .bounding_circle_radius()
+                .max(self.selection_radius),
+            material,
+            direction,
+            fuel: if storage {
+                1.
+            } else if motor {
+                0.36
+            } else {
+                0.
+            },
+        })
+    }
+
     pub(crate) fn road_chassis(&self) -> bool {
         use super::LocomotorAppearance::{Motorcycle, Treads, WheelsFour};
         matches!(self.loco_appearance, Motorcycle | Treads | WheelsFour)

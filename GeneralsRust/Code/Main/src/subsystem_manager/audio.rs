@@ -497,6 +497,30 @@ impl AudioManagerSubsystem {
             .drain_events()
     }
 
+    /// Resolve all admitted cues against one listener pose. Never hold
+    /// the mixer lock while traversing terrain or the spatial partition.
+    pub(crate) fn capture_acoustics(&mut self, world: &crate::game_logic::GameLogic) {
+        if !world.motion_rules.environment() || self.queued_events.is_empty() {
+            return;
+        }
+        let events = &mut self.queued_events;
+        let Some(device) = &self.common_audio_device else {
+            return;
+        };
+        let ear = {
+            let manager = lock_or_recover(device);
+            game_engine::common::system::geometry::cpp_zup_to_host_yup(*manager.get_listener_position())
+                .into()
+        };
+        for (at, event) in events.iter_mut()
+            .filter(|e| !e.stop && !e.unit_response && !e.is_looping && e.variation_memory_key.is_none())
+            .filter_map(|e| Some((e.acoustic_origin()?, e)))
+            .take(96)
+        {
+            event.acoustic_path = world.acoustic_path(at, ear);
+        }
+    }
+
     pub(crate) fn queue_admitted_event(
         &mut self,
         event: crate::game_logic::audio_dispatch_impl::AdmittedAudioRequest,
@@ -645,6 +669,7 @@ impl AudioManagerSubsystem {
             }
         }
         for admitted in admitted {
+            let path = admitted.acoustic_path;
             let (event, locality, object) = admitted.into_parts();
             if event.stop {
                 self.stop_looping_audio(
@@ -693,14 +718,34 @@ impl AudioManagerSubsystem {
                         });
                         let outcome = self.common_audio_device.as_ref().map(|manager| {
                             let mut manager = lock_or_recover(manager);
-                            let (volume, cutoff) = if self.battle_mix.mode != 0
+                            let mut volume = event.volume;
+                            let mut cutoff = None;
+                            let mut delay_ms = 0.;
+                            if (self.battle_mix.mode != 0 || path.is_some())
                                 && let Some(info) = manager.find_audio_event_info(&event.event_type)
                             {
-                                (self.battle_mix.volume(now, &event, &info),
-                                 self.battle_mix.impact_cutoff_hz(&event, &info))
-                            } else {
-                                (event.volume, None)
-                            };
+                                use game_engine::common::audio::audio_event_rts::{
+                                    AC_LOOP, AudioType, ST_WORLD,
+                                };
+                                if self.battle_mix.mode != 0 {
+                                    volume = self.battle_mix.volume(now, &event, &info);
+                                    cutoff = self.battle_mix.impact_cutoff_hz(&event, &info);
+                                }
+                                if let Some(path) = path
+                                    && info.sound_type == AudioType::SoundEffect
+                                    && info.type_field & (ST_WORLD | BattleMix::VOICE) == ST_WORLD
+                                    && info.control & AC_LOOP == 0
+                                {
+                                    delay_ms = path.delay_ms;
+                                    if path.transmission < 0.99 {
+                                        let level = volume.filter(|v| *v != -1.).unwrap_or(info.volume);
+                                        volume = Some(level * (0.32 + 0.68 * path.transmission));
+                                        cutoff = Some(
+                                            cutoff.unwrap_or(20000.).min(900. + 8500. * path.transmission),
+                                        );
+                                    }
+                                }
+                            }
                             crate::assets::audio::play_admitted_sound_at(
                                 &mut manager,
                                 &self.audio_instance,
@@ -710,6 +755,7 @@ impl AudioManagerSubsystem {
                                 event.player_index,
                                 volume,
                                 cutoff,
+                                delay_ms,
                                 &locality,
                                 event
                                     .script_audio_policy

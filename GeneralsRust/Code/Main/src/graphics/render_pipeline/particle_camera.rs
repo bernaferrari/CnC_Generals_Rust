@@ -48,6 +48,21 @@ impl NativeParticleFrame {
         }
     }
 
+    pub(crate) fn add_surface_transport(
+        &mut self,
+        scene: &crate::presentation_frame::PresentationFrame,
+        patches: &[generals_sim::environment::transport::Patch],
+    ) {
+        if self.enhance_scene {
+            self.scene
+                .add_surface_transport(self.mirror.as_mut(), patches, |at| {
+                    scene.fow_shell_bypass
+                        || scene.fow_grid.state_at_world_xy(at.x, at.z)
+                            == crate::fow_rendering::PresentationFowGrid::CELL_VISIBLE
+                });
+        }
+    }
+
     pub(crate) fn apply_airflow(
         &mut self, air: &game_client::terrain::terrain_visual::SurfaceAirflow,
         clear: impl Fn(Vec3, Vec3) -> bool,

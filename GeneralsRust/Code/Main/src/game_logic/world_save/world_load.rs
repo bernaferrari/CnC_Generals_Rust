@@ -837,7 +837,7 @@ impl GameLogic {
                 self.refresh_pathfinding_ai_definitions();
 
                 if let Some(dimensions) = heightmap_dimensions {
-                    if self.motion_rules.enhanced() && let Some(tiles) = blend_tile_data.as_ref() {
+                    if self.motion_rules.environment() && let Some(tiles) = blend_tile_data.as_ref() {
                         self.ground_surface = super::ground_surface::GroundSurface::from_map(
                             dimensions, tiles, &self.runtime_road_segments,
                         );

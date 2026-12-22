@@ -77,7 +77,7 @@ impl SurfaceDrawInputs {
         }
         self.rain = world
             .motion_rules
-            .enhanced()
+            .environment()
             .then(|| world.weather_state().rain_intensity());
     }
 }
@@ -87,6 +87,8 @@ pub(crate) struct WorldEnvironment {
     #[cfg(feature = "game_client")]
     pub(crate) surfaces: SurfaceDrawInputs,
     field: EnvironmentField,
+    #[cfg(feature = "game_client")]
+    pub(crate) transport: generals_sim::environment::transport::Transport,
     /// Resolve the floor once per new impact. Reuse the allocation across batches.
     #[cfg(feature = "game_client")]
     impacts: Vec<(Receiver, blast::Pulse)>,
@@ -191,7 +193,7 @@ impl WorldEnvironment {
     /// Runs after each completed native step, including steps without a draw.
     #[cfg(feature = "game_client")]
     pub(crate) fn observe_travel_tick(&mut self, world: &crate::game_logic::GameLogic, player: u32) {
-        if self.field.is_empty() || !world.motion_rules.enhanced() || self.last_frame == Some(world.frame) || self.travel.tick == Some(world.frame) {
+        if self.field.is_empty() || !world.motion_rules.environment() || self.last_frame == Some(world.frame) || self.travel.tick == Some(world.frame) {
             return;
         }
         self.reconcile_floors(world);
@@ -199,8 +201,94 @@ impl WorldEnvironment {
         self.travel.advance(world, player, &mut self.field, &rain);
         self.feed_tick_sources(world);
         self.apply_hits(&world.surface_impacts, |p| fx_receiver(world, p), Some(world));
+        self.exchange(world, player);
         // Bind newly occupied floors before a skipped draw can hide replacement.
         self.reconcile_floors(world);
+    }
+
+    /// Consume each completed tick once even when the GPU skips a frame.
+    /// Read map geometry under a single guard, and reject hidden events
+    /// before they can leave a visible stain or disturb the shore.
+    #[cfg(feature = "game_client")]
+    fn exchange(&mut self, world: &crate::game_logic::GameLogic, player: u32) {
+        use generals_sim::environment::{atmosphere::Atmosphere, transport::Bed};
+        use glam::Vec3Swizzles;
+        if world.surface_releases.is_empty()
+            && self.transport.patches().is_empty()
+            && world.atmosphere.parcels().is_empty()
+        {
+            return;
+        }
+        let terrain = crate::read_or_recover(world.world_services.terrain());
+        let bed = |p: Vec2| {
+            let ground = terrain.get_ground_height(p.x, p.y, None);
+            let level = terrain
+                .regions()
+                .water_height_at_location(p.x, p.y)
+                .filter(|h| h.is_finite() && *h > ground);
+            Bed {
+                height: level.unwrap_or(ground),
+                water: level.is_some(),
+            }
+        };
+        let visible =
+            |p| world.isInShellGame() || world.receiving_audio_cell_shroud_clear(player as i32, p);
+        let clear = |from, to| {
+            world.transmission_over_ground(terrain.geometry(), from, to, 0.) > 0.5
+                && world.airflow_clear(from, to, |id| self.travel.shelters.contains(&id))
+        };
+        for &release in &world.surface_releases {
+            if !visible(release.at) {
+                continue;
+            }
+            let layer = bed(release.at.xz());
+            // A ship or bridge can displace water. A vehicle still on a
+            // dry deck must not spill through the deck.
+            let (support, _, _) = world.pathfinding_system.grid.air_contact(
+                &terrain,
+                release.at,
+                layer.water.then_some(layer.height),
+            );
+            if support.height > layer.height + 0.5 {
+                continue;
+            }
+            self.transport.release(release, layer);
+            self.field.impulse_pressure_on(
+                Receiver::Terrain,
+                release.at.xz(),
+                release.radius * 1.6,
+                (release.radius / 50.).min(1.),
+                |p| {
+                    let to = glam::Vec3::new(p.x, bed(p).height + 1., p.y);
+                    clear(release.at + glam::Vec3::Y, to)
+                },
+            );
+        }
+        let air = world.atmosphere.parcels();
+        // Water carried onto shore cools the ground even after the mist has
+        // moved on. Sample at 10 Hz and only admit droplets near their floor.
+        if world.frame.is_multiple_of(3) {
+            for p in air.iter().filter(|p| p.vapor >= 0.04 && p.heat < p.vapor * 0.1) {
+                if (p.center.y - bed(p.center.xz()).height).abs() > p.radius || !visible(p.center) {
+                    continue;
+                }
+                self.field.deposit(
+                    Receiver::Terrain,
+                    p.center.xz(),
+                    p.radius,
+                    SurfaceEffect::Spray(p.vapor.min(1.) * 0.15),
+                    |q| clear(p.center, glam::Vec3::new(q.x, bed(q).height + 0.5, q.y)),
+                );
+            }
+        }
+        self.transport.advance(
+            FRAME_SECONDS,
+            &mut self.field,
+            world.weather_state().rain_intensity(),
+            bed,
+            clear,
+            |point| Atmosphere::sample(air, point).0,
+        );
     }
 
     /// Heat and air observed on the completed tick, deposited for exactly one
@@ -302,7 +390,7 @@ impl WorldEnvironment {
         self.field.set_weather(wind, 0.);
         // Rain has already advanced on the world clock, including unseen ticks.
         let moisture = world.ground_surface.as_ref()
-            .filter(|_| world.motion_rules.enhanced())
+            .filter(|_| world.motion_rules.environment())
             .map(|surface| surface.moisture)
             .unwrap_or_default();
         // All four interactions, heat and collapse were already deposited.
@@ -358,7 +446,7 @@ impl WorldEnvironment {
     pub(crate) fn observe_scorches(&mut self, marks: &[game_client::terrain::ScorchMark], world: &crate::game_logic::GameLogic) {
         // Enhanced native impacts are delivered before decal de-duplication.
         // The renderer only supplies the cold history on initial adoption.
-        if world.motion_rules.enhanced() && self.seen_scorch.is_some() && self.travel.tick.is_some() {
+        if world.motion_rules.environment() && self.seen_scorch.is_some() && self.travel.tick.is_some() {
             return;
         }
         let previous = self.seen_scorch;
@@ -433,6 +521,12 @@ impl WorldEnvironment {
             let ground = (target == Receiver::Terrain).then(|| self.field.sample(at).material);
             if target == Receiver::Terrain {
                 self.field.crater(at, mark.radius, energy);
+                if let Some(w) = world
+                    && let Some(level) =
+                        super::surface_contact::SurfaceContact::at(w, from, 0.).and_then(|c| c.water)
+                {
+                    self.transport.displace(from.with_y(level), mark.radius, energy);
+                }
             }
             if matches!(ground, Some(Material::Turf | Material::Foliage)) {
                 // Burning wadding and hot grit singe the grass past the crater.

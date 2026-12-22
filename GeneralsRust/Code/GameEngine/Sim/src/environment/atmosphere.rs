@@ -202,6 +202,11 @@ impl Atmosphere {
     /// Advance once per logic tick. Local air movement is sampled at each
     /// parcel, so a rotor can displace a bank of mist after its source dies.
     pub fn advance(&mut self, wind: Vec2, rain: f32, mut wake: impl FnMut(Vec3) -> Vec2) {
+        self.advance_local(rain, |at| (wind, wake(at)));
+    }
+
+    /// Prevailing wind may be sheltered. Only powered wash opposes lift.
+    pub fn advance_local(&mut self, rain: f32, mut flow: impl FnMut(Vec3) -> (Vec2, Vec2)) {
         let rain = rain.clamp(0., 1.);
         self.losses.retain_mut(|l| {
             // Surface mixing from below, or much slower rewetting on land.
@@ -210,7 +215,7 @@ impl Atmosphere {
             l.missing > 0.
         });
         self.parcels.retain_mut(|p| {
-            let gust = wake(p.center);
+            let (wind, gust) = flow(p.center);
             let drift = wind + gust * 38.;
             let buoyancy = (p.heat * 2.5 + p.vapor * 0.5).min(1.);
             let wash = gust.length() * 9.;

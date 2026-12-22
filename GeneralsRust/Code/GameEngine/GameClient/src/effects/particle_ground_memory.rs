@@ -140,7 +140,8 @@ impl ParticleRenderFrame {
         let rain = if rain.is_finite() { rain.clamp(0., 1.) } else { 0. };
         for batch in &mut self.batches {
             let dust = batch.soil_cloud();
-            if !dust && !matches!(batch.field, FieldShader::Plume { .. }) {
+            if !dust && !matches!(batch.field, FieldShader::Plume { .. }
+                | FieldShader::Mist { .. } | FieldShader::Radiance { .. }) {
                 continue;
             }
             // One sample per cloud keeps a plume coherent across cell edges.
@@ -151,6 +152,123 @@ impl ParticleRenderFrame {
             for v in &mut batch.vertices {
                 v.alpha *= load * washout(rain, v.uv_rect[2]);
             }
+        }
+    }
+
+    /// One draw per material class, independent of how many sources met.
+    /// Positions arrive in Y-up and are converted only for the particle pass.
+    pub fn add_surface_transport(
+        &mut self,
+        mut mirror: Option<&mut Self>,
+        patches: &[generals_sim::environment::transport::Patch],
+        visible: impl Fn(glam::Vec3) -> bool,
+    ) {
+        use generals_sim::environment::transport::Load;
+        use glam::Vec3Swizzles;
+        if self.uniforms.source_z_up == 0 || patches.is_empty() {
+            return;
+        }
+        let mut film = Vec::new();
+        let mut foam = Vec::new();
+        let mut fire = Vec::new();
+        let mut smoke = Vec::new();
+        for p in patches.iter().filter(|p| visible(p.at)) {
+            let radius = p.radius;
+            let seed = ((p.at.x * 0.002 + p.at.z * 0.003).sin() + 1.) * 0.5;
+            let fade = (p.age * 6.).min(1.);
+            let quad =
+                |height: f32, size: [f32; 2], tint: [f32; 3], alpha: f32, billboard: f32| ParticleVertex {
+                    position: (p.at.xzy() + Vec3::Z * height).to_array(),
+                    color: Vec3::from(tint).extend(1.).to_array(),
+                    size,
+                    alpha: alpha.clamp(0., 1.) * fade,
+                    rotation: p.velocity.y.atan2(p.velocity.x),
+                    uv_rect: [seed, 0.4, (p.age * 0.4).fract(), 1.],
+                    billboard,
+                    ..Default::default()
+                };
+            match p.load {
+                Load::Crest => foam.push(quad(
+                    0.45,
+                    [radius * 0.55, radius * 2.],
+                    [0.77, 0.93, 1.],
+                    p.amount * 0.9,
+                    0.,
+                )),
+                Load::Fragment(m) => {
+                    film.push(quad(0.25, [radius * 2., radius], m.props().albedo, p.amount, 0.))
+                }
+                Load::Fuel => {
+                    let load = (p.amount * 9.).min(1.);
+                    film.push(quad(
+                        0.26,
+                        [radius * 2.5, radius * 1.8],
+                        [0.065, 0.052, 0.076],
+                        0.76 * load,
+                        0.,
+                    ));
+                    if p.burning {
+                        let h = radius * (1.3 + 0.22 * (p.age * 12. + seed * 8.).sin());
+                        let mut flame = quad(h * 0.46, [radius, h], [1.9, 0.71, 0.18], load, 1.);
+                        flame.rotation = 0.;
+                        fire.push(flame);
+                        let mut puff = quad(
+                            h + radius,
+                            [radius * 1.7, radius * 2.4],
+                            [0.17, 0.15, 0.14],
+                            0.65 * load,
+                            1.,
+                        );
+                        puff.rotation = seed + p.age * 0.18;
+                        smoke.push(puff);
+                    }
+                }
+            }
+        }
+        for (vertices, field) in [
+            (film, FieldShader::Classic),
+            (
+                foam,
+                FieldShader::Foam {
+                    motion: 1.,
+                    density: 1.,
+                },
+            ),
+            (
+                fire,
+                FieldShader::Flame {
+                    motion: 1.,
+                    density: 1.,
+                },
+            ),
+            (
+                smoke,
+                FieldShader::Plume {
+                    motion: 1.,
+                    density: 1.,
+                },
+            ),
+        ] {
+            if vertices.is_empty() {
+                continue;
+            }
+            let batch = PreparedParticleBatch {
+                heat: None,
+                impact: None,
+                plume_base: None,
+                emits_heat: matches!(field, FieldShader::Flame { .. }),
+                shader_type: ParticleShaderType::Alpha,
+                field,
+                verify_artwork: false,
+                texture_name: "EXSmokePuff.tga".into(),
+                vertices,
+            };
+            if let Some(r) = mirror.as_deref_mut().filter(|r| r.uniforms.source_z_up != 0) {
+                r.particles_rendered += batch.vertices.len();
+                r.batches.push(batch.clone());
+            }
+            self.particles_rendered += batch.vertices.len();
+            self.batches.push(batch);
         }
     }
 
@@ -273,6 +391,28 @@ mod tests {
 
     fn ground(material: Material, wetness: f32, disturbance: f32) -> EnvSample {
         EnvSample { material, wetness, disturbance, ..Default::default() }
+    }
+
+    #[test]
+    fn ambient_spill_batches_share_visibility_and_reflections() {
+        use generals_sim::environment::transport::{Load, Patch};
+        let mut front = frame(vec![]);
+        let mut mirror = frame(vec![]);
+        let patch = Patch {
+            at: Vec3::new(50., 20., 70.),
+            velocity: Vec2::X,
+            radius: 8.,
+            load: Load::Fuel,
+            amount: 0.12,
+            age: 0.5,
+            burning: true,
+        };
+        front.add_surface_transport(Some(&mut mirror), &[patch], |_| false);
+        assert_eq!(front.particles_rendered + mirror.particles_rendered, 0);
+        front.add_surface_transport(Some(&mut mirror), &[patch; 3], |_| true);
+        assert_eq!((front.batches.len(), front.particles_rendered), (3, 9));
+        assert_eq!(mirror.particles_rendered, 9);
+        assert_eq!(front.batches[0].vertices[0].position, [50., 70., 20.26]);
     }
 
     #[test]

@@ -241,12 +241,19 @@ impl Object {
             .unwrap_or(0.0)
     }
 
-    /// Presentation shudder residual from structure collapse.
+    pub(crate) fn broken_side(&self) -> Option<[f32; 2]> {
+        crate::game_logic::physical_consequences::weakened_side(&self.section_damage)
+    }
+
     /// Render-only collapse tilt as a ground vector: direction times radians.
     pub fn presentation_collapse_lean(&self) -> [f32; 2] {
         self.structure_collapse_data
             .as_ref()
-            .and_then(|d| d.fall_dir.map(|[x, z]| [x * d.lean_radians(), z * d.lean_radians()]))
+            .and_then(|d| {
+                let [x, z] = d.fall_dir.or_else(|| self.broken_side())?;
+                let lean = d.lean_radians();
+                Some([x * lean, z * lean])
+            })
             .unwrap_or([0.0, 0.0])
     }
 

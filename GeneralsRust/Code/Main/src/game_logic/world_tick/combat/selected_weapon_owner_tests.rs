@@ -1397,7 +1397,7 @@ fn vapor_screen_holds_a_live_order_but_allows_ground_fire_and_reacquisition() {
     use generals_sim::environment::atmosphere::Parcel;
     use generals_sim::world_rules::MotionRules;
     for (mode, ground) in [(MotionRules::Enhanced, false), (MotionRules::Enhanced, true),
-        (MotionRules::Classic, false)] {
+        (MotionRules::Classic, false), (MotionRules::Ambient, false)] {
         let (mut game, source, target) = world(20.);
         game.motion_rules = mode;
         game.frame = 100;

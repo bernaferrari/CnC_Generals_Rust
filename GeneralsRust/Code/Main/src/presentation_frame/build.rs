@@ -2708,7 +2708,7 @@ impl PresentationFrame {
             // Wave 563: freeze template name keys for presentation-owned contains residual.
             known_template_names: logic.presentation_known_template_names(),
             #[cfg(feature = "game_client")]
-            airborne: logic.motion_rules.enhanced().then(|| {
+            airborne: logic.motion_rules.environment().then(|| {
                 logic.atmosphere.parcels().iter().copied().filter(|p| {
                     fow_grid.state_at_world_xy(p.center.x, p.center.z)
                         == crate::fow_rendering::PresentationFowGrid::CELL_VISIBLE

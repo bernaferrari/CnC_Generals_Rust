@@ -76,7 +76,7 @@ impl GameLogic {
             // One thermal footprint per detonation, even over empty ground.
             // The existing surface field combines pressure, char and soil
             // response. A separate impact per casualty would add false heat.
-            if self.motion_rules.enhanced() {
+            if self.motion_rules.environment() {
                 use generals_sim::special_power_strikes::{NEUTRON_PEAK_DAMAGE, neutron_front};
                 let age = frame.saturating_sub(state.activation_frame);
                 if age > 0 {
@@ -91,7 +91,9 @@ impl GameLogic {
                 for (i, wave) in blasts.iter().enumerate() {
                     if !prior[i] && state.completed_blasts[i] && wave.max_damage > 0. {
                         let radius = (wave.inner_radius + wave.outer_radius) * 0.5;
-                        impacts.push((meta.position, wave.inner_radius));
+                        if self.motion_rules.enhanced() {
+                            impacts.push((meta.position, wave.inner_radius));
+                        }
                         if let Some(terrain) = effects.terrain.as_deref_mut() {
                             terrain.add_world_scorch(meta.position, radius, (meta.id % 4) as i32);
                         }
