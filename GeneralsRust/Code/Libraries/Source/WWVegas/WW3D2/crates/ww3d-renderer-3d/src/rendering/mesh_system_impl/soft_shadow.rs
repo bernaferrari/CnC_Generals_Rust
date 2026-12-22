@@ -62,6 +62,8 @@ pub(super) struct SoftShadowResolve {
     sampler: wgpu::Sampler,
     params: wgpu::Buffer,
     last_params: Option<[f32; 8]>,
+    composite_rect: [u32; 4],
+    viewport: [u32; 4],
     targets: Option<Targets>,
 }
 
@@ -228,6 +230,8 @@ impl SoftShadowResolve {
             sampler,
             params,
             last_params: None,
+            composite_rect: [0; 4],
+            viewport: [0; 4],
             targets: None,
         }
     }
@@ -345,6 +349,8 @@ impl SoftShadowResolve {
         encoder: &mut wgpu::CommandEncoder,
         depth: &wgpu::TextureView,
         shadow_color: [f32; 4],
+        coverage: [f32; 4],
+        viewport: [u32; 4],
         timing: &mut ww3d_gpu::scene_pass::ScenePass,
     ) {
         let texture = depth.texture();
@@ -357,6 +363,14 @@ impl SoftShadowResolve {
             queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&data));
             self.last_params = Some(data);
         }
+        // Scissor the fragment work. Clear every attachment in full, including
+        // regions occupied by last frame's shadows. The farthest tap is 3.231
+        // half-res texels at 4K, plus bilinear filtering. The horizontal pass
+        // must also supply depth to the vertical taps outside the penumbra.
+        self.viewport = viewport;
+        let scissor = |scale, pad| resolve_rect(coverage, viewport, size, scale, pad);
+        let reach = (3.231 * data[4]).ceil() as u32 + 2;
+        self.composite_rect = scissor(1, 2 * reach + 2);
         let targets = self.targets.as_ref().expect("soft shadow targets");
         let attach = |view| {
             Some(wgpu::RenderPassColorAttachment {
@@ -383,21 +397,25 @@ impl SoftShadowResolve {
                 multiview_mask: None,
             });
             pass.set_stencil_reference(0);
+            let [x, y, w, h] = scissor(1, 2);
+            pass.set_scissor_rect(x, y, w, h);
             pass.set_pipeline(&self.coverage);
             pass.draw(0..3, 0..1);
         }
-        for (label, pipeline, group, target) in [
+        for (label, pipeline, group, target, pad) in [
             (
                 "soft_shadow_blur_x",
                 &self.blur_x,
                 &targets.blur_x,
                 &targets.horizontal,
+                2 * reach,
             ),
             (
                 "soft_shadow_blur_y",
                 &self.blur_y,
                 &targets.blur_y,
                 &targets.blurred,
+                reach,
             ),
         ] {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -408,6 +426,8 @@ impl SoftShadowResolve {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            let [x, y, w, h] = scissor(2, pad);
+            pass.set_scissor_rect(x, y, w, h);
             pass.set_bind_group(0, group, &[]);
             pass.set_pipeline(pipeline);
             pass.draw(0..3, 0..1);
@@ -421,13 +441,50 @@ impl SoftShadowResolve {
         };
         pass.set_bind_group(0, &targets.composite, &[]);
         pass.set_pipeline(&self.composite);
+        let [x, y, w, h] = self.composite_rect;
+        pass.set_scissor_rect(x, y, w, h);
         pass.draw(0..3, 0..1);
+        let [x, y, w, h] = self.viewport;
+        pass.set_scissor_rect(x, y, w, h);
     }
+}
+
+/// Coverage is relative to the tactical viewport, not the attachment. The
+/// filter may need depth just outside this viewport in its intermediate
+/// targets. Only the full-size coverage and composite are clipped to it.
+fn resolve_rect(
+    coverage: [f32; 4],
+    [x, y, w, h]: [u32; 4],
+    size: (u32, u32),
+    scale: u32,
+    pad: u32,
+) -> [u32; 4] {
+    let axis = |start: u32, length: u32, full: u32, a: f32, b: f32| {
+        let (begin, end) = if scale == 1 { (start, start + length) } else { (0, full) };
+        // Viewport origin and width were independently rounded down. Add
+        // two full pixels before conversion to cover both fractional parts.
+        let lo = start + (a * length as f32) as u32;
+        let hi = start + (b * length as f32).ceil() as u32;
+        let min = (lo / scale).saturating_sub(pad).max(begin);
+        let max = ((hi + 2).div_ceil(scale) + pad).min(end.div_ceil(scale));
+        (min, max - min)
+    };
+    let (left, width) = axis(x, w, size.0, coverage[0], coverage[2]);
+    let (top, height) = axis(y, h, size.1, coverage[1], coverage[3]);
+    [left, top, width, height]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolve_rect_respects_tactical_view_and_odd_target_sizes() {
+        let view = [101, 33, 701, 403];
+        assert_eq!(resolve_rect([0., 0., 1., 1.], view, (901, 505), 1, 12), view);
+        assert_eq!(resolve_rect([0., 0., 1., 1.], view, (901, 505), 2, 6), [44, 10, 364, 215]);
+        assert_eq!(resolve_rect([0.5, 0.5, 1., 1.], view, (901, 505), 1, 2), [449, 232, 353, 204]);
+    }
 
     #[test]
     fn soft_shadow_shader_validates() {
@@ -586,6 +643,7 @@ fn fs() -> @location(0) vec4f { return vec4f(0.0); }
         depth_view: wgpu::TextureView,
         stencil: wgpu::RenderPipeline,
         soft: SoftShadowResolve,
+        rect: [f32; 4],
         size: (u32, u32),
     }
 
@@ -675,6 +733,7 @@ fn fs() -> @location(0) vec4f { return vec4f(0.0); }
                 depth_view,
                 stencil,
                 soft,
+                rect: [0., 0., 1., 1.],
                 size,
             }
         }
@@ -694,6 +753,8 @@ fn fs() -> @location(0) vec4f { return vec4f(0.0); }
                 encoder,
                 depth_view,
                 super::super::shadow_volume::SHADOW_COLOR,
+                self.rect,
+                [0, 0, self.size.0, self.size.1],
                 &mut Default::default(),
             );
             let mut pass = scene(encoder, color_view, depth_view, false, lit_depth);
@@ -769,6 +830,7 @@ fn fs() -> @location(0) vec4f { return vec4f(0.0); }
     fn soft_resolve_reuses_bindings_until_their_inputs_change() {
         let mut gpu = Harness::new((64, 16));
         let before = gpu.middle_row(0.5);
+        gpu.rect = [0., 0., 0.5, 1.];
         let t = gpu.soft.targets.as_ref().unwrap();
         let groups = (t.blur_x.clone(), t.blur_y.clone(), t.composite.clone());
         assert_eq!(gpu.middle_row(0.5), before);

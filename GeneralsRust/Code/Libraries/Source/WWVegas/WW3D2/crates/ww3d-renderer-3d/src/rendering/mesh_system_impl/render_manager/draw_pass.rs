@@ -333,6 +333,7 @@ impl MeshRenderManager {
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         depth: &wgpu::TextureView,
+        viewport: [u32; 4],
         timing: &mut ww3d_gpu::scene_pass::ScenePass,
     ) {
         let (Some(depth_format), Some(volumes)) = (self.depth_format, self.shadow_volumes.as_ref())
@@ -356,6 +357,8 @@ impl MeshRenderManager {
                 encoder,
                 depth,
                 shadow_color,
+                volumes.coverage,
+                viewport,
                 timing,
             );
     }

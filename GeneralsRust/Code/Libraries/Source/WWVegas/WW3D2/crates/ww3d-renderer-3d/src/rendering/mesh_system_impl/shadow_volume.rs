@@ -175,8 +175,54 @@ type CasterKey = (usize, [u32; 16], u32);
 /// so splitting the volume draw over a static and a dynamic buffer is
 /// pixel-identical to one monolithic draw of the same triangles.
 struct CachedCasterVolume {
+    bounds: [Vec3; 2],
     vertices: Vec<[f32; 4]>,
     last_seen: u64,
+}
+
+impl CachedCasterVolume {
+    fn new(vertices: Vec<[f32; 4]>, last_seen: u64) -> Self {
+        // Include the extrusion, not just the caster. Out-of-view aircraft
+        // can still shadow terrain several hundred world units away.
+        let mut bounds = [Vec3::INFINITY, Vec3::NEG_INFINITY];
+        for vertex in &vertices {
+            let p = Vec3::from_slice(vertex);
+            if !p.is_finite() {
+                bounds = [Vec3::NEG_INFINITY, Vec3::INFINITY];
+                break;
+            }
+            bounds = [bounds[0].min(p), bounds[1].max(p)];
+        }
+        Self { vertices, bounds, last_seen }
+    }
+
+    /// Top-left and bottom-right in normalized target coordinates. Perspective
+    /// extrema of a box in front of the eye lie on its corners. If it crosses
+    /// the eye plane, fall back to the whole target.
+    fn projected(&self, vp: Mat4) -> Option<[f32; 4]> {
+        if self.vertices.is_empty() {
+            return None;
+        }
+        let [a, b] = self.bounds;
+        let mut lo = glam::Vec2::INFINITY;
+        let mut hi = glam::Vec2::NEG_INFINITY;
+        for x in [a.x, b.x] {
+            for y in [a.y, b.y] {
+                for z in [a.z, b.z] {
+                    let p = vp * glam::Vec4::new(x, y, z, 1.);
+                    if !p.is_finite() || p.w <= 0.001 {
+                        return Some([0., 0., 1., 1.]);
+                    }
+                    let uv = glam::vec2(p.x, -p.y) * (0.5 / p.w) + 0.5;
+                    lo = lo.min(uv);
+                    hi = hi.max(uv);
+                }
+            }
+        }
+        lo = (lo - 0.0001).max(glam::Vec2::ZERO);
+        hi = (hi + 0.0001).min(glam::Vec2::ONE);
+        lo.cmple(hi).all().then_some([lo.x, lo.y, hi.x, hi.y])
+    }
 }
 
 /// GPU state and per-model edge tables for the stencil shadow pass.
@@ -202,6 +248,7 @@ pub(super) struct ShadowVolumeRenderer {
     caster_volumes: HashMap<CasterKey, CachedCasterVolume>,
     prev_keys: std::collections::HashSet<CasterKey>,
     frame_counter: u64,
+    pub(super) coverage: [f32; 4],
     uploaded_light: Option<[u32; 3]>,
     scratch_vertices: Vec<[f32; 4]>,
     /// Keyed by model address; the Arc keeps the address from being reused.
@@ -432,6 +479,7 @@ impl ShadowVolumeRenderer {
             caster_volumes: HashMap::new(),
             prev_keys: std::collections::HashSet::new(),
             frame_counter: 0,
+            coverage: [0., 0., 1., 1.],
             uploaded_light: None,
             scratch_vertices: Vec::new(),
             edge_meshes: HashMap::new(),
@@ -529,11 +577,26 @@ impl ShadowVolumeRenderer {
             {
                 self.extrusion_count += 1;
             }
-            self.caster_volumes.insert(key, CachedCasterVolume { vertices, last_seen: now });
+            self.caster_volumes.insert(key, CachedCasterVolume::new(vertices, now));
         }
         // Evict casters absent for more than one frame; the key set is small
         // and the edge tables are shared per model, so this bounds memory.
         self.caster_volumes.retain(|_, v| now - v.last_seen <= 1);
+        // Keep the buffers independent of the camera. A pan only changes the
+        // resolve rectangle, never the contents of a stationary vertex tier.
+        let mut rect = [1.0_f32, 1., 0., 0.];
+        for key in &keys {
+            if let Some([x, y, r, b]) = self.caster_volumes[key].projected(view_proj) {
+                rect = [rect[0].min(x), rect[1].min(y), rect[2].max(r), rect[3].max(b)];
+                if rect == [0., 0., 1., 1.] {
+                    break;
+                }
+            }
+        }
+        if rect[0] > rect[2] {
+            return None;
+        }
+        self.coverage = rect;
         // Static tier: keys already present on the previous frame. New or
         // moved casters spend one frame in the dynamic tier before promotion.
         let current: std::collections::HashSet<CasterKey> = keys.iter().copied().collect();
@@ -653,6 +716,16 @@ impl ShadowVolumeRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coverage_follows_the_extrusion_across_the_screen_and_eye_plane() {
+        let volume = CachedCasterVolume::new(vec![[2., 0.4, 0.5, 1.], [0., -0.2, 0.1, 1.]], 1);
+        let [left, top, right, bottom] = volume.projected(Mat4::IDENTITY).unwrap();
+        assert!(left < 0.5 && top < 0.3 && right == 1. && bottom > 0.6);
+        assert!(volume.projected(Mat4::from_translation(Vec3::X * 3.)).is_none());
+        let view = Mat4::perspective_rh(1., 1., 0.01, 100.) * Mat4::from_translation(-Vec3::Z * 0.2);
+        assert_eq!(volume.projected(view), Some([0., 0., 1., 1.]));
+    }
 
     fn cube() -> EdgeMesh {
         let p = [
@@ -836,7 +909,9 @@ mod tests {
                         Mat4::IDENTITY,
                         -Vec3::Y
                     ),
-                    4
+                    // The translated volume misses the target completely.
+                    // Still verify the same clear pixels below.
+                    if offset == 2. { 0 } else { 4 }
                 );
                 if reuse {
                     assert_eq!(renderer.extrusion_count, extrusions_before, "cached volume is reused");
@@ -1031,13 +1106,13 @@ mod tests {
         let tank_frame1 = (2usize, [1u32; 16], 0u32);
         let tank_frame2 = (2usize, [2u32; 16], 0u32);
         for (key, seen) in [(building, 1u64), (tank_frame1, 1)] {
-            cache.insert(key, CachedCasterVolume { vertices: vec![[0.0; 4]; 6], last_seen: seen });
+            cache.insert(key, CachedCasterVolume::new(vec![[0.0; 4]; 6], seen));
         }
         // Frame 2: the building's key is unchanged -> cache hit, no extrusion.
         assert!(cache.contains_key(&building));
         // The moved tank produces a new key -> cache miss -> exactly one extrusion.
         assert!(!cache.contains_key(&tank_frame2));
-        cache.insert(tank_frame2, CachedCasterVolume { vertices: vec![[0.0; 4]; 6], last_seen: 2 });
+        cache.insert(tank_frame2, CachedCasterVolume::new(vec![[0.0; 4]; 6], 2));
         // Eviction: keys absent for more than one frame are dropped.
         cache.retain(|_, v| 3u64 - v.last_seen <= 1);
         assert!(!cache.contains_key(&tank_frame1), "stale keys are evicted");

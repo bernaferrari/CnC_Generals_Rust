@@ -560,13 +560,10 @@ impl Renderer {
         camera: Option<&rendering::camera_system::CameraClass>,
         pass: &mut wgpu::RenderPass<'_>,
         (aw, ah): (u32, u32),
-    ) {
-        let Some(camera) = camera else {
-            return;
+    ) -> [u32; 4] {
+        let Some(camera) = camera.filter(|_| aw > 0 && ah > 0) else {
+            return [0, 0, aw, ah];
         };
-        if aw == 0 || ah == 0 {
-            return;
-        }
         let vp = camera.get_viewport();
         let x0 = vp.min.x * aw as f32;
         let y0 = vp.min.y * ah as f32;
@@ -578,6 +575,7 @@ impl Renderer {
         let sw = (vw as u32).clamp(1, aw - sx);
         let sh = (vh as u32).clamp(1, ah - sy);
         pass.set_scissor_rect(sx, sy, sw, sh);
+        [sx, sy, sw, sh]
     }
 
     /// Record the queued meshes into `frame`'s shared scene pass; with
@@ -684,7 +682,7 @@ impl Renderer {
         // terrain depth (units vanish behind terrain). The scene pass cleared
         // the stencil when the frame opened it, so the shadow-volume counts
         // start at zero.
-        Self::apply_camera_viewport(self.camera.as_ref(), render_pass, size);
+        let viewport = Self::apply_camera_viewport(self.camera.as_ref(), render_pass, size);
         if let Some(depth) = soft_depth {
             let drawn = mesh_manager.render_opaque_and_shadow_stencil(
                 render_pass,
@@ -695,7 +693,7 @@ impl Renderer {
             )?;
             if drawn {
                 let (encoder, timing) = frame.encoder_with_timings();
-                mesh_manager.resolve_soft_shadow_mask(encoder, &depth, timing);
+                mesh_manager.resolve_soft_shadow_mask(encoder, &depth, viewport, timing);
                 frame.set_scene_phase("shadow_composite_blended");
             }
             let render_pass = frame.scene_pass();
