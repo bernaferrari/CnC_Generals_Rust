@@ -398,3 +398,81 @@ impl<const N: usize> FrameBudgetMonitor<N> {
         }
     }
 }
+
+#[test]
+fn frame_budget_monitor_sums_to_8_33_and_tracks_percentiles() {
+    let budget = FramePassBudget::TARGET_120HZ;
+    assert!((budget.active_budget_ms() - 7.30).abs() < 1e-5);
+    assert!((budget.total_ms() - TARGET_FRAME_BUDGET_MS).abs() < 1e-5);
+    assert!((budget.total_ms() - 8.33).abs() < 1e-5);
+
+    let mut monitor = FrameBudgetMonitor::<100>::with_history();
+    let empty = monitor.report();
+    assert_eq!(empty.sample_count, 0);
+    assert!(empty.within_budget());
+    assert_eq!(empty.over_budget_ratio(), 0.0);
+
+    // Record 100 frames with total times 1.0, 2.0, ..., 100.0 * 0.1 ms = 0.1 .. 10.0 ms.
+    // Frames 84..=100 (17 frames) exceed 8.33 ms.
+    for i in 1u32..=100 {
+        let total = i as f32 * 0.1;
+        let per_pass = total / 7.0;
+        monitor.record(FramePassTimings {
+            terrain_vegetation_ms: per_pass,
+            units_buildings_ms: per_pass,
+            shadows_ms: per_pass,
+            explosions_atmosphere_ms: per_pass,
+            lighting_post_ms: per_pass,
+            water_ms: per_pass,
+            ui_composite_ms: per_pass,
+        });
+    }
+
+    let report = monitor.report();
+    assert_eq!(report.sample_count, 100);
+    assert_eq!(report.total_frames_recorded, 100);
+    assert!((report.p50_ms - 5.0).abs() < 1e-4);
+    assert!((report.p95_ms - 9.5).abs() < 1e-4);
+    assert!((report.p99_ms - 9.9).abs() < 1e-4);
+    assert!((report.min_ms - 0.1).abs() < 1e-4);
+    assert!((report.max_ms - 10.0).abs() < 1e-4);
+    assert_eq!(report.over_budget_frames, 17);
+    assert_eq!(report.total_over_budget_frames, 17);
+    assert!(!report.within_budget());
+    assert!((report.over_budget_ratio() - 0.17).abs() < 1e-5);
+    assert!((report.latest_pass_deltas_ms.total_ms - (10.0 - 8.33)).abs() < 1e-4);
+    assert!((report.latest_pass_deltas_ms.headroom_remaining_ms - (8.33 - 10.0)).abs() < 1e-4);
+
+    // Overwrite the full ring with within-budget frames: window recovers,
+    // while cumulative counter keeps historical over-budget frames.
+    let good = FramePassTimings {
+        terrain_vegetation_ms: 1.20,
+        units_buildings_ms: 1.30,
+        shadows_ms: 0.90,
+        explosions_atmosphere_ms: 1.10,
+        lighting_post_ms: 0.80,
+        water_ms: 0.40,
+        ui_composite_ms: 0.40,
+    };
+    for _ in 0..100 {
+        monitor.record(good);
+    }
+    let recovered = monitor.report();
+    assert_eq!(recovered.sample_count, 100);
+    assert_eq!(recovered.total_frames_recorded, 200);
+    assert_eq!(recovered.over_budget_frames, 0);
+    assert_eq!(recovered.total_over_budget_frames, 17);
+    assert!(recovered.within_budget());
+    assert!((recovered.p50_ms - 6.10).abs() < 1e-4);
+    assert!((recovered.mean_pass_deltas_ms.terrain_vegetation_ms - (-0.20)).abs() < 1e-4);
+    assert!((recovered.mean_pass_deltas_ms.units_buildings_ms - (-0.20)).abs() < 1e-4);
+    assert!((recovered.latest_pass_deltas_ms.headroom_remaining_ms - 2.23).abs() < 1e-4);
+
+    // Default-capacity constructor compiles cleanly without turbofish.
+    let mut default_mon = FrameBudgetMonitor::new();
+    assert_eq!(default_mon.capacity(), DEFAULT_BUDGET_HISTORY);
+    default_mon.record(good);
+    assert_eq!(default_mon.len(), 1);
+    default_mon.reset();
+    assert!(default_mon.is_empty());
+}

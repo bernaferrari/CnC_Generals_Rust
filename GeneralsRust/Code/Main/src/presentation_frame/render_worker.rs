@@ -120,6 +120,10 @@ impl SnapshotStorage {
 
 #[derive(Default)]
 pub(crate) struct UnitPreparation {
+    // Only unconsumed, immutable projections survive a render-only wake.
+    // A weak owner rejects both replacements and Arc::make_mut edits, even
+    // when the same logic frame number or object IDs are reused.
+    read_only: Option<(Weak<PresentationFrame>, Arc<Rows>)>,
     sender: Option<SyncSender<Work>>,
     thread: Option<JoinHandle<()>>,
     vacant: Arc<Mutex<Option<SnapshotStorage>>>,
@@ -171,6 +175,27 @@ fn run(receiver: std::sync::mpsc::Receiver<Work>, vacant: Arc<Mutex<Option<Snaps
 }
 
 impl UnitPreparation {
+    pub(crate) fn begin_draw(&mut self, frame: &Arc<PresentationFrame>) {
+        frame.arm_render_memo();
+        if let Some((owner, rows)) = self.read_only.take()
+            && Weak::ptr_eq(&owner, &Arc::downgrade(frame))
+        {
+            *frame.render_memo.unit_inputs.lock() = Some(rows);
+            return;
+        }
+        self.schedule(frame);
+    }
+
+    pub(crate) fn end_draw(&mut self, frame: &Arc<PresentationFrame>) {
+        self.read_only = frame
+            .render_memo
+            .unit_inputs
+            .lock()
+            .take()
+            .map(|rows| (Arc::downgrade(frame), rows));
+        frame.disarm_render_memo();
+    }
+
     pub(crate) fn schedule(&mut self, frame: &Arc<PresentationFrame>) {
         if frame.objects.len() < 128 || frame.render_memo.pending.lock().is_some() {
             return;
@@ -546,6 +571,30 @@ mod tests {
         assert!(late.upgrade().is_none());
         frame.disarm_render_memo();
         assert!(frame.project_unit_rows(|| true).is_none());
+    }
+
+    #[test]
+    fn only_an_unchanged_publication_reuses_unconsumed_rows() {
+        let mut frame = crowd();
+        let mut worker = UnitPreparation::default();
+        worker.begin_draw(&frame);
+        let original = frame.unit_render_inputs_shared();
+        worker.end_draw(&frame);
+
+        worker.begin_draw(&frame);
+        assert!(frame.render_memo.pending.lock().is_none());
+        assert!(Arc::ptr_eq(&original, &frame.unit_render_inputs_shared()));
+        worker.end_draw(&frame);
+
+        Arc::make_mut(&mut frame).objects[0].position.x += 10.0;
+        worker.begin_draw(&frame);
+        let changed = frame.unit_render_inputs_shared();
+        assert!(!Arc::ptr_eq(&original, &changed));
+        assert_eq!(*changed, frame.build_unit_render_inputs());
+        drop(changed);
+        let _collected = frame.take_unit_render_inputs();
+        worker.end_draw(&frame);
+        assert!(worker.read_only.is_none());
     }
 
     #[test]

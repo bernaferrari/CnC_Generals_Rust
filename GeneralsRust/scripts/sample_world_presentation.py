@@ -524,6 +524,9 @@ def summarize_runs(runs):
             for stat in ("median", "p95", "p99")
         },
         "fps": metric_stats(collect("fps")),
+        # Matching checkpoints establish outcome parity, even when it took
+        # much longer to simulate the same battle. Report both clocks.
+        "logic_hz": metric_stats(collect("logic_hz")),
     }
     host_update = {
         stat: metric_stats(collect(f"sampled_host_update_ms_{stat}"))
@@ -655,6 +658,11 @@ def format_summary(repeats, summary, budget_table, digest_verification):
     fmt_group("host_update_ms", summary.get("host_update_ms"))
     gpu = summary.get("gpu_pass_intervals") or {}
     fmt_group("gpu.span_ms", gpu.get("span"))
+    if hz := summary.get("logic_hz"):
+        lines.append(
+            f"Simulation speed (30 Hz target)   median {hz['median']:.2f} Hz, "
+            f"range {hz['min']:.2f} to {hz['max']:.2f} Hz"
+        )
     if stages := summary.get("cpu_stages_ms"):
         lines.extend([
             "",
@@ -886,6 +894,10 @@ def compare_builds(args):
     deltas = [b["fps"] - a["fps"] for a, b in zip(runs["baseline"], runs["candidate"])]
     print(f"Paired FPS change {statistics.median(deltas):+.2f} "
           f"(range {min(deltas):+.2f} to {max(deltas):+.2f})", file=sys.stderr)
+    for build, metrics in summary.items():
+        if hz := metrics["logic_hz"]:
+            print(f"{build} simulation {hz['median']:.2f} Hz "
+                  f"(range {hz['min']:.2f} to {hz['max']:.2f}, target 30)", file=sys.stderr)
     return {
         "order": order,
         "digest_verification": verification,

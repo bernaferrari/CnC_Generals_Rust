@@ -26,9 +26,7 @@ use super::input::MouseInputOrigin;
 use super::{CnCGameEngine, StartupLoadState};
 use crate::command_line::CommandLineArgs;
 use crate::gpui_menu::{MenuAction, MenuEvent, MenuEventDispatcher, MenuView};
-use crate::presentation_frame::interpolation::{
-    BudgetReport, FrameBudgetMonitor, FramePassTimings, PresentationInterpolator, TickScheduler,
-};
+use crate::presentation_frame::{BudgetReport, FrameBudgetMonitor, FramePassTimings};
 use gpui_kit::base::actions::Cancel;
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -78,8 +76,6 @@ struct GeneralsGpuiHostView {
     crowd_probe_4k: bool,
     crowd_probe: Option<crowd_probe::CrowdProbeState>,
     budget_monitor: FrameBudgetMonitor,
-    tick_scheduler: TickScheduler,
-    pose_interpolator: Option<PresentationInterpolator>,
     last_physical_size: (u32, u32),
     last_surface_size: (u32, u32),
     runtime_bridge: Option<super::RuntimeHostBridge>,
@@ -243,8 +239,6 @@ impl GeneralsGpuiHostView {
                 })
                 .map(|status_path| crowd_probe::CrowdProbeState::new(std::path::PathBuf::from(status_path))),
             budget_monitor: FrameBudgetMonitor::new(),
-            tick_scheduler: TickScheduler::default(),
-            pose_interpolator: None,
             last_physical_size: (phys_w, phys_h),
             last_surface_size: (phys_w, phys_h),
             runtime_bridge: super::RuntimeHostBridge::from_command_line(&cmd_args),
@@ -369,8 +363,6 @@ pub fn run_cnc_game_in_gpui(
                                     crowd_probe_4k: false,
                                     crowd_probe: None,
                                     budget_monitor: FrameBudgetMonitor::new(),
-                                    tick_scheduler: TickScheduler::default(),
-                                    pose_interpolator: None,
                                     last_physical_size: (width, height),
                                     last_surface_size: (width, height),
                                     runtime_bridge: None,

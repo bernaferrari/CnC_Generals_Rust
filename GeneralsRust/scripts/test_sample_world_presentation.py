@@ -63,6 +63,15 @@ class CameraDragTest(unittest.TestCase):
 
 
 class BattleWindowTest(unittest.TestCase):
+    def test_high_frame_rate_does_not_hide_a_slow_simulation(self):
+        summary = summarize_runs([
+            {"fps": 120, "logic_hz": rate} for rate in (18.15, 30.0, 30.0)
+        ])
+        self.assertEqual(summary["logic_hz"]["min"], 18.15)
+        self.assertEqual(summary["logic_hz"]["median"], 30)
+        text = format_summary(3, summary, build_budget_table(summary), {})
+        self.assertIn("range 18.15 to 30.00 Hz", text)
+
     def measure(self, seconds, ticks=(24, 25, 26), hidden_at=None, require_visible=False):
         frames = [dict(state="battle", logic_frame=t, windowed_presented_frames=i,
                        camera_target="1,2,3" if t == 25 else "0,2,3",

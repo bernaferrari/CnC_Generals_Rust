@@ -23,6 +23,7 @@ use glam::{Mat4, Quat, Vec3};
 use crate::game_logic::ObjectId;
 use crate::graphics::render_item::{RenderItem, RenderItemOwner};
 
+use crate::presentation_frame::PresentationFrame;
 use crate::presentation_frame::render_worker::InterpKey;
 
 /// Root translation jumps beyond this distance are teleports/spawns/load-ins
@@ -92,6 +93,31 @@ impl RenderInterpolation {
         self.curr_roots.clear();
         self.curr_frame = Some(id);
         self.world_epoch = epoch;
+    }
+
+    /// A worker burst can include a turn, a spawn or a teleport. Use the
+    /// actual last segment instead of extrapolating it from a longer chord.
+    fn install_predecessor(&mut self, previous: &PresentationFrame, next: &PresentationFrame) {
+        let id = next.frame.0;
+        if !self.enabled
+            || id.checked_sub(previous.frame.0) != Some(1)
+            || !matches!(
+                self.curr_frame.and_then(|last| id.checked_sub(last)),
+                Some(2..=3)
+            )
+        {
+            return;
+        }
+        #[cfg(feature = "game_client")]
+        if previous.host_physics_visuals.world_epoch != self.world_epoch
+            || next.host_physics_visuals.world_epoch != self.world_epoch
+        {
+            return;
+        }
+        // prepare() will rotate this directly into prev_roots. No intermediate
+        // correction map, draw index or retained scene is needed.
+        self.curr_roots = previous.take_render_roots(&previous.unit_render_inputs_shared());
+        self.curr_frame = Some(previous.frame.0);
     }
 
     /// Refresh corrections for this render against the installed presentation
@@ -254,6 +280,14 @@ impl super::RenderPipeline {
         self.interpolation.alpha = alpha;
     }
 
+    pub(crate) fn install_interpolation_predecessor(
+        &mut self,
+        previous: &PresentationFrame,
+        next: &PresentationFrame,
+    ) {
+        self.interpolation.install_predecessor(previous, next);
+    }
+
     /// Refresh interpolation corrections for this render. Runs immediately
     /// after `set_interpolation_alpha`, before collect and overlay packing,
     /// so every consumer sees the same correction map.
@@ -332,6 +366,32 @@ mod tests {
         interp.alpha = alpha;
         interp.refresh_corrections();
         interp
+    }
+
+    #[test]
+    fn crowd_pose_is_independent_of_display_rate_after_warmup() {
+        let start: Vec<_> = (1..=1024)
+            .map(|id| (id, Mat4::from_translation(Vec3::Y * id as f32)))
+            .collect();
+        let end: Vec<_> = start
+            .iter()
+            .map(|&(id, root)| (id, Mat4::from_translation(8.0 * Vec3::X) * root))
+            .collect();
+        let mut interp = interp_with_roots(&start, &end, Some(0.0));
+        let capacity = interp.corrections.capacity();
+        for hz in [30, 60, 120, 144, 240] {
+            for n in 0..hz {
+                let alpha = ((n * 30) % hz) as f32 / hz as f32;
+                interp.alpha = Some(alpha);
+                interp.refresh_corrections();
+                for id in [1, 512, 1024] {
+                    let correction = interp.object_correction(ObjectId(id)).unwrap();
+                    let displayed = correction.transform_point3(Vec3::X * 8.0);
+                    assert!((displayed.x - 8.0 * alpha).abs() < 1e-5);
+                }
+                assert_eq!(interp.corrections.capacity(), capacity);
+            }
+        }
     }
 
     #[test]
@@ -606,6 +666,53 @@ mod tests {
         interp.enabled = false;
         interp.corrections.clear();
         assert!(interp.object_correction(ObjectId(1)).is_none());
+    }
+
+    #[test]
+    fn missed_turn_blends_only_the_final_leg() {
+        use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
+        let mut logic = GameLogic::new();
+        let mut template = ThingTemplate::new("Turning");
+        template.set_health(50.0);
+        template.add_kind_of(KindOf::Infantry);
+        logic.templates.insert("Turning".into(), template);
+        let id = logic
+            .create_object("Turning", Team::USA, Vec3::ZERO)
+            .unwrap();
+        let mut sample = |tick, x, y| {
+            logic.frame = tick;
+            logic.set_fixture_object_position(id, Vec3::new(x, y, 0.0));
+            PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap()
+        };
+        let start = sample(2, 1.0, 1.0);
+        let corner = sample(3, 11.0, 1.0);
+        let end = sample(4, 11.0, 9.0);
+        let mut interp = RenderInterpolation {
+            enabled: true,
+            alpha: Some(0.5),
+            ..Default::default()
+        };
+        interp.prepare(Some(&start));
+        interp.install_predecessor(&start, &end);
+        assert_eq!(interp.curr_frame, Some(2));
+        #[cfg(feature = "game_client")]
+        {
+            let mut stale = corner.clone();
+            stale.host_physics_visuals.world_epoch += 1;
+            interp.install_predecessor(&stale, &end);
+            assert_eq!(interp.curr_frame, Some(2));
+        }
+        interp.install_predecessor(&corner, &end);
+        interp.prepare(Some(&end));
+        let point = interp
+            .object_correction(id)
+            .unwrap()
+            .transform_point3(Vec3::new(11.0, 9.0, 0.0));
+        assert!(
+            point.distance(Vec3::new(11.0, 5.0, 0.0)) < 0.01,
+            "{point:?}"
+        );
+        assert_eq!(interp.span_ticks, 1);
     }
 
     #[test]

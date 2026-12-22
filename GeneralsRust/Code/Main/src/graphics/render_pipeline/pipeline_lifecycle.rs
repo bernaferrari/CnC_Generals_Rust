@@ -231,7 +231,14 @@ impl RenderPipeline {
     /// Start projection before UI and camera work on render-only wakes.
     /// A newly published frame may already have an outstanding ticket.
     pub(crate) fn prepare_published_units(&mut self, frame: &Arc<crate::presentation_frame::PresentationFrame>) {
-        self.unit_preparation.schedule(frame);
+        self.unit_preparation.begin_draw(frame);
+    }
+
+    pub(crate) fn finish_published_units(
+        &mut self,
+        frame: &Arc<crate::presentation_frame::PresentationFrame>,
+    ) {
+        self.unit_preparation.end_draw(frame);
     }
 
     /// Repeated interpolated draws keep the installed map, lighting and

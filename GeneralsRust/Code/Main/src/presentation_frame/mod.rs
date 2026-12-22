@@ -23,6 +23,7 @@ pub use apply::{PreResolvedAudioEvent, PreResolvedPresentationAudio};
 mod beacon_limit;
 #[cfg(test)]
 mod authored_model_owner_tests;
+mod budget;
 mod build;
 pub(crate) use build::{LiveTerrainDecalSpec, live_terrain_decal_specs};
 mod camera_terrain;
@@ -33,7 +34,6 @@ mod follow_facts;
 mod frame;
 #[cfg(feature = "game_client")]
 mod ghosts;
-pub mod interpolation;
 mod kind_facts;
 pub(crate) use kind_facts::SnapshotLists;
 mod lasers;
@@ -83,11 +83,9 @@ mod tests;
 pub use events::*;
 pub use floating_text::*;
 pub use frame::*;
-pub use interpolation::{
-    BudgetReport, DEFAULT_BUDGET_HISTORY, DEFAULT_FIXED_DT, DEFAULT_MAX_STEPS_PER_FRAME,
-    DEFAULT_SIM_HZ, DEFAULT_TELEPORT_THRESHOLD_SQ, FrameBudgetMonitor, FramePassBudget,
-    FramePassDeltas, FramePassTimings, PoseSample, PresentationInterpolator,
-    TARGET_FRAME_BUDGET_MS, TickScheduler, clamp_alpha, lerp_angle_shortest, wrap_angle_pi,
+pub use budget::{
+    BudgetReport, DEFAULT_BUDGET_HISTORY, FrameBudgetMonitor, FramePassBudget, FramePassDeltas,
+    FramePassTimings, TARGET_FRAME_BUDGET_MS,
 };
 pub use generals_presentation::{
     LogicFrame, PresentationHudFrame, PresentationPlayerInfo, PresentationPopupMessage,

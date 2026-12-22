@@ -214,11 +214,7 @@ impl GeneralsGpuiHostView {
                 let result = engine.load_game_from_ui(&slot);
                 // Time spent decoding a save is not elapsed simulation time.
                 self.last_frame_start = None;
-                self.tick_scheduler.reset();
                 self.budget_monitor.reset();
-                if let Some(interpolator) = self.pose_interpolator.as_mut() {
-                    interpolator.clear();
-                }
                 if let Some(eligible) = popup {
                     engine.finish_popup_restore(&slot, eligible, result.clone());
                 }
@@ -261,11 +257,7 @@ impl GeneralsGpuiHostView {
                 return false;
             }
             self.last_frame_start = None;
-            self.tick_scheduler.reset();
             self.budget_monitor.reset();
-            if let Some(interpolator) = self.pose_interpolator.as_mut() {
-                interpolator.clear();
-            }
         } else if !restoring && let Err(err) = self.drain_and_apply_menu_events(cx) {
             error!("GPUI menu action failed: {err}");
             // A failed retirement can invalidate the old world. Never keep
@@ -307,8 +299,6 @@ impl GeneralsGpuiHostView {
                                 let digest = crowd_probe::crowd_battle_digest_from_engine(engine);
                                 probe.activate(digest);
                                 self.budget_monitor.reset();
-                                self.pose_interpolator
-                                    .get_or_insert_with(PresentationInterpolator::default);
                                 self.crowd_probe_4k = std::env::var_os("GENERALS_CROWD_4K").is_some();
                             } else {
                                 self.crowd_probe_4k = false;
@@ -417,7 +407,6 @@ impl GeneralsGpuiHostView {
             }
             let mut before_logic =
                 |_: &mut CnCGameEngine, _: &super::super::FrameTiming| -> Result<(), String> { Ok(()) };
-            let prev_frame_start = self.last_frame_start;
             if (engine.begin_window_frame(started, true) || engine.sim_worker_owns_scene)
                 && let Err(err) = engine.drive_frame_update(&mut self.last_frame_start, &mut before_logic)
             {
@@ -425,13 +414,6 @@ impl GeneralsGpuiHostView {
                 self.init_error = Some(err);
                 cx.notify();
                 return false;
-            }
-            if let (Some(prev), Some(curr)) = (prev_frame_start, self.last_frame_start)
-                && curr > prev
-            {
-                let _ = self
-                    .tick_scheduler
-                    .advance(curr.duration_since(prev).as_secs_f64());
             }
             if engine.gpui_menu.as_ref().and_then(|host| host.restore.as_ref())
                 .is_some_and(|r| r.waiting())
@@ -624,8 +606,6 @@ impl GeneralsGpuiHostView {
                             let digest = crowd_probe::crowd_battle_digest_from_engine(engine);
                             probe.activate(digest);
                             self.budget_monitor.reset();
-                            self.pose_interpolator
-                                .get_or_insert_with(PresentationInterpolator::default);
                             self.crowd_probe_4k = std::env::var_os("GENERALS_CROWD_4K").is_some();
                         }
                     }
@@ -664,7 +644,7 @@ impl GeneralsGpuiHostView {
                     Some(step.as_secs_f32())
                 } else if engine.sim_tick_due_with_lead(
                     std::time::Instant::now(),
-                    std::time::Duration::from_millis(16),
+                    super::super::sim_worker::PRESENT_LEAD,
                 ) {
                     Some(generals_sim::time::LOGIC_FRAME_TIMESTEP)
                 } else {

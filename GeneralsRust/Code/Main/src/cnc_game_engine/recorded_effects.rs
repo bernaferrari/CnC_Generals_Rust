@@ -68,9 +68,27 @@ impl SimAudioAdapter {
     }
 
     pub(in crate::cnc_game_engine) fn take_outputs(&mut self) -> (Vec<u32>, Vec<AdmittedAudioRequest>) {
-        self.existing_receipts.extend_from_slice(&self.new_receipts);
+        // record() already made each receipt visible to subsequent requests.
+        // Only ownership of the newly recorded batch moves to the host.
         (std::mem::take(&mut self.new_receipts), std::mem::take(&mut self.queued_events))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn resuming_audio_does_not_reinsert_the_previous_ticks_receipts() {
+    let mut audio = SimAudioAdapter::new(
+        Arc::new(Mutex::new(AudioManager::new())),
+        AudioInstance::default(),
+        vec![1000],
+    );
+    audio.record(1001);
+    audio.record(0);
+    assert_eq!(audio.take_outputs().0, [1001]);
+    audio.record(1002);
+    assert_eq!(audio.take_outputs().0, [1002]);
+    assert!(audio.take_outputs().0.is_empty());
+    assert_eq!(audio.existing_receipts, [1000, 1001, 1002]);
 }
 
 impl NativeAudioEffects for SimAudioAdapter {

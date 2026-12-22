@@ -1003,7 +1003,7 @@ pub struct CnCGameEngine {
     /// Completed `SimWorker` tick recovered without fencing Metal, waiting to
     /// be attached after the next `GameLogic` step finishes overlapping submit.
     pub(in crate::cnc_game_engine) pending_published_tick:
-        Option<std::sync::Arc<super::sim_worker::PublishedTick>>,
+        Option<Box<super::sim_worker::PublishedTick>>,
     /// Ordered terrain/audio/UI side effects recorded during an async `SimWorker` tick.
     pub(in crate::cnc_game_engine) pending_recorded_effects:
         Option<super::recorded_effects::RecordedEffectBatch>,

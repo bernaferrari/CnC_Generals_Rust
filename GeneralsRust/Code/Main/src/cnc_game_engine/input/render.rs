@@ -84,11 +84,14 @@ impl CnCGameEngine {
         let previous = self.render_pipeline.presentation_frame_handle().filter(|installed| {
             published.as_ref().is_none_or(|frame| !Arc::ptr_eq(installed, frame))
         });
-        for frame in published.iter().chain(&previous) {
+        if let Some(frame) = &previous {
             frame.arm_render_memo();
         }
         let result = self.render_frozen_frame();
-        for frame in published.iter().chain(&previous) {
+        if let Some(frame) = &published {
+            self.render_pipeline.finish_published_units(frame);
+        }
+        if let Some(frame) = &previous {
             frame.disarm_render_memo();
         }
         result
