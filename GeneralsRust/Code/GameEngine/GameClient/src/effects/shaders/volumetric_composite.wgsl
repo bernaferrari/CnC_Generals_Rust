@@ -84,12 +84,8 @@ fn bilateral_sample(pos: vec2f) -> vec4f {
     let c11 = textureLoad(half_color, p11, 0);
 
     // Fast exit for clear sky/terrain pixels with zero volumetric contribution.
-    let peak_rgb = max(
-        max(max(c00.r, max(c00.g, c00.b)), max(c10.r, max(c10.g, c10.b))),
-        max(max(c01.r, max(c01.g, c01.b)), max(c11.r, max(c11.g, c11.b))),
-    );
-    let peak_a = max(max(c00.a, c10.a), max(c01.a, c11.a));
-    if peak_a <= 1e-4 && peak_rgb <= 1e-4 {
+    let csum = c00 + c10 + c01 + c11;
+    if max(max(csum.r, csum.g), max(csum.b, csum.a)) <= 1e-4 {
         return vec4f(0.0);
     }
 
@@ -101,10 +97,16 @@ fn bilateral_sample(pos: vec2f) -> vec4f {
 
     let edge_min = params.depth_edge.x;
     let edge_max = params.depth_edge.y;
-    let w00 = (wx.x * wy.x) * same_surface(full_depth, d00, edge_min, edge_max);
-    let w10 = (wx.y * wy.x) * same_surface(full_depth, d10, edge_min, edge_max);
-    let w01 = (wx.x * wy.y) * same_surface(full_depth, d01, edge_min, edge_max);
-    let w11 = (wx.y * wy.y) * same_surface(full_depth, d11, edge_min, edge_max);
+    let inv_full = 1.0 - full_depth;
+    let dvec = vec4f(1.0 - d00, 1.0 - d10, 1.0 - d01, 1.0 - d11);
+    let rel = abs(vec4f(inv_full) - dvec) / max(max(vec4f(inv_full), dvec), vec4f(1e-6));
+    if all(rel <= vec4f(edge_min)) {
+        return mix(mix(c00, c10, wx.y), mix(c01, c11, wx.y), wy.y);
+    }
+    let w00 = (wx.x * wy.x) * (1.0 - smoothstep(edge_min, edge_max, rel.x));
+    let w10 = (wx.y * wy.x) * (1.0 - smoothstep(edge_min, edge_max, rel.y));
+    let w01 = (wx.x * wy.y) * (1.0 - smoothstep(edge_min, edge_max, rel.z));
+    let w11 = (wx.y * wy.y) * (1.0 - smoothstep(edge_min, edge_max, rel.w));
     let w_sum = w00 + w10 + w01 + w11;
 
     if w_sum > 1e-4 {
@@ -118,7 +120,6 @@ fn bilateral_sample(pos: vec2f) -> vec4f {
     var tap_depths = array<f32, 4>(d00, d10, d01, d11);
     var best_idx = 0;
     var best_diff = 1e9;
-    let inv_full = 1.0 - full_depth;
     for (var i = 0; i < 4; i++) {
         let diff = abs((1.0 - tap_depths[i]) - inv_full);
         if diff < best_diff {

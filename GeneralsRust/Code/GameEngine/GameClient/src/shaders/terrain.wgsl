@@ -277,7 +277,16 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
     }
     var final_color = vec4<f32>(0.0);
     var mixed_cover = -1.;
-    var dent = vec2f(0.);
+    var dent = vec4f(0.);
+    var rot_uv = vec2f(0.);
+    var rot_dx = vec2f(0.);
+    var rot_dy = vec2f(0.);
+    if ((mode & 4) != 0 && variation > 0.001) {
+        let rot = mat2x2f(vec2f(0.009, 0.014), vec2f(-0.014, 0.009));
+        rot_uv = rot * projection.xz;
+        rot_dx = 6.0 * rot * proj_dx.xz;
+        rot_dy = 6.0 * rot * proj_dy.xz;
+    }
     // Each material's own sample, kept for the Enhanced height blend.
     var layers = array<vec4f, 4>(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
     if (blend.x > 0.0) {
@@ -285,7 +294,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let uv = select(in.tex_coords, in.blend_tex_coords, is_blend);
         let dx = select(ddx, blend_ddx, is_blend);
         let dy = select(ddy, blend_ddy, is_blend);
-        layers[0] = ground_sample(in.blend_indices.x, uv, dx, dy, projection, proj_dx, proj_dy, axes, variation);
+        layers[0] = ground_sample(in.blend_indices.x, uv, dx, dy, projection, proj_dx, proj_dy, axes, variation, blend.x, rot_uv, rot_dx, rot_dy);
         final_color = layers[0] * blend.x;
     }
     if any(blend.yzw > vec3<f32>(0.0)) {
@@ -296,7 +305,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
                 let uv = select(in.tex_coords, in.blend_tex_coords, is_blend);
                 let dx = select(ddx, blend_ddx, is_blend);
                 let dy = select(ddy, blend_ddy, is_blend);
-                layers[i] = ground_sample(in.blend_indices[i], uv, dx, dy, projection, proj_dx, proj_dy, axes, variation);
+                layers[i] = ground_sample(in.blend_indices[i], uv, dx, dy, projection, proj_dx, proj_dy, axes, variation, w, rot_uv, rot_dx, rot_dy);
                 final_color = final_color + layers[i] * w;
             }
         }
@@ -433,7 +442,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let has_relief = relief_enabled();
         var worn = 0.;
         if has_relief {
-            dent = relief_sample(ground);
+            dent = relief_sample_with_grad(ground);
             worn = smoothstep(0.1, 0.9, dent.y + 0.15 * mottle);
         }
         var contact = 0.;
@@ -579,7 +588,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         lit_color = vec4f(ground_light(in.world_position, in.normal, final_color.rgb, lit_color.rgb), lit_color.a);
     }
     if ((mode & 4) != 0 && relief_enabled()) {
-        lit_color = vec4f(lit_color.rgb * relief_shade(in.world_position.xz, in.normal, footprint, dent), lit_color.a);
+        lit_color = vec4f(lit_color.rgb * relief_shade(in.normal, footprint, dent), lit_color.a);
     }
     if ((mode & 16) != 0) {
         // Cool the dim slopes without shifting warm pools of local light.
@@ -715,20 +724,13 @@ fn sample_slot(slot: u32, uv: vec2<f32>, ddx: vec2<f32>, ddy: vec2<f32>) -> vec4
 // Retain authored top UVs. Rotate a second sample across broad patches,
 // projecting the same material down the sides of cliffs at a stable scale.
 fn ground_sample(slot: u32, uv: vec2f, dx: vec2f, dy: vec2f, p: vec3f,
-                 wx: vec3f, wy: vec3f, axes: vec3f, variation: f32) -> vec4f {
+                 wx: vec3f, wy: vec3f, axes: vec3f, variation: f32, layer_weight: f32,
+                 rot_uv: vec2f, rot_dx: vec2f, rot_dy: vec2f) -> vec4f {
     let base = sample_slot(slot, uv, dx, dy);
     let do_sides = axes.x + axes.z > 0.001;
     var top = base.rgb;
-    if (variation > 0.001 && (!do_sides || axes.y > 0.0)) {
-        let rot = mat2x2f(vec2f(0.009, 0.014), vec2f(-0.014, 0.009));
-        // The compressed projection resolves roughly six times as many texels
-        // per pixel as the authored tiling. Left unscaled, the second sample
-        // always resolves crisper texture structure than the base sample, so
-        // its clumps ghost through as muddy patches wherever the base blurs.
-        // Deepening the derivatives by the tiling ratio keeps both samples in
-        // the same mip regime: crisp counter-detail up close, the same flat
-        // average in the distance.
-        let second = sample_slot(slot, rot*p.xz, 6.0*rot*wx.xz, 6.0*rot*wy.xz);
+    if (variation * layer_weight >= 0.015 && (!do_sides || axes.y > 0.0)) {
+        let second = sample_slot(slot, rot_uv, rot_dx, rot_dy);
         top = mix(top, second.rgb, variation);
     }
     var rgb = top;

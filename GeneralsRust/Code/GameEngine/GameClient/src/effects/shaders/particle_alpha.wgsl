@@ -47,7 +47,7 @@ fn underside_light(p: vec2f, sky_dir: vec2f) -> f32 {
 
 // Smooth value noise in moving sprite coordinates. A cell smaller than
 // two screen pixels fades to its mean, including in oblique views.
-fn wisp_noise(p: vec2f) -> f32 {
+fn wisp_noise_fw(p: vec2f, footprint: vec2f) -> f32 {
     let cell = floor(p);
     let f = fract(p);
     let t = f * f * (3.0 - 2.0 * f);
@@ -56,9 +56,12 @@ fn wisp_noise(p: vec2f) -> f32 {
     h = h * (h + 33.33);
     h = fract(h * (h + h));
     let rows = mix(h.xz, h.yw, t.x);
-    let footprint = fwidth(p);
     let visible = 1.0 - smoothstep(0.22, 0.5, max(footprint.x, footprint.y));
     return (mix(rows.x, rows.y, t.y) - 0.5) * visible;
+}
+
+fn wisp_noise(p: vec2f) -> f32 {
+    return wisp_noise_fw(p, fwidth(p));
 }
 
 // A plume is a rolling volume of suspended material. The emitter owns
@@ -66,28 +69,35 @@ fn wisp_noise(p: vec2f) -> f32 {
 @fragment
 fn fs_plume(input: VertexOutput) -> @location(0) vec4<f32> {
     let p = input.tex_coord - 0.5;
+    let uv_dx = dpdx(input.tex_coord);
+    let uv_dy = dpdy(input.tex_coord);
+    let q_fw = fwidth(p) * 3.9;
+    let base_alpha = input.color.a * input.alpha;
+    if dot(p, p) >= 0.245025 || base_alpha <= 0.0 { discard; }
+    let edge = 1. - smoothstep(0.34, 0.495, length(p));
+    if edge <= 0.0 { discard; }
     let phase = input.world_position;
     let age = saturate(phase.z);
     let seed = phase.xy * 17.3;
     let q = p * 3.9 + seed - input.sky_dir * (age * 1.35);
-    let curl = vec2f(wisp_noise(q), wisp_noise(q.yx + 4.72));
+    let curl = vec2f(wisp_noise_fw(q, q_fw), wisp_noise_fw(q.yx + 4.72, q_fw.yx));
     let flow = q + curl * 0.78;
-    let fold = wisp_noise(flow * 2.21 - 0.53 * age);
-    let fine = wisp_noise(vec2f(flow.x - flow.y, flow.y + flow.x) * 3.6 + age);
+    let flow_fw = q_fw * 2.21;
+    let fold = wisp_noise_fw(flow * 2.21 - 0.53 * age, flow_fw);
+    let fine = wisp_noise_fw(vec2f(flow.x - flow.y, flow.y + flow.x) * 3.6 + age, vec2f(q_fw.x + q_fw.y) * 3.6);
     let bent = p + (0.17 + age * 0.09) * curl;
     let radius = length(bent) - 0.14 * fold - 0.055 * fine;
-    let edge = 1. - smoothstep(0.34, 0.495, length(p));
     let body = 1. - smoothstep(0.015, 0.46, radius);
     // Retain small-scale pigment from the source without inheriting its
     // circular mask. The same folds break the outline and shade the core.
-    let tex = textureSample(particle_texture, particle_sampler, clamp(0.5 + bent * 0.76, vec2f(0.01), vec2f(0.99)));
+    let tex = textureSampleGrad(particle_texture, particle_sampler, clamp(0.5 + bent * 0.76, vec2f(0.01), vec2f(0.99)), uv_dx * 0.76, uv_dy * 0.76);
     let density = body * edge * (0.53 + 0.47 * tex.a)
         * max(0., 0.91 + 0.66 * curl.y + 0.82 * fold + 0.36 * fine);
-    let thickness = density * input.color.a * input.alpha * contact(input, input.position.z);
-    let blocker = wisp_noise(flow * 2.21 - 0.53 * age + input.sky_dir * 0.64);
-    // All implicit derivatives are complete. Transparent fragments need
-    // neither the local light list nor a colour attachment blend.
+    let thickness = density * base_alpha * contact(input, input.position.z);
+    // Transparent fragments need neither the blocker lookup, local light list,
+    // nor a colour attachment blend.
     if thickness <= 0. { discard; }
+    let blocker = wisp_noise_fw(flow * 2.21 - 0.53 * age + input.sky_dir * 0.64, flow_fw);
     let transmission = exp2(-1.68 * density);
     let skylight = 0.54 + 0.49 * transmission + 0.27 * (fold - blocker) + 0.12 * fine;
     let ash = vec3f(0.115, 0.105, 0.096);
@@ -241,22 +251,30 @@ fn fs_trail(input: VertexOutput) -> @location(0) vec4f {
 // then curl out over the lip of the cap. Phase is simulation age, not wall time.
 fn cloud_lobe(input: VertexOutput, crown: bool, front: bool) -> vec4f {
     let p = input.tex_coord - 0.5;
+    let uv_dx = dpdx(input.tex_coord);
+    let uv_dy = dpdy(input.tex_coord);
+    let p_fw = fwidth(p);
     let phase = input.world_position;
     let age = saturate(phase.z);
+    let base_alpha = input.alpha * input.color.a;
+    // Max warped edge radius is 0.49 + 0.09*0.5 + 0.06*0.5 = 0.565 (r^2 = 0.3192).
+    if dot(p, p) >= 0.32 || (front && age >= 0.94) || base_alpha <= 0.0 { discard; }
     let seed = phase.xy * 11.3;
     let r = length(p);
     let axis = select(vec2f(0.0, 1.0), p / max(r, 0.002), crown || front);
     let flow = p * 5.7 + seed - axis * (age * select(2.5, 1.15, crown));
-    let curl = vec2f(wisp_noise(flow), wisp_noise(flow.yx + 8.3));
-    let fold = wisp_noise(flow * 2.7 + curl * 1.7);
-    let fine = wisp_noise(flow * 6.2 + curl * 2.9);
+    let flow_fw = p_fw * 5.7;
+    let curl = vec2f(wisp_noise_fw(flow, flow_fw), wisp_noise_fw(flow.yx + 8.3, flow_fw.yx));
+    let fold = wisp_noise_fw(flow * 2.7 + curl * 1.7, flow_fw * 2.7);
     let edge = 1.0 - smoothstep(0.28, 0.49, r + 0.09 * fold + 0.06 * curl.y);
+    if edge <= 0.0 { discard; }
     let roll = sin(12.0 * r - age * 6.8 + curl.x * 2.4);
     let uv = input.tex_coord + edge * (curl * 0.13 + axis * (0.047 * roll));
-    let mask = textureSample(particle_texture, particle_sampler, clamp(uv, vec2f(0.01), vec2f(0.99)));
-    if edge * mask.a * input.alpha * input.color.a == 0. || (front && age >= 0.94) { discard; }
+    let mask = textureSampleGrad(particle_texture, particle_sampler, clamp(uv, vec2f(0.01), vec2f(0.99)), uv_dx, uv_dy);
+    if mask.a == 0. { discard; }
     let clear = contact(input, input.position.z);
     if clear == 0. { discard; }
+    let fine = wisp_noise_fw(flow * 6.2 + curl * 2.9, flow_fw * 6.2);
     let rim = smoothstep(0.09, 0.39, r);
     let relief = 0.86 + 0.48 * curl.y + 0.32 * fold + 0.14 * fine;
     let bounce = (1.0 - age) * (1.0 - age) * select(0.32, 0.64, crown);

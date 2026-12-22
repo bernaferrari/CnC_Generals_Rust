@@ -24,15 +24,28 @@ fn relief_cell(cell: vec2<i32>) -> vec2<f32> {
     return vec2<f32>(v.x * CRATER_RANGE - v.y * RUT_RANGE, v.y * RUT_RANGE);
 }
 
-// Bilinear between cell centres, matching `GroundRelief::height_at` in x.
-fn relief_sample(ground: vec2<f32>) -> vec2<f32> {
+// Bilinear between cell centres, matching `GroundRelief::height_at` in x,
+// plus analytic (dh/dx, dh/dz) in zw from the exact same four reads.
+fn relief_sample_with_grad(ground: vec2<f32>) -> vec4<f32> {
     let g = (ground - ground_memory_params.relief_origin) / RELIEF_CELL - 0.5;
     let base = floor(g);
     let f = g - base;
     let c = vec2<i32>(base);
-    let near = mix(relief_cell(c), relief_cell(c + vec2<i32>(1, 0)), f.x);
-    let far = mix(relief_cell(c + vec2<i32>(0, 1)), relief_cell(c + vec2<i32>(1, 1)), f.x);
-    return mix(near, far, f.y);
+    let s00 = relief_cell(c);
+    let s10 = relief_cell(c + vec2<i32>(1, 0));
+    let s01 = relief_cell(c + vec2<i32>(0, 1));
+    let s11 = relief_cell(c + vec2<i32>(1, 1));
+    let near = mix(s00, s10, f.x);
+    let far = mix(s01, s11, f.x);
+    let hr = mix(near, far, f.y);
+    let dh_dx = mix(s10.x - s00.x, s11.x - s01.x, f.y) / RELIEF_CELL;
+    let dh_dz = mix(s01.x - s00.x, s11.x - s10.x, f.x) / RELIEF_CELL;
+    return vec4<f32>(hr.x, hr.y, dh_dx, dh_dz);
+}
+
+// Bilinear between cell centres, matching `GroundRelief::height_at` in x.
+fn relief_sample(ground: vec2<f32>) -> vec2<f32> {
+    return relief_sample_with_grad(ground).xy;
 }
 
 fn relief_height(ground: vec2<f32>) -> f32 {
@@ -55,13 +68,13 @@ fn relief_sink(ground: vec2<f32>) -> f32 {
 // Relight the baked vertex lighting with the dent's normal: the sun-facing
 // flank brightens, the far flank and the deepest bowl darken. Returns 1 on
 // flat or unmarked ground, so undisturbed terrain is unchanged.
-fn relief_shade(ground: vec2<f32>, normal: vec3<f32>, footprint: f32, here: vec2f) -> f32 {
-    // Use the same four cells that supplied the surface compression.
-    if (all(here == vec2<f32>(0.0))) {
+fn relief_shade(normal: vec3<f32>, footprint: f32, dent_and_grad: vec4f) -> f32 {
+    // Use the same four cells and analytic gradient that supplied the surface compression.
+    if (all(dent_and_grad.xy == vec2<f32>(0.0))) {
         return 1.0;
     }
-    let h = here.x;
-    let slope = relief_slope(ground);
+    let h = dent_and_grad.x;
+    let slope = dent_and_grad.zw;
     let n0 = normalize(normal);
     let n1 = normalize(n0 + vec3<f32>(-slope.x, 0.0, -slope.y));
     let l = ground_memory_params.light.xyz;
