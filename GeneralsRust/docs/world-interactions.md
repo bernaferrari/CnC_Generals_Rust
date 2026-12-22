@@ -36,6 +36,20 @@ On a dry bank the impact lifts loose dust that briefly affects sight. On saturat
 
 A driver approaching a slick samples the current leg out to braking distance plus one surface cell, capped at six cells. Available grip and distance set a speed limit through ordinary steering. A vehicle escaping heat or chemical exposure bypasses this extra limit. The search grid rejects paths outside the hazard bounds from exposure sampling, while normal obstacle checks still run.
 
+## What falls into a street
+
+A building with a collapse animation releases its material on the first transition into the sinking phase. Instant deaths use the same [impact code](../Code/Main/src/game_logic/landscape.rs) at destruction. The height and footprint set the fall speed and displaced air. A directional fall stops at the next solid wall. Without a direction the building settles on its own foundation. Both cases send one front into the atmosphere. Only a directional facade sweeps for the existing crush hits.
+
+The [surface transport pool](../Code/GameEngine/Sim/src/environment/transport.rs) carries six representative pieces per collapse, subject to the same 384-patch limit as slicks and water crests. Flight uses the 0.1-second transport step, gravity and local gusts. Pieces stop on the near side of a wall. Landings add to the real surface height and cover. Water landings stir the current, then the ordinary floating and sinking rules take over. The authored object creation lists, damage, sound and phase timing still run. These small fragments have no extra damage rolls.
+
+At six units of exposed rubble, a ground cell closes to traffic. The pathfinder and chassis sweeps read the same derived bit map. The underlying road, static obstacles, river and elevated bridge cells keep their classifications. A blast can excavate the pile and remove that temporary restriction. The original building footprint still follows the game's ordinary rubble surface rules. Only a change to the set of blocking piles invalidates the cached terrain for this interaction. Restore rebuilds the map from saved piles, while flying pieces retain their material, velocity and altitude.
+
+Run the native town strike on a map with a civilian building at least 12 units tall. The camera follows the selected site and the ordinary missile drives the destruction.
+
+```sh
+python3 scripts/sample_world_presentation.py --binary target/play/generals --town-strike --no-vsync --end-tick 192 --repeats 2 --verify-digest
+```
+
 ## Simulation ownership and limits
 
 [GameLogic](../Code/Main/src/game_logic/landscape.rs) owns the match state, accepts typed impacts and applies exposure through the usual armor, damage and force paths. The 30 Hz host advances [surface cells](../Code/GameEngine/Sim/src/environment/landscape.rs) every third tick and samples bodies every sixth tick. A cell spans 16 map units. Transfers are accumulated before any destination advances, so traversal order cannot move a pulse twice. Solid edges reflect pressure and block liquid flow. [Transport](../Code/GameEngine/Sim/src/environment/transport.rs) uses the same waterline, wind, material, temperature and contact tests. The match budgets are 1,536 ground cells and 384 moving patches. Quiet terrain can be reclaimed at capacity. Saturated regions can truncate further spread.
@@ -135,7 +149,7 @@ The native terrain adapter records each impact before decal deduplication or evi
 
 ## Scenario suite and measured cost
 
-[world_scenarios.rs](../Code/Main/src/game_logic/world_tests/world_scenarios.rs) runs four short Enhanced interactions. Each one saves the whole world partway through, using `SnapshotBuilder`, `generals_save::codec::encode` and a decode. The save is restored into a fresh world, and both worlds then advance in lock step. After every tick the test compares a fingerprint of every body: position, velocity, health, topple, collapse and fire state, the frame and the logic random stream.
+[world_scenarios.rs](../Code/Main/src/game_logic/world_tests/world_scenarios.rs) runs short Enhanced interactions. Each one saves the whole world partway through, using `SnapshotBuilder`, `generals_save::codec::encode` and a decode. The save is restored into a fresh world, and both worlds then advance in lock step. After every tick the test compares a fingerprint of every body: position, velocity, health, topple, collapse and fire state, the frame and the logic random stream.
 
 - A hall is struck from the west and saved while it sinks. The test checks that it slumps east, that its footprint was already released as rubble, and that both copies finish the collapse.
 - A crusher topples a tree and the save happens partway through the fall. Both trunks must end lying flat and still alive.
@@ -144,7 +158,7 @@ The native terrain adapter records each impact before decal deduplication or evi
 
 The fire fingerprint ignores `burning_sound_active`. `FlammableUpdate::xfer` does not save the loop's audio handle, so that flag is a playback receipt and is not saved.
 
-The companion test `world_scenarios_collapse_rubble_cells_survive_reload` checks navigation immediately after reload and 240 frames later. The transient grid is rebuilt from saved `nav_released` state by `restamp_collapse_rubble_after_load`.
+The vertical-collapse scenario compares the complete landscape, atmosphere and local navigation every tick for 120 ticks after restoring fragments in flight. The companion test `world_scenarios_collapse_rubble_cells_survive_reload` checks navigation immediately after reload and 240 frames later. The transient grid is rebuilt from saved `nav_released` state by `restamp_collapse_rubble_after_load`.
 
 `world_scenarios_crowded_enhanced_tick_cost` is an ignored measurement. Its scene is a flat 640-unit map with N movers crossing it, six burning stands of four pines and one collapsing hall. A `WorldEnvironment` observes every completed tick, the way the native host does. Run it from GeneralsRust:
 

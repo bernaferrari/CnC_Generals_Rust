@@ -74,7 +74,11 @@ impl Cell {
             1. + loose + self.water.min(2.) * 0.34,
         )
     }
-    /// Soft costs only. No contact may make a commanded destination unreachable.
+    /// A pile high enough to stop a chassis also shelters units behind it.
+    /// Smaller pieces still affect traction and route cost.
+    pub fn blocks_road(self) -> bool {
+        self.rubble + self.relief.min(0.) >= 6.
+    }
     pub fn crossing_cost(self, foot: bool) -> u16 {
         let harm = (self.heat - 0.38).max(0.) * 2.
             + self.gas
@@ -400,6 +404,23 @@ impl Ground {
         };
         *v = (*v + amount).min(limit);
     }
+    /// Resting rubble sleeps. Set its absolute top on contact, even if the
+    /// cell never needs another water or heat step.
+    pub fn land_debris(&mut self, p: Vec2, bed: Bed, material: Material, amount: f32) {
+        if bed.water || !bed.height.is_finite() || !amount.is_finite() || amount <= 0. {
+            return;
+        }
+        let Some(c) = self.touch(p) else { return };
+        let rise = amount.min(12. - c.rubble);
+        c.rubble += rise;
+        c.height = c.level(bed).height;
+        if material == Material::Metal {
+            c.conductor = 1.;
+        }
+        let dust = rise * material.props().dust_yield * (1. - c.saturation());
+        c.smoke = (c.smoke + dust * 0.14).min(3.);
+    }
+
     /// Cooled droplets wash airborne material onto the receiving patch.
     /// Wetting and latent cooling spend the same volume, so the next fire
     /// cannot re-evaporate more water than the cloud had left.

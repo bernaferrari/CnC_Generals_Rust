@@ -360,8 +360,10 @@ struct WallCells {
 /// Pathfinding grid
 #[derive(Debug, Clone)]
 pub struct PathfindingGrid {
-    // Derived at frame boundaries and after restore. This is a route cost,
-    // never a connectivity or occupancy bit.
+    // Derived from the surface at frame boundaries and after restore.
+    // Keep temporary road closures out of authored terrain and saved masks.
+    rubble_bits: Vec<u64>,
+    blocked_piles: Vec<glam::Vec2>,
     exposure: game_engine::common::fast_hash::FxHashMap<(i32, i32), [u16; 3]>,
     exposure_bounds: Option<(glam::Vec2, glam::Vec2)>,
     width: i32,

@@ -402,13 +402,26 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str) -> String {
                                     (level > world.terrain_height_at(p)? + 1.).then_some(p.with_y(level))
                                 }));
                                 let Some(wet) = shore else { return "crowd_no_shore".into() };
-                                // The river may be far outside the staging army's sight.
+                                target = wet;
+                            } else if !extreme && std::env::var_os("GENERALS_TOWN_PROBE").is_some() {
+                                // Prefer a tall civilian building with a real collapse module.
+                                // The original missile, damage path and simulation clock drive the fall.
+                                let building = world.host_objects().registered_values()
+                                    .filter(|o| o.is_alive() && o.is_kind_of(crate::game_logic::KindOf::Structure)
+                                        && o.team == crate::game_logic::Team::Neutral && o.geometry_info().height >= 12.)
+                                    .min_by_key(|o| (o.structure_collapse_data.is_none(),
+                                        (o.get_position().distance(center) / o.geometry_info().height) as u32, o.id.0))
+                                    .map(|o| o.get_position());
+                                let Some(at) = building else { return "crowd_no_town".into() };
+                                target = at;
+                            }
+                            if !extreme && target != center {
+                                // A remote target can lie outside the staging army's sight.
                                 if let Ok(mut shroud) = world.world_services.shroud().lock() {
                                     let _ = shroud.reveal_map_for_player_permanently(player);
                                 }
-                                target = wet;
-                                world.session_view.target = wet;
-                                log::info!("Shore probe: impact {wet:?}, staged at {center:?}");
+                                world.session_view.target = target;
+                                log::info!("Strike probe: impact {target:?}, staged at {center:?}");
                             }
                             // Start at the normal dive waypoint. A ground tank has no silo
                             // launch bone and otherwise detonates the round at its feet.

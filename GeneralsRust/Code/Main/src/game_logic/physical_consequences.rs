@@ -476,6 +476,29 @@ End
     }
 
     #[test]
+    fn collapse_pile_shadows_low_pressure_but_a_high_pass_clears_it() {
+        use generals_sim::environment::transport::Release;
+        let mut w = world(MotionRules::Enhanced);
+        let from = CENTER - Vec3::X * 60.;
+        let to = CENTER + Vec3::X * 60.;
+        let before = w.terrain_transmission(from + Vec3::Y, to + Vec3::Y);
+        w.release_structure(
+            ObjectId(901),
+            Release {
+                at: CENTER,
+                radius: 28.,
+                direction: glam::Vec2::ZERO,
+                fuel: 0.,
+                material: generals_sim::material::Material::Concrete,
+            },
+            60.,
+            false,
+        );
+        assert!(w.terrain_transmission(from + Vec3::Y, to + Vec3::Y) < 0.5 * before);
+        assert_eq!(w.terrain_transmission(from.with_y(80.), to.with_y(80.)), 1.);
+    }
+
+    #[test]
     fn ridge_breaks_pressure_without_shielding_a_continuous_slope() {
         let from = Vec3::Y;
         let to = Vec3::new(100., 11., 0.);

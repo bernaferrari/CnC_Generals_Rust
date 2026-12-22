@@ -718,7 +718,18 @@ End
         world.advance_landscape(9,0.);
         assert!(world.atmosphere.parcels().iter().any(|p| p.vapor>0.));
         let dam = Vec3::new(24., 22., 72.);
-        world.release_surface(Release { at: dam, radius: 16., direction: Vec2::X, fuel: 0., material: Material::Concrete },true,true);
+        world.release_structure(
+            ObjectId(1),
+            Release {
+                at: dam,
+                radius: 16.,
+                direction: Vec2::X,
+                fuel: 0.,
+                material: Material::Concrete,
+            },
+            18.,
+            true,
+        );
         let released = world.landscape.ground.sample(dam.xz()).water;
         assert!(released>0.);
         world.advance_landscape(12,0.);

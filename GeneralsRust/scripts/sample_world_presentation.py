@@ -670,6 +670,7 @@ def run_once(args):
         env = dict(os.environ, GENERALS_RUNTIME_HOST_WND="0", RUST_LOG="error")
         for key, enabled in [("GENERALS_MEADOW_PROBE", args.meadow),
                              ("GENERALS_SHORE_PROBE", args.shore_strike),
+                             ("GENERALS_TOWN_PROBE", args.town_strike),
                              ("GENERALS_DISABLE_MEADOW_BLADES", args.no_blades)]:
             env.pop(key, None)
             if enabled:
@@ -730,6 +731,8 @@ def run_once(args):
                     if args.extreme_crowd:
                         report["extreme_crowd"] = dict(infantry=1008, tanks=16, armed_missiles=3)
                     report["meadow"] = args.meadow
+                    if args.town_strike:
+                        report["town_strike"] = True
                     if args.shore_strike:
                         report["shore_strike"] = True
                     report["nuclear_crowd"] = args.nuclear_crowd or args.extreme_crowd
@@ -862,6 +865,8 @@ def main():
     parser.add_argument("--direct", action="store_true", help="Queue the skirmish at startup and skip the animated shell and lobby")
     parser.add_argument("--extreme-crowd", action="store_true",
                         help="1,008 infantry, 16 tanks and three simultaneous neutron missiles. Defaults to direct Heartland Shield at 4K.")
+    parser.add_argument("--town-strike", action="store_true",
+                        help="Aim at a tall civilian building and follow its collapse at 4K")
     parser.add_argument("--shore-strike", action="store_true",
                         help="Aim the single missile at a river and reveal the scene for inspection. Defaults to direct Heartland Shield at 4K.")
     parser.add_argument("--nuclear-crowd", action="store_true",
@@ -878,15 +883,15 @@ def main():
     parser.add_argument("--verify-digest", action="store_true",
                         help="fail loudly if repeated runs diverge in crowd_digest at any matched logic tick")
     args = parser.parse_args()
-    direct_fixture = args.extreme_crowd or args.shore_strike
+    direct_fixture = args.extreme_crowd or args.shore_strike or args.town_strike
     if args.limit is None:
         args.limit = 120 if direct_fixture else 60
     if args.warmup is None:
         args.warmup = 24 if direct_fixture else 300
     if direct_fixture:
-        if args.meadow or args.crowd or args.nuclear_crowd or (args.shore_strike and args.extreme_crowd):
+        if args.meadow or args.crowd or args.nuclear_crowd or sum((args.shore_strike, args.town_strike, args.extreme_crowd)) > 1:
             parser.error("choose one crowd fixture")
-        args.nuclear_crowd = args.shore_strike
+        args.nuclear_crowd = args.shore_strike or args.town_strike
         args.scene = args.scene or "Heartland Shield"
         args.direct = args.crowd = args.crowd_4k = True
     if args.direct and not args.scene:

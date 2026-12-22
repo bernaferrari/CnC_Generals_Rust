@@ -170,6 +170,7 @@ impl ParticleRenderFrame {
             return;
         }
         let mut film = Vec::new();
+        let mut fragments = Vec::new();
         let mut foam = Vec::new();
         let mut fire = Vec::new();
         let mut smoke = Vec::new();
@@ -283,7 +284,33 @@ impl ParticleRenderFrame {
                 fire.push(spark);
             }
             if c.rubble > 1. && c.water < 0.5 {
-                film.push(mark(0.22, [18., 15.], [0.25, 0.21, 0.17], c.rubble * 0.12, 0.));
+                // Anchor the skirt at ground level. The same pile height
+                // that blocks a road controls the crown and its silhouette.
+                film.push(mark(
+                    0.22 - c.rubble,
+                    [19., 16.],
+                    [0.21, 0.17, 0.14],
+                    c.rubble * 0.12,
+                    0.,
+                ));
+                let count = if c.blocks_road() { 6 } else { 3 };
+                for i in 0..count {
+                    let angle = seed * std::f32::consts::TAU + i as f32 * 2.4;
+                    let offset = Vec2::from_angle(angle) * (i as f32 * 1.24);
+                    let span = (4. + c.rubble * 0.39) * (1. - i as f32 * 0.06);
+                    let value = 0.86 - i as f32 * 0.07;
+                    let mut rock = mark(
+                        -c.rubble * (0.1 + i as f32 * 0.14),
+                        [span, span * 0.8],
+                        [value, value * 0.92, value * 0.8],
+                        0.85,
+                        1.,
+                    );
+                    rock.position[0] += offset.x;
+                    rock.position[1] += offset.y;
+                    rock.rotation = angle;
+                    fragments.push(rock);
+                }
             }
             if c.charge > 0.08 {
                 film.push(mark(1., [1.5, 8. + seed * 6.], [0.51, 1.35, 2.3], c.charge.sqrt(), 1.));
@@ -316,6 +343,12 @@ impl ParticleRenderFrame {
                     p.amount * 0.9,
                     0.,
                 )),
+                Load::Falling(m, _) => {
+                    let mut piece =
+                        quad(0., [radius * 1.7, radius], m.props().albedo, p.amount, 1.);
+                    piece.rotation += p.age * (3. + radius);
+                    fragments.push(piece);
+                }
                 Load::Fragment(m) => {
                     film.push(quad(0.25, [radius * 2., radius], m.props().albedo, p.amount, 0.))
                 }
@@ -349,6 +382,13 @@ impl ParticleRenderFrame {
         for (vertices, field) in [
             (film, FieldShader::Classic),
             (
+                fragments,
+                FieldShader::Fragment {
+                    motion: 0.,
+                    density: 1.,
+                },
+            ),
+            (
                 foam,
                 FieldShader::Foam {
                     motion: 1.,
@@ -381,7 +421,12 @@ impl ParticleRenderFrame {
                 shader_type: ParticleShaderType::Alpha,
                 field,
                 verify_artwork: false,
-                texture_name: "EXSmokePuff.tga".into(),
+                texture_name: if matches!(field, FieldShader::Fragment { .. }) {
+                    "EXGenBit02.tga"
+                } else {
+                    "EXSmokePuff.tga"
+                }
+                .into(),
                 vertices,
             };
             if let Some(r) = mirror.as_deref_mut().filter(|r| r.uniforms.source_z_up != 0) {
@@ -512,6 +557,54 @@ mod tests {
 
     fn ground(material: Material, wetness: f32, disturbance: f32) -> EnvSample {
         EnvSample { material, wetness, disturbance, ..Default::default() }
+    }
+
+    #[test]
+    fn collapse_debris_and_a_blocked_road_share_one_visible_fragment_batch() {
+        use generals_sim::environment::{
+            landscape::Cell,
+            transport::{Bed, Release, Transport},
+        };
+        use glam::Vec3Swizzles;
+        let mut front = frame(vec![]);
+        let mut mirror = frame(vec![]);
+        let mut falling = Transport::default();
+        falling.collapse(
+            Release {
+                at: Vec3::splat(32.),
+                direction: Vec2::X,
+                radius: 24.,
+                material: generals_sim::material::Material::Concrete,
+                fuel: 0.,
+            },
+            Bed {
+                height: 10.,
+                water: false,
+            },
+            36.,
+        );
+        let cells = [(
+            Vec2::splat(32.),
+            Cell {
+                height: 18.,
+                rubble: 8.,
+                ..Default::default()
+            },
+        )];
+        front.add_surface_transport(Some(&mut mirror), falling.patches(), &cells, |_| true);
+        for f in [&front, &mirror] {
+            let batch = f
+                .batches
+                .iter()
+                .find(|b| b.texture_name == "EXGenBit02.tga")
+                .unwrap();
+            assert_eq!(batch.vertices.len(), 12);
+            assert!(batch.vertices[0].position[2] > 17.);
+            assert_eq!(
+                batch.vertices[6].position,
+                falling.patches()[0].at.xzy().to_array()
+            );
+        }
     }
 
     #[test]

@@ -633,3 +633,52 @@ fn world_scenarios_crawler_anticipates_a_turn_and_finishes_the_order() {
     assert!(anticipated && exited && pos.distance(end) < 5.,
         "anticipated={anticipated}, exited={exited}, stopped at {pos:?}");
 }
+
+#[test]
+fn world_scenarios_vertical_collapse_emits_once_and_resumes_moving_debris_after_reload() {
+    use generals_sim::environment::transport::Load;
+    let mut live = world();
+    let hall = spawn(&mut live, "ScenarioHall", Vec3::ZERO);
+    live.update();
+    assert!(live.try_begin_structure_topple_instead_of_destroy(hall));
+    for _ in 0..120 {
+        live.update();
+        if !live.atmosphere.fronts().is_empty() {
+            break;
+        }
+    }
+    assert_eq!(live.atmosphere.fronts().len(), 1);
+    assert_eq!(live.atmosphere.fronts()[0].owner, hall.0);
+    assert_eq!(live.landscape.transport.patches().len(), 6);
+    assert!(
+        live.landscape
+            .transport
+            .patches()
+            .iter()
+            .all(|p| matches!(p.load, Load::Falling(_, _)))
+    );
+    for _ in 0..6 {
+        live.update();
+    }
+    assert!(
+        live.landscape
+            .transport
+            .patches()
+            .iter()
+            .any(|p| (p.at - CENTER).with_y(0.).length() > 1.)
+    );
+    let mut restored = save_and_reload(&live);
+    for _ in 0..120 {
+        assert_eq!(live.landscape, restored.landscape);
+        assert_eq!(live.atmosphere, restored.atmosphere);
+        assert_eq!(
+            nav_cells(&restored, CENTER, 35.),
+            nav_cells(&live, CENTER, 35.)
+        );
+        live.update();
+        restored.update();
+    }
+    assert!(live.landscape.transport.patches().is_empty());
+    assert!(live.atmosphere.fronts().is_empty());
+    assert!(live.landscape.ground.iter().any(|(_, c)| c.blocks_road()));
+}

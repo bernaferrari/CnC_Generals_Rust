@@ -63,19 +63,6 @@ impl FootprintSampleCache {
     }
 }
 
-#[inline]
-fn decode_cell_type(byte: u8) -> PathfindCellType {
-    match byte {
-        0x01 => PathfindCellType::Water,
-        0x02 => PathfindCellType::Cliff,
-        0x03 => PathfindCellType::Rubble,
-        0x04 => PathfindCellType::Obstacle,
-        0x05 => PathfindCellType::BridgeImpassable,
-        0x06 => PathfindCellType::Impassable,
-        _ => PathfindCellType::Clear,
-    }
-}
-
 impl PathfindingSystem {
     pub fn new(world_width: f32, world_height: f32) -> Self {
         Self::new_with_origin(Vec3::ZERO, world_width, world_height)
@@ -434,7 +421,6 @@ impl PathfindingSystem {
         w: usize,
         h: usize,
     ) -> bool {
-        let cell_types = &self.grid.cell_types;
         let ground_connect = &self.grid.ground_connect;
         let occ_obstacle_id = &self.grid.occ_obstacle_id;
         let fence_bits = &self.grid.fence_bits;
@@ -452,7 +438,7 @@ impl PathfindingSystem {
                     // Elevated cells were cleared directly on `self.grid`; reset cleanly.
                     return false;
                 }
-                let ty = decode_cell_type(cell_types[idx]);
+                let ty = self.grid.cell_type_at_index(idx);
                 let old_ty = finder.get_cell_type(coord);
                 if ty == PathfindCellType::Obstacle {
                     let raw_owner = occ_obstacle_id[idx];
@@ -494,7 +480,6 @@ impl PathfindingSystem {
     }
 
     fn stamp_fresh_crate_astar(&self, finder: &mut AStarPathfinder, w: usize, h: usize) {
-        let cell_types = &self.grid.cell_types;
         let ground_connect = &self.grid.ground_connect;
         let occ_obstacle_id = &self.grid.occ_obstacle_id;
         let fence_bits = &self.grid.fence_bits;
@@ -505,14 +490,14 @@ impl PathfindingSystem {
             let yi = y as i32;
             for x in 0..w {
                 let idx = row + x;
-                let ty_byte = cell_types[idx];
+                let ty = self.grid.cell_type_at_index(idx);
                 let pinched = PathfindingGrid::bit_test(pinched_bits, idx);
                 let connect = ground_connect[idx];
-                if ty_byte == 0 && !pinched && connect == 0 {
+                if ty == PathfindCellType::Clear && !pinched && connect == 0 {
                     continue;
                 }
                 let coord = GridCoord::new(x as i32, yi);
-                if ty_byte == PathfindCellType::Obstacle as u8 {
+                if ty == PathfindCellType::Obstacle {
                     let raw_owner = occ_obstacle_id[idx];
                     let owner = if raw_owner == 0 { 1 } else { raw_owner };
                     finder.set_cell_obstacle_id(
@@ -521,11 +506,8 @@ impl PathfindingSystem {
                         PathfindingGrid::bit_test(fence_bits, idx),
                         PathfindingGrid::bit_test(transparent_bits, idx),
                     );
-                } else if ty_byte != 0 {
-                    let ty = decode_cell_type(ty_byte);
-                    if ty != PathfindCellType::Clear {
-                        finder.set_cell_type(coord, ty);
-                    }
+                } else if ty != PathfindCellType::Clear {
+                    finder.set_cell_type(coord, ty);
                 }
                 if pinched {
                     finder.set_pinched(coord, true);
@@ -753,7 +735,6 @@ impl PathfindingSystem {
             return None;
         }
         let is_human = self.seeker_is_human;
-        let cell_types = &self.grid.cell_types;
         let fence_bits = &self.grid.fence_bits;
         let pinched_bits = &self.grid.pinched_bits;
         let occ_obstacle_id = &self.grid.occ_obstacle_id;
@@ -771,7 +752,7 @@ impl PathfindingSystem {
                     return false;
                 }
                 let idx = xy.1 as usize * width as usize + xy.0 as usize;
-                let ty = decode_cell_type(cell_types[idx]);
+                let ty = self.grid.cell_type_at_index(idx);
                 let is_ignored = ty == PathfindCellType::Obstacle
                     && ignore_id.is_some_and(|id| occ_obstacle_id[idx] == id);
                 let crusher_fence = is_crusher
@@ -2045,6 +2026,95 @@ mod system_requests_opt_tests {
             Some(PathfindLayerEnum::Invalid)
         );
         assert!(finder.is_zone_passable(probe_zone));
+    }
+
+    #[test]
+    fn collapse_spill_preserves_the_next_house_and_the_river() {
+        let mut grid = PathfindingGrid::new(150., 150., 10.);
+        let house = GridPos::new(4, 5);
+        let river = GridPos::new(6, 5);
+        let road = GridPos::new(5, 5);
+        grid.set_cell_obstacle_owned(house, false, false, 48, None, None);
+        grid.set_cell_type(river, PathfindCellType::Water);
+        grid.stamp_rubble_footprint(road, 2);
+        assert_eq!(grid.cell_type(road), PathfindCellType::Rubble);
+        assert_eq!(grid.cell_type(river), PathfindCellType::Water);
+        assert_eq!(grid.obstacle_owner(house).unwrap().0, 48);
+    }
+
+    #[test]
+    fn collapse_blocks_ground_routes_until_excavated_without_overwriting_static_terrain() {
+        use generals_sim::environment::landscape::{Deposit, Ground};
+        let mut sys = PathfindingSystem::new(200., 200.);
+        sys.set_pathfind_cells_per_frame(10000);
+        let start = Vec3::new(15., 0., 75.);
+        let goal = Vec3::new(145., 0., 75.);
+        let p = sys.grid.world_to_grid(Vec3::new(75., 0., 75.));
+        let spot = glam::Vec2::splat(72.);
+        let mut field = Ground::default();
+        let mask = sys.grid.export_static_block_mask();
+        field.deposit(spot, Deposit::Debris, 8.);
+        sys.grid.observe_landscape(&field);
+        let gen_before = sys.grid.terrain_gen;
+        sys.grid.observe_landscape(&field);
+        assert_eq!(gen_before, sys.grid.terrain_gen);
+        assert_eq!(mask, sys.grid.export_static_block_mask());
+        assert!(sys.grid.solid_contact(start, goal, true).is_some());
+        assert!(!sys.grid.cell_passable_for(p, SURFACE_GROUND, true));
+        let objects = HostObjectStore::new();
+        let route = sys
+            .find_path_ex_surfaces(
+                start,
+                goal,
+                objects.read(),
+                false,
+                SURFACE_GROUND,
+                false,
+                None,
+                &PathfindingGround::Flat(0.),
+            )
+            .unwrap();
+        assert!(route.iter().any(|q| (q.z - 75.).abs() > 9.), "{route:?}");
+        sys.sync_crate_astar();
+        let coord = GridCoord::new(p.x, p.y);
+        assert_eq!(
+            sys.crate_astar
+                .as_ref()
+                .unwrap()
+                .finder
+                .get_cell_type(coord),
+            Some(PathfindCellType::Impassable)
+        );
+        let mut overpass = sys.grid.clone();
+        overpass.stamp_bridge_deck(
+            Vec3::new(50., 20., 40.),
+            Vec3::new(100., 20., 40.),
+            Vec3::new(50., 20., 110.),
+            Vec3::new(100., 20., 110.),
+            false,
+            &PathfindingGround::Flat(0.),
+        );
+        let deck = PathfindLayerEnum::from_u32(overpass.first_bridge_layer_id().unwrap() as u32);
+        assert_eq!(
+            overpass.layer_cell_type(deck as u8, p),
+            Some(PathfindCellType::Clear)
+        );
+        assert!(overpass.cell_passable_for_layer(p, deck, SURFACE_GROUND, false));
+        field.excavate(spot, 20., 4., |_| {
+            Some(generals_sim::material::Material::Concrete)
+        });
+        sys.grid.observe_landscape(&field);
+        assert!(sys.grid.cell_passable_for(p, SURFACE_GROUND, false));
+        assert!(sys.grid.solid_contact(start, goal, false).is_none());
+        sys.sync_crate_astar();
+        assert_eq!(
+            sys.crate_astar
+                .as_ref()
+                .unwrap()
+                .finder
+                .get_cell_type(coord),
+            Some(PathfindCellType::Clear)
+        );
     }
 
     #[test]

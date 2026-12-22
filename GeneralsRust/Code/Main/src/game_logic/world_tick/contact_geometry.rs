@@ -851,6 +851,20 @@ impl crate::game_logic::GameLogic {
         count
     }
 
+    /// Material ejected from inside a sinking footprint can leave it.
+    /// Once outside, the surviving floors intercept it like any other wall.
+    pub(in crate::game_logic) fn transport_clear(&self, from: Vec3, to: Vec3) -> bool {
+        self.airflow_clear(from, to, |id| {
+            !self
+                .objects
+                .lookup(&id)
+                .and_then(|o| o.structure_collapse_data.as_ref())
+                .is_some_and(|c| {
+                    c.nav_released && self.structure_hull(id).is_some_and(|h| h.contains(from))
+                })
+        })
+    }
+
     /// Reuse locomotion's swept hulls for air crossing a solid building.
     /// Bridges have finite decks handled by the support query. Visibility
     /// belongs to the caller and never enters the simulation's fire rules.

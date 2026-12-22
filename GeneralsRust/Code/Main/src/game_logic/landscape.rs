@@ -147,8 +147,33 @@ impl GameLogic {
         }
     }
 
-    /// Destruction releases material exactly once, on the lethal transition.
-    pub(super) fn release_surface(&mut self, event: Release, structure: bool, dam: bool) {
+    /// Immediate destruction and delayed collapse share one material release.
+    /// Only the latter asks for a facade contact to drive authored crush hits.
+    pub(super) fn release_surface(
+        &mut self,
+        id: ObjectId,
+        fall: Option<Vec2>,
+    ) -> Option<(Vec3, f32)> {
+        let body = self.objects.get(&id)?;
+        let mut event = body.surface_release()?;
+        let structure = body.is_kind_of(KindOf::Structure)
+            || body.is_kind_of(KindOf::Bridge)
+            || body.is_kind_of(KindOf::LandmarkBridge);
+        if structure {
+            let dam = body.template_name.to_ascii_lowercase().ends_with("dam");
+            let height = super::partition_geometry::max_height_above(body.geometry_info())
+                .max(
+                    body.structure_collapse_data
+                        .as_ref()
+                        .map_or(0., |c| c.building_height),
+                )
+                .clamp(3., 96.);
+            event.direction = fall
+                .or_else(|| self.collapse_fall_direction(id).map(Vec2::from))
+                .unwrap_or(event.direction)
+                .normalize_or_zero();
+            return Some(self.release_structure(id, event, height, dam));
+        }
         let terrain = crate::read_or_recover(self.world_services.terrain());
         let p = event.at.xz();
         let base = bed(&terrain, p);
@@ -157,31 +182,78 @@ impl GameLogic {
             event.at,
             base.water.then_some(base.height),
         );
-        if support.height > base.height + 0.5 && !structure {
-            return;
+        if support.height <= base.height + 0.5 {
+            self.landscape
+                .transport
+                .release(event, self.landscape.ground.level(p, base));
+            if event.material == Material::Metal {
+                self.landscape.ground.conductor(p);
+            }
         }
-        let level = self.landscape.ground.level(p, base);
-        self.landscape.transport.release(event, level);
+        None
+    }
+
+    pub(super) fn release_structure(
+        &mut self,
+        id: ObjectId,
+        mut event: Release,
+        height: f32,
+        dam: bool,
+    ) -> (Vec3, f32) {
+        let radius = event.radius.clamp(4., 60.);
+        let speed = (height * 19.62).sqrt();
+        let terrain = crate::read_or_recover(self.world_services.terrain());
+        let p = event.at.xz();
+        let base = bed(&terrain, p);
+        // Stop the leading edge on the near side of a surviving wall.
+        // The vertical case deposits the whole mass in the footprint.
+        let mut hit = p;
+        if event.direction != Vec2::ZERO {
+            let reach = radius + height * 0.32;
+            let steps = (reach / 5.).ceil() as i32;
+            let from = event.at.with_y(base.height + 2.);
+            for i in 1..=steps {
+                let q = p + event.direction * (reach * i as f32 / steps as f32);
+                let to = Vec3::new(q.x, bed(&terrain, q).height + 2., q.y);
+                if !self.airflow_clear(from, to, |k| k != id)
+                    || self.transmission_over_ground(terrain.geometry(), from, to, 0.) < 0.45
+                {
+                    break;
+                }
+                hit = q;
+            }
+        }
+        let floor = bed(&terrain, hit);
         let ground = &mut self.landscape.ground;
-        if event.material == Material::Metal {
-            ground.conductor(p);
+        let mass = (radius * 0.22 + height * 0.16).clamp(1.5, 18.);
+        let impact = Vec3::new(hit.x, ground.level(hit, floor).height, hit.y);
+        ground.land_debris(p, base, event.material, mass * 0.4);
+        ground.land_debris(hit, floor, event.material, mass * 0.6);
+        event.at = impact;
+        let level = ground.level(hit, floor);
+        self.landscape.transport.collapse(event, level, speed);
+        if dam {
+            ground.wet(p, (radius * 1.2).clamp(12., 58.));
         }
-        if structure {
-            let mass = (event.radius * 0.22).clamp(1.5, 9.);
-            ground.deposit(p, Deposit::Debris, mass);
-            if event.direction != Vec2::ZERO {
-                ground.deposit(
-                    p + event.direction * event.radius.max(16.),
-                    Deposit::Debris,
-                    mass * 0.58,
-                );
-            }
-            if dam {
-                // A finite reservoir spills over the lowest pass. Authored
-                // map water remains the boundary level at the river mouth.
-                ground.wet(p, (event.radius * 1.2).clamp(12., 58.));
-            }
-        }
+        drop(terrain);
+        // Start above the pile so it doesn't shield its own outgoing gust.
+        let source = impact.with_y(level.height + 1.);
+        self.atmosphere.release_pressure(
+            source,
+            id.0,
+            radius + height * 0.22,
+            speed * (radius / 40.).clamp(0.32, 1.),
+            false,
+        );
+        let sound = if level.water {
+            "WaveRandomSplash"
+        } else if event.material == Material::Metal {
+            "BuildingFallingMetal"
+        } else {
+            "BuildingFallingStone"
+        };
+        self.queue_audio_event(super::AudioEventRequest::new(sound).with_position(impact));
+        (impact, speed)
     }
 
     pub(super) fn advance_landscape(&mut self, frame: u32, rain: f32) {
@@ -313,7 +385,9 @@ impl GameLogic {
             rain,
             wind,
             |p| bed(&terrain, p),
-            open,
+            |a, b| {
+                self.transmission_over_ground(map, a, b, 0.) > 0.45 && self.transport_clear(a, b)
+            },
             |point| Atmosphere::sample(self.atmosphere.parcels(), point).0,
         );
         for mut plume in plumes {
@@ -345,23 +419,13 @@ impl GameLogic {
             return Ok(());
         };
         let at = building.get_position();
-        let radius = building
-            .selection_radius
-            .max(building.geometry_info().bounding_circle_radius())
-            .clamp(4., 60.);
-        let height =
-            super::partition_geometry::max_height_above(building.geometry_info()).clamp(3., 96.);
-        let impact = at + Vec3::new(dir.x, 0., dir.y) * (radius + height * 0.32);
-        self.landscape
-            .ground
-            .deposit(impact.xz(), Deposit::Debris, (height * 0.1).clamp(1., 8.));
-        let sound = if building.body_material() == Material::Metal {
-            "BuildingFallingMetal"
-        } else {
-            "BuildingFallingStone"
+        let Some((impact, speed)) = self.release_surface(id, Some(dir)) else {
+            return Ok(());
         };
-        self.queue_audio_event(super::AudioEventRequest::new(sound).with_position(impact));
-        let hits = self.crash_strikes(id, impact, (height * 19.62).sqrt(), |other| {
+        if dir == Vec2::ZERO {
+            return Ok(());
+        }
+        let hits = self.crash_strikes(id, impact, speed, |other| {
             self.objects.get(&other).is_some_and(|o| {
                 let p = o.get_position();
                 (p - at).xz().dot(dir) > 0.

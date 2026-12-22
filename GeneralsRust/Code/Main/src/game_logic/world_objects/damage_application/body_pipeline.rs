@@ -306,14 +306,17 @@ impl GameLogic {
             && hp_lost > 0.
             && self.motion_rules.enhanced()
             && !context.is_kill()
-            && let Some(body) = self.objects.get(&victim_id)
-            && let Some(release) = body.surface_release()
         {
-            use crate::game_logic::KindOf;
-            let structure = body.is_kind_of(KindOf::Structure)
-                || body.is_kind_of(KindOf::Bridge) || body.is_kind_of(KindOf::LandmarkBridge);
-            let dam = structure && body.template_name.to_ascii_lowercase().ends_with("dam");
-            self.release_surface(release, structure, dam);
+            use crate::game_logic::host_structure_collapse::HostStructureCollapseState;
+            // An animated collapse owns its impact when the facade starts
+            // moving. Instant deaths have no later contact callback.
+            if !self.objects.get(&victim_id).is_some_and(|o| {
+                o.structure_collapse_data
+                    .as_ref()
+                    .is_some_and(|d| d.state != HostStructureCollapseState::Standing)
+            }) {
+                self.release_surface(victim_id, None);
+            }
         }
         // Only the lethal transition owns a fling. Living shock recipients
         // still use the ordinary force accumulator. Scripted kills have no

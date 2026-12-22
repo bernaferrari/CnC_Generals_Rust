@@ -14,6 +14,8 @@ pub enum Load {
     Fuel,
     Fragment(Material),
     Crest,
+    /// A fragment in flight carries its vertical velocity until contact.
+    Falling(Material, f32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -55,6 +57,7 @@ impl Transport {
             && self.patches.iter().all(|p| {
                 p.at.is_finite()
                     && p.velocity.is_finite()
+                    && !matches!(p.load, Load::Falling(_, vy) if !vy.is_finite())
                     && (0. ..=120.).contains(&p.radius)
                     && (0. ..=1.).contains(&p.amount)
                     && (0. ..=24.).contains(&p.age)
@@ -69,7 +72,11 @@ impl Transport {
                 Load::Fuel => 0,
                 Load::Crest => 1,
                 Load::Fragment(m) => 2 + m as u32,
+                Load::Falling(m, _) => 0x100 + m as u32,
             });
+            if let Load::Falling(_, vy) = p.load {
+                put(vy.to_bits());
+            }
             put(p.burning as u32);
             for n in
                 p.at.to_array()
@@ -119,6 +126,18 @@ impl Transport {
     }
 
     pub fn release(&mut self, event: Release, bed: Bed) {
+        self.scatter(event, bed, None);
+    }
+
+    /// A facade ejects pieces from the impact, using the same bounded
+    /// transport pool as ordinary fragments, floating fuel and crests.
+    pub fn collapse(&mut self, event: Release, bed: Bed, speed: f32) {
+        if speed.is_finite() && speed > 0. {
+            self.scatter(event, bed, Some(speed.min(48.)));
+        }
+    }
+
+    fn scatter(&mut self, event: Release, bed: Bed, fall: Option<f32>) {
         if !event.at.is_finite()
             || !event.radius.is_finite()
             || !bed.height.is_finite()
@@ -147,7 +166,16 @@ impl Transport {
                 burning: false,
                 age: 0.,
             };
-            self.put(p);
+            if let Some(speed) = fall {
+                self.put(Patch {
+                    at: at + Vec3::Y * (r * 0.15).clamp(1., 6.),
+                    velocity: (ray + bias * 0.75) * speed * 0.52,
+                    load: Load::Falling(event.material, speed * (0.19 + 0.05 * (i % 3) as f32)),
+                    ..p
+                });
+            } else {
+                self.put(p);
+            }
             if fuel > 0. {
                 self.put(Patch {
                     load: Load::Fuel,
@@ -196,12 +224,49 @@ impl Transport {
                         p.radius += STEP * 3.;
                         field.wave(xy, p.velocity * (p.amount * 0.07));
                     }
+                    Load::Falling(m, vy) => {
+                        // Sample the same gust as surface transport. Limit a
+                        // step to less than half a terrain cell, even in a gale.
+                        p.velocity =
+                            (p.velocity + sample.gust * 0.08 + wind * 0.015).clamp_length_max(65.);
+                        let next = xy + p.velocity * STEP;
+                        let mut end =
+                            Vec3::new(next.x, p.at.y + (vy - 4.905 * STEP) * STEP, next.y);
+                        let ground = bed(next);
+                        let level = field.level(next, ground);
+                        let landed = end.y <= level.height || p.age >= 5.;
+                        end.y = end.y.max(level.height);
+                        if !clear(p.at, end + Vec3::Y * 0.05) {
+                            // Stop on the incident side of the wall. Drop
+                            // vertically from there, never through the hull.
+                            p.velocity = Vec2::ZERO;
+                            end = p.at.with_y(end.y.min(p.at.y));
+                            if end.y > here.height && p.age < 5. {
+                                p.at = end;
+                                p.load = Load::Falling(m, vy.min(0.) - 9.81 * STEP);
+                                return true;
+                            }
+                        } else if !landed {
+                            p.at = end;
+                            p.load = Load::Falling(m, vy - 9.81 * STEP);
+                            return true;
+                        }
+                        let hit = end.xz();
+                        let floor = bed(hit);
+                        let contact = field.level(hit, floor);
+                        if contact.water {
+                            field.wave(hit, p.velocity * 0.28);
+                            p.at = end.with_y(contact.height);
+                            p.load = Load::Fragment(m);
+                            p.age = 0.;
+                            return true;
+                        }
+                        field.land_debris(hit, floor, m, p.amount * p.radius * 0.55);
+                        return false;
+                    }
                     Load::Fragment(m) => {
                         if !here.water {
-                            field.deposit(xy, super::landscape::Deposit::Debris, p.amount * 0.42);
-                            if m == Material::Metal {
-                                field.conductor(xy);
-                            }
+                            field.land_debris(xy, bed(xy), m, p.amount * 0.42);
                             return false;
                         }
                         let density = m.props().density;
@@ -308,6 +373,83 @@ mod tests {
             fuel: 1.,
             direction: Vec2::ZERO,
         }
+    }
+    #[test]
+    fn collapse_flies_stops_at_walls_and_lands_on_the_actual_surface() {
+        let mut field = Ground::default();
+        let mut t = Transport::default();
+        let land = |_: Vec2| Bed {
+            height: 25.,
+            water: false,
+        };
+        let mut event = release(Material::Metal);
+        event.direction = Vec2::X;
+        event.fuel = 0.;
+        t.collapse(event, land(Vec2::ZERO), 32.);
+        let step = |t: &mut Transport, field: &mut Ground| {
+            t.advance(
+                STEP,
+                field,
+                0.,
+                Vec2::ZERO,
+                land,
+                |_, to| to.x < 112.,
+                |_| 0.,
+            );
+        };
+        step(&mut t, &mut field);
+        assert!(field.is_empty() && t.valid());
+        assert!(
+            t.patches()
+                .iter()
+                .any(|p| p.at.x > event.at.x && p.at.y > 28.)
+        );
+        for _ in 0..45 {
+            step(&mut t, &mut field);
+        }
+        assert!(t.patches().is_empty());
+        assert!(
+            field
+                .iter()
+                .any(|(p, c)| p.x > event.at.x && c.conductor > 0.)
+        );
+        assert!(
+            field
+                .iter()
+                .all(|(p, c)| p.x < 112. && c.height == 25. + c.rubble)
+        );
+    }
+    #[test]
+    fn falling_wood_becomes_flotsam_on_contact_and_metal_sinks() {
+        let mut field = Ground::default();
+        let mut t = Transport::default();
+        for m in [Material::Metal, Material::Wood] {
+            let mut event = release(m);
+            event.fuel = 0.;
+            t.collapse(
+                event,
+                Bed {
+                    height: 4.,
+                    water: false,
+                },
+                24.,
+            );
+        }
+        for _ in 0..40 {
+            t.advance(STEP, &mut field, 0., Vec2::ZERO, river, |_, _| true, |_| 0.);
+        }
+        assert_eq!(t.patches().len(), 6);
+        assert!(
+            t.patches()
+                .iter()
+                .all(|p| p.load == Load::Fragment(Material::Wood))
+        );
+        assert!(
+            field
+                .iter()
+                .any(|(_, c)| c.impulse.length_squared() > 0. || c.current.length_squared() > 0.)
+        );
+        assert!(field.iter().all(|(_, c)| c.rubble == 0.));
     }
     fn river(_: Vec2) -> Bed {
         Bed {
