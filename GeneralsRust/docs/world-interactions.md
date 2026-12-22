@@ -6,13 +6,23 @@ A new vehicle should need a locomotor, a physical footprint and material data. I
 
 Interactive physics is always active. Heat a river with a flame weapon and fly through the rising vapor to feel turbulence. A boat wake can extinguish a fire on the bank, and dense spray can screen a target. These interactions use the units’ existing stats and abilities. Particle detail and surface motion settings control presentation only.
 
-Native saves store the active atmosphere directly. Archive version 2 is required. The original movement rules are available only to the comparison tests.
+Native archive version 3 stores airborne parcels, surface water losses, material transport and ground cells. Earlier archives are rejected. The original movement rules are available only to comparison tests.
 
 ## How effects combine
 
-The world records destroyed hulls and structures once per completed tick. [Surface transport](../Code/GameEngine/Sim/src/environment/transport.rs) shares a budget of 384 active crests, fragments and fuel patches across the view. It sleeps when empty and advances at 10 Hz. A crest hitting a shore wets the bank and reflects. Debris floats or sinks by density. Fuel flows across terrain and local ruts, drifts on water, and can ignite from ground or air heat. Burning fuel adds heat and scorch to the same field sampled by dust and plumes. It has no damage callback. Ruptures use chassis and material data, with a name fallback for oil storage.
+A shell crosses a street. Before the first damage callback the game measures cover along each path. A building can shield a unit behind it even when the same hit destroys the building. The crater and the debris affect later hits. Damage to the supports determines which way a facade falls. Its first collapse transition opens the navigation footprint and resolves a crush against bodies on that side. Restoring rubble never replays the crush.
 
-The saved world owns airborne parcels and mapped ground moisture. Local traces, waves, slicks and fragments belong to the receiving view and reset when it is rebuilt. Fog filters releases and their draws. Directional collapse tilt uses damage to the supports. Only interactive rules can open the navigation footprint early. The audio pass samples one listener pose for up to 96 positional cues per update. Only non-looping world sound effects receive the travel delay and cover filtering.
+A burning wreck releases fuel once. A slick can flow downhill, ride the current, ignite from a hot surface or plume, and heat water. Dense fragments sink and buoyant pieces move with the current. Crests reflect from the bank and leave water on shore. Spray can put out a tree. Smoke, gas and steam can screen a shot near the ground. A low aircraft can disturb the slick or fly into the vapor it helped create.
+
+A broken dam can spill a finite volume. Authored wave guides also inject runoff along the advancing front. Rain collects in depressions. Porous ground absorbs water and snow can melt only once per cell. Runoff changes grip, carries dissolved contaminants and can conduct a pulse between nearby metal contacts. Cleanup removes contamination from the affected cells. A deck separates its occupants from effects below.
+
+## Simulation ownership and limits
+
+[GameLogic](../Code/Main/src/game_logic/landscape.rs) owns the match state, accepts typed impacts and applies exposure through the usual armor, damage and force paths. The 30 Hz host advances [surface cells](../Code/GameEngine/Sim/src/environment/landscape.rs) every third tick and samples bodies every sixth tick. A cell spans 16 map units. Transfers are accumulated before any destination advances, so traversal order cannot move a pulse twice. Solid edges reflect pressure and block liquid flow. [Transport](../Code/GameEngine/Sim/src/environment/transport.rs) uses the same waterline, wind, material, temperature and contact tests. The match budgets are 1,536 ground cells and 384 moving patches. Quiet terrain can be reclaimed at capacity. Saturated regions can truncate further spread.
+
+This is a shallow surface model. Map rivers supply a reference waterline. The local evaporation budget recovers over time and flood water is finite. Craters and rubble modify local support for water, cover and traction. They do not rebuild the entire terrain mesh or route graph. The existing bank breach and collapse paths handle actual map and navigation changes. The game derives spill properties from chassis, material and oil storage names. Dam recognition also uses a template name fallback.
+
+The renderer receives a read-only projection of the match. Fog gates the draw, including reflections. Camera motion, missed draws and particle settings cannot create another spill. The presentation field still handles transient tracks, ground shading and particle appearance. The audio pass samples one listener pose for up to 96 positional cues per update. Only non-looping world sound effects receive the travel delay and cover filtering.
 
 ## Where a change belongs
 
@@ -91,7 +101,7 @@ A wake belongs to the water. An opaque floor can hide it from a camera above. Cr
 
 A dry tick visits outdoor cells changed by a deposit or still cooling, drying, settling or fading. The active index is independent of GPU dirty rectangles. Repeated deposits schedule the cell once. Precipitation and inherited wetness can affect untouched cells and use the full scan. The regression `sparse_decay_matches_full_scan_after_rain_and_repeated_writes` compares every cell on every step. Do not short-circuit weather because the camera sees a quiet patch.
 
-Only presentation reads this memory. A falling body reaching the floor, a nearby unit taking damage and a cloud appearing are separate observations. If gameplay needs a new consequence, start with the simulation contact and preserve actor identity through the existing ordered commit. Verify health, replay and save continuation before adding feedback. A renderer callback must never apply damage, change path occupancy or grant visibility.
+Only presentation reads this cosmetic raster. A falling body reaching the floor, a nearby unit taking damage and a cloud appearing are separate observations. If gameplay needs a new consequence, start with the simulation contact and preserve actor identity through the existing ordered commit. Verify health, replay and save continuation before adding feedback. A renderer callback must never apply damage, change path occupancy or grant visibility.
 
 ## Contact and surface history
 

@@ -77,7 +77,11 @@ impl GameLogic {
         let aim = root + Vec3::Y * (height * 0.5).clamp(0.5, 3.);
         let shield = self.terrain_transmission(from, aim);
         let barriers = self.blast_barriers(from, aim, |id| Some(id) != victim_id && id != shooter);
-        shield * Self::wall_transmission(radius, barriers)
+        let pit = self.landscape.ground.sample(glam::Vec2::new(root.x, root.z));
+        let cover = if root.y <= pit.height + 6. && from.y < aim.y + 12. {
+            (pit.cover() - height * 0.2).max(0.)
+        } else { 0. };
+        shield * Self::wall_transmission(radius, barriers) / (1. + 0.23 * cover)
     }
 
     pub(crate) fn wall_transmission(radius: f32, barriers: usize) -> f32 {
@@ -112,7 +116,7 @@ impl GameLogic {
         &self, geometry: &generals_sim::terrain::TerrainGeometry<game_engine::common::ascii_string::AsciiString>,
         from: Vec3, to: Vec3,
     ) -> f32 {
-        Self::pressure_over_ground_with_grid(&self.pathfinding_system.grid, geometry, from, to)
+        self.transmission_over_ground(geometry, from, to, 0.12)
     }
 
     pub(crate) fn pressure_over_ground_with_grid(
@@ -129,7 +133,12 @@ impl GameLogic {
         &self, geometry: &generals_sim::terrain::TerrainGeometry<game_engine::common::ascii_string::AsciiString>,
         from: Vec3, to: Vec3, through_deck: f32,
     ) -> f32 {
-        Self::transmission_over_ground_with_grid(&self.pathfinding_system.grid, geometry, from, to, through_deck)
+        let base = Self::transmission_over_ground_with_grid(&self.pathfinding_system.grid, geometry, from, to, through_deck);
+        if base == 0. || self.landscape.ground.is_empty() { return base; }
+        base * Self::ridge_transmission(from, to, |p| {
+            let cell = self.landscape.ground.sample(glam::Vec2::new(p.x,p.z));
+            if cell.rubble + cell.relief > 0. { cell.height - cell.water } else { f32::NEG_INFINITY }
+        })
     }
 
     pub(super) fn transmission_over_ground_with_grid(
@@ -421,6 +430,19 @@ End
             assert_eq!(w.blast_exposure(CENTER, 210., target, ObjectId(9001)), expected);
         }
         assert_eq!(hulls.pressure_barriers(CENTER + Vec3::Y, CENTER + Vec3::Z * 80.), 0);
+    }
+
+    #[test]
+    fn falling_facade_strikes_the_broken_side_and_leaves_cover() {
+        let mut w = world(MotionRules::Enhanced);
+        let wall = spawn(&mut w, "Shelter", Vec3::ZERO);
+        let front = spawn(&mut w, "Rifleman", Vec3::X * 10.);
+        let back = spawn(&mut w, "Rifleman", -Vec3::X * 10.);
+        w.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        w.drop_structure(wall, glam::Vec2::X, &mut Default::default()).unwrap();
+        assert!(health(&w, front) < 100.);
+        assert_eq!(health(&w, back), 100.);
+        assert!(w.landscape.ground.iter().any(|(p, c)| p.x > CENTER.x && c.rubble > 0.));
     }
 
     #[test]

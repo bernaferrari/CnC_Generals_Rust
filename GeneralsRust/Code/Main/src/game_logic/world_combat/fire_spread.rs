@@ -227,10 +227,13 @@ impl GameLogic {
             }
             // Reuse the normal timer tail so a doused tree stops its loop,
             // body particles and ember clock together. Preserve existing char.
-            let soaked = !self.atmosphere.parcels().is_empty()
-                && self.objects.get(&id).is_some_and(|o| {
-                    self.spray_reaches_fire(o.get_position() + glam::Vec3::Y * 2., id)
-                });
+            let soaked = self.motion_rules.enhanced() && self.objects.get(&id).is_some_and(|o| {
+                let at = o.get_position();
+                let film = self.landscape.ground.sample(glam::Vec2::new(at.x, at.z));
+                (film.water > 0.6 && at.y <= film.height + 1.
+                    && o.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8)
+                    || self.spray_reaches_fire(at + glam::Vec3::Y * 2., id)
+            });
             let (position, aflame_damage, incarnation, flammable_due) = {
                 let Some(object) = self.objects.get_mut(&id) else {
                     continue;
@@ -621,7 +624,7 @@ End
 
     #[cfg(feature = "game_client")]
     #[test]
-    fn interactive_hull_loss_publishes_exactly_one_completed_tick() {
+    fn interactive_hull_loss_releases_once_even_without_a_renderer() {
         use crate::game_logic::Team;
         use generals_sim::world_rules::MotionRules;
         use glam::Vec3;
@@ -638,21 +641,60 @@ End
             scene.world_env.world_max = [320.; 3];
             env.observe(&scene, &world, |_| generals_sim::material::Material::Water);
             assert!(world.apply_host_damage(id, 1000.).unwrap().0);
-            assert!(world.surface_releases.is_empty());
-            world.update();
-            assert_eq!(world.surface_releases.len(), mode.enhanced() as usize);
-            if let Some(release) = world.surface_releases.first() {
-                assert_eq!(release.at, at);
-                assert!(release.fuel > 0.);
-            }
-            env.observe_travel_tick(&world, 0);
-            let count = env.transport.patches().len();
+            let count = world.landscape.transport.patches().len();
             assert_eq!(count > 0, mode.enhanced());
-            env.observe_travel_tick(&world, 0);
-            assert_eq!(env.transport.patches().len(), count);
             world.update();
-            assert!(world.surface_releases.is_empty());
+            env.observe_travel_tick(&world, 0);
+            env.observe_travel_tick(&world, 0);
+            assert_eq!(env.patches.len(), count);
+            assert_eq!(world.landscape.transport.patches().len(), count);
         }
+    }
+
+    #[test]
+    fn interactive_burning_spill_heats_water_and_dam_break_is_finite() {
+        use crate::game_logic::Team;
+        use generals_sim::environment::transport::{Load, Release};
+        use generals_sim::material::Material;
+        use glam::{Vec2, Vec3, Vec3Swizzles};
+        let mut world = airflow_world();
+        crate::game_logic::atmosphere::river(&mut world);
+        let at = Vec3::new(105.,20.,105.);
+        let id = world.create_object("Ferry", Team::Neutral, at).unwrap();
+        world.objects.get_mut(&id).unwrap().drawable_hidden = true;
+        assert!(world.apply_host_damage(id,1000.).unwrap().0);
+        world.landscape.ground.burn(at.xz(),3.);
+        world.advance_landscape(3,0.);
+        assert!(world.landscape.transport.patches().iter().any(|p| p.load==Load::Fuel && p.burning));
+        world.advance_landscape(6,0.);
+        world.advance_landscape(9,0.);
+        assert!(world.atmosphere.parcels().iter().any(|p| p.vapor>0.));
+        let dam = Vec3::new(24., 22., 72.);
+        world.release_surface(Release { at: dam, radius: 16., direction: Vec2::X, fuel: 0., material: Material::Concrete },true,true);
+        let released = world.landscape.ground.sample(dam.xz()).water;
+        assert!(released>0.);
+        world.advance_landscape(12,0.);
+        let remaining = world.landscape.ground.sample(dam.xz()).water;
+        assert!(remaining<released);
+        assert!(world.landscape.ground.iter().any(|(p,c)|p!=dam.xz() && p.x<64. && c.water>0.));
+    }
+
+    #[test]
+    fn interactive_ground_exposure_respects_decks_and_ordinary_body_armor() {
+        use crate::game_logic::Team;
+        use generals_sim::environment::landscape::Deposit;
+        use glam::{Vec3,Vec3Swizzles};
+        let mut world=airflow_world();
+        let at=Vec3::new(104.,0.,104.);
+        let exposed=world.create_object("Ferry",Team::Neutral,at).unwrap();
+        let deck=world.create_object("Ferry",Team::Neutral,at).unwrap();
+        world.objects.get_mut(&deck).unwrap().pathfind_layer =
+            generals_sim::pathfinding::PathfindLayerEnum::Bridge1 as u8;
+        world.landscape.ground.deposit(at.xz(),Deposit::Heat,2.);
+        world.frame=6;
+        world.exchange_with_bodies(&mut Default::default()).unwrap();
+        assert!(world.objects.get(&exposed).unwrap().health.current<100.);
+        assert_eq!(world.objects.get(&deck).unwrap().health.current,100.);
     }
 
     #[test]

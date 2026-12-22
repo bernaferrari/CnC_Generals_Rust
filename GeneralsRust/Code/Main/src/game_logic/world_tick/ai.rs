@@ -824,6 +824,12 @@ impl GameLogic {
                             data.fall_dir = fall_dir;
                         }
                         self.release_collapsing_footprint(object_id);
+                        if let Some(side) = fall_dir {
+                            self.drop_structure(object_id, side.into(), presentation_effects)?;
+                            if !self.spawn_identity_matches(object_id, collapse_birth.0, collapse_birth.1) {
+                                continue;
+                            }
+                        }
                         let Some(reborrowed) = self.objects.get_mut(&object_id) else {
                             continue;
                         };

@@ -85,6 +85,7 @@ pub struct GameLogic {
     pub(crate) damage_fx_definitions: game_engine::common::ini::ini_damage_fx::DamageFXStore,
     pub(crate) lighting_definitions: crate::game_logic::lighting_rules::LightingDefinitions,
     pub(crate) physics_definitions: crate::game_logic::physics_rules::PhysicsDefinitions,
+    pub(crate) landscape: generals_sim::environment::landscape::Landscape,
     pub(crate) atmosphere: generals_sim::environment::atmosphere::Atmosphere,
     pub(crate) ground_surface: Option<crate::game_logic::ground_surface::GroundSurface>,
     /// Rust-only movement and contact rules for this match; Classic is exact C++.
@@ -182,11 +183,6 @@ pub struct GameLogic {
         game_engine::common::fast_hash::FxHashMap<ObjectId, Vec<u32>>,
     pub(super) radar_sync_specs_scratch:
         Vec<game_engine::common::system::radar::RadarObjectInsert>,
-    /// Presentation receipt for the last completed step, never serialized.
-    #[cfg(feature = "game_client")]
-    pub(crate) pending_releases: Vec<generals_sim::environment::transport::Release>,
-    #[cfg(feature = "game_client")]
-    pub(crate) surface_releases: Vec<generals_sim::environment::transport::Release>,
     #[cfg(feature = "game_client")]
     pub(crate) surface_impacts: Vec<game_client::terrain::ScorchMark>,
     /// Conservative extra search radius for attachments beyond registered

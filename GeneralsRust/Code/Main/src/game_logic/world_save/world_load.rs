@@ -424,6 +424,8 @@ impl GameLogic {
         self.terrain = None;
         self.atmosphere = Default::default();
         self.ground_surface = None;
+        self.landscape = Default::default();
+        self.atmosphere = Default::default();
         self.runtime_terrain_texture_classes.clear();
         self.configure_victory_rules_for_map(map_name, &campaign_context);
         self.scripts_loaded = false;

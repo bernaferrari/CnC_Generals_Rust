@@ -19,6 +19,9 @@ impl GameLogic {
             ..
         } = *event
         {
+            if let Some(target) = self.objects.get(&target_id) {
+                self.surface_impact(target.get_position(), 4., damage_type, damage, false);
+            }
             let context = DamageHitContext::new(self.objects.get(&shooter_id), None, damage_type)
                 .with_damage_status(damage_status_type);
             let before = self
@@ -119,11 +122,18 @@ impl GameLogic {
             .map(|pid| 1u32 << pid.min(31))
             .unwrap_or(0);
         let area = AreaDamage::new(event, self.objects.read()).expect("Area event");
+        let candidates = area.candidates(self.objects.read(), position_at_contact);
+        // Snapshot all paths before excavation or the first casualty. A shell
+        // cannot shelter its own target, and every receiver sees the same wall.
+        let exposures: Vec<_> = candidates.iter().map(|(id, _, _)| {
+            self.objects.get(id).map_or(1., |victim| {
+                self.blast_exposure(area.origin(), *radius, victim, *shooter_id)
+            })
+        }).collect();
         let pressure = self.apply_air_impact(
             area.origin(), radius.max(*secondary_radius), *damage_type,
             damage.max(*secondary_damage), *shock_wave_amount, *shooter_id,
         );
-        let candidates = area.candidates(self.objects.read(), position_at_contact);
         #[cfg(feature = "game_client")]
         if let Some(reach) = pressure
             && let Some(terrain) = effects
@@ -135,7 +145,7 @@ impl GameLogic {
         }
         let mut applied = AppliedCombatDamage::default();
         let reached: Vec<ObjectId> = candidates.iter().map(|c| c.0).collect();
-        for (victim_id, distance_squared, contact_pos) in candidates {
+        for ((victim_id, distance_squared, contact_pos), exposure) in candidates.into_iter().zip(exposures) {
             let Some(victim) = self.objects.get(&victim_id) else {
                 continue;
             };
@@ -180,13 +190,9 @@ impl GameLogic {
             ) else {
                 continue;
             };
-            if self.motion_rules.enhanced() {
-                // Enhanced: an intact building between blast and body soaks most of it.
-                let exposure = self.blast_exposure(area.origin(), *radius, victim, *shooter_id);
-                if exposure < 1. {
-                    damage *= exposure;
-                    shock = shock.map(|f| f * exposure);
-                }
+            if exposure < 1. {
+                damage *= exposure;
+                shock = shock.map(|f| f * exposure);
             }
             let before = victim.health.current;
             // Weapon.cpp:1470 attempts every admitted victim, including a

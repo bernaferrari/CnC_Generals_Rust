@@ -51,14 +51,23 @@ impl Wake {
 pub(super) struct Spray {
     source: Vec3,
     depth: f32,
+    flood: bool,
     parcel: Parcel,
     other: Option<Parcel>,
 }
 
 impl Spray {
-    pub(super) fn release(self, air: &mut Atmosphere) {
+    pub(super) fn release(
+        self,
+        air: &mut Atmosphere,
+        ground: &mut generals_sim::environment::landscape::Ground,
+    ) {
         let mut p = self.parcel;
-        p.vapor = air.draw_water(self.source, true, self.depth, p.vapor);
+        p.vapor = if self.flood {
+            ground.evaporate(self.source.xz(), p.vapor / 0.65)
+        } else {
+            air.draw_water(self.source, true, self.depth, p.vapor)
+        };
         if p.vapor <= 0. {
             return;
         }
@@ -106,11 +115,8 @@ impl Pickup {
 }
 
 impl GameLogic {
-    pub(super) fn advance_atmosphere(&mut self, frame: u32, rain: f32) {
-        if self.atmosphere.is_empty() {
-            return;
-        }
-        let wind = self.script_interpreter().map_or(Vec2::ZERO, |i| {
+    pub(super) fn prevailing_wind(&self, frame: u32) -> Vec2 {
+        self.script_interpreter().map_or(Vec2::ZERO, |i| {
             let f = i.frame();
             let b = &f.breeze_info;
             breeze(
@@ -120,7 +126,14 @@ impl GameLogic {
                 b.intensity,
                 b.breeze_period.max(1) as u32,
             ) * BREEZE_SPEED
-        });
+        })
+    }
+
+    pub(super) fn advance_atmosphere(&mut self, frame: u32, rain: f32) {
+        if self.atmosphere.is_empty() {
+            return;
+        }
+        let wind = self.prevailing_wind(frame);
         let mut air = std::mem::take(&mut self.atmosphere);
         // A large detonation in a crowd touches the same partition cells
         // repeatedly. Walk the roster once, and test only powered aircraft.
@@ -148,7 +161,9 @@ impl GameLogic {
             } else {
                 0.12
             };
-            (wind * exposure, wake)
+            let cell = self.landscape.ground.sample(at.xz());
+            let draft = cell.wind / (1. + (at.y - cell.height).abs() * 0.04);
+            (wind * exposure + draft, wake)
         });
         self.atmosphere = air;
     }
@@ -156,7 +171,9 @@ impl GameLogic {
     /// A sighting uses each body's height. High lookouts can see over a
     /// low bank of mist without exempting any unit by template name.
     pub(super) fn screened(&self, source: &Object, target: &Object) -> bool {
-        if !self.motion_rules.enhanced() || self.atmosphere.parcels().is_empty() {
+        if !self.motion_rules.enhanced()
+            || (self.atmosphere.parcels().is_empty() && self.landscape.ground.is_empty())
+        {
             return false;
         }
         let eye = |o: &Object| {
@@ -165,7 +182,27 @@ impl GameLogic {
                     * (super::partition_geometry::max_height_above(o.geometry_info()) * 0.65)
                         .clamp(2., 28.)
         };
-        self.atmosphere.screens(eye(source), eye(target))
+        let (a, b) = (eye(source), eye(target));
+        if self.atmosphere.screens(a, b) {
+            return true;
+        }
+        let distance = a.distance(b);
+        if self.landscape.ground.is_empty() || distance < 18. {
+            return false;
+        }
+        let steps = (distance / 10.).ceil().min(64.) as usize;
+        let mut optical_depth = 0.;
+        for i in 0..steps {
+            let at = a.lerp(b, (i as f32 + 0.5) / steps as f32);
+            let cell = self.landscape.ground.sample(at.xz());
+            if (at.y - cell.height).abs() < 12. {
+                optical_depth += (cell.smoke + cell.gas * 0.45) * distance / steps as f32;
+                if optical_depth > 15. {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// Resolve the actual support before admitting pressure. In particular,
@@ -179,7 +216,12 @@ impl GameLogic {
         if !self.motion_rules.enhanced() || !at.is_finite() {
             return None;
         }
-        let level = terrain.regions().water_height_at_location(at.x, at.z)?;
+        let cell = self.landscape.ground.sample(at.xz());
+        let level = if cell.water > 0.2 {
+            cell.height
+        } else {
+            terrain.regions().water_height_at_location(at.x, at.z)?
+        };
         let (surface, ground, water) =
             self.pathfinding_system
                 .grid
@@ -285,6 +327,7 @@ impl GameLogic {
         (parcel.vapor >= 0.06).then_some(Spray {
             source: at.with_y(level),
             depth: level - ground,
+            flood: cell.water > 0.2,
             parcel,
             other,
         })
@@ -319,6 +362,7 @@ impl GameLogic {
             Explosive | LandMine | AuroraBomb | InfantryMissile | JetMissiles | StealthJetMissiles
         );
         let pressure = (reach > 0. && (explosive || shock > 0.)).then_some(reach);
+        self.surface_impact(origin, reach, kind, damage.max(shock), pressure.is_some());
         if pressure.is_some() {
             self.push_air(
                 origin,
@@ -337,7 +381,7 @@ impl GameLogic {
                 energy: (damage.max(shock) / 80.).clamp(0., 1.4),
             };
             if let Some(spray) = self.water_pickup(&terrain, origin, source) {
-                spray.release(&mut self.atmosphere);
+                spray.release(&mut self.atmosphere, &mut self.landscape.ground);
             }
         }
         if kind == Flame {
@@ -445,9 +489,21 @@ impl GameLogic {
                 } else {
                     0.
                 };
-                let vapor = self
-                    .atmosphere
-                    .evaporate(at, water.is_some(), available, energy);
+                let mut vapor = 0.;
+                if support.layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8 {
+                    vapor = self.landscape.ground.evaporate(at.xz(), energy);
+                    self.landscape.ground.deposit(
+                        at.xz(),
+                        generals_sim::environment::landscape::Deposit::Heat,
+                        (energy - vapor) * 0.6,
+                    );
+                }
+                vapor += self.atmosphere.evaporate(
+                    at,
+                    water.is_some(),
+                    available,
+                    (energy - vapor / 0.65).max(0.),
+                );
                 let drift = offset.normalize_or_zero() * energy * 6.;
                 self.atmosphere.emit(Parcel {
                     center: at,
@@ -527,9 +583,19 @@ mod tests {
         let snapshot = builder.create_world_snapshot(&game).unwrap();
         let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
-        builder.restore_from_snapshot(&decoded, &mut loaded).unwrap();
+        builder
+            .restore_from_snapshot(&decoded, &mut loaded)
+            .unwrap();
         assert!(loaded.motion_rules.enhanced());
         assert_eq!(loaded.atmosphere, game.atmosphere);
+        assert!(!game.landscape.is_empty());
+        assert_eq!(loaded.landscape, game.landscape);
+        for i in 1..=6 {
+            loaded.advance_landscape(i * 3, 0.);
+            game.advance_landscape(i * 3, 0.);
+            assert_eq!(loaded.landscape, game.landscape);
+            assert_eq!(loaded.atmosphere, game.atmosphere);
+        }
     }
 
     #[test]
@@ -604,7 +670,7 @@ mod tests {
             }
             assert!((p.velocity + other.velocity).dot(side).abs() < 1e-5);
             let mut air = Atmosphere::default();
-            wake.release(&mut air);
+            wake.release(&mut air, &mut Default::default());
             assert_eq!(air.parcels().len(), 2);
             assert_eq!(air.losses().len(), 1);
             assert_eq!(

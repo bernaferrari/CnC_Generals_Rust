@@ -296,16 +296,18 @@ impl GameLogic {
             after_damage_fx,
             effects,
         );
-        #[cfg(feature = "game_client")]
         if destroyed
             && hp_lost > 0.
             && self.motion_rules.enhanced()
             && !context.is_kill()
             && let Some(body) = self.objects.get(&victim_id)
             && let Some(release) = body.surface_release()
-            && self.pending_releases.len() < 64
         {
-            self.pending_releases.push(release);
+            use crate::game_logic::KindOf;
+            let structure = body.is_kind_of(KindOf::Structure)
+                || body.is_kind_of(KindOf::Bridge) || body.is_kind_of(KindOf::LandmarkBridge);
+            let dam = structure && body.template_name.to_ascii_lowercase().ends_with("dam");
+            self.release_surface(release, structure, dam);
         }
         // Only the lethal transition owns a fling. Living shock recipients
         // still use the ordinary force accumulator. Scripted kills have no

@@ -310,6 +310,15 @@ impl GameLogic {
         fx_override: Option<crate::game_logic::combat::DamageType>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
+        // Authored microwave fields pulse outside normal projectile dispatch.
+        // Ground exposure itself enters the body directly, so it cannot feed back.
+        use crate::game_logic::combat::DamageType;
+        if matches!(damage_type, DamageType::Microwave | DamageType::EMP
+            | DamageType::SubdualBuilding | DamageType::SubdualVehicle)
+            && let Some(o) = self.objects.get(&victim_id)
+        {
+            self.surface_impact(o.get_position(), 4., damage_type, amount, false);
+        }
         // Residual weapons and world effects use the same installed Body owner
         // as ordinary impacts. Finish reentrant bridge, score and onDie callbacks
         // before returning to the caller's original next-candidate boundary.

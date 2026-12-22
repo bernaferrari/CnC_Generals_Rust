@@ -88,7 +88,9 @@ pub(crate) struct WorldEnvironment {
     pub(crate) surfaces: SurfaceDrawInputs,
     field: EnvironmentField,
     #[cfg(feature = "game_client")]
-    pub(crate) transport: generals_sim::environment::transport::Transport,
+    pub(crate) patches: Vec<generals_sim::environment::transport::Patch>,
+    #[cfg(feature = "game_client")]
+    pub(crate) ground_effects: Vec<(Vec2, generals_sim::environment::landscape::Cell)>,
     /// Resolve the floor once per new impact. Reuse the allocation across batches.
     #[cfg(feature = "game_client")]
     impacts: Vec<(Receiver, blast::Pulse)>,
@@ -206,17 +208,27 @@ impl WorldEnvironment {
         self.reconcile_floors(world);
     }
 
+    /// Draw-time fog is applied to each projected contact in the native frame.
+    #[cfg(feature = "game_client")]
+    fn project_landscape(&mut self, world: &crate::game_logic::GameLogic) {
+        self.patches.clear();
+        self.patches.extend_from_slice(world.landscape.transport.patches());
+        self.ground_effects.clear();
+        self.ground_effects.extend(world.landscape.ground.iter().filter(|(_, c)| {
+            c.water > 0.12 || c.smoke > 0.10 || c.gas > 0.08 || c.charge > 0.08
+                || c.fallout > 0.10 || c.dissolved > 0.08 || c.rubble > 1.
+        }));
+    }
+
     /// Consume each completed tick once even when the GPU skips a frame.
     /// Read map geometry under a single guard, and reject hidden events
     /// before they can leave a visible stain or disturb the shore.
     #[cfg(feature = "game_client")]
     fn exchange(&mut self, world: &crate::game_logic::GameLogic, player: u32) {
-        use generals_sim::environment::{atmosphere::Atmosphere, transport::Bed};
+        use generals_sim::environment::transport::Bed;
         use glam::Vec3Swizzles;
-        if world.surface_releases.is_empty()
-            && self.transport.patches().is_empty()
-            && world.atmosphere.parcels().is_empty()
-        {
+        self.project_landscape(world);
+        if world.atmosphere.parcels().is_empty() {
             return;
         }
         let terrain = crate::read_or_recover(world.world_services.terrain());
@@ -237,33 +249,6 @@ impl WorldEnvironment {
             world.transmission_over_ground(terrain.geometry(), from, to, 0.) > 0.5
                 && world.airflow_clear(from, to, |id| self.travel.shelters.contains(&id))
         };
-        for &release in &world.surface_releases {
-            if !visible(release.at) {
-                continue;
-            }
-            let layer = bed(release.at.xz());
-            // A ship or bridge can displace water. A vehicle still on a
-            // dry deck must not spill through the deck.
-            let (support, _, _) = world.pathfinding_system.grid.air_contact(
-                &terrain,
-                release.at,
-                layer.water.then_some(layer.height),
-            );
-            if support.height > layer.height + 0.5 {
-                continue;
-            }
-            self.transport.release(release, layer);
-            self.field.impulse_pressure_on(
-                Receiver::Terrain,
-                release.at.xz(),
-                release.radius * 1.6,
-                (release.radius / 50.).min(1.),
-                |p| {
-                    let to = glam::Vec3::new(p.x, bed(p).height + 1., p.y);
-                    clear(release.at + glam::Vec3::Y, to)
-                },
-            );
-        }
         let air = world.atmosphere.parcels();
         // Water carried onto shore cools the ground even after the mist has
         // moved on. Sample at 10 Hz and only admit droplets near their floor.
@@ -281,14 +266,6 @@ impl WorldEnvironment {
                 );
             }
         }
-        self.transport.advance(
-            FRAME_SECONDS,
-            &mut self.field,
-            world.weather_state().rain_intensity(),
-            bed,
-            clear,
-            |point| Atmosphere::sample(air, point).0,
-        );
     }
 
     /// Heat and air observed on the completed tick, deposited for exactly one
@@ -399,6 +376,8 @@ impl WorldEnvironment {
             return;
         }
         self.reconcile_floors(world);
+        // The first publication after a restore has no preceding observed tick.
+        self.project_landscape(world);
         self.field.advance_on_ground(dt, &moisture);
         let shelters = std::cell::OnceCell::<std::collections::HashSet<_>>::new();
         let exposed = |from, p| exposed_ground(world, from, p, |id| {
@@ -521,12 +500,6 @@ impl WorldEnvironment {
             let ground = (target == Receiver::Terrain).then(|| self.field.sample(at).material);
             if target == Receiver::Terrain {
                 self.field.crater(at, mark.radius, energy);
-                if let Some(w) = world
-                    && let Some(level) =
-                        super::surface_contact::SurfaceContact::at(w, from, 0.).and_then(|c| c.water)
-                {
-                    self.transport.displace(from.with_y(level), mark.radius, energy);
-                }
             }
             if matches!(ground, Some(Material::Turf | Material::Foliage)) {
                 // Burning wadding and hot grit singe the grass past the crater.

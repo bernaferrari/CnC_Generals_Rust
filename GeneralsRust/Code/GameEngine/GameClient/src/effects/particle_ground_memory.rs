@@ -161,17 +161,50 @@ impl ParticleRenderFrame {
         &mut self,
         mut mirror: Option<&mut Self>,
         patches: &[generals_sim::environment::transport::Patch],
+        cells: &[(Vec2, generals_sim::environment::landscape::Cell)],
         visible: impl Fn(glam::Vec3) -> bool,
     ) {
         use generals_sim::environment::transport::Load;
         use glam::Vec3Swizzles;
-        if self.uniforms.source_z_up == 0 || patches.is_empty() {
+        if self.uniforms.source_z_up == 0 || (patches.is_empty() && cells.is_empty()) {
             return;
         }
         let mut film = Vec::new();
         let mut foam = Vec::new();
         let mut fire = Vec::new();
         let mut smoke = Vec::new();
+        // Ground effects share the same batches and fog test as floating loads.
+        // Their elevation already includes the water column and rubble pile.
+        for &(p, c) in cells {
+            if !visible(Vec3::new(p.x, c.height, p.y)) { continue; }
+            let seed = ((p.x * 0.123 + p.y * 0.241).sin() + 1.) * 0.5;
+            let mark = |h: f32, size: [f32; 2], rgb: [f32; 3], alpha: f32, billboard: f32| ParticleVertex {
+                position: [p.x, p.y, c.height + h],
+                size,
+                color: Vec3::from(rgb).extend(1.).to_array(),
+                alpha: alpha.min(0.86),
+                rotation: seed * 6.28,
+                uv_rect: [seed, 0.4, seed, 1.],
+                billboard,
+                ..Default::default()
+            };
+            if c.water > 0.12 || c.dissolved > 0.08 || c.fallout > 0.10 {
+                let color = if c.concentration() > 0.04 { [0.35, 0.59, 0.14] }
+                    else if c.fallout > 0.10 { [0.67, 0.67, 0.16] }
+                    else { [0.16, 0.42, 0.53] };
+                film.push(mark(0.28, [31., 30.], color, (c.water + c.dissolved + c.fallout).sqrt() * 0.5, 0.));
+            }
+            if c.rubble > 1. && c.water < 0.5 {
+                film.push(mark(0.22, [18., 15.], [0.25, 0.21, 0.17], c.rubble * 0.12, 0.));
+            }
+            if c.charge > 0.08 {
+                film.push(mark(1., [1.5, 8. + seed * 6.], [0.51, 1.35, 2.3], c.charge.sqrt(), 1.));
+            }
+            if c.smoke > 0.1 || c.gas > 0.08 {
+                let color = if c.gas > c.smoke { [0.54, 0.72, 0.19] } else { [0.22, 0.21, 0.20] };
+                smoke.push(mark(5., [27., 15. + seed * 5.], color, (c.smoke + c.gas) * 0.45, 1.));
+            }
+        }
         for p in patches.iter().filter(|p| visible(p.at)) {
             let radius = p.radius;
             let seed = ((p.at.x * 0.002 + p.at.z * 0.003).sin() + 1.) * 0.5;
@@ -407,12 +440,19 @@ mod tests {
             age: 0.5,
             burning: true,
         };
-        front.add_surface_transport(Some(&mut mirror), &[patch], |_| false);
+        front.add_surface_transport(Some(&mut mirror), &[patch], &[], |_| false);
         assert_eq!(front.particles_rendered + mirror.particles_rendered, 0);
-        front.add_surface_transport(Some(&mut mirror), &[patch; 3], |_| true);
+        front.add_surface_transport(Some(&mut mirror), &[patch; 3], &[], |_| true);
         assert_eq!((front.batches.len(), front.particles_rendered), (3, 9));
         assert_eq!(mirror.particles_rendered, 9);
         assert_eq!(front.batches[0].vertices[0].position, [50., 70., 20.26]);
+        let cells = [(Vec2::X, generals_sim::environment::landscape::Cell {
+            water: 2., charge: 1., gas: 0.5, height: 12., ..Default::default()
+        })];
+        front.add_surface_transport(Some(&mut mirror), &[], &cells, |_| false);
+        assert_eq!(front.particles_rendered, 9);
+        front.add_surface_transport(Some(&mut mirror), &[], &cells, |_| true);
+        assert_eq!((front.particles_rendered, mirror.particles_rendered), (12, 12));
     }
 
     #[test]

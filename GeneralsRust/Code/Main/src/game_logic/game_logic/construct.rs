@@ -105,6 +105,7 @@ impl GameLogic {
             damage_fx_definitions: Default::default(),
             lighting_definitions: Default::default(),
             physics_definitions: Default::default(),
+            landscape: Default::default(),
             atmosphere: Default::default(),
             ground_surface: None,
             motion_rules: Default::default(),
@@ -152,10 +153,6 @@ impl GameLogic {
             particle_bone_sync_cache: Default::default(),
             particle_bone_owners_scratch: Default::default(),
             radar_sync_specs_scratch: Vec::new(),
-            #[cfg(feature = "game_client")]
-            pending_releases: Vec::new(),
-            #[cfg(feature = "game_client")]
-            surface_releases: Vec::new(),
             #[cfg(feature = "game_client")]
             surface_impacts: Vec::new(),
             max_gun_reach: 0.,
@@ -949,10 +946,6 @@ impl GameLogic {
         self.particle_bone_owners_scratch.clear();
         self.radar_sync_specs_scratch.clear();
         #[cfg(feature = "game_client")]
-        self.pending_releases.clear();
-        #[cfg(feature = "game_client")]
-        self.surface_releases.clear();
-        #[cfg(feature = "game_client")]
         self.surface_impacts.clear();
         self.max_gun_reach = 0.;
         self.physics_ground_heights_scratch.clear();
@@ -1309,6 +1302,7 @@ impl GameLogic {
         self.replay_beacons.clear();
         self.recent_beacons.clear();
         self.terrain = None;
+        self.landscape = Default::default();
         self.atmosphere = Default::default();
         self.ground_surface = None;
         self.runtime_road_segments = Default::default();

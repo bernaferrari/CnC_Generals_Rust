@@ -52,10 +52,11 @@ impl NativeParticleFrame {
         &mut self,
         scene: &crate::presentation_frame::PresentationFrame,
         patches: &[generals_sim::environment::transport::Patch],
+        cells: &[(glam::Vec2, generals_sim::environment::landscape::Cell)],
     ) {
         if self.enhance_scene {
             self.scene
-                .add_surface_transport(self.mirror.as_mut(), patches, |at| {
+                .add_surface_transport(self.mirror.as_mut(), patches, cells, |at| {
                     scene.fow_shell_bypass
                         || scene.fow_grid.state_at_world_xy(at.x, at.z)
                             == crate::fow_rendering::PresentationFowGrid::CELL_VISIBLE

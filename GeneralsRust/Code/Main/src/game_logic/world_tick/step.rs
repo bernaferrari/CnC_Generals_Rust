@@ -102,15 +102,9 @@ impl FixedStepWorld for GameLogic {
     }
 
     fn frame_advanced(&mut self, frame: u32) {
-        #[cfg(feature = "game_client")]
-        {
-            // Commands can suspend a step. Publish only upon completion,
-            // before after_step samples the world, and reuse both buffers.
-            std::mem::swap(&mut self.surface_releases, &mut self.pending_releases);
-            self.pending_releases.clear();
-        }
         if self.motion_rules.enhanced() {
             let rain = self.weather_state().rain_intensity();
+            self.advance_landscape(frame, rain);
             self.advance_atmosphere(frame, rain);
             if let Some(surface) = &mut self.ground_surface {
                 surface.moisture.advance_tick(rain);

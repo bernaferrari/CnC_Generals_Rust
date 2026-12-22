@@ -187,6 +187,7 @@ pub struct WorldRuntimeSnapshot {
     pub script_engine_tail: Option<ScriptContinuation>,
     pub side_scripts: Option<generals_sim::scripting::side_scripts::SideScriptContinuation>,
     /// Active parcels and surface losses continue on the next simulation tick.
+    landscape: generals_sim::environment::landscape::Landscape,
     atmosphere: generals_sim::environment::atmosphere::Atmosphere,
 }
 
@@ -194,6 +195,7 @@ impl Default for WorldRuntimeSnapshot {
     fn default() -> Self {
         Self {
             rank_level_limit: 1000,
+            landscape: Default::default(),
             atmosphere: Default::default(),
             buildable_overrides: Vec::new(),
             show_behind_building_markers: true,
@@ -361,6 +363,7 @@ fn capture_world_runtime_impl(
     let mut persist = WorldRuntimeSnapshot::default();
 
     persist.rank_level_limit = game_logic.rank_level_limit();
+    persist.landscape = game_logic.landscape.clone();
     persist.atmosphere = game_logic.atmosphere.clone();
     persist.show_behind_building_markers = game_logic.show_behind_building_markers();
     persist.draw_icon_ui = game_logic.get_draw_icon_ui();
@@ -668,10 +671,11 @@ pub(super) fn apply_world_runtime(
             }
         }
     }
-    if !persist.atmosphere.valid() {
-        return Err(SaveLoadError::Corrupted("invalid atmospheric state".into()));
+    if !persist.landscape.valid() || !persist.atmosphere.valid() {
+        return Err(SaveLoadError::Corrupted("invalid landscape or atmospheric state".into()));
     }
     game_logic.set_rank_level_limit(persist.rank_level_limit);
+    game_logic.landscape.clone_from(&persist.landscape);
     game_logic.atmosphere.clone_from(&persist.atmosphere);
     game_logic.set_draw_icon_ui(persist.draw_icon_ui);
     game_logic.set_show_behind_building_markers(persist.show_behind_building_markers);

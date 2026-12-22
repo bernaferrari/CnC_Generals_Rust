@@ -1,21 +1,22 @@
 //! Short lived surface transport. One contact probe supplies the terrain,
 //! waterline and barriers for slicks, fragments and travelling wave crests.
-//! Y up, seconds. All storage belongs to the receiving view.
-use super::{EnvironmentField, Receiver, SurfaceEffect};
+//! Y up, seconds. Integrated by the world, including off-camera and headless steps.
+use super::landscape::Ground;
 use crate::material::Material;
 use glam::{Vec2, Vec3, Vec3Swizzles};
+use serde::{Deserialize, Serialize};
 
 const LIMIT: usize = 384;
 const STEP: f32 = 0.1;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Load {
     Fuel,
     Fragment(Material),
     Crest,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Release {
     pub at: Vec3,
     pub radius: f32,
@@ -24,13 +25,13 @@ pub struct Release {
     pub direction: Vec2,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Bed {
     pub height: f32,
     pub water: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Patch {
     pub at: Vec3,
     pub velocity: Vec2,
@@ -41,13 +42,46 @@ pub struct Patch {
     pub age: f32,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Transport {
     patches: Vec<Patch>,
     elapsed: f32,
 }
 
 impl Transport {
+    pub(crate) fn valid(&self) -> bool {
+        self.patches.len() <= LIMIT
+            && (0. ..STEP).contains(&self.elapsed)
+            && self.patches.iter().all(|p| {
+                p.at.is_finite()
+                    && p.velocity.is_finite()
+                    && (0. ..=120.).contains(&p.radius)
+                    && (0. ..=1.).contains(&p.amount)
+                    && (0. ..=24.).contains(&p.age)
+            })
+    }
+
+    pub(crate) fn fingerprint(&self, put: &mut impl FnMut(u32)) {
+        put(self.elapsed.to_bits());
+        put(self.patches.len() as u32);
+        for p in &self.patches {
+            put(match p.load {
+                Load::Fuel => 0,
+                Load::Crest => 1,
+                Load::Fragment(m) => 2 + m as u32,
+            });
+            put(p.burning as u32);
+            for n in
+                p.at.to_array()
+                    .into_iter()
+                    .chain(p.velocity.to_array())
+                    .chain([p.radius, p.amount, p.age])
+            {
+                put(n.to_bits());
+            }
+        }
+    }
+
     pub fn patches(&self) -> &[Patch] {
         &self.patches
     }
@@ -61,7 +95,12 @@ impl Transport {
     /// Split displaced water by angle. Each crest travels independently,
     /// so a headland only reflects the part of the wave it faces.
     pub fn displace(&mut self, at: Vec3, radius: f32, energy: f32) {
-        if !at.is_finite() || !radius.is_finite() || !energy.is_finite() || radius <= 0. || energy <= 0. {
+        if !at.is_finite()
+            || !radius.is_finite()
+            || !energy.is_finite()
+            || radius <= 0.
+            || energy <= 0.
+        {
             return;
         }
         let count = ((radius / 3.).ceil() as usize).clamp(8, 24);
@@ -108,9 +147,7 @@ impl Transport {
                 burning: false,
                 age: 0.,
             };
-            if bed.water {
-                self.put(p);
-            }
+            self.put(p);
             if fuel > 0. {
                 self.put(Patch {
                     load: Load::Fuel,
@@ -126,8 +163,9 @@ impl Transport {
     pub fn advance(
         &mut self,
         dt: f32,
-        field: &mut EnvironmentField,
+        field: &mut Ground,
         rain: f32,
+        wind: Vec2,
         mut bed: impl FnMut(Vec2) -> Bed,
         mut clear: impl FnMut(Vec3, Vec3) -> bool,
         heat: impl Fn(Vec3) -> f32,
@@ -144,10 +182,10 @@ impl Transport {
             self.elapsed = (self.elapsed - STEP).max(0.);
             self.patches.retain_mut(|p| {
                 let xy = p.at.xz();
-                let here = bed(xy);
+                let here = field.level(xy, bed(xy));
                 let sample = field.sample(xy);
                 p.age += STEP;
-                let current = sample.effective_wind().clamp_length_max(45.) * 0.28;
+                let current = (sample.current + (wind + sample.wind) * 0.28).clamp_length_max(45.);
                 let mut sink = 0.;
                 match p.load {
                     Load::Crest => {
@@ -156,10 +194,14 @@ impl Transport {
                         }
                         p.amount *= 0.925;
                         p.radius += STEP * 3.;
-                        field.disturb(xy, p.radius, p.amount * 0.4);
+                        field.wave(xy, p.velocity * (p.amount * 0.07));
                     }
                     Load::Fragment(m) => {
                         if !here.water {
+                            field.deposit(xy, super::landscape::Deposit::Debris, p.amount * 0.42);
+                            if m == Material::Metal {
+                                field.conductor(xy);
+                            }
                             return false;
                         }
                         let density = m.props().density;
@@ -175,10 +217,12 @@ impl Transport {
                             Vec2::ZERO
                         } else {
                             let height = |q: Vec2, bed: &mut dyn FnMut(Vec2) -> Bed| {
-                                bed(q).height + field.relief().height_at(q)
+                                field.level(q, bed(q)).height
                             };
                             let mut slope = |axis: Vec2| {
-                                (height(xy - axis * 4., &mut bed) - height(xy + axis * 4., &mut bed)) / 8.
+                                (height(xy - axis * 4., &mut bed)
+                                    - height(xy + axis * 4., &mut bed))
+                                    / 8.
                             };
                             Vec2::new(slope(Vec2::X), slope(Vec2::Y)).clamp_length_max(1.)
                         };
@@ -194,11 +238,11 @@ impl Transport {
                             sample.material.props().porosity
                         };
                         p.amount -= STEP * (0.003 + 0.012 * soak);
-                        p.burning |= sample.heat.max(heat(p.at + Vec3::Y)) > 0.32 + 0.25 * sample.wetness;
+                        p.burning |= sample.heat.max(heat(p.at + Vec3::Y))
+                            > 0.32 + 0.25 * sample.saturation();
                         if p.burning {
                             p.amount -= STEP * (0.022 + 0.02 * rain);
-                            field.heat(xy, p.radius * 1.5, 1.8 * STEP);
-                            field.scar(xy, p.radius, 0.35);
+                            field.burn(xy, p.amount.min(0.03) * 2.);
                         }
                     }
                 }
@@ -206,7 +250,7 @@ impl Transport {
                     return false;
                 }
                 let next = xy + STEP * p.velocity;
-                let there = bed(next);
+                let there = field.level(next, bed(next));
                 let end = Vec3::new(next.x, there.height, next.y);
                 let blocked = !clear(p.at.with_y(here.height + 1.), end + Vec3::Y)
                     || (here.water && !there.water)
@@ -217,13 +261,7 @@ impl Transport {
                         && there.height - here.height < 5.
                         && clear(p.at.with_y(here.height + 1.), end + Vec3::Y)
                     {
-                        field.deposit(
-                            Receiver::Terrain,
-                            next,
-                            p.radius,
-                            SurfaceEffect::Spray(p.amount),
-                            |_| true,
-                        );
+                        field.wet(next, p.amount * 0.16);
                     }
                     // Reflect the normal component. Skimming the bank retains
                     // tangential speed. A wall with no grade returns the pulse.
@@ -276,14 +314,7 @@ mod tests {
     }
     #[test]
     fn shores_reflect_crests_and_receive_spray_while_metal_sinks_and_wood_floats() {
-        let mut field = EnvironmentField::new(Vec2::ZERO, 192., 192.);
-        field.set_materials(|p| {
-            if p.x > 112. {
-                Material::Turf
-            } else {
-                Material::Water
-            }
-        });
+        let mut field = Ground::default();
         let mut t = Transport::default();
         for m in [Material::Metal, Material::Wood] {
             t.release(release(m), river(Vec2::ZERO));
@@ -293,6 +324,7 @@ mod tests {
                 STEP,
                 &mut field,
                 0.,
+                Vec2::ZERO,
                 |p| Bed {
                     height: 0.,
                     water: p.x < 112.,
@@ -306,7 +338,7 @@ mod tests {
                 .iter()
                 .any(|p| p.load == Load::Crest && p.at.x > 100. && p.velocity.x < 0.)
         );
-        assert!(field.sample(Vec2::new(120., 96.)).wetness > 0.);
+        assert!(field.iter().any(|(q, c)| q.x >= 112. && c.water > 0.));
         assert!(
             t.patches()
                 .iter()
@@ -322,24 +354,26 @@ mod tests {
     #[test]
     fn fuel_runs_downhill_ignites_and_goes_to_sleep_inside_a_fixed_budget() {
         let mut t = Transport::default();
-        let mut f = EnvironmentField::new(Vec2::ZERO, 192., 192.);
+        let mut f = Ground::default();
         let slope = |p: Vec2| Bed {
             height: 64. - p.x * 0.5,
             water: false,
         };
         let e = release(Material::Metal);
         t.release(e, slope(e.at.xz()));
-        t.advance(1., &mut f, 0., slope, |_, _| true, |_| 0.);
+        t.advance(1., &mut f, 0., Vec2::ZERO, slope, |_, _| true, |_| 0.);
         assert!(t.patches().iter().all(|p| !p.burning && p.velocity.x > 0.));
-        f.heat(e.at.xz(), 64., 2.);
-        t.advance(STEP, &mut f, 0., slope, |_, _| true, |_| 0.);
+        for p in t.patches() {
+            f.burn(p.at.xz(), 2.);
+        }
+        t.advance(STEP, &mut f, 0., Vec2::ZERO, slope, |_, _| true, |_| 0.);
         assert!(t.patches().iter().all(|p| p.burning));
         for _ in 0..50 {
             t.displace(e.at, 30., 1.);
         }
         assert_eq!(t.patches().len(), LIMIT);
         for _ in 0..26 {
-            t.advance(1., &mut f, 0., slope, |_, _| true, |_| 0.);
+            t.advance(1., &mut f, 0., Vec2::ZERO, slope, |_, _| true, |_| 0.);
         }
         assert!(t.patches().is_empty());
     }

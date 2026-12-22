@@ -21,6 +21,7 @@ pub mod blast;
 pub mod relief;
 pub mod atmosphere;
 pub mod transport;
+pub mod landscape;
 
 use glam::{Vec2, Vec3};
 use std::sync::Arc;
@@ -570,7 +571,7 @@ impl EnvironmentField {
                 // Wet ground cools faster; hot ground dries faster. Most of a
                 // map is cold and settled: skip the per-cell powers there.
                 if cell.heat != 0. {
-                    let inertia = (material.props().density / 1.5).sqrt().clamp(0.65, 1.6);
+                    let inertia = material.thermal_capacity();
                     cell.heat *= heat_k.powf((1. + 2. * cell.wetness + rain) / inertia);
                 }
                 cell.wetness = next_wetness(cell.wetness, material, cell.heat, rain, dt, drying)

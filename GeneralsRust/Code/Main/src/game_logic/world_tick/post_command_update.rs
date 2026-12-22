@@ -919,6 +919,7 @@ impl GameLogic {
         if has_active!(BIT_TENSILE) {
             self.update_tensile_formations_with_effects(ui);
         }
+        self.exchange_with_bodies(ui)?;
         if has_active!(BIT_FIRE_SPREAD) {
             self.update_fire_spread_with_effects(ui)?;
         }

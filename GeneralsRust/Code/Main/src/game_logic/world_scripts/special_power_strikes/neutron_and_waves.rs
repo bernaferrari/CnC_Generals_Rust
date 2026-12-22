@@ -91,6 +91,7 @@ impl GameLogic {
                 for (i, wave) in blasts.iter().enumerate() {
                     if !prior[i] && state.completed_blasts[i] && wave.max_damage > 0. {
                         let radius = (wave.inner_radius + wave.outer_radius) * 0.5;
+                        self.surface_impact(meta.position, radius, crate::game_logic::combat::DamageType::Explosive, wave.max_damage, true);
                         impacts.push((meta.position, wave.inner_radius));
                         if let Some(terrain) = effects.terrain.as_deref_mut() {
                             terrain.add_world_scorch(meta.position, radius, (meta.id % 4) as i32);
@@ -461,17 +462,18 @@ impl GameLogic {
                 .unwrap_or(crate::game_logic::host_wave_guide::WAVE_PREFERRED_HEIGHT);
 
             // C++ WaveGuideUpdate.cpp:411-415 `doWaterMotion` → addWaterVelocity.
-            if let Some(tv) = effects.terrain.as_mut() {
-                let facing = self
-                    .objects
-                    .get(&gid)
-                    .map(|o| o.get_orientation())
-                    .unwrap_or(gori);
-                let vel = crate::game_logic::host_wave_guide::WAVE_WATER_VELOCITY;
-                for (wx, wy) in crate::game_logic::host_wave_guide::wave_shape_world_points(
-                    gpos.x, gpos.z, facing,
-                ) {
+            let facing = self.objects.get(&gid).map(|o| o.get_orientation()).unwrap_or(gori);
+            let vel = crate::game_logic::host_wave_guide::WAVE_WATER_VELOCITY;
+            for (wx, wy) in crate::game_logic::host_wave_guide::wave_shape_world_points(
+                gpos.x, gpos.z, facing,
+            ) {
+                if let Some(tv) = effects.terrain.as_mut() {
                     tv.add_water_velocity(wx, wy, vel, preferred);
+                }
+                if self.motion_rules.enhanced() && frame.is_multiple_of(3) {
+                    let p = glam::Vec2::new(wx, wy);
+                    self.landscape.ground.wet(p, 0.35);
+                    self.landscape.ground.wave(p, glam::Vec2::from_angle(facing) * 2.);
                 }
             }
 

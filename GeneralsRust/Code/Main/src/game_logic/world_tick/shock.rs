@@ -220,7 +220,7 @@ impl GameLogic {
         // Spend the shared reservoir in registration order after releasing
         // the terrain read guard. Dry travel stores no temporary contacts.
         for spray in sprays {
-            spray.release(&mut self.atmosphere);
+            spray.release(&mut self.atmosphere, &mut self.landscape.ground);
         }
         // Ground sampling is mass independent. Refresh nested payloads
         // before the first force is applied without another roster walk.
@@ -233,6 +233,7 @@ impl GameLogic {
         let air = &self.atmosphere;
         let mut physics_due = ground_heights.iter().peekable();
         let surface = self.ground_surface.as_ref();
+        let ground = &self.landscape.ground;
         let rules = self.motion_rules;
         let frame = self.frame;
         let locomotors = self.locomotor_definitions.receiving();
@@ -263,7 +264,15 @@ impl GameLogic {
                 }
                 let grip = object.ground_grip(rules, surface, *ground_y);
                 let drag = object.ground_drag(rules, surface);
-                object.integrate_force_with_contact(frame, grip, drag);
+                let (traction, resistance) = if !ground.is_empty() && rules.enhanced()
+                    && object.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
+                    && !object.status.airborne_target && !object.is_kind_of(KindOf::Boat)
+                    && (object.get_position().y - *ground_y).abs() < 4.
+                {
+                    let at = object.get_position();
+                    ground.sample(glam::Vec2::new(at.x, at.z)).traction()
+                } else { (1., 1.) };
+                object.integrate_force_with_contact(frame, grip * traction, drag * resistance);
             }
         });
         debug_assert!(physics_due.next().is_none());

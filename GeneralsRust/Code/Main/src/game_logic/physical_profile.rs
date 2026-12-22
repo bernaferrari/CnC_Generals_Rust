@@ -66,12 +66,10 @@ impl Object {
         }
     }
 
-    /// A one-tick presentation fact. Never add a damage volume, fire
-    /// timer, or a second object when an engine or tank ruptures.
-    #[cfg(feature = "game_client")]
+    /// Material released on the lethal transition, independent of sight.
     pub(crate) fn surface_release(&self) -> Option<generals_sim::environment::transport::Release> {
         use generals_sim::environment::transport::Release;
-        if self.contained_by.is_some() || self.drawable_hidden || self.is_effectively_stealthed() {
+        if self.contained_by.is_some() || self.is_kind_of(KindOf::Projectile) {
             return None;
         }
         let structure = self.is_kind_of(KindOf::Structure);

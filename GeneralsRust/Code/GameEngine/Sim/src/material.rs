@@ -10,7 +10,7 @@
 
 /// What a body or surface is made of. The numeric codes are stable and may
 /// be packed into GPU lanes; append new variants only at the end.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum Material {
     #[default]
@@ -52,6 +52,26 @@ pub struct MaterialProps {
 }
 
 impl Material {
+    /// The same liquid film connects otherwise insulating neighbours.
+    pub fn conductance(self, saturation: f32) -> f32 {
+        let dry = match self {
+            Self::Metal => 1.,
+            Self::Water => 0.85,
+            Self::Flesh => 0.48,
+            Self::Mud => 0.32,
+            _ => 0.,
+        };
+        f32::max(dry, saturation.clamp(0., 1.) * 0.78)
+    }
+
+    pub fn thermal_capacity(self) -> f32 {
+        match self {
+            Self::Water => 3.,
+            Self::Snow => 1.6,
+            _ => (self.props().density / 1.5).sqrt().clamp(0.65, 1.6),
+        }
+    }
+
     pub const ALL: [Material; 12] = [
         Material::Soil,
         Material::Turf,
