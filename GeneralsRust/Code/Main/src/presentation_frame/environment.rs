@@ -211,7 +211,12 @@ impl WorldEnvironment {
 
     /// Draw-time fog is applied to each projected contact in the native frame.
     #[cfg(feature = "game_client")]
-    fn project_landscape(&mut self, world: &crate::game_logic::GameLogic) {
+    fn project_landscape(
+        &mut self,
+        world: &crate::game_logic::GameLogic,
+        player: u32,
+        refresh: bool,
+    ) {
         self.patches.clear();
         self.patches
             .extend_from_slice(world.landscape.transport.patches());
@@ -239,7 +244,13 @@ impl WorldEnvironment {
             });
         }
         self.ground_effects.clear();
-        self.ground_effects.extend(world.landscape.ground.iter().filter(|(_, c)| {
+        self.ground_effects.extend(world.landscape.ground.iter().filter(|(p, c)| {
+            if refresh && c.spent + c.rubble + c.relief.abs() + c.compaction > 0.02
+                && (world.isInShellGame() || world.receiving_audio_cell_shroud_clear(
+                    player as i32, glam::Vec3::new(p.x, c.height, p.y)))
+            {
+                self.field.remember_ground(*p, c);
+            }
             c.water > 0.12 || c.smoke > 0.10 || c.gas > 0.08 || c.charge > 0.08
                 || c.fallout > 0.10 || c.dissolved > 0.08 || c.rubble > 1.
                 || c.ice > 0.04 || c.fuel > 0.02 || c.sediment > 0.015
@@ -254,7 +265,7 @@ impl WorldEnvironment {
     fn exchange(&mut self, world: &crate::game_logic::GameLogic, player: u32) {
         use generals_sim::environment::transport::Bed;
         use glam::Vec3Swizzles;
-        self.project_landscape(world);
+        self.project_landscape(world, player, world.frame.is_multiple_of(3));
         if world.atmosphere.parcels().is_empty() {
             return;
         }
@@ -404,7 +415,7 @@ impl WorldEnvironment {
         }
         self.reconcile_floors(world);
         // The first publication after a restore has no preceding observed tick.
-        self.project_landscape(world);
+        self.project_landscape(world, frame.local_player_id, true);
         self.field.advance_on_ground(dt, &moisture);
         let shelters = std::cell::OnceCell::<std::collections::HashSet<_>>::new();
         let exposed = |from, p| exposed_ground(world, from, p, |id| {

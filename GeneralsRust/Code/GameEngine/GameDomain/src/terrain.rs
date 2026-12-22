@@ -35,6 +35,10 @@ pub enum W3DToppleState {
 pub struct FoliageHeat {
     pub heat: f32,
     pub charred: f32,
+    /// Heat-weighted direction to the fire, in the upright horizontal plane.
+    pub scorch_from: glam::Vec2,
+    /// Direction and severity of the deepest mechanical break.
+    pub stripped: glam::Vec2,
     pub burning: bool,
 }
 

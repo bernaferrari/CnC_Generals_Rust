@@ -803,6 +803,25 @@ impl crate::game_logic::GameLogic {
         first
     }
 
+    /// Intersect a ray from the structure center with its current oriented
+    /// wall. Return a point just outside, so the first sweep can move away.
+    pub(in crate::game_logic) fn facade_contact(
+        &self,
+        id: super::super::ObjectId,
+        toward: Vec3,
+    ) -> Option<(Vec3, Vec3)> {
+        let hull = self.structure_hull(id)?;
+        let dir = toward.with_y(0.).try_normalize()?;
+        let edge = if hull.round {
+            hull.half.x
+        } else {
+            let along = |axis: Vec3, half: f32| half / axis.dot(dir).abs().max(1e-6);
+            along(hull.axes[0], hull.half.x).min(along(hull.axes[1], hull.half.z))
+        };
+        let start = hull.center + Vec3::Y * (0.24 * hull.half.y);
+        Some((start, start + dir * (edge + 0.5)))
+    }
+
     pub(crate) fn air_obstacle(
         &self, id: super::super::ObjectId,
     ) -> Option<generals_sim::airflow::AirObstacle> {

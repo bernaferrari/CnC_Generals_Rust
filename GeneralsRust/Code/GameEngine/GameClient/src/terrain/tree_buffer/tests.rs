@@ -64,6 +64,29 @@ mod tests {
     }
 
     #[test]
+    fn subcritical_blast_strips_only_the_exposed_branches_once() {
+        let mut b = layered_tree();
+        let root = b.trees[0].location;
+        let hit = |b: &mut W3DTreeBuffer| {
+            b.apply_crown_load(root, 12., |_, _, _| CrownLoad::from_pressure(Vec3::X, 0.84))
+        };
+        let debris = hit(&mut b);
+        assert_eq!(debris.len(), 1);
+        assert!(debris[0].0.x < root.x && debris[0].1.x > 0.);
+        assert!(hit(&mut b).is_empty());
+        let tree = &mut b.trees[0];
+        assert_eq!(tree.topple_state, W3DToppleState::Upright);
+        assert!(tree.foliage.stripped.x < -0.4);
+        tree.foliage.scorch_from = -Vec2::X;
+        tree.foliage.charred = 0.4;
+        let pose = |x| posed_branch(tree, &b.tree_types[0], [x, 0., 10.], 1., Vec2::ZERO, true);
+        let (hot, _, burnt) = pose(-6.);
+        let (cool, _, green) = pose(6.);
+        assert!(burnt > 0.35 && green < 0.05);
+        assert!(root.x - hot.x < 4. && cool.x - root.x > 5.9);
+    }
+
+    #[test]
     fn layered_crown_keeps_wood_and_matches_full_upload_during_a_burning_fall() {
         let mut b = layered_tree();
         b.load_trees_in_vertex_and_index_buffers(&[]);
@@ -426,6 +449,24 @@ mod tests {
         assert_eq!(contacts, 2);
         assert_eq!(buffer.trees[0].topple_state, W3DToppleState::Down);
         assert_eq!(buffer.pending_landings, [0]);
+    }
+
+    #[test]
+    fn charred_log_rests_in_the_existing_slot_without_motion_work() {
+        let mut b = layered_tree();
+        b.tree_types[0].data.kill_when_toppled = true;
+        b.trees[0].foliage.charred = 0.95;
+        b.trees[0].topple_state = W3DToppleState::Down;
+        b.trees[0].sink_frames_left = 0;
+        b.motion_trees.insert(0);
+        let mut cursor = b.begin_timed_cpu_draw(4, false);
+        while b
+            .advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Clear)
+            .is_some()
+        {}
+        b.finish_cpu_draw(cursor).unwrap();
+        assert!(b.motion_trees.is_empty());
+        assert_eq!(b.trees[0].tree_type, 0);
     }
 
     #[test]

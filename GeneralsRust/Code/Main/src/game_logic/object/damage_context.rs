@@ -154,8 +154,11 @@ impl<'a> DamageHitContext<'a> {
         self
     }
 
-    pub(in crate::game_logic) fn combined_blast() -> Self {
-        Self { blast: super::blast::BlastContact::Combined, ..Self::default() }
+    pub(in crate::game_logic) fn combined_blast(origin: glam::Vec3) -> Self {
+        Self {
+            blast: super::blast::BlastContact::Combined(origin),
+            ..Self::default()
+        }
     }
 
     pub(crate) fn with_shock_wave_force(mut self, force: Option<glam::Vec3>) -> Self {

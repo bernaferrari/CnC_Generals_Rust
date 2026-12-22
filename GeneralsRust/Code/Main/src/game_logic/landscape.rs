@@ -258,16 +258,16 @@ impl GameLogic {
 
     /// Sample at the stem and live crown. A fallen crown can pick up
     /// ground fire or water a trunk length from the original root.
-    pub(super) fn foliage_exposure(&self, root: Vec3, crown: Vec3, rain: f32) -> (f32, f32) {
+    pub(super) fn foliage_exposure(&self, root: Vec3, crown: Vec3, rain: f32) -> (f32, f32, Vec2) {
         let ground = &self.landscape.ground;
         let soil = ground.sample(root.xz());
         let sample = |at| {
-            Atmosphere::sample_exposed(self.atmosphere.parcels(), at, |from| {
+            Atmosphere::sample_exposed::<true>(self.atmosphere.parcels(), at, |from| {
                 self.airflow_clear(from, at, |_| true)
             })
         };
-        let (low, spray) = sample(root + Vec3::Y * 2.);
-        let (high, mist) = sample(crown);
+        let (low, spray, stem_dir) = sample(root + Vec3::Y * 2.);
+        let (high, mist, crown_dir) = sample(crown);
         let mut incident = high.max(low).max(soil.heat + soil.embers * 0.4);
         let mut wet = soil.saturation().max(spray).max(mist).max(rain);
         if crown.y - root.y < 6. {
@@ -275,7 +275,18 @@ impl GameLogic {
             incident = incident.max(litter.heat + litter.embers * 0.4);
             wet = wet.max(litter.saturation());
         }
-        (incident, wet.clamp(0., 1.))
+        let mut direction = if high >= low { crown_dir } else { stem_dir };
+        if incident > high.max(low) && incident > SINGE_HEAT {
+            let gradient = |axis: Vec2| {
+                let d = axis * generals_sim::environment::landscape::SPAN;
+                ground.sample(root.xz() + d).heat - ground.sample(root.xz() - d).heat
+            };
+            let toward = Vec2::new(gradient(Vec2::X), gradient(Vec2::Y));
+            if toward.length_squared() > 0.01 {
+                direction = toward.normalize();
+            }
+        }
+        (incident, wet.clamp(0., 1.), direction)
     }
 
     pub(super) fn advance_landscape(&mut self, frame: u32, rain: f32) {
@@ -401,6 +412,7 @@ impl GameLogic {
                 });
             },
         );
+        land.ground.loft_embers(&mut land.transport, frame, wind);
         land.transport.advance(
             0.1,
             &mut land.ground,
@@ -534,7 +546,7 @@ impl GameLogic {
             let plant_heat =
                 if plant && (!ground.is_empty() || !self.atmosphere.parcels().is_empty()) {
                     let height = super::partition_geometry::max_height_above(o.geometry_info());
-                    let (incident, wet) =
+                    let (incident, wet, _) =
                         self.foliage_exposure(at, at + Vec3::Y * (height * 0.5), rain);
                     incident * (1. - wet)
                 } else {

@@ -235,7 +235,9 @@ impl GameLogic {
                             owned_damage_type,
                             crate::game_logic::host_usa_pilot::HostDeathType::Exploded,
                             None,
-                            &crate::game_logic::object::DamageHitContext::combined_blast(),
+                            &crate::game_logic::object::DamageHitContext::combined_blast(
+                                meta.position,
+                            ),
                             effects,
                         )?.is_some_and(|result| result.destroyed)
                     };

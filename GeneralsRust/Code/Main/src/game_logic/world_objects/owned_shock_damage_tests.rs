@@ -372,6 +372,64 @@ fn enhanced_buildings_shelter_bodies_behind_them_and_classic_keeps_open_blasts()
 }
 
 #[test]
+fn combined_field_breaks_support_toward_the_epicenter_before_instant_release() {
+    let mut world = consequence_world(MotionRules::Enhanced);
+    let launcher = spawn(&mut world, "Rifleman", Vec3::Z * 40.);
+    let wall = spawn(&mut world, "Shelter", Vec3::ZERO);
+    let origin = CENTER - Vec3::X * 10.;
+    let context = crate::game_logic::object::DamageHitContext::combined_blast(origin);
+    world
+        .apply_owned_damage_with_effects(
+            wall,
+            2000.,
+            Some(launcher),
+            DamageType::Explosive,
+            HostDeathType::Exploded,
+            None,
+            &context,
+            &mut Default::default(),
+        )
+        .unwrap();
+    let pieces = world.landscape.transport.patches();
+    assert_eq!(pieces.len(), 6);
+    assert!(
+        pieces
+            .iter()
+            .all(|p| p.at.x < CENTER.x && p.velocity.x < 0.)
+    );
+}
+
+#[test]
+fn facade_sheds_once_per_damage_band_and_balanced_support_settles_vertically() {
+    use crate::game_logic::physical_consequences::weakened_side;
+    let mut world = consequence_world(MotionRules::Enhanced);
+    let shooter = spawn(&mut world, "Rifleman", Vec3::Z * 40.);
+    let shelter = spawn(&mut world, "Shelter", -Vec3::X * 4.);
+    world
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
+    for _ in 0..3 {
+        shelter_blast(&mut world, shooter);
+    }
+    let wall = world.host_object(shelter).unwrap();
+    assert_eq!(
+        wall.section_damage[0],
+        wall.health.maximum - wall.health.current
+    );
+    let pieces = world.landscape.transport.patches();
+    assert_eq!(pieces.len(), 1);
+    // Shelter is 0.6 units wide along X and 6 along Z.
+    let reach = pieces[0].at.x - wall.get_position().x;
+    assert!(
+        (reach - 1.1).abs() < 0.01 && pieces[0].velocity.x > 0.,
+        "{reach}"
+    );
+    assert_eq!(weakened_side(&[5., 5., 0., 0.]), None);
+    let diagonal = weakened_side(&[4., 0., 4., 0.]).unwrap();
+    assert!(diagonal[0] > 0.7 && diagonal[1] > 0.7);
+}
+
+#[test]
 fn enhanced_structures_remember_which_side_a_blast_broke() {
     use crate::game_logic::physical_consequences::weakened_side;
     for rules in [MotionRules::Classic, MotionRules::Enhanced] {

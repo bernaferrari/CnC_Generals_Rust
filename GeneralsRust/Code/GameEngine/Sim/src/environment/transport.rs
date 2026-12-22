@@ -16,6 +16,7 @@ pub enum Load {
     Crest,
     /// A fragment in flight carries its vertical velocity until contact.
     Falling(Material, f32),
+    Ember,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -71,6 +72,7 @@ impl Transport {
             put(match p.load {
                 Load::Fuel => 0,
                 Load::Crest => 1,
+                Load::Ember => 0x200,
                 Load::Fragment(m) => 2 + m as u32,
                 Load::Falling(m, _) => 0x100 + m as u32,
             });
@@ -97,6 +99,48 @@ impl Transport {
         if self.patches.len() < LIMIT {
             self.patches.push(p);
         }
+    }
+
+    // Leave room for bulk collapses and waves even in a forest fire.
+    pub fn shed(&mut self, at: Vec3, velocity: Vec2, material: Material, amount: f32) {
+        if self.patches.len() >= LIMIT / 2
+            || !at.is_finite()
+            || !velocity.is_finite()
+            || !(amount > 0.)
+        {
+            return;
+        }
+        self.put(Patch {
+            at,
+            velocity,
+            load: Load::Falling(material, 0.),
+            radius: 0.85,
+            amount: amount.min(0.95),
+            burning: false,
+            age: 0.,
+        });
+    }
+
+    pub fn shed_branches(&mut self, branches: Vec<(Vec3, Vec2, f32)>) {
+        for (p, velocity, loss) in branches {
+            self.shed(Vec3::new(p.x, p.z, p.y), velocity, Material::Foliage, loss);
+        }
+    }
+
+    pub(super) fn loft(&mut self, at: Vec3, velocity: Vec2, amount: f32) -> bool {
+        if self.patches.len() >= LIMIT / 2 || velocity.length_squared() < 4. {
+            return false;
+        }
+        self.put(Patch {
+            at,
+            velocity: velocity.clamp_length_max(45.),
+            load: Load::Ember,
+            radius: 0.45,
+            amount,
+            burning: true,
+            age: 0.,
+        });
+        true
     }
 
     /// Split displaced water by angle. Each crest travels independently,
@@ -228,6 +272,33 @@ impl Transport {
                         p.amount *= 0.925;
                         p.radius += STEP * 3.;
                         field.wave(xy, p.velocity * (p.amount * 0.07));
+                    }
+                    Load::Ember => {
+                        // Follow the wind aloft, including surface gusts. The
+                        // initial updraft dies away and gravity wins.
+                        p.amount *= (1. - 0.006 - 0.22 * rain).clamp(0., 1.);
+                        if p.age > 5. || p.amount < 0.015 {
+                            return false;
+                        }
+                        p.velocity = p
+                            .velocity
+                            .lerp(wind + sample.wind + sample.gust, 0.24)
+                            .clamp_length_max(45.);
+                        let next = xy + p.velocity * STEP;
+                        let y = p.at.y + (9. - 8. * p.age).max(-7.) * STEP;
+                        let floor = field.level(next, bed(next));
+                        let end = Vec3::new(next.x, y.max(floor.height + 0.1), next.y);
+                        if !clear(p.at, end) {
+                            return false;
+                        }
+                        if y <= floor.height {
+                            if !floor.water {
+                                field.deposit(next, super::landscape::Deposit::Embers, p.amount);
+                            }
+                            return false;
+                        }
+                        p.at = end;
+                        return true;
                     }
                     Load::Falling(m, vy) => {
                         // Wind carries the dust. The coarse load only

@@ -1465,13 +1465,11 @@ impl GameLogic {
     /// Enhanced: a collapsing structure stops blocking routes and leaves
     /// rubble cells as it comes down. Removal later repeats the same
     /// idempotent clear and stamp.
-    /// Enhanced: a building falls toward the side that took most of its
-    /// damage, else away from whatever last hurt it. With neither, it keeps
-    /// the original straight-down collapse.
+    /// Only fall back to the attacker when there is no support history.
     pub(in crate::game_logic) fn collapse_fall_direction(&self, id: ObjectId) -> Option<[f32; 2]> {
         let obj = self.objects.get(&id)?;
-        if let Some(side) = obj.broken_side() {
-            return Some(side);
+        if obj.section_damage.iter().any(|&d| d > 0.) {
+            return obj.broken_side();
         }
         let from = self.objects.get(&obj.last_damage_source?)?.get_position();
         let at = obj.get_position();

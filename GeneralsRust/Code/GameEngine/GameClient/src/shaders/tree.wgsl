@@ -171,7 +171,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             let pulse = sin(camera.time * 6.8 + dot(in.world_xz, vec2f(0.37, 0.51)));
             let seam = smoothstep(0.42, 0.98, grain + 0.19 * pulse);
             let bed = (0.07 + 0.43 * seam) * (0.78 + 0.22 * pulse);
-            glow = vec3f(1., 0.215, 0.035) * bed * (1. - consumed) * (0.5 + 0.5 * damage);
+            glow = vec3f(1., 0.215, 0.035) * bed * (1. - consumed) * smoothstep(0.02, 0.32, damage);
         }
     }
     return vec4<f32>((albedo * in.color + glow) * fog_light, tex.a);

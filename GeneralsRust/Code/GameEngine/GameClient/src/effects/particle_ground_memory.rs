@@ -320,7 +320,7 @@ impl ParticleRenderFrame {
         }
         // A connected bed of flame over the fuel and two uneven tongues.
         // Keep the old ceiling of three quads and one shared smoke plume.
-        let mut burn = |at: Vec3, axis: Vec3, radius: f32, amount: f32| {
+        let mut burn = |fire: &mut Vec<ParticleVertex>, at: Vec3, axis: Vec3, radius: f32, amount: f32| {
             let load = (amount * 8.).clamp(0., 1.);
             if load == 0. { return; }
             let time = self.uniforms.time;
@@ -379,7 +379,13 @@ impl ParticleRenderFrame {
             });
         };
         for source in attached.iter().filter(|source| visible(source.at)) {
-            burn(source.at, source.axis, source.radius, source.intensity);
+            burn(
+                &mut fire,
+                source.at,
+                source.axis,
+                source.radius,
+                source.intensity,
+            );
         }
         for p in patches {
             if !visible(p.at) {
@@ -407,6 +413,20 @@ impl ParticleRenderFrame {
                     p.amount * 0.9,
                     0.,
                 )),
+                Load::Ember => fire.push(quad(
+                    0.,
+                    [0.9, 1.7],
+                    [2.2, 0.74, 0.12],
+                    (p.amount * 12.).min(1.),
+                    1.,
+                )),
+                Load::Falling(m, _) if p.amount < 1. => fragments.push(quad(
+                    0.,
+                    [radius * 2.3, radius * 0.72],
+                    m.props().albedo,
+                    p.amount.sqrt(),
+                    1.,
+                )),
                 // These loads are portions of the collapsing wall, already
                 // visible in the sinking model. Only draw what settles.
                 Load::Falling(..) => continue,
@@ -427,7 +447,7 @@ impl ParticleRenderFrame {
                         0.,
                     ));
                     if p.burning {
-                        burn(p.at, Vec3::ZERO, radius, p.amount * fade);
+                        burn(&mut fire, p.at, Vec3::ZERO, radius, p.amount * fade);
                     }
                 }
             }

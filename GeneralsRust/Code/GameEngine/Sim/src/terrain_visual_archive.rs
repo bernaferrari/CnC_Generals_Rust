@@ -69,7 +69,11 @@ pub fn prepare_terrain_visual_archive(
     }
     if archive.tree_records.iter().any(|tree| {
         let f = tree.foliage;
-        !(0. ..=2.).contains(&f.heat) || !(0. ..=1.).contains(&f.charred)
+        !(0. ..=2.).contains(&f.heat)
+            || !(0. ..=1.).contains(&f.charred)
+            || [f.scorch_from, f.stripped]
+                .iter()
+                .any(|v| !v.is_finite() || v.length_squared() > 1.00001)
     }) {
         return Err("invalid tree heat or fuel fraction".into());
     }
@@ -131,6 +135,8 @@ mod tests {
             foliage: generals_game_domain::terrain::FoliageHeat {
                 heat: 0.9,
                 charred: 0.38,
+                scorch_from: glam::Vec2::X,
+                stripped: -glam::Vec2::Y * 0.65,
                 burning: true,
             },
         };

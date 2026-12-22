@@ -319,7 +319,12 @@ impl W3DTreeBuffer {
             let enhanced = self.simulation_frame.is_some() || self.last_motion_frame.is_some();
             if self.trees[index].topple_state == W3DToppleState::Down {
                 let data = &self.tree_types[tree_type as usize].data;
-                if !data.kill_when_toppled {
+                // A burned log is a lasting scar. Keep the existing slot and
+                // remove it from the motion queue once it comes to rest.
+                if !data.kill_when_toppled
+                    || (enhanced
+                        && tree.foliage.charred > generals_sim::environment::landscape::MAX_SINGE)
+                {
                     self.motion_trees.remove(&index);
                     continue;
                 }

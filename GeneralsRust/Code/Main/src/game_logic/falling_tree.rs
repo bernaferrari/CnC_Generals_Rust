@@ -31,9 +31,7 @@ fn swap(p: Vec3) -> Vec3 {
     Vec3::new(p.x, p.z, p.y)
 }
 
-pub(super) fn hinge_speed(load: f32) -> Option<f32> {
-    (load >= 1.).then(|| (0.28 * load.sqrt()).min(0.95))
-}
+use generals_sim::environment::landscape::hinge_speed;
 
 pub(super) struct Sweep {
     source: Option<ObjectId>,
@@ -223,7 +221,7 @@ impl GameLogic {
                 .and_then(|t| t.track_terrain())
             {
                 use game_client::terrain::tree_buffer::CrownLoad;
-                terrain.tree_buffer_mut().apply_crown_load(
+                let branches = terrain.tree_buffer_mut().apply_crown_load(
                     swap(front.origin),
                     radius,
                     |location, crown, rigid| {
@@ -246,12 +244,10 @@ impl GameLogic {
                         // the wind speed to flatten them at the same crown size.
                         let load = Self::wind_load(wind, &terrain_profile(crown))
                             * if rigid { 1. } else { 0.25 };
-                        Some(match hinge_speed(load) {
-                            Some(speed) => CrownLoad::Topple { direction, speed },
-                            None => CrownLoad::Bend(direction.truncate() * load.sqrt()),
-                        })
+                        CrownLoad::from_pressure(direction, load)
                     },
                 );
+                self.landscape.transport.shed_branches(branches);
             }
             let pad = Vec3::splat(radius);
             self.partition_manager.visit_distinct_sweep_candidates(
@@ -334,8 +330,13 @@ impl GameLogic {
         trees.exchange_foliage_heat(sources, |index, root, crown, radius, foliage| {
             let root = swap(root);
             let crown = swap(crown);
-            let (incident, wet) = self.foliage_exposure(root, crown, rain);
+            let (incident, wet, incoming) = self.foliage_exposure(root, crown, rain);
+            let before = foliage.charred;
             let consumed = heat_foliage(foliage, incident, wet);
+            if foliage.charred > before {
+                // Opposing sources cancel. Old scorch stays put as the plume moves.
+                foliage.scorch_from = incoming.lerp(foliage.scorch_from, before / foliage.charred);
+            }
             if consumed > 0. {
                 let size = (radius * 0.55).clamp(2., 13.);
                 fires.push((index, AttachedFire {
@@ -349,6 +350,10 @@ impl GameLogic {
         // Publish after sampling so map order cannot start a second fire
         // in the same step. The surface solver transports heat and embers.
         for (index, fire) in &mut fires {
+            if let Some((center, axis)) = trees.crown_fire_pose(*index) {
+                fire.at = swap(center);
+                fire.axis = swap(axis);
+            }
             let amount = fire.intensity * (fire.radius / 9.).min(1.4);
             self.landscape.ground.burn(fire.at.xz(), amount);
             self.landscape
@@ -452,13 +457,14 @@ impl GameLogic {
                 .as_deref_mut()
                 .and_then(|t| t.track_terrain())
             {
-                terrain.tree_buffer_mut().apply_radial_load(
+                let branches = terrain.tree_buffer_mut().apply_radial_load(
                     swap(fall.root),
                     fall.body.height * fall.end.sin() + 1.,
                     |location, crown| {
                         fall.impact(self, swap(location), &terrain_profile(crown), None)
                     },
                 );
+                self.landscape.transport.shed_branches(branches);
             }
         }
         Ok(())
@@ -614,6 +620,8 @@ mod tests {
         w.heat_canopies(&mut trees);
         let exposed = trees.trees()[0].foliage;
         assert!(exposed.burning && exposed.charred > 0.);
+        assert!(exposed.scorch_from.x < -0.95);
+        assert!(w.burning_crowns().next().unwrap().at.x < CENTER.x + 2.);
         let singed = trees.trees()[1].foliage;
         assert!(!singed.burning && singed.charred > 0. && singed.charred < exposed.charred);
         assert_eq!(trees.trees()[2].foliage, Default::default(), "shelter");

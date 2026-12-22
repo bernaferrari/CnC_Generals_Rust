@@ -472,24 +472,29 @@ impl Atmosphere {
 
     /// Hot air and visible vapor influence nearby recipients through the same kernel.
     pub fn sample(parcels: &[Parcel], point: Vec3) -> (f32, f32) {
-        Self::sample_exposed(parcels, point, |_| true)
+        let (heat, vapor, _) = Self::sample_exposed::<false>(parcels, point, |_| true);
+        (heat, vapor)
     }
 
-    pub fn sample_exposed(
+    pub fn sample_exposed<const DIRECTIONAL: bool>(
         parcels: &[Parcel],
         point: Vec3,
         open: impl Fn(Vec3) -> bool,
-    ) -> (f32, f32) {
+    ) -> (f32, f32, Vec2) {
         let mut heat = 0.;
         let mut vapor = 0.;
+        let mut incoming = Vec2::ZERO;
         for (p, w) in Self::neighbors(parcels, point) {
             if !open(p.center) {
                 continue;
             }
             heat += p.heat * w;
             vapor += p.vapor * w;
+            if DIRECTIONAL && p.heat > 0. {
+                incoming += (p.center - point).xz().normalize_or_zero() * (p.heat * w);
+            }
         }
-        (heat.min(2.), vapor.min(1.))
+        (heat.min(2.), vapor.min(1.), incoming / heat.max(0.001))
     }
     fn neighbors(parcels: &[Parcel], point: Vec3) -> impl Iterator<Item = (&Parcel, f32)> {
         let start =

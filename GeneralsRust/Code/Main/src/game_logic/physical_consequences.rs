@@ -27,15 +27,13 @@ pub(crate) fn section_of(center: Vec3, from: Vec3) -> usize {
     }
 }
 
-/// The side that took at least 40% of a structure's damage, as a ground
-/// direction: a building gives way where its supports were broken.
+/// Missing support on opposite walls cancels. Adjacent failures can tip
+/// the roof diagonally, while evenly undermined foundations settle in place.
 pub(crate) fn weakened_side(sections: &[f32; 4]) -> Option<[f32; 2]> {
     let total: f32 = sections.iter().sum();
-    let (i, worst) = sections
-        .iter()
-        .enumerate()
-        .fold((0, 0.), |best, (i, &d)| if d > best.1 { (i, d) } else { best });
-    (total > 0. && worst >= 0.4 * total).then_some(SIDES[i])
+    let imbalance = glam::Vec2::new(sections[0] - sections[1], sections[2] - sections[3]);
+    (total > 0. && imbalance.length_squared() >= (total * 0.4).powi(2))
+        .then(|| imbalance.normalize().to_array())
 }
 
 impl GameLogic {
@@ -45,10 +43,45 @@ impl GameLogic {
         if !self.motion_rules.enhanced() || !(lost > 0.) || !from.is_finite() {
             return;
         }
-        let Some(o) = self.objects.get_mut(&victim) else { return };
-        if o.is_kind_of(KindOf::Structure) {
-            let side = section_of(o.get_position(), from);
-            o.section_damage[side] += lost;
+        let Some(o) = self.objects.get_mut(&victim) else {
+            return;
+        };
+        if !o.is_kind_of(KindOf::Structure) {
+            return;
+        }
+        let center = o.get_position();
+        if (from - center).with_y(0.).length_squared() < 0.0001 {
+            // A centered detonation has no preferred side.
+            for face in &mut o.section_damage {
+                *face += lost * 0.25;
+            }
+            return;
+        }
+        let side = section_of(center, from);
+        let before = o.section_damage[side];
+        let after = before + lost;
+        o.section_damage[side] = after;
+        if !o.health.is_alive() {
+            return;
+        }
+        // Coalesce thresholds crossed by one hit into a single airborne load.
+        let maximum = o.health.maximum.max(1.);
+        let breaks = [0.15, 0.35, 0.60]
+            .into_iter()
+            .filter(|v| before < v * maximum && after >= v * maximum)
+            .count();
+        if breaks == 0 {
+            return;
+        }
+        let material = o.body_material();
+        let normal = glam::Vec2::from(SIDES[side]);
+        let Some((start, face)) = self.facade_contact(victim, from - center) else {
+            return;
+        };
+        if self.airflow_clear(start, face, |id| id != victim) {
+            self.landscape
+                .transport
+                .shed(face, normal * 3., material, 0.3 * breaks as f32);
         }
     }
 
@@ -200,15 +233,28 @@ impl GameLogic {
     /// bounds supply size and their root is in native Z-up coordinates.
     #[cfg(feature = "game_client")]
     pub(in crate::game_logic) fn apply_terrain_tree_pressure(
-        &self, area: &super::combat::AreaDamage<'_>, reach: f32,
+        &mut self,
+        area: &super::combat::AreaDamage<'_>,
+        reach: f32,
         trees: &mut game_client::terrain::W3DTreeBuffer,
     ) {
         let swap = |p: Vec3| Vec3::new(p.x, p.z, p.y);
-        trees.apply_radial_load(swap(area.origin()), reach, |location, crown| {
+        let origin = swap(area.origin());
+        let branches = trees.apply_crown_load(origin, reach, |location, crown, rigid| {
+            if !rigid {
+                return None;
+            }
             let root = swap(location);
             let body = super::falling_tree::terrain_profile(crown);
-            area.tree_speed(self, root, None, &body, root.distance(area.origin()), reach)
+            let load =
+                area.tree_load(self, root, None, &body, root.distance(area.origin()), reach)?;
+            let away = (location - origin)
+                .with_z(0.)
+                .try_normalize()
+                .unwrap_or(Vec3::X);
+            game_client::terrain::tree_buffer::CrownLoad::from_pressure(away, load)
         });
+        self.landscape.transport.shed_branches(branches);
     }
 
     /// Enhanced: a crashing aircraft that reaches the ground lands on whatever

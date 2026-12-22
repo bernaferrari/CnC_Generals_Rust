@@ -72,7 +72,7 @@ impl<'a> AreaDamage<'a> {
 
     /// Both terrain-buffer trees and gameplay props use the same damage
     /// bands, pressure falloff, shelter, and material breaking threshold.
-    pub(in crate::game_logic) fn tree_speed(
+    pub(in crate::game_logic) fn tree_load(
         &self, world: &GameLogic, root: Vec3, id: Option<ObjectId>,
         body: &generals_sim::material::PhysicalProfile, distance: f32, reach: f32,
     ) -> Option<f32> {
@@ -93,11 +93,11 @@ impl<'a> AreaDamage<'a> {
         // explosion twice when it supplies both damage and impulse.
         let energy = (band * (1. - distance / reach)).max(shock);
         let load = energy / (2. * body.resistance());
-        if load < 1. { return None; }
+        if load < 0.01 { return None; }
         let exposed = load * world.blast_exposure_at(
             self.position, *radius, root, body.height, id, *shooter_id,
         );
-        crate::game_logic::falling_tree::hinge_speed(exposed)
+        Some(exposed)
     }
 
     /// Freeze candidate distances in this world's current HashMap encounter order.

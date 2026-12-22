@@ -13,10 +13,22 @@ pub(in crate::game_logic) enum BlastContact {
         radius: f32,
     },
     /// The field resolves all contributors after the final damage callback.
-    Combined,
+    Combined(Vec3),
 }
 
 impl BlastContact {
+    pub(in crate::game_logic) fn origin(
+        self,
+        at: Vec3,
+        source: impl FnOnce() -> Option<Vec3>,
+    ) -> Option<Vec3> {
+        match self {
+            Self::Direct => source(),
+            Self::Radial { offset, .. } => Some(at - offset),
+            Self::Combined(origin) => Some(origin),
+        }
+    }
+
     pub(in crate::game_logic) fn load(
         self,
         kind: DamageType,
@@ -32,7 +44,7 @@ impl BlastContact {
             return None;
         }
         let (radial, weight) = match self {
-            Self::Combined => return None,
+            Self::Combined(_) => return None,
             Self::Direct => (Vec3::ZERO, 1.),
             Self::Radial { offset, radius } => {
                 // Health bands can be flat. Couple less momentum near the rim.

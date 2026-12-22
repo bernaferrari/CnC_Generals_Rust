@@ -13,6 +13,13 @@ use std::collections::BTreeMap;
 mod contact;
 pub use contact::{Coating, Contact, IGNITION_HEAT, MAX_SINGE, SINGE_HEAT, heat_foliage};
 
+/// Angular speed at the point where crown loading breaks the root hinge.
+pub const ROOT_FAILURE_SPEED: f32 = 0.28;
+
+pub fn hinge_speed(load: f32) -> Option<f32> {
+    (load >= 1.).then(|| (ROOT_FAILURE_SPEED * load.sqrt()).min(0.95))
+}
+
 /// A singe stains intact leaves. Combustion beyond this point consumes them.
 pub fn foliage_loss(charred: f32) -> f32 {
     ((charred - MAX_SINGE) / (1. - MAX_SINGE)).clamp(0., 1.)
@@ -359,6 +366,34 @@ impl Ground {
     pub fn iter(&self) -> impl Iterator<Item = (Vec2, Cell)> + '_ {
         self.cells.iter().map(|(&k, &v)| (center(k), v))
     }
+    /// Stagger takeoff by cell. Deduct from the local ember reserve only
+    /// when transport accepts the load. Never spawn from a cold landing.
+    pub fn loft_embers(&mut self, transport: &mut Transport, frame: u32, wind: Vec2) {
+        if !frame.is_multiple_of(6) {
+            return;
+        }
+        let mut launches = 0;
+        for (&k, c) in &mut self.cells {
+            if c.heat < 0.5
+                || c.embers < 0.045
+                || c.saturation() > 0.25
+                || (k.0 as u32 ^ (k.1 as u32).rotate_left(1) ^ (frame / 6)) & 7 != 0
+            {
+                continue;
+            }
+            let p = center(k);
+            let at = glam::Vec3::new(p.x, c.height + 0.5, p.y);
+            let amount = c.embers.min(0.16);
+            if transport.loft(at, wind + c.wind + c.gust, amount) {
+                c.embers -= amount;
+                launches += 1;
+                if launches == 8 {
+                    break;
+                }
+            }
+        }
+    }
+
     fn touch(&mut self, p: Vec2) -> Option<&mut Cell> {
         if !p.is_finite() {
             return None;
@@ -428,6 +463,11 @@ impl Ground {
             return;
         }
         let Some(c) = self.touch(p) else { return };
+        // Leaf litter replenishes the burnable surface without building a wall.
+        if material == Material::Foliage {
+            c.spent = (c.spent - amount * 0.2).max(0.);
+            return;
+        }
         let rise = amount.min(12. - c.rubble);
         c.rubble += rise;
         c.height = c.level(bed).height;
@@ -468,6 +508,7 @@ impl Ground {
             && let Some(c) = self.touch(p)
         {
             c.current = (c.current + velocity).clamp_length_max(36.);
+            c.sediment = (c.sediment + velocity.length().min(5.) * 0.018).min(4.);
         }
     }
     pub fn conductor(&mut self, p: Vec2) {
@@ -823,6 +864,18 @@ impl Ground {
             let ventilation = (d.ventilation * 0.8 + (wind + c.gust).length() * 0.035).min(1.);
             c.stale_air *= 1. - (0.012 + ventilation * 0.28);
             let oxygen = 1. - c.stale_air;
+            // A hot speck can kindle dry, unspent fine fuel before the whole
+            // cell gets hot. Charge the ignition to the local fuel reserve.
+            if c.heat < 0.4
+                && c.embers > 0.028
+                && wet < 0.2
+                && rain < 0.15
+                && a.material.props().flammability * (1. - c.spent) > 0.18
+                && oxygen > 0.7
+            {
+                c.heat += 0.54 * oxygen;
+                c.embers -= 0.028;
+            }
             let rekindle = (c.embers * 0.20).min(0.09) * oxygen;
             c.heat += rekindle;
             c.embers -= rekindle;
@@ -850,7 +903,8 @@ impl Ground {
             c.dissolved = ((c.dissolved + d.chemical + settle) * 0.994).clamp(0., 64.);
             c.gas = ((gas - settle) * 0.98).min(16.);
             c.fallout = ((c.fallout + d.fallout) * 0.994).clamp(0., 16.);
-            c.smoke = ((c.smoke + d.smoke) * 0.94).clamp(0., 8.);
+            let smolder = rekindle * c.spent * (1. - wet);
+            c.smoke = ((c.smoke + d.smoke + smolder) * 0.94).clamp(0., 8.);
         }
         self.cells.retain(|_, c| {
             if c.active() {
@@ -894,6 +948,63 @@ mod tests {
             |_, _, _, _| {},
         );
     }
+    #[test]
+    fn wind_carries_a_finite_ember_across_a_road_but_not_through_a_wall() {
+        let ignite = |wall: bool, rain: f32, material: Material, wet: bool| {
+            let mut ground = Ground::default();
+            let mut t = Transport::default();
+            let wind = Vec2::X * 12.;
+            ground.burn(A, 1.);
+            ground.deposit(A, Deposit::Embers, 0.12);
+            ground.loft_embers(&mut t, 0, wind);
+            assert_eq!(t.patches().len(), 1);
+            assert_eq!(ground.sample(A).embers, 0.);
+            let target = A + Vec2::X * SPAN * 2.;
+            if wet {
+                ground.wet(target, 2.);
+            }
+            for _ in 0..32 {
+                t.advance(
+                    0.1,
+                    &mut ground,
+                    rain,
+                    wind,
+                    |_| Bed {
+                        height: 0.,
+                        water: material == Material::Water,
+                    },
+                    |_, end| !wall || end.x < SPAN,
+                    |_| 0.,
+                );
+            }
+            assert!(t.patches().is_empty());
+            assert_eq!(ground.sample(B).embers, 0., "crossed the road in flight");
+            ground.advance(
+                rain,
+                wind,
+                |p| {
+                    site(
+                        if p.x < 32. {
+                            Material::Concrete
+                        } else {
+                            material
+                        },
+                        0.,
+                    )
+                },
+                |_, _, _, _| true,
+                |_, _, _, _| {},
+            );
+            ground.sample(target).spent
+        };
+        assert!(ignite(false, 0., Material::Turf, false) > 0.);
+        assert_eq!(ignite(true, 0., Material::Turf, false), 0.);
+        assert_eq!(ignite(false, 1., Material::Turf, false), 0.);
+        assert_eq!(ignite(false, 0., Material::Turf, true), 0.);
+        assert_eq!(ignite(false, 0., Material::Concrete, false), 0.);
+        assert_eq!(ignite(false, 0., Material::Water, false), 0.);
+    }
+
     #[test]
     fn wall_reflects_pressure_and_blocks_runoff_and_smoke() {
         let mut g = Ground::default();

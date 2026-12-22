@@ -148,6 +148,20 @@ impl GameLogic {
         let victim_position = victim.get_position();
         let victim_team = victim.team;
         let subdued_producer = can_subdue_active_producer && victim.status.disabled_subdued;
+        // Record the actual loss before reactive weapons or onDie can
+        // re-enter this body and before an instant collapse releases debris.
+        if hp_lost > 0.
+            && self.motion_rules.enhanced()
+            && !context.is_kill()
+            && victim.is_kind_of(crate::game_logic::KindOf::Structure)
+            && let Some(from) = context.blast.origin(victim_position, || {
+                source_id
+                    .and_then(|id| self.objects.get(&id))
+                    .map(|o| o.get_position())
+            })
+        {
+            self.note_section_damage(victim_id, from, hp_lost);
+        }
         self.admit_object_drawable_deselection(victim_id);
         self.admit_host_radar_disabled_edges(victim_id);
         if subdued_producer {

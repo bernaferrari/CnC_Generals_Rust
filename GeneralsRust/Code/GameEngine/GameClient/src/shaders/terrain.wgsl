@@ -507,7 +507,8 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
             // Churned turf shows the soil under it; loose grains break up.
             let churn = memory.b * open_ground * (1. - hard);
             let soil = vec3f(0.42, 0.33, 0.24) * (0.55 + 1.1 * dot(stone, vec3f(0.3, 0.55, 0.15)));
-            stone = mix(stone, soil, 0.45 * churn * green);
+            let torn = smoothstep(0.16, 0.86, churn + 0.19 * mottle + 0.11 * grain);
+            stone = mix(stone, soil, churn * green * (0.45 + 0.43 * torn));
             stone *= 1.0 + churn * (0.16 * grain - 0.05);
             // Wet ground darkens, most where fine grains hold the water.
             let wet = memory.g * open_ground * (0.7 + 0.3 * sand);

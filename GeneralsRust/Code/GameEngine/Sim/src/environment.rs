@@ -648,6 +648,24 @@ impl EnvironmentField {
         }
     }
 
+    /// Reconstruct surface marks from the saved landscape. Repeated samples
+    /// must never build up extra heat or deepen the mark.
+    pub fn remember_ground(&mut self, at: Vec2, c: &landscape::Cell) {
+        let char = c.spent.min(1.);
+        let bare = (c.relief.abs() * 0.35 + c.rubble * 0.16 + c.compaction * 0.6).min(1.);
+        self.splat(
+            Receiver::Terrain,
+            at,
+            landscape::SPAN * 1.42,
+            |cell, material, w, _| {
+                if material != Material::Water {
+                    cell.scorch = cell.scorch.max(w * char);
+                    cell.disturbance = cell.disturbance.max(w * bare);
+                }
+            },
+        );
+    }
+
     /// Visit every cell whose center lies within `radius` of `center` with a
     /// smooth falloff weight (1 at the center, 0 at the rim).
     fn splat(&mut self, receiver: Receiver, center: Vec2, radius: f32, mut f: impl FnMut(&mut EnvCell, Material, f32, Vec2)) {
@@ -1516,6 +1534,26 @@ mod tests {
         }
         field.advance(300.);
         assert_eq!(field.sample(point).track_opacity(0.5), 0.5);
+    }
+
+    #[test]
+    fn saved_ground_restores_char_and_exposed_soil_without_accumulating_heat() {
+        let mut f = EnvironmentField::new(Vec2::ZERO, 96., 96.);
+        let at = Vec2::splat(40.);
+        let scar = landscape::Cell {
+            spent: 0.8,
+            relief: -2.,
+            ..Default::default()
+        };
+        f.remember_ground(at, &scar);
+        let first = f.sample(at);
+        assert!(first.scorch > 0.25 && first.disturbance > 0.25);
+        f.remember_ground(at, &scar);
+        let second = f.sample(at);
+        assert_eq!(first.scorch, second.scorch);
+        assert_eq!(first.disturbance, second.disturbance);
+        assert_eq!(second.heat, 0.);
+        assert_eq!(f.sample(Vec2::splat(88.)).scorch, 0.);
     }
 
     #[test]

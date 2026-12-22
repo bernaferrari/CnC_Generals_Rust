@@ -4,6 +4,20 @@ pub enum CrownLoad {
     Topple { direction: Vec3, speed: f32 },
 }
 
+impl CrownLoad {
+    pub fn from_pressure(direction: Vec3, load: f32) -> Option<Self> {
+        if load < 0.01 {
+            return None;
+        }
+        Some(
+            match generals_sim::environment::landscape::hinge_speed(load) {
+                Some(speed) => Self::Topple { direction, speed },
+                None => Self::Bend(direction.truncate() * load.sqrt()),
+            },
+        )
+    }
+}
+
 impl W3DTreeBuffer {
     pub fn clear_all_trees(&mut self) {
         self.casters.changed();
@@ -493,7 +507,7 @@ impl W3DTreeBuffer {
         origin: Vec3,
         radius: f32,
         mut speed_at: impl FnMut(Vec3, f32) -> Option<f32>,
-    ) {
+    ) -> Vec<(Vec3, Vec2, f32)> {
         self.apply_crown_load(origin, radius, |location, crown, can_topple| {
             if !can_topple {
                 return None;
@@ -506,7 +520,7 @@ impl W3DTreeBuffer {
                 Vec3::X
             };
             Some(CrownLoad::Topple { direction, speed })
-        });
+        })
     }
 
     pub fn apply_crown_load(
@@ -514,7 +528,8 @@ impl W3DTreeBuffer {
         origin: Vec3,
         radius: f32,
         mut load_at: impl FnMut(Vec3, f32, bool) -> Option<CrownLoad>,
-    ) {
+    ) -> Vec<(Vec3, Vec2, f32)> {
+        let mut branches = Vec::new();
         self.visit_tree_buckets(origin, radius, |this, index| {
             let tree = &this.trees[index];
             let away = (tree.location - origin).with_z(0.);
@@ -528,6 +543,35 @@ impl W3DTreeBuffer {
             let Some(load) = load_at(tree.location, tree.bounds.radius, data.do_topple) else {
                 return;
             };
+            // Branches fail before the trunk hinge. Record only new loss,
+            // and only on rigid trees (grass and reeds flex instead).
+            let (away, strain) = match &load {
+                CrownLoad::Bend(v) => (v.normalize_or_zero(), v.length()),
+                CrownLoad::Topple { direction, speed } => (
+                    direction.truncate().normalize_or_zero(),
+                    speed / generals_sim::environment::landscape::ROOT_FAILURE_SPEED,
+                ),
+            };
+            let severity = ((strain - 0.62) * 1.45).clamp(0., 1.);
+            let loss = severity - tree.foliage.stripped.length();
+            if data.do_topple && loss > 0.08 && away != Vec2::ZERO {
+                let tree = &mut this.trees[index];
+                tree.foliage.stripped = -away * severity;
+                if tree.visible && tree.buffer_ndx >= 0 {
+                    this.pending_landings.push(index);
+                    this.any_push_changed = true;
+                }
+                if branches.len() < 32 && tree.foliage.charred < 1. {
+                    let at =
+                        tree.location + (Vec3::Z - away.extend(0.) * 0.35) * tree.bounds.radius;
+                    branches.push((
+                        at,
+                        away * (4. + severity * 4.),
+                        loss * (1. - tree.foliage.charred),
+                    ));
+                }
+            }
+            let tree = &this.trees[index];
             let bend = match load {
                 CrownLoad::Topple { direction, speed } => {
                     let options = if data.do_topple {
@@ -552,6 +596,7 @@ impl W3DTreeBuffer {
                 this.any_push_changed = true;
             }
         });
+        branches
     }
 
     fn visit_tree_buckets(
@@ -636,7 +681,10 @@ impl W3DTreeBuffer {
         let info = self.tree_types.get(tree.tree_type as usize)?;
         if !tree.foliage.burning || tree.scale <= 0. { return None; }
         let z = (tree.bounds.radius - info.offset.z) / tree.scale;
-        let stem = [-info.offset.x, -info.offset.y, z];
+        let loss = generals_sim::environment::landscape::foliage_loss(tree.foliage.charred);
+        let offset = Vec2::new(tree.cos, -tree.sin).rotate(tree.foliage.scorch_from)
+            * (tree.bounds.radius / tree.scale * 0.29 * (1. - loss));
+        let stem = [offset.x - info.offset.x, offset.y - info.offset.y, z];
         let center = tree_vertex_pose(tree, info, stem, true).0;
         let root = tree.location + Vec3::Z * tree.relief_sink;
         Some((center, center - root))

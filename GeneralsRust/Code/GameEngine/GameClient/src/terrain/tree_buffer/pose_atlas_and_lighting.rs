@@ -15,11 +15,20 @@ fn posed_branch(
     shape: Vec2,
     enhanced: bool,
 ) -> (Vec3, [f32; 2], f32) {
-    let charred = tree.foliage.charred;
+    let mut charred = tree.foliage.charred;
     let lost = generals_sim::environment::landscape::foliage_loss(charred) * tip;
     if tip > 0. {
         let radial = Vec2::new(p[0], p[1]);
-        let spread = 1. + tip * (shape.y * 0.09) - lost * 0.57;
+        let mut spread = 1. + tip * (shape.y * 0.09) - lost * 0.57;
+        if charred > 0. || tree.foliage.stripped != Vec2::ZERO {
+            let face = Vec2::new(tree.cos, tree.sin).rotate(radial.normalize_or_zero());
+            let fire = tree.foliage.scorch_from;
+            let shade = (fire.length() - face.dot(fire)) * 0.5;
+            charred *= 1. - shade.clamp(0., 1.) * (1. - lost / tip);
+            let broken = face.dot(tree.foliage.stripped).max(0.) * tip.sqrt();
+            spread *= 1. - 0.94 * broken;
+            p[2] -= radial.length() * 0.31 * broken;
+        }
         let sweep = radial + radial.perp() * (shape.x * 0.39 * tip);
         p[0] = sweep.x * spread;
         p[1] = sweep.y * spread;
