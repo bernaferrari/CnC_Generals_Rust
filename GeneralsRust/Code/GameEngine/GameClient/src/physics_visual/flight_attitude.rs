@@ -136,7 +136,15 @@ impl FlightAttitude {
                     .map(|(_, h)| heading_delta(h, now.heading) / dt)
                     .unwrap_or(0.0);
                 let climb = now.velocity.z.atan2(speed.max(1.0));
-                (-0.8 * climb, (yaw_rate * speed / LIFT_ACCEL).atan())
+                // A crosswind can displace a jet before the pilot turns the
+                // nose. Compare actual lateral acceleration with the part
+                // already explained by the turn, so a bank isn't counted twice.
+                let turn = yaw_rate * speed;
+                let shear = previous.filter(|_| dt > 0.).map_or(0., |(v, _)| {
+                    let lateral = (ground - v.truncate()).dot(left) / dt;
+                    (lateral - turn).clamp(-LIFT_ACCEL, LIFT_ACCEL)
+                });
+                (-0.8 * climb, ((turn + 0.42 * shear) / LIFT_ACCEL).atan())
             }
         };
         let (max_pitch, max_roll) = (body.max_pitch(), body.max_roll());
@@ -237,6 +245,21 @@ mod tests {
         let hard = bank(1.5);
         assert!(gentle > 0.0 && hard > gentle * 2.0, "{gentle} {hard}");
         assert!(bank(-1.5) < 0.0);
+    }
+
+    #[test]
+    fn a_crosswind_rolls_a_jet_before_the_nose_turns_and_the_spring_recovers() {
+        let mut jet = FlightAttitude::default();
+        let dt = 1. / 30.;
+        jet.advance(FlightBody::Jet, obs(Vec3::X * 240., 0.), dt);
+        let gust = obs(Vec3::new(240., 12., 0.), 0.);
+        let first = jet.advance(FlightBody::Jet, gust, dt).1;
+        assert!(first > 0.);
+        let mut last = first;
+        for _ in 0..120 {
+            last = jet.advance(FlightBody::Jet, gust, dt).1;
+        }
+        assert!(last.abs() < first * 0.01);
     }
 
     #[test]

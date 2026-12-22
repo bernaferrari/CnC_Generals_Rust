@@ -123,6 +123,28 @@ impl GameLogic {
                 .displace(at.with_y(level.height), r, strength);
         }
         self.landscape = state;
+        drop(terrain);
+        // One material response per impact, never one per contacted body.
+        // Reuse world audio for fog, attenuation and propagation delay.
+        let cell = self.landscape.ground.sample(at.xz());
+        let sound = if level.water || cell.water > 0.12 {
+            Some("WaveRandomSplash")
+        } else if cell.material == Material::Metal {
+            Some("DebrisBigMetal")
+        } else {
+            None
+        };
+        if strength > 0.45
+            && let Some(sound) = sound
+            && !self
+                .queued_audio_events
+                .iter()
+                .any(|e| e.event_type == sound && !e.stop)
+        {
+            self.queue_audio_event(
+                super::AudioEventRequest::new(sound).with_position(at.with_y(level.height)),
+            );
+        }
     }
 
     /// Destruction releases material exactly once, on the lethal transition.
@@ -176,36 +198,60 @@ impl GameLogic {
             .registered_values()
             .filter_map(super::atmosphere::Wake::of)
             .collect();
-        if !wakes.is_empty() {
-            let mut points = std::collections::BTreeMap::new();
+        if !wakes.is_empty() || !self.atmosphere.fronts().is_empty() {
+            // Ground is already canonical and unique. Sort and deduplicate
+            // only the small set of floating patches absent from that list.
             let span = generals_sim::environment::landscape::SPAN;
-            let mut admit = |p: Vec3| {
-                points.insert(
-                    ((p.x / span).floor() as i32, (p.z / span).floor() as i32),
-                    p,
-                );
+            let mut floating = std::collections::BTreeMap::new();
+            let airborne = |c: generals_sim::environment::landscape::Cell| {
+                c.heat + c.smoke + c.gas + c.embers + c.fuel > 0.01
             };
             for patch in land.transport.patches() {
-                admit(patch.at);
+                let p = patch.at;
+                if !airborne(land.ground.sample(p.xz())) {
+                    floating.insert(
+                        ((p.x / span).floor() as i32, (p.z / span).floor() as i32),
+                        p,
+                    );
+                }
             }
-            for (p, c) in land
+            let ground_points = land
                 .ground
                 .iter()
-                .filter(|(_, c)| c.heat + c.smoke + c.gas + c.embers + c.fuel > 0.01)
-            {
-                admit(Vec3::new(p.x, c.height + 0.5, p.y));
-            }
-            for &at in points.values() {
+                .filter(|(_, c)| airborne(*c))
+                .map(|(p, c)| Vec3::new(p.x, c.height + 0.5, p.y));
+            let mut transfers = Vec::new();
+            for at in ground_points.chain(floating.into_values()) {
                 let gust = wakes
                     .iter()
                     .map(|w| w.sample(self, at))
                     .sum::<Vec2>()
                     .clamp_length_max(1.)
                     * 22.;
+                // Beyond the excavated core the airborne front can still
+                // push a slick or tear a gap in smoke. Keep the terrain
+                // impulse inside the core single-owned by excavation.
+                let pressure = self.atmosphere.pressure_at(at, |front| {
+                    if at.distance_squared(front.origin) <= front.core * front.core {
+                        return 0.;
+                    }
+                    self.blast_exposure_at(
+                        front.origin,
+                        front.reach(),
+                        at,
+                        0.,
+                        None,
+                        ObjectId(front.owner),
+                    )
+                });
+                let gust = (gust + pressure.xz() * 0.45).clamp_length_max(32.);
                 if gust.length_squared() > 0.01 {
-                    land.ground.wave(at.xz(), gust * 0.18);
-                    land.ground.gust(at.xz(), gust);
+                    transfers.push((at.xz(), gust));
                 }
+            }
+            for (at, gust) in transfers {
+                land.ground.wave(at, gust * 0.18);
+                land.ground.gust(at, gust);
             }
         }
         let terrain = crate::read_or_recover(self.world_services.terrain());

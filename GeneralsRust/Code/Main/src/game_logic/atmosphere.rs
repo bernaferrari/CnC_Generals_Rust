@@ -140,6 +140,16 @@ impl GameLogic {
         }
         let wind = self.prevailing_wind(frame);
         let mut air = std::mem::take(&mut self.atmosphere);
+        air.advance_pressure(|wave, at| {
+            self.blast_exposure_at(
+                wave.origin,
+                wave.reach(),
+                at,
+                0.,
+                None,
+                ObjectId(wave.owner),
+            )
+        });
         // A large detonation in a crowd touches the same partition cells
         // repeatedly. Walk the roster once, and test only powered aircraft.
         let wakes = (air.parcels().len() > 8).then(|| {
@@ -149,27 +159,55 @@ impl GameLogic {
                 .collect::<Vec<_>>()
         });
         let fetch = wind.normalize_or_zero() * 24.;
-        air.advance_local(rain, |at| {
-            let wake = match &wakes {
-                Some(wakes) => wakes
-                    .iter()
-                    .map(|w| w.sample(self, at))
-                    .sum::<Vec2>()
-                    .clamp_length_max(1.),
-                None => self.aircraft_airflow(at),
-            };
-            let upwind = at - Vec3::new(fetch.x, 0., fetch.y);
-            let exposure = if fetch == Vec2::ZERO {
-                1.
-            } else if self.airflow_clear(upwind, at, |_| true) {
-                self.terrain_transmission(upwind, at)
-            } else {
-                0.12
-            };
-            let cell = self.landscape.ground.sample(at.xz());
-            let draft = cell.wind / (1. + (at.y - cell.height).abs() * 0.04);
-            (wind * exposure + draft, wake)
-        });
+        let mut droplets = Vec::new();
+        air.exchange(
+            rain,
+            |at| {
+                let wake = match &wakes {
+                    Some(wakes) => wakes
+                        .iter()
+                        .map(|w| w.sample(self, at))
+                        .sum::<Vec2>()
+                        .clamp_length_max(1.),
+                    None => self.aircraft_airflow(at),
+                };
+                let upwind = at - Vec3::new(fetch.x, 0., fetch.y);
+                let exposure = if fetch == Vec2::ZERO {
+                    1.
+                } else if self.airflow_clear(upwind, at, |_| true) {
+                    self.terrain_transmission(upwind, at)
+                } else {
+                    0.12
+                };
+                let cell = self.landscape.ground.sample(at.xz());
+                let draft = cell.wind / (1. + (at.y - cell.height).abs() * 0.04);
+                (wind * exposure + draft, wake)
+            },
+            |at, water| droplets.push((at, water)),
+        );
+        // Collect first: condensate may only affect the next air step.
+        if !droplets.is_empty() {
+            let (min, max) = self.world_bounds();
+            let terrain = crate::read_or_recover(self.world_services.terrain());
+            for (at, water) in droplets {
+                if at.x < min.x || at.z < min.z || at.x >= max.x || at.z >= max.z {
+                    continue;
+                }
+                let (floor, ground, river) = self.pathfinding_system.grid.air_contact(
+                    &terrain,
+                    at,
+                    terrain.regions().water_height_at_location(at.x, at.z),
+                );
+                if river.is_some()
+                    || floor.layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
+                    || at.y < ground - 0.1
+                    || at.y > ground + 70.
+                {
+                    continue;
+                }
+                self.landscape.ground.settle(at.xz(), ground, water);
+            }
+        }
         self.atmosphere = air;
     }
 
@@ -349,6 +387,7 @@ impl GameLogic {
 
     /// Both projectile and immediate area hits enter here before victim
     /// filtering. Trees and airborne material use the same pressure radius.
+    #[cfg(test)]
     pub(super) fn apply_air_impact(
         &mut self,
         origin: Vec3,
@@ -356,6 +395,19 @@ impl GameLogic {
         kind: super::combat::DamageType,
         damage: f32,
         shock: f32,
+        owner: ObjectId,
+    ) -> Option<f32> {
+        self.deliver_air_impact(origin, reach, kind, damage, shock, reach, owner)
+    }
+
+    pub(super) fn deliver_air_impact(
+        &mut self,
+        origin: Vec3,
+        reach: f32,
+        kind: super::combat::DamageType,
+        damage: f32,
+        shock: f32,
+        shock_radius: f32,
         owner: ObjectId,
     ) -> Option<f32> {
         use super::combat::DamageType::*;
@@ -368,14 +420,14 @@ impl GameLogic {
         );
         let pressure = (reach > 0. && (explosive || shock > 0.)).then_some(reach);
         self.surface_impact(origin, reach, kind, damage.max(shock), pressure.is_some());
-        if pressure.is_some() {
-            self.push_air(
-                origin,
-                reach,
-                0.0..reach,
-                (damage.max(shock) * 0.5).clamp(0., 55.),
-                owner,
-            );
+        let core = if shock > 0. {
+            reach.max(shock_radius)
+        } else {
+            reach
+        };
+        if core > 0. && (explosive || shock > 0.) {
+            self.atmosphere
+                .release_pressure(origin, owner.0, core, damage.max(shock) * 0.5, false);
         }
         // A kinetic round displaces water without gaining a blast radius
         // against trees or pushing other objects as high explosives do.
@@ -395,22 +447,33 @@ impl GameLogic {
         pressure
     }
 
-    pub(super) fn push_air(
-        &mut self,
-        origin: Vec3,
-        reach: f32,
-        band: std::ops::Range<f32>,
-        speed: f32,
-        owner: ObjectId,
-    ) {
-        if self.atmosphere.parcels().is_empty() || speed <= 0. || !speed.is_finite() {
-            return;
+    /// Sample a flying receiver without using the combat target mask.
+    /// This contribution enters the same force integrator as other airflow.
+    pub(super) fn pressure_on_aircraft(&self, o: &Object, floor: f32) -> Vec3 {
+        let p = o.get_position();
+        let clearance = ((p.y - floor - 4.) / 12.).clamp(0., 1.);
+        if clearance <= 0. || self.atmosphere.fronts().is_empty() {
+            return Vec3::ZERO;
         }
-        let mut air = std::mem::take(&mut self.atmosphere);
-        air.push(origin, reach, band, speed, |p| {
-            self.blast_exposure_at(origin, reach, p, 0., None, owner)
+        use generals_sim::surface_motion::Coupling;
+        let coupling = match o.aircraft_coupling() {
+            Some(Coupling::Rotor) => 1.,
+            Some(Coupling::Wing) => 0.78,
+            _ => return Vec3::ZERO,
+        };
+        let wave = self.atmosphere.pressure_at(p, |front| {
+            self.blast_exposure_at(
+                front.origin,
+                front.reach(),
+                p,
+                0.,
+                Some(o.id),
+                ObjectId(front.owner),
+            )
         });
-        self.atmosphere = air;
+        // Bound the response after vector addition. Cargo damps the upset.
+        let inertia = o.physics_get_mass().max(1.).sqrt().clamp(1., 4.);
+        wave * (0.006 * clearance * coupling / inertia)
     }
 
     /// Distribute a thermal footprint over the actual exposed supports.
@@ -601,6 +664,33 @@ mod tests {
             assert_eq!(loaded.landscape, game.landscape);
             assert_eq!(loaded.atmosphere, game.atmosphere);
         }
+    }
+
+    #[test]
+    fn cold_mist_washes_smoke_onto_land_without_creating_water_on_a_river() {
+        let mut game = GameLogic::new();
+        river(&mut game);
+        let land = Vec3::new(22., 30., 95.);
+        let wet = Vec3::new(105., 30., 95.);
+        game.landscape.ground.deposit(
+            land.xz(),
+            generals_sim::environment::landscape::Deposit::Smoke,
+            1.,
+        );
+        for center in [land, wet] {
+            game.atmosphere.emit(Parcel {
+                center,
+                velocity: Vec3::ZERO,
+                radius: 8.,
+                heat: 0.,
+                vapor: 1.,
+                ceiling: None,
+            });
+        }
+        game.advance_atmosphere(1, 0.);
+        let patch = game.landscape.ground.sample(land.xz());
+        assert!(patch.water > 0. && patch.water <= 0.019 && patch.smoke < 1.);
+        assert_eq!(game.landscape.ground.sample(wet.xz()).water, 0.);
     }
 
     #[test]
@@ -816,6 +906,8 @@ mod tests {
                 assert_eq!(air[0].vapor, 3.);
             }
         }
+        assert_eq!(world.atmosphere.fronts().len(), 3);
+        assert!(world.atmosphere.fronts().iter().all(|f| f.nuclear));
         let mut reference = GameLogic::new();
         river(&mut reference);
         for id in 1..=3 {

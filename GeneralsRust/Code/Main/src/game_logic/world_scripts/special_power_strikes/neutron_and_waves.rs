@@ -84,7 +84,15 @@ impl GameLogic {
                     let reach = Self::neutron_reach();
                     if inner < reach {
                         let outer = neutron_front(age as f32).0;
-                        self.push_air(meta.position, reach, inner..outer, 55., meta.source_object);
+                        if age == 1 {
+                            self.atmosphere.release_pressure(
+                                meta.position,
+                                meta.source_object.0,
+                                reach,
+                                55.,
+                                true,
+                            );
+                        }
                         self.heat_band(meta.position, reach, NEUTRON_PEAK_DAMAGE, meta.source_object, inner..outer);
                     }
                 }

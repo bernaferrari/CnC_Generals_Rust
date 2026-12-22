@@ -90,6 +90,20 @@ impl GameLogic {
             }
             if !self.atmosphere.is_empty() {
                 crc.write_ascii("MARKER:Atmosphere");
+                crc.write_u32(self.atmosphere.fronts().len() as u32);
+                for f in self.atmosphere.fronts() {
+                    for x in f
+                        .origin
+                        .to_array()
+                        .into_iter()
+                        .chain([f.core, f.strength, f.radius])
+                    {
+                        crc.write_u32(x.to_bits());
+                    }
+                    crc.write_u32(f.owner);
+                    crc.write_u32(f.age as u32);
+                    crc.write_bool(f.nuclear);
+                }
                 crc.write_u32(self.atmosphere.losses().len() as u32);
                 for l in self.atmosphere.losses() {
                     crc.write_u32(l.x as u32);

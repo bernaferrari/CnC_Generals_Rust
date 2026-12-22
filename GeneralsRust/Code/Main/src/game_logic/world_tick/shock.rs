@@ -227,6 +227,29 @@ impl GameLogic {
         for carrier in carriers {
             self.sync_contained_items_mass(carrier);
         }
+        // Cover rays need immutable access to the world. Only visit the
+        // active physics list while a pressure shell is in flight.
+        if self.motion_rules.enhanced() && !self.atmosphere.fronts().is_empty() {
+            for &(id, ref birth, floor) in &ground_heights {
+                let Some(o) = self.objects.get(&id) else {
+                    continue;
+                };
+                if !o.is_kind_of(KindOf::Aircraft)
+                    || !std::ptr::eq(
+                        birth.as_ptr(),
+                        std::sync::Arc::as_ptr(&o.visual_draw_identity_token),
+                    )
+                {
+                    continue;
+                }
+                let kick = self.pressure_on_aircraft(o, floor);
+                if kick != glam::Vec3::ZERO
+                    && let Some(o) = self.objects.get_mut(&id)
+                {
+                    o.physics_accel += kick;
+                }
+            }
+        }
         // The terrain reads above and this force pass visit the same receiving
         // registrations in order. Per-object work here cannot add or retire
         // Objects, so the sampled actors can be consumed as a subsequence.
@@ -303,26 +326,7 @@ impl GameLogic {
                 {
                     let at = object.get_position();
                     let p = glam::Vec2::new(at.x, at.z);
-                    let (grip, drag) = ground.sample(p).traction();
-                    if object.road_chassis()
-                        && object
-                            .owner_player_id
-                            .and_then(|id| players.get(&id))
-                            .is_some_and(|player| !player.is_human)
-                    {
-                        let v =
-                            glam::Vec2::new(object.movement.velocity.x, object.movement.velocity.z);
-                        let lane = ground.sample(p + v.clamp_length_max(30.));
-                        if lane.crossing_cost(false) > 15 || lane.traction().0 < 0.68 {
-                            object.apply_physics_force(
-                                -object.movement.velocity.with_y(0.)
-                                    * object.physics_get_mass()
-                                    * 0.012,
-                                frame,
-                            );
-                        }
-                    }
-                    (grip, drag)
+                    ground.sample(p).traction()
                 } else {
                     (1., 1.)
                 };
@@ -788,6 +792,19 @@ impl GameLogic {
 
         let max_r = primary_radius.max(secondary_radius);
         if max_r <= 0.0 {
+            if self.motion_rules.enhanced()
+                && let Some(rule) = native_rule
+                && rule.shock_wave_amount > 0.
+                && rule.shock_wave_radius > 0.
+            {
+                self.atmosphere.release_pressure(
+                    impact,
+                    attacker_id.0,
+                    rule.shock_wave_radius,
+                    rule.shock_wave_amount * 0.5,
+                    false,
+                );
+            }
             return Ok(0);
         }
         let (
@@ -825,9 +842,14 @@ impl GameLogic {
             crate::game_logic::host_usa_pilot::HostDeathType::from_store(rule.death_type)
         });
 
-        self.apply_air_impact(
-            impact, max_r, damage_type, primary_damage.max(secondary_damage),
-            shock_wave_amount, attacker_id,
+        self.deliver_air_impact(
+            impact,
+            max_r,
+            damage_type,
+            primary_damage.max(secondary_damage),
+            shock_wave_amount,
+            shock_wave_radius,
+            attacker_id,
         );
         // Weapon.cpp:1283 iterateObjectsInRange — partition fastest-iterator
         // order, never HostObjectStore registration order. Distances freeze at

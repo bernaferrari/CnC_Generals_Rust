@@ -227,15 +227,46 @@ impl ParticleRenderFrame {
                 }
             }
             if c.pressure > 0.16 && c.front.length_squared() > 0.01 {
+                // Follow the actual advancing pressure normal. Water breaks
+                // into a raised spray skirt and loose fines leave a lower,
+                // broad fan. Hard, dry surfaces give a much shorter pulse.
+                let normal = c.front.normalize_or_zero();
+                let props = c.material.props();
+                let wet = c.material == generals_sim::material::Material::Water || c.water > 0.12;
+                let power = c.front.length().min(1.);
+                let tint = if wet {
+                    [0.66, 0.86, 1.]
+                } else {
+                    props.albedo.map(|v| 0.15 + 0.85 * v)
+                };
+                let lift = if wet {
+                    1.
+                } else {
+                    props.dust_yield * (1. - c.saturation())
+                };
                 let mut edge = mark(
-                    0.55,
-                    [3., 17.],
-                    [0.88, 0.84, 0.74],
-                    c.pressure.min(1.) * 0.37,
+                    0.48,
+                    [2. + 3. * lift, 17.],
+                    tint,
+                    power * (0.25 + lift * 0.44),
                     0.,
                 );
-                edge.rotation = c.front.y.atan2(c.front.x);
+                edge.rotation = normal.y.atan2(normal.x);
+                edge.position[0] += normal.x * 3.;
+                edge.position[1] += normal.y * 3.;
                 foam.push(edge);
+                if lift * power > 0.12 {
+                    let h = 2. + lift * power * (5. + 7. * seed);
+                    let mut fan = mark(h * 0.48, [14., h], tint, 0.52 * power, 1.);
+                    fan.position[0] += normal.x * h * 0.4;
+                    fan.position[1] += normal.y * h * 0.4;
+                    fan.rotation = 0.;
+                    if wet {
+                        foam.push(fan);
+                    } else {
+                        smoke.push(fan);
+                    }
+                }
             }
             if c.embers > 0.08 {
                 let t = (self.uniforms.time * 1.3 + seed).fract();
@@ -528,7 +559,27 @@ mod tests {
         front.add_surface_transport(Some(&mut mirror), &[], &mixed, |_| true);
         assert_eq!(
             (front.particles_rendered, mirror.particles_rendered),
-            (17, 17)
+            (18, 18) // The pressure edge also lifts a fan of loose soil.
+        );
+    }
+
+    #[test]
+    fn a_wet_pressure_crest_lifts_only_on_the_exposed_side() {
+        let mut front = frame(vec![]);
+        let cell = generals_sim::environment::landscape::Cell {
+            material: Material::Water,
+            front: Vec2::X,
+            pressure: 1.,
+            height: 9.,
+            ..Default::default()
+        };
+        front.add_surface_transport(None, &[], &[(Vec2::ZERO, cell)], |_| true);
+        assert_eq!(front.particles_rendered, 2);
+        let vertices = &front.batches[0].vertices;
+        assert!(
+            vertices
+                .iter()
+                .all(|v| v.position[0] > 0. && v.position[2] > 9.)
         );
     }
 

@@ -600,6 +600,54 @@ End
     }
 
     #[test]
+    fn dry_blast_buffets_both_flight_bodies_beyond_damage_without_stun_or_retargeting() {
+        use crate::game_logic::{Team, combat::DamageType};
+        use glam::Vec3;
+        for name in ["HOVERCraft", "WINGSCraft"] {
+            let mut w = airflow_world();
+            let center = Vec3::new(35., 0., 105.);
+            let id = w
+                .create_object(name, Team::Neutral, center + Vec3::new(70., 32., 0.))
+                .unwrap();
+            let hp = w.objects[&id].health.current;
+            let goal = w.objects[&id].requested_destination;
+            w.deliver_air_impact(
+                center,
+                18.,
+                DamageType::Explosive,
+                0.,
+                100.,
+                40.,
+                ObjectId(77),
+            );
+            assert!(w.atmosphere.parcels().is_empty());
+            for tick in 1..=5 {
+                w.advance_atmosphere(tick, 0.);
+                assert_eq!(w.pressure_on_aircraft(&w.objects[&id], 0.), Vec3::ZERO);
+            }
+            w.advance_atmosphere(6, 0.);
+            let expected = w.pressure_on_aircraft(&w.objects[&id], 0.);
+            assert!(
+                expected.x > 0. && expected.y > 0. && expected.length() < 0.4,
+                "{name} {expected:?}"
+            );
+            assert_eq!(w.pressure_on_aircraft(&w.objects[&id], 31.), Vec3::ZERO);
+            let before = w.objects[&id].physics_accel;
+            w.integrate_owned_physics_motion_with_stun_hint(&mut Default::default())
+                .unwrap();
+            let o = &w.objects[&id];
+            assert!(
+                (o.physics_previous_accel - before - expected).length() < 0.0001,
+                "{name} {:?}",
+                o.physics_previous_accel
+            );
+            assert_eq!(o.health.current, hp);
+            assert_eq!(o.shock.stun_frames, 0);
+            assert_eq!(o.requested_destination, goal);
+        }
+    }
+
+    #[test]
     fn airborne_wings_crossing_river_vapor_receive_a_bounded_physics_impulse() {
         use crate::game_logic::Team;
         use glam::Vec3;

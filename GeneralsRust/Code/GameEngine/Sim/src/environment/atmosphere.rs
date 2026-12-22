@@ -78,6 +78,7 @@ impl Parcel {
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Atmosphere {
     parcels: Vec<Parcel>,
+    fronts: Vec<PressureFront>,
     // Only the thin, heated surface layer exchanges moisture with the air.
     // The underlying river remains the map's authored reservoir.
     losses: Vec<SurfaceLoss>,
@@ -98,12 +99,71 @@ impl SurfaceLoss {
     }
 }
 
+/// A passing pressure disturbance, independent of the weapon's damage filter.
+/// Front positions are shared by all receivers and advance on the logic clock.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PressureFront {
+    pub origin: Vec3,
+    pub owner: u32,
+    pub core: f32,
+    pub strength: f32,
+    pub radius: f32,
+    pub age: u16,
+    pub nuclear: bool,
+}
+
+const MAX_FRONTS: usize = 64;
+impl PressureFront {
+    pub fn reach(self) -> f32 {
+        // Only the disturbance travels beyond the core. Keep its maximum
+        // lifetime and geographic cost bounded even for custom weapons.
+        (self.core * 2.35 + self.strength * 0.85).min(560.)
+    }
+    fn valid(self) -> bool {
+        self.origin.is_finite()
+            && self.core > 0.
+            && self.core <= 560.
+            && self.strength > 0.
+            && self.strength <= 55.
+            && self.age < 128
+            && (0. ..=self.reach() + 64.).contains(&self.radius)
+    }
+    fn advance(&mut self) -> bool {
+        self.age += 1;
+        if self.nuclear && self.radius < self.core {
+            self.radius = crate::special_power_strikes::neutron_front(self.age as f32).0;
+        } else {
+            self.radius += if self.nuclear { 9. } else { 14. };
+        }
+        self.valid()
+    }
+
+    /// The pressure crest is followed by a weaker return flow. Evaluate
+    /// squared distance first. Nothing outside the shell needs a cover ray.
+    fn sample(self, at: Vec3) -> Vec3 {
+        let delta = at - self.origin;
+        let d2 = delta.length_squared();
+        let reach = self.reach();
+        let width = if self.nuclear { 9. } else { 14. };
+        if d2 > self.radius.min(reach).powi(2) || d2 < (self.radius - 4. * width).max(0.).powi(2) {
+            return Vec3::ZERO;
+        }
+        let d = d2.sqrt();
+        let phase = (self.radius - d) / width;
+        let crest = (1. - (phase - 1.).abs()).max(0.);
+        let suction = (1. - (phase - 3.).abs()).max(0.);
+        let envelope = (1. - (d / reach).powi(2)).max(0.);
+        let impulse = (crest - 0.32 * suction) * envelope * self.strength;
+        (delta + Vec3::Y * (self.core * 0.08)).normalize_or_zero() * impulse
+    }
+}
+
 impl Atmosphere {
     pub fn losses(&self) -> &[SurfaceLoss] {
         &self.losses
     }
     pub fn is_empty(&self) -> bool {
-        self.parcels.is_empty() && self.losses.is_empty()
+        self.fronts.is_empty() && self.parcels.is_empty() && self.losses.is_empty()
     }
 
     /// Return only what was actually transferred. A sustained heat source
@@ -154,9 +214,12 @@ impl Atmosphere {
         &self.parcels
     }
     pub fn valid(&self) -> bool {
-        self.losses
-            .iter()
-            .all(|l| l.missing > 0. && l.missing <= 3.)
+        self.fronts.len() <= MAX_FRONTS
+            && self.fronts.iter().all(|p| p.valid())
+            && self
+                .losses
+                .iter()
+                .all(|l| l.missing > 0. && l.missing <= 3.)
             && self
                 .losses
                 .windows(2)
@@ -176,37 +239,99 @@ impl Atmosphere {
             }
         }
     }
-    /// Apply momentum to material that was already in the air. Only call the
-    /// geometry query for cells inside the swept shell. No new mass is emitted.
-    pub fn push(
+    pub fn fronts(&self) -> &[PressureFront] {
+        &self.fronts
+    }
+    pub fn release_pressure(
         &mut self,
         origin: Vec3,
-        reach: f32,
-        band: std::ops::Range<f32>,
-        speed: f32,
-        exposure: impl Fn(Vec3) -> f32,
+        owner: u32,
+        core: f32,
+        strength: f32,
+        nuclear: bool,
     ) {
-        let range = band.start.powi(2)..band.end.min(reach).powi(2);
-        for p in &mut self.parcels {
-            let delta = p.center - origin;
-            let d2 = delta.length_squared();
-            if !range.contains(&d2) {
-                continue;
+        if !core.is_finite() || !strength.is_finite() {
+            return;
+        }
+        let wave = PressureFront {
+            origin,
+            owner,
+            core: core.min(560.),
+            strength: strength.min(55.),
+            radius: 0.,
+            age: 0,
+            nuclear,
+        };
+        if !wave.valid() {
+            return;
+        }
+        if self.fronts.len() == MAX_FRONTS {
+            // Saturate predictably under a barrage. A bullet-sized event
+            // must never evict a strategic wave.
+            let score = |f: &PressureFront| f.strength * (f.reach() - f.radius).max(0.);
+            let (i, weak) = self
+                .fronts
+                .iter()
+                .enumerate()
+                .min_by(|a, b| score(a.1).total_cmp(&score(b.1)))
+                .unwrap();
+            if score(&wave) > score(weak) {
+                self.fronts[i] = wave;
             }
-            let kick = speed * (1. - d2 / (reach * reach)) * exposure(p.center);
-            let direction = (delta + Vec3::Y * (reach * 0.08)).normalize_or_zero();
-            p.velocity = (p.velocity + direction * kick).clamp_length_max(85.);
+        } else {
+            self.fronts.push(wave)
+        }
+    }
+
+    pub fn pressure_at(&self, at: Vec3, cover: impl Fn(&PressureFront) -> f32) -> Vec3 {
+        Self::pressure(&self.fronts, at, cover)
+    }
+    fn pressure(fronts: &[PressureFront], at: Vec3, cover: impl Fn(&PressureFront) -> f32) -> Vec3 {
+        let mut sum = Vec3::ZERO;
+        for f in fronts {
+            let kick = f.sample(at);
+            if kick != Vec3::ZERO {
+                sum += kick * cover(f).clamp(0., 1.);
+            }
+        }
+        sum.clamp_length_max(65.)
+    }
+
+    /// Advance the shell once. Parcels and aircraft read the same signed
+    /// field after superposition, even in dry air with no visible mist.
+    pub fn advance_pressure(&mut self, cover: impl Fn(&PressureFront, Vec3) -> f32) {
+        self.fronts.retain_mut(PressureFront::advance);
+        if self.fronts.is_empty() {
+            return;
+        }
+        for p in &mut self.parcels {
+            let kick = Self::pressure(&self.fronts, p.center, |f| cover(f, p.center));
+            if kick != Vec3::ZERO {
+                p.velocity = (p.velocity + kick * 0.52).clamp_length_max(85.);
+            }
         }
     }
 
     /// Advance once per logic tick. Local air movement is sampled at each
     /// parcel, so a rotor can displace a bank of mist after its source dies.
     pub fn advance(&mut self, wind: Vec2, rain: f32, mut wake: impl FnMut(Vec3) -> Vec2) {
+        self.advance_pressure(|_, _| 1.);
         self.advance_local(rain, |at| (wind, wake(at)));
     }
 
     /// Prevailing wind may be sheltered. Only powered wash opposes lift.
     pub fn advance_local(&mut self, rain: f32, mut flow: impl FnMut(Vec3) -> (Vec2, Vec2)) {
+        self.exchange(rain, |at| flow(at), |_, _| {});
+    }
+
+    /// Return part of the water leaving a cooling parcel to the actual
+    /// support below it. Only the remainder disperses into ambient air.
+    pub fn exchange(
+        &mut self,
+        rain: f32,
+        mut flow: impl FnMut(Vec3) -> (Vec2, Vec2),
+        mut settle: impl FnMut(Vec3, f32),
+    ) {
         let rain = rain.clamp(0., 1.);
         self.losses.retain_mut(|l| {
             // Surface mixing from below, or much slower rewetting on land.
@@ -235,7 +360,12 @@ impl Atmosphere {
             }
             p.radius = (p.radius + DT * (4. + wash)).min(MAX_RADIUS);
             p.heat *= 0.973 - rain * 0.023;
-            p.vapor *= 0.981;
+            let lost = p.vapor * 0.019;
+            p.vapor -= lost;
+            let drops = lost * (1. - p.heat * 2.).clamp(0., 1.) * (0.55 + rain * 0.45);
+            if drops >= 0.002 {
+                settle(p.center, drops);
+            }
             p.heat + p.vapor > 0.025
         });
         if self.parcels.windows(2).all(|w| w[0].bin() < w[1].bin()) {
@@ -449,10 +579,12 @@ mod tests {
     #[test]
     fn a_second_blast_pushes_existing_air_only_where_the_wave_reaches_it() {
         let mut air = Atmosphere::default();
-        for x in [-22., 24., 83.] {
+        for x in [-24., 24., 83.] {
             air.emit(cloud(x));
         }
-        air.push(Vec3::ZERO, 64., 0.0..64., 45., |p| {
+        air.release_pressure(Vec3::ZERO, 1, 64., 45., false);
+        air.advance_pressure(|_, _| 1.);
+        air.advance_pressure(|_, p| {
             assert!(p.x.abs() < 64.);
             if p.x < 0. { 0.1 } else { 1. }
         });
@@ -463,6 +595,61 @@ mod tests {
         assert_eq!(distant.velocity, Vec3::ZERO);
         assert!(air.parcels().iter().all(|p| p.vapor == 1.));
     }
+    #[test]
+    fn pressure_crosses_dry_air_then_reverses_and_dies_without_a_residue() {
+        let mut air = Atmosphere::default();
+        air.release_pressure(Vec3::ZERO, 1, 35., 45., false);
+        let p = Vec3::new(68., 28., 0.);
+        let mut positive = false;
+        let mut negative = false;
+        for tick in 1..=24 {
+            air.advance_pressure(|_, _| 1.);
+            let open = air.pressure_at(p, |_| 1.);
+            if tick <= 5 {
+                assert_eq!(open, Vec3::ZERO);
+            }
+            positive |= open.x > 0.;
+            negative |= open.x < 0.;
+            assert_eq!(air.pressure_at(p, |_| 0.25), open * 0.25);
+            assert_eq!(air.pressure_at(Vec3::Y * 150., |_| panic!()), Vec3::ZERO);
+        }
+        assert!(positive && negative && air.is_empty());
+    }
+
+    #[test]
+    fn colliding_fronts_cancel_side_force_and_bounded_storage_keeps_the_strongest() {
+        let mut air = Atmosphere::default();
+        for sign in [-1., 1.] {
+            air.release_pressure(Vec3::X * sign * 28., 1, 24., 50., false);
+        }
+        for _ in 0..3 {
+            air.advance_pressure(|_, _| 1.);
+        }
+        let kick = air.pressure_at(Vec3::ZERO, |_| 1.);
+        assert_eq!(kick.x, 0.);
+        assert!(kick.y > 0.);
+        for i in 0..200 {
+            air.release_pressure(Vec3::ZERO, i, 5., 1., false);
+        }
+        air.release_pressure(Vec3::ZERO, 99, 210., 55., true);
+        assert_eq!(air.fronts().len(), MAX_FRONTS);
+        assert!(air.fronts().iter().any(|f| f.nuclear));
+        assert!(air.valid());
+    }
+
+    #[test]
+    fn only_the_water_removed_from_cold_air_can_land_again() {
+        let mut air = Atmosphere::default();
+        air.emit(Parcel {
+            heat: 0.,
+            ..cloud(0.)
+        });
+        let initial = air.parcels()[0].vapor;
+        let mut drops = 0.;
+        air.exchange(0., |_| (Vec2::ZERO, Vec2::ZERO), |_, m| drops += m);
+        assert!(drops > 0. && air.parcels()[0].vapor + drops <= initial);
+    }
+
     #[test]
     fn a_deck_caps_the_updraft_and_does_not_receive_its_motion() {
         let mut a = Atmosphere::default();

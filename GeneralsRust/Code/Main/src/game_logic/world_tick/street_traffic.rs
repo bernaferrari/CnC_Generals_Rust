@@ -211,6 +211,53 @@ pub(super) struct TrafficPlan {
     pub(super) speed_limit: f32,
 }
 
+/// Plan the approach on the existing traffic speed envelope. Slow down
+/// before loose, flooded or frozen ground. Crews already inside fire or
+/// gas keep going at full requested speed to get clear.
+fn approach_limit(
+    ground: &generals_sim::environment::landscape::Ground,
+    start: Vec3,
+    end: Vec3,
+    speed: f32,
+    braking: f32,
+) -> f32 {
+    use generals_sim::environment::landscape::SPAN;
+    use glam::Vec3Swizzles;
+    if ground.is_empty() || speed <= 0. || braking <= 0. {
+        return f32::INFINITY;
+    }
+    let here = ground.sample(start.xz());
+    if here.heat > 0.38 || here.gas + here.concentration() + here.fallout > 0.1 {
+        return f32::INFINITY;
+    }
+    let delta = (end - start).xz();
+    let length = delta.length();
+    let brake = braking * here.traction().0;
+    let horizon = length
+        .min(speed * speed / (2. * brake) + SPAN)
+        .min(6. * SPAN);
+    if horizon < 1. {
+        return f32::INFINITY;
+    }
+    let axis = delta / length;
+    let mut limit = f32::INFINITY;
+    let mut distance = 0.;
+    loop {
+        let cell = ground.sample(start.xz() + axis * distance);
+        let grip = cell.traction().0;
+        if grip < 0.85 {
+            let crossing = speed * grip.sqrt();
+            let room = (distance - 0.5 * SPAN).max(0.);
+            limit = limit.min((crossing * crossing + 2. * brake * room).sqrt());
+        }
+        if distance >= horizon {
+            break;
+        }
+        distance = (distance + SPAN * 0.75).min(horizon);
+    }
+    limit
+}
+
 fn stopping_speed(braking: f32, distance: f32) -> f32 {
     // Include a short headway so the final approach does not alternate
     // between full throttle and braking near a stationary bumper.
@@ -602,6 +649,18 @@ impl GameLogic {
             .movement
             .current_path_position()
             .or(o.movement.target_position)?;
+        if o.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
+            && !self.landscape.ground.is_empty()
+            && o.road_chassis()
+        {
+            speed_limit = speed_limit.min(approach_limit(
+                &self.landscape.ground,
+                pos,
+                route,
+                o.effective_max_speed(),
+                braking,
+            ));
+        }
         let center = pos + right * (route - pos).dot(right);
         // After yielding, aim back at the route before the next narrow
         // opening. A distant goal alone would cut across its corner.
@@ -762,4 +821,20 @@ fn traffic_queries_match_full_roster_with_parked_and_crossing_vehicles() {
         assert!(actual.into_iter().eq(frame.lanes.iter()
             .filter(|l| within(l) && relevant(l)).map(|l| l.approach.id)));
     }
+}
+
+#[test]
+fn interactive_approach_brakes_before_a_slick_but_never_slows_escape_from_fire() {
+    use generals_sim::environment::landscape::{Deposit, Ground};
+    let mut g = Ground::default();
+    let from = Vec3::new(8., 0., 8.);
+    let to = Vec3::new(88., 0., 8.);
+    let drive = |g: &Ground| approach_limit(g, from, to, 55., 12.);
+    assert!(drive(&g).is_infinite());
+    g.deposit(glam::Vec2::new(40., 8.), Deposit::Fuel, 1.);
+    let limit = drive(&g);
+    assert!(limit > 0. && limit < 55.);
+    assert!(approach_limit(&g, from, from + Vec3::X * 10., 55., 12.).is_infinite());
+    g.deposit(glam::Vec2::splat(8.), Deposit::Heat, 1.);
+    assert!(drive(&g).is_infinite());
 }

@@ -225,6 +225,7 @@ pub struct Ground {
 
 #[derive(Debug, Default, Clone, Copy)]
 struct Delta {
+    resident: bool,
     dirty: bool,
     water: f32,
     chemical: f32,
@@ -272,7 +273,10 @@ impl SurfaceWork {
         cells: &BTreeMap<Key, Cell>,
         probe: &mut impl FnMut(Vec2) -> Option<Site>,
     ) -> usize {
-        let tile = self.tiles.entry((k.0 >> 3, k.1 >> 3)).or_insert([0; 64]);
+        let tile = self
+            .tiles
+            .entry((k.0 >> 3, k.1 >> 3))
+            .or_insert_with(|| [0; 64]);
         let slot = &mut tile[((k.1 & 7) * 8 + (k.0 & 7)) as usize];
         if *slot != 0 {
             return *slot as usize - 1;
@@ -282,10 +286,13 @@ impl SurfaceWork {
         const _: () = assert!(5 * LIMIT < u16::MAX as usize);
         *slot = (id + 1) as u16;
         self.sites.push(probe(center(k)));
-        self.previous
-            .push(cells.get(&k).copied().unwrap_or_default());
+        let resident = cells.get(&k);
+        self.previous.push(resident.copied().unwrap_or_default());
         self.edges.push(0);
-        self.changes.push(Delta::default());
+        self.changes.push(Delta {
+            resident: resident.is_some(),
+            ..Default::default()
+        });
         id
     }
     fn mark(&mut self, k: Key, id: usize) {
@@ -393,6 +400,24 @@ impl Ground {
         };
         *v = (*v + amount).min(limit);
     }
+    /// Cooled droplets wash airborne material onto the receiving patch.
+    /// Wetting and latent cooling spend the same volume, so the next fire
+    /// cannot re-evaporate more water than the cloud had left.
+    pub fn settle(&mut self, p: Vec2, height: f32, amount: f32) {
+        if !amount.is_finite() || !height.is_finite() || amount <= 0. {
+            return;
+        }
+        let Some(c) = self.touch(p) else { return };
+        let water = amount.min((64. - c.water).max(0.));
+        c.water += water;
+        c.height = height + c.water + c.relief + c.rubble;
+        let wash = (water * 2.).min(1.);
+        let toxin = c.gas * wash;
+        c.gas -= toxin;
+        c.dissolved += toxin;
+        c.smoke *= 1. - wash;
+        c.embers *= 1. - wash;
+    }
     pub fn wet(&mut self, p: Vec2, a: f32) {
         self.deposit(p, Deposit::Water, a)
     }
@@ -449,6 +474,21 @@ impl Ground {
                     (c.impulse + offset.normalize_or_zero() * power * 14.).clamp_length_max(45.);
                 c.rubble = (c.rubble - 2. * power).max(0.);
                 if power > 0. {
+                    // A blast lifts dry fines, while saturated soil ejects
+                    // silt into the runoff. Both respond to local compaction.
+                    let disturbed = power * material.props().dust_yield * (1. - c.compaction);
+                    let wet = if material == Material::Water {
+                        1.
+                    } else {
+                        c.saturation()
+                    };
+                    c.smoke = (c.smoke + 0.48 * disturbed * (1. - wet)).min(8.);
+                    c.sediment = (c.sediment + 0.12 * disturbed * wet).min(4.);
+                    if c.ice > 0. {
+                        let fracture = c.ice.min(0.65 * power);
+                        c.ice -= fracture;
+                        c.water += fracture;
+                    }
                     c.heat = (c.heat + power * 0.34).min(3.);
                 }
             }
@@ -618,7 +658,7 @@ impl Ground {
                 {
                     continue;
                 }
-                if !work.changes[j].dirty && !self.cells.contains_key(&next) {
+                if !work.changes[j].dirty && !work.changes[j].resident {
                     if available == 0 {
                         continue;
                     }
@@ -927,6 +967,27 @@ mod tests {
         assert!(g.sample(B).smoke > g.sample(A - Vec2::X * SPAN).smoke);
         assert!(g.sample(A).spent > 0.);
     }
+    #[test]
+    fn a_wet_blast_throws_silt_and_breaks_ice_while_dry_dust_screens() {
+        let mut dry = Ground::default();
+        let mut wet = Ground::default();
+        wet.wet(A, 1.);
+        wet.touch(A).unwrap().ice = 0.32;
+        for ground in [&mut dry, &mut wet] {
+            ground.excavate(A, 24., 1., |_| Some(Material::Sand));
+        }
+        assert!(dry.sample(A).smoke > wet.sample(A).smoke);
+        assert!(wet.sample(A).sediment > 0.);
+        assert_eq!(wet.sample(A).ice, 0.);
+        assert!((wet.sample(A).water - 1.32).abs() < 1e-5);
+        dry.deposit(A, Deposit::Gas, 1.);
+        let before = dry.sample(A);
+        dry.settle(A, 3., 0.25);
+        let after = dry.sample(A);
+        assert!(after.smoke < before.smoke && after.gas < before.gas);
+        assert_eq!(after.gas + after.dissolved, 1.);
+    }
+
     #[test]
     fn extreme_front_is_bounded_and_invalid_state_rejected() {
         let mut land = Landscape::default();

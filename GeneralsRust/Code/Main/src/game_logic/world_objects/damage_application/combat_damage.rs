@@ -126,6 +126,7 @@ impl GameLogic {
             damage,
             secondary_damage,
             shock_wave_amount,
+            shock_wave_radius,
             damage_type,
             death_type,
             shooter_owner_player_id,
@@ -161,12 +162,13 @@ impl GameLogic {
         if beam && !crate::game_logic::atmosphere::thermal(medium) {
             self.heat_surface(area.origin(), *radius, *damage, *shooter_id);
         }
-        let pressure = self.apply_air_impact(
+        let pressure = self.deliver_air_impact(
             area.origin(),
             radius.max(*secondary_radius),
             medium,
             damage.max(*secondary_damage),
             *shock_wave_amount,
+            *shock_wave_radius,
             *shooter_id,
         );
         #[cfg(feature = "game_client")]

@@ -6,7 +6,7 @@ A new vehicle should need a locomotor, a physical footprint and material data. I
 
 Interactive physics is always active. Heat a river with a flame weapon and fly through the rising vapor to feel turbulence. A boat wake can extinguish a fire on the bank, and dense spray can screen a target. These interactions use the units’ existing stats and abilities. Particle detail and surface motion settings control presentation only.
 
-Native archive version 4 stores airborne parcels, surface water losses, material transport, ground cells and material carried by bodies. Earlier archives are rejected. The original movement rules are available only to comparison tests.
+Native archive version 5 stores moving pressure fronts, airborne parcels, surface water losses, material transport, ground cells and material carried by bodies. Earlier archives are rejected. The original movement rules are available only to comparison tests.
 
 ## How effects combine
 
@@ -25,6 +25,16 @@ An ordinary move considers exposure when the route is built. During travel the h
 Bodies take up and shed finite films of water, fuel, mud and contaminants through [contact](../Code/GameEngine/Sim/src/environment/landscape/contact.rs). A moving hull can carry burning fuel into water. Wet snow can freeze a local film, passing loads fracture it, and heat thaws it. Ice changes grip on traversable ground. It does not turn a permanent river into a road. Contact stress accumulates and relaxes. Heavy traffic can finish a damaged bridge. Supported loose objects respond to local grade and grip. Crushed hulls retire through the existing death owner.
 
 The surface solver reuses per-match buffers and indexes occupied cells in eight-by-eight tiles. It samples one support per visited cell and tests each shared edge at most once per step. Directional fronts reflect from blocked edges. Exposed material carries smoke and embers with the wind, including nearby rotor wash. Burning consumes local fuel and depends on ventilation. These are bounded local approximations. The simulation does not solve a full 3D fluid volume or a structural stress mesh.
+
+## What a near miss does
+
+A weapon's damage and target masks still decide who takes the hit. A separate question is how the air moves around the impact. [Atmosphere](../Code/GameEngine/Sim/src/environment/atmosphere.rs) carries the outgoing pressure crest and a weaker return flow, even in clear air. An explosion can rock a helicopter above a street without stunning the pilot, switching targets or adding damage. A jet pushed across its heading banks as its lateral velocity changes. Both effects settle through the normal flight controller and attitude springs. Ground clearance fades the response near landing.
+
+The front samples 3D distance, cover, terrain and intervening spans. It reaches past the larger of the explosion and authored shock radii. Its extent is capped at 560 map units. A nuclear pulse follows the existing neutron timing through its core, then continues outward. A front stores only the launch and propagation data. Up to 64 travel at once, favoring the strongest remaining pulses under saturation. Receivers sum the vectors before limiting the result. Two blasts on opposite sides can cancel the sideways kick while still lifting material. Airborne parcels and flying bodies read that same field. Outside the excavation radius it also drives exposed smoke and floating material on the surface clock.
+
+On a dry bank the impact lifts loose dust that briefly affects sight. On saturated soil it stirs silt into the runoff. A hit can fracture a frozen film. Spray that cools over exposed ground returns part of its lost moisture to that patch, scrubs smoke and deposits airborne toxins into the water. An intact upper floor intercepts settling drops. The surface renderer uses the front direction and local material for spray and dust. A material cue is queued once per impact at the receiving surface through the existing world audio system.
+
+A driver approaching a slick samples the current leg out to braking distance plus one surface cell, capped at six cells. Available grip and distance set a speed limit through ordinary steering. A vehicle escaping heat or chemical exposure bypasses this extra limit. The search grid rejects paths outside the hazard bounds from exposure sampling, while normal obstacle checks still run.
 
 ## Simulation ownership and limits
 

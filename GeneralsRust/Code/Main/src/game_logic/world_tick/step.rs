@@ -105,10 +105,10 @@ impl FixedStepWorld for GameLogic {
         if self.motion_rules.enhanced() {
             let rain = self.weather_state().rain_intensity();
             self.advance_landscape(frame, rain);
+            self.advance_atmosphere(frame, rain);
             self.pathfinding_system
                 .grid
                 .observe_landscape(&self.landscape.ground);
-            self.advance_atmosphere(frame, rain);
             if let Some(surface) = &mut self.ground_surface {
                 surface.moisture.advance_tick(rain);
             }

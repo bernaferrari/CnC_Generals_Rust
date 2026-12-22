@@ -22,6 +22,7 @@ impl PathfindingGrid {
             grid_size,
             origin,
             exposure: Default::default(),
+            exposure_bounds: None,
             blocked_bits: vec![0u64; words],
             explicit_dynamic_bits: vec![0u64; words],
             cell_types: vec![PathfindCellType::Clear as u8; cells],
@@ -1627,6 +1628,7 @@ impl PathfindingGrid {
     ) {
         use generals_sim::environment::landscape::SPAN;
         self.exposure.clear();
+        self.exposure_bounds = None;
         for (p, c) in ground.iter() {
             let costs = [
                 c.crossing_cost(false),
@@ -1636,17 +1638,35 @@ impl PathfindingGrid {
             if costs != [0; 3] {
                 let k = (p / SPAN).floor();
                 self.exposure.insert((k.x as i32, k.y as i32), costs);
+                if costs[0] > 0 || costs[1] > 0 {
+                    let (lo, hi) = self.exposure_bounds.get_or_insert((p, p));
+                    *lo = lo.min(p);
+                    *hi = hi.max(p);
+                }
             }
         }
     }
     pub(in crate::game_logic) fn has_hazards(&self) -> bool {
-        !self.exposure.is_empty()
+        self.exposure_bounds.is_some()
     }
     // Reuse the exact A* samples when reconsidering an installed segment.
     pub(in crate::game_logic) fn segment_risk(&self, from: Vec3, to: Vec3, foot: bool) -> i32 {
         self.trace_exposure(from, to, foot, false)
     }
     fn trace_exposure(&self, from: Vec3, to: Vec3, foot: bool, shortcut: bool) -> i32 {
+        use glam::Vec3Swizzles;
+        let Some((lo, hi)) = self.exposure_bounds else {
+            return 0;
+        };
+        // Include the path grid's rounding margin at both ends. Most
+        // armies are well outside the occupied part of the surface field.
+        let pad =
+            glam::Vec2::splat(generals_sim::environment::landscape::SPAN * 0.5 + self.grid_size);
+        if from.xz().min(to.xz()).cmpgt(hi + pad).any()
+            || from.xz().max(to.xz()).cmplt(lo - pad).any()
+        {
+            return 0;
+        }
         let (a, b) = (self.world_to_grid(from), self.world_to_grid(to));
         let mut cost = 0;
         generals_sim::pathfinding::visit_cell_line((a.x, a.y), (b.x, b.y), |_, xy| {
