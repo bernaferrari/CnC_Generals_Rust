@@ -411,6 +411,38 @@ impl GameClient {
     pub fn command_hint_snapshot(&self) -> Vec<crate::gui::command_hints::CommandHint> {
         self.command_hints.snapshot(self.frame)
     }
+    pub fn set_client_frame_number(&mut self, frame: u32) {
+        self.frame = frame;
+    }
+    pub fn swap_drawable_world(
+        &mut self,
+        replacement: drawable_world::DrawableWorld,
+    ) -> drawable_world::DrawableWorld {
+        std::mem::replace(&mut self.drawables, replacement)
+    }
+    pub fn native_audio_device_and_instance(
+        &self,
+    ) -> (
+        Option<std::sync::Arc<std::sync::Mutex<game_engine::common::audio::AudioManager>>>,
+        game_engine::common::audio::AudioInstance,
+    ) {
+        (
+            self.native_audio_device.clone(),
+            self.native_audio_instance.clone(),
+        )
+    }
+    pub fn game_text_arc(&self) -> std::sync::Arc<std::sync::RwLock<crate::game_text::GameText>> {
+        std::sync::Arc::clone(&self.game_text_store)
+    }
+    pub fn placement_preview_pending(&self) -> bool {
+        self.subsystem_manager
+            .in_game_ui
+            .as_ref()
+            .is_some_and(|ui| {
+                ui.get_pending_place_template().is_some()
+                    || ui.get_pending_place_source_object_id() != 0
+            })
+    }
     pub fn snow_mut(&mut self) -> &mut crate::snow::SnowManager {
         &mut self.snow
     }

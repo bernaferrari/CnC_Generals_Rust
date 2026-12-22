@@ -4,6 +4,7 @@ use game_client::display::shadow_pass::VisibleBox;
 use game_client::effects::particle_renderer::ParticleUniforms;
 use glam::{Mat4, Vec3};
 
+#[derive(Clone)]
 pub struct NativeParticleFrame {
     pub(super) use_heat: bool,
     pub(super) enhance_scene: bool,
@@ -12,6 +13,20 @@ pub struct NativeParticleFrame {
 }
 
 impl NativeParticleFrame {
+    pub(crate) fn refresh_camera(
+        &mut self,
+        view: Mat4,
+        projection: Mat4,
+        position: Vec3,
+        time: f32,
+        min_height: f32,
+    ) {
+        if let Some(camera) = ParticleCamera::capture(view, projection, position, time, min_height)
+        {
+            self.scene.set_uniforms(camera.uniforms);
+        }
+    }
+
     pub(crate) fn add_airborne_effects(
         &mut self,
         scene: &crate::presentation_frame::PresentationFrame,

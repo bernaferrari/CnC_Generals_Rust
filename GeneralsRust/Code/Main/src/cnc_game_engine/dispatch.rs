@@ -1290,7 +1290,7 @@ impl CnCGameEngine {
             })
             .unwrap_or_else(|| "-".to_string());
 
-        {
+        if !self.sim_worker_owns_scene {
             let (d, k) = self.host_game_logic().health_events.cumulative_totals();
             self.match_damage_applied = d;
             self.match_kills = k;

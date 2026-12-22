@@ -479,6 +479,7 @@ impl CnCGameEngine {
         &mut self,
     ) -> Result<(), String> {
         if super::sim_worker::sim_thread_requested()
+            && !self.async_full_tick_eligible()
             && self.current_state == GameState::InGame
             && self.last_presentation_frame.is_some()
             && self.replay_seek_target.is_none()

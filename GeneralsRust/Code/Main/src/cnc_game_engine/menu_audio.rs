@@ -20,6 +20,17 @@ impl NativeMenuAudioService {
     ) {
         self.0.visit_owned_receipts(visit);
     }
+    pub(super) fn snapshot_receipts(&self) -> (Option<Arc<Mutex<AudioManager>>>, Vec<u32>) {
+        let mut device = None;
+        let mut receipts = Vec::new();
+        self.0.visit_owned_receipts(&mut |dev, handles| {
+            if device.is_none() {
+                device = Some(Arc::clone(dev));
+            }
+            receipts.extend_from_slice(handles);
+        });
+        (device, receipts)
+    }
     pub(super) fn reset(&mut self) {
         self.0.reset();
     }

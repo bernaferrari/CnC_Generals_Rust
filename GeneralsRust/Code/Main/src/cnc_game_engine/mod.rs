@@ -139,6 +139,7 @@ mod options_bridge;
 #[cfg(feature = "game_client")]
 mod presentation_materials;
 mod presentation_terrain_cache;
+mod recorded_effects;
 mod sim_worker;
 mod tick_meta;
 mod popup_pause;

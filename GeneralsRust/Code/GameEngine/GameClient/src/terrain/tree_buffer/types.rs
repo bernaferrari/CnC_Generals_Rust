@@ -398,7 +398,7 @@ pub struct TreeCpuDrawCursor {
     birth: std::sync::Weak<()>,
     complete: bool,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct TreeCpuDrawReceipt {
     owner_address: usize,
     generation: u64,

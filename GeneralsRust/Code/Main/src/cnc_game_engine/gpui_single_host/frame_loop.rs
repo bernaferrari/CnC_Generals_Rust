@@ -301,6 +301,7 @@ impl GeneralsGpuiHostView {
                             command.as_str(),
                             "probe_skirmish_crowd" | "probe_nuclear_crowd" | "probe_extreme_crowd"
                         ) {
+                            let _ = engine.sync_sim_worker();
                             engine.runtime_host_last_gameplay_cmd = crowd_probe::crowd_probe(engine, &command);
                             if engine.runtime_host_last_gameplay_cmd.starts_with("crowd_ready:") {
                                 let digest = crowd_probe::crowd_battle_digest_from_engine(engine);
@@ -315,6 +316,7 @@ impl GeneralsGpuiHostView {
                             continue;
                         }
                         if command == "probe_crowd_digest" {
+                            let _ = engine.sync_sim_worker();
                             if crowd_probe::crowd_probe_allowed(engine) {
                                 let digest = crowd_probe::crowd_battle_digest_from_engine(engine);
                                 probe.record_digest(digest, false);
@@ -420,7 +422,7 @@ impl GeneralsGpuiHostView {
             let mut before_logic =
                 |_: &mut CnCGameEngine, _: &super::super::FrameTiming| -> Result<(), String> { Ok(()) };
             let prev_frame_start = self.last_frame_start;
-            if engine.begin_window_frame(started, true)
+            if (engine.begin_window_frame(started, true) || engine.sim_worker_owns_scene)
                 && let Err(err) = engine.drive_frame_update(&mut self.last_frame_start, &mut before_logic)
             {
                 error!("Engine update failed: {err}");
@@ -591,14 +593,6 @@ impl GeneralsGpuiHostView {
                 }
             }
             let render_elapsed_ms = render_start.map(|s| s.elapsed().as_secs_f32() * 1000.);
-            // Recover `GameLogic` for status/digest inspection without fencing Metal,
-            // so the async submission overlaps the next tick's `GameLogic` step.
-            if let Err(error) = engine.recover_sim_worker_logic() {
-                error!("SimWorker recover failed: {error}");
-                self.init_error = Some(error);
-                cx.notify();
-                return false;
-            }
             if let (Some(bridge), Some(render_ms)) = (self.runtime_bridge.as_mut(), render_elapsed_ms) {
                 if presented && let Some(output) = engine.render_pipeline.last_window_frame_output() {
                     bridge.note_windowed_gpu_frame(output);
@@ -611,6 +605,16 @@ impl GeneralsGpuiHostView {
                 snapshot.present_period_ms = engine.render_limit.period().map(|p| p.as_secs_f32() * 1000.);
                 if let Some(probe) = self.crowd_probe.as_mut() {
                     if !probe.active
+                        && let Some((trigger_frame, _)) = probe.auto_trigger.as_ref()
+                        && engine
+                            .last_presentation_frame
+                            .as_ref()
+                            .is_some_and(|p| p.frame.0 >= *trigger_frame)
+                    {
+                        let _ = engine.sync_sim_worker();
+                    }
+                    if !probe.active
+                        && !engine.sim_worker_owns_scene
                         && let Some((trigger_frame, _)) = probe.auto_trigger.as_ref()
                         && crowd_probe::crowd_probe_allowed(engine)
                         && engine.host_game_logic().get_frame() >= *trigger_frame
@@ -626,7 +630,7 @@ impl GeneralsGpuiHostView {
                             self.crowd_probe_4k = std::env::var_os("GENERALS_CROWD_4K").is_some();
                         }
                     }
-                    if probe.active {
+                    if probe.active && !engine.sim_worker_owns_scene {
                         let frame = engine.host_game_logic().get_frame();
                         if frame >= probe.next_checkpoint_frame {
                             let digest = crowd_probe::crowd_battle_digest_from_engine(engine);
@@ -639,6 +643,51 @@ impl GeneralsGpuiHostView {
                     let report = probe.active.then(|| self.budget_monitor.report());
                     probe.append_status(report.as_ref());
                 }
+            }
+            // In full decoupled mode, launch the next 30 Hz tick onto `SimWorker`
+            // right after the tick-landing frame has refreshed `render_items`,
+            // `last_prepared_particles`, and crowd_probe checkpoints, so it overlaps
+            // GPU work and the next interpolated 60–120 Hz frames.
+            #[cfg(feature = "game_client")]
+            if engine.async_full_tick_eligible()
+                && !engine.sim_worker_owns_scene
+                && !engine.needs_scene_recollect
+                && !engine.sim_worker.as_ref().is_some_and(|w| w.is_in_flight())
+            {
+                let submit_dt = if let Some(step) = engine.fixed_logic_step {
+                    Some(step.as_secs_f32())
+                } else if engine
+                    .last_sim_tick_submitted_at
+                    .is_none_or(|t| t.elapsed() >= std::time::Duration::from_nanos(33_333_333))
+                {
+                    Some(generals_sim::time::LOGIC_FRAME_TIMESTEP)
+                } else {
+                    None
+                };
+                if let Some(dt) = submit_dt {
+                    engine.issue_ready_orders();
+                    engine.issue_repeat_training();
+                    if let Err(error) = engine.submit_sim_worker_tick_and_publish(dt, None, true) {
+                        error!("SimWorker TickAndPublish submit failed: {error}");
+                        self.init_error = Some(error);
+                        cx.notify();
+                        return false;
+                    }
+                }
+            } else if !engine.sim_worker_owns_scene {
+                if let Err(error) = engine.recover_sim_worker_logic() {
+                    error!("SimWorker recover failed: {error}");
+                    self.init_error = Some(error);
+                    cx.notify();
+                    return false;
+                }
+            }
+            #[cfg(not(feature = "game_client"))]
+            if let Err(error) = engine.recover_sim_worker_logic() {
+                error!("SimWorker recover failed: {error}");
+                self.init_error = Some(error);
+                cx.notify();
+                return false;
             }
             if let Some(frames) = self.portable.as_mut() {
                 match frames.update(window, engine.host_direct_visual_world_epoch, &engine.ww3d, presented) {

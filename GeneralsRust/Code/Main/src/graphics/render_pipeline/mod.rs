@@ -761,6 +761,12 @@ pub struct RenderPipeline {
     /// Failed asset resolutions are local to this renderer; no global lock or
     /// cross-pipeline suppression of retries. Fresh instances start empty.
     failed_model_resolutions: pipeline_collect::FailedModelResolutions,
+    /// When `true` and `render_items` is non-empty, `execute` reuses the last
+    /// collected `render_items` without touching `native_draw_world` or `graphics_system`
+    /// (used while `SimWorker` owns the scene for a 30 Hz tick).
+    reuse_collected_items: bool,
+    #[cfg(feature = "game_client")]
+    last_tree_receipt: Option<game_client::terrain::TreeCpuDrawReceipt>,
     /// Enhanced sinking-wreck clocks and air sites owned by this renderer.
     sinking_hulls: crate::presentation_frame::SinkingHulls,
     debug_last_alive_objects: usize,
@@ -960,6 +966,8 @@ mod native_draw_source;
 #[cfg(feature = "game_client")]
 pub(crate) use native_draw_source::NativeDrawSource;
 pub(crate) mod native_draw_world;
+pub(crate) use native_draw_world::NativeDrawWorld;
+pub(crate) use pipeline_collect::FailedModelResolutions;
 pub(crate) mod native_pose_loan;
 pub(crate) use installed_draw_pose::NativeCameraPoseUnavailable;
 mod field_model;
