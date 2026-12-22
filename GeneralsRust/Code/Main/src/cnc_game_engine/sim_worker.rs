@@ -996,7 +996,25 @@ impl super::CnCGameEngine {
     /// ownership of `GameLogic` (and scene worlds), replay recorded effects,
     /// drain the lossless audio/event FIFO in exact tick order, and adopt the
     /// latest immutable `PublishedTick`.
+    pub(in crate::cnc_game_engine) fn sim_tick_due(&mut self, now: std::time::Instant) -> bool {
+        const STEP: std::time::Duration = std::time::Duration::from_nanos(33_333_333);
+        match self.next_sim_tick_at {
+            None => {
+                self.next_sim_tick_at = Some(now + STEP);
+                true
+            }
+            Some(deadline) if now >= deadline => {
+                // Fixed-deadline cadence locks logic_hz to 30 Hz without drift,
+                // while clamping at `now - STEP` prevents spiral-of-death bursts.
+                self.next_sim_tick_at = Some((deadline + STEP).max(now.checked_sub(STEP).unwrap_or(now)));
+                true
+            }
+            Some(_) => false,
+        }
+    }
+
     pub(in crate::cnc_game_engine) fn sync_sim_worker(&mut self) -> Result<bool, String> {
+        self.next_sim_tick_at = None;
         let _ = self.recover_sim_worker_logic()?;
         if let Some(batch) = self.pending_recorded_effects.take() {
             self.replay_recorded_effects(batch);
@@ -1119,7 +1137,6 @@ impl super::CnCGameEngine {
         };
         worker.submit_tick_and_publish(job)?;
         self.sim_worker_owns_scene = true;
-        self.last_sim_tick_submitted_at = Some(std::time::Instant::now());
         Ok(())
     }
 

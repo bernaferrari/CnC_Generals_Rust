@@ -953,7 +953,7 @@ impl CnCGameEngine {
             pending_recorded_effects: None,
             sim_worker_owns_scene: false,
             needs_scene_recollect: false,
-            last_sim_tick_submitted_at: None,
+            next_sim_tick_at: None,
             #[cfg(feature = "game_client")]
             last_prepared_particles: None,
             world_environment: Default::default(),

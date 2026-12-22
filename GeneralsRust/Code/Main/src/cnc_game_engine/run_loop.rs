@@ -1166,7 +1166,9 @@ impl CnCGameEngine {
             && !self.sim_worker_owns_scene
             && !self.sim_worker.as_ref().is_some_and(|w| w.is_in_flight())
         {
-            if self.needs_scene_recollect {
+            if self.needs_scene_recollect
+                || (self.fixed_logic_step.is_none() && !self.sim_tick_due(frame_started))
+            {
                 return Ok(HostFrameUpdate {
                     frame_started,
                     ww3d_elapsed: Duration::ZERO,

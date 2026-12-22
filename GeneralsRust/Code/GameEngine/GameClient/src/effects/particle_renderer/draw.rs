@@ -181,6 +181,7 @@ pub(super) struct ParticleViewBuffers {
     depth_binding: Option<(wgpu::Texture, wgpu::BindGroup)>,
     instance_buffer: Option<wgpu::Buffer>,
     upload_bytes: Vec<u8>,
+    last_instance_bytes: Vec<u8>,
     instance_ranges: Vec<Option<(std::ops::Range<u64>, FieldShader)>>,
     last_upload_bytes: Option<Box<[u8; std::mem::size_of::<ParticleViewUpload>()]>>,
     last_upload_lights_valid: bool,
@@ -216,6 +217,7 @@ impl ParticleViewBuffers {
             depth_binding: None,
             instance_buffer: None,
             upload_bytes: Vec::new(),
+            last_instance_bytes: Vec::new(),
             instance_ranges: Vec::new(),
             last_upload_bytes: None,
             last_upload_lights_valid: false,
@@ -325,6 +327,7 @@ impl ParticleViewBuffers {
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }));
+            self.last_instance_bytes.clear();
         }
         let bytes = &mut self.upload_bytes;
         bytes.reserve(usize::try_from(total).unwrap_or(0));
@@ -386,7 +389,10 @@ impl ParticleViewBuffers {
             return false;
         }
         if let Some(buffer) = self.instance_buffer.as_ref() {
-            queue.write_buffer(buffer, 0, bytes);
+            if self.last_instance_bytes != self.upload_bytes {
+                queue.write_buffer(buffer, 0, &self.upload_bytes);
+                std::mem::swap(&mut self.last_instance_bytes, &mut self.upload_bytes);
+            }
             true
         } else {
             false

@@ -1012,8 +1012,8 @@ pub struct CnCGameEngine {
     /// True right after a `SimWorker` tick lands, ensuring Main refreshes `render_items`
     /// and `last_prepared_particles` once before launching the next tick.
     pub(in crate::cnc_game_engine) needs_scene_recollect: bool,
-    /// Last time a 30 Hz `TickAndPublish` job was launched onto `SimWorker`.
-    pub(in crate::cnc_game_engine) last_sim_tick_submitted_at: Option<Instant>,
+    /// Fixed-deadline 30 Hz scheduler target for the next `TickAndPublish` job.
+    pub(in crate::cnc_game_engine) next_sim_tick_at: Option<Instant>,
     /// Cached particle snapshot reused across interpolated frames while `SimWorker`
     /// owns `ParticleSystemManager`.
     #[cfg(feature = "game_client")]
