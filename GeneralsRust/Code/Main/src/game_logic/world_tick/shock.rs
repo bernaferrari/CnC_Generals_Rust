@@ -94,7 +94,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         let mut carriers = Vec::new();
-        let lift_water = self.motion_rules.environment() && self.frame.is_multiple_of(6);
+        let lift_water = self.motion_rules.enhanced() && self.frame.is_multiple_of(6);
         let mut sprays = Vec::new();
         let mut any_stun_or_bounce = false;
         // Per-frame blocked bookkeeping residual (before new collide pairs).

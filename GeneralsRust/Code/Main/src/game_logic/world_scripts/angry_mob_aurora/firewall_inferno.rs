@@ -161,7 +161,7 @@ impl GameLogic {
         let frame = self.frame;
 
         for plan in plans {
-            if self.motion_rules.environment()
+            if self.motion_rules.enhanced()
                 && let Some((i, wall)) = self.fire_walls.active_walls().iter().enumerate().find(|(_, w)| w.id == plan.wall_id)
             {
                 let heat = generals_sim::firewall::HostFireWallRegistry::wall_damage_per_tick(wall.upgraded);
@@ -418,7 +418,7 @@ impl GameLogic {
         let frame = self.frame;
 
         for plan in plans {
-            if self.motion_rules.environment()
+            if self.motion_rules.enhanced()
                 && let Some(zone) = self.inferno_fire_zones.active_zones().iter().find(|z| z.id == plan.zone_id)
             {
                 self.heat_surface(zone.position, zone.radius, zone.damage_per_tick, plan.source_object);

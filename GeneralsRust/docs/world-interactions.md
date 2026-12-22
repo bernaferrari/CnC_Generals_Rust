@@ -4,9 +4,9 @@ A new vehicle should need a locomotor, a physical footprint and material data. I
 
 ## Choosing the rules
 
-Native launches use **Ambient** by default. Shoot the river with a flame weapon, then drive a boat through the rising mist. A wake pushes spray onto the bank. The damp ground releases less dust as vehicles cross it. The effects leave unit orders, vision, damage, movement and navigation under the original rules.
+Interactive physics is always active. Heat a river with a flame weapon and fly through the rising vapor to feel turbulence. A boat wake can extinguish a fire on the bank, and dense spray can screen a target. These interactions use the units’ existing stats and abilities. Particle detail and surface motion settings control presentation only.
 
-Use `-interactivephysics` to let the same air and ground affect gameplay, including aircraft turbulence, traction, spray extinguishing fires and vapor screening targets. Use `-classicmotion` for original motion without the new environmental simulation. Classic takes precedence if both switches are present. A native save restores its own rule set. The presentation settings are separate. Use full particle detail and enable surface motion to see all effects.
+Native saves store the active atmosphere directly. Archive version 2 is required. The original movement rules are available only to the comparison tests.
 
 ## How effects combine
 
@@ -123,7 +123,7 @@ WORLD_SCENARIO_UNITS=400 cargo test -p generals_main --features gpui-menu,networ
   -- world_scenarios_crowded_enhanced_tick_cost --ignored --nocapture
 ```
 
-Set `WORLD_SCENARIO_RULES=ambient` or `WORLD_SCENARIO_RULES=classic` to compare the same scene with the default Enhanced fixture, and `WORLD_SCENARIO_TICKS` to change the length (default 300). The synthetic map now has matching terrain, navigation and simulation bounds from 0 to 640. It uses a 40-unit partition cell by default. Set `WORLD_SCENARIO_CELL_SIZE=1` for an extreme visibility grid. Each run retains the full checksum at the native cadence.
+Set `WORLD_SCENARIO_RULES=classic` to compare the same scene with the default Enhanced fixture, and `WORLD_SCENARIO_TICKS` to change the length (default 300). The synthetic map now has matching terrain, navigation and simulation bounds from 0 to 640. It uses a 40-unit partition cell by default. Set `WORLD_SCENARIO_CELL_SIZE=1` for an extreme visibility grid. Each run retains the full checksum at the native cadence.
 
 The two sweep visitors in [PartitionManager](../Code/Main/src/game_logic/partition_manager.rs) share a live index. Local boxes read cell lists. Wider boxes scan sorted body bounds and check partial overlaps against actual occupied cells, since rotated hulls can leave empty corners. Only callers requiring distinct IDs in order pay for sorting local results.
 

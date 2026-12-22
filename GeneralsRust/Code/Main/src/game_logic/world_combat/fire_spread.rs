@@ -16,7 +16,7 @@ impl GameLogic {
         use generals_sim::airflow;
         use glam::Vec2;
 
-        if !self.motion_rules.environment() {
+        if !self.motion_rules.enhanced() {
             return Vec2::ZERO;
         }
         let mut flow = Vec2::ZERO;
@@ -571,7 +571,6 @@ End
             (40., true, MotionRules::Enhanced, false),
             (0., false, MotionRules::Enhanced, false),
             (40., false, MotionRules::Classic, false),
-            (40., false, MotionRules::Ambient, false),
         ] {
             let mut world = airflow_world();
             world.motion_rules = rules;
@@ -622,11 +621,11 @@ End
 
     #[cfg(feature = "game_client")]
     #[test]
-    fn ambient_hull_loss_publishes_exactly_one_completed_tick() {
+    fn interactive_hull_loss_publishes_exactly_one_completed_tick() {
         use crate::game_logic::Team;
         use generals_sim::world_rules::MotionRules;
         use glam::Vec3;
-        for mode in [MotionRules::Ambient, MotionRules::Classic] {
+        for mode in [MotionRules::Enhanced, MotionRules::Classic] {
             let mut world = airflow_world();
             world.motion_rules = mode;
             crate::game_logic::atmosphere::river(&mut world);
@@ -641,14 +640,14 @@ End
             assert!(world.apply_host_damage(id, 1000.).unwrap().0);
             assert!(world.surface_releases.is_empty());
             world.update();
-            assert_eq!(world.surface_releases.len(), mode.environment() as usize);
+            assert_eq!(world.surface_releases.len(), mode.enhanced() as usize);
             if let Some(release) = world.surface_releases.first() {
                 assert_eq!(release.at, at);
                 assert!(release.fuel > 0.);
             }
             env.observe_travel_tick(&world, 0);
             let count = env.transport.patches().len();
-            assert_eq!(count > 0, mode.environment());
+            assert_eq!(count > 0, mode.enhanced());
             env.observe_travel_tick(&world, 0);
             assert_eq!(env.transport.patches().len(), count);
             world.update();
@@ -657,12 +656,12 @@ End
     }
 
     #[test]
-    fn ambient_acoustic_path_delays_distant_cues_and_muffles_only_behind_cover() {
+    fn interactive_acoustic_path_delays_distant_cues_and_muffles_only_behind_cover() {
         use crate::game_logic::Team;
         use generals_sim::world_rules::MotionRules;
         use glam::Vec3;
         let mut world = airflow_world();
-        world.motion_rules = MotionRules::Ambient;
+        world.motion_rules = MotionRules::Enhanced;
         let from = Vec3::new(55., 0., 105.);
         let ear = Vec3::new(155., 3., 105.);
         assert!(world.acoustic_path(from, from + Vec3::X).is_none());
@@ -860,6 +859,8 @@ End
             let decoded =
                 crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
             let mut loaded = airflow_world();
+            // Comparison rules belong to the fixture, never to a live save.
+            loaded.motion_rules = rules;
             builder
                 .restore_from_snapshot(&decoded, &mut loaded)
                 .unwrap();

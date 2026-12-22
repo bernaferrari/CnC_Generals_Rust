@@ -148,17 +148,6 @@ impl Default for DrawableXferPersist {
     }
 }
 
-// Preserve the original two discriminants, including old Enhanced saves
-// without active air. Positional bincode cannot append an optional field.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-enum SavedMotion {
-    Classic,
-    #[default]
-    Enhanced,
-    EnhancedAir(generals_sim::environment::atmosphere::Atmosphere),
-    Ambient(generals_sim::environment::atmosphere::Atmosphere),
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorldRuntimeSnapshot {
     pub rank_level_limit: i32,
@@ -197,15 +186,15 @@ pub struct WorldRuntimeSnapshot {
     /// Script state once stored in a nested Xfer block. Serde owns it since schema 117.
     pub script_engine_tail: Option<ScriptContinuation>,
     pub side_scripts: Option<generals_sim::scripting::side_scripts::SideScriptContinuation>,
-    /// Rust-only movement rules fixed when the match started.
-    motion_rules: SavedMotion,
+    /// Active parcels and surface losses continue on the next simulation tick.
+    atmosphere: generals_sim::environment::atmosphere::Atmosphere,
 }
 
 impl Default for WorldRuntimeSnapshot {
     fn default() -> Self {
         Self {
             rank_level_limit: 1000,
-            motion_rules: Default::default(),
+            atmosphere: Default::default(),
             buildable_overrides: Vec::new(),
             show_behind_building_markers: true,
             draw_icon_ui: true,
@@ -372,15 +361,7 @@ fn capture_world_runtime_impl(
     let mut persist = WorldRuntimeSnapshot::default();
 
     persist.rank_level_limit = game_logic.rank_level_limit();
-    persist.motion_rules = if game_logic.motion_rules == generals_sim::world_rules::MotionRules::Ambient {
-        SavedMotion::Ambient(game_logic.atmosphere.clone())
-    } else if !game_logic.motion_rules.enhanced() {
-        SavedMotion::Classic
-    } else if game_logic.atmosphere.is_empty() {
-        SavedMotion::Enhanced
-    } else {
-        SavedMotion::EnhancedAir(game_logic.atmosphere.clone())
-    };
+    persist.atmosphere = game_logic.atmosphere.clone();
     persist.show_behind_building_markers = game_logic.show_behind_building_markers();
     persist.draw_icon_ui = game_logic.get_draw_icon_ui();
     persist.show_dynamic_lod = game_logic.show_dynamic_lod();
@@ -687,15 +668,11 @@ pub(super) fn apply_world_runtime(
             }
         }
     }
+    if !persist.atmosphere.valid() {
+        return Err(SaveLoadError::Corrupted("invalid atmospheric state".into()));
+    }
     game_logic.set_rank_level_limit(persist.rank_level_limit);
-    use generals_sim::world_rules::MotionRules;
-    (game_logic.motion_rules, game_logic.atmosphere) = match &persist.motion_rules {
-        SavedMotion::Classic => (MotionRules::Classic, Default::default()),
-        SavedMotion::Enhanced => (MotionRules::Enhanced, Default::default()),
-        SavedMotion::EnhancedAir(air) if air.valid() => (MotionRules::Enhanced, air.clone()),
-        SavedMotion::Ambient(air) if air.valid() => (MotionRules::Ambient, air.clone()),
-        SavedMotion::Ambient(_) | SavedMotion::EnhancedAir(_) => return Err(SaveLoadError::Corrupted("invalid atmospheric state".into())),
-    };
+    game_logic.atmosphere.clone_from(&persist.atmosphere);
     game_logic.set_draw_icon_ui(persist.draw_icon_ui);
     game_logic.set_show_behind_building_markers(persist.show_behind_building_markers);
     game_logic.set_show_dynamic_lod(persist.show_dynamic_lod);

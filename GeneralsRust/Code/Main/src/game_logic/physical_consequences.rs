@@ -42,7 +42,7 @@ impl GameLogic {
     /// Enhanced: remember which side of a structure lost `lost` health to a
     /// hit arriving from `from`.
     pub(crate) fn note_section_damage(&mut self, victim: ObjectId, from: Vec3, lost: f32) {
-        if !self.motion_rules.environment() || !(lost > 0.) || !from.is_finite() {
+        if !self.motion_rules.enhanced() || !(lost > 0.) || !from.is_finite() {
             return;
         }
         let Some(o) = self.objects.get_mut(&victim) else { return };

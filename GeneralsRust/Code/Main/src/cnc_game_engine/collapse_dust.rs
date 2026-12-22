@@ -42,11 +42,11 @@ impl CollapseDustTracker {
     /// nothing; a restart or older save forgets every cloud.
     pub(crate) fn observe(&mut self, frame: &PresentationFrame, world: &GameLogic) {
         let now = frame.frame.0;
-        if !world.motion_rules.environment() || self.last_frame.is_some_and(|last| now < last) {
+        if !world.motion_rules.enhanced() || self.last_frame.is_some_and(|last| now < last) {
             self.clouds.clear();
         }
         self.last_frame = Some(now);
-        if !world.motion_rules.environment() {
+        if !world.motion_rules.enhanced() {
             return;
         }
         self.clouds.retain(|c| now.wrapping_sub(c.start) < COLLAPSE_FRAMES);

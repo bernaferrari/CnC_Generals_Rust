@@ -109,7 +109,7 @@ impl FixedStepWorld for GameLogic {
             std::mem::swap(&mut self.surface_releases, &mut self.pending_releases);
             self.pending_releases.clear();
         }
-        if self.motion_rules.environment() {
+        if self.motion_rules.enhanced() {
             let rain = self.weather_state().rain_intensity();
             self.advance_atmosphere(frame, rain);
             if let Some(surface) = &mut self.ground_surface {

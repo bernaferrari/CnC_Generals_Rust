@@ -12,6 +12,7 @@ workspace = true
 [features]
 internal = []
 script_profiling = []
+test-motion-parity = []
 test-object-roster = []
 test-projectile-arena = []
 

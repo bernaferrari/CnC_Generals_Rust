@@ -967,7 +967,7 @@ impl SnapshotBuilder {
             .map_err(SaveLoadError::Serialization)?;
         let heights = match raw {
             Some(raw) => match &game_logic.ground_surface {
-                Some(surface) if game_logic.motion_rules.environment() => {
+                Some(surface) if game_logic.motion_rules.enhanced() => {
                     let cells = surface.cells().to_vec();
                     if surface.moisture.is_dry() {
                         TerrainHeightSnapshot::RawWithSurface(raw, cells)

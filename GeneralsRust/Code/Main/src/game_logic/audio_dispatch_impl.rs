@@ -517,7 +517,7 @@ pub(crate) struct AcousticPath {
 
 impl crate::game_logic::GameLogic {
     pub(crate) fn acoustic_path(&self, from: glam::Vec3, ear: glam::Vec3) -> Option<AcousticPath> {
-        if !self.motion_rules.environment() || !from.is_finite() || !ear.is_finite() {
+        if !self.motion_rules.enhanced() || !from.is_finite() || !ear.is_finite() {
             return None;
         }
         let distance = ear.distance(from);

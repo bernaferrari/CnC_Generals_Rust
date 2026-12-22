@@ -538,11 +538,6 @@ impl CnCGameEngine {
         game_logic.admit_historic_damage_limit(historic_damage_limit.frames);
         game_logic.admit_sell_percentage(sell_percentage.percentage);
         game_logic.admit_armor_definitions(armor_definition_seed);
-        game_logic.motion_rules = generals_sim::world_rules::MotionRules::for_launch(
-            command_line.has_option("classicmotion"),
-            command_line.has_option("interactivephysics"),
-        );
-        info!("World physics: {}", game_logic.motion_rules.as_str());
         game_logic
             .admit_terrain_definitions(terrain_definition_seed)
             .map_err(anyhow::Error::msg)?;

@@ -10,7 +10,7 @@ impl Object {
     ) -> (PhysicsTurningType, f32) {
         self.rotate_obj_around_loco_pivot_with_effects(
             goal,
-            self.maximum_towards_turn(dt, MotionRules::Classic),
+            self.maximum_towards_turn(dt, MotionRules::default()),
             0,
             &mut Default::default(),
         )
@@ -701,7 +701,7 @@ impl Object {
         };
         self.rotate_obj_around_loco_pivot_with_effects(
             desired,
-            self.maximum_towards_turn(dt, MotionRules::Classic),
+            self.maximum_towards_turn(dt, MotionRules::default()),
             frame,
             effects,
         );

@@ -77,7 +77,7 @@ impl SurfaceDrawInputs {
         }
         self.rain = world
             .motion_rules
-            .environment()
+            .enhanced()
             .then(|| world.weather_state().rain_intensity());
     }
 }
@@ -193,7 +193,7 @@ impl WorldEnvironment {
     /// Runs after each completed native step, including steps without a draw.
     #[cfg(feature = "game_client")]
     pub(crate) fn observe_travel_tick(&mut self, world: &crate::game_logic::GameLogic, player: u32) {
-        if self.field.is_empty() || !world.motion_rules.environment() || self.last_frame == Some(world.frame) || self.travel.tick == Some(world.frame) {
+        if self.field.is_empty() || !world.motion_rules.enhanced() || self.last_frame == Some(world.frame) || self.travel.tick == Some(world.frame) {
             return;
         }
         self.reconcile_floors(world);
@@ -390,7 +390,7 @@ impl WorldEnvironment {
         self.field.set_weather(wind, 0.);
         // Rain has already advanced on the world clock, including unseen ticks.
         let moisture = world.ground_surface.as_ref()
-            .filter(|_| world.motion_rules.environment())
+            .filter(|_| world.motion_rules.enhanced())
             .map(|surface| surface.moisture)
             .unwrap_or_default();
         // All four interactions, heat and collapse were already deposited.
@@ -446,7 +446,7 @@ impl WorldEnvironment {
     pub(crate) fn observe_scorches(&mut self, marks: &[game_client::terrain::ScorchMark], world: &crate::game_logic::GameLogic) {
         // Enhanced native impacts are delivered before decal de-duplication.
         // The renderer only supplies the cold history on initial adoption.
-        if world.motion_rules.environment() && self.seen_scorch.is_some() && self.travel.tick.is_some() {
+        if world.motion_rules.enhanced() && self.seen_scorch.is_some() && self.travel.tick.is_some() {
             return;
         }
         let previous = self.seen_scorch;

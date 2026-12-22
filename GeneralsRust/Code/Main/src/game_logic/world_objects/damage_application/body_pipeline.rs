@@ -299,7 +299,7 @@ impl GameLogic {
         #[cfg(feature = "game_client")]
         if destroyed
             && hp_lost > 0.
-            && self.motion_rules.environment()
+            && self.motion_rules.enhanced()
             && !context.is_kill()
             && let Some(body) = self.objects.get(&victim_id)
             && let Some(release) = body.surface_release()

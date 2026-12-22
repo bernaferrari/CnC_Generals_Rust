@@ -163,7 +163,7 @@ fn save_and_reload(world: &GameLogic) -> GameLogic {
     let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = self::world();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
-    assert_eq!(restored.motion_rules, MotionRules::Enhanced, "the rules travel with the save");
+    assert!(restored.motion_rules.enhanced());
     restored
 }
 
@@ -439,8 +439,8 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
     const EXTENT: f32 = 640.;
 
     let mut w = world();
-    if let Ok(token) = std::env::var("WORLD_SCENARIO_RULES") {
-        w.motion_rules = MotionRules::parse(&token).expect("unknown WORLD_SCENARIO_RULES");
+    if std::env::var("WORLD_SCENARIO_RULES").is_ok_and(|r| r.eq_ignore_ascii_case("classic")) {
+        w.motion_rules = MotionRules::Classic;
     }
     // A bare world has no GameData and clamps zero to a one-unit
     // visibility grid. Keep that stress case available explicitly.

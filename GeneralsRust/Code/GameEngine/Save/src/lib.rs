@@ -72,10 +72,10 @@ pub mod codec {
 pub const SAVE_MAGIC: &[u8; 8] = b"GZHRSAV\0";
 
 /// Single archive format & schema version written in the outer frame header.
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 
 /// Oldest archive format version accepted by [`decode_versioned`].
-pub const MIN_SUPPORTED_FORMAT_VERSION: u32 = 1;
+pub const MIN_SUPPORTED_FORMAT_VERSION: u32 = FORMAT_VERSION;
 
 /// Parsed outer header of a `GZHRSAV\0` archive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -379,7 +379,7 @@ mod tests {
 
     #[test]
     fn rejects_unsupported_format_version_before_decompressing() {
-        for bad_version in [0_u32, FORMAT_VERSION + 1, u32::MAX] {
+        for bad_version in [0_u32, FORMAT_VERSION - 1, FORMAT_VERSION + 1, u32::MAX] {
             let framed = frame_compressed_with_version(bad_version, 4, b"junk");
             assert!(matches!(
                 decode::<Fixture>(&framed),

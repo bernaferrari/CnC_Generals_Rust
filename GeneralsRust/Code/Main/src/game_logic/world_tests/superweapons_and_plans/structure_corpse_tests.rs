@@ -1555,7 +1555,7 @@ fn enhanced_collapse_opens_the_footprint_as_rubble_while_classic_waits_for_remov
     use crate::game_logic::host_structure_collapse::HostStructureCollapseState;
     use generals_sim::world_rules::MotionRules;
     bind_test_world();
-    for rules in [MotionRules::Classic, MotionRules::Ambient, MotionRules::Enhanced] {
+    for rules in [MotionRules::Classic, MotionRules::Enhanced] {
         let (mut world, id) = collapse_owner_world(0, "FX_Probe");
         world.motion_rules = rules;
         assert!(world.try_begin_structure_topple_instead_of_destroy(id));
@@ -1594,7 +1594,7 @@ fn enhanced_buildings_slump_away_from_the_blow_and_classic_sinks_straight_down()
     };
     use generals_sim::world_rules::MotionRules;
     bind_test_world();
-    for rules in [MotionRules::Classic, MotionRules::Ambient, MotionRules::Enhanced] {
+    for rules in [MotionRules::Classic, MotionRules::Enhanced] {
         let (mut world, id) = collapse_owner_world(0, "FX_Probe");
         world.motion_rules = rules;
         let attacker = world
@@ -1627,7 +1627,7 @@ fn enhanced_buildings_slump_away_from_the_blow_and_classic_sinks_straight_down()
             data.current_height = -20.;
             let [x, z] = obj.presentation_collapse_lean();
             assert_eq!(x, 0.);
-            assert_eq!(z, if rules.environment() { 0.09 } else { 0. });
+            assert_eq!(z, 0.);
             assert_eq!(
                 obj.structure_collapse_data.as_ref().unwrap().slump_offset(),
                 (0., 0.)

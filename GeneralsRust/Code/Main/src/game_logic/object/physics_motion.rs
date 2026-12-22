@@ -926,7 +926,7 @@ impl Object {
     /// C++ `moveTowardsPositionWheels` (Locomotor.cpp:1283-1286): floor is
     /// damage-condition `maxSpeed/4`, not the already-reduced desiredSpeed.
     pub fn wheeled_turn_speed_floor(&self) -> f32 {
-        self.wheeled_turn_speed_floor_for(generals_sim::world_rules::MotionRules::Classic)
+        self.wheeled_turn_speed_floor_for(generals_sim::world_rules::MotionRules::default())
     }
 
     pub(crate) fn wheeled_turn_speed_floor_for(

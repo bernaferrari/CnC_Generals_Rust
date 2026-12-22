@@ -176,7 +176,7 @@ impl GameLogic {
         at: Vec3,
         source: Pickup,
     ) -> Option<Spray> {
-        if !self.motion_rules.environment() || !at.is_finite() {
+        if !self.motion_rules.enhanced() || !at.is_finite() {
             return None;
         }
         let level = terrain.regions().water_height_at_location(at.x, at.z)?;
@@ -311,7 +311,7 @@ impl GameLogic {
         owner: ObjectId,
     ) -> Option<f32> {
         use super::combat::DamageType::*;
-        if !self.motion_rules.environment() {
+        if !self.motion_rules.enhanced() {
             return None;
         }
         let explosive = matches!(
@@ -343,8 +343,7 @@ impl GameLogic {
         if kind == Flame {
             self.heat_surface(origin, reach, damage, owner);
         }
-        // Tree toppling and physical impulses belong to interactive rules.
-        pressure.filter(|_| self.motion_rules.enhanced())
+        pressure
     }
 
     pub(super) fn push_air(
@@ -383,7 +382,7 @@ impl GameLogic {
         owner: ObjectId,
         band: std::ops::Range<f32>,
     ) {
-        if !self.motion_rules.environment()
+        if !self.motion_rules.enhanced()
             || !source.is_finite()
             || !amount.is_finite()
             || !radius.is_finite()
@@ -501,22 +500,21 @@ mod tests {
     use generals_sim::world_rules::MotionRules;
 
     #[test]
-    fn ambient_air_round_trips_without_affecting_combat_or_classic_crc() {
+    fn default_world_applies_shock_and_spray_and_restores_live_air() {
         use crate::game_logic::combat::DamageType;
         let mut game = GameLogic::new();
         let mut loaded = GameLogic::new();
         river(&mut game);
         river(&mut loaded);
-        game.motion_rules = MotionRules::Classic;
+        assert!(game.motion_rules.enhanced());
         let before = game.logic_crc();
-        game.motion_rules = MotionRules::Ambient;
         let at = Vec3::new(105., 20., 105.);
         assert_eq!(
             game.apply_air_impact(at, 10., DamageType::Explosive, 80., 10., ObjectId(11)),
-            None
+            Some(10.)
         );
         assert!(!game.atmosphere.parcels().is_empty());
-        assert!(!game.spray_reaches_fire(at + Vec3::Y, ObjectId(7)));
+        assert!(game.spray_reaches_fire(at + Vec3::Y, ObjectId(7)));
         game.heat_surface(at, 10., 36., ObjectId(12));
         assert!(
             game.atmosphere
@@ -524,13 +522,13 @@ mod tests {
                 .iter()
                 .any(|p| p.heat > 0. && p.vapor > 0.)
         );
-        assert_eq!(game.logic_crc(), before);
+        assert_ne!(game.logic_crc(), before);
         let builder = crate::save_load::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&game).unwrap();
         let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         builder.restore_from_snapshot(&decoded, &mut loaded).unwrap();
-        assert_eq!(loaded.motion_rules, MotionRules::Ambient);
+        assert!(loaded.motion_rules.enhanced());
         assert_eq!(loaded.atmosphere, game.atmosphere);
     }
 
