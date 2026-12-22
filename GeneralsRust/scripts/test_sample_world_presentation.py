@@ -120,6 +120,19 @@ class BattleWindowTest(unittest.TestCase):
 
 
 class MatchedBuildTest(unittest.TestCase):
+    def test_settling_preserves_spawn_tick_and_requires_a_timed_interval(self):
+        from sample_world_presentation import main
+        argv = ["sample", "--extreme-crowd", "--settle-ticks", "4"]
+        with patch("sample_world_presentation.run_once", return_value={}) as run, patch("builtins.print"):
+            with patch("sys.argv", argv + ["--end-tick", "29"]):
+                main()
+            args = run.call_args.args[0]
+            self.assertEqual((args.warmup, args.settle_ticks), (24, 4))
+            with patch("sys.argv", argv + ["--end-tick", "28"]), patch("sys.stderr"):
+                with self.assertRaises(SystemExit):
+                    main()
+
+
     def test_alternates_same_path_and_checks_simulation(self):
         import argparse
         import tempfile
@@ -132,6 +145,7 @@ class MatchedBuildTest(unittest.TestCase):
             paths.append(args.binary)
             seen.append(args.binary.read_text())
             self.assertTrue(args.require_visible)
+            self.assertEqual(args.require_worker, seen[-1] == "B")
             return {"ticks": [25, 60], "render_size": "3840x2160", "fps": 30,
                     "camera_targets": ["1,2,3", "1,2,3"],
                     "crowd_digests": {"30": "same", "60": "same"}}
@@ -140,7 +154,7 @@ class MatchedBuildTest(unittest.TestCase):
             a, b = Path(tmp) / "a", Path(tmp) / "b"
             a.write_text("A")
             b.write_text("B")
-            args = argparse.Namespace(baseline=a, binary=b, repeats=2, end_tick=60, pan=False)
+            args = argparse.Namespace(baseline=a, binary=b, repeats=2, end_tick=60, pan=False, require_worker=True)
             with patch("sample_world_presentation.run_once", side_effect=trial):
                 result = compare_builds(args)
             self.assertEqual(result["digest_verification"]["matched_ticks"], [30, 60])

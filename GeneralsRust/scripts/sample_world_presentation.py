@@ -716,7 +716,11 @@ def run_once(args):
                 if log:
                     # Use a separate reader so sampling never seeks the child's output descriptor.
                     offset = timing_log.stat().st_size
-                report = sample(process, directory, args.seconds, args.warmup, states, args.memory,
+                # An interpolated frame can still show the pre-spawn camera
+                # immediately after admission. Use the same tick range on both
+                # builds without changing when the fixture issues its orders.
+                report = sample(process, directory, args.seconds, args.warmup + args.settle_ticks,
+                                states, args.memory,
                                 args.pan, args.limit, args.end_tick, require_visible=args.require_visible)
                 if args.crowd and not report.get("crowd_digests"):
                     tick, digest = request_crowd_digest(process, directory)
@@ -854,6 +858,8 @@ def main():
     parser.add_argument("--end-tick", type=int,
                         help="Compare the same battle phase across builds, using --seconds as a timeout")
     parser.add_argument("--warmup", type=int, help="first eligible game tick (24 for extreme, 300 otherwise)")
+    parser.add_argument("--settle-ticks", type=int, default=0,
+                        help="wait this many ticks after fixture admission before timing")
     parser.add_argument("--surface", type=int, choices=[0, 1, 2], default=2)
     parser.add_argument("--particles", type=int, choices=[0, 1, 2], default=2)
     maps = parser.add_mutually_exclusive_group()
@@ -929,8 +935,10 @@ def main():
         parser.error("capture must name a new file in an existing directory")
     if args.seconds < 1 or args.warmup < 0:
         parser.error("duration must be positive and warmup nonnegative")
-    if args.end_tick is not None and (args.end_tick <= args.warmup or not args.scene):
-        parser.error("--end-tick requires a skirmish map and a tick after warmup")
+    if args.settle_ticks < 0 or (args.settle_ticks and not args.crowd):
+        parser.error("--settle-ticks needs a crowd fixture and a nonnegative tick count")
+    if args.end_tick is not None and (args.end_tick <= args.warmup + args.settle_ticks or not args.scene):
+        parser.error("--end-tick requires a skirmish map and a tick after warmup and settling")
     if args.baseline:
         if not args.crowd or not args.end_tick or args.capture:
             parser.error("--baseline needs a crowd scenario and --end-tick, without --capture")
