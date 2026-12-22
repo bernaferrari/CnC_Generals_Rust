@@ -114,8 +114,13 @@ impl GameLogic {
                 }
                 crc.write_u32(self.atmosphere.parcels().len() as u32);
                 for p in self.atmosphere.parcels() {
-                    for v in p.center.to_array().into_iter().chain(p.velocity.to_array())
-                        .chain([p.radius, p.heat, p.vapor]) {
+                    for v in p
+                        .center
+                        .to_array()
+                        .into_iter()
+                        .chain(p.velocity.to_array())
+                        .chain([p.radius, p.heat, p.vapor, p.smoke])
+                    {
                         crc.write_u32(v.to_bits());
                     }
                     crc.write_u32(p.ceiling.map_or(u32::MAX, f32::to_bits));

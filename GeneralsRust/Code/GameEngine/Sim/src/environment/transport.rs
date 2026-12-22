@@ -218,7 +218,10 @@ impl Transport {
                 let drop = (r * (0.08 + 0.26 * layer)).clamp(1., 10.);
                 self.put(Patch {
                     at: at + Vec3::Y * drop,
-                    velocity: bias * speed * (0.035 + 0.075 * layer),
+                    // Opposing pieces carry equal lateral impulse. The total
+                    // still follows the failed support, without a rigid stack.
+                    velocity: bias * speed * (0.035 + 0.075 * layer)
+                        + bias.perp() * (ray.x * speed * 0.092),
                     load: Load::Falling(event.material, -speed * (0.36 - 0.22 * layer)),
                     ..p
                 });
@@ -331,7 +334,12 @@ impl Transport {
                         let floor = bed(hit);
                         let contact = field.level(hit, floor);
                         if contact.water {
-                            field.wave(hit, p.velocity * 0.28);
+                            let strength = p.radius
+                                * p.amount
+                                * m.props().density.sqrt()
+                                * (vy.abs() + p.velocity.length())
+                                * 0.018;
+                            field.splash(hit, p.velocity * 0.28, strength);
                             p.at = end.with_y(contact.height);
                             p.load = Load::Fragment(m);
                             p.age = 0.;
@@ -393,17 +401,36 @@ impl Transport {
                 if p.amount <= 0.002 || p.age >= 24. {
                     return false;
                 }
-                let next = xy + STEP * p.velocity;
-                let there = field.level(next, bed(next));
+                let mut next = xy + STEP * p.velocity;
+                let mut there = field.level(next, bed(next));
+                // Fast crests can cross a narrow spit in one tick. Only
+                // subdivide long strides and wet-to-dry interfaces.
+                if p.load == Load::Crest && here.water {
+                    let mut wet = xy;
+                    if next.distance_squared(xy) > 9. || !there.water {
+                        for _ in 0..2 {
+                            let mid = wet.lerp(next, 0.5);
+                            let level = field.level(mid, bed(mid));
+                            if !level.water {
+                                next = mid;
+                                there = level;
+                            } else if !there.water {
+                                wet = mid;
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                }
                 let end = Vec3::new(next.x, there.height, next.y);
-                let blocked = !clear(p.at.with_y(here.height + 1.), end + Vec3::Y)
-                    || (here.water && !there.water)
-                    || there.height > here.height + 0.65;
+                let open = clear(p.at.with_y(here.height + 1.), end + Vec3::Y);
+                let blocked =
+                    !open || (here.water && !there.water) || there.height > here.height + 0.65;
                 if blocked {
                     if p.load == Load::Crest
                         && !there.water
                         && there.height - here.height < 5.
-                        && clear(p.at.with_y(here.height + 1.), end + Vec3::Y)
+                        && open
                     {
                         field.wet(next, p.amount * 0.16);
                     }
@@ -451,6 +478,26 @@ mod tests {
         }
     }
     #[test]
+    fn fast_crest_reflects_off_a_spit_between_two_wet_samples() {
+        let mut t = Transport::default();
+        let mut field = Ground::default();
+        t.displace(Vec3::ZERO, 12., 2.);
+        t.advance(
+            STEP,
+            &mut field,
+            0.,
+            Vec2::ZERO,
+            |p| Bed {
+                height: 0.,
+                water: !(1.5..4.).contains(&p.x),
+            },
+            |_, _| true,
+            |_| 0.,
+        );
+        let front = &t.patches()[0];
+        assert!(front.at.x < 1.5 && front.velocity.x < 0.);
+    }
+    #[test]
     fn facade_descends_stops_at_walls_and_lands_on_the_actual_surface() {
         let mut field = Ground::default();
         let mut t = Transport::default();
@@ -475,6 +522,8 @@ mod tests {
             );
         };
         let initial = t.patches().to_vec();
+        assert!(initial.iter().any(|p| p.velocity.y.abs() > 0.1));
+        assert!(initial.iter().map(|p| p.velocity.y).sum::<f32>().abs() < 0.001);
         step(&mut t, &mut field);
         assert!(field.is_empty() && t.valid());
         for (old, new) in initial.iter().zip(t.patches()) {

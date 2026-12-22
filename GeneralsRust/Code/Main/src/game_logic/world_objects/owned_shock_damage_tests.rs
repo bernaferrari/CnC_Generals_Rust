@@ -424,6 +424,12 @@ fn facade_sheds_once_per_damage_band_and_balanced_support_settles_vertically() {
         (reach - 1.1).abs() < 0.01 && pieces[0].velocity.x > 0.,
         "{reach}"
     );
+    let wall = world.objects.get_mut(&shelter).unwrap();
+    wall.health.current = wall.health.maximum * 0.4;
+    let [lean, lateral] = wall.presentation_collapse_lean();
+    assert!(lean > 0. && lateral.abs() < 0.0001);
+    wall.health.current = wall.health.maximum;
+    assert_eq!(wall.presentation_collapse_lean(), [0., 0.]);
     assert_eq!(weakened_side(&[5., 5., 0., 0.]), None);
     let diagonal = weakened_side(&[4., 0., 4., 0.]).unwrap();
     assert!(diagonal[0] > 0.7 && diagonal[1] > 0.7);

@@ -1164,6 +1164,7 @@ fn vapor_screen_interrupts_guidance_without_losing_the_missile_or_victim() {
     missile.flight = Some(HostProjectileFlight::Missile(HostMissileFlight::default()));
     owner.combat_system.projectiles.insert_fixture(id, missile);
     owner.atmosphere.emit(Parcel {
+        smoke: 0.,
         center: Vec3::new(500., 2., 0.), radius: 18., heat: 1., vapor: 1.,
         velocity: Vec3::ZERO, ceiling: None,
     });

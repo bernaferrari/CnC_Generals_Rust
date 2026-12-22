@@ -6,7 +6,7 @@ A new vehicle should need a locomotor, a physical footprint and material data. I
 
 Interactive physics is always active. Heat a river with a flame weapon and fly through the rising vapor to feel turbulence. A boat wake can extinguish a fire on the bank, and dense spray can screen a target. These interactions use the units’ existing stats and abilities. Particle detail and surface motion settings control presentation only.
 
-Native archive version 7 stores tree heat, directional scorch, branch loss, ignition, airborne embers, moving pressure fronts, airborne parcels, surface water losses, material transport, ground cells and material carried by bodies. Earlier archives are rejected. The original movement rules are available only to comparison tests.
+Native archive version 8 stores suspended soot, tree heat, directional scorch, branch loss, ignition, airborne embers, moving pressure fronts, airborne parcels, surface water losses, material transport, ground cells and material carried by bodies. Earlier archives are rejected. The original movement rules are available only to comparison tests.
 
 ## How effects combine
 
@@ -21,6 +21,16 @@ Heat arriving from one side darkens that side of a tree first. Opposing hot plum
 A hot surface can give up part of its ember supply to the wind. Airborne embers can cross a road, strike a wall, drown or kindle dry fuel. They share the transport budget with waves and debris. At most eight launch per sampling pass, and small fragments and sparks stop entering once the pool is half full.
 
 Buildings record actual health loss before death callbacks. A damaged face sheds material as it crosses 15%, 35% and 60% of total health in cumulative losses. Adjacent failures pull the collapse diagonally. Balanced support loss lets it settle vertically. Soil exposure and char come from the same saved ground cells as craters, rubble and consumed vegetation. Smoke and suspended sediment clear with the surface simulation.
+
+## From a physical contact to a visible surface
+
+A moving chassis presses dry soil down. Pressure depends on supported mass, contact size, speed and porosity. A dry rut can sleep between contacts. Rain wakes depressions, fills them and gradually loosens saturated soil. A vehicle entering shallow water transfers horizontal momentum, stirs sediment and carries some water and dirt onto the next surface. A direct overrun can still crush a wreck. A glancing hit can push it aside through the same contact solver used for other loose objects.
+
+[Terrain](../Code/GameEngine/GameClient/src/shaders/terrain.wgsl) and [roads](../Code/GameEngine/GameClient/src/shaders/road.wgsl) read the same ground samples. Each sample carries heat, moisture, disturbance and scorch. Wear thins the grass at a dirt boundary. Mud collects in wet depressions, and hot black patches cool into uneven ash. Water uses the disturbance channel for broken surface reflections and foam. Bridges bind neutral ground so the water below cannot stain the deck. Roads reuse the terrain buffer and their existing draw pass.
+
+Fire transfers some of its ground smoke to rising air. Soot and vapor share a velocity and contribute to opacity, but only vapor can return as rain. The air step tests a moving parcel against building hulls and probes individual axes when blocked. A wall can separate two plumes even inside one bin. Nearby hot parcels entrain each other through open space, with up to twelve earlier neighbors considered per parcel. Powered wash dilutes the smoke it crosses.
+
+A failing building leans toward its weakened support as health falls below 65%. Repairs reduce that lean. Falling pieces retain a shared forward impulse with opposing lateral motion. A tree leaves a jagged socket fixed at the root. Its descending crown can strike water and release both spray and a moving crest. Fast crests sample the middle of their stride and refine a shoreline crossing locally. Very narrow features can still fall between probes.
 
 ## Beam impacts and changing routes
 

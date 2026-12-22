@@ -290,7 +290,10 @@ impl GameLogic {
     }
 
     pub(super) fn advance_landscape(&mut self, frame: u32, rain: f32) {
-        if !frame.is_multiple_of(3) || self.landscape.is_empty() {
+        if !frame.is_multiple_of(3)
+            || (self.landscape.transport.patches().is_empty()
+                && !self.landscape.ground.needs_step(rain))
+        {
             return;
         }
         let wind = self.prevailing_wind(frame);
@@ -355,7 +358,10 @@ impl GameLogic {
                 }
             }
             for (at, gust) in transfers {
-                land.ground.wave(at, gust * 0.18);
+                let cell = land.ground.sample(at);
+                if cell.water > 0.01 || cell.material == Material::Water {
+                    land.ground.wave(at, gust * 0.18);
+                }
                 land.ground.gust(at, gust);
             }
         }
@@ -403,6 +409,7 @@ impl GameLogic {
                     return;
                 }
                 plumes.push(Parcel {
+                    smoke: 0.,
                     center: pos,
                     velocity: Vec3::Y * 8.,
                     radius: 14.,
@@ -424,19 +431,20 @@ impl GameLogic {
             },
             |point| Atmosphere::sample(self.atmosphere.parcels(), point).0,
         );
+        let mut air = std::mem::take(&mut self.atmosphere);
         for mut plume in plumes {
             let at = plume.center;
+            plume.smoke = land.ground.loft_smoke(at.xz());
             let b = bed(&terrain, at.xz());
             if b.water && plume.heat > 0. {
                 let depth = b.height - terrain.get_ground_height(at.x, at.z, None);
-                let vapor =
-                    self.atmosphere
-                        .evaporate(at.with_y(b.height + 0.5), true, depth, plume.heat);
+                let vapor = air.evaporate(at.with_y(b.height + 0.5), true, depth, plume.heat);
                 plume.heat -= vapor;
                 plume.vapor += vapor;
             }
-            self.atmosphere.emit(plume);
+            air.emit_connected(plume, |a, b| self.transport_clear(a, b));
         }
+        self.atmosphere = air;
         self.surface_work = work;
         self.landscape = land;
     }
@@ -485,11 +493,15 @@ impl GameLogic {
         let mut bridge_weights = std::collections::BTreeMap::<u8, f32>::new();
         let terrain_owner = self.world_services.terrain().clone();
         let terrain = crate::read_or_recover(&terrain_owner);
-        let charged = self
-            .landscape
-            .ground
-            .iter()
-            .any(|(_, cell)| cell.charge > 0.025);
+        let mut charged = false;
+        let mut warm = !self.atmosphere.parcels().is_empty();
+        for (_, cell) in self.landscape.ground.iter() {
+            charged |= cell.charge > 0.025;
+            warm |= cell.heat > 0.03 || cell.embers > 0.05;
+            if warm && charged {
+                break;
+            }
+        }
         let rain = self.weather_state().rain_intensity();
         let ground = &self.landscape.ground;
         for o in self.objects.registered_values() {
@@ -544,7 +556,7 @@ impl GameLogic {
                 && !o.is_kind_of(KindOf::Structure)
                 && !o.is_kind_of(KindOf::Vehicle);
             let plant_heat =
-                if plant && (!ground.is_empty() || !self.atmosphere.parcels().is_empty()) {
+                if plant && warm {
                     let height = super::partition_geometry::max_height_above(o.geometry_info());
                     let (incident, wet, _) =
                         self.foliage_exposure(at, at + Vec3::Y * (height * 0.5), rain);
@@ -569,20 +581,31 @@ impl GameLogic {
                 .get(&o.id.0)
                 .copied()
                 .unwrap_or_default();
+            let active = cell.carries_material() || coating != Default::default();
+            let rolling = moving && o.road_chassis();
+            if !active && !hot && !rolling && plant_heat <= SINGE_HEAT && !(rain > 0.1 && charged) {
+                continue;
+            }
             let (substrate, moisture) = self
                 .ground_surface
                 .as_ref()
                 .and_then(|s| s.ground_at(p.x, p.y))
                 .unwrap_or_default();
-            let active = cell.carries_material() || coating != Default::default();
-            if active || hot || (moving && o.road_chassis() && (moisture > 0.12 || rain > 0.1)) {
+            if active || hot || rolling {
                 let base = bed(&terrain, p);
-                if at.y <= base.height.max(cell.height) + 8. {
+                if at.y <= base.height.max(cell.height) + 8.
+                    && (active
+                        || hot
+                        || base.water
+                        || substrate.props().porosity > 0.1
+                        || moisture > 0.12)
+                {
                     let radius = o.geometry_info().bounding_circle_radius().max(1.);
                     contacts.push((
                         o.id,
                         Contact {
                             at: p,
+                            bed_height: base.height,
                             speed: speed.length(),
                             load: (o.physics_get_mass() / radius.powi(2))
                                 .sqrt()
@@ -594,7 +617,7 @@ impl GameLogic {
                             burning: hot,
                             fixed,
                         },
-                        (base.height, cell.ice),
+                        (base.height, cell.ice, speed),
                     ));
                 }
             }
@@ -689,8 +712,20 @@ impl GameLogic {
         // Exchange in stable order after freezing all exposure samples.
         contacts.sort_unstable_by_key(|(id, _, _)| id.0);
         let mut cue = None;
-        for (id, hit, (height, ice)) in contacts {
+        for (id, hit, (height, ice, velocity)) in contacts {
+            let wet = hit.river || self.landscape.ground.sample(hit.at).water > 0.12;
             let steam = self.landscape.contact(id.0, hit);
+            if wet
+                && !hit.fixed
+                && hit.speed > 2.
+                && ice < 0.16
+                && self.objects.get(&id).is_some_and(|o| o.road_chassis())
+            {
+                let wake = velocity.clamp_length_max(45.) * hit.load * 0.08;
+                self.landscape
+                    .ground
+                    .splash(hit.at, wake, wake.length() * 0.13);
+            }
             if ice >= 0.16 && self.landscape.ground.sample(hit.at).ice < 0.16 {
                 cue = Some(("AvalancheCrack", Vec3::new(hit.at.x, height, hit.at.y)));
             }
@@ -703,14 +738,17 @@ impl GameLogic {
                     .pathfinding_system
                     .grid
                     .air_contact(&terrain, pos, None);
-                self.atmosphere.emit(Parcel {
+                let mut air = std::mem::take(&mut self.atmosphere);
+                air.emit_connected(Parcel {
+                    smoke: 0.,
                     center: pos,
                     velocity: Vec3::Y * 7.,
                     radius: 10.,
                     heat: steam * 0.3,
                     vapor: steam * 4.,
                     ceiling: floor.ceiling,
-                });
+                }, |a, b| self.transport_clear(a, b));
+                self.atmosphere = air;
             }
         }
         drop(terrain);

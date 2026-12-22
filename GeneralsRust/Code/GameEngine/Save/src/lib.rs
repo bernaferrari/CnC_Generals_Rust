@@ -72,7 +72,7 @@ pub mod codec {
 pub const SAVE_MAGIC: &[u8; 8] = b"GZHRSAV\0";
 
 /// Single archive format & schema version written in the outer frame header.
-pub const FORMAT_VERSION: u32 = 7;
+pub const FORMAT_VERSION: u32 = 8;
 
 /// Oldest archive format version accepted by [`decode_versioned`].
 pub const MIN_SUPPORTED_FORMAT_VERSION: u32 = FORMAT_VERSION;

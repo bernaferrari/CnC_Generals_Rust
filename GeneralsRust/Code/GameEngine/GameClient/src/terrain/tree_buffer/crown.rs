@@ -5,7 +5,7 @@ use super::{TreeTypeMesh, Vec2, Vec3};
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Crown {
     pub mesh: TreeTypeMesh,
-    // Wood stays intact. Leaf edges lose area faster than the inner shoots.
+    // Negative weights mark anchored wood. Positive weights control leaf loss.
     pub tips: Vec<f32>,
 }
 
@@ -165,6 +165,36 @@ impl Crown {
             let r = out.vertex(joint + Vec3::Z * width * 1.6, uv, 0.);
             let s = out.vertex(end, uv.lerp(bark[2], 0.8), 0.);
             out.mesh.polygons.extend([[p, q, s], [q, r, s], [r, p, s]]);
+        }
+        // A fractured socket stays planted as the stem rotates away. Share
+        // the bark atlas and the existing optional detail budget.
+        let anchor = out
+            .stem_at(src, base + height * 0.02)
+            .unwrap_or(point(foot));
+        let radius = (point(foot) - anchor)
+            .truncate()
+            .length()
+            .clamp(height * 0.013, height * 0.04);
+        let start = out.mesh.positions.len() as u16;
+        for i in 0..4 {
+            let axis = Vec2::from_angle(i as f32 * std::f32::consts::FRAC_PI_2 + 0.28);
+            let socket = anchor.truncate() + axis * radius * 1.28;
+            let split = anchor.truncate() + axis * radius * 0.8;
+            let y = [0.065, 0.119, 0.046, 0.088][i];
+            out.vertex(socket.extend(base), bark[i % 3], -1.);
+            out.vertex(
+                split.extend(base + height * y),
+                uv.lerp(bark[(i + 1) % 3], 0.68),
+                -1.,
+            );
+        }
+        let cap = out.vertex(anchor.truncate().extend(base + height * 0.043), uv, -1.);
+        for i in 0..4 {
+            let l = start + 2 * i;
+            let r = start + 2 * ((i + 1) % 4);
+            out.mesh
+                .polygons
+                .extend([[l, r, l + 1], [l + 1, r, r + 1], [l + 1, r + 1, cap]]);
         }
         Some(out)
     }

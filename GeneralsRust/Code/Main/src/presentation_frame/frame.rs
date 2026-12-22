@@ -574,7 +574,10 @@ impl PresentationFrame {
     #[cfg(feature = "game_client")]
     pub(crate) fn has_airborne_effects(&self) -> bool {
         !self.nuclear_bursts.is_empty()
-            || self.airborne.as_ref().is_some_and(|air| air.iter().any(|p| p.visible_vapor()))
+            || self
+                .airborne
+                .as_ref()
+                .is_some_and(|air| air.iter().any(|p| p.visible_cloud()))
     }
 
     /// Project frozen HUD-facing values into the shared presentation contract.

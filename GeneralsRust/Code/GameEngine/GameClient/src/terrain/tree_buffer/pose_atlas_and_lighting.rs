@@ -15,6 +15,23 @@ fn posed_branch(
     shape: Vec2,
     enhanced: bool,
 ) -> (Vec3, [f32; 2], f32) {
+    if tip < 0. {
+        let open = if tree.topple_state == W3DToppleState::Upright {
+            0.
+        } else {
+            ((1. - tree.matrix.z_axis.z) * 3.).clamp(0., 1.)
+        };
+        let xy =
+            Vec2::new(tree.cos, tree.sin).rotate(Vec2::new(p[0], p[1]) + info.offset.truncate());
+        let z =
+            (p[2] * tree.scale + info.offset.z) * (1. + shape.dot(xy.normalize_or_zero()) * 0.29);
+        let local = (xy * tree.scale).extend(z) * open;
+        return (
+            tree.location + local + Vec3::Z * tree.relief_sink,
+            [0., 0.],
+            tree.foliage.charred,
+        );
+    }
     let mut charred = tree.foliage.charred;
     let lost = generals_sim::environment::landscape::foliage_loss(charred) * tip;
     if tip > 0. {
@@ -108,12 +125,17 @@ fn tree_vertex_pose(
         }
     } else {
         if tree.push_aside > 0.0 {
+            // A gust bends the flexible top most. The root stays fixed.
+            let bend = if enhanced && tree.push_aside_source == u32::MAX {
+                let front = (tree.push_aside * 2. - along * 0.78).clamp(0., 1.);
+                (0.15 + 0.85 * along) * front * tree.push_aside * 1.25
+            } else { tree.push_aside };
             location.x += position[2]
-                * tree.push_aside
+                * bend
                 * tree.push_aside_cos
                 * tree_type.data.max_outward_movement;
             location.y += position[2]
-                * tree.push_aside
+                * bend
                 * tree.push_aside_sin
                 * tree_type.data.max_outward_movement;
         }

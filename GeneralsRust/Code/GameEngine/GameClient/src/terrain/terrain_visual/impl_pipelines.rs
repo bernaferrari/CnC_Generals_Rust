@@ -4,6 +4,7 @@ const ROAD_SHADER: &str = concat!(
     include_str!("../../shaders/ground_placement.wgsl"),
     include_str!("../../shaders/light_rolloff.wgsl"),
     include_str!("../../shaders/ground_lighting.wgsl"),
+    include_str!("../../shaders/ground_memory.wgsl"),
     include_str!("../../shaders/road.wgsl"),
 );
 
@@ -583,6 +584,7 @@ impl TerrainVisualImpl {
 
     /// Create road render pipeline
     fn create_road_pipeline(&mut self, device: &wgpu::Device) -> TerrainResult<()> {
+        let memory = self.ground_memory_layout(device);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Road Shader"),
             source: wgpu::ShaderSource::Wgsl(ROAD_SHADER.into()),
@@ -626,12 +628,25 @@ impl TerrainVisualImpl {
             bind_group_layouts: &[Some(camera_layout.as_ref()), Some(texture_layout.as_ref())],
             immediate_size: 0,
         });
+        let enhanced_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("Road surface response"),
+            bind_group_layouts: &[
+                Some(camera_layout.as_ref()),
+                Some(texture_layout.as_ref()),
+                Some(memory.as_ref()),
+            ],
+            immediate_size: 0,
+        });
         self.road_texture_bind_group_layout = Some(texture_layout);
 
         let ground_overlay_pipeline = |label, vertex_entry, vertex_layout, fragment, write_depth| {
+            let pipeline_layout = match fragment {
+                "fs_main_placement" | "fs_texture_diffuse_placement" => &enhanced_layout,
+                _ => &pipeline_layout,
+            };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
-                layout: Some(&pipeline_layout),
+                layout: Some(pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some(vertex_entry),

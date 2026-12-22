@@ -1402,6 +1402,7 @@ fn vapor_screen_holds_a_live_order_but_allows_ground_fire_and_reacquisition() {
         game.motion_rules = mode;
         game.frame = 100;
         game.atmosphere.emit(Parcel {
+            smoke: 0.,
             center: Vec3::new(20., 3., 0.), radius: 16., heat: 1., vapor: 1.,
             velocity: Vec3::ZERO, ceiling: None,
         });

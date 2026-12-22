@@ -183,6 +183,7 @@ impl GameLogic {
                 let draft = cell.wind / (1. + (at.y - cell.height).abs() * 0.04);
                 (wind * exposure + draft, wake)
             },
+            |a, b| self.transport_clear(a, b),
             |at, water| droplets.push((at, water)),
         );
         // Collect first: condensate may only affect the next air step.
@@ -277,6 +278,7 @@ impl GameLogic {
             return None;
         }
         let mut parcel = Parcel {
+            smoke: 0.,
             center,
             velocity: Vec3::ZERO,
             radius: 0.,
@@ -513,6 +515,7 @@ impl GameLogic {
         let terrain = crate::read_or_recover(self.world_services.terrain());
         let geometry = terrain.geometry();
         let grid = &self.pathfinding_system.grid;
+        let mut air = std::mem::take(&mut self.atmosphere);
         for z in -n..=n {
             for x in -n..=n {
                 let offset = Vec3::new(x as f32, 0., z as f32) * spacing;
@@ -570,23 +573,25 @@ impl GameLogic {
                         (energy - vapor) * 0.6,
                     );
                 }
-                vapor += self.atmosphere.evaporate(
+                vapor += air.evaporate(
                     at,
                     water.is_some(),
                     available,
                     (energy - vapor / 0.65).max(0.),
                 );
                 let drift = offset.normalize_or_zero() * energy * 6.;
-                self.atmosphere.emit(Parcel {
+                air.emit_connected(Parcel {
+                    smoke: 0.,
                     center: at,
                     velocity: drift + Vec3::Y * (12. + energy * 16.),
                     radius: (spacing * 0.85).clamp(12., 40.),
                     heat: energy - vapor,
                     vapor,
                     ceiling: support.ceiling,
-                });
+                }, |a, b| self.transport_clear(a, b));
             }
         }
+        self.atmosphere = air;
     }
 }
 
@@ -683,6 +688,7 @@ mod tests {
         );
         for center in [land, wet] {
             game.atmosphere.emit(Parcel {
+                smoke: 0.,
                 center,
                 velocity: Vec3::ZERO,
                 radius: 8.,

@@ -1835,11 +1835,27 @@ impl TerrainVisualImpl {
             };
             let mut current_pipeline: Option<&wgpu::RenderPipeline> = None;
             let mut current_texture = None;
-            for mesh in self
+            // A bridge deck cannot inherit a river's foam or a bank's fire scar.
+            let mut bound_deck = None;
+            for (mesh, deck) in self
                 .road_meshes
                 .iter()
-                .map(|mesh| &mesh.draw)
-                .chain(&self.bridge_meshes) {
+                .map(|mesh| (&mesh.draw, false))
+                .chain(self.bridge_meshes.iter().map(|mesh| (mesh, true)))
+            {
+                if bound_deck != Some(deck)
+                    && (self.build_grid[2] > 0.0 || self.surface_detail_flags != 0)
+                {
+                    let memory = if deck {
+                        self.ground_memory_gpu.neutral.as_ref()
+                    } else {
+                        self.ground_memory_binding()
+                    };
+                    if let Some(memory) = memory {
+                        pass.set_bind_group(2, memory, &[]);
+                    }
+                    bound_deck = Some(deck);
+                }
                 let texture = self
                     .road_named_bind_groups
                     .get(mesh.texture_key.as_ref());

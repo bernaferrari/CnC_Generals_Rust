@@ -1114,6 +1114,7 @@ fn tight_road_curve_preserves_max_cell_height_over_a_slope() {
 
 #[cfg(not(target_arch = "wasm32"))]
 enum RoadReceiverPass {
+    Weathered(bool),
     Placement(f32),
     OuterGrid,
     PlacementEdge(f32),
@@ -1190,6 +1191,20 @@ fn render_named_road_pixel(
             .contains_key(&texture_path.to_str().unwrap().to_ascii_lowercase()),
         "the receiving road definition must bind its own authored palette"
     );
+
+    if let RoadReceiverPass::Weathered(mark) = receiver_pass {
+        use generals_sim::environment::{EnvironmentField, landscape::Cell};
+        let mut field = EnvironmentField::new(glam::Vec2::ZERO, 64., 64.);
+        if mark {
+            field.remember_ground(glam::Vec2::new(32., 2.), &Cell {
+                spent: 1.,
+                water: 0.7,
+                ..Default::default()
+            });
+        }
+        visual.set_surface_detail(true, false);
+        visual.sync_ground_memory(Some(&field));
+    }
 
     if let RoadReceiverPass::PlacementEdge(minor) = receiver_pass {
         // The sample at (32, 2) is one diamond (+10, +10) from the
@@ -1286,6 +1301,17 @@ fn assert_road_pixel(road: [u8; 4], expected: [u8; 3]) {
             .all(|(&actual, expected)| actual.abs_diff(expected) <= 1),
         "authored road pixel {road:?} differs from {expected:?}",
     );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn fire_and_water_cross_the_edge_of_an_opaque_road() {
+    let render = |mark| render_named_road_pixel([180, 170, 160, 255], 1., RoadReceiverPass::Weathered(mark));
+    let (road, verge) = render(false);
+    let (burnt, ash) = render(true);
+    assert!(burnt[1].saturating_add(12) < road[1], "road {road:?} -> {burnt:?}");
+    assert!(ash[1].saturating_add(12) < verge[1], "verge {verge:?} -> {ash:?}");
 }
 
 #[cfg(not(target_arch = "wasm32"))]

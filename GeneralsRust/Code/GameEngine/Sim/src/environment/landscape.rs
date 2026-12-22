@@ -149,7 +149,10 @@ impl Cell {
     pub fn carries_material(self) -> bool {
         self.active() || self.rubble > 0.01
     }
-    fn active(self) -> bool {
+    fn needs_step(&self, rain: f32) -> bool {
+        self.active() || (rain > 0. && self.relief < 0.)
+    }
+    fn active(&self) -> bool {
         self.water
             + self.heat
             + self.damp
@@ -360,6 +363,11 @@ impl Ground {
     pub fn is_empty(&self) -> bool {
         self.cells.is_empty()
     }
+    /// Dry tracks, rubble and ash live in the sparse field but require no
+    /// terrain queries, wake collection or transport until disturbed.
+    pub fn needs_step(&self, rain: f32) -> bool {
+        self.cells.values().any(|cell| cell.needs_step(rain))
+    }
     pub fn sample(&self, p: Vec2) -> Cell {
         self.cells.get(&key(p)).copied().unwrap_or_default()
     }
@@ -499,10 +507,36 @@ impl Ground {
     pub fn wet(&mut self, p: Vec2, a: f32) {
         self.deposit(p, Deposit::Water, a)
     }
+    /// Transfer only when an air parcel was admitted above this surface.
+    pub fn loft_smoke(&mut self, p: Vec2) -> f32 {
+        let Some(c) = self.cells.get_mut(&key(p)) else {
+            return 0.;
+        };
+        let lift = (c.heat * 0.24 + c.gust.length() * 0.025).min(0.5);
+        let amount = c.smoke * lift;
+        c.smoke -= amount;
+        amount
+    }
+
     pub fn burn(&mut self, p: Vec2, a: f32) {
         self.deposit(p, Deposit::Heat, a);
         self.deposit(p, Deposit::Smoke, 0.45 * a);
     }
+    /// Project a short water entry into the same travelling pressure and
+    /// suspended sediment as a blast. The normal sets the direction of spray.
+    pub fn splash(&mut self, p: Vec2, velocity: Vec2, energy: f32) {
+        if !energy.is_finite() || !velocity.is_finite() || energy < 0.025 {
+            return;
+        }
+        self.wave(p, velocity);
+        if let Some(c) = self.cells.get_mut(&key(p)) {
+            let kick = energy.min(1.);
+            c.surge = (c.surge + kick * 0.5).min(2.);
+            c.pressure = (c.pressure + kick).min(4.);
+            c.front = (c.front + velocity.normalize_or_zero() * kick).clamp_length_max(c.pressure);
+        }
+    }
+
     pub fn wave(&mut self, p: Vec2, velocity: Vec2) {
         if velocity.is_finite()
             && let Some(c) = self.touch(p)
@@ -620,7 +654,7 @@ impl Ground {
         let mut available = LIMIT.saturating_sub(self.cells.len());
         let rain = rain.clamp(0., 1.);
         for (&k, &c) in &self.cells {
-            if !c.active() && (rain == 0. || c.relief >= 0.) {
+            if !c.needs_step(rain) {
                 continue;
             }
             let i = work.index(k, &self.cells, &mut probe);
@@ -817,7 +851,12 @@ impl Ground {
             );
             c.damp = (c.damp + absorb).min(1.) * 0.994;
             c.water -= absorb;
-            let pooled = rain * (-c.relief).max(0.) * 0.008;
+            // Once soil is packed rain collects above it. Saturated ruts
+            // yield a little of their grip back to mud.
+            if rain > 0. && c.compaction > 0. {
+                c.compaction *= 1. - rain * c.saturation() * 0.0015;
+            }
+            let pooled = rain * (-c.relief).max(0.) * (0.008 + 0.012 * c.compaction);
             c.water += (pooled.min((-c.relief - c.water).max(0.)) - 0.001).max(-c.water);
             c.pressure = (d.pressure * 0.79).min(4.);
             c.front = (d.front * 0.79).clamp_length_max(c.pressure);

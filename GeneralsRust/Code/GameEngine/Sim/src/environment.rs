@@ -652,6 +652,7 @@ impl EnvironmentField {
     /// must never build up extra heat or deepen the mark.
     pub fn remember_ground(&mut self, at: Vec2, c: &landscape::Cell) {
         let char = c.spent.min(1.);
+        let film = (c.water * 2. + c.damp * 0.72).min(1.);
         let bare = (c.relief.abs() * 0.35 + c.rubble * 0.16 + c.compaction * 0.6).min(1.);
         self.splat(
             Receiver::Terrain,
@@ -660,7 +661,12 @@ impl EnvironmentField {
             |cell, material, w, _| {
                 if material != Material::Water {
                     cell.scorch = cell.scorch.max(w * char);
+                    cell.wetness = cell.wetness.max(w * film);
                     cell.disturbance = cell.disturbance.max(w * bare);
+                } else {
+                    // The river and sea shaders read this channel as broken water.
+                    let churn = c.current.length() * 0.12 + c.sediment * 0.6 + c.pressure * 0.35;
+                    cell.disturbance = cell.disturbance.max(w * churn.clamp(0., 1.));
                 }
             },
         );
@@ -1534,6 +1540,25 @@ mod tests {
         }
         field.advance(300.);
         assert_eq!(field.sample(point).track_opacity(0.5), 0.5);
+    }
+
+    #[test]
+    fn a_crossing_churns_water_without_an_underwater_scorch() {
+        let mut field = EnvironmentField::new(Vec2::ZERO, 96., 96.);
+        field.set_materials(|_| Material::Water);
+        let at = Vec2::splat(40.);
+        field.remember_ground(
+            at,
+            &landscape::Cell {
+                current: Vec2::X * 3.,
+                sediment: 0.4,
+                spent: 1.,
+                ..Default::default()
+            },
+        );
+        let water = field.sample(at);
+        assert!(water.disturbance > 0.45);
+        assert_eq!(water.scorch, 0.);
     }
 
     #[test]

@@ -185,7 +185,9 @@ impl Cloud<'_> {
     fn add_vapor(&mut self, lag: f32, gentle: bool) {
         let Some(parcels) = self.air else { return };
         for p in parcels {
-            if !p.visible_vapor() { continue; }
+            if !p.visible_cloud() {
+                continue;
+            }
             let mut center = (p.center - p.velocity * (lag / NEUTRON_LOGIC_FPS)).xzy();
             let size = p.radius * 2.;
             // Compress against the underside of a deck without erasing
@@ -194,10 +196,12 @@ impl Cloud<'_> {
             if height < 0.5 { continue; }
             center.z -= (size - height) * 0.5;
             let density = p.opacity();
+            let soot = p.smoke / (p.smoke + p.vapor);
+            let tint = Vec3::new(1.15, 1.36, 1.48).lerp(Vec3::new(0.22, 0.21, 0.20), soot);
             self.skirt.push(ParticleVertex {
                 position: center.to_array(),
                 size: [size, height],
-                color: [1.15, 1.36, 1.48, 1.],
+                color: tint.extend(1.).to_array(),
                 uv_rect: [0.37, 0.67, 0.5 * (1. - density), 1.],
                 alpha: density * if gentle { 0.6 } else { 1.35 },
                 billboard: 1.,
@@ -572,6 +576,7 @@ mod tests {
     #[test]
     fn detached_steam_interpolates_in_particle_coordinates_and_stays_below_decks() {
         let mut p = Parcel {
+            smoke: 0.,
             center: Vec3::new(10., 20., 30.),
             velocity: Vec3::Y * NEUTRON_LOGIC_FPS,
             radius: 15., heat: 1., vapor: 0.8, ceiling: None,

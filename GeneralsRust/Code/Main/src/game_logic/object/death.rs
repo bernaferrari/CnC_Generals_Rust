@@ -247,6 +247,16 @@ impl Object {
 
     /// Render-only collapse tilt as a ground vector: direction times radians.
     pub fn presentation_collapse_lean(&self) -> [f32; 2] {
+        if self.is_alive()
+            && self.is_kind_of(crate::game_logic::KindOf::Structure)
+            && let Some([x, z]) = self.broken_side()
+        {
+            // Failure starts while the building still stands. Repairs
+            // reduce the visible sag without changing its combat profile.
+            let damage = 1. - self.health.current / self.health.maximum.max(1.);
+            let lean = ((damage - 0.35) / 0.65).clamp(0., 1.).powi(2) * 0.105;
+            return [x * lean, z * lean];
+        }
         self.structure_collapse_data
             .as_ref()
             .and_then(|d| {

@@ -24,16 +24,23 @@ pub struct Parcel {
     pub radius: f32,
     pub heat: f32,
     pub vapor: f32,
+    /// Suspended soot. It obscures a sightline but cannot condense as water.
+    pub smoke: f32,
     pub ceiling: Option<f32>,
 }
 
 impl Parcel {
     pub fn opacity(&self) -> f32 {
-        self.vapor / (0.45 + self.vapor)
+        let density = self.vapor + self.smoke;
+        density / (0.45 + density)
     }
 
     pub fn visible_vapor(&self) -> bool {
         self.vapor >= 0.015
+    }
+
+    pub fn visible_cloud(&self) -> bool {
+        self.vapor + self.smoke >= 0.015
     }
 
     fn bin(&self) -> (i32, i32, i32, u32) {
@@ -41,13 +48,15 @@ impl Parcel {
         (p.x, p.z, p.y, self.ceiling.map_or(u32::MAX, f32::to_bits))
     }
     fn merge(&mut self, b: Self) {
-        let a = self.vapor + self.heat;
-        let t = (b.vapor + b.heat) / (a + b.vapor + b.heat);
+        let a = self.vapor + self.heat + self.smoke;
+        let incoming = b.vapor + b.heat + b.smoke;
+        let t = incoming / (a + incoming);
         self.center = self.center.lerp(b.center, t);
         self.velocity = self.velocity.lerp(b.velocity, t);
         self.radius = self.radius.max(b.radius);
         self.heat += b.heat;
         self.vapor += b.vapor;
+        self.smoke += b.smoke;
     }
     fn valid(&self) -> bool {
         self.center.is_finite()
@@ -56,7 +65,8 @@ impl Parcel {
             && (1. ..=MAX_RADIUS).contains(&self.radius)
             && (0. ..=1.0e7).contains(&self.heat)
             && (0. ..=1.0e7).contains(&self.vapor)
-            && self.heat + self.vapor > 0.
+            && (0. ..=1.0e7).contains(&self.smoke)
+            && self.heat + self.vapor + self.smoke > 0.
             && self
                 .ceiling
                 .is_none_or(|h| h.is_finite() && h >= self.center.y)
@@ -238,19 +248,27 @@ impl Atmosphere {
                 .windows(2)
                 .all(|pair| pair[0].key() < pair[1].key())
             && self.parcels.iter().all(Parcel::valid)
-            && self.parcels.windows(2).all(|p| p[0].bin() < p[1].bin())
+            && self.parcels.windows(2).all(|p| p[0].bin() <= p[1].bin())
     }
     pub fn emit(&mut self, p: Parcel) {
+        self.emit_connected(p, |_, _| true);
+    }
+
+    /// A narrow wall can split even one spatial bin into separate rooms.
+    pub fn emit_connected(&mut self, p: Parcel, open: impl Fn(Vec3, Vec3) -> bool) {
         if !p.valid() {
             return;
         }
         let key = p.bin();
-        match self.parcels.binary_search_by_key(&key, Parcel::bin) {
-            Ok(i) => self.parcels[i].merge(p),
-            Err(i) => {
-                self.parcels.insert(i, p);
+        let mut i = self.parcels.partition_point(|other| other.bin() < key);
+        while let Some(other) = self.parcels.get_mut(i).filter(|other| other.bin() == key) {
+            if other.center == p.center || open(other.center, p.center) {
+                other.merge(p);
+                return;
             }
+            i += 1;
         }
+        self.parcels.insert(i, p);
     }
     pub fn fronts(&self) -> &[PressureFront] {
         &self.fronts
@@ -334,7 +352,7 @@ impl Atmosphere {
 
     /// Prevailing wind may be sheltered. Only powered wash opposes lift.
     pub fn advance_local(&mut self, rain: f32, mut flow: impl FnMut(Vec3) -> (Vec2, Vec2)) {
-        self.exchange(rain, |at| flow(at), |_, _| {});
+        self.exchange(rain, |at| flow(at), |_, _| true, |_, _| {});
     }
 
     /// Return part of the water leaving a cooling parcel to the actual
@@ -343,6 +361,7 @@ impl Atmosphere {
         &mut self,
         rain: f32,
         mut flow: impl FnMut(Vec3) -> (Vec2, Vec2),
+        open: impl Fn(Vec3, Vec3) -> bool,
         mut settle: impl FnMut(Vec3, f32),
     ) {
         let rain = rain.clamp(0., 1.);
@@ -352,6 +371,36 @@ impl Atmosphere {
             l.missing -= DT * (mixing + 0.35 * rain);
             l.missing > 0.
         });
+        // Adjacent plumes entrain each other before their centers merge.
+        // The sorted bins bound candidate work even inside a nuclear cloud.
+        for i in 1..self.parcels.len() {
+            let (earlier, rest) = self.parcels.split_at_mut(i);
+            let a = &mut rest[0];
+            if a.heat < 0.08 {
+                continue;
+            }
+            for b in earlier.iter_mut().rev().take(12) {
+                let delta = b.center - a.center;
+                if -delta.x > MAX_RADIUS * 2. + BIN {
+                    break;
+                }
+                let reach = a.radius + b.radius;
+                if b.heat < 0.08
+                    || a.ceiling != b.ceiling
+                    || delta.length_squared() >= reach * reach
+                    || !open(a.center, b.center)
+                {
+                    continue;
+                }
+                let overlap = 1. - delta.length() / reach;
+                let ma = a.heat + a.vapor + a.smoke;
+                let mb = b.heat + b.vapor + b.smoke;
+                let pull = ((b.velocity - a.velocity) * 0.06 + delta.with_y(0.) * 0.09)
+                    * (overlap * overlap);
+                a.velocity += pull * (mb / (ma + mb));
+                b.velocity -= pull * (ma / (ma + mb));
+            }
+        }
         self.parcels.retain_mut(|p| {
             let (wind, gust) = flow(p.center);
             let drift = wind + gust * 38.;
@@ -364,7 +413,23 @@ impl Atmosphere {
                 (buoyancy * 37. - wash).max(0.)
             };
             p.velocity = p.velocity.lerp(Vec3::new(drift.x, lift, drift.y), 0.12);
-            p.center += p.velocity * DT;
+            // Sweep the actual drift. Only a blocked flight needs the finer
+            // axis probes to slide along a wall or pool under an overhang.
+            let step = p.velocity * DT;
+            let start = p.center;
+            if step.length_squared() < 1e-10 || open(start, start + step) {
+                p.center += step;
+            } else {
+                for axis in [1, 0, 2] {
+                    let mut next = p.center;
+                    next[axis] += step[axis];
+                    if step[axis] != 0. && open(p.center, next) {
+                        p.center = next;
+                    } else {
+                        p.velocity[axis] = 0.;
+                    }
+                }
+            }
             if let Some(h) = p.ceiling
                 && p.center.y >= h
             {
@@ -379,14 +444,16 @@ impl Atmosphere {
             if drops >= 0.002 {
                 settle(p.center, drops);
             }
-            p.heat + p.vapor > 0.025
+            // Wash ventilates the core faster than surrounding still air.
+            p.smoke *= 0.986 - rain * 0.052 - wash.min(9.) * 0.021;
+            p.heat + p.vapor + p.smoke > 0.025
         });
         if self.parcels.windows(2).all(|w| w[0].bin() < w[1].bin()) {
             return;
         }
         self.parcels.sort_unstable_by_key(Parcel::bin);
         self.parcels.dedup_by(|later, earlier| {
-            if later.bin() != earlier.bin() {
+            if later.bin() != earlier.bin() || !open(earlier.center, later.center) {
                 return false;
             }
             earlier.merge(*later);
@@ -414,7 +481,7 @@ impl Atmosphere {
             if p.center.x > end {
                 break;
             }
-            if !p.visible_vapor() {
+            if !p.visible_cloud() {
                 continue;
             }
             let offset = p.center - from;
@@ -515,7 +582,7 @@ impl Atmosphere {
             let phase = (frame % 120) as f32 * std::f32::consts::TAU / 120.;
             let rel = (point - p.center) / p.radius;
             let roll = (phase * 9. + point.x * 0.13 + point.z * 0.17).sin();
-            let turbulent = (p.vapor + p.heat * 0.5).min(1.);
+            let turbulent = (p.vapor + p.smoke * 0.3 + p.heat * 0.5).min(1.);
             let shear = Vec2::new(-rel.z, rel.x) * 0.55
                 + Vec2::new(roll, (phase * 7. + rel.x).cos()) * 0.55;
             let lateral = shear * turbulent + p.velocity.xz() * 0.009;
@@ -547,6 +614,7 @@ mod tests {
 
     fn cloud(x: f32) -> Parcel {
         Parcel {
+            smoke: 0.,
             center: Vec3::new(x, 10., 0.),
             velocity: Vec3::ZERO,
             radius: 22.,
@@ -555,6 +623,66 @@ mod tests {
             ceiling: None,
         }
     }
+    #[test]
+    fn smoke_slides_along_walls_and_wash_opens_a_dry_gap() {
+        let mut air = Atmosphere::default();
+        let mut p = cloud(0.);
+        p.heat = 0.;
+        p.vapor = 0.;
+        p.smoke = 1.;
+        p.velocity = Vec3::new(10., 0., 10.);
+        air.emit(p);
+        let mut still = air.clone();
+        for _ in 0..15 {
+            air.exchange(
+                0.,
+                |_| (Vec2::ONE, Vec2::X),
+                |_, end| end.x <= 0.,
+                |_, _| panic!("dry soot cannot rain"),
+            );
+            still.advance(Vec2::ONE, 0., |_| Vec2::ZERO);
+        }
+        let carried = &air.parcels()[0];
+        assert_eq!(carried.center.x, 0.);
+        assert!(carried.center.z > 0.);
+        assert!(carried.smoke < still.parcels()[0].smoke * 0.1);
+        assert!(!carried.visible_vapor());
+    }
+
+    #[test]
+    fn a_wall_can_split_a_bin_until_it_falls() {
+        let mut air = Atmosphere::default();
+        let open = |a: Vec3, b: Vec3| (a.x < 8.) == (b.x < 8.);
+        air.emit_connected(cloud(4.), open);
+        air.emit_connected(cloud(10.), open);
+        air.emit_connected(cloud(11.), open);
+        air.exchange(0., |_| (Vec2::ZERO, Vec2::ZERO), open, |_, _| {});
+        assert!(air.valid());
+        assert_eq!(air.parcels().len(), 2);
+        air.advance(Vec2::ZERO, 0., |_| Vec2::ZERO);
+        assert_eq!(air.parcels().len(), 1);
+    }
+
+    #[test]
+    fn two_rising_columns_entrain_across_open_space_only() {
+        for blocked in [true, false] {
+            let mut air = Atmosphere::default();
+            air.emit(cloud(-8.));
+            air.emit(cloud(8.));
+            air.exchange(
+                0.,
+                |_| (Vec2::ZERO, Vec2::ZERO),
+                |a, b| !blocked || a.x.signum() == b.x.signum(),
+                |_, _| {},
+            );
+            let [a, b] = air.parcels() else {
+                panic!("separate centers")
+            };
+            assert_eq!(a.velocity.x, -b.velocity.x);
+            assert_eq!(a.velocity.x > 0., !blocked);
+        }
+    }
+
     #[test]
     fn sight_uses_the_crossed_volume_in_both_directions_and_clips_to_the_deck() {
         let mut air = Atmosphere::default();
@@ -690,7 +818,12 @@ mod tests {
         });
         let initial = air.parcels()[0].vapor;
         let mut drops = 0.;
-        air.exchange(0., |_| (Vec2::ZERO, Vec2::ZERO), |_, m| drops += m);
+        air.exchange(
+            0.,
+            |_| (Vec2::ZERO, Vec2::ZERO),
+            |_, _| true,
+            |_, m| drops += m,
+        );
         assert!(drops > 0. && air.parcels()[0].vapor + drops <= initial);
     }
 

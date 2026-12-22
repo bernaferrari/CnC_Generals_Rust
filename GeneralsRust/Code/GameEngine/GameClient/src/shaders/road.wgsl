@@ -96,8 +96,21 @@ fn road_detail(color: vec4f, world: vec3f) -> vec4f {
         let dim = 1.0 - smoothstep(0.22, 0.72, max(color.r, color.g));
         tint += vec3f(-0.035, 0.045, 0.13) * dim;
     }
-    let lit = color.rgb * tint * (1.0 + 0.17 * grit + 0.085 * wear);
-    return vec4f(overlay_light(world, color.rgb, lit), color.a);
+    var base = color.rgb * tint;
+    var sheen = 0.0;
+    if (ground_memory_params.size.x > 0.0) {
+        let surface = ground_memory_at(p);
+        let coverage = clamp(1.0 + 0.48 * wear + 0.22 * grit, 0.45, 1.55);
+        let damp = clamp(surface.g * coverage, 0.0, 1.0);
+        let dirt = smoothstep(0.04, 0.75, surface.b * coverage) * (0.28 + 0.52 * damp);
+        let charred = smoothstep(0.03, 0.85, surface.a * coverage);
+        let soil = vec3f(0.50, 0.35, 0.21) * (0.18 + dot(base, vec3f(0.33)));
+        base = mix(base, soil, dirt) * (1.0 - 0.33 * damp) * (1.0 - 0.72 * charred);
+        let view = normalize(camera.position.xyz - world);
+        sheen = damp * damp * (1.0 - abs(view.y)) * (0.11 - 0.06 * dirt);
+    }
+    let lit = base * (1.0 + 0.17 * grit + 0.085 * wear) + vec3f(0.74, 0.85, 1.0) * sheen;
+    return vec4f(overlay_light(world, base, lit), color.a);
 }
 
 struct ScorchOutput {

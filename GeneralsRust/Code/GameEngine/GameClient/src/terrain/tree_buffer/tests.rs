@@ -94,8 +94,8 @@ mod tests {
         b.begin_timed_cpu_draw(1, false);
         b.load_trees_in_vertex_and_index_buffers(&[]);
         let count = b.cpu_vertices.len();
-        assert_eq!(count, 24);
-        assert_eq!(b.cpu_indices.len(), 57);
+        assert_eq!(count, 33);
+        assert_eq!(b.cpu_indices.len(), 93);
         // The high side of a tilted whorl can reach above its hub.
         let rim = b.cpu_vertices[5..9].iter().map(|v| v.z).sum::<f32>() / 4.;
         assert!(b.cpu_vertices[17].z > rim + 1.);
@@ -132,6 +132,11 @@ mod tests {
                 } else {
                     assert_eq!(updated[5].x, live[5].x, "a singe retains the silhouette");
                 }
+            }
+            if angle > 0.8 {
+                let stump = &updated[24..];
+                assert!(stump.iter().all(|v| (v.x - 20.).abs() < 1.5));
+                assert!(stump.iter().any(|v| v.z > 21.));
             }
             assert!(updated.iter().all(|v| v.z >= 19.999));
         }
@@ -174,7 +179,7 @@ mod tests {
         assert!(b.cpu_indices.len() < MAX_TREE_INDEX);
         b.pending_vertex_update_trees.extend([0, count - 1]);
         let updates = b.update_moving_tree_vertex_ranges();
-        assert_eq!(updates[0].dynamic_vertices.len(), 24);
+        assert_eq!(updates[0].dynamic_vertices.len(), 33);
         assert_eq!(updates[1].dynamic_vertices.len(), 17);
         assert_eq!(updates[1].first_vertex + 17, b.cpu_vertices.len());
     }

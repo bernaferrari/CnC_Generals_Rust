@@ -501,6 +501,19 @@ impl GameLogic {
                     None
                 };
                 if let Some(id) = crushed {
+                    // Glancing contact can roll a loose shell clear. Preserve
+                    // crushing for a direct overrun or a fixed death shell.
+                    let (driver, shell) = if id == b_id { (a, b) } else { (b, a) };
+                    let travel = driver.movement.velocity.with_y(0.).normalize_or_zero();
+                    let offset = (shell.get_position() - driver.get_position()).with_y(0.);
+                    let side = travel.cross(offset).y.abs();
+                    if shell.loose_remnant()
+                        && side > driver.geometry_info().minor_radius.max(1.) * 0.45
+                        && contacts_solver.receive(self, driver, shell)
+                    {
+                        handled = handled.saturating_add(1);
+                        continue;
+                    }
                     let Some(wreck) = self.objects.get_mut(&id) else {
                         continue;
                     };

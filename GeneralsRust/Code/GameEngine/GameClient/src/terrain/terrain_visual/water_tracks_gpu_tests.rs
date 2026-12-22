@@ -213,7 +213,7 @@ fn lone_eagle_polygon_water_reuses_indices_across_visible_animation_phases() {
         visual.set_map_water_areas(Vec::new());
         assert!(visual.polygon_water_meshes.is_empty());
         let source_count = areas.len();
-        visual.set_map_water_areas(areas);
+        visual.set_map_water_areas(areas.clone());
         assert_eq!(visual.polygon_water_meshes.len(), retained.len());
         assert!(
             visual
@@ -266,11 +266,20 @@ fn lone_eagle_polygon_water_reuses_indices_across_visible_animation_phases() {
         assert_eq!((repeated_uploads, rebound_groups), (0, [true; 2]));
         assert_eq!(reinitialized_pixels, phase_0);
 
-        // The retail single-sheet trapezoid now fits alongside the rivers
-        // in 10 KiB. Force a split just before the last shape regardless of
-        // vertex packing, while still allowing every individual buffer.
+        // The shared camera uniform is bigger than this map's packed
+        // water. Add a second copy outside the view so the device can
+        // fit the camera but must still split the vertices. The visible
+        // pixels must match the original, single-buffer draw.
         let packed_bytes = retained[0].vertex_buffer.size();
-        let split_limit = packed_bytes - std::mem::size_of::<WaterGpuVertex>() as u64;
+        let split_limit = packed_bytes.max(std::mem::size_of::<TerrainUniforms>() as u64);
+        assert!(split_limit < 2 * packed_bytes);
+        let mut doubled = areas.clone();
+        for mut area in areas {
+            for p in &mut area.points {
+                p[0] += 2. * (max.x - min.x);
+            }
+            doubled.push(area);
+        }
         assert!(retained.iter().all(|mesh| {
             let range = mesh.vertex_byte_range.as_ref().unwrap();
             range.end - range.start <= split_limit && mesh.index_buffer.size() <= split_limit
@@ -288,6 +297,7 @@ fn lone_eagle_polygon_water_reuses_indices_across_visible_animation_phases() {
         visual.ensure_named_water_bind_group(&replacement_device, "Wave256.tga");
         assert!(visual.water_named_bind_groups.contains_key("Wave256.tga"));
         set_water_test_camera(&mut visual, &replacement_device, min, max);
+        visual.set_map_water_areas(doubled);
         visual.rebuild_all_overlays();
         assert_eq!(vertex_buffer_count(&visual.polygon_water_meshes), 2);
         assert!(!visual.sync_river_params());

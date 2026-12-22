@@ -278,6 +278,11 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
     var final_color = vec4<f32>(0.0);
     var mixed_cover = -1.;
     var dent = vec2f(0.);
+    // Reuse the same footprint for material boundaries and live wear.
+    var memory = vec4f(0.);
+    if ((mode & 4) != 0 && ground_memory_params.size.x > 0.) {
+        memory = ground_memory_at(in.world_position.xz);
+    }
     // Each material's own sample, kept for the Enhanced height blend.
     var layers = array<vec4f, 4>(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
     if (blend.x > 0.0) {
@@ -321,8 +326,13 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
                                           - mixed_cover * mixed_cover);
                 let natural_edge = smoothstep(0.001, 0.055, variance) * (1.0 - slope);
                 let linear = final_color;
-                final_color = height_blend(layers, blend, slope, footprint);
-                final_color = mix(final_color, linear, 0.81 * natural_edge);
+                // Tufts grow over gravel in patches. Traffic flattens them,
+                // and wet fines occupy the low spaces between grains.
+                let fringe = surface_noise(in.world_position.xz * 0.19);
+                let pressed = saturate(max(memory.a, memory.b) + memory.g * 0.33);
+                let bias = natural_edge * (0.42 * fringe + 0.085 - 0.38 * pressed);
+                final_color = height_blend(layers, blend, slope, footprint, cover * bias);
+                final_color = mix(final_color, linear, 0.38 * natural_edge);
             }
         }
     }
@@ -427,9 +437,12 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let cover = mix(pigment, roots, max(edge, max(0.71 * roots, 0.90 * fringe)));
         let breakup = (0.86 * pocket + 0.47 * mottle) * cover * (1.0 - cover);
         let turf = saturate(cover + breakup) * (1.0 - slope) * earth;
-        let has_memory = ground_memory_params.size.x > 0.0;
-        var memory = vec4f(0.);
-        if has_memory { memory = ground_memory_at(ground); }
+        // Cool shaded growth and straw tips share a broad root zone across
+        // adjacent tiles. Keep the luminance of the authored grass.
+        let season = smoothstep(-0.38, 0.41, 0.64 * swell + pocket + mottle * 0.24 + memory.g * 0.5);
+        let leaf_tone = mix(vec3f(1.09, 0.935, 0.82), vec3f(0.80, 0.975, 0.96), season);
+        let value = dot(stone, vec3f(0.25, 0.63, 0.12));
+        stone = mix(stone, mix(stone, vec3f(value), 0.17) * leaf_tone, turf);
         let has_relief = relief_enabled();
         var worn = 0.;
         if has_relief {
@@ -515,7 +528,9 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
             stone *= mix(vec3f(1.), vec3f(0.6, 0.62, 0.66), wet);
             // Water collects in worn wheel tracks and crater bowls first.
             // Sky reflection grows toward grazing angles as the film fills.
-            let basin = saturate(-dent.x * 1.5 + worn * 0.38);
+            let basin = saturate(-dent.x * 1.5 + worn * 0.38 + churn * 0.54);
+            let fines = saturate(memory.g * churn * (1.24 - 0.52 * grain - 0.39 * mottle));
+            stone = mix(stone, soil * vec3f(0.54, 0.47, 0.42), fines * 0.74);
             let film = smoothstep(0.27, 0.86, memory.g + 0.36 * basin - 0.25 * memory.r)
                 * open_ground * (1. - slope) * saturate(hard + basin) * saturate(memory.g * 5.);
             if film > 0. {
@@ -539,6 +554,10 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
             if memory.a > 0.0 {
                 let soot = smoothstep(0.08, 0.55, memory.a + 0.3 * mottle + 0.12 * grain) * memory.a;
                 stone = mix(stone, stone * vec3f(0.2, 0.19, 0.18), 0.85 * soot);
+                // Dry ash gathers on cool burned surfaces and washes out in rain.
+                let ash = smoothstep(0.02, 0.42, grain * 0.68 + mottle + 0.45 * pocket)
+                    * soot * (1. - saturate(memory.r + memory.g)) * (1. - hard);
+                stone = mix(stone, vec3f(0.32, 0.31, 0.295) * (0.68 + value), ash * 0.46);
                 // Fresh heat smoulders in the cracks of charred ground.
                 if memory.r > 0.55 {
                     let embers = smoothstep(0.55, 1.0, memory.r) * smoothstep(0.1, 0.6, grain + 0.4 * mottle);
@@ -656,12 +675,12 @@ fn rotor_laid_turf(stone: vec3f, p: vec3f, turf: f32, footprint: f32, flow: vec3
 // height so the transition follows texture features instead of the linear
 // ramp; slopes sharpen it, and it relaxes to the linear blend where the
 // features are no longer resolved. The total weight (coverage) is kept.
-fn height_blend(layers: array<vec4f, 4>, w: vec4f, slope: f32, footprint: f32) -> vec4f {
+fn height_blend(layers: array<vec4f, 4>, w: vec4f, slope: f32, footprint: f32, bias: vec4f) -> vec4f {
     let luma = vec3f(0.299, 0.587, 0.114);
     let lum = vec4f(dot(layers[0].rgb, luma), dot(layers[1].rgb, luma),
                     dot(layers[2].rgb, luma), dot(layers[3].rgb, luma));
     let total = w.x + w.y + w.z + w.w;
-    let h = select(vec4f(-1.0e3), w + 0.55 * lum, w > vec4f(0.0));
+    let h = select(vec4f(-1.0e3), w + (0.55 * lum + bias) * smoothstep(vec4f(0.), vec4f(0.24), w), w > vec4f(0.0));
     let top = max(max(h.x, h.y), max(h.z, h.w));
     let band = mix(0.2, 0.1, slope);
     var hw = max(h - vec4f(top - band), vec4f(0.0));

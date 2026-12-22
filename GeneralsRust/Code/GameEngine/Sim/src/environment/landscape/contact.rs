@@ -42,6 +42,7 @@ impl Coating {
 #[derive(Clone, Copy, Debug)]
 pub struct Contact {
     pub at: Vec2,
+    pub bed_height: f32,
     pub speed: f32,
     /// Effective supported load scaled by footprint.
     pub load: f32,
@@ -69,6 +70,14 @@ impl Landscape {
         let Some(c) = self.ground.touch(p) else {
             return 0.;
         };
+        // Dry tracks may sleep immediately and never visit the flow solver.
+        if !c.active() {
+            c.material = if hit.river {
+                Material::Water
+            } else {
+                hit.substrate
+            };
+        }
         let mut skin = self.carried.remove(&id).unwrap_or(Coating {
             last: p,
             ..Default::default()
@@ -146,6 +155,12 @@ impl Landscape {
         }
         let shock = (c.impulse.length() * 0.015 + c.pressure * 0.25).min(1.);
         skin.stress = (skin.stress * 0.92 + shock + rolling * c.rubble * 0.003).min(2.);
+        c.height = c
+            .level(super::Bed {
+                height: hit.bed_height,
+                water: hit.river,
+            })
+            .height;
         if !skin.empty() {
             self.carried.insert(id, skin);
         }
@@ -191,6 +206,7 @@ mod tests {
     fn hit(at: Vec2) -> Contact {
         Contact {
             at,
+            bed_height: 14.,
             speed: 25.,
             load: 2.,
             body: Material::Metal,
@@ -201,6 +217,24 @@ mod tests {
             fixed: false,
         }
     }
+    #[test]
+    fn dry_tracks_sleep_until_rain_and_shallow_water_accepts_momentum() {
+        let mut field = Landscape::default();
+        for _ in 0..20 {
+            field.contact(1, hit(A));
+        }
+        let rut = field.ground.sample(A);
+        assert!(rut.height > 12. && rut.material == Material::Soil);
+        assert!(rut.compaction > 0.2 && rut.relief < 0.);
+        assert!(!field.ground.needs_step(0.));
+        assert!(field.ground.needs_step(1.));
+        field.ground.wet(B, 0.6);
+        field.ground.splash(B, Vec2::X * 3., 0.35);
+        let wake = field.ground.sample(B);
+        assert!(wake.current.x > 0. && wake.front.x > 0. && wake.sediment > 0.);
+        assert!(field.valid());
+    }
+
     #[test]
     fn tire_exchange_and_destruction_preserve_the_inventory() {
         let mut field = Landscape::default();
@@ -253,6 +287,7 @@ mod tests {
             },
         );
         let rut = field.ground.sample(A);
+        assert!(rut.height > 12. && rut.material == Material::Soil);
         assert!(rut.compaction > 0. && rut.relief < 0.);
         field.contact(
             7,

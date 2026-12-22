@@ -245,7 +245,8 @@ impl WorldEnvironment {
         }
         self.ground_effects.clear();
         self.ground_effects.extend(world.landscape.ground.iter().filter(|(p, c)| {
-            if refresh && c.spent + c.rubble + c.relief.abs() + c.compaction > 0.02
+            if refresh && (c.spent + c.rubble + c.relief.abs() + c.compaction + c.water + c.damp
+                + c.pressure + c.sediment > 0.02 || c.current.length_squared() > 0.01)
                 && (world.isInShellGame() || world.receiving_audio_cell_shroud_clear(
                     player as i32, glam::Vec3::new(p.x, c.height, p.y)))
             {

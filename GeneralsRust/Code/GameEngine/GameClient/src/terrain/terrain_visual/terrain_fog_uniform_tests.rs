@@ -3,9 +3,32 @@ use super::*;
 #[test]
 fn terrain_fog_uniform_layout_and_receiving_inputs_match_wgsl() {
     crate::test_support::ensure_ambient_host();
-    assert_eq!(std::mem::size_of::<TerrainUniforms>(), 9280);
-    assert_eq!(std::mem::offset_of!(TerrainUniforms, pulses), 352);
-    assert_eq!(std::mem::offset_of!(TerrainUniforms, wakes), 1760);
+    let module = naga::front::wgsl::parse_str(TERRAIN_SHADER).unwrap();
+    let camera = module
+        .types
+        .iter()
+        .find(|(_, ty)| ty.name.as_deref() == Some("Camera"))
+        .unwrap()
+        .1;
+    let naga::TypeInner::Struct { members, span } = &camera.inner else {
+        panic!("expected Camera struct")
+    };
+    let offset = |name: &str| {
+        members
+            .iter()
+            .find(|m| m.name.as_deref() == Some(name))
+            .unwrap()
+            .offset as usize
+    };
+    assert_eq!(std::mem::size_of::<TerrainUniforms>(), *span as usize);
+    assert_eq!(
+        std::mem::offset_of!(TerrainUniforms, pulses),
+        offset("pulses")
+    );
+    assert_eq!(
+        std::mem::offset_of!(TerrainUniforms, wakes),
+        offset("wakes")
+    );
     assert_eq!(std::mem::offset_of!(TerrainUniforms, time), 208);
     assert_eq!(std::mem::offset_of!(TerrainUniforms, fog_color), 224);
     assert_eq!(std::mem::offset_of!(TerrainUniforms, fog_range), 240);

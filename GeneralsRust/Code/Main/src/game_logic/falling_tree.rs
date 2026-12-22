@@ -402,6 +402,43 @@ impl GameLogic {
         }
         let mut ids = Vec::new();
         for fall in falls {
+            // The descending outer crown meets the waterline once. A braced
+            // tree above a bridge cannot disturb the water underneath.
+            let arm = fall.body.height * 0.8;
+            let crown = fall.root + fall.direction * (arm * fall.end.sin());
+            let above = crown + Vec3::Y * (arm * fall.angle.cos());
+            let below = crown.y + arm * fall.end.cos() - fall.trunk_radius();
+            let terrain = crate::read_or_recover(self.world_services.terrain());
+            let wet = terrain.regions().water_height_at_location(crown.x, crown.z);
+            let xy = glam::Vec2::new(crown.x, crown.z);
+            let pool = self.landscape.ground.sample(xy);
+            let level = if pool.water > 0.2 {
+                Some(pool.height)
+            } else {
+                wet
+            };
+            if let Some(y) = level
+                && above.y - fall.trunk_radius() > y
+                && below <= y
+                && fall.step > 0.01
+            {
+                let speed = arm * fall.step * generals_sim::time::LOGIC_HZ as f32;
+                let energy = (speed * fall.trunk_radius() * 0.016).clamp(0., 1.);
+                let radius = fall.body.radius.max(2.);
+                let at = crown.with_y(y);
+                if let Some(spray) = self.water_pickup(
+                    &terrain,
+                    above,
+                    super::atmosphere::Pickup::Impact {
+                        radius: radius.max(above.y - y),
+                        energy,
+                    },
+                ) {
+                    spray.release(&mut self.atmosphere, &mut self.landscape.ground);
+                    self.landscape.transport.displace(at, radius, energy);
+                }
+            }
+            drop(terrain);
             let tip = fall.root + fall.direction * (fall.body.height * fall.end.sin());
             let pad = Vec3::splat(self.partition_manager.sweep_cell_margin().max(7.));
             ids.clear();
@@ -476,6 +513,29 @@ mod tests {
     use super::*;
     use crate::game_logic::physical_consequences::tests::{CENTER, health, spawn, world};
     use generals_sim::world_rules::MotionRules;
+
+    #[test]
+    #[cfg(feature = "game_client")]
+    fn a_falling_crown_transfers_momentum_only_as_it_enters_the_river() {
+        let mut w = world(MotionRules::Enhanced);
+        crate::game_logic::atmosphere::river(&mut w);
+        let sweep = |angle: f32, end: f32| Sweep {
+            source: None,
+            root: Vec3::new(100., 20., 100.),
+            body: terrain_profile(8.),
+            direction: Vec3::X,
+            angle,
+            step: end - angle,
+            end,
+        };
+        for (from, to, wet) in [(1.1, 1.4, false), (1.4, 1.56, true)] {
+            w.resolve_tree_falls(vec![sweep(from, to)], &mut Default::default()).unwrap();
+            assert_eq!(w.atmosphere.parcels().iter().any(|p| p.visible_vapor()), wet);
+            assert_eq!(w.landscape.transport.patches().iter().any(|p| {
+                p.load == generals_sim::environment::transport::Load::Crest
+            }), wet);
+        }
+    }
 
     #[test]
     fn falling_trunk_hits_in_its_arc_and_passes_momentum_to_the_next_tree() {
@@ -557,6 +617,7 @@ mod tests {
         let close = spawn(&mut w, "Birch", Vec3::X * 2.);
         let edge = spawn(&mut w, "Birch", Vec3::X * 16.);
         w.atmosphere.emit(Parcel {
+            smoke: 0.,
             center: CENTER + Vec3::Y * 2.,
             heat: 2.,
             vapor: 0.,
@@ -609,6 +670,7 @@ mod tests {
                 .unwrap();
         }
         w.atmosphere.emit(Parcel {
+            smoke: 0.,
             center: CENTER + Vec3::Y * 2.,
             heat: 2.,
             vapor: 0.,
