@@ -2189,3 +2189,93 @@ fn construction_completion_output_is_not_replayed_after_snapshot_restore() {
             .has_pending(crate::game_logic::ObjectId(42))
     );
 }
+
+#[test]
+fn incremental_publish_matches_fresh_and_reuses_idle_rows() {
+    use crate::game_logic::{KindOf, Team, ThingTemplate};
+    let mut logic = crate::game_logic::GameLogic::new();
+
+    let mut building_tpl = ThingTemplate::new("IdlePowerPlant");
+    building_tpl.set_health(500.0);
+    building_tpl.add_kind_of(KindOf::Structure);
+    building_tpl.add_kind_of(KindOf::Selectable);
+    building_tpl.command_set_name = "AmericaPowerPlantCommandSet".into();
+    logic.templates.insert("IdlePowerPlant".into(), building_tpl);
+
+    let mut unit_tpl = ThingTemplate::new("MovingRanger");
+    unit_tpl.set_health(100.0);
+    unit_tpl.add_kind_of(KindOf::Infantry);
+    unit_tpl.add_kind_of(KindOf::Selectable);
+    unit_tpl.command_set_name = "AmericaInfantryRangerCommandSet".into();
+    logic.templates.insert("MovingRanger".into(), unit_tpl);
+
+    let idle_building = logic
+        .create_object("IdlePowerPlant", Team::USA, Vec3::new(0.0, 0.0, 0.0))
+        .expect("idle building");
+    let mover = logic
+        .create_object("MovingRanger", Team::USA, Vec3::new(10.0, 0.0, 0.0))
+        .expect("mover");
+    let damaged = logic
+        .create_object("MovingRanger", Team::USA, Vec3::new(20.0, 0.0, 0.0))
+        .expect("damaged");
+    let upgraded = logic
+        .create_object("MovingRanger", Team::USA, Vec3::new(30.0, 0.0, 0.0))
+        .expect("upgraded");
+    if let Some(o) = logic.host_object_mut(idle_building) {
+        o.status.under_construction = false;
+        o.construction_percent = 1.0;
+    }
+
+    let prev = PresentationFrame::try_publish_into(
+        &mut logic,
+        0,
+        None,
+        false,
+        Default::default(),
+        None,
+    )
+    .expect("initial frame");
+
+    // Mutate only the three active units; leave idle_building untouched.
+    assert!(logic.move_object_to(mover, Vec3::new(12.5, 0.0, 3.0)));
+    if let Some(o) = logic.host_object_mut(damaged) {
+        o.health.current = 42.0;
+    }
+    if let Some(o) = logic.host_object_mut(upgraded) {
+        o.applied_upgrades.insert("Upgrade_CaptureBuilding".into());
+    }
+
+    let incremental = PresentationFrame::try_publish_into(
+        &mut logic,
+        0,
+        None,
+        false,
+        Default::default(),
+        Some(&prev),
+    )
+    .expect("incremental frame");
+    let fresh = PresentationFrame::try_publish_into(
+        &mut logic,
+        0,
+        None,
+        false,
+        Default::default(),
+        None,
+    )
+    .expect("fresh frame");
+
+    assert_eq!(incremental.objects.len(), fresh.objects.len());
+    for (inc, fr) in incremental.objects.iter().zip(fresh.objects.iter()) {
+        assert_eq!(inc, fr, "object {:?} differed between incremental and fresh publish", inc.id);
+    }
+
+    let prev_idle = prev.objects.by_id(idle_building).expect("prev idle");
+    let inc_idle = incremental.objects.by_id(idle_building).expect("inc idle");
+    assert!(inc_idle.shares_payload_with(prev_idle), "idle building row should reuse prior Arc payload");
+
+    for id in [mover, damaged, upgraded] {
+        let prev_obj = prev.objects.by_id(id).expect("prev obj");
+        let inc_obj = incremental.objects.by_id(id).expect("inc obj");
+        assert!(!inc_obj.shares_payload_with(prev_obj), "mutated object {id:?} must not share stale payload");
+    }
+}

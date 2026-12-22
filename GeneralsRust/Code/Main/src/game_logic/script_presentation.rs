@@ -652,7 +652,7 @@ pub(crate) struct NativeTerrainUnitMove {
 
 #[cfg(feature = "game_client")]
 impl NativeTerrainUnitMove {
-    fn tree_collision_unit(self) -> game_client::terrain::TreeCollisionUnit {
+    pub(crate) fn tree_collision_unit(self) -> game_client::terrain::TreeCollisionUnit {
         game_client::terrain::TreeCollisionUnit {
             object_id: self.object_id,
             position: self.position,
@@ -677,6 +677,13 @@ pub(crate) trait NativeTerrainEffects {
         None
     }
 
+    /// The tree state participates in contacts even when the GPU terrain
+    /// stays on the rendering thread.
+    #[cfg(feature = "game_client")]
+    fn simulation_trees(&mut self) -> Option<&mut game_client::terrain::W3DTreeBuffer> {
+        self.track_terrain().map(|terrain| terrain.tree_buffer_mut())
+    }
+
     /// Test/standalone effect recorders may intentionally omit tree simulation.
     /// The real receiving TerrainVisual implementation performs it synchronously.
     fn unit_moved(&mut self, _unit: NativeTerrainUnitMove, _frame: u32) {}
@@ -686,20 +693,27 @@ pub(crate) trait NativeTerrainEffects {
         unit: NativeTerrainUnitMove,
         frame: u32,
     ) -> Option<game_client::terrain::TreeMoveCursor> {
-        self.unit_moved(unit, frame);
-        None // headless recorders have no tree state
+        if let Some(trees) = self.simulation_trees() {
+            trees.begin_unit_travel(unit.tree_collision_unit(), unit.start, frame)
+        } else {
+            self.unit_moved(unit, frame);
+            None
+        }
     }
     #[cfg(feature = "game_client")]
     fn advance_tree_move(
         &mut self,
-        _cursor: &mut game_client::terrain::TreeMoveCursor,
-        _unit: NativeTerrainUnitMove,
+        cursor: &mut game_client::terrain::TreeMoveCursor,
+        unit: NativeTerrainUnitMove,
     ) -> Option<game_client::terrain::TreeFxEvent> {
-        unreachable!("tree cursor requires its terrain owner")
+        self.simulation_trees()?
+            .advance_unit_move(cursor, unit.tree_collision_unit())
     }
     #[cfg(feature = "game_client")]
-    fn finish_tree_move_fx(&mut self, _cursor: &mut game_client::terrain::TreeMoveCursor) {
-        unreachable!("tree cursor requires its terrain owner")
+    fn finish_tree_move_fx(&mut self, cursor: &mut game_client::terrain::TreeMoveCursor) {
+        if let Some(trees) = self.simulation_trees() {
+            trees.finish_unit_move_fx(cursor);
+        }
     }
 
     fn oversize_terrain(&mut self, amount: i32);
@@ -739,26 +753,6 @@ pub(crate) trait NativeTerrainEffects {
 impl NativeTerrainEffects for game_client::terrain::terrain_visual::TerrainVisualImpl {
     fn track_terrain(&mut self) -> Option<&mut Self> {
         Some(self)
-    }
-
-    fn begin_tree_move(
-        &mut self,
-        unit: NativeTerrainUnitMove,
-        frame: u32,
-    ) -> Option<game_client::terrain::TreeMoveCursor> {
-        self.tree_buffer_mut()
-            .begin_unit_travel(unit.tree_collision_unit(), unit.start, frame)
-    }
-    fn advance_tree_move(
-        &mut self,
-        cursor: &mut game_client::terrain::TreeMoveCursor,
-        unit: NativeTerrainUnitMove,
-    ) -> Option<game_client::terrain::TreeFxEvent> {
-        self.tree_buffer_mut()
-            .advance_unit_move(cursor, unit.tree_collision_unit())
-    }
-    fn finish_tree_move_fx(&mut self, cursor: &mut game_client::terrain::TreeMoveCursor) {
-        self.tree_buffer_mut().finish_unit_move_fx(cursor);
     }
 
     fn unit_moved(&mut self, unit: NativeTerrainUnitMove, frame: u32) {

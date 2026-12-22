@@ -1081,6 +1081,31 @@ impl CnCGameEngine {
     /// of a multi-instance host so both drive the same frame order.
     /// `before_logic` runs after the radar/audio update with the frame timing,
     /// before the logic update (integration telemetry hook).
+    pub(super) fn async_full_tick_eligible(&self) -> bool {
+        #[cfg(feature = "game_client")]
+        {
+            self.full_tick_requested()
+                && !self.planning_frozen()
+                && !self.presentation_or_boot_in_replay_game()
+                && self.presentation_or_boot_visual_speed() == 1.
+                && self.modern_setting("ModernSpeed", 100) == 100
+                && self.current_state == GameState::InGame
+                && !self.game_paused
+                && self
+                    .last_tick_meta
+                    .as_ref()
+                    .is_some_and(|m| m.epoch == self.host_direct_visual_world_epoch && m.draw_view.is_some())
+                && !self.last_presentation_frame.as_ref().is_none_or(|p| p.fow_shell_bypass)
+                && self.replay_seek_target.is_none()
+                && self.golden_capture.is_none()
+                && self.live_multiplayer.is_none()
+        }
+        #[cfg(not(feature = "game_client"))]
+        {
+            false
+        }
+    }
+
     pub(super) fn drive_frame_update(
         &mut self,
         last_drive_frame_start: &mut Option<Instant>,
@@ -1089,6 +1114,62 @@ impl CnCGameEngine {
             &FrameTiming,
         ) -> std::result::Result<(), String>,
     ) -> std::result::Result<HostFrameUpdate, String> {
+        let frame_started = Instant::now();
+        // Full decoupled 30 Hz mode: poll `SimWorker` without blocking so Main
+        // keeps rendering interpolated 60–120 Hz frames while the tick executes.
+        #[cfg(feature = "game_client")]
+        if self.sim_worker_owns_scene {
+            let _ = self.poll_sim_worker_tick()?;
+            if self.sim_worker_owns_scene {
+                // Worker is still running the 30 Hz tick — do not touch placeholder
+                // `self.game_logic`; let Main render the next interpolated frame immediately.
+                return Ok(HostFrameUpdate {
+                    frame_started,
+                    ww3d_elapsed: Duration::ZERO,
+                    update_elapsed: frame_started.elapsed(),
+                });
+            }
+            // A full async tick just landed! Replay recorded effects, apply the
+            // published snapshot + lossless audio FIFO, and tick client shell
+            // residuals; Main will recollect `render_items` on this frame's render.
+            let visual_dt = last_drive_frame_start
+                .map(|prev| frame_started.duration_since(prev).as_secs_f32().clamp(0.0, 0.1))
+                .unwrap_or(generals_sim::time::LOGIC_FRAME_TIMESTEP);
+            *last_drive_frame_start = Some(frame_started);
+            let update_started = Instant::now();
+            self.finish_worker_frame(visual_dt)?;
+            return Ok(HostFrameUpdate {
+                frame_started,
+                ww3d_elapsed: Duration::ZERO,
+                update_elapsed: update_started.elapsed(),
+            });
+        }
+        // Prevent fast `<33ms` ticks from falling back to a synchronous
+        // `GameLogic` tick on Main while full decoupled mode is eligible.
+        #[cfg(feature = "game_client")]
+        if self.async_full_tick_eligible()
+            && !self.sim_worker_owns_scene
+            && !self.sim_worker.as_ref().is_some_and(|w| w.is_in_flight())
+        {
+            if self.needs_scene_recollect
+                || (self.fixed_logic_step.is_none() && !self.sim_tick_due(frame_started))
+            {
+                return Ok(HostFrameUpdate {
+                    frame_started,
+                    ww3d_elapsed: Duration::ZERO,
+                    update_elapsed: frame_started.elapsed(),
+                });
+            }
+            let dt = self
+                .fixed_logic_step
+                .map_or(generals_sim::time::LOGIC_FRAME_TIMESTEP, |s| s.as_secs_f32());
+            self.start_worker_frame(dt)?;
+            return Ok(HostFrameUpdate {
+                frame_started,
+                ww3d_elapsed: Duration::ZERO,
+                update_elapsed: frame_started.elapsed(),
+            });
+        }
         // Recover `GameLogic` from `SimWorker` without fencing Metal submit,
         // so the upcoming `GameLogic` tick overlaps the in-flight submission.
         let _ = self.recover_sim_worker_logic()?;
@@ -1096,7 +1177,6 @@ impl CnCGameEngine {
         // logic dt must span the full previous frame, the way C++
         // GameEngine::execute measures one whole update()+draw iteration
         // per clock stamp (GameEngine.cpp:856-866).
-        let frame_started = Instant::now();
         let mut ww3d_elapsed = Duration::ZERO;
         let frame_timing = if matches!(
             self.get_state(),
@@ -1187,19 +1267,6 @@ impl CnCGameEngine {
             self.update_with_timing(&timing)?;
         } else {
             self.update_with_frame_clock()?;
-        }
-
-        // Launch asynchronous snapshot/audio/meta/material publication after
-        // all synchronous post-presentation residuals have finished touching
-        // `GameLogic`, so the entire publish overlaps `render()` on Main.
-        if super::sim_worker::sim_thread_requested()
-            && self.current_state == GameState::InGame
-            && self.last_presentation_frame.is_some()
-            && self.replay_seek_target.is_none()
-            && self.golden_capture.is_none()
-            && !self.sim_worker.as_ref().is_some_and(|w| w.is_in_flight())
-        {
-            self.submit_sim_worker_publish(true)?;
         }
 
         let update_elapsed = update_started.elapsed();
@@ -1337,7 +1404,7 @@ impl CnCGameEngine {
         let cadence = visible.then(|| self.window_tick_period()).flatten()
             .map(|period| (self.host_direct_visual_world_epoch, period));
         let tick = self.render_limit.begin(now, cadence);
-        if tick {
+        if tick && !self.sim_worker_owns_scene {
             self.render_limit.begin_camera_tick(self.game_logic.session_view.camera.camera_position);
         }
         tick

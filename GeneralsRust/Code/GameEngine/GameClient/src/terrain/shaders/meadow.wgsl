@@ -5,12 +5,18 @@ struct MeadowOut {
     @location(0) color: vec4f,
 }
 
-@vertex
-fn vs_meadow(@location(0) a: vec3f, @location(1) la: vec4f,
-             @location(2) b: vec3f, @location(3) lb: vec4f,
-             @location(4) c: vec3f, @location(5) lc: vec4f,
-             @builtin(vertex_index) index: u32) -> MeadowOut {
-    let culled = MeadowOut(vec4f(2., 2., 2., 1.), vec4f(0.));
+// One immutable patch per terrain triangle. Blade order is fixed because
+// adjacent translucent tips must blend in the same order on every GPU.
+struct Blade {
+    root: vec4f,
+    offsets: vec4f,
+    base_color: vec4f,
+    tip_color: vec4f,
+}
+
+fn meadow_blade(a: vec3f, la: vec4f, b: vec3f, lb: vec4f,
+                c: vec3f, lc: vec4f, index: u32) -> Blade {
+    let culled = Blade();
     let center = (a + b + c) / 3.;
     let clip = camera.view_proj * vec4f(center, 1.);
     let scale = abs(camera.view_proj[1].y) / max(clip.w, 0.001);
@@ -19,7 +25,6 @@ fn vs_meadow(@location(0) a: vec3f, @location(1) la: vec4f,
 
     let fan = f32(index / 9u);
     let blade = f32((index / 3u) % 3u) - 1.;
-    let tip = select(0., 1., index % 3u == 2u);
     var seed = fract(center.xzx * vec3f(0.1031, 0.11369, 0.13787));
     seed += dot(seed, seed.yzx + 19.19);
     let random = fract((seed.xxy + seed.yzz) * seed.zyx + fan * vec3f(0.755, 0.570, 0.414));
@@ -57,24 +62,59 @@ fn vs_meadow(@location(0) a: vec3f, @location(1) la: vec4f,
     let variation = fract(random.z + blade * 0.38197);
     var upright = 1.;
     let height = density * (2.18 + pocket + 1.21 * variation - 0.28 * abs(blade));
+    let base = width * (0.39 + 0.12 * variation);
+    var flow = vec3f(0.);
+    if (u32(camera.position.w) & 8u) != 0u { flow = surface_flow(root, root, 0.6); }
+    upright = 1. - 0.88 * saturate(flow.z);
+    let motion = meadow_motion(ground, pocket, flow);
+    let lean = across * (0.10 + 0.15 * variation) + axis * (0.24 * blade);
+    let offset = height * (lean * upright + motion.xy * 0.76);
+    let light = saturate(0.42 + pocket * 0.72 + variation * 0.36 + motion.z * 0.18);
+    let color = mix(vec3f(0.30, 0.73, 0.39), vec3f(0.92, 1.21, 0.55), light);
+    return Blade(vec4f(root, height * upright), vec4f(base, offset),
+        vec4f(vec3f(0.23, 0.56, 0.24) * tint.rgb, lod * density * 0.29),
+        vec4f(color * tint.rgb, lod * density * upright * 0.80));
+}
+
+fn blade_vertex(b: Blade, index: u32) -> MeadowOut {
+    if b.root.w == 0. { return MeadowOut(vec4f(2., 2., 2., 1.), vec4f(0.)); }
+    let tip = index % 3u == 2u;
     let side = select(-1., 1., index % 3u == 1u);
-    var offset = width * side * (0.39 + 0.12 * variation);
-    var color = vec3f(0.23, 0.56, 0.24);
-    if tip > 0. {
-        // Both base vertices stay planted. Only the moving tip needs the
-        // local wake search and the wind, even under several aircraft.
-        var flow = vec3f(0.);
-        if (u32(camera.position.w) & 8u) != 0u { flow = surface_flow(root, root, 0.6); }
-        upright = 1. - 0.88 * saturate(flow.z);
-        let motion = meadow_motion(ground, pocket, flow);
-        let lean = across * (0.10 + 0.15 * variation) + axis * (0.24 * blade);
-        offset = height * (lean * upright + motion.xy * 0.76);
-        let light = saturate(0.42 + pocket * 0.72 + variation * 0.36 + motion.z * 0.18);
-        color = mix(vec3f(0.30, 0.73, 0.39), vec3f(0.92, 1.21, 0.55), light);
-    }
-    let pos = root + vec3f(offset.x, tip * height * upright - 0.08, offset.y);
-    return MeadowOut(camera.view_proj * vec4f(pos, 1.),
-        vec4f(color * tint.rgb, lod * density * upright * (0.29 + 0.51 * tip)));
+    let offset = select(b.offsets.xy * side, b.offsets.zw, tip);
+    let pos = b.root.xyz + vec3f(offset.x, select(0., b.root.w, tip) - 0.08, offset.y);
+    return MeadowOut(camera.view_proj * vec4f(pos, 1.), select(b.base_color, b.tip_color, tip));
+}
+
+// Inline render-pass callers have no command encoder. Share the exact
+// evaluation with the native frame's compute entry point.
+@vertex
+fn vs_meadow(@location(0) a: vec3f, @location(1) la: vec4f,
+             @location(2) b: vec3f, @location(3) lb: vec4f,
+             @location(4) c: vec3f, @location(5) lc: vec4f,
+             @builtin(vertex_index) index: u32) -> MeadowOut {
+    return blade_vertex(meadow_blade(a, la, b, lb, c, lc, index), index);
+}
+
+struct PatchCorner { p: vec3f, tint: u32 }
+@group(3) @binding(0) var<storage, read> corners: array<PatchCorner>;
+@group(3) @binding(1) var<storage, read_write> blades: array<Blade>;
+
+@compute @workgroup_size(64)
+fn prepare_meadow(@builtin(global_invocation_id) id: vec3u) {
+    let base = (id.x / 12u) * 3u;
+    if base >= arrayLength(&corners) { return; }
+    let a = corners[base];
+    let b = corners[base + 1u];
+    let c = corners[base + 2u];
+    blades[id.x] = meadow_blade(a.p, unpack4x8unorm(a.tint),
+        b.p, unpack4x8unorm(b.tint), c.p, unpack4x8unorm(c.tint), (id.x % 12u) * 3u);
+}
+
+@vertex
+fn vs_prepared_meadow(@location(0) root: vec4f, @location(1) offsets: vec4f,
+                      @location(2) base: vec4f, @location(3) tip: vec4f,
+                      @builtin(vertex_index) index: u32) -> MeadowOut {
+    return blade_vertex(Blade(root, offsets, base, tip), index);
 }
 
 @fragment

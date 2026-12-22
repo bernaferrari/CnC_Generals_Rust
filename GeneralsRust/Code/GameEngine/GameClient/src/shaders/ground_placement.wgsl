@@ -106,5 +106,12 @@ fn surface_height_gradient(p: vec2f) -> vec3f {
 }
 
 fn surface_noise(p: vec2f) -> f32 {
-    return surface_height_gradient(p).x;
+    let i = floor(p);
+    let f = fract(p);
+    let t = f * f * (3.0 - 2.0 * f);
+    var h = fract((dot(i, vec2f(1.0, 113.0)) + vec4f(0.0, 1.0, 113.0, 114.0)) * 0.1031);
+    h = h * (h + 33.33);
+    h = fract(h * (2.0 * h));
+    let row = mix(h.xz, h.yw, t.x);
+    return mix(row.x, row.y, t.y) - 0.5;
 }

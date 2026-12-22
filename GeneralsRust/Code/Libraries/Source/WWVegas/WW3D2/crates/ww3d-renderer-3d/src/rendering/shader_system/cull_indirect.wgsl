@@ -24,7 +24,7 @@ struct DrawIndexedIndirectArgs {
 struct CullUniforms {
     planes: array<vec4<f32>, 6>,
     instance_count: u32,
-    pad0: u32,
+    frame_lag: f32,
     pad1: u32,
     pad2: u32,
 };
@@ -47,7 +47,11 @@ fn cs_cull(@builtin(global_invocation_id) gid: vec3<u32>) {
     if idx >= cull.instance_count {
         return;
     }
-    let inst = inputs[idx];
+    var inst = inputs[idx];
+    if (inst.batch_meta.z & 1u) != 0u {
+        inst.world[3] += vec4f(inst.normal_and_anim[3].xyz * cull.frame_lag, 0.);
+        inst.normal_and_anim[3] = vec4f(0., 0., 0., 1.);
+    }
     var visible = true;
     if inst.local_sphere.w > 0.0 {
         let center = (inst.world * vec4<f32>(inst.local_sphere.xyz, 1.0)).xyz;

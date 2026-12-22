@@ -31,7 +31,7 @@ struct Cloud {
     opening: Vec2,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct CollapseDustTracker {
     clouds: Vec<Cloud>,
     last_frame: Option<u32>,

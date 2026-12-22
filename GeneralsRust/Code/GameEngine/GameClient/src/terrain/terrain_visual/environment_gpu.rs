@@ -70,11 +70,11 @@ impl TerrainVisualImpl {
         let layout = Arc::new(device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Terrain ground memory layout"),
             entries: &[
-                buffer(0, storage, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                buffer(0, storage, wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE),
                 // The terrain vertex stage sinks craters by the relief.
-                buffer(1, wgpu::BufferBindingType::Uniform, wgpu::ShaderStages::VERTEX_FRAGMENT),
-                buffer(2, storage, wgpu::ShaderStages::VERTEX_FRAGMENT),
-                buffer(3, storage, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                buffer(1, wgpu::BufferBindingType::Uniform, wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE),
+                buffer(2, storage, wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE),
+                buffer(3, storage, wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE),
             ],
         }));
         self.ground_memory_gpu.layout = Some(Arc::clone(&layout));

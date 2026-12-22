@@ -294,6 +294,9 @@ impl CnCGameEngine {
         &mut self,
         delta: &winit::event::MouseScrollDelta,
     ) -> Result<(), String> {
+        if self.sim_worker_owns_scene {
+            self.sync_sim_worker()?;
+        }
         let x = self.mouse_position.0 as i32;
         let y = self.mouse_position.1 as i32;
         let wnd_used = self.dispatch_os_mouse_wheel(delta, x, y)?;
@@ -314,6 +317,9 @@ impl CnCGameEngine {
         pressed: bool,
         os_repeat: bool,
     ) -> Result<(), String> {
+        if self.sim_worker_owns_scene {
+            self.sync_sim_worker()?;
+        }
         if pressed && matches!(key, Key::Named(NamedKey::Escape))
             && self.look_at_modes.formation_drag.is_some()
         {
@@ -615,6 +621,9 @@ impl CnCGameEngine {
         pressed: bool,
         origin: MouseInputOrigin,
     ) -> Result<(), String> {
+        if self.sim_worker_owns_scene {
+            self.sync_sim_worker()?;
+        }
         let x = self.mouse_position.0 as i32;
         let y = self.mouse_position.1 as i32;
         #[cfg(feature = "game_client")]

@@ -306,6 +306,36 @@ impl TerrainVisualImpl {
             None => self.time += 1.0 / 30.0,
         }
 
+        self.refresh_terrain_view(view_matrix, projection_matrix, snow_camera, snow, motion)
+    }
+
+    /// Present an already admitted draw with a new camera. The worker may
+    /// own the simulation trees. Keep the resident tree vertices, decals and
+    /// track geometry until the next real CPU draw supplies its own receipt.
+    pub fn render_retained_native_view(
+        &mut self,
+        view: &Mat4,
+        projection: &Mat4,
+        min_height: f32,
+        snow: &crate::snow::SnowRenderState,
+        motion: TerrainVisualMotion,
+    ) -> Result<(), TerrainError> {
+        if !self.enabled {
+            return Ok(());
+        }
+        self.set_skybox_view(view);
+        let camera = || snow_camera::SnowCamera::native_y_up(*view, *projection, min_height);
+        self.refresh_terrain_view(view, projection, camera, Some(snow), Some(motion))
+    }
+
+    fn refresh_terrain_view(
+        &mut self,
+        view_matrix: &Mat4,
+        projection_matrix: &Mat4,
+        snow_camera: impl FnOnce() -> Option<snow_camera::SnowCamera>,
+        snow: Option<&crate::snow::SnowRenderState>,
+        motion: Option<TerrainVisualMotion>,
+    ) -> Result<(), TerrainError> {
         let view_proj = *projection_matrix * *view_matrix;
         let camera_inverse = view_matrix.inverse();
         let camera_position = camera_inverse.transform_point3(Vec3::ZERO);

@@ -230,15 +230,28 @@ impl CnCGameEngine {
         &mut self,
         pres: &crate::presentation_frame::PresentationFrame,
     ) -> PublishedTickMeta {
+        // The very first host publication must be usable while the next
+        // step owns GameLogic. Waiting for a worker publication here would
+        // make the full worker depend on a second publish-only worker tick.
+        #[cfg(feature = "game_client")]
+        let prepare_draw = self.full_tick_requested()
+            && self.current_state == super::GameState::InGame
+            && self.live_multiplayer.is_none()
+            && self.replay_seek_target.is_none()
+            && self.golden_capture.is_none();
+        #[cfg(not(feature = "game_client"))]
+        let prepare_draw = false;
         capture_published_tick_meta_from_logic(
             &mut self.game_logic,
             pres,
             self.host_direct_visual_world_epoch,
             self.current_player_id,
             self.game_paused,
-            false,
+            prepare_draw,
             #[cfg(feature = "game_client")]
-            None,
+            self.last_tick_meta.as_ref()
+                .filter(|m| m.epoch == self.host_direct_visual_world_epoch)
+                .and_then(|m| m.particle_grid.clone()),
         )
     }
 

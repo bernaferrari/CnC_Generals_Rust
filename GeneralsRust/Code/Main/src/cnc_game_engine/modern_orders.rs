@@ -15,6 +15,12 @@ pub(super) struct PlannedOrders {
     pub(super) editing: bool,
 }
 
+impl PlannedOrders {
+    pub(super) fn needs_tick(&self) -> bool {
+        !self.entries.is_empty()
+    }
+}
+
 struct PlannedOrder {
     command: GameCommand,
     // Freeze the point clicked. Rendering future targets must never track a

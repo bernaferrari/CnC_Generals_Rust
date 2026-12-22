@@ -453,6 +453,7 @@ fn render_terrain_in_wind(
     let target_view = target.create_view(&Default::default());
     let depth_view = depth.create_view(&Default::default());
     let mut encoder = device.create_command_encoder(&Default::default());
+    let ground = visual.prepare_native_ground(&mut encoder);
     {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("live terrain test pass"),
@@ -465,7 +466,7 @@ fn render_terrain_in_wind(
                 stencil_ops: None,
             }), timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
         });
-        visual.record_chunk_draws(&mut pass);
+        visual.record_chunk_draws_impl(&mut pass, true, true, ground);
         visual.record_projected_unit_shadows(&mut pass);
     }
     encoder.copy_texture_to_buffer(target.as_image_copy(), wgpu::TexelCopyBufferInfo {

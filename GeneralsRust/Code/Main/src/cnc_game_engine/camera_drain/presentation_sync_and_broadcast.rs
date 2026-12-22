@@ -478,19 +478,6 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn host_finalize_presentation_after_logic(
         &mut self,
     ) -> Result<(), String> {
-        if super::sim_worker::sim_thread_requested()
-            && self.current_state == GameState::InGame
-            && self.last_presentation_frame.is_some()
-            && self.replay_seek_target.is_none()
-            && self.golden_capture.is_none()
-        {
-            // Now that `GameLogic` has overlapped the previous Metal submit,
-            // fence and apply the already-built `PublishedTick` from `SimWorker`.
-            // The new tick's publish is submitted at the end of `drive_frame_update`
-            // so it overlaps `render()`.
-            let _ = self.apply_pending_sim_worker_tick()?;
-            return Ok(());
-        }
         self.game_logic.script_interpreter().ok_or(
             "Cannot freeze native camera fade: receiving interpreter is unavailable or lent",
         )?;

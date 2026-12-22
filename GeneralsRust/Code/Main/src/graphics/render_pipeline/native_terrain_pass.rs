@@ -26,6 +26,7 @@ pub(super) fn record(
         )),
         ScopedNativePass::TerrainGround => {
             let terrain_draw_started = Instant::now();
+            let ground = terrain_visual.prepare_native_ground(frame.encoder());
             // The frame's first scene work: clears colour and depth and opens
             // the shared scene pass the later phases draw into.
             let render_pass = frame.clear_scene_pass(ww3d_gpu::scene_pass::SceneClear {
@@ -35,7 +36,7 @@ pub(super) fn record(
             apply_viewport(render_pass);
 
             if let Some(draw_waypoints) = draw_waypoints {
-                terrain_visual.record_native_terrain_ground(render_pass, false);
+                terrain_visual.record_native_terrain_ground(render_pass, false, ground);
                 // HeightMap.cpp:2151–2154. The marker batch may end the pass.
                 // Reopen with Load before painting the bibs.
                 draw_waypoints(frame)?;
@@ -43,7 +44,7 @@ pub(super) fn record(
                 apply_viewport(render_pass);
                 terrain_visual.record_bib_draws(render_pass);
             } else {
-                terrain_visual.record_native_terrain_ground(render_pass, true);
+                terrain_visual.record_native_terrain_ground(render_pass, true, ground);
             }
 
             // Native WGPU resolves stencil volumes inside the opaque mesh

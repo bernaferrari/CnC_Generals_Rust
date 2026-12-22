@@ -3,6 +3,7 @@
 #[path = "road_surface.rs"]
 mod road_surface;
 
+include!("impl_gpu/meadow.rs");
 include!("impl_gpu/chunks_and_draws.rs");
 include!("impl_gpu/textures_trees_water.rs");
 include!("impl_gpu/terrain_helpers.rs");
@@ -33,7 +34,7 @@ fn meadow_buffer(
     vertices: &[TerrainVertex],
     indices: &[u32],
     light: &[[f32; 4]],
-) -> Option<(Buffer, u32)> {
+) -> Option<MeadowPatches> {
     use wgpu::util::DeviceExt;
     // Shared corners must agree with grass_cover in terrain.wgsl. Calculate
     // these once per mesh vertex instead of once per incident triangle.
@@ -63,9 +64,9 @@ fn meadow_buffer(
     let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("Meadow triangles"),
         contents: bytemuck::cast_slice(&patches),
-        usage: wgpu::BufferUsages::VERTEX,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE,
     });
-    Some((buffer, patches.len() as u32))
+    Some(MeadowPatches { buffer, count: patches.len() as u32, work: Default::default() })
 }
 
 impl TerrainVisualImpl {

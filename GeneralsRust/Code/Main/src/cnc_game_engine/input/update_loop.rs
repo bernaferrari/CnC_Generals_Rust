@@ -96,6 +96,10 @@ impl CnCGameEngine {
         } else {
             self.apply_script_frame_limit();
         }
+        self.record_frame_timing(timing)
+    }
+
+    pub(super) fn record_frame_timing(&mut self, timing: FrameTiming) -> f32 {
         NetworkClock::override_with_duration(timing.total_time);
         let dt = timing.delta_seconds().max(0.0);
         self.last_frame_timing = Some(timing);
@@ -508,6 +512,14 @@ impl CnCGameEngine {
     }
 
     pub(super) fn update_internal(&mut self, dt: f32) -> Result<(), String> {
+        let dt = dt.max(0.);
+        let Some(visual_dt) = self.prepare_game_tick(dt)? else { return Ok(()) };
+        self.update_game_tick(dt, visual_dt)
+    }
+
+    /// Host commands (including save, pause and restart) are translated while
+    /// the real world is present, before either executor takes its next step.
+    pub(super) fn prepare_game_tick(&mut self, dt: f32) -> Result<Option<f32>, String> {
         self.runtime_host_update_timings = (self.runtime_host_active && !self.runtime_host_headless)
             .then(super::runtime::RuntimeUpdateTimings::default);
         // Process any pending state transitions first
@@ -515,14 +527,10 @@ impl CnCGameEngine {
 
         // Early exit if we're shutting down
         if self.is_quitting() {
-            return Ok(());
+            return Ok(None);
         }
 
-        let dt = dt.max(0.0);
-        // Wave 251: prefer presentation visual speed residual when a frame is installed.
-        let visual_speed = self.presentation_or_boot_visual_speed();
-        let visual_dt = dt * visual_speed.max(0.0);
-
+        let visual_dt = dt * self.presentation_or_boot_visual_speed().max(0.0);
         #[cfg(gpui_menu_native)]
         {
             self.tick_native_credits()?;
@@ -542,7 +550,7 @@ impl CnCGameEngine {
         // C++ parity: radar/audio/client/message/network/cd updates happen each frame.
         self.update_runtime_subsystems(dt)?;
         if self.is_quitting() {
-            return Ok(());
+            return Ok(None);
         }
         // A Control Bar click belongs to the world visible when the click was
         // made.  Drain it before a same-frame PopupSaveLoad request can swap
@@ -576,7 +584,7 @@ impl CnCGameEngine {
         // when QuitMenu is not the poster.
         self.host_consume_leftover_dispatch_messages();
         if self.host_consume_clear_game_data()? {
-            return Ok(());
+            return Ok(None);
         }
         if self.current_state == GameState::InGame && self.game_logic.game_mode() == GameMode::None
         {
@@ -588,7 +596,7 @@ impl CnCGameEngine {
                 error!("Native shell simulation failed: {error}");
                 return Err(error);
             }
-            return Ok(());
+            return Ok(None);
         }
         if matches!(self.current_state, GameState::Menu) && self.menu_world_frames_rendered < 5 {
             debug!(
@@ -609,14 +617,14 @@ impl CnCGameEngine {
                 }
                 // Wave 605: Menu client residual via host helper.
                 match self.host_tick_menu_client_residuals(visual_dt, dt) {
-                    Ok(true) => return Ok(()),
+                    Ok(true) => return Ok(None),
                     Ok(false) => {}
                     Err(error) => {
                         error!("Native shell simulation failed: {error}");
                         return Err(error);
                     }
                 }
-                return Ok(());
+                return Ok(None);
             }
             GameState::Loading => {
                 #[cfg(all(feature = "network", feature = "game_client"))]
@@ -627,37 +635,55 @@ impl CnCGameEngine {
                         Ok(false) => Ok(()),
                         Ok(true) => self.transition_to_state(GameState::InGame),
                         Err(error) => self.abort_lan_start(error),
-                    };
+                    }.map(|()| None);
                 }
                 // Wave 604: loading client residual via host helper.
                 if let Err(err) = self.host_tick_loading_client_residuals() {
                     error!("Startup loading failed: {}", err);
                     return Err(err.to_string());
                 }
-                return Ok(());
+                return Ok(None);
             }
             GameState::Paused => {
                 // Wave 603: paused client residual via host helper.
                 self.host_tick_paused_client_residuals(visual_dt, dt);
-                return Ok(());
+                return Ok(None);
             }
             GameState::InGame => {
                 // Full update - continue below
             }
             GameState::Exiting => {
                 // Exiting: no updates needed
-                return Ok(());
+                return Ok(None);
             }
             GameState::Victory | GameState::Defeat => {
                 // Wave 603: endgame client residual via host helper.
                 self.host_tick_endgame_client_residuals(visual_dt, dt);
-                return Ok(());
+                return Ok(None);
             }
             GameState::Initializing => {
-                return Ok(());
+                return Ok(None);
             }
         }
 
+        Ok(Some(visual_dt))
+    }
+
+    pub(super) fn planning_frozen(&self) -> bool {
+        // A planning pause keeps the command/UI path live, freezing only offline steps.
+            #[cfg(gpui_menu_native)]
+            let planning = self.live_multiplayer.is_none()
+                && self.replay_seek_target.is_none()
+                && self.gpui_menu.as_ref().is_some_and(|h| {
+                    h.hud_enabled && (h.freeze || h.fork_prompt)
+                        && (h.modern_camera || self.presentation_or_boot_in_replay_game())
+                });
+            #[cfg(not(gpui_menu_native))]
+            let planning = false;
+        planning
+    }
+
+    fn update_game_tick(&mut self, dt: f32, visual_dt: f32) -> Result<(), String> {
         // Full update cycle for InGame state (matches C++ GameEngine::update())
         if self.live_multiplayer.is_some() {
             let mut incoming_chat = Vec::new();
@@ -791,17 +817,7 @@ impl CnCGameEngine {
                 );
             }
 
-            // A planning pause keeps the command/UI path live, freezing only offline steps.
-            #[cfg(gpui_menu_native)]
-            let planning = self.live_multiplayer.is_none()
-                && self.replay_seek_target.is_none()
-                && self.gpui_menu.as_ref().is_some_and(|h| {
-                    h.hud_enabled && (h.freeze || h.fork_prompt)
-                        && (h.modern_camera || self.presentation_or_boot_in_replay_game())
-                });
-            #[cfg(not(gpui_menu_native))]
-            let planning = false;
-            if !planning && Self::should_update_game_logic_frame(self.game_paused, network_frame_data_ready) {
+            if !self.planning_frozen() && Self::should_update_game_logic_frame(self.game_paused, network_frame_data_ready) {
                 self.issue_ready_orders();
                 self.issue_repeat_training();
                 // Wave 602: host InGame logic+shadow+presentation residual via helper.
@@ -812,6 +828,10 @@ impl CnCGameEngine {
             }
         }
 
+        self.finish_game_tick(visual_dt, dt)
+    }
+
+    pub(super) fn finish_game_tick(&mut self, visual_dt: f32, dt: f32) -> Result<(), String> {
         // A ClearGameData or NewGame command can leave gameplay mid-tick.
         // The destination screen owns input and UI from that point on.
         if matches!(self.current_state, GameState::Menu | GameState::Loading | GameState::Exiting) {

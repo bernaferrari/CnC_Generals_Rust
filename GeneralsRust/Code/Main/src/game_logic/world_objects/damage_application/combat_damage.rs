@@ -142,9 +142,17 @@ impl GameLogic {
         let candidates = area.candidates(self.objects.read(), position_at_contact);
         // Snapshot all paths before excavation or the first casualty. A shell
         // cannot shelter its own target, and every receiver sees the same wall.
+        let air_cache = (self.motion_rules.enhanced() && !candidates.is_empty())
+            .then(|| self.build_structure_air_cache());
         let exposures: Vec<_> = candidates.iter().map(|(id, _, _)| {
             self.objects.get(id).map_or(1., |victim| {
-                self.blast_exposure(area.origin(), *radius, victim, *shooter_id)
+                self.blast_exposure_with_cache(
+                    area.origin(),
+                    *radius,
+                    victim,
+                    *shooter_id,
+                    air_cache.as_ref(),
+                )
             })
         }).collect();
         use crate::game_logic::combat::DamageType;
@@ -173,12 +181,12 @@ impl GameLogic {
             && let Some(terrain) = effects
                 .terrain
                 .as_deref_mut()
-                .and_then(|t| t.track_terrain())
+                .and_then(|t| t.simulation_trees())
         {
-            self.apply_terrain_tree_pressure(&area, reach, terrain.tree_buffer_mut());
+            self.apply_terrain_tree_pressure(&area, reach, terrain);
         }
         let mut applied = AppliedCombatDamage::default();
-        let reached: Vec<ObjectId> = candidates.iter().map(|c| c.0).collect();
+        let mut reached: Vec<ObjectId> = candidates.iter().map(|c| c.0).collect();
         for ((victim_id, distance_squared, contact_pos), exposure) in candidates.into_iter().zip(exposures) {
             let Some(victim) = self.objects.get(&victim_id) else {
                 continue;
@@ -282,6 +290,7 @@ impl GameLogic {
             }
         }
         if self.motion_rules.enhanced() {
+            reached.sort_unstable();
             self.apply_near_miss_shock(event, &reached, effects);
             if let Some(r) = pressure
                 && r >= 18.
@@ -325,6 +334,7 @@ impl GameLogic {
         ) else {
             return;
         };
+        let air_cache = self.motion_rules.enhanced().then(|| self.build_structure_air_cache());
         let mut shaken: Vec<(ObjectId, glam::Vec3)> = self
             .objects
             .read()
@@ -334,14 +344,20 @@ impl GameLogic {
                     && o.is_kind_of(crate::game_logic::KindOf::Infantry)
                     && o.contained_by.is_none()
                     && !o.status.airborne_target
-                    && !reached.contains(id)
+                    && reached.binary_search(id).is_err()
             })
             .filter_map(|(id, o)| {
                 let away = (o.get_position() - *position).with_y(0.);
                 let d = away.length();
                 (d >= inner && d < ring && d > 0.).then(|| {
                     let strength = *shock_wave_amount * 0.35 * (1. - (d - inner) / (ring - inner))
-                        * self.blast_exposure(*position, ring, o, *shooter_id);
+                        * self.blast_exposure_with_cache(
+                            *position,
+                            ring,
+                            o,
+                            *shooter_id,
+                            air_cache.as_ref(),
+                        );
                     // Object.cpp:1811-1822 shape: outward push plus equal lift.
                     let push = away / d * strength;
                     (*id, push.with_y(push.length()))

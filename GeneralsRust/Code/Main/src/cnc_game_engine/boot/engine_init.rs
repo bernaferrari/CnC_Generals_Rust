@@ -950,6 +950,13 @@ impl CnCGameEngine {
             #[cfg(feature = "game_client")]
             pending_material_observations: None,
             pending_published_tick: None,
+            pending_recorded_effects: None,
+            sim_worker_owns_scene: false,
+            needs_scene_recollect: false,
+            next_sim_tick_at: None,
+            observe_sim_frame: None,
+            #[cfg(feature = "game_client")]
+            last_prepared_particles: None,
             world_environment: Default::default(),
             #[cfg(feature = "game_client")]
             collapse_dust: Default::default(),

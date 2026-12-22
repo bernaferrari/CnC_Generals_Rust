@@ -7,6 +7,22 @@ fn visible_error(error: &str) -> &str {
     error.split_once("\nStack backtrace:").map_or(error, |(cause, _)| cause).trim_end()
 }
 
+impl GeneralsGpuiHostView {
+    // HUD children can consume a press before it reaches the battlefield.
+    // Acquire the real world in capture phase for production, orders, saves
+    // and pause. Hover alone never fences a simulation step.
+    fn acquire_command_world(&mut self) -> bool {
+        if let Some(engine) = self.engine.as_mut()
+            && engine.sim_worker_owns_scene
+            && let Err(error) = engine.sync_sim_worker()
+        {
+            self.init_error = Some(error);
+            return false;
+        }
+        true
+    }
+}
+
 impl Render for GeneralsGpuiHostView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let foreground = self.foreground(window, cx);
@@ -168,6 +184,22 @@ impl GeneralsGpuiHostView {
         let pointer = gpui::canvas(
             |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
             move |_, hitbox, window, _| {
+                let press = owner.clone();
+                window.on_mouse_event(move |_: &gpui::MouseDownEvent, phase, _, cx| {
+                    if !phase.bubble() && let Some(view) = press.upgrade()
+                        && !view.update(cx, |view, _| view.acquire_command_world())
+                    {
+                        cx.stop_propagation();
+                    }
+                });
+                let release = owner.clone();
+                window.on_mouse_event(move |_: &gpui::MouseUpEvent, phase, _, cx| {
+                    if !phase.bubble() && let Some(view) = release.upgrade()
+                        && !view.update(cx, |view, _| view.acquire_command_world())
+                    {
+                        cx.stop_propagation();
+                    }
+                });
                 window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, window, cx| {
                     if phase.bubble() { return; }
                     let Some(view) = owner.upgrade() else { return };
@@ -257,6 +289,10 @@ impl GeneralsGpuiHostView {
             // GPUI normally uses Tab for focus traversal. In an offline match
             // it belongs to the communicator unless a field or remap owns it.
             .capture_key_down(cx.listener(|view, ev: &gpui::KeyDownEvent, window, cx| {
+                if !view.acquire_command_world() {
+                    cx.stop_propagation();
+                    return;
+                }
                 let Some(engine) = view.engine.as_mut() else { return };
                 if view.economy.open && !view.menu_visible
                     && ev.keystroke.key == "escape" && engine.native_bar_visible()

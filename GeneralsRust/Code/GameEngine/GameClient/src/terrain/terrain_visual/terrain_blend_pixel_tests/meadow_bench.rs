@@ -40,7 +40,7 @@ fn meadow_4k_gpu_cost() {
         [-320. / 240., -320. / 180., 0.5, 1.],
     ]);
     // Upload the live chunk meshes and camera once before measuring.
-    render_terrain_in_wind(
+    let computed = render_terrain_in_wind(
         &device,
         &queue,
         &mut visual,
@@ -49,7 +49,13 @@ fn meadow_4k_gpu_cost() {
         256,
         [1., 0., 0.4, 0.18],
     );
-    assert!(visual.chunk_meshes.values().any(|m| m.meadow.is_some()));
+    assert!(visual.chunk_meshes.values().any(|m|
+        m.meadow.as_ref().is_some_and(|patch| patch.work.get().is_some())));
+    let compute = visual.meadow_compute.take().unwrap();
+    let inline = render_terrain_in_wind(&device, &queue, &mut visual, camera, 256, 256, [1., 0., 0.4, 0.18]);
+    let differing = computed.iter().zip(&inline).filter(|(a,b)| a.abs_diff(**b) > 1).count();
+    assert!(differing < computed.len() / 1000, "meadow poses changed {differing} color channels");
+    visual.meadow_compute = Some(compute);
     let target = |format| {
         device
             .create_texture(&wgpu::TextureDescriptor {

@@ -162,18 +162,32 @@ impl Material {
         }
     }
 
-    /// Classify a body (scenery, prop) by name. Solid bodies win over the
-    /// coating words of their variants: a snowy rock is still a rock.
-    pub fn classify_body(name: &str) -> Self {
-        let lower = name.to_ascii_lowercase();
+    fn classify_body_lower(lower: &str) -> Self {
         let has = |words: &[&str]| words.iter().any(|word| lower.contains(word));
-        if is_stone(&lower) {
+        if is_stone(lower) {
             Material::Stone
         } else if has(&["tree", "shrub", "bush", "palm", "hedge", "cactus"]) {
             Material::Foliage
         } else {
-            Self::classify_lower(&lower)
+            Self::classify_lower(lower)
         }
+    }
+
+    /// Classify a body (scenery, prop) by name. Solid bodies win over the
+    /// coating words of their variants: a snowy rock is still a rock.
+    pub fn classify_body(name: &str) -> Self {
+        if name.is_ascii() && name.len() <= 128 {
+            let mut buf = [0u8; 128];
+            let len = name.len();
+            for (dst, &src) in buf[..len].iter_mut().zip(name.as_bytes()) {
+                *dst = src.to_ascii_lowercase();
+            }
+            // SAFETY: all input bytes are ASCII, and to_ascii_lowercase preserves ASCII validity.
+            let lower = std::str::from_utf8(&buf[..len]).expect("ascii lowercase bytes");
+            return Self::classify_body_lower(lower);
+        }
+        let lower = name.to_ascii_lowercase();
+        Self::classify_body_lower(&lower)
     }
 
     /// Ground names can combine several materials. Prefer the travelled
@@ -231,13 +245,15 @@ impl Material {
     /// buildings; anything else falls back to the words in the name.
     /// Unknown chunks keep the authored behaviour.
     pub fn classify_debris(model: &str) -> Option<Self> {
-        let lower = model.to_ascii_lowercase();
-        match lower.as_bytes() {
-            [b'a' | b'n' | b'u' | b'c', b'v', ..] => return Some(Material::Metal),
-            [b'a' | b'n' | b'u' | b'c', b'b', ..] => return Some(Material::Concrete),
-            _ => {}
+        let bytes = model.as_bytes();
+        if bytes.len() >= 2 {
+            match (bytes[0].to_ascii_lowercase(), bytes[1].to_ascii_lowercase()) {
+                (b'a' | b'n' | b'u' | b'c', b'v') => return Some(Material::Metal),
+                (b'a' | b'n' | b'u' | b'c', b'b') => return Some(Material::Concrete),
+                _ => {}
+            }
         }
-        let named = Self::classify_body(&lower);
+        let named = Self::classify_body(model);
         (named != Material::Soil).then_some(named)
     }
 

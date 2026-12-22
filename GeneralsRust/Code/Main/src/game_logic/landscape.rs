@@ -64,6 +64,7 @@ impl GameLogic {
             return;
         }
         let strength = (amount / 80.).clamp(0.05, 2.);
+        let air_cache = self.build_structure_air_cache();
         if let Some(load) = load {
             // An area pulse can reach a nearby wet contact even if its own
             // center is insulating. From the first contact, charge, wash and
@@ -83,7 +84,7 @@ impl GameLogic {
                     let p = at.xz() + offset;
                     let to = Vec3::new(p.x, bed(&terrain, p).height + 1., p.y);
                     let from = at.with_y(at.y.max(here.height) + 1.);
-                    if self.airflow_clear(from, to, |_| true)
+                    if air_cache.airflow_clear(&self.partition_manager, from, to, |_| true)
                         && self.transmission_over_ground(terrain.geometry(), from, to, 0.) > 0.45
                     {
                         self.landscape.ground.deposit(
@@ -105,7 +106,7 @@ impl GameLogic {
             let site = bed(&terrain, p);
             let to = Vec3::new(p.x, site.height + 1., p.y);
             if source.xz().distance_squared(p) > 144.
-                && (!self.airflow_clear(source, to, |_| true)
+                && (!air_cache.airflow_clear(&self.partition_manager, source, to, |_| true)
                     || self.transmission_over_ground(terrain.geometry(), source, to, 0.) < 0.3)
             {
                 return None;
@@ -368,9 +369,10 @@ impl GameLogic {
         let terrain = crate::read_or_recover(self.world_services.terrain());
         let map = terrain.geometry();
         let (lo, hi) = self.world_bounds();
+        let air_cache = self.build_structure_air_cache();
         let open = |a: Vec3, b: Vec3| {
             self.transmission_over_ground(map, a, b, 0.) > 0.45
-                && self.airflow_clear(a, b, |_| true)
+                && air_cache.airflow_clear(&self.partition_manager, a, b, |_| true)
         };
         let site = |p: Vec2| {
             if p.x < lo.x || p.y < lo.z || p.x >= hi.x || p.y >= hi.z {

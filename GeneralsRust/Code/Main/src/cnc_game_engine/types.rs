@@ -993,7 +993,7 @@ pub struct CnCGameEngine {
     /// Ordered feedback messages from client/render back to the simulation owner.
     pub(in crate::cnc_game_engine) sim_feedback:
         std::collections::VecDeque<super::tick_meta::SimFeedback>,
-    /// Optional asynchronous publication worker (`GENERALS_SIM_THREAD=1`).
+    /// Simulation owner during real-time gameplay.
     pub(in crate::cnc_game_engine) sim_worker: Option<super::sim_worker::SimWorker>,
     /// Cached pre-resolved material observations delivered by `SimWorker` for
     /// the current frame so `host_prepare_presentation_materials` skips `GameLogic`.
@@ -1004,6 +1004,23 @@ pub struct CnCGameEngine {
     /// be attached after the next `GameLogic` step finishes overlapping submit.
     pub(in crate::cnc_game_engine) pending_published_tick:
         Option<std::sync::Arc<super::sim_worker::PublishedTick>>,
+    /// Ordered terrain/audio/UI side effects recorded during an async `SimWorker` tick.
+    pub(in crate::cnc_game_engine) pending_recorded_effects:
+        Option<super::recorded_effects::RecordedEffectBatch>,
+    /// True while `SimWorker` exclusively owns `(NativeDrawableWorld, NativeDrawWorld, GraphicsSystem)`.
+    pub(in crate::cnc_game_engine) sim_worker_owns_scene: bool,
+    /// True right after a `SimWorker` tick lands, ensuring Main refreshes `render_items`
+    /// and `last_prepared_particles` once before launching the next tick.
+    pub(in crate::cnc_game_engine) needs_scene_recollect: bool,
+    /// Fixed-deadline 30 Hz scheduler target for the next `TickAndPublish` job.
+    pub(in crate::cnc_game_engine) next_sim_tick_at: Option<Instant>,
+    /// An exact logic tick the host must observe before simulation can advance.
+    pub(in crate::cnc_game_engine) observe_sim_frame: Option<u32>,
+    /// Cached particle snapshot reused across interpolated frames while `SimWorker`
+    /// owns `ParticleSystemManager`.
+    #[cfg(feature = "game_client")]
+    pub(in crate::cnc_game_engine) last_prepared_particles:
+        Option<crate::graphics::render_pipeline::NativeParticleFrame>,
     /// Persistent heat, wetness, disturbance and scorch fed by presented
     /// frames and shared by every environmental consumer.
     pub(crate) world_environment: crate::presentation_frame::WorldEnvironment,

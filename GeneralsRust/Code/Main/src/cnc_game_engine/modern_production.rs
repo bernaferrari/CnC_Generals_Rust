@@ -12,6 +12,12 @@ pub(super) struct ProductionLoops {
     sites: BTreeMap<u32, Repeat>,
 }
 
+impl ProductionLoops {
+    pub(super) fn needs_tick(&self) -> bool {
+        !self.sites.is_empty()
+    }
+}
+
 struct Repeat {
     template: String,
     retry_at: u64,

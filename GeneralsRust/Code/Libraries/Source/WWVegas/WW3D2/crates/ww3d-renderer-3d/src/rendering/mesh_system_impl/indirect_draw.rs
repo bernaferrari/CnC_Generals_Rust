@@ -44,7 +44,8 @@ pub struct CullUniforms {
     /// 6 normalized camera frustum planes (a, b, c, d) where a*x + b*y + c*z + d >= 0 is inside.
     pub planes: [[f32; 4]; 6],
     pub instance_count: u32,
-    pub _pad: [u32; 3],
+    pub frame_lag: f32,
+    pub _pad: [u32; 2],
 }
 
 /// Gribb-Hartmann extraction of the six frustum planes from a
@@ -108,16 +109,19 @@ pub struct IndirectBatchDraw {
 #[derive(Default)]
 pub struct IndirectFramePlan {
     pub inputs: Vec<GpuInstanceInput>,
+    // Exact W3D palettes, shared by equal poses in a run. The compacted
+    // instance headers reference this read-only tail of visible_buffer.
+    pub palettes: Vec<glam::Mat4>,
     pub args: Vec<DrawIndexedIndirectArgs>,
     pub by_first_mesh: HashMap<usize, IndirectBatchDraw>,
 }
 
 // Compare exact GPU bytes (including packed pose indices). Keep the unused
 // tail on shrink: it still matches storage until the next capacity change.
-fn sync_instances(
-    resident: &mut Vec<GpuInstanceInput>,
-    inputs: &[GpuInstanceInput],
-    mut write: impl FnMut(usize, &[GpuInstanceInput]),
+fn sync_instances<T: bytemuck::Pod>(
+    resident: &mut Vec<T>,
+    inputs: &[T],
+    mut write: impl FnMut(usize, &[T]),
 ) {
     // Skip clean pages with a bulk byte comparison. Trim the dirty edges so
     // two distant moving units need only two records, even in a large scene.
@@ -143,7 +147,9 @@ fn sync_instances(
     }
     for mut run in runs.into_iter().take(count) {
         let matches = |i: usize| {
-            resident.get(i).is_some_and(|old| bytemuck::bytes_of(old) == bytemuck::bytes_of(&inputs[i]))
+            resident
+                .get(i)
+                .is_some_and(|old| bytemuck::bytes_of(old) == bytemuck::bytes_of(&inputs[i]))
         };
         while matches(run.start) {
             run.start += 1;
@@ -168,8 +174,13 @@ fn instance_updates_preserve_packed_bits_and_resident_tail() {
     let mut resident = Vec::new();
     let mut sync = |rows: &[GpuInstanceInput]| {
         let mut writes = Vec::new();
-        sync_instances(&mut resident, rows, |start, data| writes.push(start..start + data.len()));
-        assert_eq!(bytemuck::cast_slice::<_, u8>(&resident[..rows.len()]), bytemuck::cast_slice::<_, u8>(rows));
+        sync_instances(&mut resident, rows, |start, data| {
+            writes.push(start..start + data.len())
+        });
+        assert_eq!(
+            bytemuck::cast_slice::<_, u8>(&resident[..rows.len()]),
+            bytemuck::cast_slice::<_, u8>(rows)
+        );
         writes
     };
     assert_eq!(sync(&next), [0..1024]);
@@ -195,6 +206,8 @@ pub struct GpuIndirectDrawSystem {
     input_buffer: Option<Arc<wgpu::Buffer>>,
     input_capacity: usize,
     uploaded: Vec<GpuInstanceInput>,
+    palette_base: usize,
+    resident_poses: Vec<glam::Mat4>,
     /// Dense per-batch output spans, exact `array<mat4x4<f32>>` layout.
     visible_buffer: Option<Arc<wgpu::Buffer>>,
     visible_capacity_mat4: usize,
@@ -211,6 +224,8 @@ impl GpuIndirectDrawSystem {
             input_buffer: None,
             input_capacity: 0,
             uploaded: Vec::new(),
+            palette_base: 0,
+            resident_poses: Vec::new(),
             visible_buffer: None,
             visible_capacity_mat4: 0,
             indirect_buffer: None,
@@ -248,7 +263,7 @@ impl GpuIndirectDrawSystem {
     /// most `instances * 2` output matrices and `batches` indirect args.
     /// Reallocation happens only on growth (power-of-two); once warm the
     /// frame performs zero buffer creations.
-    pub fn ensure_capacity(&mut self, gpu: &GpuDevice, instances: usize, batches: usize) {
+    fn ensure_capacity(&mut self, gpu: &GpuDevice, instances: usize, batches: usize, poses: usize) {
         let device = gpu.wgpu_device();
         let mut input_dirty = false;
         if instances > self.input_capacity {
@@ -264,15 +279,18 @@ impl GpuIndirectDrawSystem {
             input_dirty = true;
         }
         let mut visible_dirty = false;
-        let needed_mat4 = instances.saturating_mul(2).max(2);
+        let needed_mat4 = (instances * 2 + poses).max(2);
         if needed_mat4 > self.visible_capacity_mat4 {
             let capacity = needed_mat4.max(2048).next_power_of_two();
             self.visible_buffer = Some(Arc::new(device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("GpuIndirect visible instances"),
                 size: (capacity * 64) as u64,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+                usage: wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             })));
+            self.resident_poses.clear();
             self.visible_capacity_mat4 = capacity;
             visible_dirty = true;
         }
@@ -292,12 +310,13 @@ impl GpuIndirectDrawSystem {
             indirect_dirty = true;
         }
         if self.cull_uniform_buffer.is_none() {
-            self.cull_uniform_buffer = Some(Arc::new(device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("GpuIndirect cull uniforms"),
-                size: std::mem::size_of::<CullUniforms>() as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })));
+            self.cull_uniform_buffer =
+                Some(Arc::new(device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("GpuIndirect cull uniforms"),
+                    size: std::mem::size_of::<CullUniforms>() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                })));
         }
         if input_dirty || visible_dirty || indirect_dirty || self.bind_group.is_none() {
             self.rebuild_bind_group(gpu);
@@ -315,16 +334,30 @@ impl GpuIndirectDrawSystem {
         ) else {
             return;
         };
-        self.bind_group = Some(Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("GpuIndirect cull BG"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: uniforms.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: inputs.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: visible.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 3, resource: indirect.as_entire_binding() },
-            ],
-        })));
+        self.bind_group = Some(Arc::new(device.create_bind_group(
+            &wgpu::BindGroupDescriptor {
+                label: Some("GpuIndirect cull BG"),
+                layout: &layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: uniforms.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: inputs.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: visible.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: indirect.as_entire_binding(),
+                    },
+                ],
+            },
+        )));
     }
 
     /// Upload the frame's inputs/args/uniforms with one `write_buffer` each
@@ -334,13 +367,31 @@ impl GpuIndirectDrawSystem {
         gpu: &GpuDevice,
         encoder: &mut wgpu::CommandEncoder,
         inputs: &[GpuInstanceInput],
+        palettes: &[glam::Mat4],
         args: &[DrawIndexedIndirectArgs],
         planes: &[[f32; 4]; 6],
+        frame_lag: f32,
     ) {
         if inputs.is_empty() || args.is_empty() {
             return;
         }
-        self.ensure_capacity(gpu, inputs.len(), args.len());
+        self.ensure_capacity(gpu, inputs.len(), args.len(), palettes.len());
+        // Compute can overwrite every header slot. If the boundary moves,
+        // the old CPU mirror can no longer prove that any pose is resident.
+        let base = inputs.len() * 2;
+        if base != self.palette_base {
+            self.resident_poses.clear();
+            self.palette_base = base;
+        }
+        if let Some(visible) = self.visible_buffer.as_ref() {
+            sync_instances(&mut self.resident_poses, palettes, |start, rows| {
+                gpu.queue().write_buffer(
+                    visible,
+                    ((base + start) * 64) as u64,
+                    bytemuck::cast_slice(rows),
+                );
+            });
+        }
         let (Some(input_buffer), Some(indirect_buffer), Some(cull_uniform_buffer)) = (
             self.input_buffer.as_ref(),
             self.indirect_buffer.as_ref(),
@@ -358,7 +409,8 @@ impl GpuIndirectDrawSystem {
         let uniforms = CullUniforms {
             planes: *planes,
             instance_count: inputs.len() as u32,
-            _pad: [0; 3],
+            frame_lag,
+            _pad: [0; 2],
         };
         queue.write_buffer(
             cull_uniform_buffer.as_ref(),
@@ -417,9 +469,18 @@ mod tests {
         };
         assert!(inside(glam::Vec3::ZERO), "origin in front of camera");
         assert!(inside(glam::Vec3::new(2.0, 1.0, -5.0)));
-        assert!(!inside(glam::Vec3::new(0.0, 0.0, 20.0)), "behind the camera");
-        assert!(!inside(glam::Vec3::new(0.0, 0.0, -200.0)), "beyond far plane");
-        assert!(!inside(glam::Vec3::new(100.0, 0.0, -5.0)), "far off the right edge");
+        assert!(
+            !inside(glam::Vec3::new(0.0, 0.0, 20.0)),
+            "behind the camera"
+        );
+        assert!(
+            !inside(glam::Vec3::new(0.0, 0.0, -200.0)),
+            "beyond far plane"
+        );
+        assert!(
+            !inside(glam::Vec3::new(100.0, 0.0, -5.0)),
+            "far off the right edge"
+        );
     }
 
     #[test]
@@ -447,24 +508,26 @@ mod tests {
             backends: wgpu::Backends::all(),
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let Some(adapter) = pollster::block_on(instance.request_adapter(
-            &wgpu::RequestAdapterOptions {
+        let Some(adapter) =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 compatible_surface: None,
                 force_fallback_adapter: false,
                 apply_limit_buckets: false,
-            },
-        ))
-        .ok() else {
+            }))
+            .ok()
+        else {
             return;
         };
         // STANDALONE DEVICE: #[cfg(test)] culling verification, not on the game path.
-        let Ok((raw_device, queue)) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            required_features: wgpu::Features::empty(),
-            required_limits: wgpu::Limits::default(),
-            label: Some("gpu-indirect-cull-test"),
-            ..Default::default()
-        })) else {
+        let Ok((raw_device, queue)) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                required_features: wgpu::Features::empty(),
+                required_limits: wgpu::Limits::default(),
+                label: Some("gpu-indirect-cull-test"),
+                ..Default::default()
+            }))
+        else {
             return;
         };
         let gpu = GpuDevice::from_shared(Arc::new(raw_device), Arc::new(queue));
@@ -487,24 +550,49 @@ mod tests {
             }
         };
         // batch 0: x=0 inside, x=100 outside. batch 1: x=1 inside, x=-100 outside.
+        // The current endpoint is outside. Only interpolation BEFORE culling
+        // brings it into the frustum for this presentation.
+        let mut moving = input(100.0, 0, 0);
+        moving.normal_and_anim[3] = [-200., 0., 0., 1.];
+        moving.batch_meta[2] = 1;
         let inputs = vec![
-            input(0.0, 0, 0),
+            moving,
             input(100.0, 0, 0),
             input(1.0, 1, 4),
             input(-100.0, 1, 4),
         ];
         let args = vec![
-            DrawIndexedIndirectArgs { index_count: 3, instance_count: 0, first_index: 0, base_vertex: 0, first_instance: 0 },
-            DrawIndexedIndirectArgs { index_count: 3, instance_count: 0, first_index: 0, base_vertex: 0, first_instance: 0 },
+            DrawIndexedIndirectArgs {
+                index_count: 3,
+                instance_count: 0,
+                first_index: 0,
+                base_vertex: 0,
+                first_instance: 0,
+            },
+            DrawIndexedIndirectArgs {
+                index_count: 3,
+                instance_count: 0,
+                first_index: 0,
+                base_vertex: 0,
+                first_instance: 0,
+            },
         ];
         let mut system = GpuIndirectDrawSystem::new();
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        system.record_cull_pass(&gpu, &mut encoder, &inputs, &args, &planes);
+        system.record_cull_pass(
+            &gpu,
+            &mut encoder,
+            &inputs,
+            &[glam::Mat4::IDENTITY],
+            &args,
+            &planes,
+            0.5,
+        );
 
         let arg_bytes = std::mem::size_of::<DrawIndexedIndirectArgs>() * 2;
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("cull-test-readback"),
-            size: (arg_bytes + 8 * 64) as u64,
+            size: (arg_bytes + 9 * 64) as u64,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
@@ -520,7 +608,7 @@ mod tests {
             0,
             &readback,
             arg_bytes as u64,
-            (8 * 64) as u64,
+            (9 * 64) as u64,
         );
         gpu.queue().submit([encoder.finish()]);
         let slice = readback.slice(..);
@@ -534,17 +622,36 @@ mod tests {
         readback.unmap();
 
         let out_args: &[DrawIndexedIndirectArgs] = bytemuck::cast_slice(&data[..arg_bytes]);
-        assert_eq!(out_args[0].instance_count, 1, "batch 0 keeps only the in-frustum instance");
-        assert_eq!(out_args[1].instance_count, 1, "batch 1 keeps only the in-frustum instance");
+        assert_eq!(
+            out_args[0].instance_count, 1,
+            "batch 0 keeps only the in-frustum instance"
+        );
+        assert_eq!(
+            out_args[1].instance_count, 1,
+            "batch 1 keeps only the in-frustum instance"
+        );
         assert_eq!(out_args[0].first_instance, 0);
         assert_eq!(out_args[0].index_count, 3);
 
-        let mats: &[f32] = bytemuck::cast_slice(&data[arg_bytes..arg_bytes + 8 * 64]);
+        let mats: &[f32] = bytemuck::cast_slice(&data[arg_bytes..]);
+        assert_eq!(
+            &mats[8 * 16..],
+            &glam::Mat4::IDENTITY.to_cols_array(),
+            "compacting headers must preserve the resident pose tail"
+        );
         // batch 0 output base 0: the x=0 translation survives at mat4 slot 0.
-        assert!((mats[12] - 0.0).abs() < 1e-4, "batch0 survivor x in slot0 col3: {}", mats[12]);
+        assert!(
+            (mats[12] - 0.0).abs() < 1e-4,
+            "batch0 survivor x in slot0 col3: {}",
+            mats[12]
+        );
+        assert_eq!(&mats[28..32], &[0., 0., 0., 1.]);
         // batch 1 output base 4 (mat4 slot): the x=1 translation survives there.
         let base1 = 4 * 16;
-        assert!((mats[base1 + 12] - 1.0).abs() < 1e-4, "batch1 survivor x at out_base: {}", mats[base1 + 12]);
+        assert!(
+            (mats[base1 + 12] - 1.0).abs() < 1e-4,
+            "batch1 survivor x at out_base: {}",
+            mats[base1 + 12]
+        );
     }
-
 }

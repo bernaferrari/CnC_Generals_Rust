@@ -678,16 +678,16 @@ impl WgpuMaterialBinds {
         })
     }
 
-    /// Group 2 for a GPU-culled indirect rigid batch: the dense visible
-    /// instance span replaces the uniform transform, with the batch base in
-    /// `mapper_meta.z` and stride mode 2 in `mapper_meta.w`.
+    /// Group 2 addresses the compacted instance headers via mapper_meta.z.
+    /// The stride distinguishes rigid pairs from headers with shared poses.
     #[allow(clippy::too_many_arguments)]
-    pub fn rigid_group2_indirect(
+    pub fn group2_indirect(
         gpu: &GpuDevice,
         pipeline: &wgpu::RenderPipeline,
         slot: u32,
         instances: &Arc<wgpu::Buffer>,
         out_base_mat4: u32,
+        bone_count: u16,
         material_pass: Option<&MaterialPassClass>,
         animation_time: f32,
         arena: &mut FrameUniformArena,
@@ -695,7 +695,11 @@ impl WgpuMaterialBinds {
     ) -> Result<DynamicUniformBind> {
         let mut uniform = build_uv_transform_uniform(material_pass, animation_time);
         uniform.mapper_meta[2] = out_base_mat4;
-        uniform.mapper_meta[3] = 2;
+        let skinned = bone_count != 0;
+        if skinned {
+            uniform.mapper_meta[1] = u32::from(bone_count);
+        }
+        uniform.mapper_meta[3] = 2 + u32::from(bone_count);
         let slice = arena.allocate(gpu, bytemuck::bytes_of(&uniform), 256)?;
         let binding_size =
             std::num::NonZeroU64::new(std::mem::size_of::<UVTransformUniform>() as u64);
@@ -712,11 +716,11 @@ impl WgpuMaterialBinds {
             None => {
                 let group = Arc::new(gpu.wgpu_device().create_bind_group(
                     &wgpu::BindGroupDescriptor {
-                        label: Some("Rigid Indirect Group2 BG"),
+                        label: Some("Indirect instance and pose table"),
                         layout: &pipeline.get_bind_group_layout(slot),
                         entries: &[
                             wgpu::BindGroupEntry {
-                                binding: 0,
+                                binding: u32::from(skinned),
                                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                                     buffer: slice.buffer.as_ref(),
                                     offset: 0,
@@ -724,7 +728,7 @@ impl WgpuMaterialBinds {
                                 }),
                             },
                             wgpu::BindGroupEntry {
-                                binding: 1,
+                                binding: u32::from(!skinned),
                                 resource: instances.as_entire_binding(),
                             },
                         ],

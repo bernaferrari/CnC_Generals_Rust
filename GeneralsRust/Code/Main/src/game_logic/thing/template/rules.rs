@@ -132,6 +132,7 @@ pub(crate) struct LegacyTemplateTraits {
     pub(crate) gla_worker: bool,
     pub(crate) auto_find_healing: bool,
     pub(crate) mobile_name_fallback: bool,
+    pub(crate) angry_mob_nexus: bool,
 }
 
 fn contains_ascii_icase(haystack: &str, needle: &[u8]) -> bool {
@@ -168,6 +169,7 @@ impl LegacyTemplateTraits {
             mobile_name_fallback: contains_ascii_icase(name, b"dozer")
                 || contains_ascii_icase(name, b"worker")
                 || contains_ascii_icase(name, b"construction"),
+            angry_mob_nexus: crate::game_logic::host_angry_mob::is_angry_mob_nexus_template(name),
         }
     }
 }

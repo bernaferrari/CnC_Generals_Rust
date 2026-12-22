@@ -47,6 +47,12 @@ pub struct ParticleRenderFrame {
     heat_smudges: Vec<crate::effects::heat_haze::HeatHazeSmudge>,
 }
 
+impl ParticleRenderFrame {
+    pub fn set_uniforms(&mut self, uniforms: ParticleUniforms) {
+        self.uniforms = uniforms;
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum HeatSource {
     Jet,

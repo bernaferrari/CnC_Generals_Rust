@@ -767,14 +767,19 @@ impl TerrainVisualImpl {
         geometry_is_box: bool,
         angle: f32,
     ) {
-        self.construction_removals.push(TerrainConstructionRemoval {
-            position,
-            major_radius,
-            minor_radius,
-            geometry_is_box,
-            angle,
-        });
-        self.tree_buffer
+        Self::clear_construction_trees(&mut self.tree_buffer, position, major_radius, minor_radius, geometry_is_box, angle);
+        self.clear_construction_props(position, major_radius, minor_radius, geometry_is_box, angle);
+    }
+
+    pub fn clear_construction_trees(
+        trees: &mut crate::terrain::W3DTreeBuffer,
+        position: [f32; 3],
+        major_radius: f32,
+        minor_radius: f32,
+        geometry_is_box: bool,
+        angle: f32,
+    ) {
+        trees
             .remove_trees_for_construction(crate::terrain::TreeConstructionGeometry {
                 position: Vec3::from_array(position),
                 major_radius,
@@ -786,7 +791,24 @@ impl TerrainVisualImpl {
                 },
                 angle,
             });
-        self.tree_buffer.force_vertex_rebuild();
+        trees.force_vertex_rebuild();
+    }
+
+    pub fn clear_construction_props(
+        &mut self,
+        position: [f32; 3],
+        major_radius: f32,
+        minor_radius: f32,
+        geometry_is_box: bool,
+        angle: f32,
+    ) {
+        self.construction_removals.push(TerrainConstructionRemoval {
+            position,
+            major_radius,
+            minor_radius,
+            geometry_is_box,
+            angle,
+        });
         let old_prop_count = self.terrain_props.len();
         self.terrain_props.retain(|prop| {
             !Self::point_inside_construction_footprint(

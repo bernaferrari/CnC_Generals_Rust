@@ -253,6 +253,9 @@ impl ForwardPass {
         mesh.set_transform(
             precomputed_world.unwrap_or_else(|| item.world_matrix * item.mesh_local_transform),
         );
+        if !has_skin_flag {
+            mesh.rigid_motion = item.rigid_motion;
+        }
         mesh.shadow_length_scale = item.shadow_length_scale;
         mesh.model = Some(mesh_model);
         // FOW was captured on the RenderItem during collection. The draw path

@@ -100,6 +100,23 @@ impl GraphicsSystem {
         })
     }
 
+    /// Inert placeholder swapped onto `CnCGameEngine` while the live
+    /// `GraphicsSystem` executes a tick inside `SimWorker`.
+    pub(crate) fn inert_like(&self) -> Self {
+        Self {
+            device: Arc::clone(&self.device),
+            queue: Arc::clone(&self.queue),
+            color_format: self.color_format,
+            depth_format: self.depth_format,
+            loaded_models: HashMap::new(),
+            model_revision: 0,
+            global_uniforms: self.global_uniforms,
+            frame_count: 0,
+            triangles_rendered: 0,
+            draw_calls: 0,
+        }
+    }
+
     /// Retained for the render-pipeline call site; no GPU buffer consumes the
     /// camera globals, so there is nothing to update.
     pub fn update_global_uniforms(

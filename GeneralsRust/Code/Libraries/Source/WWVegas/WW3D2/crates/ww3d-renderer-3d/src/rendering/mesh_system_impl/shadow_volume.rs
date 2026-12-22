@@ -208,6 +208,7 @@ pub(super) struct ShadowVolumeRenderer {
     edge_meshes: HashMap<usize, (Arc<MeshModelClass>, EdgeMesh)>,
     /// Map-authored shadow tint (`C++ W3DShadowManager::m_shadowColor`, default `SHADOW_COLOR`).
     shadow_color: [f32; 4],
+    last_uniform_bits: Option<[u32; 20]>,
     #[cfg(test)]
     pub(super) static_uploads: usize,
     #[cfg(test)]
@@ -435,6 +436,7 @@ impl ShadowVolumeRenderer {
             scratch_vertices: Vec::new(),
             edge_meshes: HashMap::new(),
             shadow_color: SHADOW_COLOR,
+            last_uniform_bits: None,
             #[cfg(test)]
             static_uploads: 0,
             #[cfg(test)]
@@ -594,7 +596,11 @@ impl ShadowVolumeRenderer {
         let mut uniform = [0.0f32; 20];
         uniform[..16].copy_from_slice(&view_proj.to_cols_array());
         uniform[16..].copy_from_slice(&self.shadow_color);
-        queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&uniform));
+        let bits = uniform.map(f32::to_bits);
+        if self.last_uniform_bits != Some(bits) {
+            queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&uniform));
+            self.last_uniform_bits = Some(bits);
+        }
 
         pass.set_stencil_reference(0);
         pass.set_bind_group(0, &self.bind_group, &[]);

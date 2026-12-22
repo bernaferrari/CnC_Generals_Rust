@@ -366,6 +366,8 @@ pub struct MeshClass {
     pub name: String,
     pub model: Option<Arc<MeshModelClass>>,
     pub transform: Mat4,
+    /// Unblended translation, previous minus current, and remaining tick fraction.
+    pub rigid_motion: Option<(Vec3, Vec3, f32)>,
     pub bounding_box: AABoxClass,
     pub bounding_sphere: SphereClass,
     pub sort_level: u32,

@@ -1572,16 +1572,16 @@ impl TerrainVisualImpl {
     }
 
     pub fn record_chunk_draws(&self, pass: &mut RenderPass<'_>) {
-        self.record_chunk_draws_impl(pass, true, true);
+        self.record_chunk_draws_impl(pass, true, true, self.visible_ground());
     }
 
     /// Main completes the waypoint overlay after shroud and before the bibs.
     pub fn record_chunk_draws_before_bibs(&self, pass: &mut RenderPass<'_>) {
-        self.record_chunk_draws_impl(pass, false, true);
+        self.record_chunk_draws_impl(pass, false, true, self.visible_ground());
     }
 
-    pub fn record_native_terrain_ground(&self, pass: &mut RenderPass<'_>, inline_bibs: bool) {
-        self.record_chunk_draws_impl(pass, inline_bibs, false);
+    pub fn record_native_terrain_ground(&self, pass: &mut RenderPass<'_>, inline_bibs: bool, ground: PreparedGround) {
+        self.record_chunk_draws_impl(pass, inline_bibs, false, ground);
     }
 
     fn record_chunk_draws_impl(
@@ -1589,6 +1589,7 @@ impl TerrainVisualImpl {
         pass: &mut RenderPass<'_>,
         inline_bibs: bool,
         inline_trees: bool,
+        ground: PreparedGround,
     ) {
         if !self.enabled {
             return;
@@ -1605,17 +1606,7 @@ impl TerrainVisualImpl {
                 pass.set_bind_group(2, memory, &[]);
             }
 
-            // Residency includes the camera fringe for streaming. Submit only
-            // meshes that can contribute to this view, including their blades.
-            let mut draw_ids = self.chunk_ids_for_gpu_draw();
-            let camera = self.terrain_uniforms_uploaded.as_ref()
-                .map(|u| Mat4::from_cols_array_2d(&u.view_proj));
-            draw_ids.retain(|id| self.chunk_meshes.get(id).is_some_and(|mesh| {
-                match (&mesh.light_bounds, &camera) {
-                    (Some(bounds), Some(vp)) => bounds.intersects_camera(vp),
-                    _ => true,
-                }
-            }));
+            let draw_ids = ground.visible;
             let mut bound = None;
             for chunk_id in &draw_ids {
                 let mesh = &self.chunk_meshes[chunk_id];
@@ -1631,14 +1622,21 @@ impl TerrainVisualImpl {
                 }
             }
             if self.surface_detail_enabled() && let Some(pipeline) = &self.meadow_pipeline {
-                pass.set_pipeline(pipeline);
+                let compute = self.meadow_compute.as_ref().filter(|_| ground.blades);
+                pass.set_pipeline(compute.map_or(pipeline, |prepared| &prepared.draw));
                 if let Some(memory) = self.ground_memory_binding() {
                     pass.set_bind_group(2, memory, &[]);
                 }
                 for id in draw_ids {
-                    if let Some((buffer, count)) = self.chunk_meshes.get(&id).and_then(|m| m.meadow.as_ref()) {
-                        pass.set_vertex_buffer(0, buffer.slice(..));
-                        pass.draw(0..36, 0..*count);
+                    if let Some(patch) = &self.chunk_meshes[&id].meadow {
+                        if compute.is_some() {
+                            let work = patch.work.get().expect("prepared visible meadow");
+                            pass.set_vertex_buffer(0, work.blades.slice(..));
+                            pass.draw(0..3, 0..patch.count * BLADES_PER_PATCH);
+                        } else {
+                            pass.set_vertex_buffer(0, patch.buffer.slice(..));
+                            pass.draw(0..36, 0..patch.count);
+                        }
                     }
                 }
             }

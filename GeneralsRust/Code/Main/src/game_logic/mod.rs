@@ -56,7 +56,7 @@ mod script_presentation;
 pub(crate) use script_presentation::NativeAuxiliarySource;
 pub(crate) use script_presentation::{
     AmbientAudioRetryObservation, NativeAudioEffects, NativeMapAdmission, NativeSlaveSource,
-    NativeTerrainEffects, NativeViewEffects, ScriptPresentationEffects,
+    NativeTerrainEffects, NativeTerrainUnitMove, NativeViewEffects, ScriptPresentationEffects,
 };
 #[cfg(feature = "game_client")]
 pub(crate) use script_presentation::{NativeBodyVisualChange, NativeProjectedRadiusAllocator};

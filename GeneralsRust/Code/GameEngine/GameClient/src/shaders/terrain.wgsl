@@ -30,7 +30,8 @@ struct VertexOutput {
     @location(9) coastal_exposure: vec2f,
     @location(10) meadow_edge: vec4f,
     @location(11) surface_cover: vec4f,
-    @location(12) climate: vec3f,
+    @location(12) macro_noise: vec4f,
+    @location(13) detail_env: vec4f,
 }
 
 
@@ -112,17 +113,6 @@ fn terrain_vertex(vertex: TerrainVertex) -> VertexOutput {
         world_position.y += relief_sink(world_position.xz);
     }
     out.world_position = world_position;
-    // The shortest of these wavelengths spans over six terrain cells.
-    // Evaluate their common phase once per corner. Keep individual blades,
-    // contact edges and physical wetness at the pixel's exact position.
-    let mode = u32(camera.position.w);
-    out.climate = vec3f(0., 0., 1.);
-    if ((mode & 4u) != 0u) {
-        let p = world_position.xz;
-        out.climate.x = surface_noise(p * 0.0041 + 7.3) + 0.5 * surface_noise(p * 0.0113 - 3.1);
-        out.climate.y = surface_noise(p * 0.0067 + vec2f(19.2, -4.4));
-        out.climate.z = sky_modulation(p, mode);
-    }
     // The outcrops and scattered rocks are separate terrain and model draws.
     // Interpolate proximity on the terrain mesh, not per fragment at 4K.
     out.coastal_exposure = vec2f(0.0);
@@ -153,7 +143,36 @@ fn terrain_vertex(vertex: TerrainVertex) -> VertexOutput {
         let fog_distance = distance(camera.position.xyz, world_position);
         out.fog_factor = clamp((fog_distance - camera.fog_range.x) / fog_span, 0.0, 1.0);
     }
-    
+
+    let mode = u32(camera.position.w + 0.5);
+    var macro_noise = vec4f(0.0);
+    var detail_env = vec4f(0.0, 1.0, 0.0, 0.0);
+    if ((mode & 4u) != 0u) {
+        let ground = world_position.xz;
+        let plane = ground + world_position.y * vec2f(0.53, -0.79);
+        let drift = vec2f(
+            surface_noise(plane * 0.0107),
+            surface_noise(plane.yx * 0.0131 + 41.7),
+        );
+        let swell_v = surface_noise(ground * 0.0041 + 7.3)
+            + 0.5 * surface_noise(ground * 0.0113 - 3.1);
+        let warmth = surface_noise(ground * 0.0067 + vec2f(19.2, -4.4));
+        macro_noise = vec4f(drift.x, drift.y, swell_v, warmth);
+        let var_noise = surface_noise(plane * 0.021 + drift);
+        let bend = surface_noise(ground * 0.073);
+        let gust = select(
+            0.0,
+            foliage_gust(foliage_phase(ground) + 1.25 * bend, 0.0),
+            (mode & 8u) != 0u,
+        );
+        detail_env.x = var_noise;
+        detail_env.z = bend;
+        detail_env.w = gust;
+    }
+    if ((mode & 4u) != 0u) { detail_env.y = sky_modulation(world_position.xz, mode); }
+    out.macro_noise = macro_noise;
+    out.detail_env = detail_env;
+
     return out;
 }
 
@@ -187,9 +206,21 @@ fn meadow_motion(ground: vec2f, bend: f32, flow: vec3f) -> vec3f {
     return vec3f(drift, breeze);
 }
 
+fn meadow_motion_cached(bend: f32, flow: vec3f, gust: f32) -> vec3f {
+    if (u32(camera.position.w) & 8u) == 0u { return vec3f(0.); }
+    let press = saturate(flow.z);
+    let wind = camera.foliage_wind;
+    let response = saturate(wind.w * 6.) * (0.83 + 0.47 * bend);
+    let sway = 0.38 * wind.z + (0.12 + 0.16 * gust) * response;
+    let breeze = sway;
+    let drift = wind.xy * breeze * (1. - press)
+        + flow.xy * (0.92 / (1. + 0.55 * flow.z));
+    return vec3f(drift, breeze);
+}
+
 // Two crossing, wind-bent fields of grass. The texture stays attached to
 // map pixels, but there are no rows of evenly spaced blade sprites.
-fn meadow(base: vec3f, world: vec3f, footprint: f32, growth: f32, flow: vec3f, standing: f32) -> vec3f {
+fn meadow(base: vec3f, world: vec3f, footprint: f32, growth: f32, flow: vec3f, standing: f32, bend: f32, gust: f32) -> vec3f {
     let ground = world.xz;
     let fresh = smoothstep(-0.42, 0.42, growth);
     let tone = mix(vec3f(0.18, 0.54, 0.39), vec3f(0.71, 0.93, 0.35), fresh);
@@ -199,8 +230,7 @@ fn meadow(base: vec3f, world: vec3f, footprint: f32, growth: f32, flow: vec3f, s
     let fade = 1.0 - smoothstep(0.23, 0.81, footprint);
     if fade <= 0.0 { return turf; }
     let p = ground;
-    let bend = surface_noise(p * 0.073);
-    let motion = meadow_motion(ground, bend, flow);
+    let motion = meadow_motion_cached(bend, flow, gust);
     let drift = motion.xy;
     let breeze = motion.z;
     let press = saturate(flow.z);
@@ -263,20 +293,16 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let wp_dx = dpdx(in.world_position);
         let wp_dy = dpdy(in.world_position);
         footprint = sqrt(max(dot(wp_dx, wp_dx), dot(wp_dy, wp_dy)));
-        let ground = in.world_position.xz;
         // Drift the secondary projection continuously across map tiles.
         // The original UVs still own the class mask, borders and alpha.
-        let plane = ground + in.world_position.y * vec2f(0.53, -0.79);
-        let drift = vec2f(surface_noise(plane * 0.0107),
-                          surface_noise(plane.yx * 0.0131 + 41.7));
+        let drift = in.macro_noise.xy;
         projection += vec3f(drift.x, drift.x - drift.y, drift.y) * vec3f(24., 9., 24.);
         // The mix exists to break tiling where texture features still
         // resolve. Past that regime the base sample mips flat on its own and
         // any residual structure the second sample carries only reads as
         // muddy patches, so the mix dissolves with the footprint instead.
         if footprint < 0.85 {
-            variation = (0.16 + 0.59 * smoothstep(-0.34, 0.35,
-                surface_noise(plane * 0.021 + drift)))
+            variation = (0.16 + 0.59 * smoothstep(-0.34, 0.35, in.detail_env.x))
                 * (1.0 - smoothstep(0.30, 0.85, footprint));
         }
         let n = max(abs(in.normal) - 0.19, vec3f(0.0));
@@ -289,9 +315,18 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
     }
     var final_color = vec4<f32>(0.0);
     var mixed_cover = -1.;
-    var dent = vec2f(0.);
     var mottle = 0.;
     if ((mode & 4) != 0) { mottle = surface_noise(in.world_position.xz * 0.33); }
+    var dent = vec4f(0.);
+    var rot_uv = vec2f(0.);
+    var rot_dx = vec2f(0.);
+    var rot_dy = vec2f(0.);
+    if ((mode & 4) != 0 && variation > 0.001) {
+        let rot = mat2x2f(vec2f(0.009, 0.014), vec2f(-0.014, 0.009));
+        rot_uv = rot * projection.xz;
+        rot_dx = 6.0 * rot * proj_dx.xz;
+        rot_dy = 6.0 * rot * proj_dy.xz;
+    }
     // Each material's own sample, kept for the Enhanced height blend.
     var layers = array<vec4f, 4>(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
     if (blend.x > 0.0) {
@@ -299,7 +334,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let uv = select(in.tex_coords, in.blend_tex_coords, is_blend);
         let dx = select(ddx, blend_ddx, is_blend);
         let dy = select(ddy, blend_ddy, is_blend);
-        layers[0] = ground_sample(in.blend_indices.x, uv, dx, dy, projection, proj_dx, proj_dy, axes, variation);
+        layers[0] = ground_sample(in.blend_indices.x, uv, dx, dy, projection, proj_dx, proj_dy, axes, variation, blend.x, rot_uv, rot_dx, rot_dy);
         final_color = layers[0] * blend.x;
     }
     if any(blend.yzw > vec3<f32>(0.0)) {
@@ -310,7 +345,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
                 let uv = select(in.tex_coords, in.blend_tex_coords, is_blend);
                 let dx = select(ddx, blend_ddx, is_blend);
                 let dy = select(ddy, blend_ddy, is_blend);
-                layers[i] = ground_sample(in.blend_indices[i], uv, dx, dy, projection, proj_dx, proj_dy, axes, variation);
+                layers[i] = ground_sample(in.blend_indices[i], uv, dx, dy, projection, proj_dx, proj_dy, axes, variation, w, rot_uv, rot_dx, rot_dy);
                 final_color = final_color + layers[i] * w;
             }
         }
@@ -420,8 +455,10 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
             let weathered = dry * mix(vec3f(1.0), vec3f(0.56, 0.65, 0.69), wet);
             stone = mix(stone, weathered, mineral * (0.42 + 0.45 * face) * in.coastal_exposure.x);
         }
-        let swell = in.climate.x;
-        let warmth = in.climate.y * (1. - snow);
+        // Broad, slow swells of tone and warmth break the tile repetition
+        // the RTS camera sees, without touching the authored texels.
+        let swell = in.macro_noise.z;
+        let warmth = in.macro_noise.w * (1.0 - snow);
         // Bare dunes need fine contrast, but broad tonal patches look like
         // stains once the camera can no longer resolve individual crests.
         let macro_strength = mix(0.085, 0.024 + 0.018 * fine, sand);
@@ -450,7 +487,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let has_relief = relief_enabled();
         var worn = 0.;
         if has_relief {
-            dent = relief_sample(ground);
+            dent = relief_sample_with_grad(ground);
             worn = smoothstep(0.1, 0.9, dent.y + 0.15 * mottle);
         }
         var contact = 0.;
@@ -492,7 +529,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         }
         if standing > 0.002 {
             let growth = 0.68 * swell + 0.63 * pocket + 0.18 * mottle;
-            stone = mix(stone, meadow(stone, in.world_position, footprint, growth, flow, standing), standing);
+            stone = mix(stone, meadow(stone, in.world_position, footprint, growth, flow, standing, in.detail_env.z, in.detail_env.w), standing);
             if flow.z > 0.002 {
                 stone = rotor_laid_turf(stone, in.world_position, standing, footprint, flow);
             }
@@ -584,7 +621,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         }
         final_color = vec4f(stone * (1.0 + (relief + crystals) * (1. - 0.72 * compression * (sand + snow))) + glow, final_color.a);
     }
-    var sky = in.climate.z;
+    var sky = in.detail_env.y;
     if ((mode & 4) == 0) { sky = sky_modulation(in.world_position.xz, u32(mode)); }
     final_color = vec4f(final_color.rgb * sky, final_color.a);
 
@@ -596,7 +633,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         lit_color = vec4f(ground_light(in.world_position, in.normal, final_color.rgb, lit_color.rgb), lit_color.a);
     }
     if ((mode & 4) != 0 && relief_enabled()) {
-        lit_color = vec4f(lit_color.rgb * relief_shade(in.world_position.xz, in.normal, footprint, dent), lit_color.a);
+        lit_color = vec4f(lit_color.rgb * relief_shade(in.normal, footprint, dent), lit_color.a);
     }
     if ((mode & 16) != 0) {
         // Cool the dim slopes without shifting warm pools of local light.
@@ -744,20 +781,13 @@ fn sample_slot(slot: u32, uv: vec2<f32>, ddx: vec2<f32>, ddy: vec2<f32>) -> vec4
 // Retain authored top UVs. Rotate a second sample across broad patches,
 // projecting the same material down the sides of cliffs at a stable scale.
 fn ground_sample(slot: u32, uv: vec2f, dx: vec2f, dy: vec2f, p: vec3f,
-                 wx: vec3f, wy: vec3f, axes: vec3f, variation: f32) -> vec4f {
+                 wx: vec3f, wy: vec3f, axes: vec3f, variation: f32, layer_weight: f32,
+                 rot_uv: vec2f, rot_dx: vec2f, rot_dy: vec2f) -> vec4f {
     let base = sample_slot(slot, uv, dx, dy);
     let do_sides = axes.x + axes.z > 0.001;
     var top = base.rgb;
-    if (variation > 0.001 && (!do_sides || axes.y > 0.0)) {
-        let rot = mat2x2f(vec2f(0.009, 0.014), vec2f(-0.014, 0.009));
-        // The compressed projection resolves roughly six times as many texels
-        // per pixel as the authored tiling. Left unscaled, the second sample
-        // always resolves crisper texture structure than the base sample, so
-        // its clumps ghost through as muddy patches wherever the base blurs.
-        // Deepening the derivatives by the tiling ratio keeps both samples in
-        // the same mip regime: crisp counter-detail up close, the same flat
-        // average in the distance.
-        let second = sample_slot(slot, rot*p.xz, 6.0*rot*wx.xz, 6.0*rot*wy.xz);
+    if (variation * layer_weight >= 0.015 && (!do_sides || axes.y > 0.0)) {
+        let second = sample_slot(slot, rot_uv, rot_dx, rot_dy);
         top = mix(top, second.rgb, variation);
     }
     var rgb = top;

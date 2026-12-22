@@ -14,7 +14,8 @@ mod model_loading;
 mod sort_and_passes;
 mod unit_collection;
 
-pub(super) use model_loading::{FailedModelResolutions, stamp_skinned_hierarchy_bind_pose};
+pub(crate) use model_loading::FailedModelResolutions;
+pub(super) use model_loading::stamp_skinned_hierarchy_bind_pose;
 use model_loading::{object_definition_is_audio_only, real_w3d_name_resolved};
 
 /// Borrow the selected source modules, creating an owned row only for the

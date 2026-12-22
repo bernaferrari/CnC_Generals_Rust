@@ -546,22 +546,45 @@ impl CnCGameEngine {
     /// C++ processCommandList dispatches synchronously. The native reset has no
     /// live GameLogic/UI/renderer borrows; remaining admitted messages are owned
     /// by the private cursor, outside the subsystem reset list.
+    pub(in crate::cnc_game_engine) fn resume_native_command_phase_from_worker(
+        &mut self,
+        dt: f32,
+        cursor: crate::game_logic::NativeTickContinuation,
+    ) -> std::result::Result<(crate::game_logic::SimTimingSnapshot, bool), String> {
+        self.finish_native_command_phase(
+            dt,
+            None,
+            false,
+            crate::game_logic::NativeTickProgress::CommandBoundary(cursor),
+        )
+    }
+
     pub(super) fn drive_native_command_phase(
         &mut self,
         dt: f32,
         budget: Option<usize>,
         shell: bool,
     ) -> std::result::Result<(crate::game_logic::SimTimingSnapshot, bool), String> {
-        use crate::game_logic::{NativeCommandAction, NativeCommandCompletion, NativeTickProgress};
         if let Some(error) = self.game_logic.team_creation_error() {
             return Err(error.to_string());
         }
-        let mut progress = self.borrow_native_command_phase(
+        let progress = self.borrow_native_command_phase(
             dt,
             budget,
             shell,
             NativeLogicOperation::Begin,
         );
+        self.finish_native_command_phase(dt, budget, shell, progress)
+    }
+
+    fn finish_native_command_phase(
+        &mut self,
+        dt: f32,
+        budget: Option<usize>,
+        shell: bool,
+        mut progress: crate::game_logic::NativeTickProgress,
+    ) -> std::result::Result<(crate::game_logic::SimTimingSnapshot, bool), String> {
+        use crate::game_logic::{NativeCommandAction, NativeCommandCompletion, NativeTickProgress};
         let mut interrupted = false;
         let mut last_clear_score = false;
         loop {

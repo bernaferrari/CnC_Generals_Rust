@@ -1290,7 +1290,7 @@ impl CnCGameEngine {
             })
             .unwrap_or_else(|| "-".to_string());
 
-        {
+        if !self.sim_worker_owns_scene {
             let (d, k) = self.host_game_logic().health_events.cumulative_totals();
             self.match_damage_applied = d;
             self.match_kills = k;
@@ -1303,6 +1303,16 @@ impl CnCGameEngine {
         let (window_outer_x, window_outer_y, window_outer_w, window_outer_h) =
             self.runtime_host_window_outer_rect();
         let gadget_hits = self.runtime_host_hittable_gadget_hits();
+        // Between ticks GameLogic is an inert spare. Report the same world
+        // and camera the renderer actually received.
+        let view = &self.game_logic.session_view;
+        let (camera, target) = (&view.camera, view.target);
+        #[cfg(feature = "game_client")]
+        let (camera, target) = self.last_tick_meta.as_ref()
+            .filter(|meta| self.sim_worker_owns_scene && meta.epoch == self.host_direct_visual_world_epoch)
+            .and_then(|meta| meta.draw_view.as_ref())
+            .map_or((camera, target), |draw| (&draw.camera, draw.target));
+        let eye = camera.camera_position;
 
         RuntimeHostSnapshot {
             state: format!("{:?}", self.current_state),
@@ -1440,6 +1450,7 @@ impl CnCGameEngine {
             },
             radar_capture_reference: self.runtime_radar_capture_reference(),
             host_update_ms: 0.0,
+            worker_ticks: self.sim_worker.as_ref().map_or(0, |worker| worker.completed_ticks),
             host_update_timings: self.runtime_host_update_timings,
             host_render_ms: 0.0,
             status_build_ms: 0.0,
@@ -1452,22 +1463,10 @@ impl CnCGameEngine {
             forward_draw_calls: self.render_pipeline.debug_forward_renderer_stats().0,
             render_size,
             render_frame_stats,
-            displayed_camera_pos: self.render_limit.last_draw_eye(
-                self.game_logic.session_view.camera.camera_position,
-            ).to_array(),
-            camera_pos: format!(
-                "{:.1},{:.1},{:.1}",
-                self.game_logic.session_view.camera.camera_position.x,
-                self.game_logic.session_view.camera.camera_position.y,
-                self.game_logic.session_view.camera.camera_position.z
-            ),
-            camera_target: format!(
-                "{:.1},{:.1},{:.1}",
-                self.game_logic.session_view.target.x,
-                self.game_logic.session_view.target.y,
-                self.game_logic.session_view.target.z
-            ),
-            camera_constraints: self.game_logic.session_view.camera.constraint_bounds()
+            displayed_camera_pos: self.render_limit.last_draw_eye(eye).to_array(),
+            camera_pos: format!("{:.1},{:.1},{:.1}", eye.x, eye.y, eye.z),
+            camera_target: format!("{:.1},{:.1},{:.1}", target.x, target.y, target.z),
+            camera_constraints: camera.constraint_bounds()
                 .map(|bounds| format!("{:.1},{:.1},{:.1},{:.1}", bounds.x_min, bounds.x_max, bounds.z_min, bounds.z_max))
                 .unwrap_or_else(|| "none".to_owned()),
             camera_local_base: self.game_logic.player_command_center_position(self.current_player_id)

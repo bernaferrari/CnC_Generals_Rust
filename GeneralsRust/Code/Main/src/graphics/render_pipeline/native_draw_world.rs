@@ -170,4 +170,34 @@ impl RenderPipeline {
         self.invalidate_world_visual_state();
         self.native_draw_world = world;
     }
+
+    /// Swap `NativeDrawWorld` with `SimWorker` without invalidating device caches.
+    pub(crate) fn swap_native_draw_world(&mut self, replacement: NativeDrawWorld) -> NativeDrawWorld {
+        std::mem::replace(&mut self.native_draw_world, replacement)
+    }
+
+    pub(crate) fn set_reuse_collected_items(&mut self, reuse: bool) {
+        self.reuse_collected_items = reuse;
+    }
+
+    pub(crate) fn has_cached_render_items(&self) -> bool {
+        !self.render_items.is_empty()
+    }
+
+    pub(crate) fn animation_sync_ms(&self) -> u32 {
+        self.animation_sync_ms
+    }
+
+    pub(crate) fn swap_failed_model_resolutions(
+        &mut self,
+        replacement: pipeline_collect::FailedModelResolutions,
+    ) -> pipeline_collect::FailedModelResolutions {
+        std::mem::replace(&mut self.failed_model_resolutions, replacement)
+    }
+
+    pub(crate) fn application_assets_handle(
+        &self,
+    ) -> Option<Arc<Mutex<crate::assets::AssetManager>>> {
+        self.forward_pass.application_assets.clone()
+    }
 }

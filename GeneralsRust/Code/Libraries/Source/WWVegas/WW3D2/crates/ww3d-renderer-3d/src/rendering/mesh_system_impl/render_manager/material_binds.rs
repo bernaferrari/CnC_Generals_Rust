@@ -190,7 +190,32 @@ impl MeshRenderManager {
         arena: &mut FrameUniformArena,
         resources: &mut RenderPassResources,
     ) -> W3dResult<(Arc<wgpu::BindGroup>, Arc<wgpu::BindGroup>, u32)> {
-        let (uv_group, uv_offset) = if is_skinned {
+        let (uv_group, uv_offset) = if let Some(batch) = resources.indirect_batch {
+            // GPU indirect batch: bind the dense visible
+            // instance span; the compute-pass instance count drives the draw.
+            let visible = Arc::clone(
+                self.gpu_indirect
+                    .as_ref()
+                    .and_then(|indirect| indirect.visible_buffer())
+                    .expect("checked above"),
+            );
+            let binds = WgpuMaterialBinds::group2_indirect(
+                self.gpu_device.as_ref(),
+                pipeline.as_ref(),
+                MESH_UV_GROUP,
+                &visible,
+                batch.out_base_mat4,
+                batch.bone_count,
+                Some(pass),
+                time,
+                arena,
+                &mut self.indirect_groups,
+            )?;
+            self.bind_cache.record_lookup(binds.created);
+            resources.retain_buffer(Arc::clone(&binds.buffer));
+            resources.retain_buffer(visible);
+            (binds.bind_group, binds.offset)
+        } else if is_skinned {
             let identity = [Mat4::IDENTITY];
             let palette = mesh_bone_palette(mesh, &identity);
             let skin_palette = if resources.skin_stride == 0 {
@@ -262,54 +287,21 @@ impl MeshRenderManager {
                 (binds.bind_group, binds.offset)
             }
         } else {
-            let indirect_batch = resources.indirect_batch.filter(|batch| {
-                !batch.skinned
-                    && self
-                        .gpu_indirect
-                        .as_ref()
-                        .is_some_and(|indirect| indirect.visible_buffer().is_some())
-            });
-            if let Some(batch) = indirect_batch {
-                // GPU-culled rigid indirect batch: bind the dense visible
-                // instance span; the compute-pass instance count drives the draw.
-                let visible = Arc::clone(
-                    self.gpu_indirect
-                        .as_ref()
-                        .and_then(|indirect| indirect.visible_buffer())
-                        .expect("checked above"),
-                );
-                let binds = WgpuMaterialBinds::rigid_group2_indirect(
-                    self.gpu_device.as_ref(),
-                    pipeline.as_ref(),
-                    MESH_UV_GROUP,
-                    &visible,
-                    batch.out_base_mat4,
-                    Some(pass),
-                    time,
-                    arena,
-                    &mut self.indirect_groups,
-                )?;
-                self.bind_cache.record_lookup(binds.created);
-                resources.retain_buffer(Arc::clone(&binds.buffer));
-                resources.retain_buffer(visible);
-                (binds.bind_group, binds.offset)
-            } else {
-                let dummy = self.rigid_dummy_instances();
-                let binds = WgpuMaterialBinds::uv_transform_dynamic(
-                    self.gpu_device.as_ref(),
-                    pipeline.as_ref(),
-                    MESH_UV_GROUP,
-                    Some(pass),
-                    time,
-                    arena,
-                    &mut self.dynamic_uniform_groups,
-                    &mut resources.rigid_uv,
-                    &dummy,
-                )?;
-                self.bind_cache.record_lookup(binds.created);
-                resources.retain_buffer(binds.buffer);
-                (binds.bind_group, binds.offset)
-            }
+            let dummy = self.rigid_dummy_instances();
+            let binds = WgpuMaterialBinds::uv_transform_dynamic(
+                self.gpu_device.as_ref(),
+                pipeline.as_ref(),
+                MESH_UV_GROUP,
+                Some(pass),
+                time,
+                arena,
+                &mut self.dynamic_uniform_groups,
+                &mut resources.rigid_uv,
+                &dummy,
+            )?;
+            self.bind_cache.record_lookup(binds.created);
+            resources.retain_buffer(binds.buffer);
+            (binds.bind_group, binds.offset)
         };
 
         let vertex_colors = self.vertex_color_buffers_cached(pass, resources);

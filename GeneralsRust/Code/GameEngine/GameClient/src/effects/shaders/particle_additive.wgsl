@@ -44,13 +44,16 @@ fn fs_field(input: VertexOutput) -> @location(0) vec4<f32> {
     let phase = input.world_position.xy;
     let age = input.world_position.z;
     let p = input.tex_coord - 0.5;
+    let uv_dx = dpdx(input.tex_coord);
+    let uv_dy = dpdy(input.tex_coord);
+    if dot(p, p) >= 0.25 || input.color.a * input.alpha <= 0.0 { discard; }
     let drift = (phase - 0.5) * (age - 0.5);
     let broad_uv = p * 0.54 + 0.5 + 0.24 * (phase - 0.5) + drift * 0.36;
-    let broad_mask = textureSample(particle_texture, particle_sampler, broad_uv);
+    let broad_mask = textureSampleGrad(particle_texture, particle_sampler, broad_uv, uv_dx * 0.54, uv_dy * 0.54);
     let broad = broad_mask.r * broad_mask.a;
     let curl = vec2<f32>(-p.y, p.x) * (0.36 * broad + 0.25 * age);
     let fine_uv = 0.5 + 0.81 * (p + curl) - drift * 0.27;
-    let fine_mask = textureSample(particle_texture, particle_sampler, clamp(fine_uv, vec2<f32>(0.01), vec2<f32>(0.99)));
+    let fine_mask = textureSampleGrad(particle_texture, particle_sampler, clamp(fine_uv, vec2<f32>(0.01), vec2<f32>(0.99)), uv_dx * 0.81, uv_dy * 0.81);
     let fine = fine_mask.r * fine_mask.a;
     let envelope = 1.0 - smoothstep(0.025, 0.25, dot(p, p));
     let density = envelope * (0.09 * broad_mask.a + 0.5 * broad + 0.45 * fine);
@@ -63,12 +66,15 @@ fn fs_field(input: VertexOutput) -> @location(0) vec4<f32> {
 @fragment
 fn fs_radiance(input: VertexOutput) -> @location(0) vec4<f32> {
     let p = input.tex_coord - 0.5;
+    let uv_dx = dpdx(input.tex_coord);
+    let uv_dy = dpdy(input.tex_coord);
+    let radius2 = dot(p, p);
+    if radius2 >= 0.25 || input.color.a * input.alpha <= 0.0 { discard; }
     let phase = input.world_position.xy - 0.5;
     let age = input.world_position.z;
     let offset = phase * 0.23 + vec2<f32>(-phase.y, phase.x) * (age - 0.5) * 0.12;
-    let mask = textureSample(particle_texture, particle_sampler, 0.5 + p * 0.66 + offset);
+    let mask = textureSampleGrad(particle_texture, particle_sampler, 0.5 + p * 0.66 + offset, uv_dx * 0.66, uv_dy * 0.66);
     let heat = mask.r;
-    let radius2 = dot(p, p);
     let falloff = 1.0 - smoothstep(0.012, 0.25, radius2);
     let seam = 1.0 - smoothstep(0.0, 0.16, abs(heat - 0.45 - 0.13 * phase.x));
     let glow = (0.11 + 0.55 * heat + 0.19 * seam) * falloff * mask.a;
@@ -296,6 +302,7 @@ fn fs_signal(input: VertexOutput) -> @location(0) vec4f {
 fn fs_point(input: VertexOutput) -> @location(0) vec4f {
     let p = input.tex_coord - 0.5;
     let r2 = dot(p,p);
+    if r2 >= 0.25 || input.color.a * input.alpha <= 0.0 { discard; }
     let phase = input.world_position;
     let cooling = smoothstep(0.0, 1.0, phase.z);
     let width = mix(115.0, 165.0, phase.x) / (1.0 + cooling);
@@ -338,8 +345,11 @@ fn fs_trail(input: VertexOutput) -> @location(0) vec4f {
 @fragment
 fn fs_volume_glow(input: VertexOutput) -> @location(0) vec4f {
     let p = input.tex_coord-0.5;
-    let tex = textureSample(particle_texture,particle_sampler,input.tex_coord);
+    let uv_dx = dpdx(input.tex_coord);
+    let uv_dy = dpdy(input.tex_coord);
     let radius = dot(p,p);
+    if radius >= 0.25 || input.color.a * input.alpha <= 0.0 { discard; }
+    let tex = textureSampleGrad(particle_texture,particle_sampler,input.tex_coord, uv_dx, uv_dy);
     let core = exp2(-65.0*radius);
     let rolloff = 1.0 - smoothstep(0.12,0.25,radius);
     return luminous(input,tex,vec3f((0.90+0.24*core)*rolloff));
@@ -366,8 +376,11 @@ fn plume_noise(p: vec2f) -> f32 {
 @fragment
 fn fs_fireball(input: VertexOutput) -> BurstOutput {
     let p = input.tex_coord - 0.5;
+    let uv_dx = dpdx(input.tex_coord);
+    let uv_dy = dpdy(input.tex_coord);
     let phase = input.world_position;
     let age = saturate(phase.z);
+    if dot(p, p) >= 0.25 || age >= 1. || input.alpha * input.color.a <= 0. { discard; }
     let r = length(p);
     let q = p * (14.0 - 4.0 * age) + phase.xy * 6.28;
     let rot = vec2f(-p.y, p.x);
@@ -377,11 +390,9 @@ fn fs_fireball(input: VertexOutput) -> BurstOutput {
     let fold = dot(roll, vec2f(0.41, 0.29));
     let edge = (1.0 - smoothstep(0.32, 0.48, r + 0.06 * fold))
              * (1.0 - smoothstep(0.43, 0.5, r));
+    if edge == 0. { discard; }
     let uv = clamp(input.tex_coord + 0.042 * roll, vec2f(0.005), vec2f(0.995));
-    let fire = textureSample(particle_texture, particle_sampler, uv);
-    // Derivatives are complete. Invisible corners need no further noise,
-    // depth lookup or framebuffer blend.
-    if edge == 0. || age >= 1. || input.alpha * input.color.a == 0. { discard; }
+    let fire = textureSampleGrad(particle_texture, particle_sampler, uv, uv_dx, uv_dy);
     // Hot filaments roll through denser, cooler folds. Advect the fine
     // structure with the lobe so motion is stable across camera changes.
     let fine = 0.56 * plume_noise(flow.yx * 1.84 + roll * 2.2 + age * 1.5);

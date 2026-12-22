@@ -656,6 +656,7 @@ pub(crate) struct SceneRequest {
 
 pub(crate) struct SceneFinish {
     snapshot: Texture,
+    snapshot_view: TextureView,
     pipeline: wgpu::RenderPipeline,
     bloom: Option<(wgpu::RenderPipeline, wgpu::BindGroup)>,
     horizontal: TextureView,
@@ -663,6 +664,8 @@ pub(crate) struct SceneFinish {
     write: usize,
     sampler: wgpu::Sampler,
     params: wgpu::Buffer,
+    last_params: Option<[f32; 44]>,
+    finish_groups: Option<(Texture, Vec<wgpu::BindGroup>)>,
     previous: Option<(u64, SceneRequest)>,
 }
 
@@ -688,6 +691,7 @@ impl SceneFinish {
             })
         };
         let snapshot = make("Scene color", size, format, TextureUsages::COPY_DST);
+        let snapshot_view = snapshot.create_view(&Default::default());
         let shader = device.create_shader_module(include_wgsl!("shader_system/scene_finish.wgsl"));
         let pipeline_for = |entry, targets: &[Option<ColorTargetState>]| {
             device.create_render_pipeline(&RenderPipelineDescriptor {
@@ -743,9 +747,7 @@ impl SceneFinish {
                 entries: &[
                     BindGroupEntry {
                         binding: 0,
-                        resource: BindingResource::TextureView(
-                            &snapshot.create_view(&Default::default()),
-                        ),
+                        resource: BindingResource::TextureView(&snapshot_view),
                     },
                     BindGroupEntry {
                         binding: 1,
@@ -778,6 +780,7 @@ impl SceneFinish {
             .collect();
         Self {
             snapshot,
+            snapshot_view,
             pipeline,
             bloom,
             horizontal,
@@ -785,6 +788,8 @@ impl SceneFinish {
             write: 0,
             sampler,
             params,
+            last_params: None,
+            finish_groups: None,
             previous: None,
         }
     }
@@ -853,46 +858,67 @@ impl SceneFinish {
         ]);
         let shape = settings.occlusion_shape;
         data[40..].copy_from_slice(&[shape.near, shape.far, shape.stride, 0.]);
-        frame
-            .queue()
-            .write_buffer(&state.params, 0, bytemuck::cast_slice(&data));
-        let depth = view.texture().create_view(&TextureViewDescriptor {
-            aspect: TextureAspect::DepthOnly,
-            ..Default::default()
-        });
+        if state.last_params.as_ref() != Some(&data) {
+            frame
+                .queue()
+                .write_buffer(&state.params, 0, bytemuck::cast_slice(&data));
+            state.last_params = Some(data);
+        }
         let prev = if temporal { 1 - state.write } else { 0 };
-        let group = frame.device().create_bind_group(&BindGroupDescriptor {
-            label: Some("Scene finish inputs"),
-            layout: &state.pipeline.get_bind_group_layout(0),
-            entries: &[
-                BindGroupEntry {
-                    binding: 0,
-                    resource: BindingResource::TextureView(
-                        &state.snapshot.create_view(&Default::default()),
-                    ),
-                },
-                BindGroupEntry {
-                    binding: 1,
-                    resource: BindingResource::Sampler(&state.sampler),
-                },
-                BindGroupEntry {
-                    binding: 2,
-                    resource: state.params.as_entire_binding(),
-                },
-                BindGroupEntry {
-                    binding: 3,
-                    resource: BindingResource::TextureView(&depth),
-                },
-                BindGroupEntry {
-                    binding: 4,
-                    resource: BindingResource::TextureView(&state.horizontal),
-                },
-                BindGroupEntry {
-                    binding: 5,
-                    resource: BindingResource::TextureView(&state.history[prev]),
-                },
-            ],
-        });
+        let depth_texture = view.texture();
+        let needs_rebuild = state
+            .finish_groups
+            .as_ref()
+            .is_none_or(|(cached, _)| cached != depth_texture);
+        if needs_rebuild {
+            let depth = depth_texture.create_view(&TextureViewDescriptor {
+                aspect: TextureAspect::DepthOnly,
+                ..Default::default()
+            });
+            let layout = state.pipeline.get_bind_group_layout(0);
+            let groups = state
+                .history
+                .iter()
+                .map(|history_view| {
+                    frame.device().create_bind_group(&BindGroupDescriptor {
+                        label: Some("Scene finish inputs"),
+                        layout: &layout,
+                        entries: &[
+                            BindGroupEntry {
+                                binding: 0,
+                                resource: BindingResource::TextureView(&state.snapshot_view),
+                            },
+                            BindGroupEntry {
+                                binding: 1,
+                                resource: BindingResource::Sampler(&state.sampler),
+                            },
+                            BindGroupEntry {
+                                binding: 2,
+                                resource: state.params.as_entire_binding(),
+                            },
+                            BindGroupEntry {
+                                binding: 3,
+                                resource: BindingResource::TextureView(&depth),
+                            },
+                            BindGroupEntry {
+                                binding: 4,
+                                resource: BindingResource::TextureView(&state.horizontal),
+                            },
+                            BindGroupEntry {
+                                binding: 5,
+                                resource: BindingResource::TextureView(history_view),
+                            },
+                        ],
+                    })
+                })
+                .collect();
+            state.finish_groups = Some((depth_texture.clone(), groups));
+        }
+        let group = &state
+            .finish_groups
+            .as_ref()
+            .expect("finish bind groups initialized")
+            .1[prev];
         let target = frame.color_view_arc();
         let (color, encoder) = frame.color_texture_and_encoder();
         encoder.copy_texture_to_texture(
@@ -928,7 +954,7 @@ impl SceneFinish {
             ..Default::default()
         });
         pass.set_pipeline(&state.pipeline);
-        pass.set_bind_group(0, &group, &[]);
+        pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);
         state.write = prev;
         state.previous = Some((index, request));

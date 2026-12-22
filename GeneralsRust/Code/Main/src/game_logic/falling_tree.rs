@@ -218,10 +218,10 @@ impl GameLogic {
             if let Some(terrain) = effects
                 .terrain
                 .as_deref_mut()
-                .and_then(|t| t.track_terrain())
+                .and_then(|t| t.simulation_trees())
             {
                 use game_client::terrain::tree_buffer::CrownLoad;
-                let branches = terrain.tree_buffer_mut().apply_crown_load(
+                let branches = terrain.apply_crown_load(
                     swap(front.origin),
                     radius,
                     |location, crown, rigid| {
@@ -379,14 +379,12 @@ impl GameLogic {
         if let Some(terrain) = effects
             .terrain
             .as_deref_mut()
-            .and_then(|t| t.track_terrain())
+            .and_then(|t| t.simulation_trees())
         {
             if self.frame.is_multiple_of(3) {
-                self.heat_canopies(terrain.tree_buffer_mut());
+                self.heat_canopies(terrain);
             }
-            terrain
-                .tree_buffer_mut()
-                .step_falling_trees(self.frame, |tree| {
+            terrain.step_falling_trees(self.frame, |tree| {
                     Sweep {
                         source: None,
                         root: swap(tree.location),
@@ -398,7 +396,7 @@ impl GameLogic {
                     }
                     .advance(self, &mut falls)
                 });
-            self.follow_burning_crowns(terrain.tree_buffer_mut());
+            self.follow_burning_crowns(terrain);
         }
         let mut ids = Vec::new();
         for fall in falls {
@@ -492,9 +490,9 @@ impl GameLogic {
             if let Some(terrain) = effects
                 .terrain
                 .as_deref_mut()
-                .and_then(|t| t.track_terrain())
+                .and_then(|t| t.simulation_trees())
             {
-                let branches = terrain.tree_buffer_mut().apply_radial_load(
+                let branches = terrain.apply_radial_load(
                     swap(fall.root),
                     fall.body.height * fall.end.sin() + 1.,
                     |location, crown| {

@@ -115,7 +115,9 @@ impl CnCGameEngine {
                 self.apply_pending_display_mode();
             }
         }
-        self.apply_live_draw_dynamic_lod();
+        if !self.sim_worker_owns_scene {
+            self.apply_live_draw_dynamic_lod();
+        }
         let render_call = self.render_call_count;
         self.render_call_count = self.render_call_count.wrapping_add(1);
         if render_call < 30 || render_call.is_multiple_of(300) {
@@ -187,7 +189,7 @@ impl CnCGameEngine {
             .as_deref()
             .and_then(|meta| meta.draw_view.clone());
         #[cfg(feature = "game_client")]
-        {
+        if !self.sim_worker_owns_scene {
             let waypoints = self.game_client.in_game_ui_subsystem()
                 .filter(|_| !skip_world_scene)
                 .map(|ui| {
@@ -365,7 +367,9 @@ impl CnCGameEngine {
             self.render_pipeline.set_native_radar_frame(radar_frame);
         }
         #[cfg(feature = "game_client")]
-        if let Some(frame) = self.last_presentation_frame.as_ref() {
+        if !self.sim_worker_owns_scene
+            && let Some(frame) = self.last_presentation_frame.as_ref()
+        {
             self.render_pipeline.ensure_specialized_draw_inputs(
                 frame,
                 &self.game_client,
@@ -550,21 +554,25 @@ impl CnCGameEngine {
                     // Seed initial and restored views before the next completed tick.
                     frame.observe_surface_motion(terrain);
                     terrain.present_surface_wakes(view, wakes, interpolation_alpha);
-                    terrain.set_surface_cover(
-                        view,
-                        self.world_environment.surfaces.wings.iter().copied(),
-                        self.world_environment.surfaces.shelters.obstacles(),
-                    );
-                    if terrain.needs_wind_shelter() {
-                        terrain.set_wind_shelter(
-                            self.world_environment.surfaces.decks.iter().copied(),
+                    if !self.sim_worker_owns_scene {
+                        terrain.set_surface_cover(
+                            view,
+                            self.world_environment.surfaces.wings.iter().copied(),
+                            self.world_environment.surfaces.shelters.obstacles(),
                         );
-                    } else {
-                        terrain.set_wind_shelter([]);
+                        if terrain.needs_wind_shelter() {
+                            terrain.set_wind_shelter(
+                                self.world_environment.surfaces.decks.iter().copied(),
+                            );
+                        } else {
+                            terrain.set_wind_shelter([]);
+                        }
                     }
                 } else {
                     terrain.clear_surface_motion();
-                    if let Some(frame) = surfaces {
+                    if !self.sim_worker_owns_scene
+                        && let Some(frame) = surfaces
+                    {
                         terrain.set_foundations(frame.world_env.terrain_motion.frame,
                             self.world_environment.surfaces.shelters.obstacles());
                     }
@@ -575,13 +583,38 @@ impl CnCGameEngine {
             }
         };
         #[cfg(feature = "game_client")]
-        let mut prepared_particles = self.render_pipeline.capture_native_particles(
-            self.game_client.particle_systems_mut(),
-            view_matrix,
-            projection_matrix,
-            camera_position,
-            render_time_delta,
-        );
+        let mut prepared_particles = if self.sim_worker_owns_scene {
+            let min_height = self
+                .last_presentation_frame
+                .as_ref()
+                .and_then(|scene| scene.world_env.runtime_heightmap.as_ref())
+                .map_or(0., |map| map.min_height);
+            let mut cached = self.last_prepared_particles.clone();
+            if let Some(frame) = cached.as_mut() {
+                frame.refresh_camera(
+                    view_matrix,
+                    projection_matrix,
+                    camera_position,
+                    render_time_delta,
+                    min_height,
+                );
+            }
+            cached
+        } else {
+            let captured = self.render_pipeline.capture_native_particles(
+                self.game_client.particle_systems_mut(),
+                view_matrix,
+                projection_matrix,
+                camera_position,
+                render_time_delta,
+            );
+            self.last_prepared_particles = if self.async_full_tick_eligible() {
+                captured.clone()
+            } else {
+                None
+            };
+            captured
+        };
         #[cfg(feature = "game_client")]
         if prepared_particles.is_none()
             && (self.render_pipeline.native_terrain().is_some_and(|map| map.has_rotor_wash())
@@ -858,6 +891,8 @@ impl CnCGameEngine {
                 logic_frame: presentation_logic_frame,
                 use_shadow_decals,
             };
+            render_pipeline
+                .set_reuse_collected_items(self.sim_worker_owns_scene);
             let result = render_pipeline.execute(
                 graphics_system,
                 render_bridge,
@@ -909,7 +944,12 @@ impl CnCGameEngine {
             self.push_sim_feedback(super::tick_meta::SimFeedback::AdmitHostGhostDraws(
                 ghost_draws,
             ));
-            self.drain_sim_feedback();
+            if !self.sim_worker_owns_scene {
+                self.drain_sim_feedback();
+            }
+        }
+        if !self.sim_worker_owns_scene {
+            self.needs_scene_recollect = false;
         }
         let render_pipeline_elapsed = render_pipeline_started.elapsed();
 

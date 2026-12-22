@@ -27,6 +27,10 @@ pub(super) struct NativeRendererViewEffects<'a> {
     map_rank_ui: Option<NativeMapRankUi<'a>>,
     /// Enhanced motion stamps each tread edge with its vehicle's load.
     enhanced_motion: bool,
+    /// When running on `SimWorker`, `native_terrain` remains owned by Main for
+    /// rendering between ticks; track-mark retirements are queued here and
+    /// replayed in order on Main once the tick lands.
+    deferred_track_retirements: Option<Vec<generals_presentation::draw::NativeTerrainTrackBinding>>,
 }
 #[cfg(feature = "game_client")]
 impl<'a> NativeRendererViewEffects<'a> {
@@ -50,7 +54,23 @@ impl<'a> NativeRendererViewEffects<'a> {
             map_rank_ui: None,
             local_player_id,
             enhanced_motion: false,
+            deferred_track_retirements: None,
         }
+    }
+
+    /// Defer terrain-track retirements onto a replay queue (used only while
+    /// `SimWorker` executes without borrowing Main's `native_terrain`).
+    pub(super) fn with_deferred_track_retirements(&mut self) {
+        self.deferred_track_retirements = Some(Vec::new());
+    }
+
+    pub(super) fn take_deferred_track_retirements(
+        &mut self,
+    ) -> Vec<generals_presentation::draw::NativeTerrainTrackBinding> {
+        self.deferred_track_retirements
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
     }
 
     /// Bind the driving world's motion rules (Classic keeps authored tracks).
@@ -254,7 +274,9 @@ impl<'a> NativeRendererViewEffects<'a> {
             .map_err(str::to_owned)?;
         let tracks = self.drawables.terrain_track_bindings_for_retirement(key)
             .map_err(|error| error.to_string())?;
+        let defer_tracks = terrain.is_none() && self.deferred_track_retirements.is_some();
         if !tracks.is_empty()
+            && !defer_tracks
             && !terrain.as_deref().is_some_and(|terrain| {
                 tracks.iter().all(|binding| terrain.receives_terrain_track(binding))
             })
@@ -274,6 +296,8 @@ impl<'a> NativeRendererViewEffects<'a> {
                     let retired = terrain.retire_terrain_track(binding);
                     debug_assert!(retired, "preflight validated this exact receiving terrain binding");
                 }
+            } else if let Some(deferred) = self.deferred_track_retirements.as_mut() {
+                deferred.extend(tracks.iter().cloned());
             }
             self.poses
                 .retire_object_after_client(identity, key)

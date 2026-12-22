@@ -331,6 +331,7 @@ fn fs_main(@location(0) vertex_color: vec4<f32>) -> @location(0) vec4<f32> {
 struct SelectionDynamicBuffers {
     world_vertices: Option<(wgpu::Buffer, u64)>,
     world_indices: Option<(wgpu::Buffer, u64)>,
+    last_view_proj: Option<[f32; 16]>,
     overlays: std::collections::HashMap<&'static str, (wgpu::Buffer, u64)>,
 }
 
@@ -607,14 +608,14 @@ impl SelectionRenderer {
         }
         let vertex_bytes: &[u8] = bytemuck::cast_slice(&vertices);
         let index_bytes: &[u8] = bytemuck::cast_slice(&indices);
-        self.queue.write_buffer(
-            &self.uniform_buffer,
-            0,
-            bytemuck::cast_slice(view_proj.to_cols_array().as_ref()),
-        );
-
         let mut bufs = self.buffers.lock();
         let bufs = &mut *bufs;
+        let vp = view_proj.to_cols_array();
+        if bufs.last_view_proj != Some(vp) {
+            self.queue
+                .write_buffer(&self.uniform_buffer, 0, bytemuck::cast_slice(&vp));
+            bufs.last_view_proj = Some(vp);
+        }
         let vertex_buffer = SelectionDynamicBuffers::upload(
             &mut bufs.world_vertices,
             &self.device,

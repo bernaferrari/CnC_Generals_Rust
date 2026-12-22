@@ -567,6 +567,9 @@ pub struct RenderItem {
 
     /// World transform matrix
     pub world_matrix: Mat4,
+    /// Stable through sorting. Index of the unblended pose for repeated presentations.
+    pub(crate) rigid_motion: Option<(Vec3, Vec3, f32)>,
+    pub(crate) interpolation_source: Option<std::num::NonZeroU32>,
 
     /// Mesh-local transform matrix
     pub mesh_local_transform: Mat4,
@@ -701,6 +704,8 @@ impl RenderItem {
             mesh_index,
             material: material.clone(),
             world_matrix,
+            interpolation_source: None,
+            rigid_motion: None,
             mesh_local_transform: Mat4::IDENTITY,
             world_position,
             distance,

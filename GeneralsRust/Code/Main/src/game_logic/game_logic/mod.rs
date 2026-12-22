@@ -90,7 +90,7 @@ mod world_tick;
 pub(crate) use world_tick::FlightTerrainView;
 #[cfg(feature = "game_client")]
 pub(crate) use world_tick::VisibleShelterHulls;
-pub(super) use world_tick::{FrameTravel, host_geom_collides, host_object_footprint};
+pub(super) use world_tick::{FrameTravel, StructureAirCache, host_geom_collides, host_object_footprint};
 pub(crate) use world_tick::{
     NativeCommandAction, NativeCommandCompletion, NativeTickContinuation, NativeTickProgress,
 };

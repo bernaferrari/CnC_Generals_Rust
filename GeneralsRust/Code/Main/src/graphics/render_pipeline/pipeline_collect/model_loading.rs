@@ -4,7 +4,7 @@ use super::super::*;
 /// synchronously; independent pipelines must not suppress one another's loads.
 /// Successful model-cache lookups still precede this retry policy.
 #[derive(Default)]
-pub(in crate::graphics::render_pipeline) struct FailedModelResolutions {
+pub(crate) struct FailedModelResolutions {
     keys: game_engine::common::fast_hash::FxHashSet<String>,
 }
 

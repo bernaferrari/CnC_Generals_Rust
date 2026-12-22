@@ -337,6 +337,8 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         "ticks": [int(s["logic_frame"]) for s in (first, last)],
         "fps": rate("windowed_surface_presents"),
         "gpu_output_fps": rate("windowed_presented_frames"),
+        "worker_ticks": (int(last["worker_ticks"]) - int(first["worker_ticks"])
+                         if "worker_ticks" in first and "worker_ticks" in last else None),
         "occlusion_fps": rate("windowed_occlusion_frames"),
         "surface_gaps": {
             key: int(last[key]) - int(first[key])
@@ -694,7 +696,7 @@ def run_once(args):
         timing_log = directory / "gpu.log"
         if args.gpu_timings:
             env["GENERALS_GPU_TIMINGS"] = "1"
-        with (timing_log.open("wb") if args.gpu_timings else nullcontext()) as log, subprocess.Popen(
+        with (timing_log.open("wb") if args.gpu_timings or args.require_worker else nullcontext()) as log, subprocess.Popen(
             command, stdout=subprocess.DEVNULL, stderr=log, env=env
         ) as process:
             try:
@@ -722,8 +724,13 @@ def run_once(args):
                 if log:
                     with timing_log.open("rb") as reader:
                         reader.seek(offset)
-                        report["gpu_pass_intervals"] = gpu_pass_summary(reader.read().decode(errors="replace").splitlines())
-                    if not report["gpu_pass_intervals"]:
+                        lines = reader.read().decode(errors="replace").splitlines()
+                    failure = next((line for line in lines if "Engine render failed:" in line), None)
+                    if failure:
+                        raise RuntimeError(f"Invalid frame timing after a render failure: {failure}")
+                    if args.gpu_timings:
+                        report["gpu_pass_intervals"] = gpu_pass_summary(lines)
+                    if args.gpu_timings and not report["gpu_pass_intervals"]:
                         report["gpu_warning"] = "No GPU timestamps received during sample"
                 if args.crowd:
                     report["crowd"] = crowd
@@ -749,6 +756,8 @@ def run_once(args):
                 report["hud_backend_requested"] = args.hud_backend or "default"
                 if args.drive:
                     report["order"] = "move_selected|x=1000|y=0|z=1000"
+                if args.require_worker and not report["worker_ticks"]:
+                    raise RuntimeError("No full simulation worker ticks observed during measurement")
                 if args.capture:
                     capture(process, directory, args.capture)
                     report["capture"] = str(args.capture)
@@ -788,6 +797,7 @@ def compare_builds(args):
                 shutil.copy2(builds[key], staged)
                 staged.replace(executable)
                 print(f"Pair {pair + 1}/{args.repeats} {key}", file=sys.stderr)
+                launch.require_worker = args.require_worker and key == "candidate"
                 result = run_once(launch)
                 if result["ticks"][1] < args.end_tick:
                     raise RuntimeError(f"{key} stopped before tick {args.end_tick}")
@@ -877,6 +887,8 @@ def main():
                         help="in Lone Eagle, follow the starting mobile unit toward the map center")
     parser.add_argument("--memory", action="store_true",
                         help="sample game process RSS via ps every five seconds (macOS/Linux)")
+    parser.add_argument("--require-worker", action="store_true",
+                        help="fail if the simulation worker completed no measured ticks")
     parser.add_argument("--capture", type=Path, help="save a new PNG after the timed interval")
     parser.add_argument("--repeats", type=int, default=1,
                         help="number of isolated benchmark runs to execute (default 1)")

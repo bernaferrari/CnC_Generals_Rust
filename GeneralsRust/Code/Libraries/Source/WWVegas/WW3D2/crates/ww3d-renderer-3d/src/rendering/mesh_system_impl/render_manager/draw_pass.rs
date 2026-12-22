@@ -743,8 +743,8 @@ impl MeshRenderManager {
                 model_group,
                 model_offsets,
             );
-            if let Some(batch) = resources.indirect_batch.filter(|batch| !batch.skinned) {
-                // Rigid GPU-culled indirect batch: pass 0 owns the whole index
+            if let Some(batch) = resources.indirect_batch {
+                // GPU indirect batch: pass 0 owns the whole index
                 // range the args were built from (batches are single-pass).
                 if pass.get_pass_index() == 0 && prepared.index_count != 0
                     && let Some(indirect_buf) = self

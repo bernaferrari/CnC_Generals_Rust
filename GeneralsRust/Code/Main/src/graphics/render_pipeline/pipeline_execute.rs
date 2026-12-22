@@ -227,20 +227,26 @@ impl RenderPipeline {
         let delta_time = time;
 
         // The frozen session is the source of both scene and terrain light.
+        // A valid empty view (fog, open water) is still a completed scene.
+        // Recollecting it would read the worker's inert stand-ins.
+        let reuse_scene = self.reuse_collected_items;
         // A changed time of day must replace the previous frame's values.
-        self.sync_receiving_primary_lighting(graphics_system);
+        if !reuse_scene {
+            self.sync_receiving_primary_lighting(graphics_system);
 
-        // Update global uniforms
-        graphics_system.update_global_uniforms(
-            view_matrix,
-            projection_matrix,
-            camera_position,
-            time,
-        );
-        // Removed excessive logging
-
-        // Clear render items from previous frame
-        self.render_items.clear();
+            // Update global uniforms
+            graphics_system.update_global_uniforms(
+                view_matrix,
+                projection_matrix,
+                camera_position,
+                time,
+            );
+            // Clear render items from previous frame
+            self.render_items.clear();
+            self.begin_item_collection();
+        } else {
+            self.interpolation.refresh_retained(&mut self.render_items);
+        }
 
         let render_world_scene = !skip_world_scene;
 
@@ -251,7 +257,7 @@ impl RenderPipeline {
         // one record per complete direct Drawable binding, regardless of the
         // number of W3D Draw modules or meshes that produced render items.
         let mut direct_scene_candidates = Vec::new();
-        if render_world_scene {
+        if render_world_scene && !reuse_scene {
             self.sync_lighting_from_map_metadata();
             #[cfg(feature = "game_client")]
             if let Some(lighting) = self.cached_lighting.as_mut() {
@@ -403,7 +409,7 @@ impl RenderPipeline {
                     sample_items
                 );
             }
-        } else {
+        } else if !reuse_scene {
             #[cfg(feature = "game_client")]
             let _ = native_receiver.direct_scene_decisions(&direct_scene_candidates);
             #[cfg(not(feature = "game_client"))]
@@ -477,7 +483,9 @@ impl RenderPipeline {
                 }
             }
             let terrain_started = Instant::now();
-            self.synchronize_native_projected_shadow_casters();
+            if !reuse_scene {
+                self.synchronize_native_projected_shadow_casters();
+            }
             let motion = self
                 .presentation_frame
                 .as_ref()
@@ -486,9 +494,18 @@ impl RenderPipeline {
                 .terrain_motion
                 .native()
                 .map_err(anyhow::Error::msg)?;
-            let tree_receipt = {
+            if reuse_scene {
+                let min_height = self.presentation_frame.as_ref()
+                    .and_then(|frame| frame.world_env.runtime_heightmap.as_ref())
+                    .map_or(0., |map| map.min_height);
+                if let Some(terrain) = self.native_terrain.as_mut() {
+                    terrain.render_retained_native_view(
+                        view_matrix, projection_matrix, min_height, snow, motion,
+                    ).map_err(|e| anyhow::anyhow!("retained terrain camera failed: {e}"))?;
+                }
+            } else {
                 let (poses, terrain) = self.borrow_native_installed_poses_and_terrain();
-                match terrain {
+                let tree_receipt = match terrain {
                     Some(terrain) => {
                         terrain.set_skybox_view(view_matrix);
                         terrain.observe_native_tree_view(view_matrix, projection_matrix);
@@ -497,16 +514,16 @@ impl RenderPipeline {
                             .map_err(anyhow::Error::msg)?
                     }
                     None => None,
-                }
-            };
-            self.update_and_enqueue_terrain_pass_after_tree_cpu(
-                view_matrix,
-                projection_matrix,
-                snow,
-                tree_receipt.as_ref(),
-                native_receiver,
-                !skip_filter_scene,
-            )?;
+                };
+                self.update_and_enqueue_terrain_pass_after_tree_cpu(
+                    view_matrix,
+                    projection_matrix,
+                    snow,
+                    tree_receipt.as_ref(),
+                    native_receiver,
+                    !skip_filter_scene,
+                )?;
+            }
             terrain_elapsed = terrain_started.elapsed();
         }
 

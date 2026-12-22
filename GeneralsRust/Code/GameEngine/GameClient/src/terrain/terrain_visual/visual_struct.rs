@@ -214,6 +214,7 @@ pub struct TerrainVisualImpl {
 
     /// Terrain shaders
     meadow_pipeline: Option<wgpu::RenderPipeline>,
+    meadow_compute: Option<MeadowCompute>,
     terrain_pipeline: Option<wgpu::RenderPipeline>,
     terrain_depth_pipeline: Option<wgpu::RenderPipeline>,
     water_pipeline: Option<wgpu::RenderPipeline>,
@@ -542,7 +543,7 @@ impl LightRun {
 }
 
 struct GpuChunkMesh {
-    meadow: Option<(Buffer, u32)>,
+    meadow: Option<MeadowPatches>,
     vertex_buffer: Buffer,
     index_buffer: Buffer,
     index_count: u32,

@@ -342,10 +342,10 @@ impl MeshRenderManager {
         Arc::clone(self.rigid_dummy_instances.as_ref().unwrap())
     }
 
-    /// True when a rigid mesh can join an instanced indirect opaque batch:
+    /// True when a mesh can join an instanced indirect opaque batch:
     /// single opaque material pass, indexed geometry, no per-instance
     /// material state the batch cannot carry.
-    fn rigid_indirect_eligible(
+    fn indirect_eligible(
         &self,
         mesh: &MeshClass,
         model: &Arc<MeshModelClass>,
@@ -358,6 +358,7 @@ impl MeshRenderManager {
             || (mesh.projected_shroud_eligible() && self.projected_shroud.is_some())
             || !mesh.model.as_ref().is_some_and(|m| Arc::ptr_eq(m, model))
             || mesh.get_sort_level() != first.get_sort_level()
+            || (model.is_skinned() && mesh.palette_matrices().len() != first.palette_matrices().len())
         {
             return false;
         }
@@ -371,9 +372,8 @@ impl MeshRenderManager {
 
     /// Plan this frame's indirect batches over the ordered opaque mesh list,
     /// upload inputs/args/frustum planes, and record the culling compute pass
-    /// into `encoder` (which runs before any scene pass opens). Only rigid
-    /// single-pass opaque runs coalesce in this batch; every other mesh falls
-    /// back to the direct path untouched.
+    /// into `encoder` (which runs before any scene pass opens). Rigid and skinned
+    /// single-pass opaque runs share one buffer. Other meshes draw directly.
     pub fn prepare_indirect_frame(
         &mut self,
         opaque: &[Arc<MeshClass>],
@@ -385,6 +385,9 @@ impl MeshRenderManager {
             return;
         }
         let mut plan = IndirectFramePlan::default();
+        let mut frame_lag = None;
+        let mut skin_records = Vec::new();
+        let skin_enabled = !cfg!(debug_assertions) || std::env::var_os("GENERALS_NO_SKIN_BATCH").is_none();
         let mut out_base = 0u32;
         let mut i = 0usize;
         while i < opaque.len() {
@@ -395,11 +398,11 @@ impl MeshRenderManager {
             };
             let Some(next) = opaque.get(i + 1) else { break };
             if !next.model.as_ref().is_some_and(|m| Arc::ptr_eq(m, model))
-                || model.is_skinned()
+                || (model.is_skinned() && (!skin_enabled || !(1..=256).contains(&first.palette_matrices().len())))
                 || self.renderer_3d.as_ref().is_some_and(|r|
                     DX8FVFCategoryContainer::sorting_for_mesh(r, model.flags, first.get_sort_level()))
-                || !self.rigid_indirect_eligible(first, model, first)
-                || !self.rigid_indirect_eligible(next, model, first)
+                || !self.indirect_eligible(first, model, first)
+                || !self.indirect_eligible(next, model, first)
             {
                 i += 1;
                 continue;
@@ -410,7 +413,7 @@ impl MeshRenderManager {
             };
             if prepared.material_passes.len() != 1
                 || prepared.material_passes[0].shader.blend_mode() != MaterialBlendMode::Opaque
-                || prepared.is_skinned
+                || prepared.is_skinned != model.is_skinned()
                 || prepared.index_count == 0
                 || prepared.rounded_stone.is_some()
                 || prepared.pass_index_ranges.is_empty()
@@ -424,7 +427,7 @@ impl MeshRenderManager {
                 continue;
             }
             let run = 2 + opaque[i + 2..].iter().take(1022)
-                .take_while(|mesh| self.rigid_indirect_eligible(mesh, model, first)).count();
+                .take_while(|mesh| self.indirect_eligible(mesh, model, first)).count();
             let batch_index = plan.args.len() as u32;
             let (first_index, index_count) = prepared.pass_index_ranges[0];
             plan.args.push(super::indirect_draw::DrawIndexedIndirectArgs {
@@ -436,13 +439,38 @@ impl MeshRenderManager {
             });
             let indirect_byte_offset = batch_index as u64
                 * std::mem::size_of::<super::indirect_draw::DrawIndexedIndirectArgs>() as u64;
-            for mesh in &opaque[i..i + run] {
-                let normal = mesh.instance_normal_header();
+            let skinned = prepared.is_skinned;
+            let pose_start = plan.palettes.len();
+            if skinned {
+                skin_batch::pack_skin_instances(&opaque[i..i + run], &mut skin_records);
+                plan.palettes.extend_from_slice(&skin_records[2 * run..]);
+            }
+            for (slot, mesh) in opaque[i..i + run].iter().enumerate() {
+                let mut world = mesh.transform;
+                let mut normal = if skinned {
+                    let mut header = skin_records[2 * slot + 1];
+                    header.w_axis.w = (header.w_axis.w as usize - 2 * run + pose_start) as f32;
+                    header
+                } else {
+                    mesh.instance_normal_header()
+                };
+                let mut moving = if skinned { 2 } else { 0 };
+                if !skinned && let Some((end, delta, lag)) = mesh.rigid_motion
+                    && *frame_lag.get_or_insert(lag) == lag
+                {
+                    // Affine inverse-transpose has an unused final column.
+                    // The kernel restores it before the vertex shader sees it.
+                    world.w_axis = end.extend(1.);
+                    normal.w_axis = delta.extend(1.);
+                    moving = 1;
+                }
                 plan.inputs.push(super::indirect_draw::GpuInstanceInput {
-                    world: mesh.transform.to_cols_array_2d(),
+                    world: world.to_cols_array_2d(),
                     normal_and_anim: normal.to_cols_array_2d(),
-                    local_sphere: prepared.local_sphere,
-                    batch_meta: [batch_index, out_base, 0, 0],
+                    // Bind-pose bounds may exclude an animated limb. Keep
+                    // the already admitted skin until it has posed bounds.
+                    local_sphere: if skinned { [0.; 4] } else { prepared.local_sphere },
+                    batch_meta: [batch_index, out_base, moving, 0],
                 });
             }
             plan.by_first_mesh.insert(
@@ -451,8 +479,8 @@ impl MeshRenderManager {
                     indirect_byte_offset,
                     out_base_mat4: out_base,
                     input_count: run as u32,
-                    skinned: false,
-                    bone_count: 0,
+                    skinned,
+                    bone_count: if skinned { first.palette_matrices().len() as u16 } else { 0 },
                 },
             );
             out_base += 2 * run as u32;
@@ -461,6 +489,19 @@ impl MeshRenderManager {
         if plan.inputs.is_empty() {
             return;
         }
+        if !plan.palettes.is_empty() {
+            let matrices = out_base as usize + plan.palettes.len();
+            let limit = self.gpu_device.wgpu_device().limits().max_storage_buffer_binding_size as usize;
+            if matrices.next_power_of_two() > limit / 64 {
+                return; // the bounded direct batches still render every mesh
+            }
+            for input in &mut plan.inputs {
+                if input.batch_meta[2] == 2 {
+                    // Offsets in skinned.wgsl are relative to this run's base.
+                    input.normal_and_anim[3][3] += (out_base - input.batch_meta[1]) as f32;
+                }
+            }
+        }
         let planes = super::indirect_draw::extract_frustum_planes(view_proj);
         let gpu = self.gpu_device.clone();
         if let Some(indirect) = self.gpu_indirect.as_mut() {
@@ -468,8 +509,10 @@ impl MeshRenderManager {
                 gpu.as_ref(),
                 encoder,
                 &plan.inputs,
+                &plan.palettes,
                 &plan.args,
                 &planes,
+                frame_lag.unwrap_or(0.),
             );
             self.indirect_plan = Some(plan);
         }

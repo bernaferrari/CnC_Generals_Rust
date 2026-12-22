@@ -72,6 +72,8 @@ pub(super) struct RenderInterpolation {
     /// Per-render corrections for `moving`, keyed non-identity only.
     /// Recomputed each prepare since alpha changes per render.
     corrections: FxHashMap<InterpKey, Mat4>,
+    // Only moving items need an extra matrix. Sorting can permute or drop items.
+    sources: Vec<(InterpKey, Mat4)>,
 }
 
 impl RenderInterpolation {
@@ -172,6 +174,40 @@ impl RenderInterpolation {
             .map_or(world, |correction| correction * world)
     }
 
+    /// A translating rigid child shares the root displacement. The cull
+    /// kernel can interpolate its stable endpoint before testing visibility.
+    /// Rotation and scale still use the exact CPU quaternion path above.
+    pub(super) fn rigid_motion(&self, item: &RenderItem) -> Option<(Vec3, Vec3, f32)> {
+        let index = item.interpolation_source?.get() as usize - 1;
+        let (key, original) = self.sources[index];
+        let alpha = self.alpha?;
+        if !self.enabled || !(0.0..1.0).contains(&alpha) {
+            return None;
+        }
+        let curr = self.curr_roots.get(&key)?;
+        let prev = self.prev_roots.get(&key)?;
+        if curr.x_axis != prev.x_axis || curr.y_axis != prev.y_axis || curr.z_axis != prev.z_axis {
+            return None;
+        }
+        let end = (original * item.mesh_local_transform.w_axis).truncate();
+        let delta = (prev.w_axis - curr.w_axis).truncate();
+        Some((end, delta, (1. - alpha) / self.span_ticks.max(1) as f32))
+    }
+
+    /// Rebuild from the unblended tick pose on every display frame. Applying
+    /// a second correction to the last render would accumulate translation.
+    pub(super) fn refresh_retained(&self, items: &mut [RenderItem]) {
+        if self.sources.is_empty() {
+            return;
+        }
+        for item in items {
+            let Some(index) = item.interpolation_source else { continue };
+            let (key, original) = self.sources[index.get() as usize - 1];
+            item.set_world_matrix(self.corrections.get(&key).map_or(original, |c| *c * original));
+            item.rigid_motion = self.rigid_motion(item);
+        }
+    }
+
     /// Rewrites `items`' world matrices to the alpha-blended root pose.
     /// `C = blend(prev, curr, alpha) * curr.inverse()` maps the current root
     /// pose onto the blended pose while preserving each mesh's local offset.
@@ -188,7 +224,10 @@ impl RenderInterpolation {
             let Some(&correction) = self.corrections.get(&key) else {
                 continue;
             };
+            self.sources.push((key, item.world_matrix));
+            item.interpolation_source = std::num::NonZeroU32::new(self.sources.len() as u32);
             item.set_world_matrix(correction * item.world_matrix);
+            item.rigid_motion = self.rigid_motion(item);
         }
     }
 }
@@ -234,6 +273,10 @@ impl super::RenderPipeline {
     pub(crate) fn interpolate_object_point(&self, object_id: ObjectId, point: Vec3) -> Vec3 {
         self.interpolated_object_correction(object_id)
             .map_or(point, |correction| correction.transform_point3(point))
+    }
+
+    pub(super) fn begin_item_collection(&mut self) {
+        self.interpolation.sources.clear();
     }
 
     /// Apply corrections to items pushed since `items_start` of this collect.
@@ -289,6 +332,28 @@ mod tests {
         interp.alpha = alpha;
         interp.refresh_corrections();
         interp
+    }
+
+    #[test]
+    fn retained_items_follow_the_display_clock_after_sort_without_drift() {
+        let end = Mat4::from_translation(Vec3::X * 12.);
+        let mut interp = interp_with_roots(&[(1, Mat4::IDENTITY)], &[(1, end)], Some(0.25));
+        let mut items = [object_item(1, end), object_item(2, Mat4::IDENTITY)];
+        interp.apply_to_items(&mut items);
+        items.reverse();
+        for alpha in [0.5, 0.5, 0.75, 1.] {
+            interp.alpha = Some(alpha);
+            interp.refresh_corrections();
+            interp.refresh_retained(&mut items);
+            assert_eq!(items[1].world_position.x, 12. * alpha);
+            if alpha < 1. {
+                let (end, delta, lag) = items[1].rigid_motion.unwrap();
+                assert_eq!(items[1].world_position, end + delta * lag);
+            } else {
+                assert!(items[1].rigid_motion.is_none());
+            }
+            assert_eq!(items[0].world_matrix, Mat4::IDENTITY);
+        }
     }
 
     #[test]

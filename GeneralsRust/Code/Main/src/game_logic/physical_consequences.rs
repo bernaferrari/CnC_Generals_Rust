@@ -95,21 +95,62 @@ impl GameLogic {
         victim: &Object,
         shooter: ObjectId,
     ) -> f32 {
+        self.blast_exposure_with_cache(blast, radius, victim, shooter, None)
+    }
+
+    pub(in crate::game_logic) fn blast_exposure_with_cache(
+        &self,
+        blast: Vec3,
+        radius: f32,
+        victim: &Object,
+        shooter: ObjectId,
+        air_cache: Option<&super::StructureAirCache>,
+    ) -> f32 {
         if !self.motion_rules.enhanced() {
             return 1.;
         }
         let height = super::partition_geometry::max_height_above(victim.geometry_info());
-        self.blast_exposure_at(blast, radius, victim.get_position(), height, Some(victim.id), shooter)
+        self.blast_exposure_at_with_cache(
+            blast,
+            radius,
+            victim.get_position(),
+            height,
+            Some(victim.id),
+            shooter,
+            air_cache,
+        )
     }
 
     pub(in crate::game_logic) fn blast_exposure_at(
-        &self, blast: Vec3, radius: f32, root: Vec3, height: f32,
-        victim_id: Option<ObjectId>, shooter: ObjectId,
+        &self,
+        blast: Vec3,
+        radius: f32,
+        root: Vec3,
+        height: f32,
+        victim_id: Option<ObjectId>,
+        shooter: ObjectId,
+    ) -> f32 {
+        self.blast_exposure_at_with_cache(blast, radius, root, height, victim_id, shooter, None)
+    }
+
+    fn blast_exposure_at_with_cache(
+        &self,
+        blast: Vec3,
+        radius: f32,
+        root: Vec3,
+        height: f32,
+        victim_id: Option<ObjectId>,
+        shooter: ObjectId,
+        air_cache: Option<&super::StructureAirCache>,
     ) -> f32 {
         let from = blast + Vec3::Y;
         let aim = root + Vec3::Y * (height * 0.5).clamp(0.5, 3.);
         let shield = self.terrain_transmission(from, aim);
-        let barriers = self.blast_barriers(from, aim, |id| Some(id) != victim_id && id != shooter);
+        let include = |id| Some(id) != victim_id && id != shooter;
+        let barriers = match air_cache {
+            Some(cache) => cache.blast_barriers(&self.partition_manager, from, aim, include),
+            None => self.blast_barriers(from, aim, include),
+        };
         let pit = self.landscape.ground.sample(glam::Vec2::new(root.x, root.z));
         let cover = if root.y <= pit.height + 6. && from.y < aim.y + 12. {
             (pit.cover() - height * 0.2).max(0.)

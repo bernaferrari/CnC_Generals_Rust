@@ -39,6 +39,7 @@ impl MeshClass {
             name: String::new(),
             model: None,
             transform: Mat4::IDENTITY,
+            rigid_motion: None,
             bounding_box: AABoxClass::new(),
             bounding_sphere: SphereClass::new(Vec3::new(0.0, 0.0, 0.0), 0.0),
             sort_level: SORT_LEVEL_NONE,
@@ -281,6 +282,7 @@ impl MeshClass {
 
     pub fn set_transform(&mut self, transform: Mat4) {
         self.transform = transform;
+        self.rigid_motion = None;
         self.clear_deformed_world_vertices();
         self.update_cached_bounding_volumes();
     }

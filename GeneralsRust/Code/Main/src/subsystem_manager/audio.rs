@@ -473,6 +473,14 @@ impl AudioManagerSubsystem {
     ) -> Option<std::sync::Arc<std::sync::Mutex<game_engine::common::audio::AudioManager>>> {
         self.common_audio_device.as_ref().map(std::sync::Arc::clone)
     }
+    pub(crate) fn extend_audio_receipts_and_queued(
+        &mut self,
+        receipts: Vec<u32>,
+        queued: Vec<crate::game_logic::audio_dispatch_impl::AdmittedAudioRequest>,
+    ) {
+        self.common_audio_handles.extend(receipts);
+        self.queued_events.extend(queued);
+    }
     fn retire_common_audio_receipts(&mut self) {
         if let Some(device) = &self.common_audio_device {
             lock_or_recover(device).retire_audio_handles(&self.common_audio_handles);

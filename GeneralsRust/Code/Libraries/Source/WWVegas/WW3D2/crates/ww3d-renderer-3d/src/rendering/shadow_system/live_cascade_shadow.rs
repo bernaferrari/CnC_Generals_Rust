@@ -40,6 +40,7 @@ pub struct LiveCascadeShadowMap {
     pub sampler: wgpu::Sampler,
     pub uniform_buffer: wgpu::Buffer,
     pub uniform: LiveCascadeShadowUniform,
+    last_uniform_bytes: Option<[u8; std::mem::size_of::<LiveCascadeShadowUniform>()]>,
     pub layer_views: Vec<wgpu::TextureView>,
 }
 
@@ -115,6 +116,7 @@ impl LiveCascadeShadowMap {
             sampler,
             uniform_buffer,
             uniform,
+            last_uniform_bytes: None,
             layer_views,
         }
     }
@@ -155,7 +157,13 @@ impl LiveCascadeShadowMap {
             0.002,
             if enabled { 1.0 } else { 0.0 },
         ];
-        queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&self.uniform));
+        let bytes = bytemuck::bytes_of(&self.uniform);
+        if self.last_uniform_bytes.as_ref().map(|b| b.as_slice()) != Some(bytes) {
+            queue.write_buffer(&self.uniform_buffer, 0, bytes);
+            let mut copy = [0u8; std::mem::size_of::<LiveCascadeShadowUniform>()];
+            copy.copy_from_slice(bytes);
+            self.last_uniform_bytes = Some(copy);
+        }
     }
 
     pub fn bind_group_entries(&self) -> [wgpu::BindGroupEntry<'_>; 3] {

@@ -36,7 +36,7 @@ impl TerrainVisualImpl {
                 label: Some("Terrain Camera Bind Group Layout"),
                 entries: &[wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -145,19 +145,17 @@ impl TerrainVisualImpl {
                 immediate_size: 0,
             });
 
-        self.meadow_pipeline = Some(device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let meadow_pipeline = |entry, stride, attributes: &[wgpu::VertexAttribute]| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Rooted meadow tufts"),
             layout: Some(&depth_pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
-                entry_point: Some("vs_meadow"),
+                entry_point: Some(entry),
                 buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<[MeadowCorner; 3]>() as u64,
+                    array_stride: stride,
                     step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x3, 1 => Unorm8x4, 2 => Float32x3,
-                        3 => Unorm8x4, 4 => Float32x3, 5 => Unorm8x4
-                    ],
+                    attributes,
                 })],
                 compilation_options: Default::default(),
             },
@@ -183,7 +181,15 @@ impl TerrainVisualImpl {
             multisample: Default::default(),
             multiview_mask: None,
             cache: None,
-        }));
+            })
+        };
+        self.meadow_pipeline = Some(meadow_pipeline("vs_meadow",
+            std::mem::size_of::<[MeadowCorner; 3]>() as u64,
+            &wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4, 2 => Float32x3,
+                3 => Unorm8x4, 4 => Float32x3, 5 => Unorm8x4]));
+        let prepared = meadow_pipeline("vs_prepared_meadow", BLADE_BYTES,
+            &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4]);
+        self.meadow_compute = Some(MeadowCompute::new(device, &shader, &camera_layout, &ground_memory_layout, prepared));
         // Debug A/B captures retain the exact same ground material and simulation.
         #[cfg(debug_assertions)]
         if std::env::var_os("GENERALS_DISABLE_MEADOW_BLADES").is_some() {

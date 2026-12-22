@@ -20,7 +20,7 @@ struct Impact {
     breakup: CrashBreakup,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct CrashBreakupTracker {
     impacts: Vec<Impact>,
     last_frame: Option<u32>,
