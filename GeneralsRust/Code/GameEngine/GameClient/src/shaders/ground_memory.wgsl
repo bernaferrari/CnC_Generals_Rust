@@ -15,19 +15,20 @@ var<storage, read> ground_memory: array<u32>;
 @group(2) @binding(1)
 var<uniform> ground_memory_params: GroundMemory;
 
-fn ground_memory_cell(cell: vec2<i32>) -> vec4<f32> {
-    let size = vec2<i32>(ground_memory_params.size);
-    let c = clamp(cell, vec2<i32>(0), size - 1);
-    return unpack4x8unorm(ground_memory[u32(c.y * size.x + c.x)]);
-}
-
-// Bilinear between cell centres, matching `EnvironmentField::sample`.
-fn ground_memory_at(ground: vec2<f32>) -> vec4<f32> {
-    let g = (ground - ground_memory_params.origin) / 16.0 - 0.5;
-    let base = floor(g);
-    let f = g - base;
-    let c = vec2<i32>(base);
-    let near = mix(ground_memory_cell(c), ground_memory_cell(c + vec2<i32>(1, 0)), f.x);
-    let far = mix(ground_memory_cell(c + vec2<i32>(0, 1)), ground_memory_cell(c + vec2<i32>(1, 1)), f.x);
-    return mix(near, far, f.y);
+// Clamp one bilinear footprint and reuse both row offsets. Untouched
+// regions skip all four packed color conversions and interpolation.
+fn ground_memory_at(ground: vec2f) -> vec4f {
+    let last = max(ground_memory_params.size - 1., vec2f(0.));
+    let g = clamp((ground - ground_memory_params.origin) * 0.0625 - 0.5, vec2f(0.), last);
+    let lo = vec2u(g);
+    let hi = min(lo + 1u, vec2u(last));
+    let rows = vec2u(lo.y, hi.y) * u32(ground_memory_params.size.x);
+    let a = ground_memory[rows.x + lo.x];
+    let b = ground_memory[rows.x + hi.x];
+    let c = ground_memory[rows.y + lo.x];
+    let d = ground_memory[rows.y + hi.x];
+    if ((a | b | c | d) == 0u) { return vec4f(0.); }
+    let f = fract(g);
+    return mix(mix(unpack4x8unorm(a), unpack4x8unorm(b), f.x),
+               mix(unpack4x8unorm(c), unpack4x8unorm(d), f.x), f.y);
 }

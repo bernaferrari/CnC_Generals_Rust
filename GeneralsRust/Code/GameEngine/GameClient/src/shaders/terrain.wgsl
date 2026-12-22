@@ -30,6 +30,7 @@ struct VertexOutput {
     @location(9) coastal_exposure: vec2f,
     @location(10) meadow_edge: vec4f,
     @location(11) surface_cover: vec4f,
+    @location(12) climate: vec3f,
 }
 
 
@@ -111,6 +112,17 @@ fn terrain_vertex(vertex: TerrainVertex) -> VertexOutput {
         world_position.y += relief_sink(world_position.xz);
     }
     out.world_position = world_position;
+    // The shortest of these wavelengths spans over six terrain cells.
+    // Evaluate their common phase once per corner. Keep individual blades,
+    // contact edges and physical wetness at the pixel's exact position.
+    let mode = u32(camera.position.w);
+    out.climate = vec3f(0., 0., 1.);
+    if ((mode & 4u) != 0u) {
+        let p = world_position.xz;
+        out.climate.x = surface_noise(p * 0.0041 + 7.3) + 0.5 * surface_noise(p * 0.0113 - 3.1);
+        out.climate.y = surface_noise(p * 0.0067 + vec2f(19.2, -4.4));
+        out.climate.z = sky_modulation(p, mode);
+    }
     // The outcrops and scattered rocks are separate terrain and model draws.
     // Interpolate proximity on the terrain mesh, not per fragment at 4K.
     out.coastal_exposure = vec2f(0.0);
@@ -278,11 +290,8 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
     var final_color = vec4<f32>(0.0);
     var mixed_cover = -1.;
     var dent = vec2f(0.);
-    // Reuse the same footprint for material boundaries and live wear.
-    var memory = vec4f(0.);
-    if ((mode & 4) != 0 && ground_memory_params.size.x > 0.) {
-        memory = ground_memory_at(in.world_position.xz);
-    }
+    var mottle = 0.;
+    if ((mode & 4) != 0) { mottle = surface_noise(in.world_position.xz * 0.33); }
     // Each material's own sample, kept for the Enhanced height blend.
     var layers = array<vec4f, 4>(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
     if (blend.x > 0.0) {
@@ -326,11 +335,9 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
                                           - mixed_cover * mixed_cover);
                 let natural_edge = smoothstep(0.001, 0.055, variance) * (1.0 - slope);
                 let linear = final_color;
-                // Tufts grow over gravel in patches. Traffic flattens them,
-                // and wet fines occupy the low spaces between grains.
-                let fringe = surface_noise(in.world_position.xz * 0.19);
-                let pressed = saturate(max(memory.a, memory.b) + memory.g * 0.33);
-                let bias = natural_edge * (0.42 * fringe + 0.085 - 0.38 * pressed);
+                // Tufts break through gravel in the same pockets that
+                // control the ground grain. Apply traffic once below.
+                let bias = natural_edge * (0.42 * mottle + 0.085);
                 final_color = height_blend(layers, blend, slope, footprint, cover * bias);
                 final_color = mix(final_color, linear, 0.38 * natural_edge);
             }
@@ -357,7 +364,6 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let ground = in.world_position.xz;
         let fine = 1.0 - smoothstep(0.18, 0.68, footprint);
         let near = 1.0 - smoothstep(0.55, 2.2, footprint);
-        let mottle = surface_noise(ground * 0.33);
         var blades = 0.;
         if green * fine > 0. { blades = surface_noise(ground * vec2f(1.55, 0.57) + mottle); }
         // Broken wind rows: correlated along the crest, with no periodic
@@ -414,13 +420,8 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
             let weathered = dry * mix(vec3f(1.0), vec3f(0.56, 0.65, 0.69), wet);
             stone = mix(stone, weathered, mineral * (0.42 + 0.45 * face) * in.coastal_exposure.x);
         }
-        // Broad, slow swells of tone and warmth break the tile repetition
-        // the RTS camera sees, without touching the authored texels.
-        let swell = surface_noise(ground * 0.0041 + 7.3) + 0.5 * surface_noise(ground * 0.0113 - 3.1);
-        var warmth = 0.0;
-        if snow < 1.0 {
-            warmth = surface_noise(ground * 0.0067 + vec2f(19.2, -4.4)) * (1.0 - snow);
-        }
+        let swell = in.climate.x;
+        let warmth = in.climate.y * (1. - snow);
         // Bare dunes need fine contrast, but broad tonal patches look like
         // stains once the camera can no longer resolve individual crests.
         let macro_strength = mix(0.085, 0.024 + 0.018 * fine, sand);
@@ -436,7 +437,10 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let fringe = 4. * roots * (1. - roots);
         let cover = mix(pigment, roots, max(edge, max(0.71 * roots, 0.90 * fringe)));
         let breakup = (0.86 * pocket + 0.47 * mottle) * cover * (1.0 - cover);
-        let turf = saturate(cover + breakup) * (1.0 - slope) * earth;
+        var memory = vec4f(0.);
+        if ground_memory_params.size.x > 0. { memory = ground_memory_at(ground); }
+        let pressed = saturate(max(memory.a, memory.b) + memory.g * 0.33);
+        let turf = saturate(cover + breakup - pressed * cover * (1. - cover)) * (1.0 - slope) * earth;
         // Cool shaded growth and straw tips share a broad root zone across
         // adjacent tiles. Keep the luminance of the authored grass.
         let season = smoothstep(-0.38, 0.41, 0.64 * swell + pocket + mottle * 0.24 + memory.g * 0.5);
@@ -557,7 +561,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
                 // Dry ash gathers on cool burned surfaces and washes out in rain.
                 let ash = smoothstep(0.02, 0.42, grain * 0.68 + mottle + 0.45 * pocket)
                     * soot * (1. - saturate(memory.r + memory.g)) * (1. - hard);
-                stone = mix(stone, vec3f(0.32, 0.31, 0.295) * (0.68 + value), ash * 0.46);
+                stone = mix(stone, vec3f(0.32, 0.31, 0.295) * (0.68 + stone.g), ash * 0.46);
                 // Fresh heat smoulders in the cracks of charred ground.
                 if memory.r > 0.55 {
                     let embers = smoothstep(0.55, 1.0, memory.r) * smoothstep(0.1, 0.6, grain + 0.4 * mottle);
@@ -580,16 +584,9 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         }
         final_color = vec4f(stone * (1.0 + (relief + crystals) * (1. - 0.72 * compression * (sand + snow))) + glow, final_color.a);
     }
-    if ((mode & 1) != 0) {
-        let cloud_uv = in.world_position.xz * 0.004 + vec2<f32>(camera.time * -0.025, camera.time * -0.035);
-        let cloud = 0.80 + 0.20 * smooth_fbm(cloud_uv);
-        final_color = vec4<f32>(final_color.rgb * cloud, final_color.a);
-    }
-    if ((mode & 2) != 0) {
-        let noise_uv = in.world_position.xz * 0.015;
-        let noise = 0.90 + 0.10 * smooth_value_noise(noise_uv + vec2<f32>(17.0, 9.0));
-        final_color = vec4<f32>(final_color.rgb * noise, final_color.a);
-    }
+    var sky = in.climate.z;
+    if ((mode & 4) == 0) { sky = sky_modulation(in.world_position.xz, u32(mode)); }
+    final_color = vec4f(final_color.rgb * sky, final_color.a);
 
     // Modulate by baked vb.diffuse (doTheDynamicLight). Do not fake-N·L again.
     var lit_color = vec4<f32>(final_color.rgb * in.color.rgb, final_color.a * in.color.a);
@@ -680,7 +677,7 @@ fn height_blend(layers: array<vec4f, 4>, w: vec4f, slope: f32, footprint: f32, b
     let lum = vec4f(dot(layers[0].rgb, luma), dot(layers[1].rgb, luma),
                     dot(layers[2].rgb, luma), dot(layers[3].rgb, luma));
     let total = w.x + w.y + w.z + w.w;
-    let h = select(vec4f(-1.0e3), w + (0.55 * lum + bias) * smoothstep(vec4f(0.), vec4f(0.24), w), w > vec4f(0.0));
+    let h = select(vec4f(-1.0e3), w + (0.55 * lum + bias) * saturate(4. * w), w > vec4f(0.0));
     let top = max(max(h.x, h.y), max(h.z, h.w));
     let band = mix(0.2, 0.1, slope);
     var hw = max(h - vec4f(top - band), vec4f(0.0));
@@ -688,6 +685,18 @@ fn height_blend(layers: array<vec4f, 4>, w: vec4f, slope: f32, footprint: f32, b
     let sharp = 0.85 * (1.0 - smoothstep(0.6, 2.4, footprint));
     let bw = mix(w, hw, sharp);
     return layers[0] * bw.x + layers[1] * bw.y + layers[2] * bw.z + layers[3] * bw.w;
+}
+
+// UseCloudMap and UseLightMap have independent phases.
+fn sky_modulation(p: vec2f, mode: u32) -> f32 {
+    var light = 1.;
+    if ((mode & 1u) != 0u) {
+        light = 0.80 + 0.20 * smooth_fbm(p * 0.004 + camera.time * vec2f(-0.025, -0.035));
+    }
+    if ((mode & 2u) != 0u) {
+        light *= 0.90 + 0.10 * smooth_value_noise(p * 0.015 + vec2f(17., 9.));
+    }
+    return light;
 }
 
 fn hash2(p: vec2<f32>) -> f32 {
