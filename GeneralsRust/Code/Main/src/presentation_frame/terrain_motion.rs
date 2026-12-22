@@ -137,6 +137,7 @@ mod tests {
             .map(|(id, _)| *id)
             .collect::<Vec<_>>();
         assert_eq!(transports.len(), 2);
+        let mut wet_trails = std::collections::HashSet::new();
         for tick in 1..=120 {
             world.with_own_services_mut(GameLogic::update);
             if tick % 30 != 0 {
@@ -155,8 +156,16 @@ mod tests {
                 assert!(radius < 0. && behind.length() < -radius);
                 assert!(behind.dot(hull.velocity) > 0.);
                 assert_eq!(behind.y, 0.);
+                let surface = hull.surface_contact.unwrap().height();
+                let stern = glam::Vec3::new(x, surface + 2., z);
+                if world.atmosphere.parcels().iter().any(|p|
+                    p.heat == 0. && p.visible_vapor() && p.influence(stern) > 0.)
+                {
+                    wet_trails.insert(id);
+                }
             }
         }
+        assert_eq!(wet_trails.len(), transports.len(), "each transport should lift its own wake");
     }
 
     #[test]
@@ -301,7 +310,7 @@ impl PresentationFrame {
         } else if o.airborne_target || o.disabled_held {
             return None;
         } else {
-            super::surface_contact::travel_kind(has)?
+            crate::game_logic::Object::travel_kind(has)?
         };
         let motion = Motion {
             position: o.position,

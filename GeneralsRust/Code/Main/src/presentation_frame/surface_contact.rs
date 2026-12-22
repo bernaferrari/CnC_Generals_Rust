@@ -17,13 +17,8 @@ pub(crate) struct SurfaceContact {
 }
 
 impl SurfaceContact {
-    /// A surface locomotor can carry its model origin above its contact
-    /// plane. Preserve the actual position for pressure and visibility.
     pub fn ride_height(obj: &crate::game_logic::Object) -> f32 {
-        if obj.is_kind_of(KindOf::Aircraft) || obj.is_kind_of(KindOf::Structure) {
-            return 0.;
-        }
-        obj.loco_preferred_height.max(0.)
+        obj.surface_ride_height()
     }
 
     pub fn at(world: &GameLogic, position: Vec3, ride_height: f32) -> Option<Self> {
@@ -68,18 +63,6 @@ impl SurfaceContact {
         motion.clearance = motion.position.y - self.height() - self.ride_height;
         motion.in_water = self.water.is_some() && motion.clearance <= 2.;
         Some(motion)
-    }
-}
-
-pub(super) fn travel_kind(has: impl Fn(KindOf) -> bool) -> Option<Coupling> {
-    if has(KindOf::Aircraft) || has(KindOf::Structure) {
-        None
-    } else if has(KindOf::Vehicle) || has(KindOf::Boat) {
-        Some(Coupling::Hull)
-    } else if has(KindOf::Infantry) {
-        Some(Coupling::Foot)
-    } else {
-        None
     }
 }
 
@@ -186,11 +169,7 @@ impl TravelHistory {
                 let smoldering = burning || bit(obj, smoldering_model_bit());
                 let warmth = if smoldering { 1. } else { wreck_warmth(obj, world.get_current_frame() as u32) };
                 let heat = warmth > 0.;
-                let traveling = obj.movement.velocity.xz().length_squared() > 1.
-                    && obj.health.current > 0.01
-                    && !obj.status.airborne_target
-                    && !obj.status.disabled_held;
-                let kind = traveling.then(|| travel_kind(|k| obj.is_kind_of(k))).flatten();
+                let kind = obj.moving_contact();
                 let furrow = crate::game_logic::crash_skid::furrow_segment(obj);
                 if !(heat || air.is_some() || structure || kind.is_some() || furrow.is_some()) || !seen(obj) {
                     continue;

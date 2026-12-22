@@ -11,13 +11,45 @@ use generals_sim::material::{
     Material, Mobility, PhysicalProfile, SizeClass, Support, scenery_mass, scenery_mobility,
 };
 use generals_sim::pathfinding::PathfindLayerEnum;
+use generals_sim::surface_motion::Coupling;
 
 impl Object {
+    /// Surface locomotors may carry the model origin above the waterline.
+    pub(crate) fn surface_ride_height(&self) -> f32 {
+        if self.is_kind_of(KindOf::Aircraft) || self.is_kind_of(KindOf::Structure) {
+            0.
+        } else {
+            self.loco_preferred_height.max(0.)
+        }
+    }
+
+    pub(crate) fn travel_kind(has: impl Fn(KindOf) -> bool) -> Option<Coupling> {
+        if has(KindOf::Aircraft) || has(KindOf::Structure) {
+            None
+        } else if has(KindOf::Vehicle) || has(KindOf::Boat) {
+            Some(Coupling::Hull)
+        } else if has(KindOf::Infantry) {
+            Some(Coupling::Foot)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn moving_contact(&self) -> Option<Coupling> {
+        let v = self.movement.velocity;
+        if v.x * v.x + v.z * v.z <= 1. || self.health.current <= 0.01
+            || self.status.destroyed || self.status.airborne_target
+            || self.status.disabled_held || self.contained_by.is_some()
+        {
+            return None;
+        }
+        Self::travel_kind(|k| self.is_kind_of(k))
+    }
+
     /// Air displacement belongs to an operating aircraft. A wreck can
     /// still disturb the ground, but no longer supplies powered airflow.
     pub(crate) fn aircraft_coupling(&self) -> Option<generals_sim::surface_motion::Coupling> {
         use super::LocomotorAppearance;
-        use generals_sim::surface_motion::Coupling;
         if !self.is_kind_of(KindOf::Aircraft)
             || !self.is_alive()
             || self.is_physics_held()

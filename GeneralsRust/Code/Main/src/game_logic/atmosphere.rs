@@ -3,7 +3,7 @@
 use super::{GameLogic, Object, ObjectId};
 use generals_sim::airflow::{self, WingWake};
 use generals_sim::environment::atmosphere::{Atmosphere, BREEZE_SPEED, Parcel, breeze};
-use generals_sim::surface_motion::Coupling;
+use generals_sim::surface_motion::{Coupling, Interaction, Motion, Phase, Pressure};
 use glam::{Vec2, Vec3, Vec3Swizzles};
 
 /// Freeze only the aircraft that can transfer momentum this step.
@@ -43,6 +43,65 @@ impl Wake {
         } else {
             Vec2::ZERO
         }
+    }
+}
+
+/// A contact is frozen during the existing physics pass. Both arms of a
+/// wake spend one withdrawal from the water under the hull.
+pub(super) struct Spray {
+    source: Vec3,
+    depth: f32,
+    parcel: Parcel,
+    other: Option<Parcel>,
+}
+
+impl Spray {
+    pub(super) fn release(self, air: &mut Atmosphere) {
+        let mut p = self.parcel;
+        p.vapor = air.draw_water(self.source, true, self.depth, p.vapor);
+        if p.vapor <= 0. {
+            return;
+        }
+        if let Some(mut other) = self.other {
+            p.vapor *= 0.5;
+            other.vapor = p.vapor;
+            air.emit(other);
+        }
+        air.emit(p);
+    }
+}
+
+pub(super) enum Pickup {
+    Impact {
+        radius: f32,
+        energy: f32,
+    },
+    Rotor {
+        radius: f32,
+    },
+    Hull {
+        radius: f32,
+        velocity: Vec3,
+        ride: f32,
+    },
+}
+
+impl Pickup {
+    pub(super) fn of(o: &Object) -> Option<Self> {
+        if o.is_kind_of(super::KindOf::Aircraft) {
+            return match Wake::of(o)? {
+                Wake::Rotor(_, radius) => Some(Self::Rotor { radius }),
+                Wake::Wing(_) => None,
+            };
+        }
+        if o.moving_contact()? != Coupling::Hull {
+            return None;
+        }
+        Some(Self::Hull {
+            radius: o.selection_radius,
+            velocity: o.movement.velocity,
+            ride: o.surface_ride_height(),
+        })
     }
 }
 
@@ -99,62 +158,126 @@ impl GameLogic {
         self.atmosphere.screens(eye(source), eye(target))
     }
 
-    /// Liquid thrown into the air by pressure or rotor wash. Resolve the
-    /// actual surface from above so the deck of a bridge stays dry.
-    pub(super) fn lift_spray(&mut self, at: Vec3, radius: f32, energy: f32, rotor: bool) {
-        if !self.motion_rules.enhanced() || energy < 0.06 || !at.is_finite() {
-            return;
+    /// Resolve the actual support before admitting pressure. In particular,
+    /// the bed below a bridge and the deck above it are separate contacts.
+    pub(super) fn water_pickup(
+        &self,
+        terrain: &gamelogic::terrain::TerrainLogic,
+        at: Vec3,
+        source: Pickup,
+    ) -> Option<Spray> {
+        if !self.motion_rules.enhanced() || !at.is_finite() {
+            return None;
         }
-        let terrain = crate::read_or_recover(self.world_services.terrain());
-        let Some(level) = terrain.regions().water_height_at_location(at.x, at.z) else {
-            return;
-        };
-        let (surface, ground, Some(level)) =
+        let level = terrain.regions().water_height_at_location(at.x, at.z)?;
+        let (surface, ground, water) =
             self.pathfinding_system
                 .grid
-                .air_contact(&terrain, at, Some(level))
-        else {
-            return;
-        };
+                .air_contact(terrain, at, Some(level));
+        let level = water?;
         let gap = at.y - level;
-        let (power, size) = if rotor {
-            if gap <= 2. {
-                return;
-            }
-            (
-                energy * airflow::rotor_clearance(gap, radius),
-                radius * 0.72,
-            )
-        } else {
-            if gap > radius + 2. {
-                return;
-            }
-            (
-                energy * (1. - gap.max(0.) / (radius + 2.)),
-                (radius * 1.6).clamp(12., 38.),
-            )
+        let top = surface.ceiling.unwrap_or(f32::INFINITY) - 0.01;
+        let center = at.with_y((level + 2.).min(top));
+        if center.y < level + 0.5 {
+            return None;
+        }
+        let mut parcel = Parcel {
+            center,
+            velocity: Vec3::ZERO,
+            radius: 0.,
+            heat: 0.,
+            vapor: 0.,
+            ceiling: surface.ceiling,
         };
-        if power < 0.06 {
-            return;
+        let mut other = None;
+        match source {
+            Pickup::Rotor { radius } => {
+                if gap <= 2. {
+                    return None;
+                }
+                parcel.vapor = 0.30 * airflow::rotor_clearance(gap, radius);
+                parcel.radius = radius * 0.72;
+                parcel.velocity = Vec3::Y;
+            }
+            Pickup::Impact { radius, energy } => {
+                if gap > radius + 2. {
+                    return None;
+                }
+                parcel.vapor = energy * (1. - gap.max(0.) / (radius + 2.));
+                parcel.radius = (radius * 1.6).clamp(12., 38.);
+                parcel.velocity = Vec3::Y * (14. * parcel.vapor);
+            }
+            Pickup::Hull {
+                radius,
+                velocity,
+                ride,
+            } => {
+                let clearance = gap - ride;
+                let contact = Motion {
+                    position: at,
+                    velocity,
+                    radius,
+                    clearance,
+                    in_water: clearance <= 2.,
+                }
+                .resolve(Coupling::Hull)?;
+                let Interaction::Travel {
+                    pace, direction, ..
+                } = contact
+                else {
+                    return None;
+                };
+                let Pressure::Hull(trail) = contact.pressure(Phase::Residual)? else {
+                    return None;
+                };
+                // Velocity sets the stern even during a skid. Slow drift displaces
+                // less water, and an oversized hull cannot draw an entire lake.
+                let beam = trail.radius;
+                parcel.vapor = pace * (beam / 18.).min(1.2);
+                if parcel.vapor < 0.06 {
+                    return None;
+                }
+                parcel.radius = (beam * 0.88 + 4.).min(36.);
+                let side = Vec3::new(-direction.y, 0., direction.x);
+                let speed = velocity.xz().length().min(60.);
+                let carry = Vec3::new(direction.x, 0., direction.y) * (speed * 0.17);
+                let arm = |sign: f32| {
+                    let point = trail.center.with_y(center.y) + side * (sign * beam * 0.56);
+                    // Don't seed a wake through a quay or on the far side of
+                    // a wall. Both branches start on the source's water layer.
+                    let (support, _, water) = self.pathfinding_system.grid.air_contact(
+                        terrain,
+                        point,
+                        terrain.regions().water_height_at_location(point.x, point.z),
+                    );
+                    if water.is_none_or(|h| (h - level).abs() > 2.)
+                        || support.ceiling.is_some_and(|h| h <= point.y)
+                        || self.transmission_over_ground(terrain.geometry(), center, point, 0.)
+                            < 0.5
+                        || !self.airflow_clear(center, point, |_| true)
+                    {
+                        return Parcel {
+                            velocity: carry,
+                            ..parcel
+                        };
+                    }
+                    Parcel {
+                        center: point,
+                        velocity: carry + side * (sign * speed * 0.43) + Vec3::Y * (speed * 0.12),
+                        ceiling: support.ceiling,
+                        ..parcel
+                    }
+                };
+                other = Some(arm(-1.));
+                parcel = arm(1.);
+            }
         }
-        let base = at.with_y(level + 0.5);
-        let center = base.with_y((level + 2.).min(surface.ceiling.unwrap_or(f32::INFINITY) - 0.01));
-        if center.y < base.y {
-            return;
-        }
-        let vapor = self
-            .atmosphere
-            .draw_water(base, true, level - ground, power);
-        if vapor > 0. {
-            self.atmosphere.emit(Parcel {
-                center,
-                velocity: Vec3::Y * if rotor { 1. } else { 14. * power },
-                radius: size,
-                heat: 0.,
-                vapor,
-                ceiling: surface.ceiling,
-            });
-        }
+        (parcel.vapor >= 0.06).then_some(Spray {
+            source: at.with_y(level),
+            depth: level - ground,
+            parcel,
+            other,
+        })
     }
 
     pub(super) fn spray_reaches_fire(&self, point: Vec3, receiver: ObjectId) -> bool {
@@ -198,12 +321,14 @@ impl GameLogic {
         // A kinetic round displaces water without gaining a blast radius
         // against trees or pushing other objects as high explosives do.
         if (explosive || kind == ArmorPiercing) && reach > 0. {
-            self.lift_spray(
-                origin,
-                reach,
-                (damage.max(shock) / 80.).clamp(0., 1.4),
-                false,
-            );
+            let terrain = crate::read_or_recover(self.world_services.terrain());
+            let source = Pickup::Impact {
+                radius: reach,
+                energy: (damage.max(shock) / 80.).clamp(0., 1.4),
+            };
+            if let Some(spray) = self.water_pickup(&terrain, origin, source) {
+                spray.release(&mut self.atmosphere);
+            }
         }
         if kind == Flame {
             self.heat_surface(origin, reach, damage, owner);
@@ -397,21 +522,102 @@ mod tests {
     }
 
     #[test]
-    fn a_bridge_prevents_rotor_pickup_until_the_deck_breaks() {
-        use crate::game_logic::pathfinding::PathfindingGround;
+    fn hull_wake_conserves_water_and_follows_slide_and_reverse() {
+        let mut game = GameLogic::new();
+        river(&mut game);
+        let terrain = crate::read_or_recover(game.world_services.terrain());
+        let at = Vec3::new(144., 20., 144.);
+        let pickup = |point, velocity, radius, ride| {
+            game.water_pickup(
+                &terrain,
+                point,
+                Pickup::Hull {
+                    radius,
+                    velocity,
+                    ride,
+                },
+            )
+        };
+        for v in [Vec3::ZERO, Vec3::Y * 50., Vec3::X * 2.] {
+            assert!(pickup(at, v, 20., 0.).is_none());
+        }
+        let fast = Vec3::X * 40.;
+        assert!(pickup(at.with_x(12.), fast, 20., 0.).is_none());
+        assert!(pickup(at + Vec3::Y * 10., fast, 20., 0.).is_none());
+        assert!(pickup(at + Vec3::Y * 10., fast, 20., 10.).is_some());
+        let slow = pickup(at, fast * 0.4, 20., 0.).unwrap().parcel;
+        let small = pickup(at, fast, 8., 0.).unwrap().parcel;
+        for velocity in [fast, -fast, Vec3::Z * 40., Vec3::new(24., 0., -32.)] {
+            let wake = pickup(at, velocity, 20., 0.).unwrap();
+            let p = wake.parcel;
+            assert!(p.vapor > slow.vapor && p.vapor > small.vapor);
+            let other = wake.other.unwrap();
+            let direction = velocity.normalize();
+            let side = Vec3::new(-direction.z, 0., direction.x);
+            for arm in [p, other] {
+                assert!((arm.center - at).dot(direction) < 0.);
+                assert!(arm.velocity.dot(direction) > 0.);
+                assert!(arm.velocity.dot(side) * (arm.center - at).dot(side) > 0.);
+            }
+            assert!((p.velocity + other.velocity).dot(side).abs() < 1e-5);
+            let mut air = Atmosphere::default();
+            wake.release(&mut air);
+            assert_eq!(air.parcels().len(), 2);
+            assert_eq!(air.losses().len(), 1);
+            assert_eq!(
+                air.losses()[0].missing,
+                air.parcels().iter().map(|p| p.vapor).sum::<f32>()
+            );
+            let mid = (p.center + other.center) * 0.5;
+            assert!(air.screens(mid - side * 60., mid + side * 60.));
+            assert!(!air.screens(
+                at + direction * 40. - side * 60.,
+                at + direction * 40. + side * 60.
+            ));
+        }
+    }
+
+    #[test]
+    fn a_bridge_prevents_rotor_and_hull_pickup_until_the_deck_breaks() {
+        use generals_sim::{
+            object::BodyDamageType, pathfinding::PathfindLayerEnum, terrain::BridgeInfo,
+        };
         for broken in [false, true] {
             let mut game = GameLogic::new();
             river(&mut game);
-            game.pathfinding_system.grid.stamp_bridge_deck(
-                Vec3::new(80., 28., 80.),
-                Vec3::new(130., 28., 80.),
-                Vec3::new(80., 28., 130.),
-                Vec3::new(130., 28., 130.),
-                broken,
-                &PathfindingGround::Flat(5.),
-            );
-            game.lift_spray(Vec3::new(105., 42., 105.), 42., 0.3, true);
-            assert_eq!(!game.atmosphere.is_empty(), broken);
+            // A loaded height map owns its flight planes in terrain coordinates.
+            let mut bridge = BridgeInfo::new();
+            bridge.bridge_object_id = 77;
+            bridge.from_left = Vec3::new(80., 80., 28.);
+            bridge.from_right = Vec3::new(80., 130., 28.);
+            bridge.to_left = Vec3::new(130., 80., 28.);
+            bridge.to_right = Vec3::new(130., 130., 28.);
+            if broken {
+                bridge.cur_damage_state = BodyDamageType::Rubble;
+            }
+            game.world_services
+                .terrain()
+                .write()
+                .unwrap()
+                .prepend_bridge_on_layer(bridge, "RiverBridge".into(), PathfindLayerEnum::Bridge1);
+            let terrain = crate::read_or_recover(game.world_services.terrain());
+            for (height, pickup) in [
+                (42., Pickup::Rotor { radius: 42. }),
+                (
+                    if broken { 20. } else { 28. },
+                    Pickup::Hull {
+                        radius: 14.,
+                        velocity: Vec3::X * 40.,
+                        ride: 0.,
+                    },
+                ),
+            ] {
+                assert_eq!(
+                    game.water_pickup(&terrain, Vec3::new(105., height, 105.), pickup)
+                        .is_some(),
+                    broken
+                );
+            }
         }
     }
 

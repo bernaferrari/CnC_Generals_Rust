@@ -498,6 +498,16 @@ Object Shelter
     InitialHealth = 100
   End
 End
+Object Ferry
+  KindOf = BOAT VEHICLE
+  Geometry = CYLINDER
+  GeometryMajorRadius = 20
+  GeometryHeight = 4
+  Body = ActiveBody BodyTag
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+End
 Object WakeSource
   KindOf = AIRCRAFT VEHICLE
   Body = ActiveBody BodyTag
@@ -547,6 +557,42 @@ End
                 assert!(!fire.burning_sound_active && !fire.body_aflame);
                 assert_eq!(fire.next_spread_frame, u32::MAX);
             }
+        }
+    }
+
+    #[test]
+    fn hull_wake_can_save_the_bank_only_on_the_exposed_side_of_a_pass() {
+        use crate::game_logic::Team;
+        use generals_sim::world_rules::MotionRules;
+        use glam::Vec3;
+        for (speed, wall, rules, saved) in [
+            (40., false, MotionRules::Enhanced, true),
+            (-40., false, MotionRules::Enhanced, false),
+            (40., true, MotionRules::Enhanced, false),
+            (0., false, MotionRules::Enhanced, false),
+            (40., false, MotionRules::Classic, false),
+        ] {
+            let mut world = airflow_world();
+            world.motion_rules = rules;
+            crate::game_logic::atmosphere::river(&mut world);
+            let id = world.create_object("Ferry", Team::Neutral, Vec3::new(60., 20., 136.)).unwrap();
+            let hull = world.objects.get_mut(&id).unwrap();
+            hull.selection_radius = 20.;
+            hull.movement.velocity = Vec3::Z * speed;
+            if wall {
+                world.create_object("Shelter", Team::Neutral, Vec3::new(44., 20., 121.)).unwrap();
+            }
+            let bank = Vec3::new(39., 22.5, 121.);
+            let tree = world.create_object("Tree", Team::Neutral, bank).unwrap();
+            world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+            assert!(world.ignite_object_fire_spread(tree, &mut Default::default()));
+            world.frame = 6;
+            world.integrate_owned_physics_motion_with_stun_hint(&mut Default::default()).unwrap();
+            let fire = world.objects[&tree].fire_spread.as_ref().unwrap();
+            world.frame = fire.damage_end_frame;
+            world.update_fire_spread().unwrap();
+            assert_eq!(!world.objects[&tree].fire_spread.as_ref().unwrap().is_aflame(), saved,
+                "speed={speed}, wall={wall}, {rules:?}, {:?}", world.atmosphere);
         }
     }
 
