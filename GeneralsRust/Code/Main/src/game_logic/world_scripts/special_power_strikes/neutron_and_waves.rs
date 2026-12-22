@@ -55,6 +55,7 @@ impl GameLogic {
 
         let frame = self.frame;
         let mut destroy_ids = Vec::new();
+        let mut impacts = Vec::new();
         // Lazily allocate on a lethal wave, never on the rising cloud ticks.
         let mut loads: Vec<BlastLoad> = Vec::new();
         let mut keep_fields = Vec::new();
@@ -68,18 +69,21 @@ impl GameLogic {
             let (mut hits, place_scorch, done) = plan_neutron_frame(&mut state, frame, epicenter, &xyz);
 
             if !hits.is_empty() {
-                let radius = blasts.iter().map(|b| b.outer_radius).fold(0_f32, f32::max);
+                let radius = Self::neutron_reach();
                 self.screen_pressure_wave(meta.position, radius, meta.source_object, &objects, &mut hits);
             }
 
             // One thermal footprint per detonation, even over empty ground.
             // The existing surface field combines pressure, char and soil
             // response. A separate impact per casualty would add false heat.
-            if self.motion_rules.enhanced() && let Some(terrain) = effects.terrain.as_deref_mut() {
+            if self.motion_rules.enhanced() {
                 for (i, wave) in blasts.iter().enumerate() {
                     if !prior[i] && state.completed_blasts[i] && wave.max_damage > 0. {
                         let radius = (wave.inner_radius + wave.outer_radius) * 0.5;
-                        terrain.add_world_scorch(meta.position, radius, (meta.id % 4) as i32);
+                        impacts.push((meta.position, wave.inner_radius));
+                        if let Some(terrain) = effects.terrain.as_deref_mut() {
+                            terrain.add_world_scorch(meta.position, radius, (meta.id % 4) as i32);
+                        }
                     }
                 }
             }
@@ -184,8 +188,7 @@ impl GameLogic {
                         );
                     }
                 }
-                if hit.damage > 0.0 && alive {
-                    // C++ NeutronMissileSlowDeathUpdate.cpp:284-286 DAMAGE_EXPLOSION / DEATH_EXPLODED.
+                if hit.damage > 0.0 {
                     if self.motion_rules.enhanced() && obj.blast_response_threshold().is_some()
                     {
                         if loads.is_empty() {
@@ -197,6 +200,7 @@ impl GameLogic {
                             hit.damage,
                         );
                     }
+                    if !alive { continue; }
                     // Sample all simultaneous waves, but deliver death only once.
                     if !obj.is_alive() {
                         continue;
@@ -217,7 +221,7 @@ impl GameLogic {
                     };
 
                     if destroyed {
-                        destroy_ids.push((id, meta.source_team, hit.target_index));
+                        destroy_ids.push((id, meta.source_team));
                     }
                 }
             }
@@ -231,12 +235,21 @@ impl GameLogic {
         self.special_power_strikes
             .restore_neutron_slow_death_fields(keep_fields, keep_metas);
 
-        for (id, team, index) in destroy_ids {
-            if let Some(load) = loads.get(index)
-                && let Some(body) = self.objects.get_mut(&id)
-            {
-                load.resolve(body);
+        if !impacts.is_empty() {
+            self.breach_banks(&impacts, effects);
+        }
+        // A wreck from an earlier blast can still be consumed. Combine all
+        // heat once, without replaying damage, death callbacks or a fling.
+        for ((id, alive), load) in objects.into_iter().zip(loads) {
+            if load.has_heat() && let Some(body) = self.objects.get_mut(&id) {
+                if alive {
+                    load.resolve(body);
+                } else {
+                    load.consume_shell(body);
+                }
             }
+        }
+        for (id, team) in destroy_ids {
             self.mark_object_for_destruction_with_effects(id, Some(team), effects)?;
         }
         Ok(())

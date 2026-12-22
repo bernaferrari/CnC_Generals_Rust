@@ -76,17 +76,16 @@ impl GameLogic {
         let from = blast + Vec3::Y;
         let aim = root + Vec3::Y * (height * 0.5).clamp(0.5, 3.);
         let shield = self.terrain_transmission(from, aim);
-        let clear = self.airflow_clear(from, aim, |id| {
-            Some(id) != victim_id && id != shooter
-                && self.air_obstacle(id).is_none_or(|hull| !hull_contains(&hull, from))
-        });
-        shield * Self::wall_transmission(radius, clear)
+        let barriers = self.blast_barriers(from, aim, |id| Some(id) != victim_id && id != shooter);
+        shield * Self::wall_transmission(radius, barriers)
     }
 
-    pub(crate) fn wall_transmission(radius: f32, clear: bool) -> f32 {
-        if clear { return 1.; }
+    pub(crate) fn wall_transmission(radius: f32, barriers: usize) -> f32 {
+        if barriers == 0 { return 1.; }
         let wrap = (radius / BLAST_WRAPS_RADIUS).clamp(0., 1.);
-        BLAST_SHELTER + 0.25 * wrap * wrap
+        let pass = BLAST_SHELTER + 0.25 * wrap * wrap;
+        // Beyond four rows the direct front has dispersed into ambient pressure.
+        pass.powi(barriers.min(4) as i32)
     }
 
     /// Fraction of the impulse left after crossing the highest obstruction
@@ -123,34 +122,41 @@ impl GameLogic {
         })
     }
 
+    pub(crate) fn neutron_reach() -> f32 {
+        generals_sim::special_power_strikes::retail_neutron_blasts().iter()
+            .filter(|b| b.enabled)
+            .map(|b| b.outer_radius)
+            .fold(0., f32::max)
+    }
+
     /// Freeze cover before the first casualty. All victims of this wave
     /// see the same walls, even when a nearer one is itself destroyed.
     pub(in crate::game_logic) fn screen_pressure_wave(
         &self, origin: Vec3, radius: f32, source: ObjectId,
         objects: &[(ObjectId, bool)], hits: &mut [generals_sim::special_power_strikes::NeutronDamageHit],
     ) {
-        if !self.motion_rules.enhanced() || !hits.iter().any(|h| h.damage > 0. || h.topple_speed > 0.) {
+        if !self.motion_rules.enhanced() || !hits.iter().any(|h| h.damage > 0. || h.topple_speed > 0. || h.set_burned) {
             return;
         }
         let from = origin + Vec3::Y;
         let hulls = self.collect_visible_shelter_hulls(objects.iter().filter_map(|&(id, _)| {
             let hull = self.air_obstacle(id)?;
             let reach = radius + hull.half.length();
-            (id != source && hull.center.distance_squared(from) <= reach * reach
-                && !hull_contains(&hull, from)).then_some(id)
+            (id != source && hull.center.distance_squared(from) <= reach * reach).then_some(id)
         }));
         let terrain = crate::read_or_recover(self.world_services.terrain());
         let geometry = terrain.geometry();
         for hit in hits {
-            let Some(&(id, true)) = objects.get(hit.target_index) else { continue };
+            let Some(&(id, _)) = objects.get(hit.target_index) else { continue };
             let Some(body) = self.objects.get(&id) else { continue };
-            if hit.damage <= 0. && body.topple_data.is_none() { continue; }
+            if !hit.set_burned && hit.damage <= 0. && body.topple_data.is_none() { continue; }
             let height = super::partition_geometry::max_height_above(body.geometry_info());
             let aim = body.get_position() + Vec3::Y * (height * 0.5).clamp(0.5, 3.);
             let mut transmission = self.pressure_over_ground(geometry, from, aim);
-            if !body.is_kind_of(KindOf::Structure) {
-                transmission *= Self::wall_transmission(radius, hulls.airflow_clear(from, aim));
-            }
+            transmission *= Self::wall_transmission(radius, hulls.pressure_barriers(from, aim));
+            // The authored burn bit is an all-or-nothing cosmetic change.
+            // Do not blacken a facade behind a ridge or several rows of cover.
+            hit.set_burned &= transmission >= BLAST_SHELTER;
             hit.damage *= transmission;
             hit.topple_speed *= if transmission < 0.2 { 0. } else { transmission };
         }
@@ -289,21 +295,6 @@ impl GameLogic {
     }
 }
 
-/// A blast that starts inside a building's hull (a direct hit on it) is
-/// not sheltered by that building.
-fn hull_contains(hull: &generals_sim::airflow::AirObstacle, p: Vec3) -> bool {
-    let d = p - hull.center;
-    if d.y.abs() > hull.half.y {
-        return false;
-    }
-    if hull.round {
-        return d.with_y(0.).length() <= hull.half.x;
-    }
-    let along = Vec3::new(hull.axis.x, 0., hull.axis.y);
-    let across = Vec3::new(-hull.axis.y, 0., hull.axis.x);
-    d.dot(along).abs() <= hull.half.x && d.dot(across).abs() <= hull.half.z
-}
-
 /// Slowest touchdown a crash is treated as, in units per second.
 const CRASH_MIN_SPEED: f32 = 12.;
 
@@ -388,6 +379,23 @@ End
 
     pub(crate) fn health(world: &GameLogic, id: ObjectId) -> f32 {
         world.objects[&id].health.current
+    }
+
+    #[test]
+    fn street_cover_accumulates_and_the_last_building_cannot_shield_itself() {
+        let mut w = world(generals_sim::world_rules::MotionRules::Enhanced);
+        let ids = [10., 20., 30.].map(|x| spawn(&mut w, "Shelter", Vec3::X * x));
+        w.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        let hulls = w.collect_visible_shelter_hulls(ids);
+        for (id, count) in ids.into_iter().zip(0..) {
+            let target = &w.objects[&id];
+            let from = CENTER + Vec3::Y;
+            let to = target.get_position() + 3. * Vec3::Y;
+            assert_eq!(hulls.pressure_barriers(from, to), count);
+            let expected = GameLogic::wall_transmission(210., count);
+            assert_eq!(w.blast_exposure(CENTER, 210., target, ObjectId(9001)), expected);
+        }
+        assert_eq!(hulls.pressure_barriers(CENTER + Vec3::Y, CENTER + Vec3::Z * 80.), 0);
     }
 
     #[test]

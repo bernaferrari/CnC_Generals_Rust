@@ -62,6 +62,7 @@ struct Front {
     radius: f32,
     coverage: f32,
     energy: f32,
+    cap: Cap,
 }
 
 fn fronts(bursts: &[NuclearBurst], lag: f32) -> Vec<Front> {
@@ -85,9 +86,33 @@ fn fronts(bursts: &[NuclearBurst], lag: f32) -> Vec<Front> {
             radius,
             coverage,
             energy: 1.,
+            cap: Cap::default(),
         });
     }
+    // Freeze all rising volumes before sampling their common boundary.
+    for i in 0..result.len() {
+        let f = &result[i];
+        let (pull, scale, share) = f.updraft(&result);
+        let t = f.ticks / NEUTRON_LOGIC_FPS;
+        let rise = 11. + 47. * t + 23. * ease(t / 0.68);
+        let open = 1. - (-3.2 * t).exp();
+        result[i].cap = Cap {
+            center: f.burst.center + pull + Vec3::Z * (rise * (0.5 + 0.5 * scale)),
+            radius: (24. + 36. * open + 9. * t) * open * scale,
+            scale, share,
+        };
+    }
     result
+}
+
+/// Ellipsoidal core of the rolling smoke. Top and bottom are closer than
+/// the sides, so a second strike can rise beneath an older one.
+#[derive(Clone, Copy, Default)]
+struct Cap {
+    center: Vec3,
+    radius: f32,
+    scale: f32,
+    share: f32,
 }
 
 impl Front {
@@ -115,6 +140,24 @@ impl Front {
             mass.min(4.).cbrt(),
             self.energy / mass,
         )
+    }
+
+    // Evaluate the neighbouring density at a lobe in world space. Buried
+    // folds feed an updraft at the joint instead of drawing two dark rims.
+    fn immersion(&self, fronts: &[Front], point: Vec3, wind: Vec3) -> f32 {
+        let mut clear = 1.;
+        for other in fronts {
+            if std::ptr::eq(self, other) || other.cap.radius < 1. { continue; }
+            let age = other.ticks / other.burst.lifetime_ticks as f32;
+            let delta = point - other.cap.center - wind * (other.ticks / NEUTRON_LOGIC_FPS);
+            let r = other.cap.radius;
+            let distance = delta.length_squared() + 2.5 * delta.z * delta.z;
+            if distance > (r + 22.).powi(2) { continue; }
+            let occupied = ease((r + 22. - distance.sqrt()) / 40.)
+                * (1. - ease((age - 0.53) / 0.47)) * ease(r / 35.);
+            clear *= 1. - occupied;
+        }
+        1. - clear
     }
 
     /// Sweep dust up where the leading edges meet and clear the arc
@@ -169,15 +212,26 @@ impl Cloud {
             ..
         } = *front;
         let age = ticks / burst.lifetime_ticks as f32;
-        let (pull, scale, share) = front.updraft(fronts);
+        let Cap { scale, share, .. } = front.cap;
         let t = ticks / NEUTRON_LOGIC_FPS;
         let seed = (burst.id.wrapping_mul(0x9e3779b9) >> 16) as f32 / 65536.;
         let phase = seed * std::f32::consts::TAU;
-        let drift = wind.clamp_length_max(12.).extend(0.) * t;
+        let air = wind.clamp_length_max(12.).extend(0.);
         let center = burst.center;
         let clear = 1. - ease((age - 0.53) / 0.47);
-        let rise = 11. + 47. * t + 23. * ease(t / 0.68);
-        let head = center + drift + pull + Vec3::Z * (rise * (0.5 + 0.5 * scale));
+        let head = front.cap.center + air * t;
+        // Probe the low flash only while hot. The high cap can still rise
+        // above rooftops, even when the streets below are heavily enclosed.
+        let mut spread = 1.;
+        if t < 1.92 {
+            let mut total = 0.;
+            for i in 0..8 {
+                let mut p = center + Vec2::from_angle(i as f32 * std::f32::consts::FRAC_PI_4).extend(0.) * 54.;
+                p.z = pickup(p).0;
+                total += transmission(center, p);
+            }
+            spread = 0.38 + 0.62 * (total / 8.).sqrt();
+        }
         let open = 1. - (-3.2 * t).exp();
         let puff = |pos: Vec3, w: f32, h: f32, color: Vec3, alpha: f32, lane: f32, life: f32| {
             ParticleVertex {
@@ -223,10 +277,10 @@ impl Cloud {
             if base > 0. {
                 self.fire.push(puff(
                     center + Vec3::Z * 13.,
-                    d * 0.98,
-                    d * 0.43,
+                    d * 0.98 * spread,
+                    d * 0.43 * spread,
                     Vec3::new(1., 0.61, 0.24),
-                    power * base * 0.82,
+                    power * base * 0.82 * spread,
                     1.,
                     t * 0.20,
                 ));
@@ -281,10 +335,12 @@ impl Cloud {
                 let n = i as f32;
                 let angle = phase + n * std::f32::consts::TAU / 11.;
                 let curl = (3. * angle + t * 2.3).sin();
-                let ring = (24. + 36. * open + 9. * t + 6. * curl) * open * scale;
+                let ring = front.cap.radius + 6. * curl * open * scale;
                 let pos = head
                     + Vec2::from_angle(angle).extend(0.) * ring
                     + Vec3::Z * (curl * 8. + 5. * (5. * angle - t).cos());
+                let buried = front.immersion(fronts, pos, air);
+                let pos = pos + Vec3::Z * (buried * 19.);
                 let d = (56. + 21. * open + 7. * t) * (1. + 0.11 * curl);
                 let light = 0.68 + 0.22 * angle.cos() + 0.10 * curl;
                 self.cap.push(puff(
@@ -292,7 +348,7 @@ impl Cloud {
                     d * 1.18,
                     d,
                     Vec3::new(0.76, 0.64, 0.53) * light,
-                    cloud * 0.83 * share,
+                    cloud * 0.83 * share.sqrt() * (1. - 0.88 * buried),
                     n + 7.,
                     age,
                 ));
@@ -322,10 +378,12 @@ impl Cloud {
                 if reach < 0.04 {
                     continue;
                 }
-                let (lift, cover) = front.ridge(fronts, pos, |from| transmission(from, pos));
+                let (mut lift, cover) = front.ridge(fronts, pos, |from| transmission(from, pos));
                 if cover <= 0. {
                     continue;
                 }
+                // Energy stopped at a wall lifts the remaining street dust.
+                lift = lift.max((1. - reach) * 0.65);
                 // Lift the material under this arc. A bridge presents its slab,
                 // and a high bank presents soil even beside a wet arc.
                 let (tint, density, height) = match material {
@@ -337,7 +395,7 @@ impl Cloud {
                     }
                 };
                 pos.z += 6. + gust * 2. + 18. * lift;
-                let width = (18. + radius * 0.31) * front.energy.min(4.).cbrt();
+                let width = (18. + radius * 0.31) * front.energy.min(4.).cbrt() * reach.sqrt();
                 self.skirt.push(puff(
                     pos,
                     width,
@@ -398,7 +456,7 @@ impl Cloud {
 }
 
 impl ParticleRenderFrame {
-    fn replace_authored_clouds(&mut self, bursts: &[NuclearBurst]) {
+    fn replace_authored_clouds(&mut self, bursts: &[NuclearBurst], replaced: &[(Vec3, u32)]) {
         // Keep the authored emitter lifecycle, random draws, sounds and lights.
         // Replace only artwork at a visible detonation, including in reflections.
         // Large legacy heat lenses would refract an entire column, cutting
@@ -412,9 +470,7 @@ impl ParticleRenderFrame {
         });
         self.batches.retain(|batch| {
             if let Some(Impact::AuthoredNuclear(origin)) = batch.impact
-                && bursts
-                    .iter()
-                    .any(|b| b.center.truncate().distance_squared(origin) < 32. * 32.)
+                && replaced.iter().any(|(center, _)| center.truncate().distance_squared(origin) < 32. * 32.)
             {
                 self.particles_rendered =
                     self.particles_rendered.saturating_sub(batch.vertices.len());
@@ -428,19 +484,21 @@ impl ParticleRenderFrame {
         &mut self,
         mut mirror: Option<&mut Self>,
         bursts: &[NuclearBurst],
+        replaced: &[(Vec3, u32)],
         lag: f32,
         wind: Vec2,
         gentle: bool,
         pickup: impl Fn(Vec3) -> (f32, PickupSurface),
         transmission: impl Fn(Vec3, Vec3) -> f32,
     ) {
-        if bursts.is_empty() || self.uniforms.source_z_up == 0 {
+        if self.uniforms.source_z_up == 0 {
             return;
         }
-        self.replace_authored_clouds(bursts);
+        self.replace_authored_clouds(bursts, replaced);
         if let Some(other) = mirror.as_deref_mut() {
-            other.replace_authored_clouds(bursts);
+            other.replace_authored_clouds(bursts, replaced);
         }
+        if bursts.is_empty() { return; }
         let mut layers = Cloud::default();
         let active = fronts(bursts, lag);
         for front in &active {
@@ -676,6 +734,20 @@ mod tests {
         for isolated in [pair(500., 25), pair(60., 72)] {
             assert_eq!(isolated[0].updraft(&isolated), (Vec3::ZERO, 1., 1.));
         }
+    }
+
+    #[test]
+    fn crown_interaction_is_three_dimensional_and_follows_wind() {
+        let bursts = [0., 90., 180.].map(|x| NuclearBurst {
+            id: x as u32, center: Vec3::X * x, elapsed_ticks: 47, lifetime_ticks: 105,
+        });
+        let group = fronts(&bursts, 0.);
+        let middle = &group[1];
+        let air = Vec3::X * 8.;
+        let joint = group[0].cap.center + air * (47. / NEUTRON_LOGIC_FPS);
+        assert!(middle.immersion(&group, joint, air) > 0.95);
+        assert_eq!(middle.immersion(&group, joint + Vec3::Z * 110., air), 0.);
+        assert_eq!(middle.immersion(&group, joint - Vec3::X * 180., air), 0.);
     }
 
     #[test]

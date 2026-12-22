@@ -56,7 +56,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if ((flags & 4) != 0) {
         let t = select(0.0, camera.time, (flags & 8) != 0);
         let sea = water_swell(in.world_position.xz, t);
-        let flow = water_flow(in.world_position, in.depth, sea);
+        let col = flash_column(in.world_position, in.depth);
+        let flow = water_flow(in.world_position, col.x, sea);
         // Ripples run out from water churned by blasts, rotors and hulls.
         let p = in.world_position.xz;
         let churn = water_churn(p);
@@ -67,7 +68,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         var surface = wind_sea(in.world_position.xz, t, swell, flow);
         surface.slope += 0.6 * churn * rings;
         // Shade the bed column the wave-bent view ray actually reaches.
-        let bent = water_refracted_depth(in.depth, in.world_position, surface.slope);
+        let bent = water_refracted_depth(col.x, in.world_position, surface.slope);
         var rgb = light_wind_sea(in.color * tex.rgb, in.color, camera.position.xyz - in.world_position,
                              surface, bent, (flags & 16) != 0);
         rgb = water_depth_colour(rgb, in.color, bent, (flags & 16) != 0);
@@ -75,13 +76,13 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
              * (0.17 * water_caustics(p, t, bent, surface.slope) * select(1.0, 0.2, (flags & 16) != 0));
         let foam = smoothstep(0.2, 0.85, churn) * (0.6 + 0.4 * rings.x);
         rgb = mix(rgb, in.color * vec3f(0.86, 0.93, 0.96), 0.4 * foam);
-        rgb = surface_response(rgb, in.world_position, surface.detail, in.depth);
+        rgb = surface_response(rgb, in.world_position, surface.detail, col.x);
         // Soft surf along the waterline, stirred by wakes and churned water.
-        let shore = water_shore_foam(p, t, in.depth, swell, saturate(churn + 0.6 * flow.z), surface.detail);
+        let shore = water_shore_foam(p, t, col.x, swell, saturate(churn + 0.6 * flow.z), surface.detail);
         rgb = mix(rgb, in.color * vec3f(0.84, 0.94, 0.97) * select(1.0, 0.28, (flags & 16) != 0), 0.7 * shore);
-        var opacity = water_depth_clarity(sea_opacity(in.alpha, tex.a, in.depth), in.depth);
+        var opacity = water_depth_clarity(sea_opacity(in.alpha, tex.a, col.x), col.x);
         opacity += (1.0 - opacity) * 0.5 * shore * saturate(tex.a);
-        return vec4f(rgb, opacity);
+        return vec4f(flash_water(rgb, col), opacity * col.z);
     }
     let tex = textureSample(water_texture, water_sampler, in.tex_coords);
     let rgb = in.color * tex.rgb;

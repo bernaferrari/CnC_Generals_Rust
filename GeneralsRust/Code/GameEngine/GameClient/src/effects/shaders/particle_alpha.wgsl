@@ -276,7 +276,14 @@ fn cloud_lobe(input: VertexOutput, crown: bool, front: bool) -> vec4f {
     // before their edges separate and the underlying ring becomes visible.
     let skirt = select(1.0, (0.37 + 0.14 * roll) * (1.0 - smoothstep(0.42, 0.94, age)), front);
     let dust = mix(light, vec3f(0.49, 0.42, 0.34), 0.26);
-    return vec4f(select(light, dust, front), saturate(input.alpha * input.color.a * density * skirt * edge * clear));
+    let optical = input.alpha * input.color.a * density * skirt * edge * clear;
+    if (front) { return vec4f(dust, saturate(optical)); }
+    // Integrate a rounded lobe along the view ray analytically. Coverage
+    // follows the chord through the smoke and stays bounded at a junction.
+    let xy = p * 2.0 + 0.12 * curl;
+    let chord = sqrt(saturate(1.0 - dot(xy, xy)));
+    let sky = saturate(dot(vec3f(xy, chord), vec3f(-0.38, -0.77, 0.5)));
+    return vec4f(light * (0.8 + 0.37 * sky), 1.0 - exp2(-2.35 * optical * chord));
 }
 
 @fragment

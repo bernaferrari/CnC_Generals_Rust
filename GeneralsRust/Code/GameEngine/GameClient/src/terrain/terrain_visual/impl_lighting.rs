@@ -1,6 +1,15 @@
 // Split from `terrain/terrain_visual.rs` dump. Included by `terrain_visual/mod.rs`.
 
 impl TerrainVisualImpl {
+    /// One short-lived observation per direct water strike, in terrain coordinates.
+    /// An empty frame clears the uniform, including on a visibility change.
+    pub fn admit_water_bursts(&mut self, sources: impl IntoIterator<Item = (Vec3, f32)>) {
+        self.water_bursts.fill([0.; 4]);
+        for (slot, (point, seconds)) in self.water_bursts.iter_mut().zip(sources) {
+            *slot = point.extend(1. + seconds).to_array();
+        }
+    }
+
     /// Bits 0 and 1 of the camera mode belong to the map's cloud and light maps.
     /// Additional surface animation follows the terrain clock and motion preference.
     pub fn set_surface_detail(&mut self, enabled: bool, reduce_motion: bool) {

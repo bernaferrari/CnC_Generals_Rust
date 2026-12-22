@@ -730,6 +730,9 @@ pub(crate) trait NativeTerrainEffects {
     }
     fn add_scorch(&mut self, location: [f32; 3], radius: f32, kind: i32);
     fn accepted_height(&mut self, change: generals_sim::terrain::TerrainHeightChange);
+    fn accepted_heights(&mut self, changes: &[generals_sim::terrain::TerrainHeightChange]) {
+        for &change in changes { self.accepted_height(change); }
+    }
     fn water_state(&mut self, state: &generals_sim::terrain::WaterGridState);
 }
 #[cfg(feature = "game_client")]
@@ -827,6 +830,9 @@ impl NativeTerrainEffects for game_client::terrain::terrain_visual::TerrainVisua
 
     fn accepted_height(&mut self, change: generals_sim::terrain::TerrainHeightChange) {
         self.apply_accepted_height(change.sample_x, change.sample_y, change.raw_height);
+    }
+    fn accepted_heights(&mut self, changes: &[generals_sim::terrain::TerrainHeightChange]) {
+        self.apply_height_patch(changes);
     }
     fn water_state(&mut self, state: &generals_sim::terrain::WaterGridState) {
         self.admit_water_state(state);

@@ -101,6 +101,7 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
     var uv = in.tex_coords;
     var weight = 0.30;
     var swell = vec3f(0.0);
+    var col = vec4f(in.depth, 0., 1., 0.);
     var churn = 0.0;
     var rings = vec2f(0.0);
     var wave_uv_b = in.tex_coords * 0.73 + vec2f(river.river_v_origin * -0.18, river.river_v_origin * 0.22);
@@ -120,6 +121,8 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
             bank = column.xy;
             coverage = river.shore.y * smoothstep(0., river.shore.x, depth);
         }
+        col = flash_column(in.world_position, depth);
+        depth = col.x;
         let flow = water_flow(in.world_position, depth, swell);
         swell = vec3f(swell.xy - 0.047 * flow.xy + 0.03 * churn * rings, swell.z);
         if (river.is_trapezoid > 0.5) {
@@ -132,6 +135,7 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
             if (river.bed.x > 0. && river.shore.x > 0.) {
                 let offset = water_refraction_offset(surface.slope, depth);
                 bent = water_column(in.world_position + vec3f(offset.x, 0., offset.y)).z;
+                if (col.w > 0.) { bent = max(0., bent - col.w); }
             }
             let lit = light_wind_sea(in.color * water.rgb, in.color,
                 camera.position.xyz - in.world_position, surface, bent, (flags & 16) != 0);
@@ -165,7 +169,7 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
                 * select(1., 0.28, (flags & 16) != 0);
             rgb = mix(rgb, blast_foam, 0.42 * churned);
             opacity += (1. - opacity) * 0.22 * churned * saturate(water.a);
-            return vec4f(rgb, opacity);
+            return vec4f(flash_water(rgb, col), opacity * col.z);
         }
         uv += swell.xy;
         weight = swell.z;
@@ -204,7 +208,7 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
     }
 
     if ((i32(camera.position.w) & 4) != 0) {
-        rgb = surface_response(rgb, in.world_position, t2.r - 0.5, in.depth);
+        rgb = surface_response(rgb, in.world_position, t2.r - 0.5, col.x);
         let facets = dot(t1.rgb * t2.rgb, vec3f(0.3333));
         let glint = smoothstep(0.37, 0.72, facets);
         rgb += in.color * (0.21 * glint + 0.23 * fringe * smoothstep(0.4, 0.72, t2.r));
@@ -212,6 +216,8 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
         let foam = in.color * vec3f(0.84, 0.93, 0.95) * select(1., 0.28, (flags & 16) != 0);
         rgb = mix(rgb, foam, 0.32 * churned);
         alpha += (1. - alpha) * 0.16 * churned;
+        rgb = flash_water(rgb, col);
+        alpha *= col.z;
     }
     return vec4<f32>(rgb, alpha);
 }

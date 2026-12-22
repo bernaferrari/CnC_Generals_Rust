@@ -26,6 +26,7 @@ struct Camera {
     walls: array<array<vec4f, 2>, 32>,
     wall_masks: array<vec4u, 36>,
     sink_rings: array<vec4f, 16>,
+    water_bursts: array<vec4f, 8>,
     foliage_wind: vec4f,
 }
 

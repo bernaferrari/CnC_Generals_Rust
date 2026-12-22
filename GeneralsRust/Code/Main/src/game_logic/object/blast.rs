@@ -73,16 +73,23 @@ impl BlastLoad {
         self.pressure += speed;
     }
 
+    pub(in crate::game_logic) fn has_heat(self) -> bool {
+        self.heat > 0.
+    }
+
+    pub(in crate::game_logic) fn consume_shell(self, body: &mut Object) -> bool {
+        if !body.is_alive() && body.blast_response_threshold().is_some_and(|limit| self.heat >= limit) {
+            body.retire_death_shell();
+            return true;
+        }
+        false
+    }
+
     pub(in crate::game_logic) fn resolve(self, body: &mut Object) {
-        let Some(threshold) = body.blast_response_threshold() else {
-            return;
-        };
-        if self.heat <= 0. || body.is_alive() {
+        if !self.has_heat() || body.is_alive() || self.consume_shell(body) {
             return;
         }
-        if self.heat >= threshold {
-            body.retire_death_shell();
-        } else if body.is_kind_of(KindOf::Infantry) {
+        if body.is_kind_of(KindOf::Infantry) && body.blast_response_threshold().is_some() {
             let compression = (self.pressure - self.lateral.length()).max(0.);
             body.throw_death_shell(
                 self.lateral.clamp_length_max(3.),
@@ -101,7 +108,13 @@ impl Object {
         } else if self.is_kind_of(KindOf::Infantry) {
             Some(0.5)
         } else if self.is_kind_of(KindOf::Vehicle) && !self.status.airborne_target {
-            Some(0.70)
+            // Parked civilian vehicles are light, crushable chassis. Armour
+            // keeps its higher threshold even at low remaining health.
+            Some(if self.crushable_level == 1 && self.health.maximum <= 200. { 0.34 } else { 0.70 })
+        } else if self.is_kind_of(KindOf::DefensiveWall) && self.health.maximum <= 200. {
+            // Some scenery (including barricades of junked cars) is a
+            // destructible wall. Keep its blocking footprint until death.
+            Some(0.48)
         } else {
             None
         }

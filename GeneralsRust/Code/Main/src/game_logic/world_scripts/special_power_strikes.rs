@@ -6,6 +6,7 @@ use super::super::*;
 
 use crate::read_or_recover;
 
+mod bank_breach;
 mod hazard_fields;
 mod neutron_and_waves;
 mod particle_cannon;

@@ -87,9 +87,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     var flow = vec3f(0.);
     var bump_uv_a = in.world_position.xz * 0.0115 + drift_a;
     var bump_uv_b = in.world_position.xz * 0.0067 + drift_b;
+    var col = vec4f(in.depth, 0., 1., 0.);
     if (enhanced) {
+        col = flash_column(in.world_position, in.depth);
         swell = water_swell(in.world_position.xz, select(0.0, camera.time, (flags & 8) != 0));
-        flow = water_flow(in.world_position, in.depth, swell);
+        flow = water_flow(in.world_position, col.x, swell);
         swell = vec3f(swell.xy - 0.047 * flow.xy, swell.z);
         bump_uv_a += swell.xy;
         bump_uv_b -= swell.yx;
@@ -172,7 +174,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     if (enhanced) {
         // Shade the bed column the wave-bent view ray actually reaches.
-        let bent = water_refracted_depth(in.depth, in.world_position, surface.slope);
+        let bent = water_refracted_depth(col.x, in.world_position, surface.slope);
         let lit = light_wind_sea(stage0, in.color, camera.position.xyz - in.world_position,
                                  surface, bent, (flags & 16) != 0);
         rgb += (lit - stage0) * (1.0 - refl_blend * 0.72);
@@ -182,13 +184,14 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         rgb += in.color * vec3f(0.80, 0.97, 0.90) * (0.17 * caustic * select(1.0, 0.2, (flags & 16) != 0));
         let breaking = smoothstep(0.24, 0.58, length(crossing)) * crest * detail;
         rgb = mix(rgb, in.color * vec3f(0.84, 0.96, 1.0), (0.12 + 0.43 * swell.z) * breaking);
-        rgb = surface_response(rgb, in.world_position, surface.detail, in.depth);
+        rgb = surface_response(rgb, in.world_position, surface.detail, col.x);
         // Soft surf along the waterline, stirred by wakes and churned water.
         shore = water_shore_foam(in.world_position.xz, select(0.0, camera.time, (flags & 8) != 0),
-                                 in.depth, swell, saturate(churn + 0.6 * flow.z), surface.detail);
+                                 col.x, swell, saturate(churn + 0.6 * flow.z), surface.detail);
         rgb = mix(rgb, in.color * vec3f(0.84, 0.94, 0.97) * select(1.0, 0.28, (flags & 16) != 0), 0.7 * shore);
         let foam = smoothstep(0.15, 0.8, churn) * (0.55 + 0.45 * bump_h);
         rgb = mix(rgb, in.color * vec3f(0.86, 0.93, 0.96), 0.5 * foam);
+        rgb = flash_water(rgb, col);
     }
     let fog_span = camera.fog_range.y - camera.fog_range.x;
     if (fog_span > 0.0) {
@@ -196,8 +199,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     var alpha = saturate(base.a * in.alpha);
     if (enhanced) {
-        alpha = water_depth_clarity(sea_opacity(in.alpha, base.a, in.depth), in.depth);
+        alpha = water_depth_clarity(sea_opacity(in.alpha, base.a, col.x), col.x);
         alpha += (1.0 - alpha) * 0.5 * shore * saturate(base.a);
+        alpha *= col.z;
     }
     return vec4<f32>(rgb, alpha);
 }

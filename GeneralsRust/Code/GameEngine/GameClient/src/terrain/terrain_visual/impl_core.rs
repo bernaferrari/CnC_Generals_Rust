@@ -312,6 +312,7 @@ impl TerrainVisualImpl {
             surface_history: Default::default(),
             coastal_rocks: [[0.; 4]; 8],
             sink_rings: [[0.; 4]; 16],
+            water_bursts: Default::default(),
             dynamic_lights: Arc::default(),
             dynamic_light_revision: 0,
             build_grid: [0.; 9],
@@ -608,6 +609,34 @@ impl TerrainVisualImpl {
         height_map.set_raw_height(sample_x, sample_y, raw_height);
         self.invalidate_water_bed();
         self.static_lighting_changed();
+    }
+
+    /// Resample only affected chunks, including the border used by normals.
+    /// A crater is one terrain edit, regardless of its number of vertices.
+    pub fn apply_height_patch(&mut self, changes: &[generals_sim::terrain::TerrainHeightChange]) {
+        if changes.is_empty() { return; }
+        let Some(map) = self.height_map.as_mut() else { return };
+        let mut lo = glam::Vec2::splat(f32::INFINITY);
+        let mut hi = -lo;
+        for c in changes {
+            map.set_raw_height(c.sample_x, c.sample_y, c.raw_height);
+            let p = glam::Vec2::new(c.playable_x as f32, c.playable_y as f32) * map.scale;
+            lo = lo.min(p);
+            hi = hi.max(p);
+        }
+        let pad = glam::Vec2::splat(2. * map.scale);
+        lo -= pad;
+        hi += pad;
+        self.chunk_manager.mark_region_dirty(lo.x, lo.y, hi.x, hi.y);
+        self.chunk_manager.refresh_dirty_chunks(map);
+        self.chunk_meshes.retain(|id, _| self.chunk_manager.get_chunk(*id)
+            .is_some_and(|chunk| !Self::chunk_intersects_xz(chunk, (lo.x, lo.y, hi.x, hi.y))));
+        self.draw_area_minimum = None;
+        self.invalidate_water_bed();
+        self.invalidate_projected_unit_shadow_meshes();
+        self.scorches.scorches_in_buffer = 0;
+        self.scorch_meshes.clear();
+        self.road_system.invalidate_terrain_lighting();
     }
 
     /// Finish a detached saved-world admission using the canonical restored

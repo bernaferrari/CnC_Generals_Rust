@@ -372,6 +372,7 @@ impl TerrainVisualImpl {
                 coastal_rocks: self.reef_waterlines(),
                 wash: self.surface_history.samples,
                 sink_rings: self.sink_ring_uniforms(),
+                water_bursts: self.water_bursts,
                 foliage_wind: motion.map_or([0.; 4], TerrainVisualMotion::foliage_wind),
                 grid_footprint: [self.build_grid[4], self.build_grid[5], self.build_grid[6], self.build_grid[7]],
             };
@@ -465,6 +466,7 @@ struct TerrainUniforms {
     coastal_rocks: [[f32; 4]; 8],
     wash: WashSamples,
     sink_rings: [[f32; 4]; 16],
+    water_bursts: [[f32; 4]; 8],
     foliage_wind: [f32; 4],
 }
 

@@ -225,6 +225,17 @@ pub(crate) struct VisibleShelterHulls {
     entries: Vec<(Vec3, Vec3, Hull)>,
 }
 
+impl Hull {
+    fn contains(self, point: Vec3) -> bool {
+        let d = point - self.center;
+        d.y.abs() <= self.half.y && if self.round {
+            d.with_y(0.).length_squared() <= self.half.x * self.half.x
+        } else {
+            d.dot(self.axes[0]).abs() <= self.half.x && d.dot(self.axes[1]).abs() <= self.half.z
+        }
+    }
+}
+
 impl VisibleShelterHulls {
     /// Foundation rendering and smoke probes use the very same resolved
     /// hulls, including the reduced height of a collapsing building.
@@ -237,14 +248,24 @@ impl VisibleShelterHulls {
     /// Exact parity with `GameLogic::airflow_clear` for the visibility set
     /// these hulls were collected from.
     pub(crate) fn airflow_clear(&self, from: Vec3, to: Vec3) -> bool {
+        self.crossings(from, to, false, 1) == 0
+    }
+
+    /// Count intervening solids. A direct hit cannot shelter itself, but
+    /// further structures along the street still receive its shadow.
+    pub(crate) fn pressure_barriers(&self, from: Vec3, to: Vec3) -> usize {
+        self.crossings(from, to, true, 4)
+    }
+
+    fn crossings(&self, from: Vec3, to: Vec3, pressure: bool, limit: usize) -> usize {
         if !from.is_finite() || !to.is_finite() {
-            return false;
+            return limit;
         }
         if from == to {
-            return true;
+            return 0;
         }
         if self.entries.is_empty() {
-            return true;
+            return 0;
         }
         let pad = Vec3::splat(0.005);
         let probe = Hull { center: from, axes: [Vec3::X, Vec3::Z], half: pad, round: true };
@@ -259,9 +280,9 @@ impl VisibleShelterHulls {
             round: false,
         };
         if probe.hit(combined, travel).is_none() {
-            return true;
+            return 0;
         }
-        !self.entries.iter().any(|(min, max, hull)| {
+        self.entries.iter().filter(|(min, max, hull)| {
             let entry_box = Hull {
                 center: (*min + *max) * 0.5,
                 axes: [Vec3::X, Vec3::Z],
@@ -269,7 +290,8 @@ impl VisibleShelterHulls {
                 round: false,
             };
             probe.hit(entry_box, travel).is_some() && probe.hit(*hull, travel).is_some()
-        })
+                && (!pressure || (!hull.contains(from) && !hull.contains(to)))
+        }).take(limit).count()
     }
 }
 
@@ -811,6 +833,24 @@ impl crate::game_logic::GameLogic {
             && self.airflow_clear(from, to, visible)
     }
 
+    pub(in crate::game_logic) fn blast_barriers(
+        &self, from: Vec3, to: Vec3, include: impl Fn(super::super::ObjectId) -> bool,
+    ) -> usize {
+        let pad = Vec3::splat(0.005);
+        let probe = Hull { center: from, axes: [Vec3::X, Vec3::Z], half: pad, round: true };
+        let search = pad + Vec3::splat(self.partition_manager.sweep_cell_margin());
+        let mut count = 0;
+        self.partition_manager.visit_distinct_sweep_candidates(from.min(to) - search, from.max(to) + search, |raw| {
+            let id = super::super::ObjectId(raw);
+            if count < 4 && include(id) && self.structure_hull(id).is_some_and(|h|
+                probe.hit(h, to - from).is_some() && !h.contains(from) && !h.contains(to))
+            {
+                count += 1;
+            }
+        });
+        count
+    }
+
     /// Reuse locomotion's swept hulls for air crossing a solid building.
     /// Bridges have finite decks handled by the support query. Visibility
     /// belongs to the caller and never enters the simulation's fire rules.
@@ -990,6 +1030,9 @@ mod tests {
         let to = Vec3::new(80., 10., 50.);
         assert!(probe_at(from, to), "fixture ray must hit the raw hull");
         assert!(!hulls.airflow_clear(from, to), "blocked ray must not clear");
+        assert_eq!(hulls.pressure_barriers(from, to), 1);
+        assert_eq!(hulls.pressure_barriers(from, hull.center), 0);
+        assert_eq!(hulls.pressure_barriers(hull.center, to), 0);
         // Clear: a ray passing high above the roof.
         let over = Vec3::new(80., 60., 50.);
         let over_from = Vec3::new(20., 60., 50.);

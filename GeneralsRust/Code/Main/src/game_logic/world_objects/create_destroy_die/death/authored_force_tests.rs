@@ -586,6 +586,9 @@ fn authored_slow_death_sinking_infantry_uses_original_shadow_and_decal_transitio
 fn authored_slow_death_leaves_same_target_decal_fade_rate_intact() {
     let mut trace = include_str!("slow_death_visuals.trace").lines().rev();
     let (mut world, id) = sinking_decal_world("INFANTRY", SINKING_VISUAL_DEATH);
+    // This C++ trace includes the Classic shadow bit. Enhanced keeps the
+    // caster attached to the body, tested separately through retirement.
+    world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     world
         .objects
         .get_mut(&id)
@@ -599,6 +602,7 @@ fn authored_slow_death_leaves_same_target_decal_fade_rate_intact() {
 
     let death = SINKING_VISUAL_DEATH.replace("SinkRate = 1", "SinkRate = 0");
     let (mut zero_sink, id) = sinking_decal_world("INFANTRY", &death);
+    zero_sink.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     kill(&mut zero_sink, id);
     assert_eq!(
         observe_sinking_visuals(&mut zero_sink, id),
@@ -1615,4 +1619,28 @@ fn blast_shell_ground_armor_is_consumed_in_core_and_shielded_by_a_wall() {
     }
     assert!(!w.objects[&open].is_alive() && w.objects[&open].retired_blast_shell());
     assert!(!w.objects[&shielded].is_alive() && !w.objects[&shielded].retired_blast_shell());
+}
+
+#[test]
+fn a_later_flash_consumes_a_parked_wreck_without_restarting_its_timer() {
+    let mut world = force_world_with_kinds("VEHICLE", 0, false, SINKING_VISUAL_DEATH);
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    let [wreck, light, heavy] = [0., 1., 2.].map(|z| {
+        world.create_object("AuthoredWreck", Team::GLA, Vec3::new(138., 0., z)).unwrap()
+    });
+    for id in [wreck, light] { world.objects.get_mut(&id).unwrap().crushable_level = 1; }
+    world.objects.get_mut(&heavy).unwrap().crushable_level = 2;
+    kill(&mut world, wreck);
+    let deadline = world.objects[&wreck].slow_death.as_ref().unwrap().destroy_at_frame;
+    world.special_power_strikes.spawn_neutron_slow_death_field(
+        ObjectId(9001), Team::China, Vec3::ZERO, world.frame, 1,
+    );
+    for _ in 0..36 {
+        world.frame += 1;
+        world.update_neutron_slow_death_fields().unwrap();
+    }
+    assert!(world.objects[&wreck].retired_blast_shell());
+    assert_eq!(world.objects[&wreck].slow_death.as_ref().unwrap().destroy_at_frame, deadline);
+    assert!(world.objects[&light].retired_blast_shell());
+    assert!(!world.objects[&heavy].retired_blast_shell());
 }

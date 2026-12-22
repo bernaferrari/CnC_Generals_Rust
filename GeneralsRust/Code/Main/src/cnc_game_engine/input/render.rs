@@ -521,6 +521,23 @@ impl CnCGameEngine {
             );
         }
         #[cfg(feature = "game_client")]
+        if let Some(map) = self.render_pipeline.native_terrain_mut() {
+            let scene = self.last_presentation_frame.as_deref()
+                .filter(|s| !reduced_surface_motion && !s.nuclear_bursts.is_empty());
+            if let Some(scene) = scene && let Ok(terrain) = self.game_logic.world_services.terrain().read() {
+                let grid = &self.game_logic.pathfinding_system.grid;
+                let lag = interpolation_alpha.map_or(0., |a| 1. - a);
+                map.admit_water_bursts(scene.nuclear_bursts.iter().filter_map(|b| {
+                    let water = grid.particle_contact(&terrain, b.center).plane.exposed_water()?;
+                    let time = (b.elapsed_ticks as f32 - lag).max(0.) / generals_sim::special_power_strikes::NEUTRON_LOGIC_FPS;
+                    ((water - b.center.z).abs() <= 6. && time < 3.15)
+                        .then_some((glam::Vec3::new(b.center.x, water, b.center.y), time))
+                }));
+            } else {
+                map.admit_water_bursts([]);
+            }
+        }
+        #[cfg(feature = "game_client")]
         if let Some(frame) = prepared_particles.as_mut() {
             // The renderer already uses enhanced sprites when there is no
             // GPUI preferences host. Terrain intersection follows that same
@@ -538,17 +555,19 @@ impl CnCGameEngine {
                 let surface = |pos: glam::Vec3| self.world_environment.impact_surface(
                     pos.truncate(), map.map_or_else(Default::default, |m| m.impact_surface_at(pos.x, pos.y)),
                 );
-                if let Some(scene) = self.last_presentation_frame.as_deref().filter(|s| !s.nuclear_bursts.is_empty()) {
+                let replaced = &self.world_environment.surfaces.replaced_clouds;
+                if let Some(scene) = self.last_presentation_frame.as_deref().filter(|s| !s.nuclear_bursts.is_empty() || !replaced.is_empty()) {
+                    let reach = crate::game_logic::GameLogic::neutron_reach();
                     frame.add_nuclear_bursts(
-                        scene, interpolation_alpha.map_or(0., |a| 1. - a), style == 1 || reduced_surface_motion,
+                        scene, replaced, interpolation_alpha.map_or(0., |a| 1. - a), style == 1 || reduced_surface_motion,
                         |pos| contact(pos).pickup(|| surface(pos)),
                         |origin, pos| {
                             use glam::Vec3Swizzles;
                             let from = origin.xzy() + glam::Vec3::Y;
                             let to = pos.xzy() + glam::Vec3::Y;
                             let ridge = self.game_logic.pressure_over_ground(terrain.geometry(), from, to);
-                            let clear = self.world_environment.surfaces.shelters.airflow_clear(from, to);
-                            ridge * crate::game_logic::GameLogic::wall_transmission(from.distance(to), clear)
+                            let barriers = self.world_environment.surfaces.shelters.pressure_barriers(from, to);
+                            ridge * crate::game_logic::GameLogic::wall_transmission(reach, barriers)
                         },
                     );
                 }

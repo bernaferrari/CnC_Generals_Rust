@@ -101,6 +101,7 @@ fn three_way_blend_setting_changes_actual_terrain_pixels() {
         ]);
         let uniforms = TerrainUniforms {
             pulses: Default::default(), wakes: Default::default(), coastal_rocks: Default::default(), wash: Default::default(), sink_rings: Default::default(),
+            water_bursts: Default::default(),
             foliage_wind: Default::default(),
             view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
             projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0; 4],
@@ -408,6 +409,7 @@ fn render_terrain_in_wind(
     visual.update_chunk_meshes().unwrap();
     let uniforms = TerrainUniforms {
         pulses: visual.surface_pulses(Vec3::ZERO), wakes: visual.surface_wakes, coastal_rocks: visual.reef_waterlines(), wash: visual.surface_history.samples, sink_rings: Default::default(),
+        water_bursts: Default::default(),
         foliage_wind,
         view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0, 0.0, 0.0, visual.terrain_detail_mode()],

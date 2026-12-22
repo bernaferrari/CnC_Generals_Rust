@@ -81,3 +81,37 @@ fn water_caustics(p: vec2f, time: f32, depth: f32, slope: vec2f) -> f32 {
     let column = smoothstep(0.15, 0.9, depth) * (1.0 - smoothstep(2.5, 9.0, depth));
     return net * column * resolve;
 }
+
+// Optical water column, blue emission, remaining coverage and missing depth.
+// Only the renderer sees this short cavity. No dry path opens for a tank.
+fn flash_column(p: vec3f, bed: f32) -> vec4f {
+    let calm = vec4f(bed, 0., 1., 0.);
+    if (camera.water_bursts[0].w == 0. || bed == 0.) { return calm; }
+    var blue = 0.;
+    var loss = 0.;
+    for (var i = 0u; i < 8u; i++) {
+        let site = camera.water_bursts[i];
+        if (site.w == 0.) { break; }
+        let delta = p - site.xyz;
+        let d2 = dot(delta.xz, delta.xz);
+        if (abs(delta.y) > 2. || d2 >= 10816.) { continue; }
+        let t = site.w - 1.;
+        // Light precedes the slower displacement. Keep the centre blue-white
+        // for a few frames, with a softer cobalt falloff in the outer water.
+        blue += (1. - smoothstep(0.035, 0.39, t)) * (1. - smoothstep(0., 10816., d2));
+        let local = t - sqrt(d2) * 0.006;
+        let fill = smoothstep(0.48, 3.14, t);
+        let r = 88. - 59. * fill;
+        loss += smoothstep(0.03, 0.45, local) * (1. - fill) * (1. - smoothstep(0., r*r, d2));
+    }
+    if ((loss > 0. || blue > 0.) && wind_ceiling(p) < 1e29) { return calm; }
+    let removed = select(min(7.5, 5.5 * loss), 0., bed < 0.);
+    let depth = select(bed, max(0., bed - removed), removed > 0.);
+    let op = select(1., smoothstep(0., 0.55, depth), removed > 0.);
+    let scatter = select(smoothstep(0., 3., depth), 0.54, bed < 0.);
+    return vec4f(depth, scatter * min(1.3, blue), op, removed);
+}
+
+fn flash_water(rgb: vec3f, col: vec4f) -> vec3f {
+    return rgb + col.y * (vec3f(0.015, 0.47, 1.95) + col.y * vec3f(0.19, 0.58, 0.63));
+}

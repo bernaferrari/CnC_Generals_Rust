@@ -133,6 +133,7 @@ fn actual_terrain_shader_pixels_use_only_receiving_enabled_fog_range() {
         let (fog_color, fog_range) = visual.terrain_fog_uniforms();
         let data = TerrainUniforms {
             pulses: Default::default(), wakes: Default::default(), coastal_rocks: Default::default(), wash: Default::default(), sink_rings: Default::default(),
+            water_bursts: Default::default(),
             foliage_wind: Default::default(),
             view_proj: Mat4::IDENTITY.to_cols_array_2d(),
             view_matrix: Mat4::IDENTITY.to_cols_array_2d(),

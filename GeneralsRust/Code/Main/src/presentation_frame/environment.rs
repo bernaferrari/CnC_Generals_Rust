@@ -41,15 +41,32 @@ pub(crate) struct SurfaceDrawInputs {
     pub(crate) decks: Vec<[glam::Vec3; 4]>,
     pub(crate) spray: Vec<game_client::effects::particle_renderer::SlideSpray>,
     pub(crate) rain: Option<f32>,
+    /// Visible strategic impacts and the last frame of their legacy emitters.
+    pub(crate) replaced_clouds: Vec<(glam::Vec3, u32)>,
 }
 
 #[cfg(feature = "game_client")]
 impl SurfaceDrawInputs {
+    fn observe_clouds(&mut self, tick: u32, bursts: &[game_client::effects::particle_renderer::NuclearBurst]) {
+        // Retail NukeFlare emits for 50 ticks and lives another 700. A
+        // finished 105-tick damage field must never uncover those sprites.
+        self.replaced_clouds.retain(|&(_, end)| tick <= end);
+        for b in bursts {
+            let end = tick.saturating_sub(b.elapsed_ticks).saturating_add(750);
+            if let Some((_, until)) = self.replaced_clouds.iter_mut().find(|(p, _)| *p == b.center) {
+                *until = end;
+            } else {
+                self.replaced_clouds.push((b.center, end));
+            }
+        }
+    }
+
     pub(crate) fn capture(
         &mut self,
         frame: &PresentationFrame,
         world: &crate::game_logic::GameLogic,
     ) {
+        self.observe_clouds(frame.frame.0, &frame.nuclear_bursts);
         self.shelters = world.collect_visible_shelter_hulls(frame.visible_shelters());
         self.wings.clear();
         self.wings.extend(frame.wing_wakes());
@@ -1459,4 +1476,19 @@ End
         assert!(env.ground().sample(probe).heat > 0.);
         assert!(env.ground().sample(probe).disturbance > 0.);
     }
+}
+
+#[cfg(all(test, feature = "game_client"))]
+#[test]
+fn authored_clouds_stay_replaced_after_damage_ends_without_replaying_a_burst() {
+    let mut inputs = SurfaceDrawInputs::default();
+    let burst = game_client::effects::particle_renderer::NuclearBurst {
+        id: 1, center: glam::Vec3::X, elapsed_ticks: 42, lifetime_ticks: 105,
+    };
+    inputs.observe_clouds(142, &[burst]);
+    inputs.observe_clouds(142, &[burst]);
+    inputs.observe_clouds(210, &[]);
+    assert_eq!(inputs.replaced_clouds, vec![(burst.center, 850)]);
+    inputs.observe_clouds(851, &[]);
+    assert!(inputs.replaced_clouds.is_empty());
 }
