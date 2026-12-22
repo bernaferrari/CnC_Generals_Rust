@@ -387,6 +387,7 @@ impl MeshRenderManager {
         let mut plan = IndirectFramePlan::default();
         let mut frame_lag = None;
         let mut skin_records = Vec::new();
+        let mut pose_bounds = Vec::new();
         let skin_enabled = !cfg!(debug_assertions) || std::env::var_os("GENERALS_NO_SKIN_BATCH").is_none();
         let mut out_base = 0u32;
         let mut i = 0usize;
@@ -440,19 +441,25 @@ impl MeshRenderManager {
             let indirect_byte_offset = batch_index as u64
                 * std::mem::size_of::<super::indirect_draw::DrawIndexedIndirectArgs>() as u64;
             let skinned = prepared.is_skinned;
+            let bone_count = if skinned { first.palette_matrices().len() } else { 0 };
             let pose_start = plan.palettes.len();
             if skinned {
                 skin_batch::pack_skin_instances(&opaque[i..i + run], &mut skin_records);
-                plan.palettes.extend_from_slice(&skin_records[2 * run..]);
+                let poses = &skin_records[2 * run..];
+                plan.palettes.extend_from_slice(poses);
+                pose_bounds.clear();
+                pose_bounds.extend(poses.chunks_exact(bone_count)
+                    .map(|pose| prepared.bounds.sphere(pose)));
             }
             for (slot, mesh) in opaque[i..i + run].iter().enumerate() {
                 let mut world = mesh.transform;
-                let mut normal = if skinned {
+                let (mut normal, local_sphere) = if skinned {
                     let mut header = skin_records[2 * slot + 1];
-                    header.w_axis.w = (header.w_axis.w as usize - 2 * run + pose_start) as f32;
-                    header
+                    let offset = header.w_axis.w as usize - 2 * run;
+                    header.w_axis.w = (offset + pose_start) as f32;
+                    (header, pose_bounds[offset / bone_count])
                 } else {
-                    mesh.instance_normal_header()
+                    (mesh.instance_normal_header(), prepared.bounds.sphere(&[]))
                 };
                 let mut moving = if skinned { 2 } else { 0 };
                 if !skinned && let Some((end, delta, lag)) = mesh.rigid_motion
@@ -467,9 +474,7 @@ impl MeshRenderManager {
                 plan.inputs.push(super::indirect_draw::GpuInstanceInput {
                     world: world.to_cols_array_2d(),
                     normal_and_anim: normal.to_cols_array_2d(),
-                    // Bind-pose bounds may exclude an animated limb. Keep
-                    // the already admitted skin until it has posed bounds.
-                    local_sphere: if skinned { [0.; 4] } else { prepared.local_sphere },
+                    local_sphere,
                     batch_meta: [batch_index, out_base, moving, 0],
                 });
             }
@@ -480,7 +485,7 @@ impl MeshRenderManager {
                     out_base_mat4: out_base,
                     input_count: run as u32,
                     skinned,
-                    bone_count: if skinned { first.palette_matrices().len() as u16 } else { 0 },
+                    bone_count: bone_count as u16,
                 },
             );
             out_base += 2 * run as u32;

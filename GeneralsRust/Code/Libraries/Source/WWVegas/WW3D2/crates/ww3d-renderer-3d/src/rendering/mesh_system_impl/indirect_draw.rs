@@ -549,18 +549,27 @@ mod tests {
                 batch_meta: [batch, out_base, 0, 0],
             }
         };
-        // batch 0: x=0 inside, x=100 outside. batch 1: x=1 inside, x=-100 outside.
+        // Batch 0 tests rigid interpolation, batch 1 tests the posed skin.
         // The current endpoint is outside. Only interpolation BEFORE culling
         // brings it into the frustum for this presentation.
         let mut moving = input(100.0, 0, 0);
         moving.normal_and_anim[3] = [-200., 0., 0., 1.];
         moving.batch_meta[2] = 1;
-        let inputs = vec![
-            moving,
-            input(100.0, 0, 0),
-            input(1.0, 1, 4),
-            input(-100.0, 1, 4),
-        ];
+        // Both bind poses would make the opposite visibility decision.
+        // The first pose moves a limb into view from far outside, and the
+        // second moves the whole model out of view.
+        let mut posed = input(100., 1, 4);
+        posed.batch_meta[2] = 2;
+        // Posed center x=8.3. The unit sphere crosses the right plane
+        // under shear, although no single basis column is long enough.
+        posed.world[1] = [1., 0.05, 0., 0.];
+        posed.world[2] = [1., 0., 0.05, 0.];
+        posed.local_sphere[0] = -91.7;
+        posed.normal_and_anim[3][3] = 4.;
+        let mut hidden = input(1., 1, 4);
+        hidden.batch_meta[2] = 2;
+        hidden.local_sphere[0] = -100.;
+        let inputs = vec![moving, input(100.0, 0, 0), posed, hidden];
         let args = vec![
             DrawIndexedIndirectArgs {
                 index_count: 3,
@@ -646,12 +655,13 @@ mod tests {
             mats[12]
         );
         assert_eq!(&mats[28..32], &[0., 0., 0., 1.]);
-        // batch 1 output base 4 (mat4 slot): the x=1 translation survives there.
+        // The posed header must keep the real transform and palette offset.
         let base1 = 4 * 16;
         assert!(
-            (mats[base1 + 12] - 1.0).abs() < 1e-4,
+            (mats[base1 + 12] - 100.0).abs() < 1e-4,
             "batch1 survivor x at out_base: {}",
             mats[base1 + 12]
         );
+        assert_eq!(mats[base1 + 31], 4.);
     }
 }

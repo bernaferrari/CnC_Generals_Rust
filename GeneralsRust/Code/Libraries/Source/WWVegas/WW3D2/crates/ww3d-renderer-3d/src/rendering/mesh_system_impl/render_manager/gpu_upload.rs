@@ -41,13 +41,144 @@ pub struct PreparedMeshModel {
     pub(super) positions: Arc<[Vec3]>,
     pub(super) influences: Arc<[([u32; 4], [f32; 4])]>,
     pub(super) indices: Arc<[u32]>,
-    /// Model-space bounding sphere (xyz center, w radius) for GPU frustum
-    /// culling. Skinned models carry a conservatively expanded radius so
-    /// limbs, deaths and prone poses never clip at the screen edge.
-    pub(super) local_sphere: [f32; 4],
+    pub(super) bounds: MeshBounds,
 }
 
-fn bounding_sphere(positions: &[Vec3], skinned: bool) -> [f32; 4] {
+/// Keep only the bones that actually affect vertices in this mesh. A bind
+/// sphere expanded by a constant cannot cover scripted poses or death clips.
+#[derive(Clone)]
+pub(super) enum MeshBounds {
+    Rigid([f32; 4]),
+    Skin(Arc<[BoneBounds]>),
+    Unbounded,
+}
+
+pub(super) struct BoneBounds {
+    index: usize,
+    center: Vec3,
+    half_size: Vec3,
+}
+
+impl MeshBounds {
+    fn new(positions: &[Vec3], influences: &[([u32; 4], [f32; 4])]) -> Self {
+        if influences.is_empty() {
+            return Self::Rigid(bounding_sphere(positions));
+        }
+        if positions.len() != influences.len() {
+            return Self::Unbounded;
+        }
+        // Match skinned.wgsl. Only positive weights contribute and indirect
+        // palettes have at most 256 matrices. The last bone is also the
+        // shader's fallback for an out-of-range index.
+        let mut boxes = Vec::new();
+        for (&point, (ids, weights)) in positions.iter().zip(influences) {
+            if !point.is_finite() || !weights.iter().all(|w| w.is_finite())
+                || !weights.iter().any(|w| *w > 0.)
+            {
+                return Self::Unbounded;
+            }
+            for (&id, &weight) in ids.iter().zip(weights) {
+                if weight <= 0. { continue; }
+                let index = id.min(255) as usize;
+                if index >= boxes.len() {
+                    boxes.resize(index + 1, (Vec3::INFINITY, Vec3::NEG_INFINITY));
+                }
+                let (lo, hi) = &mut boxes[index];
+                *lo = lo.min(point);
+                *hi = hi.max(point);
+            }
+        }
+        Self::Skin(boxes.into_iter().enumerate().filter_map(|(index, (lo, hi))| {
+            lo.is_finite().then(|| BoneBounds {
+                index,
+                center: (lo + hi) * 0.5,
+                half_size: (hi - lo) * 0.5,
+            })
+        }).collect())
+    }
+
+    /// Called once per distinct palette in a draw run. A weighted vertex
+    /// lies inside the union's convex hull, so this also covers blended joints.
+    pub(super) fn sphere(&self, pose: &[glam::Mat4]) -> [f32; 4] {
+        let bones = match self {
+            Self::Rigid(sphere) => return *sphere,
+            Self::Skin(bones) if !pose.is_empty() => bones,
+            _ => return [0.; 4],
+        };
+        let mut lo = Vec3::INFINITY;
+        let mut hi = Vec3::NEG_INFINITY;
+        for bone in bones.iter() {
+            let m = &pose[bone.index.min(pose.len() - 1)];
+            if !m.is_finite() || m.row(3) != Vec4::W {
+                return [0.; 4];
+            }
+            let p = m.transform_point3(bone.center);
+            let r = m.x_axis.truncate().abs() * bone.half_size.x
+                + m.y_axis.truncate().abs() * bone.half_size.y
+                + m.z_axis.truncate().abs() * bone.half_size.z;
+            lo = lo.min(p - r);
+            hi = hi.max(p + r);
+        }
+        let center = (lo + hi) * 0.5;
+        let radius = (hi - lo).length() * 0.5;
+        if !center.is_finite() || !radius.is_finite() {
+            return [0.; 4];
+        }
+        // Allow for differences in fused matrix operations on the GPU.
+        let margin = 16. * f32::EPSILON * (1. + center.abs().max_element() + radius);
+        center.extend(radius + margin).to_array()
+    }
+}
+
+#[cfg(test)]
+mod bounds_tests {
+    use super::*;
+    use glam::Mat4;
+
+    #[test]
+    fn weighted_limbs_and_clamped_indices_stay_inside_the_animated_sphere() {
+        let points = [Vec3::X, Vec3::Y, -Vec3::X, -Vec3::Z];
+        let joints = [
+            ([0, 0, 0, 0], [1., 0., 0., 0.]),
+            ([0, 1, 0, 0], [0.25, 0.75, 0., 0.]),
+            ([1, 0, 0, 0], [1., 0., 0., 0.]),
+            ([u32::MAX, 0, 0, 0], [1., 0., 0., 0.]),
+        ];
+        let bounds = MeshBounds::new(&points, &joints);
+        for angle in [-1.4_f32, 0., 0.2, 2.3] {
+            let pose = [
+                Mat4::from_translation(Vec3::X * 64.) * Mat4::from_rotation_z(angle),
+                Mat4::from_rotation_y(angle) * Mat4::from_scale(Vec3::new(-2., 4., 0.5)),
+            ];
+            let sphere = Vec4::from_array(bounds.sphere(&pose));
+            assert!(sphere.w > 30. && sphere.w < 40.);
+            for (&point, (ids, weights)) in points.iter().zip(&joints) {
+                let mut skinned = Vec3::ZERO;
+                for (&id, &weight) in ids.iter().zip(weights) {
+                    skinned += pose[id.min(1) as usize].transform_point3(point) * weight;
+                }
+                assert!(sphere.truncate().distance(skinned) <= sphere.w);
+            }
+        }
+    }
+
+    #[test]
+    fn malformed_poses_disable_rejection_and_unused_bones_do_not_expand_bounds() {
+        let points = [-Vec3::X, Vec3::X];
+        let bounds = MeshBounds::new(&points, &[([1, 0, 0, 0], [1., 0., 0., 0.]); 2]);
+        let pose = [Mat4::NAN, Mat4::from_translation(Vec3::Y * 50.)];
+        let s = Vec4::from_array(bounds.sphere(&pose));
+        assert_eq!(s.truncate(), Vec3::Y * 50.);
+        assert!((1.0..1.001).contains(&s.w));
+        assert_eq!(bounds.sphere(&[])[3], 0.);
+        assert_eq!(bounds.sphere(&[Mat4::NAN])[3], 0.);
+        assert_eq!(bounds.sphere(&[Mat4::ZERO])[3], 0.);
+        let bad = MeshBounds::new(&points, &[([0; 4], [0.; 4]); 2]);
+        assert_eq!(bad.sphere(&[Mat4::IDENTITY])[3], 0.);
+    }
+}
+
+fn bounding_sphere(positions: &[Vec3]) -> [f32; 4] {
     if positions.is_empty() {
         return [0.0, 0.0, 0.0, -1.0];
     }
@@ -59,9 +190,6 @@ fn bounding_sphere(positions: &[Vec3], skinned: bool) -> [f32; 4] {
     let mut radius = 0.0f32;
     for p in positions {
         radius = radius.max((*p - center).length());
-    }
-    if skinned {
-        radius = (radius * 2.0).max(radius + 8.0);
     }
     [center.x, center.y, center.z, radius]
 }
@@ -309,7 +437,7 @@ impl PreparedMeshModel {
                 .chunks_exact(stride)
                 .map(Vec3::from_slice)
                 .collect();
-            let local_sphere = bounding_sphere(&positions, is_skinned);
+            let bounds = MeshBounds::new(&positions, &influences);
             Self {
                 rounded_stone: None,
                 stone_mask,
@@ -324,7 +452,7 @@ impl PreparedMeshModel {
                 positions,
                 influences: Arc::clone(&influences),
                 indices: Arc::from(index_data),
-                local_sphere,
+                bounds,
             }
         };
         let stone_tex_name = if !is_skinned

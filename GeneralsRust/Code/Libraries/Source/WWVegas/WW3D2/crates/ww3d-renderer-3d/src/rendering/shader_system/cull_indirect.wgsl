@@ -55,14 +55,15 @@ fn cs_cull(@builtin(global_invocation_id) gid: vec3<u32>) {
     var visible = true;
     if inst.local_sphere.w > 0.0 {
         let center = (inst.world * vec4<f32>(inst.local_sphere.xyz, 1.0)).xyz;
-        let max_scale = max(
-            length(inst.world[0].xyz),
-            max(length(inst.world[1].xyz), length(inst.world[2].xyz)),
-        );
-        let radius = inst.local_sphere.w * max_scale;
+        // Project the sphere on each clip plane in local space. This is
+        // conservative under shear as well as nonuniform scale, including
+        // inherited transforms on attached W3D children.
+        let basis = mat3x3f(inst.world[0].xyz, inst.world[1].xyz, inst.world[2].xyz);
         for (var p = 0u; p < 6u; p = p + 1u) {
             let plane = cull.planes[p];
-            if dot(plane.xyz, center) + plane.w < -radius {
+            let distance = dot(plane.xyz, center) + plane.w;
+            let axis = plane.xyz * basis;
+            if distance < 0. && distance * distance > inst.local_sphere.w * inst.local_sphere.w * dot(axis, axis) {
                 visible = false;
                 break;
             }
