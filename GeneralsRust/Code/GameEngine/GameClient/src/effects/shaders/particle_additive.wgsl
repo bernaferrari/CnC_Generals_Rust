@@ -261,19 +261,25 @@ fn fs_wave(input: VertexOutput) -> @location(0) vec4f {
 fn fs_combustion(input: VertexOutput) -> @location(0) vec4f {
     let p = input.tex_coord - 0.5;
     let phase = input.world_position;
-    let r2 = dot(p,p);
-    let falloff = 1.0 - smoothstep(0.0,0.22,r2);
-    let fold = sin(p.x*17.0 + phase.x*6.28 + phase.z*5.0)
-             * cos(p.y*13.0 + phase.y*6.28 - phase.z*3.0);
-    let uv = input.tex_coord + vec2f(-p.y,p.x)*(0.24*fold*falloff);
-    let tex = textureSample(particle_texture, particle_sampler, uv);
     let age = saturate(phase.z);
-    let roll = plume_noise(uv * 7.3 + phase.xy * 13.0 + vec2f(0., age * 2.8));
-    let heat = saturate(falloff * (1.16 + 0.27 * fold + 0.42 * roll) - age * 0.69);
-    let tint = mix(vec3f(0.93, 0.45, 0.18), vec3f(1.07, 1.16, 1.27), heat);
+    // Advect a coarse fold and a smaller incandescent seam through the
+    // same roll. Filter fine detail away as the footprint shrinks.
+    let flow = p * (5.8 - 1.7 * age) + phase.xy * 13.0 + vec2f(0., age * 2.8);
+    let roll = plume_noise(flow);
+    let bend = vec2f(-p.y, p.x) * roll;
+    let uv = input.tex_coord + bend * 0.24;
+    let tex = textureSample(particle_texture, particle_sampler, clamp(uv, vec2f(0.01), vec2f(0.99)));
+    let detail = flow.yx * 2.87 + bend * 5.2 + age * 1.6;
+    let rate = fwidth(detail);
+    let fold = plume_noise(detail) * (1.0 - smoothstep(0.22, 0.65, max(rate.x, rate.y)));
+    let r = length(p);
+    let edge = 1.0 - smoothstep(0.39, 0.50, r);
+    let depth = 1.0 - smoothstep(0.05, 0.45, r + 0.095 * roll + 0.046 * fold);
+    let heat = saturate(depth * (1.22 + 0.32 * fold) - 0.72 * age - 0.29 * roll);
+    let tint = mix(vec3f(0.84, 0.29, 0.09), vec3f(1.12, 1.16, 1.19), heat);
     let glow = luminous(input, tex, tint);
-    let shell = 1. - smoothstep(0.08, 0.24, r2 + 0.04 * roll + 0.018 * fold);
-    return vec4f(glow.rgb * shell * (0.48 + 0.52 * heat), glow.a * shell);
+    let shell = edge * depth;
+    return vec4f(glow.rgb * shell * (0.35 + 0.82 * heat), glow.a * shell);
 }
 
 // Thin glyphs, shells and confetti keep their silhouettes and UVs.

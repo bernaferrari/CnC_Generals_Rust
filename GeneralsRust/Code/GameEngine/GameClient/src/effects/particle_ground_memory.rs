@@ -224,6 +224,7 @@ impl ParticleRenderFrame {
                     let h = 5. + (self.uniforms.time * 11. + seed * 8.).sin() * 1.5;
                     let mut f = mark(h * 0.5, [5., h], [1.9, 0.68, 0.13], c.heat, 1.);
                     f.rotation = 0.;
+                    f.uv_rect[2] = self.uniforms.time * 1.6;
                     fire.push(f);
                 }
             }
@@ -284,33 +285,27 @@ impl ParticleRenderFrame {
                 fire.push(spark);
             }
             if c.rubble > 1. && c.water < 0.5 {
-                // Anchor the skirt at ground level. The same pile height
-                // that blocks a road controls the crown and its silhouette.
+                // The cell stores the pile top. Anchor the contact shadow
+                // and broken aggregate to the floor underneath the ruin.
+                let floor = 0.22 - c.rubble;
+                let mass = (c.rubble / 8.).min(1.);
+                let soil = Vec3::from(c.material.props().albedo);
+                let tint = soil.lerp(Vec3::new(0.30, 0.26, 0.21), 0.65);
                 film.push(mark(
-                    0.22 - c.rubble,
-                    [19., 16.],
-                    [0.21, 0.17, 0.14],
-                    c.rubble * 0.12,
+                    floor,
+                    [20., 16.],
+                    (tint * 0.55).to_array(),
+                    mass * 0.54,
                     0.,
                 ));
-                let count = if c.blocks_road() { 6 } else { 3 };
-                for i in 0..count {
-                    let angle = seed * std::f32::consts::TAU + i as f32 * 2.4;
-                    let offset = Vec2::from_angle(angle) * (i as f32 * 1.24);
-                    let span = (4. + c.rubble * 0.39) * (1. - i as f32 * 0.06);
-                    let value = 0.86 - i as f32 * 0.07;
-                    let mut rock = mark(
-                        -c.rubble * (0.1 + i as f32 * 0.14),
-                        [span, span * 0.8],
-                        [value, value * 0.92, value * 0.8],
-                        0.85,
-                        1.,
-                    );
-                    rock.position[0] += offset.x;
-                    rock.position[1] += offset.y;
-                    rock.rotation = angle;
-                    fragments.push(rock);
-                }
+                let span = 10. + 8. * mass;
+                fragments.push(mark(
+                    floor + 0.12,
+                    [span, span * (0.72 + 0.23 * seed)],
+                    (Vec3::splat(0.72) + tint).to_array(),
+                    mass * 0.82,
+                    0.,
+                ));
             }
             if c.charge > 0.08 {
                 film.push(mark(1., [1.5, 8. + seed * 6.], [0.51, 1.35, 2.3], c.charge.sqrt(), 1.));
@@ -343,15 +338,16 @@ impl ParticleRenderFrame {
                     p.amount * 0.9,
                     0.,
                 )),
-                Load::Falling(m, _) => {
-                    let mut piece =
-                        quad(0., [radius * 1.7, radius], m.props().albedo, p.amount, 1.);
-                    piece.rotation += p.age * (3. + radius);
-                    fragments.push(piece);
-                }
-                Load::Fragment(m) => {
-                    film.push(quad(0.25, [radius * 2., radius], m.props().albedo, p.amount, 0.))
-                }
+                // These loads are portions of the collapsing wall, already
+                // visible in the sinking model. Only draw what settles.
+                Load::Falling(..) => continue,
+                Load::Fragment(m) => fragments.push(quad(
+                    0.25,
+                    [radius * 2., radius],
+                    m.props().albedo,
+                    p.amount,
+                    0.,
+                )),
                 Load::Fuel => {
                     let load = (p.amount * 9.).min(1.);
                     film.push(quad(
@@ -365,6 +361,7 @@ impl ParticleRenderFrame {
                         let h = radius * (1.3 + 0.22 * (p.age * 12. + seed * 8.).sin());
                         let mut flame = quad(h * 0.46, [radius, h], [1.9, 0.71, 0.18], load, 1.);
                         flame.rotation = 0.;
+                        flame.uv_rect[2] = p.age * 1.6;
                         fire.push(flame);
                         let mut puff = quad(
                             h + radius,
@@ -380,10 +377,18 @@ impl ParticleRenderFrame {
             }
         }
         for (vertices, field) in [
-            (film, FieldShader::Classic),
+            // These instances carry phase, age and gain in uv_rect. A
+            // classic sprite would sample a slice of the atlas instead.
+            (
+                film,
+                FieldShader::Puff {
+                    motion: 0.,
+                    density: 1.,
+                },
+            ),
             (
                 fragments,
-                FieldShader::Fragment {
+                FieldShader::Grit {
                     motion: 0.,
                     density: 1.,
                 },
@@ -418,11 +423,15 @@ impl ParticleRenderFrame {
                 impact: None,
                 plume_base: None,
                 emits_heat: matches!(field, FieldShader::Flame { .. }),
-                shader_type: ParticleShaderType::Alpha,
+                shader_type: if matches!(field, FieldShader::Flame { .. }) {
+                    ParticleShaderType::Additive
+                } else {
+                    ParticleShaderType::Alpha
+                },
                 field,
                 verify_artwork: false,
-                texture_name: if matches!(field, FieldShader::Fragment { .. }) {
-                    "EXGenBit02.tga"
+                texture_name: if matches!(field, FieldShader::Grit { .. }) {
+                    "EXSmallDirtDebris.tga"
                 } else {
                     "EXSmokePuff.tga"
                 }
@@ -560,12 +569,11 @@ mod tests {
     }
 
     #[test]
-    fn collapse_debris_and_a_blocked_road_share_one_visible_fragment_batch() {
+    fn collapsing_wall_is_not_drawn_twice_and_rubble_lies_on_the_ground() {
         use generals_sim::environment::{
             landscape::Cell,
             transport::{Bed, Release, Transport},
         };
-        use glam::Vec3Swizzles;
         let mut front = frame(vec![]);
         let mut mirror = frame(vec![]);
         let mut falling = Transport::default();
@@ -596,14 +604,13 @@ mod tests {
             let batch = f
                 .batches
                 .iter()
-                .find(|b| b.texture_name == "EXGenBit02.tga")
+                .find(|b| b.texture_name == "EXSmallDirtDebris.tga")
                 .unwrap();
-            assert_eq!(batch.vertices.len(), 12);
-            assert!(batch.vertices[0].position[2] > 17.);
-            assert_eq!(
-                batch.vertices[6].position,
-                falling.patches()[0].at.xzy().to_array()
-            );
+            assert_eq!(batch.vertices.len(), 1);
+            let grit = batch.vertices[0];
+            assert_eq!(grit.billboard, 0.);
+            assert!((10.0..11.).contains(&grit.position[2]));
+            assert_eq!(f.particles_rendered, 2);
         }
     }
 
@@ -626,6 +633,19 @@ mod tests {
         front.add_surface_transport(Some(&mut mirror), &[patch; 3], &[], |_| true);
         assert_eq!((front.batches.len(), front.particles_rendered), (3, 9));
         assert_eq!(mirror.particles_rendered, 9);
+        for f in [&front, &mirror] {
+            assert!(
+                f.batches
+                    .iter()
+                    .all(|b| !matches!(b.field, FieldShader::Classic))
+            );
+            assert!(
+                f.batches
+                    .iter()
+                    .any(|b| matches!(b.field, FieldShader::Flame { .. })
+                        && b.shader_type == ParticleShaderType::Additive)
+            );
+        }
         assert_eq!(front.batches[0].vertices[0].position, [50., 70., 20.26]);
         let cells = [(Vec2::X, generals_sim::environment::landscape::Cell {
             water: 2., charge: 1., gas: 0.5, height: 12., ..Default::default()

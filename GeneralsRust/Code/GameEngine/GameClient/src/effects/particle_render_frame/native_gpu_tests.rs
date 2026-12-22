@@ -301,22 +301,7 @@ fn collapse_dust_vents_above_the_settling_skirt_on_native_gpu() {
         depth: depth_sink,
         opening: glam::Vec2::ZERO,
     };
-    let mut render_in_view = |height: f32, depth_sink: f32, clear: Color, view: [[f32; 4]; 4]| {
-        let uniforms = ParticleUniforms {
-            source_z_up: 1,
-            view_matrix: view,
-            projection_matrix: projection,
-            ..Default::default()
-        };
-        let mut frame =
-            ParticleRenderFrame::prepare_owned(&[], &uniforms, false, &mut |lo, _| lo);
-        frame.add_collapse_dust(
-            None,
-            &[source(height, depth_sink)],
-            |_| generals_sim::environment::EnvSample::default(),
-            0.,
-        );
-        assert!(!frame.batches.is_empty(), "the cloud batch is prepared");
+    let mut render_frame = |frame: &ParticleRenderFrame, clear: Color| {
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
@@ -337,7 +322,7 @@ fn collapse_dust_vents_above_the_settling_skirt_on_native_gpu() {
                 }),
                 ..Default::default()
             });
-            renderer.render_prepared_particles(&mut pass, &frame);
+            renderer.render_prepared_particles(&mut pass, frame);
         }
         let buffer = device.create_buffer(&BufferDescriptor {
             label: None,
@@ -361,6 +346,48 @@ fn collapse_dust_vents_above_the_settling_skirt_on_native_gpu() {
         device.poll(PollType::wait_indefinitely()).unwrap();
         rx.recv().unwrap().unwrap();
         buffer.slice(..).get_mapped_range().unwrap().to_vec()
+    };
+    // A top-down 60-unit patch covers 128 pixels. Its animation seed
+    // must not select a single atlas column and paint the quad corners.
+    let overhead = ParticleUniforms {
+        source_z_up: 1,
+        view_matrix: Mat4::look_at_rh(Vec3::Z * 90., Vec3::ZERO, Vec3::Y).to_cols_array_2d(),
+        projection_matrix: projection,
+        ..Default::default()
+    };
+    let mut stain = ParticleRenderFrame::prepare_owned(&[], &overhead, false, &mut |lo, _| lo);
+    let ground = generals_sim::environment::landscape::Cell {
+        fallout: 1.,
+        ..Default::default()
+    };
+    stain.add_surface_transport(None, &[], &[(glam::Vec2::ZERO, ground)], |_| true);
+    let mark = &mut stain.batches[0].vertices[0];
+    mark.size = [60.; 2];
+    mark.rotation = 0.;
+    let image = render_frame(&stain, Color::BLACK);
+    let red = |x: usize, y: usize| image[(y * 256 + x) * 4];
+    assert!(red(128, 128) > 15, "the stain must still be visible");
+    for x in [73, 182] {
+        for y in [73, 182] {
+            assert_eq!(red(x, y), 0, "visible corner at {x}, {y}");
+        }
+    }
+    let mut render_in_view = |height: f32, depth_sink: f32, clear: Color, view: [[f32; 4]; 4]| {
+        let uniforms = ParticleUniforms {
+            source_z_up: 1,
+            view_matrix: view,
+            projection_matrix: projection,
+            ..Default::default()
+        };
+        let mut frame = ParticleRenderFrame::prepare_owned(&[], &uniforms, false, &mut |lo, _| lo);
+        frame.add_collapse_dust(
+            None,
+            &[source(height, depth_sink)],
+            |_| generals_sim::environment::EnvSample::default(),
+            0.,
+        );
+        assert!(!frame.batches.is_empty(), "the cloud batch is prepared");
+        render_frame(&frame, clear)
     };
     // Same cloud, same age: one mid-sink with surviving storeys, one settled.
     let black = Color::BLACK;

@@ -129,8 +129,8 @@ impl Transport {
         self.scatter(event, bed, None);
     }
 
-    /// A facade ejects pieces from the impact, using the same bounded
-    /// transport pool as ordinary fragments, floating fuel and crests.
+    /// Partition the unsupported wall into descending loads. A vertical
+    /// collapse has no horizontal launch impulse. Only the spill spreads radially.
     pub fn collapse(&mut self, event: Release, bed: Bed, speed: f32) {
         if speed.is_finite() && speed > 0. {
             self.scatter(event, bed, Some(speed.min(48.)));
@@ -167,10 +167,15 @@ impl Transport {
                 age: 0.,
             };
             if let Some(speed) = fall {
+                // The world already placed the leading edge at impact.
+                // The rest of the facade falls behind it, with only a
+                // small carry along the direction of structural failure.
+                let layer = (i as f32 + 0.5) / 6.;
+                let drop = (r * (0.08 + 0.26 * layer)).clamp(1., 10.);
                 self.put(Patch {
-                    at: at + Vec3::Y * (r * 0.15).clamp(1., 6.),
-                    velocity: (ray + bias * 0.75) * speed * 0.52,
-                    load: Load::Falling(event.material, speed * (0.19 + 0.05 * (i % 3) as f32)),
+                    at: at + Vec3::Y * drop,
+                    velocity: bias * speed * (0.035 + 0.075 * layer),
+                    load: Load::Falling(event.material, -speed * (0.36 - 0.22 * layer)),
                     ..p
                 });
             } else {
@@ -225,10 +230,10 @@ impl Transport {
                         field.wave(xy, p.velocity * (p.amount * 0.07));
                     }
                     Load::Falling(m, vy) => {
-                        // Sample the same gust as surface transport. Limit a
-                        // step to less than half a terrain cell, even in a gale.
-                        p.velocity =
-                            (p.velocity + sample.gust * 0.08 + wind * 0.015).clamp_length_max(65.);
+                        // Wind carries the dust. The coarse load only
+                        // deflects slightly in a strong passing gust.
+                        let response = 0.006 / m.props().density.max(1.);
+                        p.velocity = (p.velocity + sample.gust * response).clamp_length_max(8.);
                         let next = xy + p.velocity * STEP;
                         let mut end =
                             Vec3::new(next.x, p.at.y + (vy - 4.905 * STEP) * STEP, next.y);
@@ -375,7 +380,7 @@ mod tests {
         }
     }
     #[test]
-    fn collapse_flies_stops_at_walls_and_lands_on_the_actual_surface() {
+    fn facade_descends_stops_at_walls_and_lands_on_the_actual_surface() {
         let mut field = Ground::default();
         let mut t = Transport::default();
         let land = |_: Vec2| Bed {
@@ -384,6 +389,7 @@ mod tests {
         };
         let mut event = release(Material::Metal);
         event.direction = Vec2::X;
+        event.at.x = 111.;
         event.fuel = 0.;
         t.collapse(event, land(Vec2::ZERO), 32.);
         let step = |t: &mut Transport, field: &mut Ground| {
@@ -397,22 +403,18 @@ mod tests {
                 |_| 0.,
             );
         };
+        let initial = t.patches().to_vec();
         step(&mut t, &mut field);
         assert!(field.is_empty() && t.valid());
-        assert!(
-            t.patches()
-                .iter()
-                .any(|p| p.at.x > event.at.x && p.at.y > 28.)
-        );
+        for (old, new) in initial.iter().zip(t.patches()) {
+            assert!(old.at.y > new.at.y && new.at.x < 112.);
+        }
+        assert!(t.patches().iter().any(|p| p.at.x > event.at.x));
         for _ in 0..45 {
             step(&mut t, &mut field);
         }
         assert!(t.patches().is_empty());
-        assert!(
-            field
-                .iter()
-                .any(|(p, c)| p.x > event.at.x && c.conductor > 0.)
-        );
+        assert!(field.iter().any(|(p, c)| p.x == 104. && c.conductor > 0.));
         assert!(
             field
                 .iter()
@@ -425,6 +427,7 @@ mod tests {
         let mut t = Transport::default();
         for m in [Material::Metal, Material::Wood] {
             let mut event = release(m);
+            event.direction = Vec2::X;
             event.fuel = 0.;
             t.collapse(
                 event,

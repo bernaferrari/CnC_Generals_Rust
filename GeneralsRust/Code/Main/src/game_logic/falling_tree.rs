@@ -31,6 +31,10 @@ fn swap(p: Vec3) -> Vec3 {
     Vec3::new(p.x, p.z, p.y)
 }
 
+pub(super) fn hinge_speed(load: f32) -> Option<f32> {
+    (load >= 1.).then(|| (0.28 * load.sqrt()).min(0.95))
+}
+
 pub(super) struct Sweep {
     source: Option<ObjectId>,
     body: PhysicalProfile,
@@ -192,11 +196,115 @@ impl Sweep {
 }
 
 impl GameLogic {
+    /// The wave carries velocity. Compare its kinetic energy per unit
+    /// of moving air against the same root strength as a direct hit.
+    fn wind_load(wind: Vec3, body: &PhysicalProfile) -> f32 {
+        // A taller canopy applies its force higher up the trunk. The
+        // material profile already accounts for the increase in bulk.
+        let leverage = (body.height / 10.).clamp(0.6, 4.);
+        wind.length_squared() * leverage / (4. * body.resistance())
+    }
+
+    fn load_canopies(
+        &mut self,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        let mut ids = Vec::new();
+        let fronts = self.atmosphere.fronts();
+        for (index, front) in fronts.iter().enumerate() {
+            let radius = front.radius.min(front.reach());
+            if radius <= 0. {
+                continue;
+            }
+            #[cfg(feature = "game_client")]
+            if let Some(terrain) = effects
+                .terrain
+                .as_deref_mut()
+                .and_then(|t| t.track_terrain())
+            {
+                use game_client::terrain::tree_buffer::CrownLoad;
+                terrain.tree_buffer_mut().apply_crown_load(
+                    swap(front.origin),
+                    radius,
+                    |location, crown, rigid| {
+                        let at = swap(location) + Vec3::Y * crown;
+                        // Overlapping buckets can visit a tree more than once.
+                        // Only its first shell samples the combined field.
+                        if !front.contains_distance_squared(at.distance_squared(front.origin))
+                            || fronts[..index]
+                                .iter()
+                                .any(|f| f.contains_distance_squared(at.distance_squared(f.origin)))
+                        {
+                            return None;
+                        }
+                        let wind = self.pressure_at(at, None).with_y(0.);
+                        if wind.length_squared() < 1. {
+                            return None;
+                        }
+                        let direction = swap(wind).normalize();
+                        // Flexible stems shed load as they bend. It takes twice
+                        // the wind speed to flatten them at the same crown size.
+                        let load = Self::wind_load(wind, &terrain_profile(crown))
+                            * if rigid { 1. } else { 0.25 };
+                        Some(match hinge_speed(load) {
+                            Some(speed) => CrownLoad::Topple { direction, speed },
+                            None => CrownLoad::Bend(direction.truncate() * load.sqrt()),
+                        })
+                    },
+                );
+            }
+            let pad = Vec3::splat(radius);
+            self.partition_manager.visit_distinct_sweep_candidates(
+                front.origin - pad,
+                front.origin + pad,
+                |raw| {
+                    if self
+                        .objects
+                        .get(&ObjectId(raw))
+                        .is_some_and(|o| o.is_kind_of(KindOf::Shrubbery))
+                    {
+                        ids.push(ObjectId(raw));
+                    }
+                },
+            );
+        }
+        ids.sort_unstable_by_key(|id| id.0);
+        ids.dedup();
+        for id in ids {
+            let Some(tree) = self.objects.get(&id) else {
+                continue;
+            };
+            if !tree.is_alive()
+                || tree.status.destroyed
+                || tree.contained_by.is_some()
+                || tree.is_kind_of(KindOf::Structure)
+                || tree.is_kind_of(KindOf::Vehicle)
+                || tree
+                    .topple_data
+                    .as_ref()
+                    .is_some_and(|t| !t.is_able_to_be_toppled())
+            {
+                continue;
+            }
+            let root = tree.get_position();
+            let body = tree.physical_profile(self.ground_surface.as_ref(), self.frame);
+            let at = root + Vec3::Y * (body.height * 0.5);
+            let wind = self.pressure_at(at, Some(id)).with_y(0.);
+            if let Some(speed) = hinge_speed(Self::wind_load(wind, &body)) {
+                self.topple_away_from_with_effects(id, root - wind, speed, effects)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn resolve_tree_falls(
         &mut self,
         mut falls: Vec<Sweep>,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
+        if !self.atmosphere.fronts().is_empty() {
+            self.load_canopies(effects)?;
+        }
         #[cfg(feature = "game_client")]
         if let Some(terrain) = effects
             .terrain
@@ -361,6 +469,153 @@ mod tests {
         assert!(w.objects[&first].presentation_topple_lean_radians() > 1.4);
         assert!(health(&w, hidden) < 100.);
         assert_eq!(hits, 1);
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn travelling_pressure_loads_both_kinds_of_tree_at_the_crown() {
+        use game_client::terrain::{TreeModuleData, TreeRegion2D, TreeSphere, W3DToppleState};
+        let mut w = world(MotionRules::Enhanced);
+        let open = spawn(&mut w, "Tree", Vec3::Z * 32.);
+        spawn(&mut w, "Shelter", -Vec3::X * 16.);
+        w.update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
+        let mut visual = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
+        let trees = visual.tree_buffer_mut();
+        trees.set_bounds(TreeRegion2D::new(glam::Vec2::ZERO, glam::Vec2::splat(500.)));
+        for (i, x) in [32., -32., 120.].into_iter().enumerate() {
+            trees
+                .add_tree(
+                    i as u32 + 100,
+                    swap(CENTER) + Vec3::X * x,
+                    1.,
+                    0.,
+                    0.,
+                    TreeModuleData {
+                        model_name: "Pine".into(),
+                        texture_name: "PineT".into(),
+                        do_topple: true,
+                        ..Default::default()
+                    },
+                    TreeSphere {
+                        center: Vec3::ZERO,
+                        radius: 5.,
+                    },
+                )
+                .unwrap();
+        }
+        w.atmosphere.release_pressure(CENTER, 0, 28., 32., false);
+        for tick in 1..=7 {
+            w.frame = tick;
+            w.advance_atmosphere(tick, 0.);
+            w.resolve_tree_falls(
+                vec![],
+                &mut ScriptPresentationEffects {
+                    terrain: Some(&mut visual),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let trees = visual.tree_buffer_mut().trees();
+            if tick < 3 {
+                assert_eq!(trees[0].topple_state, W3DToppleState::Upright);
+            }
+            assert_eq!(trees[1].topple_state, W3DToppleState::Upright);
+            assert_eq!(trees[2].topple_state, W3DToppleState::Upright);
+        }
+        let trees = visual.tree_buffer_mut().trees();
+        assert_eq!(trees[0].topple_state, W3DToppleState::Falling);
+        assert!(trees[0].topple_direction.x > 0.99);
+        assert!(trees[1].push_aside_cos < 0. && trees[1].push_aside_delta > 0.);
+        assert_eq!(trees[2].push_aside_delta, 0.);
+        assert!(
+            w.objects[&open]
+                .topple_data
+                .as_ref()
+                .is_some_and(|t| t.dir_y > 0.99)
+        );
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn low_brush_recovers_from_wind_but_flattens_under_the_neutron_front() {
+        use game_client::terrain::{TreeModuleData, TreeRegion2D, TreeSphere, W3DToppleState};
+        let mut w = world(MotionRules::Enhanced);
+        let mut visual = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
+        let trees = visual.tree_buffer_mut();
+        trees.set_bounds(TreeRegion2D::new(glam::Vec2::ZERO, glam::Vec2::splat(500.)));
+        trees
+            .add_tree(
+                200,
+                swap(CENTER + Vec3::X * 32.),
+                1.,
+                0.,
+                0.,
+                TreeModuleData {
+                    model_name: "Brush".into(),
+                    texture_name: "BrushT".into(),
+                    do_topple: false,
+                    ..Default::default()
+                },
+                TreeSphere {
+                    center: Vec3::ZERO,
+                    radius: 3.,
+                },
+            )
+            .unwrap();
+        w.atmosphere.release_pressure(CENTER, 0, 28., 12., false);
+        let mut bent = false;
+        for tick in 1..=60 {
+            w.frame = tick;
+            if tick == 24 {
+                let brush = &visual.tree_buffer_mut().trees()[0];
+                assert!(bent);
+                assert_eq!(brush.topple_state, W3DToppleState::Upright);
+                assert_eq!(brush.push_aside, 0.);
+                w.atmosphere.release_pressure(CENTER, 0, 210., 55., true);
+            }
+            w.advance_atmosphere(tick, 0.);
+            w.resolve_tree_falls(
+                vec![],
+                &mut ScriptPresentationEffects {
+                    terrain: Some(&mut visual),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let trees = visual.tree_buffer_mut();
+            if tick < 24 {
+                trees.tick_cpu(false, |_| game_client::terrain::TreeShroudStatus::Clear);
+            }
+            bent |= trees.trees()[0].push_aside > 0.;
+        }
+        let brush = &visual.tree_buffer_mut().trees()[0];
+        assert_eq!(brush.topple_state, W3DToppleState::Down);
+        assert!(brush.topple_direction.x > 0.99);
+    }
+
+    #[test]
+    fn simultaneous_fronts_cancel_before_the_trunk_yields() {
+        let mut w = world(MotionRules::Enhanced);
+        let id = spawn(&mut w, "Tree", Vec3::ZERO);
+        w.update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
+        for x in [-32., 32.] {
+            w.atmosphere
+                .release_pressure(CENTER + Vec3::X * x, 0, 28., 55., false);
+        }
+        for tick in 1..=7 {
+            w.frame = tick;
+            w.advance_atmosphere(tick, 0.);
+            w.resolve_tree_falls(vec![], &mut Default::default())
+                .unwrap();
+            assert!(
+                w.objects[&id]
+                    .topple_data
+                    .as_ref()
+                    .is_none_or(|t| t.is_able_to_be_toppled())
+            );
+        }
     }
 
     #[cfg(feature = "game_client")]

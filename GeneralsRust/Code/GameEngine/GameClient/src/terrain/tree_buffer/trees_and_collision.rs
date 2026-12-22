@@ -1,3 +1,9 @@
+/// Horizontal deflection (in fractions of the authored sway) or a hinge impulse.
+pub enum CrownLoad {
+    Bend(Vec2),
+    Topple { direction: Vec3, speed: f32 },
+}
+
 impl W3DTreeBuffer {
     pub fn clear_all_trees(&mut self) {
         self.casters.changed();
@@ -77,9 +83,15 @@ impl W3DTreeBuffer {
         }
 
         let tree_type = self.tree_type_for(&data)
-            .or_else(|| self.add_tree_type(data.clone(), base_bounds))?;
+            .or_else(|| self.add_tree_type(data, base_bounds))?;
         self.add_tree_instance(
-            drawable_id, location, scale, angle, random_scale_amount, tree_type, &data, rng,
+            drawable_id,
+            location,
+            scale,
+            angle,
+            random_scale_amount,
+            tree_type,
+            rng,
         )
     }
 
@@ -111,7 +123,7 @@ impl W3DTreeBuffer {
                 center: offset + sphere.center,
                 radius: sphere.radius,
             };
-            let index = self.add_tree_type(data.clone(), bounds)?;
+            let index = self.add_tree_type(data, bounds)?;
             let tree_type = &mut self.tree_types[index];
             tree_type.mesh = Some(mesh);
             tree_type.offset = offset;
@@ -125,7 +137,7 @@ impl W3DTreeBuffer {
             first.mesh.as_ref()?;
             0
         };
-        self.add_tree_instance(drawable_id, location, scale, angle, 0.0, tree_type, &data, rng)
+        self.add_tree_instance(drawable_id, location, scale, angle, 0.0, tree_type, rng)
     }
 
     fn tree_type_for(&self, data: &TreeModuleData) -> Option<usize> {
@@ -152,7 +164,6 @@ impl W3DTreeBuffer {
         angle: f32,
         random_scale_amount: f32,
         tree_type: usize,
-        data: &TreeModuleData,
         rng: &mut impl TreeRandom,
     ) -> Option<usize> {
         let random_scale = rng.real_range(1.0 - random_scale_amount, 1.0 + random_scale_amount);
@@ -183,12 +194,11 @@ impl W3DTreeBuffer {
         };
         entry.bounds = self.scaled_bounds(tree_type, location, entry.scale);
 
-        if data.frames_to_move_outward > 2 || data.do_topple {
-            let bucket = self.get_partition_bucket(location) as usize;
-            entry.next_in_partition = self.area_partition[bucket];
-            self.area_partition[bucket] = self.trees.len() as i16;
-        }
-
+        // Rooted brush also receives wind. Keep the original unit-collision
+        // filter at the point where a moving vehicle visits this bucket.
+        let bucket = self.get_partition_bucket(location) as usize;
+        entry.next_in_partition = self.area_partition[bucket];
+        self.area_partition[bucket] = self.trees.len() as i16;
         self.trees.push(entry);
         self.anything_changed = true;
         Some(self.trees.len() - 1)
@@ -421,6 +431,10 @@ impl W3DTreeBuffer {
             if tree.tree_type < 0 || tree.topple_state != W3DToppleState::Upright {
                 continue;
             }
+            let data = &self.tree_types[tree.tree_type as usize].data;
+            if data.frames_to_move_outward <= 2 && !data.do_topple {
+                continue;
+            }
             let offset = tree.location - cursor.start;
             let t = (offset.dot(cursor.travel) * cursor.inverse_length_sq).clamp(0.0, 1.0);
             let closest = cursor.start + cursor.travel * t;
@@ -477,6 +491,27 @@ impl W3DTreeBuffer {
         radius: f32,
         mut speed_at: impl FnMut(Vec3, f32) -> Option<f32>,
     ) {
+        self.apply_crown_load(origin, radius, |location, crown, can_topple| {
+            if !can_topple {
+                return None;
+            }
+            let speed = speed_at(location, crown)?;
+            let away = (location - origin).with_z(0.);
+            let direction = if away.length_squared() > 1e-6 {
+                away
+            } else {
+                Vec3::X
+            };
+            Some(CrownLoad::Topple { direction, speed })
+        });
+    }
+
+    pub fn apply_crown_load(
+        &mut self,
+        origin: Vec3,
+        radius: f32,
+        mut load_at: impl FnMut(Vec3, f32, bool) -> Option<CrownLoad>,
+    ) {
         if self.trees.is_empty() || !origin.is_finite() || !radius.is_finite() || radius <= 0. {
             return;
         }
@@ -493,14 +528,37 @@ impl W3DTreeBuffer {
                     link = tree.next_in_partition;
                     let away = (tree.location - origin).with_z(0.);
                     if tree.tree_type < 0 || tree.topple_state != W3DToppleState::Upright
-                        || !self.tree_types[tree.tree_type as usize].data.do_topple
                         || away.length_squared() >= radius * radius
                     {
                         continue;
                     }
-                    if let Some(speed) = speed_at(tree.location, tree.bounds.radius) {
-                        let direction = if away.length_squared() > 1e-6 { away } else { Vec3::X };
-                        self.apply_toppling_force_by_index(index, direction, speed, W3D_TOPPLE_OPTIONS_NONE);
+                    let data = &self.tree_types[tree.tree_type as usize].data;
+                    let Some(load) = load_at(tree.location, tree.bounds.radius, data.do_topple)
+                    else {
+                        continue;
+                    };
+                    let bend = match load {
+                        CrownLoad::Topple { direction, speed } => {
+                            let options = if data.do_topple {
+                                W3D_TOPPLE_OPTIONS_NONE
+                            } else {
+                                W3D_TOPPLE_OPTIONS_NO_BOUNCE | W3D_TOPPLE_OPTIONS_NO_FX
+                            };
+                            self.apply_toppling_force_by_index(index, direction, speed, options);
+                            continue;
+                        }
+                        CrownLoad::Bend(bend) => bend,
+                    };
+                    if tree.push_aside_delta == 0. {
+                        let tree = &mut self.trees[index];
+                        // Wind bends the tip at most a fifth of the trunk height.
+                        let bend = bend.clamp_length_max(1.) * 0.2;
+                        tree.push_aside_source = u32::MAX;
+                        tree.push_aside_cos = bend.x;
+                        tree.push_aside_sin = bend.y;
+                        tree.push_aside_delta = 1. / data.frames_to_move_outward.max(3) as f32;
+                        self.motion_trees.insert(index);
+                        self.any_push_changed = true;
                     }
                 }
             }

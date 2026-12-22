@@ -97,7 +97,7 @@ impl<'a> AreaDamage<'a> {
         let exposed = load * world.blast_exposure_at(
             self.position, *radius, root, body.height, id, *shooter_id,
         );
-        (exposed >= 1.).then(|| (0.28 * exposed.sqrt()).min(0.95))
+        crate::game_logic::falling_tree::hinge_speed(exposed)
     }
 
     /// Freeze candidate distances in this world's current HashMap encounter order.

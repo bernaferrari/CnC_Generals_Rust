@@ -46,7 +46,11 @@ impl W3DTreeBuffer {
                 if (frame ^ index as u32) & 7 != 0 { return true; }
                 tree.angular_velocity = tree.angular_acceleration.max(0.002);
             }
-            if tree.options & LANDED == 0 && tree.angular_velocity > 0. {
+            // Flexible brush folds without becoming a rigid striking log.
+            if tree.options & LANDED == 0
+                && tree.angular_velocity > 0.
+                && self.tree_types[tree.tree_type as usize].data.do_topple
+            {
                 if let Some(angle) = sweep(tree) {
                     let delta = angle - tree.angular_accumulation;
                     if !braced || delta.abs() > 1e-5 {
@@ -373,8 +377,13 @@ impl W3DTreeBuffer {
                     self.trees[index].push_aside += self.trees[index].push_aside_delta;
                     let data = &self.tree_types[tree_type as usize].data;
                     if self.trees[index].push_aside >= 1.0 {
+                        let min_frames = if self.trees[index].push_aside_source == u32::MAX {
+                            6
+                        } else {
+                            1
+                        };
                         self.trees[index].push_aside_delta =
-                            -1.0 / data.frames_to_move_inward.max(1) as f32;
+                            -1.0 / data.frames_to_move_inward.max(min_frames) as f32;
                     } else if self.trees[index].push_aside <= 0.0 {
                         self.motion_trees.remove(&index);
                         self.trees[index].push_aside_delta = 0.0;
@@ -538,7 +547,6 @@ impl W3DTreeBuffer {
             }) else {
                 continue;
             };
-            let data = self.tree_types[tree_type].data.clone();
             // C++ xfer reads the saved sine/cosine but calls addTree with
             // yaw and random scale fixed at zero. Both client RNG calls remain.
             let Some(index) = self.add_tree_instance(
@@ -548,7 +556,6 @@ impl W3DTreeBuffer {
                 0.0,
                 0.0,
                 tree_type,
-                &data,
                 rng,
             ) else {
                 continue;

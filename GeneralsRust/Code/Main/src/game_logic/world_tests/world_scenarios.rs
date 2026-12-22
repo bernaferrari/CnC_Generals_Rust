@@ -657,16 +657,25 @@ fn world_scenarios_vertical_collapse_emits_once_and_resumes_moving_debris_after_
             .iter()
             .all(|p| matches!(p.load, Load::Falling(_, _)))
     );
+    let highest = live
+        .landscape
+        .transport
+        .patches()
+        .iter()
+        .map(|p| p.at.y)
+        .fold(f32::MIN, f32::max);
     for _ in 0..6 {
         live.update();
     }
-    assert!(
-        live.landscape
-            .transport
-            .patches()
-            .iter()
-            .any(|p| (p.at - CENTER).with_y(0.).length() > 1.)
-    );
+    let pieces = live.landscape.transport.patches();
+    assert!(!pieces.is_empty());
+    for piece in pieces {
+        assert!(piece.at.y < highest);
+        assert!(
+            (piece.at - CENTER).with_y(0.).length() < 0.25,
+            "vertical fall launched a chunk"
+        );
+    }
     let mut restored = save_and_reload(&live);
     for _ in 0..120 {
         assert_eq!(live.landscape, restored.landscape);

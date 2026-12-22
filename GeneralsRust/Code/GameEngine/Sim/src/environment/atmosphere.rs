@@ -138,22 +138,35 @@ impl PressureFront {
         self.valid()
     }
 
+    fn width(self) -> f32 {
+        if self.nuclear { 9. } else { 14. }
+    }
+
+    /// Broad-phase users can reject the quiet interior without evaluating
+    /// all the other fronts or casting a cover ray.
+    pub fn contains_distance_squared(self, d2: f32) -> bool {
+        d2 <= self.radius.min(self.reach()).powi(2)
+            && d2 >= (self.radius - 4. * self.width()).max(0.).powi(2)
+    }
+
     /// The pressure crest is followed by a weaker return flow. Evaluate
     /// squared distance first. Nothing outside the shell needs a cover ray.
     fn sample(self, at: Vec3) -> Vec3 {
         let delta = at - self.origin;
         let d2 = delta.length_squared();
-        let reach = self.reach();
-        let width = if self.nuclear { 9. } else { 14. };
-        if d2 > self.radius.min(reach).powi(2) || d2 < (self.radius - 4. * width).max(0.).powi(2) {
+        if !self.contains_distance_squared(d2) {
             return Vec3::ZERO;
         }
         let d = d2.sqrt();
-        let phase = (self.radius - d) / width;
+        let reach = self.reach();
+        let phase = (self.radius - d) / self.width();
         let crest = (1. - (phase - 1.).abs()).max(0.);
         let suction = (1. - (phase - 3.).abs()).max(0.);
         let envelope = (1. - (d / reach).powi(2)).max(0.);
-        let impulse = (crest - 0.32 * suction) * envelope * self.strength;
+        // Beyond the blast core the same energy spreads across a growing
+        // wavefront. Speed falls as 1/r, so distant receivers still feel a gust.
+        let spreading = self.core / self.core.max(d);
+        let impulse = (crest - 0.32 * suction) * envelope * spreading * self.strength;
         (delta + Vec3::Y * (self.core * 0.08)).normalize_or_zero() * impulse
     }
 }
@@ -595,6 +608,21 @@ mod tests {
         assert_eq!(distant.velocity, Vec3::ZERO);
         assert!(air.parcels().iter().all(|p| p.vapor == 1.));
     }
+    #[test]
+    fn doubling_distance_outside_the_core_more_than_halves_peak_wind() {
+        let mut air = Atmosphere::default();
+        air.release_pressure(Vec3::ZERO, 1, 28., 55., false);
+        let mut peaks = [0_f32; 2];
+        for _ in 0..12 {
+            air.advance_pressure(|_, _| 1.);
+            for (peak, distance) in peaks.iter_mut().zip([28., 56.]) {
+                *peak = peak.max(air.pressure_at(Vec3::X * distance, |_| 1.).length());
+            }
+        }
+        assert!(peaks[0] > 45.);
+        assert!(peaks[1] > 0. && peaks[1] < peaks[0] * 0.5);
+    }
+
     #[test]
     fn pressure_crosses_dry_air_then_reverses_and_dies_without_a_residue() {
         let mut air = Atmosphere::default();

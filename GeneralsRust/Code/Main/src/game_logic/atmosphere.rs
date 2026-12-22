@@ -447,6 +447,19 @@ impl GameLogic {
         pressure
     }
 
+    pub(super) fn pressure_at(&self, p: Vec3, receiver: Option<ObjectId>) -> Vec3 {
+        self.atmosphere.pressure_at(p, |front| {
+            self.blast_exposure_at(
+                front.origin,
+                front.reach(),
+                p,
+                0.,
+                receiver,
+                ObjectId(front.owner),
+            )
+        })
+    }
+
     /// Sample a flying receiver without using the combat target mask.
     /// This contribution enters the same force integrator as other airflow.
     pub(super) fn pressure_on_aircraft(&self, o: &Object, floor: f32) -> Vec3 {
@@ -461,16 +474,7 @@ impl GameLogic {
             Some(Coupling::Wing) => 0.78,
             _ => return Vec3::ZERO,
         };
-        let wave = self.atmosphere.pressure_at(p, |front| {
-            self.blast_exposure_at(
-                front.origin,
-                front.reach(),
-                p,
-                0.,
-                Some(o.id),
-                ObjectId(front.owner),
-            )
-        });
+        let wave = self.pressure_at(p, Some(o.id));
         // Bound the response after vector addition. Cargo damps the upset.
         let inertia = o.physics_get_mass().max(1.).sqrt().clamp(1., 4.);
         wave * (0.006 * clearance * coupling / inertia)

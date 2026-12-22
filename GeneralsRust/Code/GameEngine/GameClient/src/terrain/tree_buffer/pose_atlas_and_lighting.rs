@@ -31,7 +31,12 @@ fn tree_vertex_pose(
             // into the snow. The root stays pinned, including during rebound.
             let flex = contact * crown;
             let cushion = (tree.bounds.radius * 0.072).clamp(0.18, 1.6);
-            let settled = cushion + dz.max(0.) * 0.70;
+            // A shrub compresses against the ground instead of resting on a trunk.
+            let settled = if tree_type.data.do_topple {
+                cushion + dz.max(0.) * 0.70
+            } else {
+                cushion + dz.max(0.) * 0.22
+            };
             let fold = (-dz).max(0.) * 0.48 + dz.max(0.) * 0.14;
             location -= tree.topple_direction * (fold * flex);
             location.z += (settled - dz) * flex;
