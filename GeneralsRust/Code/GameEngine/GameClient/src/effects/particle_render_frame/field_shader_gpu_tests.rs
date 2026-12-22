@@ -169,6 +169,11 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             _ => "EXPuddle.tga",
         }.into();
         match name {
+            // The retail collapse templates run through their full lifetime.
+            // The default WeaponExplosion priority cools much sooner.
+            "StructureCollapseFinalExplosion" | "StructureCollapseBurstExplosion" => {
+                template.info_mut().priority = ParticlePriorityType::DeathExplosion;
+            }
             "TankStruckDebris" => {
                 template.info_mut().start_size.min = 10.;
                 template.info_mut().start_size.max = 10.;
@@ -359,8 +364,9 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         assert_ne!(cloud, stock);
         assert_eq!(cloud, draw(60, FieldShader::Auto, "SmokeSmall"));
         assert_ne!(cloud, draw(20, FieldShader::Auto, "SmokeSmall"));
-        let original = draw(80, FieldShader::Classic, "Explosion");
-        let impact = draw(80, FieldShader::Auto, "Explosion");
+        // Compare at tick 2 of the 18-tick hot interval and after cooling.
+        let original = draw(88, FieldShader::Classic, "Explosion");
+        let impact = draw(88, FieldShader::Auto, "Explosion");
         let cooling = draw(15, FieldShader::Auto, "Explosion");
         let core_light = |pixels: &[u8]| -> u32 {
             pixels.chunks_exact(4).enumerate()
@@ -370,9 +376,9 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         };
         assert!(core_light(&impact) > core_light(&original));
         assert!(core_light(&impact) > core_light(&cooling));
-        assert_eq!(impact, draw(80, FieldShader::Auto, "Explosion"));
+        assert_eq!(impact, draw(88, FieldShader::Auto, "Explosion"));
         sources.set(5);
-        let volley = draw(80, FieldShader::Auto, "Explosion");
+        let volley = draw(88, FieldShader::Auto, "Explosion");
         sources.set(1);
         let area = |pixels: &[u8]| pixels.chunks_exact(4).filter(|p| p[0] > 28).count();
         assert!(area(&volley) > area(&impact));

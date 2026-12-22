@@ -475,6 +475,9 @@ fn explosion_fireball_cools_gradually_and_dissipates_before_dying() {
         let mut template = ParticleSystemTemplate::new("Explosion".into());
         template.field_shader = style;
         let info = template.info_mut();
+        info.priority = ParticlePriorityType::WeaponExplosion;
+        info.start_size.min = 1.;
+        info.start_size.max = 1.;
         info.particle_type = ParticleType::Particle;
         info.shader_type = ParticleShaderType::Additive;
         info.particle_type_name = "EXexplo03.tga".into();
@@ -532,7 +535,9 @@ fn explosion_fireball_cools_gradually_and_dissipates_before_dying() {
         ).unwrap();
     }
     let mut frames = Vec::new();
-    for remaining in [95u32, 75, 55, 35, 15, 3] {
+    // Retail Explosion lives 100 ticks, but its size-1 ignition burns for
+    // 18. Sample that actual interval, then check the late particle too.
+    for remaining in [99u32, 96, 92, 88, 85, 82, 3] {
         let pixels = render(remaining, FieldShader::Auto);
         image::save_buffer(
             directory.join(format!("explosion-life-{remaining}.png")),
@@ -540,8 +545,8 @@ fn explosion_fireball_cools_gradually_and_dissipates_before_dying() {
         ).unwrap();
         frames.push((remaining, pixels));
     }
-    let classic = render(75, FieldShader::Classic);
-    image::save_buffer(directory.join("explosion-life-75-classic.png"), &classic, 256, 256, image::ColorType::Rgba8).unwrap();
+    let classic = render(96, FieldShader::Classic);
+    image::save_buffer(directory.join("explosion-life-96-classic.png"), &classic, 256, 256, image::ColorType::Rgba8).unwrap();
 
     // Cooling is gradual and monotonic: once the flash settles, the fireball
     // never rebrightens and never pops. Mid-life keeps a sustained rolling
@@ -606,7 +611,7 @@ fn explosion_fireball_cools_gradually_and_dissipates_before_dying() {
     );
     // Classic keeps the stock flat sprite: it neither cools nor dissipates
     // through the field shader, so its mid-life frame stays byte-stable.
-    assert_eq!(classic, render(75, FieldShader::Classic));
+    assert_eq!(classic, render(96, FieldShader::Classic));
     assert_ne!(classic, frames[1].1);
 }
 
