@@ -89,6 +89,7 @@ impl MeadowCompute {
 
 pub struct PreparedGround {
     visible: Vec<ChunkId>,
+    meadow: Vec<ChunkId>,
     blades: bool,
 }
 
@@ -99,16 +100,27 @@ impl TerrainVisualImpl {
             .terrain_uniforms_uploaded
             .as_ref()
             .map(|u| Mat4::from_cols_array_2d(&u.view_proj));
+        let detail = self.meadow_pipeline.is_some() && self.surface_detail_enabled();
+        let mut meadow = Vec::new();
         visible.retain(|id| {
-            self.chunk_meshes
-                .get(id)
-                .is_some_and(|mesh| match (&mesh.light_bounds, &camera) {
-                    (Some(bounds), Some(vp)) => bounds.intersects_camera(vp),
-                    _ => true,
-                })
+            let Some(mesh) = self.chunk_meshes.get(id) else { return false };
+            let scale = match (&mesh.light_bounds, &camera) {
+                (Some(bounds), Some(vp)) => {
+                    let Some(scale) = bounds.projected_scale(vp) else { return false };
+                    scale
+                }
+                _ => f32::INFINITY,
+            };
+            // meadow_blade fades to zero at 0.0011. Leave a small margin
+            // for CPU/GPU rounding. Keep the terrain and its canopy intact.
+            if detail && mesh.meadow.is_some() && scale >= 0.00109 {
+                meadow.push(*id);
+            }
+            true
         });
         PreparedGround {
             visible,
+            meadow,
             blades: false,
         }
     }
@@ -116,8 +128,16 @@ impl TerrainVisualImpl {
     /// Record into the scene encoder, before opening the terrain pass. No
     /// readback, second queue submission or simulation mutation is required.
     pub fn prepare_native_ground(&self, encoder: &mut wgpu::CommandEncoder) -> PreparedGround {
+        self.prepare_ground(encoder, None)
+    }
+
+    fn prepare_ground(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        timestamp_writes: Option<wgpu::ComputePassTimestampWrites<'_>>,
+    ) -> PreparedGround {
         let mut frame = self.visible_ground();
-        if !self.enabled || !self.surface_detail_enabled() || self.meadow_pipeline.is_none() {
+        if !self.enabled || frame.meadow.is_empty() {
             return frame;
         }
         let (Some(device), Some(compute), Some(camera), Some(memory)) = (
@@ -128,22 +148,15 @@ impl TerrainVisualImpl {
         ) else {
             return frame;
         };
-        let mut patches = frame
-            .visible
-            .iter()
-            .filter_map(|id| self.chunk_meshes[id].meadow.as_ref())
-            .peekable();
-        if patches.peek().is_none() {
-            return frame;
-        }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("Meadow response to ground and airflow"),
-            timestamp_writes: None,
+            timestamp_writes,
         });
         pass.set_pipeline(&compute.prepare);
         pass.set_bind_group(0, camera, &[]);
         pass.set_bind_group(2, memory, &[]);
-        for patch in patches {
+        for id in &frame.meadow {
+            let patch = self.chunk_meshes[id].meadow.as_ref().expect("visible meadow");
             let work = patch.work.get_or_init(|| compute.work(device, patch));
             pass.set_bind_group(3, &work.group, &[]);
             pass.dispatch_workgroups((patch.count * BLADES_PER_PATCH).div_ceil(64), 1, 1);

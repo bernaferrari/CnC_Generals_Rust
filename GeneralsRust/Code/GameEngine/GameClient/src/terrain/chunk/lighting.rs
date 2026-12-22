@@ -19,7 +19,9 @@ pub(super) fn rgba_f32_to_bgra_u32(color: [f32; 4]) -> u32 {
 impl ChunkLightBounds {
     /// Same mesh bounds used for lighting, converted from map XY + height
     /// back to render XZ + Y. Allow room for wind-blown tips and relief.
-    pub(in crate::terrain) fn intersects_camera(&self, vp: &Mat4) -> bool {
+    /// Return the largest possible projected vertical scale for any point
+    /// in the box, or None if the whole box is outside the frustum.
+    pub(in crate::terrain) fn projected_scale(&self, vp: &Mat4) -> Option<f32> {
         let render = |[x, z, y]: [f32; 3]| Vec3::new(x, y, z);
         let lo = render(self.min);
         let hi = render(self.max);
@@ -30,7 +32,12 @@ impl ChunkLightBounds {
             + vp.z_axis.abs() * half.z;
         let w = center.w + radius.w;
         // Conservative even for boxes straddling the near plane.
-        (center.truncate().abs() - radius.truncate()).max_element() <= w
+        if (center.truncate().abs() - radius.truncate()).max_element() > w {
+            return None;
+        }
+        // The nearest corner bounds all triangle centers, including those
+        // straddling the near plane. Use the shader's clip.w floor.
+        Some(vp.y_axis.y.abs() / (center.w - radius.w).max(0.001))
     }
 
     pub(in crate::terrain) fn new(vertices: &[TerrainVertex]) -> Option<Self> {

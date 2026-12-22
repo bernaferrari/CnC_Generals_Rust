@@ -430,6 +430,8 @@ fn render_terrain_in_wind(
         layout: visual.terrain_camera_bind_group_layout.as_ref().unwrap(),
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
     }));
+    // Match the camera retained by the live upload for CPU chunk culling.
+    visual.terrain_uniforms_uploaded = Some(uniforms);
     let extent = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
     let bytes_per_row = (width * 4).div_ceil(256) * 256;
     let target = device.create_texture(&wgpu::TextureDescriptor {

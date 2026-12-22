@@ -4,10 +4,22 @@ use super::*;
 fn camera_culling_uses_render_axes_and_keeps_overhanging_blades() {
     let bounds = ChunkLightBounds { min: [0., 90., 0.], max: [10., 100., 3.] };
     let view = |x, y, z| Mat4::from_translation(-Vec3::new(x, y, z));
-    assert!(bounds.intersects_camera(&view(5., 0., 95.)));
-    assert!(bounds.intersects_camera(&view(16., 7., 95.)));
-    assert!(!bounds.intersects_camera(&view(5., 95., 0.)));
-    assert!(!bounds.intersects_camera(&view(-15., 0., 95.)));
+    assert!(bounds.projected_scale(&view(5., 0., 95.)).is_some());
+    assert!(bounds.projected_scale(&view(16., 7., 95.)).is_some());
+    assert!(bounds.projected_scale(&view(5., 95., 0.)).is_none());
+    assert!(bounds.projected_scale(&view(-15., 0., 95.)).is_none());
+}
+
+#[test]
+fn projected_scale_bounds_the_nearest_grass_even_across_the_eye_plane() {
+    let vp = Mat4::perspective_rh(1.2, 1.5, 1., 5000.);
+    let scale = |near: f32| ChunkLightBounds {
+        min: [-10., -3000., 0.],
+        max: [10., -near, 3.],
+    }.projected_scale(&vp).unwrap();
+    assert!(scale(2500.) < 0.0011);
+    assert!(scale(1000.) >= vp.y_axis.y / 1000.);
+    assert!(scale(-1.) > 1.);
 }
 
 #[test]
@@ -275,22 +287,15 @@ fn generate_geometry_bakes_do_the_dynamic_light_into_vertex_color() {
         !shader.contains("light_dir = normalize(vec3<f32>(0.3, 0.7, 0.2))"),
         "terrain FS must not fake-N·L after HeightMap bake"
     );
-    assert!(
-        shader.contains("mode & 1") && shader.contains("mode & 2"),
-        "terrain FS must gate cloud/noise on UseCloudMap/UseLightMap flags"
-    );
-    assert!(
-        !shader.contains("final_color.rgb * cloud * noise"),
-        "terrain FS must not multiply cloud+noise unconditionally"
-    );
-    assert!(
-        !shader.contains("hash2(cloud_uv)") && !shader.contains("hash2(noise_uv"),
-        "terrain FS must use smooth interpolated noise rather than per-pixel white noise"
-    );
-    assert!(
-        shader.contains("smooth_fbm(cloud_uv)") && shader.contains("smooth_value_noise("),
-        "terrain FS must sample smooth cloud/lightmap noise"
-    );
+    // Enhanced computes sky light at vertices, Classic in the fragment.
+    // Check the shared function, independent of local coordinate names.
+    let sky = shader.split_once("fn sky_modulation(").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(sky.contains("mode & 1u") && sky.contains("mode & 2u"));
+    assert!(sky.contains("smooth_fbm(") && sky.contains("smooth_value_noise("));
+    assert!(!sky.contains("hash2("), "sky must use smooth interpolated noise");
+    assert!(shader.contains("sky_modulation(world_position.xz, mode)"));
+    assert!(shader.contains("sky_modulation(in.world_position.xz, u32(mode))"));
+    assert!(!shader.contains("final_color.rgb * cloud * noise"));
 
     let sea_shader = include_str!("../shaders/water_sea.wgsl");
     assert!(

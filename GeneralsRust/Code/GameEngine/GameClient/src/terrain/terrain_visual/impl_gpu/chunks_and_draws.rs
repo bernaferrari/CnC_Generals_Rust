@@ -1621,13 +1621,13 @@ impl TerrainVisualImpl {
                     pass.draw_indexed(batch.indices.clone(), 0, 0..1);
                 }
             }
-            if self.surface_detail_enabled() && let Some(pipeline) = &self.meadow_pipeline {
+            if !ground.meadow.is_empty() && let Some(pipeline) = &self.meadow_pipeline {
                 let compute = self.meadow_compute.as_ref().filter(|_| ground.blades);
                 pass.set_pipeline(compute.map_or(pipeline, |prepared| &prepared.draw));
                 if let Some(memory) = self.ground_memory_binding() {
                     pass.set_bind_group(2, memory, &[]);
                 }
-                for id in draw_ids {
+                for id in ground.meadow {
                     if let Some(patch) = &self.chunk_meshes[&id].meadow {
                         if compute.is_some() {
                             let work = patch.work.get().expect("prepared visible meadow");

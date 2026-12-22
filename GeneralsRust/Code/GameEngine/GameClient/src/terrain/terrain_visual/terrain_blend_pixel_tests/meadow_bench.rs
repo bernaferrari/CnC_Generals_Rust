@@ -39,6 +39,16 @@ fn meadow_4k_gpu_cost() {
         [0., 1. / 180., 0., 0.],
         [-320. / 240., -320. / 180., 0.5, 1.],
     ]);
+    // At distance, keep the ground but allocate no invisible blade buffers.
+    let mut far = camera;
+    far.y_axis.y = 0.0005;
+    let wind = [1., 0., 0.4, 0.18];
+    render_terrain_in_wind(&device, &queue, &mut visual, far, 256, 256, wind);
+    let distant = visual.visible_ground();
+    assert!(!distant.visible.is_empty());
+    assert!(distant.meadow.is_empty());
+    assert!(visual.chunk_meshes.values().filter_map(|m| m.meadow.as_ref())
+        .all(|patch| patch.work.get().is_none()));
     // Upload the live chunk meshes and camera once before measuring.
     let computed = render_terrain_in_wind(
         &device,
@@ -99,6 +109,17 @@ fn meadow_4k_gpu_cost() {
     let enabled = |i: u32| matches!(i % 4, 1 | 2);
     for i in 0..COUNT {
         visual.meadow_pipeline = enabled(i).then(|| blades.clone());
+        // Include the pose dispatch in the same interval as the native
+        // terrain draw. The no-grass variant opens only a render pass.
+        let ground = visual.prepare_ground(
+            &mut encoder,
+            Some(wgpu::ComputePassTimestampWrites {
+                query_set: &queries,
+                beginning_of_pass_write_index: Some(i * 2),
+                end_of_pass_write_index: None,
+            }),
+        );
+        assert_eq!(ground.blades, enabled(i));
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("4K meadow"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -120,12 +141,12 @@ fn meadow_4k_gpu_cost() {
             }),
             timestamp_writes: Some(wgpu::RenderPassTimestampWrites {
                 query_set: &queries,
-                beginning_of_pass_write_index: Some(i * 2),
+                beginning_of_pass_write_index: (!ground.blades).then_some(i * 2),
                 end_of_pass_write_index: Some(i * 2 + 1),
             }),
             ..Default::default()
         });
-        visual.record_chunk_draws(&mut pass);
+        visual.record_native_terrain_ground(&mut pass, true, ground);
     }
     encoder.resolve_query_set(&queries, 0..COUNT * 2, &resolved, 0);
     encoder.copy_buffer_to_buffer(&resolved, 0, &readback, 0, size);
