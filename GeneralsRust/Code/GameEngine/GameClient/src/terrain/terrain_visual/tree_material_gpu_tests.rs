@@ -401,7 +401,15 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
         "solid trunk must retain atlas coverage"
     );
     for vertex in &mut burned {
-        vertex.scorch = 1.7;
+        vertex.scorch = -1.;
+    }
+    visual.tree_meshes =
+        vec![TerrainVisualImpl::upload_tree_mesh(&device, &burned, &[0, 1, 2, 0, 2, 3]).unwrap()];
+    let hot = render(&visual);
+    assert!(hot[2] > charred[2], "active coals add red light");
+    assert_eq!(hot[3], charred[3], "glow preserves bark coverage");
+    for vertex in &mut burned {
+        vertex.scorch = -1.7;
     }
     visual.tree_meshes =
         vec![TerrainVisualImpl::upload_tree_mesh(&device, &burned, &[0, 1, 2, 0, 2, 3]).unwrap()];

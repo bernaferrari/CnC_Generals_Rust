@@ -147,11 +147,14 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let resting = mix(stem, foliage, smoothstep(0.14, 0.32, along));
         albedo = mix(albedo, resting, in.fall.x);
     }
-    if (in.scorch > 0.) {
+    // The sign carries live combustion. Magnitude is permanent damage.
+    let scorch = abs(in.scorch);
+    var glow = vec3f(0.);
+    if (scorch > 0.) {
         // Use the mesh UVs so singed tips stay attached through the fall.
         let grain = sin(dot(in.tex_coords, vec2f(389., 523.)) + 24. * in.fall.y);
         let tip = smoothstep(0.12, 0.55, in.fall.y);
-        let damage = saturate(in.scorch * (1.12 + 0.26 * grain + 0.3 * tip));
+        let damage = saturate(scorch * (1.12 + 0.26 * grain + 0.3 * tip));
         let ash = dot(albedo, vec3f(0.24, 0.62, 0.14));
         let dry = vec3f(0.98, 0.55, 0.21) * ash;
         let coal = vec3f(0.25, 0.21, 0.18) * ash
@@ -160,8 +163,16 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         albedo = mix(albedo, coal, smoothstep(0.24, 0.92, damage));
         // Thin the feathered edges first. Preserve the woody centre.
         // Retain patches of blackened inner twigs as the finer tips disappear.
-        let consumed = smoothstep(1.12, 1.64, in.scorch + grain * 0.09);
+        let consumed = smoothstep(1.12, 1.64, scorch + grain * 0.09);
         if (tex.a < 0.376 + tip * damage * damage * 0.18 + consumed * 0.69) { discard; }
+        if (in.scorch < 0.) {
+            // Embers stay in the bark grain. Cool the extremities first
+            // as the fire retreats into the heavier wood near the stem.
+            let pulse = sin(camera.time * 6.8 + dot(in.world_xz, vec2f(0.37, 0.51)));
+            let seam = smoothstep(0.42, 0.98, grain + 0.19 * pulse);
+            let bed = (0.07 + 0.43 * seam) * (0.78 + 0.22 * pulse);
+            glow = vec3f(1., 0.215, 0.035) * bed * (1. - consumed) * (0.5 + 0.5 * damage);
+        }
     }
-    return vec4<f32>(albedo * in.color * fog_light, tex.a);
+    return vec4<f32>((albedo * in.color + glow) * fog_light, tex.a);
 }

@@ -297,8 +297,20 @@ impl GameLogic {
         Ok(())
     }
 
-    pub(crate) fn burning_crowns(&self) -> &[generals_sim::environment::landscape::AttachedFire] {
-        &self.surface_work.burning_crowns
+    pub(crate) fn burning_crowns(&self) -> impl ExactSizeIterator<Item = generals_sim::environment::landscape::AttachedFire> + '_ {
+        self.surface_work.burning_crowns.iter().map(|&(_, fire)| fire)
+    }
+
+    /// Heat is exchanged every third tick. The hinge moves every tick.
+    /// Follow only the trees that actually released fuel on the last exchange.
+    #[cfg(feature = "game_client")]
+    fn follow_burning_crowns(&mut self, trees: &game_client::terrain::W3DTreeBuffer) {
+        self.surface_work.burning_crowns.retain_mut(|(index, fire)| {
+            let Some((center, axis)) = trees.crown_fire_pose(*index) else { return false; };
+            fire.at = swap(center);
+            fire.axis = swap(axis);
+            true
+        });
     }
 
     #[cfg(feature = "game_client")]
@@ -319,29 +331,33 @@ impl GameLogic {
                     .filter(|p| p.heat > 0.03)
                     .map(|p| (p.center.xz(), p.radius)),
             );
-        trees.exchange_foliage_heat(sources, |root, crown, radius, foliage| {
+        trees.exchange_foliage_heat(sources, |index, root, crown, radius, foliage| {
             let root = swap(root);
             let crown = swap(crown);
             let (incident, wet) = self.foliage_exposure(root, crown, rain);
             let consumed = heat_foliage(foliage, incident, wet);
             if consumed > 0. {
                 let size = (radius * 0.55).clamp(2., 13.);
-                fires.push(AttachedFire {
+                fires.push((index, AttachedFire {
                     at: crown,
-                    axis: (crown - root) * 0.48,
+                    axis: crown - root,
                     radius: size,
                     intensity: consumed * 7.,
-                });
+                }));
             }
         });
         // Publish after sampling so map order cannot start a second fire
         // in the same step. The surface solver transports heat and embers.
-        for fire in &fires {
+        for (index, fire) in &mut fires {
             let amount = fire.intensity * (fire.radius / 9.).min(1.4);
             self.landscape.ground.burn(fire.at.xz(), amount);
             self.landscape
                 .ground
                 .deposit(fire.at.xz(), Deposit::Embers, amount * 0.48);
+            // The heat transfer above already includes the fuel consumed.
+            // Only the visible flame footprint contracts with the leaves.
+            let damage = trees.trees()[*index].foliage.charred;
+            fire.radius *= 1. - 0.56 * generals_sim::environment::landscape::foliage_loss(damage);
         }
         self.surface_work.burning_crowns = fires;
     }
@@ -377,6 +393,7 @@ impl GameLogic {
                     }
                     .advance(self, &mut falls)
                 });
+            self.follow_burning_crowns(terrain.tree_buffer_mut());
         }
         let mut ids = Vec::new();
         for fall in falls {
@@ -602,15 +619,24 @@ mod tests {
         assert_eq!(trees.trees()[2].foliage, Default::default(), "shelter");
         assert_eq!(trees.trees()[3].foliage, Default::default(), "beyond plume");
         assert_eq!(w.burning_crowns().len(), 1);
-        let start = w.burning_crowns()[0].at;
+        let start = w.burning_crowns().next().unwrap().at;
         assert!(w.landscape.ground.sample(start.xz()).embers > 0.);
         assert!(trees.apply_toppling_force(100, Vec3::X, 1., 0));
+        let initial = w.burning_crowns().next().unwrap();
         for tick in 4..=35 {
             trees.step_falling_trees(tick, |_| None);
+            w.follow_burning_crowns(&trees);
+            let fire = w.burning_crowns().next().unwrap();
+            assert_eq!(fire.radius, initial.radius, "motion alone cannot consume leaves");
+            assert_eq!(fire.intensity, initial.intensity);
+            if tick == 4 {
+                assert!(fire.at.x > start.x, "follow the hinge between heat exchanges");
+            }
+            assert!((fire.at - fire.axis).distance(initial.at - initial.axis) < 0.001);
         }
         w.atmosphere = Default::default();
         w.heat_canopies(&mut trees);
-        let landed = w.burning_crowns()[0].at;
+        let landed = w.burning_crowns().next().unwrap().at;
         assert!(landed.x > start.x + 6. && landed.y < start.y - 5.);
         let records = trees.save_records();
         trees.load_records(&records);
@@ -619,7 +645,7 @@ mod tests {
         w.heat_canopies(&mut trees);
         assert!(!trees.trees()[0].foliage.burning);
         assert_eq!(trees.trees()[0].foliage.charred, records[0].foliage.charred);
-        assert!(w.burning_crowns().is_empty());
+        assert_eq!(w.burning_crowns().len(), 0);
     }
 
     #[cfg(feature = "game_client")]

@@ -15,9 +15,8 @@ fn posed_branch(
     shape: Vec2,
     enhanced: bool,
 ) -> (Vec3, [f32; 2], f32) {
-    use generals_sim::environment::landscape::MAX_SINGE;
     let charred = tree.foliage.charred;
-    let lost = ((charred - MAX_SINGE) / (1. - MAX_SINGE)).max(0.) * tip;
+    let lost = generals_sim::environment::landscape::foliage_loss(charred) * tip;
     if tip > 0. {
         let radial = Vec2::new(p[0], p[1]);
         let spread = 1. + tip * (shape.y * 0.09) - lost * 0.57;
@@ -28,7 +27,10 @@ fn posed_branch(
     }
     let (position, fall) = tree_vertex_pose(tree, info, p, enhanced);
     // Wood stays in [0,1]. Further coverage loss affects only fine foliage.
-    (position, fall, charred + lost * 0.64)
+    // All vertices on a tree share the sign, so interpolation preserves
+    // ignition without another vertex attribute or an extra draw.
+    let damage = charred + lost * 0.64;
+    (position, fall, if tree.foliage.burning { -damage } else { damage })
 }
 
 fn tree_vertex_pose(

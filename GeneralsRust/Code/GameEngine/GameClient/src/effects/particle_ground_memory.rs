@@ -318,40 +318,62 @@ impl ParticleRenderFrame {
                 smoke.push(mark(5., [27., 15. + seed * 5.], color, (c.smoke + c.gas) * 0.45, 1.));
             }
         }
-        // Spread the same fire material along the actual fuel. A small
-        // contact gets a single tongue, a long branch gets three. Each
-        // source shares a plume and the existing flame and smoke draws.
+        // A connected bed of flame over the fuel and two uneven tongues.
+        // Keep the old ceiling of three quads and one shared smoke plume.
         let mut burn = |at: Vec3, axis: Vec3, radius: f32, amount: f32| {
-            let load = (amount * 8.).min(1.);
+            let load = (amount * 8.).clamp(0., 1.);
+            if load == 0. { return; }
             let time = self.uniforms.time;
-            let phase = at.x * 0.77 + at.z * 1.13;
-            let long = axis.length_squared() > 5.;
-            let count = if long { 3 } else { 1 };
-            for i in 0..count {
+            let long = axis.length_squared() > 20.;
+            // Recover the root from the middle of the burning span. Seeding
+            // from a moving tip makes the entire flame flicker during a fall.
+            let root = at - axis;
+            let phase = (root.x * 0.77 + root.z * 1.13).rem_euclid(std::f32::consts::TAU);
+            let vigor = load.sqrt();
+            let side = if phase.sin() < 0. { -1. } else { 1. };
+            let mut plume = Vec3::ZERO;
+            let mut weight = 0.;
+            for i in 0..if long { 3 } else { 1 } {
                 let angle = phase + i as f32 * 2.4;
-                let flicker = (time * 8. + angle).sin();
-                let offset = if long { (i as f32 - 0.77) * 0.79 } else { 0. };
-                let base = at + axis * offset;
-                let span = radius * if long { 0.66 } else { 1. };
-                let height = span * (1.34 + 0.39 * flicker + 0.24 * angle.cos());
+                let flicker = (time * (7. + angle.cos()) + angle).sin();
+                let lick = (time * 3.7 + 2. * angle).sin();
+                let (offset, width, rise, gain) = if !long {
+                    (0., 1., 1.42, 1.)
+                } else if i == 0 {
+                    // The broad foot dims as fine fuel is exhausted.
+                    (0., 1.64, 0.69, 0.78)
+                } else if i == 1 {
+                    (side * (0.36 + 0.13 * lick), 0.93, 1.55, 1.)
+                } else {
+                    (-side * (0.56 + 0.17 * lick), 0.67, 0.94, 0.72)
+                };
+                let base = at + axis * (0.48 * offset);
+                if long && i != 0 && !visible(base) { continue; }
+                let span = radius * (0.5 + 0.5 * vigor);
+                let height = span * rise * (1. + 0.22 * flicker + 0.16 * lick);
+                let strength = gain * (0.86 + 0.14 * flicker);
+                let energy = height * strength;
+                plume += (base + Vec3::Y * height * 0.84) * energy;
+                weight += energy;
                 fire.push(ParticleVertex {
-                    position: (base.xzy() + Vec3::Z * height * 0.36).to_array(),
-                    size: [span * (1. + 0.12 * flicker), height],
-                    color: [1.95, 0.72 + 0.16 * flicker, 0.19, 1.],
-                    alpha: load * (0.82 + 0.15 * angle.sin()),
-                    rotation: 0.14 * (angle + time * 3.).sin(),
-                    uv_rect: [0., 0.4, time * 2.1 + angle, 1.],
+                    position: (base.xzy() + Vec3::Z * height * 0.33).to_array(),
+                    size: [span * width * (1. + 0.10 * lick), height],
+                    color: [2.4, 1.18 + 0.28 * vigor + 0.19 * flicker, 0.54, 1.],
+                    alpha: load * strength,
+                    rotation: 0.12 * lick,
+                    uv_rect: [angle * 0.16, 0.4, time * 2.1 + 1., 1.],
                     billboard: 1.,
                     ..Default::default()
                 });
             }
+            if weight <= 0. { return; }
             smoke.push(ParticleVertex {
-                position: (at.xzy() + Vec3::Z * radius * 1.62).to_array(),
+                position: ((plume / weight).xzy() + Vec3::Z * radius * 0.52).to_array(),
                 size: [radius * 1.7, radius * 2.4],
                 color: [0.17, 0.15, 0.14, 1.],
                 alpha: 0.58 * load,
                 rotation: phase + time * 0.18,
-                uv_rect: [phase.sin(), 0.4, (time * 0.4).fract(), 1.],
+                uv_rect: [phase.sin(), 0.4, (time * 0.4 + phase * 0.15).fract(), 1.],
                 billboard: 1.,
                 ..Default::default()
             });
@@ -464,10 +486,10 @@ impl ParticleRenderFrame {
                 },
                 field,
                 verify_artwork: false,
-                texture_name: if matches!(field, FieldShader::Grit { .. }) {
-                    "EXSmallDirtDebris.tga"
-                } else {
-                    "EXSmokePuff.tga"
+                texture_name: match field {
+                    FieldShader::Grit { .. } => "EXSmallDirtDebris.tga",
+                    FieldShader::Flame { .. } => "EXFire01.tga",
+                    _ => "EXSmokePuff.tga",
                 }
                 .into(),
                 vertices,
@@ -646,6 +668,40 @@ mod tests {
             assert!((10.0..11.).contains(&grit.position[2]));
             assert_eq!(f.particles_rendered, 2);
         }
+    }
+
+    #[test]
+    fn attached_fire_follows_its_axis_without_reseeding_or_leaking_through_fog() {
+        use generals_sim::environment::landscape::AttachedFire;
+        let root = Vec3::new(40., 10., 35.);
+        let project = |axis: Vec3, radius: f32, hide_far: bool| {
+            let mut f = frame(vec![]);
+            f.uniforms.time = 1.37;
+            let at = root + axis;
+            let source = AttachedFire { at, axis, radius, intensity: 0.12 };
+            f.add_surface_transport(None, &[], &[source], &[], |p| !hide_far || p.x <= at.x);
+            f
+        };
+        let upright = project(Vec3::Y * 18., 10., false);
+        let down = project(Vec3::X * 18., 10., false);
+        assert_eq!((down.batches.len(), down.particles_rendered), (2, 4));
+        let flames = &down.batches[0];
+        assert_eq!(flames.texture_name, "EXFire01.tga");
+        assert_eq!(down.batches[1].texture_name, "EXSmokePuff.tga");
+        let mut offsets = Vec::new();
+        for (a,b) in upright.batches[0].vertices.iter().zip(&flames.vertices) {
+            assert_eq!(a.uv_rect,b.uv_rect);
+            assert_eq!(a.size,b.size);
+            let height = a.position[2] - 0.33 * a.size[1] - root.y;
+            let reach = b.position[0] - root.x;
+            assert!((height - reach).abs() < 0.001);
+            offsets.push(reach - 18.);
+        }
+        assert!(offsets[1] * offsets[2] < 0.);
+        let hidden = project(Vec3::X * 18., 10., true);
+        assert_eq!(hidden.batches[0].vertices.len(), 2);
+        let embers = project(Vec3::X * 18., 4., false);
+        assert!(embers.batches[0].vertices[0].size[0] < flames.vertices[0].size[0] * 0.5);
     }
 
     #[test]

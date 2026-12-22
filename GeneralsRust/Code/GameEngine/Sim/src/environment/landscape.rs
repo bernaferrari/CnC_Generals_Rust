@@ -13,6 +13,11 @@ use std::collections::BTreeMap;
 mod contact;
 pub use contact::{Coating, Contact, IGNITION_HEAT, MAX_SINGE, SINGE_HEAT, heat_foliage};
 
+/// A singe stains intact leaves. Combustion beyond this point consumes them.
+pub fn foliage_loss(charred: f32) -> f32 {
+    ((charred - MAX_SINGE) / (1. - MAX_SINGE)).clamp(0., 1.)
+}
+
 pub const SPAN: f32 = 16.;
 const LIMIT: usize = 1536;
 type Key = (i32, i32);
@@ -250,7 +255,8 @@ struct Delta {
     surge: f32,
 }
 
-/// Fire bound to a body. The axis follows the fuel, even after it falls.
+/// Fire bound to a body. Axis points from the fuel's root to its center
+/// in Y-up coordinates. A point source carries a zero axis.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AttachedFire {
     pub at: glam::Vec3,
@@ -265,7 +271,7 @@ pub struct AttachedFire {
 #[derive(Default, Debug)]
 pub struct SurfaceWork {
     /// Presentation of the last heat exchange. The tree owns the fuel and heat.
-    pub burning_crowns: Vec<AttachedFire>,
+    pub burning_crowns: Vec<(usize, AttachedFire)>,
     tiles: FxHashMap<Key, [u16; 64]>,
     sites: Vec<Option<Site>>,
     previous: Vec<Cell>,

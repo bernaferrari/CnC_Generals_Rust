@@ -118,6 +118,26 @@ mod tests {
     }
 
     #[test]
+    fn extinguishing_a_branch_removes_glow_without_erasing_damage() {
+        let mut b = layered_tree();
+        b.begin_timed_cpu_draw(1, false);
+        b.load_trees_in_vertex_and_index_buffers(&[]);
+        for burning in [true, false] {
+            b.exchange_foliage_heat(std::iter::once((Vec2::splat(20.), 5.)), |_, _, _, _, f| {
+                f.heat = if burning { 1. } else { 0. };
+                f.charred = 0.75;
+                f.burning = burning;
+            });
+            assert_eq!(b.pending_landings, [0]);
+            b.pending_vertex_update_trees.append(&mut b.pending_landings);
+            let updates = b.update_moving_tree_vertex_ranges();
+            let bark = updates[0].dynamic_vertices[0].scorch;
+            assert_eq!(bark.abs(), 0.75);
+            assert_eq!(bark.is_sign_negative(), burning);
+        }
+    }
+
+    #[test]
     fn dense_crowns_preserve_every_admitted_tree_and_its_update_range() {
         let mut b = layered_tree();
         let count = (MAX_TREE_VERTEX - 3) / 17 - 3;

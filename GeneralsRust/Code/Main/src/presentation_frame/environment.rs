@@ -216,8 +216,7 @@ impl WorldEnvironment {
         self.patches
             .extend_from_slice(world.landscape.transport.patches());
         self.attached_fires.clear();
-        self.attached_fires
-            .extend_from_slice(world.burning_crowns());
+        self.attached_fires.extend(world.burning_crowns());
         use generals_sim::environment::landscape::AttachedFire;
         for (&id, skin) in &world.landscape.carried {
             if !skin.burning() {

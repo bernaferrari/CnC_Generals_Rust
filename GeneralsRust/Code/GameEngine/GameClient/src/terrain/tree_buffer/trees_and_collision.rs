@@ -588,7 +588,7 @@ impl W3DTreeBuffer {
     pub fn exchange_foliage_heat(
         &mut self,
         sources: impl Iterator<Item = (Vec2, f32)>,
-        mut exchange: impl FnMut(Vec3, Vec3, f32, &mut generals_game_domain::terrain::FoliageHeat),
+        mut exchange: impl FnMut(usize, Vec3, Vec3, f32, &mut generals_game_domain::terrain::FoliageHeat),
     ) {
         let mut active = std::mem::take(&mut self.heated_trees);
         for (center, radius) in sources {
@@ -615,14 +615,30 @@ impl W3DTreeBuffer {
                 let tip = tree.matrix.transform_point3(Vec3::Z * radius);
                 tip.with_z(tip.z.max(tree.location.z + radius * 0.13))
             };
-            let previous = tree.foliage.charred;
-            exchange(tree.location, crown, radius, &mut tree.foliage);
-            if previous != tree.foliage.charred && tree.visible && tree.buffer_ndx >= 0 {
+            let previous = tree.foliage;
+            exchange(index, tree.location, crown, radius, &mut tree.foliage);
+            // Rain can extinguish a crown without changing its scorch.
+            if (previous.charred != tree.foliage.charred || previous.burning != tree.foliage.burning)
+                && tree.visible && tree.buffer_ndx >= 0
+            {
                 self.pending_landings.push(index);
                 self.any_push_changed = true;
             }
             tree.foliage.heat > 0.
         });
         self.heated_trees = active;
+    }
+
+    /// The trunk and the flame sample the same hinge, wall limits and relief.
+    /// Return the center and the vector from the root in source Z-up.
+    pub fn crown_fire_pose(&self, index: usize) -> Option<(Vec3, Vec3)> {
+        let tree = self.trees.get(index)?;
+        let info = self.tree_types.get(tree.tree_type as usize)?;
+        if !tree.foliage.burning || tree.scale <= 0. { return None; }
+        let z = (tree.bounds.radius - info.offset.z) / tree.scale;
+        let stem = [-info.offset.x, -info.offset.y, z];
+        let center = tree_vertex_pose(tree, info, stem, true).0;
+        let root = tree.location + Vec3::Z * tree.relief_sink;
+        Some((center, center - root))
     }
 }
