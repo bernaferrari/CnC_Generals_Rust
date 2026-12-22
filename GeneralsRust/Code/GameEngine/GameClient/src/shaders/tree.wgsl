@@ -159,7 +159,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         albedo = mix(albedo, dry, smoothstep(0., 0.38, damage));
         albedo = mix(albedo, coal, smoothstep(0.24, 0.92, damage));
         // Thin the feathered edges first. Preserve the woody centre.
-        if (tex.a < 0.376 + tip * damage * damage * 0.18) { discard; }
+        // Retain patches of blackened inner twigs as the finer tips disappear.
+        let consumed = smoothstep(1.12, 1.64, in.scorch + grain * 0.09);
+        if (tex.a < 0.376 + tip * damage * damage * 0.18 + consumed * 0.69) { discard; }
     }
     return vec4<f32>(albedo * in.color * fog_light, tex.a);
 }

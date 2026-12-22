@@ -186,13 +186,18 @@ impl W3DTreeBuffer {
     /// Match the logic clock in enhanced views. Bound catch-up after discontinuities.
     /// A repeat still needs a valid draw receipt, but must not advance a fall twice.
     pub(super) fn begin_timed_cpu_draw(&mut self, frame: u32, pause: bool) -> TreeCpuDrawCursor {
+        if self.last_motion_frame.is_none() && !self.cpu_vertices.is_empty() {
+            self.anything_changed = true;
+        }
         let elapsed = self.last_motion_frame.replace(frame)
             .and_then(|old| frame.checked_sub(old)).unwrap_or(1).min(generals_sim::time::LOGIC_HZ);
         self.begin_motion_passes(if pause { 0 } else { elapsed })
     }
 
     pub fn begin_cpu_draw(&mut self, pause: bool) -> TreeCpuDrawCursor {
-        self.last_motion_frame = None;
+        if self.last_motion_frame.take().is_some() && !self.cpu_vertices.is_empty() {
+            self.anything_changed = true;
+        }
         self.simulation_frame = None;
         self.begin_motion_passes(u32::from(!pause))
     }

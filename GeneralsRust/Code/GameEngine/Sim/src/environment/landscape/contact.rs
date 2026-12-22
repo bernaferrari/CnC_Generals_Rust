@@ -373,6 +373,8 @@ mod tests {
 
 pub const SINGE_HEAT: f32 = 0.13;
 pub const IGNITION_HEAT: f32 = 0.65;
+/// Highest possible scorch fraction without consuming foliage in a fire.
+pub const MAX_SINGE: f32 = 0.52;
 
 /// Fixed 0.1 s surface step. Peak heat singes leaves immediately. Stored
 /// heat lets repeated smaller doses ignite the same finite reserve of wood.
@@ -389,7 +391,7 @@ pub fn heat_foliage(
     }
     tree.charred = tree
         .charred
-        .max(((incident - SINGE_HEAT) * 0.38).clamp(0., 0.52));
+        .max(((incident - SINGE_HEAT) * 0.38).clamp(0., MAX_SINGE));
     let threshold = if tree.burning { 0.25 } else { IGNITION_HEAT };
     tree.burning = dry > 0.32 && tree.heat > threshold && tree.charred < 1.;
     if !tree.burning {

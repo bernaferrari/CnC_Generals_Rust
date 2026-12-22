@@ -510,7 +510,7 @@ impl W3DTreeBuffer {
         let Some(tree_type) = self.tree_types.get_mut(type_index) else {
             return false;
         };
-        tree_type.mesh = Some(mesh);
+        tree_type.install_mesh(mesh);
         self.anything_changed = true;
         true
     }

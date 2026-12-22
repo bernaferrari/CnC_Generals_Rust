@@ -2,6 +2,141 @@
 mod tests {
     use super::*;
 
+    fn layered_tree() -> W3DTreeBuffer {
+        crate::test_support::ensure_ambient_host();
+        let mut buffer = W3DTreeBuffer::new();
+        buffer.set_bounds(TreeRegion2D::new(Vec2::ZERO, Vec2::splat(100.)));
+        let data = TreeModuleData {
+            do_topple: true,
+            ..Default::default()
+        };
+        // Four bark faces and three detached sheets, matching a conifer's UV islands.
+        let positions = vec![
+            [-0.5, -0.5, 0.],
+            [0.5, -0.5, 0.],
+            [0.5, 0.5, 0.],
+            [-0.5, 0.5, 0.],
+            [0., 0., 20.],
+            [-6., -6., 10.],
+            [6., -6., 10.],
+            [6., 6., 10.],
+            [-6., 6., 10.],
+            [-3., -3., 15.],
+            [3., -3., 15.],
+            [3., 3., 15.],
+            [-3., 3., 15.],
+            [-1., -1., 19.],
+            [1., -1., 19.],
+            [1., 1., 19.],
+            [-1., 1., 19.],
+        ];
+        let mesh = TreeTypeMesh {
+            uvs: vec![[0.5, 0.5]; positions.len()],
+            normals: Some(vec![[0., 0., 1.]; positions.len()]),
+            positions,
+            polygons: vec![
+                [0, 1, 4],
+                [1, 2, 4],
+                [2, 3, 4],
+                [3, 0, 4],
+                [5, 6, 7],
+                [9, 10, 11],
+                [7, 8, 5],
+                [11, 12, 9],
+                [13, 14, 15],
+                [15, 16, 13],
+            ],
+            ..Default::default()
+        };
+        buffer
+            .add_tree_from_model(
+                7,
+                Vec3::splat(20.),
+                1.,
+                0.,
+                data,
+                |_| Some((mesh, Vec3::ZERO, None)),
+                &mut DeterministicTreeRandom,
+            )
+            .unwrap();
+        buffer.cull_trees(Vec3::Z, |_| true);
+        buffer
+    }
+
+    #[test]
+    fn layered_crown_keeps_wood_and_matches_full_upload_during_a_burning_fall() {
+        let mut b = layered_tree();
+        b.load_trees_in_vertex_and_index_buffers(&[]);
+        assert_eq!((b.cpu_vertices.len(), b.cpu_indices.len()), (17, 30));
+        b.begin_timed_cpu_draw(1, false);
+        b.load_trees_in_vertex_and_index_buffers(&[]);
+        let count = b.cpu_vertices.len();
+        assert_eq!(count, 24);
+        assert_eq!(b.cpu_indices.len(), 57);
+        // The high side of a tilted whorl can reach above its hub.
+        let rim = b.cpu_vertices[5..9].iter().map(|v| v.z).sum::<f32>() / 4.;
+        assert!(b.cpu_vertices[17].z > rim + 1.);
+        let live = b.cpu_vertices.clone();
+        let indices = b.cpu_indices.clone();
+        for (angle, charred) in [
+            (0., generals_sim::environment::landscape::MAX_SINGE),
+            (0., 1.),
+            (0.86, 1.),
+            (std::f32::consts::FRAC_PI_2, 1.),
+        ] {
+            let tree = &mut b.trees[0];
+            tree.foliage.charred = charred;
+            if angle > 0. {
+                tree.topple_state = W3DToppleState::Down;
+                tree.topple_direction = Vec3::X;
+                tree.matrix = Mat4::from_translation(tree.location) * Mat4::from_rotation_y(angle);
+            }
+            b.pending_vertex_update_trees.push(0);
+            let changed = b.update_moving_tree_vertex_ranges();
+            assert_eq!(changed[0].dynamic_vertices.len(), count);
+            let updated = b.cpu_vertices.clone();
+            b.force_vertex_rebuild();
+            b.load_trees_in_vertex_and_index_buffers(&[]);
+            assert_eq!(updated, b.cpu_vertices);
+            assert_eq!(indices, b.cpu_indices);
+            if angle == 0. {
+                assert_eq!(updated[23].x, live[23].x, "wooden spur survives");
+                assert_eq!(updated[23].scorch, charred);
+                if charred == 1. {
+                    let reach = |v: &TreeVertexXyznduv1| Vec2::new(v.x - 20., v.y - 20.).length();
+                    assert!(reach(&updated[5]) < reach(&live[5]) * 0.65);
+                    assert!(updated[5].scorch > 1.);
+                } else {
+                    assert_eq!(updated[5].x, live[5].x, "a singe retains the silhouette");
+                }
+            }
+            assert!(updated.iter().all(|v| v.z >= 19.999));
+        }
+        b.begin_cpu_draw(false);
+        b.load_trees_in_vertex_and_index_buffers(&[]);
+        assert_eq!((b.cpu_vertices.len(), b.cpu_indices.len()), (17, 30));
+    }
+
+    #[test]
+    fn dense_crowns_preserve_every_admitted_tree_and_its_update_range() {
+        let mut b = layered_tree();
+        let count = (MAX_TREE_VERTEX - 3) / 17 - 3;
+        b.trees.resize(count, b.trees[0].clone());
+        b.cull_trees(Vec3::Z, |_| true);
+        b.begin_timed_cpu_draw(1, false);
+        b.load_trees_in_vertex_and_index_buffers(&[]);
+        assert!(b.trees[0].detailed && !b.trees[count - 1].detailed);
+        assert!(b.trees.iter().all(|t| t.buffer_ndx == 0));
+        assert!(b.cpu_vertices.len() < MAX_TREE_VERTEX);
+        assert!(b.cpu_indices.len() < MAX_TREE_INDEX);
+        b.pending_vertex_update_trees.extend([0, count - 1]);
+        let updates = b.update_moving_tree_vertex_ranges();
+        assert_eq!(updates[0].dynamic_vertices.len(), 24);
+        assert_eq!(updates[1].dynamic_vertices.len(), 17);
+        assert_eq!(updates[1].first_vertex + 17, b.cpu_vertices.len());
+    }
+
+
     #[test]
     fn fallen_boughs_have_ground_clearance_and_longitudinal_span() {
         let root = Vec3::new(70., 50., 10.);

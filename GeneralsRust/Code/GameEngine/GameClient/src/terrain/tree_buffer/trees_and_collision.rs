@@ -127,7 +127,7 @@ impl W3DTreeBuffer {
             };
             let index = self.add_tree_type(data, bounds)?;
             let tree_type = &mut self.tree_types[index];
-            tree_type.mesh = Some(mesh);
+            tree_type.install_mesh(mesh);
             tree_type.offset = offset;
             if let Some(shadow_size) = shadow_size {
                 tree_type.shadow_size = shadow_size;

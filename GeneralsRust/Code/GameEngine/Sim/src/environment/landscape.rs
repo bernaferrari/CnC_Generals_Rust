@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 mod contact;
-pub use contact::{Coating, Contact, IGNITION_HEAT, SINGE_HEAT, heat_foliage};
+pub use contact::{Coating, Contact, IGNITION_HEAT, MAX_SINGE, SINGE_HEAT, heat_foliage};
 
 pub const SPAN: f32 = 16.;
 const LIMIT: usize = 1536;

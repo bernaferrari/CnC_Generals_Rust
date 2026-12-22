@@ -1,3 +1,36 @@
+// Derive a consistent asymmetry from the root, even for a row of trees
+// placed with identical yaw. Calculate once per upload, outside the vertex loop.
+fn crown_shape(tree: &TreeEntry) -> Vec2 {
+    if !tree.detailed { return Vec2::ZERO; }
+    Vec2::from_angle(tree.location.x * 1.317 + tree.location.y * 2.579)
+}
+
+/// Only combustion consumes leaf area. A singe preserves the silhouette.
+/// Fold in local space so a burning crown follows the same hinge as its wood.
+fn posed_branch(
+    tree: &TreeEntry,
+    info: &TreeTypeInfo,
+    mut p: [f32; 3],
+    tip: f32,
+    shape: Vec2,
+    enhanced: bool,
+) -> (Vec3, [f32; 2], f32) {
+    use generals_sim::environment::landscape::MAX_SINGE;
+    let charred = tree.foliage.charred;
+    let lost = ((charred - MAX_SINGE) / (1. - MAX_SINGE)).max(0.) * tip;
+    if tip > 0. {
+        let radial = Vec2::new(p[0], p[1]);
+        let spread = 1. + tip * (shape.y * 0.09) - lost * 0.57;
+        let sweep = radial + radial.perp() * (shape.x * 0.39 * tip);
+        p[0] = sweep.x * spread;
+        p[1] = sweep.y * spread;
+        p[2] += radial.dot(shape) * 0.15 * tip;
+    }
+    let (position, fall) = tree_vertex_pose(tree, info, p, enhanced);
+    // Wood stays in [0,1]. Further coverage loss affects only fine foliage.
+    (position, fall, charred + lost * 0.64)
+}
+
 fn tree_vertex_pose(
     tree: &TreeEntry,
     tree_type: &TreeTypeInfo,
@@ -45,9 +78,9 @@ fn tree_vertex_pose(
                 let flex = branch * contact;
                 let rake = across * (0.95 + tip * 0.14) + side * roll * 0.24;
                 location -= axis * (rake * flex);
-                // Keep the root fixed. Arch the trunk over its lower boughs
-                // and squash foliage against the ground, never through it.
-                let support = radius * along * (1. - 0.72 * along);
+                // The stem may be a single long triangle. Its joints must
+                // follow that straight segment. Only the outer boughs arch.
+                let support = radius * along * (0.28 + 0.72 * branch * (1. - along));
                 let bed = if tree_type.data.do_topple {
                     support * 0.47 + 0.28 * branch
                 } else {
@@ -57,6 +90,9 @@ fn tree_vertex_pose(
                 let height = (bed + folded).max(0.08 * branch);
                 location.z += (height - relative.z) * contact;
             }
+            // The widened foot meets the ground before the crown does.
+            // Apply crater relief afterwards so sinking remains coherent.
+            location.z = location.z.max(tree.location.z);
             fall = [contact, along];
         }
     } else {

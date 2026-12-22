@@ -5,6 +5,8 @@ use std::collections::HashMap;
 use glam::{Mat4, Vec2, Vec3, Vec4};
 pub use generals_game_domain::terrain::{MAX_TREES, TreeSaveRecord, W3DToppleState};
 
+mod crown;
+
 include!("tree_buffer/types.rs");
 include!("tree_buffer/core_and_atlas.rs");
 include!("tree_buffer/trees_and_collision.rs");

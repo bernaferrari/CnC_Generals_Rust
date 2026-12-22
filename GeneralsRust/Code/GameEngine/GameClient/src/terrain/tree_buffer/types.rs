@@ -176,9 +176,22 @@ pub struct TreeTypeInfo {
     pub shadow_size: f32,
     pub do_shadow: bool,
     pub mesh: Option<TreeTypeMesh>,
+    crown: Option<crown::Crown>,
 }
 
 impl TreeTypeInfo {
+    fn install_mesh(&mut self, mesh: TreeTypeMesh) {
+        self.crown = crown::Crown::build(&mesh);
+        self.mesh = Some(mesh);
+    }
+
+    fn draw_mesh(&self, detailed: bool) -> Option<(&TreeTypeMesh, &[f32])> {
+        if detailed && let Some(crown) = &self.crown {
+            return Some((&crown.mesh, &crown.tips));
+        }
+        Some((self.mesh.as_ref()?, &[]))
+    }
+
     fn from_module(data: TreeModuleData, bounds: TreeSphere) -> Self {
         Self {
             shadow_size: bounds.radius * 2.0,
@@ -192,6 +205,7 @@ impl TreeTypeInfo {
             half_tile: false,
             offset: Vec3::ZERO,
             mesh: None,
+            crown: None,
         }
     }
 }
@@ -230,6 +244,7 @@ pub struct TreeEntry {
     pub sway_type: i32,
     pub first_index: i32,
     pub buffer_ndx: i32,
+    detailed: bool,
     pub angular_velocity: f32,
     pub angular_acceleration: f32,
     pub topple_direction: Vec3,
@@ -269,6 +284,7 @@ impl Default for TreeEntry {
             sway_type: 0,
             first_index: 0,
             buffer_ndx: -1,
+            detailed: false,
             angular_velocity: 0.0,
             angular_acceleration: 0.0,
             topple_direction: Vec3::ZERO,

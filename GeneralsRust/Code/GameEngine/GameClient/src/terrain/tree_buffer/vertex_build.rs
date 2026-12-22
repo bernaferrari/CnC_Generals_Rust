@@ -22,6 +22,24 @@ impl W3DTreeBuffer {
         let visible = self.visible_trees.as_deref();
         let num_trees = visible.map_or(self.trees.len(), <[usize]>::len);
         let mut slot = 0usize;
+        let enhanced = self.last_motion_frame.is_some();
+        // Reserve all authored meshes first. In a dense stand, detail may
+        // consume spare capacity but can never evict a later tree.
+        let mut spare_vertices = MAX_TREE_VERTEX - 3;
+        let mut spare_indices = MAX_TREE_INDEX - 7;
+        if enhanced {
+            for i in 0..num_trees {
+                let tree = &mut self.trees[visible.map_or(i, |indices| indices[i])];
+                tree.buffer_ndx = -1;
+                if tree.visible
+                    && let Some(src) = self.tree_types.get(tree.tree_type as usize)
+                        .and_then(|info| info.mesh.as_ref())
+                {
+                    spare_vertices = spare_vertices.saturating_sub(src.positions.len());
+                    spare_indices = spare_indices.saturating_sub(3 * src.polygons.len());
+                }
+            }
+        }
 
         for b_ndx in 0..MAX_BUFFERS {
             self.cur_num_tree_vertices[b_ndx] = 0;
@@ -46,7 +64,17 @@ impl W3DTreeBuffer {
                     slot += 1;
                     continue;
                 };
-                let Some(mesh) = tree_type.mesh.as_ref() else {
+                let detailed = enhanced && tree_type.crown.as_ref().is_some_and(|crown| {
+                    let Some(base) = &tree_type.mesh else { return false };
+                    let extra_v = crown.mesh.positions.len() - base.positions.len();
+                    let extra_i = 3 * (crown.mesh.polygons.len() - base.polygons.len());
+                    if extra_v > spare_vertices || extra_i > spare_indices { return false; }
+                    spare_vertices -= extra_v;
+                    spare_indices -= extra_i;
+                    true
+                });
+                self.trees[cur_tree].detailed = detailed;
+                let Some((mesh, tips)) = tree_type.draw_mesh(detailed) else {
                     slot += 1;
                     continue;
                 };
@@ -70,7 +98,6 @@ impl W3DTreeBuffer {
 
                 let mut do_vertex_lighting = true;
                 let mut shared_diffuse = 0u32;
-                let enhanced = self.last_motion_frame.is_some();
                 let root = self.trees[cur_tree].location;
                 let tint = if enhanced {
                     // Stable per stand and per tree. Never consume simulation RNG.
@@ -97,6 +124,7 @@ impl W3DTreeBuffer {
                     v_offset += (TILE_PIXEL_EXTENT as f32 / 2.0) / tex_h;
                 }
 
+                let shape = crown_shape(&self.trees[cur_tree]);
                 let push_aside = self.trees[cur_tree].push_aside;
                 let sway_type = self.trees[cur_tree].sway_type as f32;
 
@@ -121,8 +149,8 @@ impl W3DTreeBuffer {
                     }
 
                     let p = mesh.positions[i];
-                    let (v_loc, fall) = tree_vertex_pose(
-                        &self.trees[cur_tree], tree_type, p, self.last_motion_frame.is_some(),
+                    let (v_loc, fall, scorch) = posed_branch(
+                        &self.trees[cur_tree], tree_type, p, tips.get(i).copied().unwrap_or(0.), shape, enhanced,
                     );
 
                     let diffuse = if do_vertex_lighting {
@@ -170,7 +198,7 @@ impl W3DTreeBuffer {
 
                     self.cpu_vertices.push(TreeVertexXyznduv1 {
                         fall,
-                        scorch: self.trees[cur_tree].foliage.charred,
+                        scorch,
                         x: v_loc.x,
                         y: v_loc.y,
                         z: v_loc.z,
@@ -264,7 +292,7 @@ impl W3DTreeBuffer {
             let Some(tree_type) = self.tree_types.get(tree.tree_type as usize) else {
                 continue;
             };
-            let Some(mesh) = tree_type.mesh.as_ref() else {
+            let Some((mesh, tips)) = tree_type.draw_mesh(tree.detailed) else {
                 continue;
             };
             let first_vertex = tree.first_index as usize;
@@ -283,15 +311,18 @@ impl W3DTreeBuffer {
             }
             // Uploading an observed pose does not dirty the following draw.
             let darkening = 1.0 - tree_type.data.darkening * tree.push_aside;
+            let shape = crown_shape(tree);
             let dynamic_vertices = self.cpu_vertices[first_vertex..end_vertex]
                 .iter_mut()
                 .zip(&mesh.positions)
-                .map(|(vertex, &position)| {
-                    let (position, fall) = tree_vertex_pose(
-                        tree, tree_type, position, self.last_motion_frame.is_some(),
+                .enumerate()
+                .map(|(i, (vertex, &position))| {
+                    let (position, fall, scorch) = posed_branch(
+                        tree, tree_type, position, tips.get(i).copied().unwrap_or(0.), shape,
+                        self.last_motion_frame.is_some(),
                     );
                     vertex.fall = fall;
-                    vertex.scorch = tree.foliage.charred;
+                    vertex.scorch = scorch;
                     vertex.x = position.x;
                     vertex.y = position.y;
                     vertex.z = position.z;

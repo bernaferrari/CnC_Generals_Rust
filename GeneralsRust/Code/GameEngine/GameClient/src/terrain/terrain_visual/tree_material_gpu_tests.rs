@@ -400,6 +400,15 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
         charred[3], image[3],
         "solid trunk must retain atlas coverage"
     );
+    for vertex in &mut burned {
+        vertex.scorch = 1.7;
+    }
+    visual.tree_meshes =
+        vec![TerrainVisualImpl::upload_tree_mesh(&device, &burned, &[0, 1, 2, 0, 2, 3]).unwrap()];
+    assert_eq!(
+        &render(&visual)[0..4], &[255, 0, 0, 255],
+        "consumed needle tips reveal the clear color"
+    );
 }
 
 
