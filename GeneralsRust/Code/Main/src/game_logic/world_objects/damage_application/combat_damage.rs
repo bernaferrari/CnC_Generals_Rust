@@ -8,6 +8,15 @@ impl GameLogic {
         event: &crate::game_logic::combat::DamageEvent,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<AppliedCombatDamage> {
+        self.apply_delivered_damage(event, effects, false)
+    }
+
+    pub(super) fn apply_delivered_damage(
+        &mut self,
+        event: &crate::game_logic::combat::DamageEvent,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        beam: bool,
+    ) -> generals_sim::GameLogicResult<AppliedCombatDamage> {
         use crate::game_logic::combat::DamageEvent;
         if let DamageEvent::Direct {
             target_id,
@@ -20,7 +29,16 @@ impl GameLogic {
         } = *event
         {
             if let Some(target) = self.objects.get(&target_id) {
-                self.surface_impact(target.get_position(), 4., damage_type, damage, false);
+                let at = target.get_position();
+                if beam || crate::game_logic::atmosphere::thermal(damage_type) {
+                    if !target.status.airborne_target
+                        && !target.is_kind_of(crate::game_logic::KindOf::Projectile)
+                    {
+                        self.heat_surface(at, 4., damage, shooter_id);
+                    }
+                } else {
+                    self.surface_impact(at, 4., damage_type, damage, false);
+                }
             }
             let context = DamageHitContext::new(self.objects.get(&shooter_id), None, damage_type)
                 .with_damage_status(damage_status_type);
@@ -89,7 +107,7 @@ impl GameLogic {
                 Ok(AppliedCombatDamage::default())
             }
         } else {
-            self.apply_owned_area_damage_with_effects(event, effects, Object::get_position)
+            self.apply_owned_area_damage_with_effects(event, effects, beam, Object::get_position)
         }
     }
 
@@ -97,6 +115,7 @@ impl GameLogic {
         &mut self,
         event: &crate::game_logic::combat::DamageEvent,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        beam: bool,
         position_at_contact: impl Fn(&Object) -> glam::Vec3,
     ) -> generals_sim::GameLogicResult<AppliedCombatDamage> {
         use crate::game_logic::combat::{AreaDamage, DamageEvent};
@@ -130,9 +149,25 @@ impl GameLogic {
                 self.blast_exposure(area.origin(), *radius, victim, *shooter_id)
             })
         }).collect();
+        use crate::game_logic::combat::DamageType;
+        // Preserve a Patriot's explosive payload. A beam with kinetic
+        // armor tables has no projectile mass to throw up a second spray.
+        let medium =
+            if beam && matches!(damage_type, DamageType::ArmorPiercing | DamageType::Bullet) {
+                DamageType::Laser
+            } else {
+                *damage_type
+            };
+        if beam && !crate::game_logic::atmosphere::thermal(medium) {
+            self.heat_surface(area.origin(), *radius, *damage, *shooter_id);
+        }
         let pressure = self.apply_air_impact(
-            area.origin(), radius.max(*secondary_radius), *damage_type,
-            damage.max(*secondary_damage), *shock_wave_amount, *shooter_id,
+            area.origin(),
+            radius.max(*secondary_radius),
+            medium,
+            damage.max(*secondary_damage),
+            *shock_wave_amount,
+            *shooter_id,
         );
         #[cfg(feature = "game_client")]
         if let Some(reach) = pressure
@@ -252,6 +287,13 @@ impl GameLogic {
         }
         if self.motion_rules.enhanced() {
             self.apply_near_miss_shock(event, &reached, effects);
+            if let Some(r) = pressure
+                && r >= 18.
+                && *damage >= 50.
+            {
+                let cut = r.min(70.) * (*damage / 240.).clamp(0.25, 1.);
+                self.breach_banks(&[(area.origin(), cut)], effects);
+            }
         }
         Ok(applied)
     }

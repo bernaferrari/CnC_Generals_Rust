@@ -555,6 +555,7 @@ impl GameLogic {
     }
 
     pub(in super::super) fn clear_removed_object_references(&mut self, id: ObjectId) {
+        self.landscape.carried.remove(&id.0);
         self.beacon_client.remove(id);
         self.admit_local_drawable_deselected(id);
         for player in self.players.values_mut() {

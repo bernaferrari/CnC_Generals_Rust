@@ -572,6 +572,9 @@ impl PathfindingGrid {
             ground_path.then_some(self.grid_size),
             can_optimize.is_some(),
             |anchor, far, layer, layers_uniform| {
+                if self.cuts_hazard(waypoints[anchor], waypoints[far], layer) {
+                    return false;
+                }
                 // A straight chain already walked by A* only needs the
                 // solid obstacle guard. Reject bent chains before scanning.
                 if layers_uniform

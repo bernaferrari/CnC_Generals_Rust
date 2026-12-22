@@ -3,7 +3,7 @@
 use super::{GameLogic, KindOf, ObjectId, ScriptPresentationEffects, combat::DamageType};
 use generals_sim::environment::{
     atmosphere::{Atmosphere, Parcel},
-    landscape::{Deposit, Site},
+    landscape::{Contact, Deposit, Site},
     transport::{Bed, Release},
 };
 use generals_sim::material::Material;
@@ -47,7 +47,6 @@ impl GameLogic {
                 Some(Deposit::Charge)
             }
             HazardCleanup => Some(Deposit::Wash),
-            Laser | ParticleBeam | MolotovCocktail | Fire => Some(Deposit::Heat),
             _ => None,
         };
         if !blast && load.is_none() {
@@ -168,7 +167,47 @@ impl GameLogic {
             return;
         }
         let wind = self.prevailing_wind(frame);
+        let mut work = std::mem::take(&mut self.surface_work);
         let mut land = std::mem::take(&mut self.landscape);
+        // Evaluate each wake once per occupied surface, never per fragment.
+        // Do this before borrowing terrain: wake visibility also queries floors.
+        let wakes: Vec<_> = self
+            .objects
+            .registered_values()
+            .filter_map(super::atmosphere::Wake::of)
+            .collect();
+        if !wakes.is_empty() {
+            let mut points = std::collections::BTreeMap::new();
+            let span = generals_sim::environment::landscape::SPAN;
+            let mut admit = |p: Vec3| {
+                points.insert(
+                    ((p.x / span).floor() as i32, (p.z / span).floor() as i32),
+                    p,
+                );
+            };
+            for patch in land.transport.patches() {
+                admit(patch.at);
+            }
+            for (p, c) in land
+                .ground
+                .iter()
+                .filter(|(_, c)| c.heat + c.smoke + c.gas + c.embers + c.fuel > 0.01)
+            {
+                admit(Vec3::new(p.x, c.height + 0.5, p.y));
+            }
+            for &at in points.values() {
+                let gust = wakes
+                    .iter()
+                    .map(|w| w.sample(self, at))
+                    .sum::<Vec2>()
+                    .clamp_length_max(1.)
+                    * 22.;
+                if gust.length_squared() > 0.01 {
+                    land.ground.wave(at.xz(), gust * 0.18);
+                    land.ground.gust(at.xz(), gust);
+                }
+            }
+        }
         let terrain = crate::read_or_recover(self.world_services.terrain());
         let map = terrain.geometry();
         let (lo, hi) = self.world_bounds();
@@ -193,9 +232,11 @@ impl GameLogic {
             })
         };
         let mut plumes = Vec::new();
-        land.ground.advance(
+        land.ground.step(
+            &mut work,
             rain,
             wind,
+            self.weather_state().is_snowy(),
             site,
             |a, h, b, y| open(Vec3::new(a.x, h + 1., a.y), Vec3::new(b.x, y + 1., b.y)),
             |p, height, heat, steam| {
@@ -220,20 +261,6 @@ impl GameLogic {
                 });
             },
         );
-        if !land.transport.patches().is_empty() {
-            for wake in self
-                .objects
-                .registered_values()
-                .filter_map(super::atmosphere::Wake::of)
-            {
-                for patch in land.transport.patches() {
-                    let gust = wake.sample(self, patch.at);
-                    if gust != Vec2::ZERO {
-                        land.ground.wave(patch.at.xz(), gust * 0.025);
-                    }
-                }
-            }
-        }
         land.transport.advance(
             0.1,
             &mut land.ground,
@@ -256,6 +283,7 @@ impl GameLogic {
             }
             self.atmosphere.emit(plume);
         }
+        self.surface_work = work;
         self.landscape = land;
     }
 
@@ -281,6 +309,12 @@ impl GameLogic {
         self.landscape
             .ground
             .deposit(impact.xz(), Deposit::Debris, (height * 0.1).clamp(1., 8.));
+        let sound = if building.body_material() == Material::Metal {
+            "BuildingFallingMetal"
+        } else {
+            "BuildingFallingStone"
+        };
+        self.queue_audio_event(super::AudioEventRequest::new(sound).with_position(impact));
         let hits = self.crash_strikes(id, impact, (height * 19.62).sqrt(), |other| {
             self.objects.get(&other).is_some_and(|o| {
                 let p = o.get_position();
@@ -303,6 +337,10 @@ impl GameLogic {
         let mut sources = Vec::new();
         let mut hits = Vec::new();
         let mut conductors = Vec::new();
+        let mut contacts = Vec::new();
+        let mut bridge_weights = std::collections::BTreeMap::<u8, f32>::new();
+        let terrain_owner = self.world_services.terrain().clone();
+        let terrain = crate::read_or_recover(&terrain_owner);
         let charged = self
             .landscape
             .ground
@@ -311,7 +349,8 @@ impl GameLogic {
         let rain = self.weather_state().rain_intensity();
         let ground = &self.landscape.ground;
         for o in self.objects.registered_values() {
-            if !o.is_alive() || o.contained_by.is_some() || o.status.disabled_held {
+            let hulk = o.is_kind_of(KindOf::Hulk) && !o.status.no_collisions && !o.status.destroyed;
+            if (!o.is_alive() && !hulk) || o.contained_by.is_some() || o.status.disabled_held {
                 continue;
             }
             let at = o.get_position();
@@ -336,18 +375,72 @@ impl GameLogic {
                 sources.push((o.id, p, source, 0.24));
             }
             if o.is_kind_of(KindOf::Projectile)
-                || !(o.is_kind_of(KindOf::Vehicle)
+                || !(hulk
+                    || o.is_kind_of(KindOf::Vehicle)
                     || o.is_kind_of(KindOf::Structure)
                     || o.is_kind_of(KindOf::Infantry)
                     || o.is_kind_of(KindOf::Shrubbery)
+                    || o.debris_draw.is_some()
                     || o.fire_spread.is_some())
             {
                 continue;
             }
+            if o.status.airborne_target {
+                continue;
+            }
             if o.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8 {
+                if o.is_kind_of(KindOf::Vehicle) && !o.is_kind_of(KindOf::Aircraft) {
+                    *bridge_weights.entry(o.pathfind_layer).or_default() +=
+                        o.physics_get_mass().clamp(0., 500.);
+                }
                 continue;
             }
             let speed = o.movement.velocity.xz();
+            if ground.is_empty()
+                && self.landscape.carried.is_empty()
+                && !hot
+                && !(o.road_chassis() && speed.length_squared() > 1.)
+            {
+                continue;
+            }
+            let cell = ground.sample(p);
+            let fixed = o.is_kind_of(KindOf::Structure);
+            let moving = speed.length_squared() > 1.;
+            let coating = self
+                .landscape
+                .carried
+                .get(&o.id.0)
+                .copied()
+                .unwrap_or_default();
+            let (substrate, moisture) = self
+                .ground_surface
+                .as_ref()
+                .and_then(|s| s.ground_at(p.x, p.y))
+                .unwrap_or_default();
+            let active = cell.carries_material() || coating != Default::default();
+            if active || hot || (moving && o.road_chassis() && (moisture > 0.12 || rain > 0.1)) {
+                let base = bed(&terrain, p);
+                if at.y <= base.height.max(cell.height) + 8. {
+                    let radius = o.geometry_info().bounding_circle_radius().max(1.);
+                    contacts.push((
+                        o.id,
+                        Contact {
+                            at: p,
+                            speed: speed.length(),
+                            load: (o.physics_get_mass() / radius.powi(2))
+                                .sqrt()
+                                .clamp(0.3, 2.),
+                            body: o.body_material(),
+                            substrate,
+                            moisture,
+                            river: base.water,
+                            burning: hot,
+                            fixed,
+                        },
+                        (base.height, cell.ice),
+                    ));
+                }
+            }
             if rain > 0.1
                 && o.road_chassis()
                 && speed.length_squared() > 4.
@@ -355,7 +448,7 @@ impl GameLogic {
             {
                 sources.push((o.id, p, Deposit::Water, rain * 0.025));
             }
-            if ground.is_empty() {
+            if !active && !charged {
                 continue;
             }
             if charged
@@ -372,21 +465,36 @@ impl GameLogic {
             {
                 conductors.push(p);
             }
-            let cell = ground.sample(p);
-            if at.y > cell.height + 8. || at.y + 24. < cell.height - cell.water {
+            if !active
+                || (coating == Default::default()
+                    && (at.y > cell.height + 8. || at.y + 24. < cell.height - cell.water))
+            {
                 continue;
             }
-            let wet = cell.saturation();
-            let electric = if cell.charge > 0.
+            let wet = cell.saturation().max((coating.water * 6.).min(1.));
+            let charge = cell.charge.max(coating.charge);
+            let electric = if charge > 0.
                 && (o.is_kind_of(KindOf::Vehicle) || o.is_kind_of(KindOf::Structure))
                 && !super::host_emp_pulse::is_emp_hardened_name(&o.template_name)
             {
-                cell.charge * o.body_material().conductance(wet)
+                charge * o.body_material().conductance(wet)
             } else {
                 0.
             };
-            let chemical = cell.gas + cell.concentration();
-            let heat = cell.heat * (1. - 0.55 * wet);
+            let chemical = cell.gas + cell.concentration() + coating.toxin;
+            let heat = cell.heat.max(if coating.burning() {
+                coating.heat.max(0.85)
+            } else {
+                coating.heat
+            }) * (1. - 0.55 * wet);
+            let fallout = cell.fallout + coating.fallout;
+            let fatigue = if fixed {
+                let support =
+                    o.section_damage.iter().copied().fold(0., f32::max) / o.health.maximum.max(1.);
+                ((support - 0.45).max(0.) * (coating.stress + cell.pressure) * 12.).min(8.)
+            } else {
+                0.
+            };
             let flood = if o.is_kind_of(KindOf::Boat) || o.is_kind_of(KindOf::Aircraft) {
                 0.
             } else {
@@ -396,7 +504,8 @@ impl GameLogic {
             if electric > 0.025
                 || chemical > 0.08
                 || heat > 0.47
-                || cell.fallout > 0.1
+                || fallout > 0.1
+                || fatigue > 0.05
                 || flood > 2.
                 || force.length_squared() > 1.
                 || (cell.rubble > 3. && force.length_squared() > 0.01)
@@ -407,12 +516,44 @@ impl GameLogic {
                     electric,
                     chemical,
                     heat,
-                    cell.fallout,
+                    fallout,
+                    fatigue,
                     flood,
                     force,
                     cell.rubble,
                 ));
             }
+        }
+        // Exchange in stable order after freezing all exposure samples.
+        contacts.sort_unstable_by_key(|(id, _, _)| id.0);
+        let mut cue = None;
+        for (id, hit, (height, ice)) in contacts {
+            let steam = self.landscape.contact(id.0, hit);
+            if ice >= 0.16 && self.landscape.ground.sample(hit.at).ice < 0.16 {
+                cue = Some(("AvalancheCrack", Vec3::new(hit.at.x, height, hit.at.y)));
+            }
+            if steam > 0.009 {
+                let pos = Vec3::new(hit.at.x, height + 0.7, hit.at.y);
+                if steam > 0.08 && cue.is_none() && self.frame.is_multiple_of(30) {
+                    cue = Some(("WaveRandomSplash", pos));
+                }
+                let (floor, _, _) = self
+                    .pathfinding_system
+                    .grid
+                    .air_contact(&terrain, pos, None);
+                self.atmosphere.emit(Parcel {
+                    center: pos,
+                    velocity: Vec3::Y * 7.,
+                    radius: 10.,
+                    heat: steam * 0.3,
+                    vapor: steam * 4.,
+                    ceiling: floor.ceiling,
+                });
+            }
+        }
+        drop(terrain);
+        if let Some((sound, at)) = cue {
+            self.queue_audio_event(super::AudioEventRequest::new(sound).with_position(at));
         }
         for p in conductors {
             self.landscape.ground.conductor(p);
@@ -421,8 +562,35 @@ impl GameLogic {
         for (_, p, source, amount) in sources {
             self.landscape.ground.deposit(p, source, amount);
         }
+        // Only an already damaged span can yield under a concentrated load.
+        for (layer, raw, dead, _) in self.pathfinding_system.grid.admitted_bridge_states_iter() {
+            if dead || raw == 0 {
+                continue;
+            }
+            let Some(weight) = bridge_weights.get(&layer) else {
+                continue;
+            };
+            let Some(bridge) = self.objects.get(&ObjectId(raw)) else {
+                continue;
+            };
+            let reserve = bridge.get_health_percentage();
+            if reserve > 0. && reserve < 0.42 && *weight > 100. + reserve * 750. {
+                hits.push((
+                    ObjectId(raw),
+                    false,
+                    0.,
+                    0.,
+                    0.,
+                    0.,
+                    (*weight / 100.).min(8.),
+                    0.,
+                    Vec2::ZERO,
+                    0.,
+                ));
+            }
+        }
         hits.sort_by_key(|h| h.0.0);
-        for (id, hot, electric, chemical, heat, fallout, flood, force, rubble) in hits {
+        for (id, hot, electric, chemical, heat, fallout, fatigue, flood, force, rubble) in hits {
             let Some(o) = self.objects.get_mut(&id) else {
                 continue;
             };
@@ -451,8 +619,8 @@ impl GameLogic {
                 (Water, (flood - 2.) * 0.65),
                 (
                     Crush,
-                    if structure {
-                        0.
+                    if structure || fatigue > 0. {
+                        fatigue
                     } else {
                         (rubble - 3.) * force.length() * 0.12
                     },

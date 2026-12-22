@@ -26,12 +26,26 @@ enum Body {
     Flying,
     Walker(f32),
     Chassis,
-    LooseStone(generals_sim::material::PhysicalProfile),
+    Loose(generals_sim::material::PhysicalProfile),
     FixedStone(f32),
 }
 
 impl Body {
     fn of(o: &Object, frame: u32, surface: Option<&crate::game_logic::ground_surface::GroundSurface>) -> Option<Self> {
+        // The death owner still retires a crushed hull. Until then a
+        // grounded hulk or fallen trunk can slide like other loose bodies.
+        if o.loose_remnant()
+            && !o.status.no_collisions
+            && !o.is_kind_of(KindOf::NoCollide)
+            && !o.status.destroyed
+            && !o.is_physics_held()
+            && o.contained_by.is_none()
+            && frame >= o.ignore_collisions_until_frame
+            && o.pathfind_layer == PathfindLayerEnum::Ground as u8
+            && (o.get_position().y - o.ground_height).abs() < 0.05
+        {
+            return Some(Self::Loose(o.physical_profile(surface, frame)));
+        }
         if o.status.destroyed
             || !collidable(o, frame)
             || o.is_kind_of(KindOf::Projectile)
@@ -64,7 +78,7 @@ impl Body {
                 // The unified physical description enters contact resolution
                 // here: the same canonical profile that crash impacts and
                 // blasts read, never a per-interaction rebuild.
-                Some(Mobility::Loose) => Some(Self::LooseStone(o.physical_profile(surface, frame))),
+                Some(Mobility::Loose) => Some(Self::Loose(o.physical_profile(surface, frame))),
                 Some(_) => Some(Self::FixedStone(o.physics_collide_circle_radius().min(6.))),
                 None => None,
             };
@@ -172,7 +186,7 @@ impl WorldContacts {
         // whether a stone moves or which actor yields.
         use Body::*;
         let (a, b, left, right) = match (&left, &right) {
-            (LooseStone(_) | FixedStone(_), Walker(_) | Chassis)
+            (Loose(_) | FixedStone(_), Walker(_) | Chassis)
             | (Walker(_) | Chassis, Flying)
             | (Chassis, Walker(_)) => (b, a, right, left),
             _ => (a, b, left, right),
@@ -215,7 +229,7 @@ impl WorldContacts {
             (Chassis, FixedStone(r)) => {
                 self.add(a, -Hull::of(a).push_disc(delta, r), 0.8);
             }
-            (Walker(_) | Chassis, LooseStone(stone)) => {
+            (Walker(_) | Chassis, Loose(stone)) => {
                 let mover = a.physical_profile(surface, world.frame);
                 let relative = (Vec3::from_array(mover.velocity) - Vec3::from_array(stone.velocity)).with_y(0.);
                 let normal = if delta == Vec3::ZERO {
@@ -354,12 +368,12 @@ impl GameLogic {
     // Only a moving, supported loose body needs slope samples. Sleeping
     // scenery stays out of the active motion list until another impact.
     pub(super) fn rolling_body(o: &Object, frame: u32) -> bool {
-        o.is_kind_of(KindOf::Immobile)
+        (o.is_kind_of(KindOf::Immobile) || o.is_kind_of(KindOf::Hulk))
             && o.movement.velocity.y.abs() < 0.001
             && o.movement.velocity.with_y(0.).length_squared() > 1e-6
             && o.physics_accel.length_squared() <= 1e-6
             && !o.physics_motion.allow_to_fall && !o.physics_motion.pending_ground_collide
-            && matches!(Body::of(o, frame, None), Some(Body::LooseStone(_)))
+            && matches!(Body::of(o, frame, None), Some(Body::Loose(_)))
     }
 
     pub(super) fn roll_supported_body(
@@ -373,11 +387,28 @@ impl GameLogic {
             (self.raw_terrain_ground_height_at(start + axis)
                 - self.raw_terrain_ground_height_at(start - axis)) * 0.5
         };
-        let gradient = Vec3::new(slope(Vec3::X), 0., slope(Vec3::Z));
+        let mut gradient = Vec3::new(slope(Vec3::X), 0., slope(Vec3::Z));
+        let surface = &self.landscape.ground;
+        if !surface.is_empty() {
+            use generals_sim::environment::landscape::SPAN;
+            use glam::Vec3Swizzles;
+            // A centered grade avoids a vertical collision at a cell edge.
+            let grade = |d: glam::Vec2| {
+                (surface.sample(start.xz() + d * SPAN).relief
+                    - surface.sample(start.xz() - d * SPAN).relief)
+                    / (2. * SPAN)
+            };
+            gradient += Vec3::new(grade(glam::Vec2::X), 0., grade(glam::Vec2::Y));
+        }
         let gravity = o.physics_gravity().abs() / (DT * DT);
-        let (ground, wet) = self.ground_surface.as_ref()
-            .and_then(|s| s.ground_at(start.x, start.z)).unwrap_or_default();
-        let drag = ground.slide_drag(wet, o.body_material());
+        let (ground, wet) = self
+            .ground_surface
+            .as_ref()
+            .and_then(|s| s.ground_at(start.x, start.z))
+            .unwrap_or_default();
+        let film = surface.sample(glam::Vec2::new(start.x, start.z));
+        let drag =
+            ground.slide_drag(wet.max(film.saturation()), o.body_material()) * film.traction().0;
         // Gravity tangent to the supporting plane, with rolling resistance
         // proportional to normal load. Friction cannot reverse a resting body.
         let load = gravity / (1. + gradient.length_squared());
@@ -531,7 +562,7 @@ impl GameLogic {
             && o.get_position() == to
         {
             o.set_ground_height_residual(ground, true);
-            if matches!(body, Body::LooseStone(_)) {
+            if matches!(body, Body::Loose(_)) {
                 // Carry only accepted travel. Contact adds to existing motion,
                 // while an inertial step replaces it after the collision sweep.
                 let step = (to - p).with_y(0.);
@@ -539,6 +570,9 @@ impl GameLogic {
                 let previous = if change.rolling { Vec3::ZERO } else { o.movement.velocity.with_y(0.) };
                 o.movement.velocity = (previous + step / dt).clamp_length_max(change.limit / dt);
                 o.invalidate_velocity_magnitude();
+                if o.loose_remnant() {
+                    return;
+                }
                 let turn = step.length() / o.geometry_info().major_radius.max(1.);
                 let axis = Vec3::Y.cross(step).normalize_or_zero();
                 if axis != Vec3::ZERO {
@@ -596,7 +630,10 @@ mod tests {
                 continue;
             }
             assert!(
-                matches!((small, response), (true, Some(Body::LooseStone(_))) | (false, Some(Body::FixedStone(_)))),
+                matches!(
+                    (small, response),
+                    (true, Some(Body::Loose(_))) | (false, Some(Body::FixedStone(_)))
+                ),
                 "stone {:?} {:?} immobile={} structure={} active={} layer={} invalid={} held={} destroyed={}",
                 o.id, o.geometry_info(), o.is_kind_of(KindOf::Immobile), o.is_kind_of(KindOf::Structure),
                 collidable(o, world.frame), o.pathfind_layer, o.allow_invalid_position, o.is_physics_held(), o.status.destroyed,
@@ -705,6 +742,26 @@ mod tests {
         assert!(o.get_position().y < start.y);
         assert_ne!(before.y_axis, o.get_transform_matrix().y_axis);
         assert_eq!(o.get_transform_matrix().w_axis.truncate(), o.get_position());
+    }
+
+    #[test]
+    fn a_grounded_hulk_slides_without_tumbling_or_restarting_after_flattening() {
+        let (mut w, car, id, at) = loose_stone_fixture(8.);
+        let mut t = ThingTemplate::new("Hulk");
+        t.add_kind_of(KindOf::Hulk).add_kind_of(KindOf::Immobile);
+        let mut hull = Object::new(t, id, Team::USA);
+        hull.set_position(at);
+        let pose = hull.get_transform_matrix();
+        w.objects.insert(id, hull);
+        let mut contacts = WorldContacts::default();
+        assert!(contacts.receive(&w, &w.objects[&car], &w.objects[&id]));
+        contacts.commit(&mut w, &mut Default::default());
+        assert!(GameLogic::rolling_body(&w.objects[&id], w.frame));
+        w.roll_supported_body(id, &mut Default::default());
+        assert!(w.objects[&id].get_position().z > at.z);
+        assert_eq!(w.objects[&id].get_transform_matrix().y_axis, pose.y_axis);
+        super::super::contact_policy::flatten_wreck(w.objects.get_mut(&id).unwrap());
+        assert!(!GameLogic::rolling_body(&w.objects[&id], w.frame));
     }
 
     #[test]

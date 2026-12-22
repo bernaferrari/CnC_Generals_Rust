@@ -114,6 +114,11 @@ impl Pickup {
     }
 }
 
+pub(super) fn thermal(kind: super::combat::DamageType) -> bool {
+    use super::combat::DamageType::*;
+    matches!(kind, Flame | Fire | Laser | ParticleBeam | MolotovCocktail)
+}
+
 impl GameLogic {
     pub(super) fn prevailing_wind(&self, frame: u32) -> Vec2 {
         self.script_interpreter().map_or(Vec2::ZERO, |i| {
@@ -384,7 +389,7 @@ impl GameLogic {
                 spray.release(&mut self.atmosphere, &mut self.landscape.ground);
             }
         }
-        if kind == Flame {
+        if thermal(kind) {
             self.heat_surface(origin, reach, damage, owner);
         }
         pressure
@@ -596,6 +601,23 @@ mod tests {
             assert_eq!(loaded.landscape, game.landscape);
             assert_eq!(loaded.atmosphere, game.atmosphere);
         }
+    }
+
+    #[test]
+    fn beam_and_flame_share_one_thermal_footprint_without_heating_through_air() {
+        use crate::game_logic::combat::DamageType::*;
+        let at = Vec3::new(105., 20., 105.);
+        let sample = |kind| {
+            let mut w = GameLogic::new();
+            river(&mut w);
+            w.apply_air_impact(at + Vec3::Y * 80., 5., kind, 80., 0., ObjectId(3));
+            assert!(w.atmosphere.is_empty());
+            w.apply_air_impact(at, 5., kind, 80., 0., ObjectId(3));
+            assert!(w.atmosphere.parcels().iter().any(|p| p.vapor > 0.));
+            (w.landscape.clone(), w.atmosphere.clone())
+        };
+        assert_eq!(sample(Laser), sample(Flame));
+        assert_eq!(sample(ParticleBeam), sample(Flame));
     }
 
     #[test]

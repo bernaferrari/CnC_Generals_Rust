@@ -782,6 +782,49 @@ fn flying_projectile_repaths_to_a_moved_goal_every_frame() {
 }
 
 #[test]
+fn field_detour_replaces_only_the_threatened_leg_and_respects_exact_orders() {
+    use generals_sim::environment::landscape::Deposit;
+    let mut w = GameLogic::new();
+    let id = ObjectId(90);
+    let mut t = ThingTemplate::new("Ranger");
+    t.add_kind_of(KindOf::Infantry).set_health(100.);
+    let mut u = Object::new(t, id, Team::USA);
+    let start = Vec3::new(15., 0., 75.);
+    let via = Vec3::new(125., 0., 75.);
+    let goal = Vec3::new(125., 0., 145.);
+    u.set_position(start);
+    u.movement.max_speed = 20.;
+    u.set_ai_state(
+        AIState::Moving,
+        0,
+        &mut ObjectAudio::record(&mut Vec::new()),
+    );
+    u.movement.set_path_coords(vec![start, via, goal]);
+    u.movement.path_cursor = u.movement.path.cursor_at_ordinal(1);
+    u.requested_destination = Some(goal);
+    u.path_goal_position = Some(goal);
+    u.is_exact_path = true;
+    w.objects.insert(id, u);
+    w.frame = 18;
+    w.pathfinding_system.set_pathfind_cells_per_frame(10000);
+    w.landscape
+        .ground
+        .deposit(glam::Vec2::splat(72.), Deposit::Heat, 4.);
+    w.pathfinding_system
+        .grid
+        .observe_landscape(&w.landscape.ground);
+    w.reconsider_exposed_moves(&[id]);
+    assert_eq!(w.objects[&id].movement.path.len(), 3);
+    w.objects.get_mut(&id).unwrap().is_exact_path = false;
+    w.reconsider_exposed_moves(&[id]);
+    let o = &w.objects[&id];
+    assert!(o.movement.path.len() > 3, "{:?}", o.movement.path);
+    assert!(o.movement.path.iter().any(|p| *p == via));
+    assert_eq!(o.movement.path.last(), Some(&goal));
+    assert_eq!(o.requested_destination, Some(goal));
+}
+
+#[test]
 fn move_state_repaths_after_ten_frames_when_the_goal_moves() {
     let mut logic = GameLogic::new();
     let id = ObjectId(9725);

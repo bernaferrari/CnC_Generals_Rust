@@ -13,7 +13,7 @@ struct Sample {
 }
 
 impl GameLogic {
-    pub(super) fn breach_banks(
+    pub(in crate::game_logic) fn breach_banks(
         &mut self,
         impacts: &[(Vec3, f32)],
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -148,6 +148,12 @@ impl GameLogic {
                 }
             }
         }
+        // The newly opened cells feed a finite sheet of water into the local
+        // solver. A higher bank downstream can still stop that sheet.
+        for change in &changes {
+            let p = glam::Vec2::new(change.playable_x as f32, change.playable_y as f32) * STEP;
+            self.landscape.ground.wet(p, 0.75);
+        }
         drop(terrain);
         if changed {
             grid.rebuild_terrain_zones();
@@ -193,6 +199,13 @@ mod tests {
         let cell = grid.world_to_grid(bank);
         world.breach_banks(&[(bank, 60.)], &mut Default::default());
         assert!(world.is_underwater_at(bank));
+        assert!(
+            world
+                .landscape
+                .ground
+                .iter()
+                .any(|(_, cell)| cell.water > 0.)
+        );
         assert!(!world.is_underwater_at(far));
         assert!(!world.is_underwater_at(bank + Vec3::Z * 80.));
         assert_eq!(

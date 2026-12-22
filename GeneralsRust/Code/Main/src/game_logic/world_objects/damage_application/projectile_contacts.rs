@@ -642,7 +642,7 @@ impl GameLogic {
                             ..
                         },
                     ) if fraction < 1. => {
-                        self.apply_owned_area_damage_with_effects(&event, effects, |o| {
+                        self.apply_owned_area_damage_with_effects(&event, effects, false, |o| {
                             travel.position_at(o, fraction)
                         })?
                     }

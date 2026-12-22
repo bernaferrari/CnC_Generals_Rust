@@ -48,26 +48,36 @@ impl GameLogic {
         self.update_projectile_weapon_bonus_upgrades(None);
         if let Some(shot) = ready.damage {
             let limit = self.combat_system.historic_damage_limit();
-            let events = self.prepare_owned_projectileless_impact(&shot, limit);
-            for event in events {
-                self.apply_owned_combat_damage_with_effects(&event, effects)?;
-            }
+            self.deliver_projectileless_impact(&shot, limit, effects)?;
         }
         Ok(())
     }
 
     /// Prepare the accepted impact using the weapon fields frozen at fire time.
-    fn prepare_owned_projectileless_impact(
+    fn deliver_projectileless_impact(
         &mut self,
         shot: &crate::game_logic::combat::LiveProjectilelessDelayedDamage,
         historic_limit: u32,
-    ) -> Vec<crate::game_logic::combat::DamageEvent> {
-        self.combat_system.prepare_projectileless_delayed_shot(
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        let events = self.combat_system.prepare_projectileless_delayed_shot(
             shot,
             self.objects.read(),
             self.frame,
             historic_limit,
-        )
+        );
+        let p = &shot.pending;
+        // LaserName and armor class are independent. A Crusader beam is
+        // armor piercing. Use the accepted delivery, never the visual beam
+        // object, its raised endpoint, or a later weapon selection.
+        let beam = p.selected_weapon_is_laser;
+        if events.is_empty() && beam && shot.damage_id.is_none() {
+            self.heat_surface(shot.damage_pos, p.splash_radius, p.damage, p.shooter_id);
+        }
+        for event in events {
+            self.apply_delivered_damage(&event, effects, beam)?;
+        }
+        Ok(())
     }
 
     /// Weapon.cpp:1010-1032: the authored LaserName beam is born before the
@@ -507,10 +517,7 @@ impl GameLogic {
             .combat_system
             .take_due_projectileless_shot(self.frame, &mut cursor)
         {
-            let events = self.prepare_owned_projectileless_impact(&shot, limit);
-            for event in events {
-                self.apply_owned_combat_damage_with_effects(&event, effects)?;
-            }
+            self.deliver_projectileless_impact(&shot, limit, effects)?;
         }
         Ok(())
     }

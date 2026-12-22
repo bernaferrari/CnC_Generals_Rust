@@ -194,6 +194,63 @@ impl ParticleRenderFrame {
                     else { [0.16, 0.42, 0.53] };
                 film.push(mark(0.28, [31., 30.], color, (c.water + c.dissolved + c.fallout).sqrt() * 0.5, 0.));
             }
+            if c.ice > 0.04 {
+                film.push(mark(
+                    0.37,
+                    [19., 17.],
+                    [0.60, 0.83, 0.94],
+                    c.ice.sqrt() * 0.69,
+                    0.,
+                ));
+            } else if c.sediment > 0.015 {
+                film.push(mark(
+                    0.31,
+                    [14., 9.],
+                    [0.24, 0.15, 0.08],
+                    c.sediment.sqrt() * 0.72,
+                    0.,
+                ));
+            }
+            if c.fuel > 0.02 {
+                film.push(mark(
+                    0.4,
+                    [17., 12.],
+                    [0.11, 0.08, 0.14],
+                    c.fuel.sqrt() * 0.72,
+                    0.,
+                ));
+                if c.heat > 0.42 {
+                    let h = 5. + (self.uniforms.time * 11. + seed * 8.).sin() * 1.5;
+                    let mut f = mark(h * 0.5, [5., h], [1.9, 0.68, 0.13], c.heat, 1.);
+                    f.rotation = 0.;
+                    fire.push(f);
+                }
+            }
+            if c.pressure > 0.16 && c.front.length_squared() > 0.01 {
+                let mut edge = mark(
+                    0.55,
+                    [3., 17.],
+                    [0.88, 0.84, 0.74],
+                    c.pressure.min(1.) * 0.37,
+                    0.,
+                );
+                edge.rotation = c.front.y.atan2(c.front.x);
+                foam.push(edge);
+            }
+            if c.embers > 0.08 {
+                let t = (self.uniforms.time * 1.3 + seed).fract();
+                let mut spark = mark(
+                    1. + t * 8.,
+                    [0.9, 2.],
+                    [2.2, 0.74, 0.12],
+                    c.embers.sqrt() * (1. - t),
+                    1.,
+                );
+                let drift = (c.wind + c.gust).clamp_length_max(12.) * t;
+                spark.position[0] += drift.x;
+                spark.position[1] += drift.y;
+                fire.push(spark);
+            }
             if c.rubble > 1. && c.water < 0.5 {
                 film.push(mark(0.22, [18., 15.], [0.25, 0.21, 0.17], c.rubble * 0.12, 0.));
             }
@@ -452,7 +509,27 @@ mod tests {
         front.add_surface_transport(Some(&mut mirror), &[], &cells, |_| false);
         assert_eq!(front.particles_rendered, 9);
         front.add_surface_transport(Some(&mut mirror), &[], &cells, |_| true);
-        assert_eq!((front.particles_rendered, mirror.particles_rendered), (12, 12));
+        assert_eq!(
+            (front.particles_rendered, mirror.particles_rendered),
+            (12, 12)
+        );
+        let mixed = [(
+            Vec2::ZERO,
+            generals_sim::environment::landscape::Cell {
+                ice: 0.3,
+                fuel: 0.4,
+                heat: 0.9,
+                pressure: 0.4,
+                front: Vec2::X,
+                embers: 0.2,
+                ..Default::default()
+            },
+        )];
+        front.add_surface_transport(Some(&mut mirror), &[], &mixed, |_| true);
+        assert_eq!(
+            (front.particles_rendered, mirror.particles_rendered),
+            (17, 17)
+        );
     }
 
     #[test]

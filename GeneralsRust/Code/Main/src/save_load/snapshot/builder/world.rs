@@ -1180,6 +1180,10 @@ impl SnapshotBuilder {
         // The rubble an Enhanced collapse stamped lives only in the transient
         // grid; the restored footprints classify as standing buildings.
         game_logic.restamp_collapse_rubble_after_load();
+        game_logic
+            .pathfinding_system
+            .grid
+            .observe_landscape(&game_logic.landscape.ground);
 
         log::info!("World restoration complete");
         Ok(())

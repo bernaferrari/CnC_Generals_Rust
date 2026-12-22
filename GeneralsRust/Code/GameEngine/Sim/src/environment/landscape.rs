@@ -6,8 +6,12 @@ use super::relief::{bowl_depth, crater_profile, yielding};
 use super::transport::{Bed, Transport};
 use crate::material::Material;
 use glam::Vec2;
+use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+
+mod contact;
+pub use contact::{Coating, Contact};
 
 pub const SPAN: f32 = 16.;
 const LIMIT: usize = 1536;
@@ -43,6 +47,15 @@ pub struct Cell {
     pub conductor: f32,
     pub smoke: f32,
     pub spent: f32,
+    pub ice: f32,
+    pub fuel: f32,
+    pub sediment: f32,
+    pub compaction: f32,
+    pub embers: f32,
+    pub stale_air: f32,
+    pub gust: Vec2,
+    pub front: Vec2,
+    pub surge: f32,
 }
 impl Cell {
     pub fn saturation(self) -> f32 {
@@ -52,9 +65,27 @@ impl Cell {
         let loose = (self.rubble * 0.08 + self.relief.abs() * 0.09).min(0.58);
         let wet = self.saturation();
         (
-            (1. - loose - 0.23 * wet).max(0.32),
+            (1. - loose
+                - 0.23 * wet
+                - 0.62 * self.ice.min(1.)
+                - self.sediment.min(0.15)
+                - self.fuel.min(0.25))
+            .max(0.24),
             1. + loose + self.water.min(2.) * 0.34,
         )
+    }
+    /// Soft costs only. No contact may make a commanded destination unreachable.
+    pub fn crossing_cost(self, foot: bool) -> u16 {
+        let harm = (self.heat - 0.38).max(0.) * 2.
+            + self.gas
+            + self.concentration()
+            + self.fallout
+            + self.pressure
+            + self.charge * if foot { 0.12 } else { 0.55 };
+        let drag =
+            self.water * 0.38 + self.rubble * 0.13 + self.ice * 0.25 + self.relief.abs() * 0.06;
+        let exposure = harm * if foot { 1.5 } else { 1. };
+        ((exposure + drag - 0.1).max(0.) * 45.).min(300.) as u16
     }
     pub fn cover(self) -> f32 {
         self.rubble - self.relief.min(0.)
@@ -62,7 +93,7 @@ impl Cell {
     pub fn concentration(self) -> f32 {
         self.dissolved / (0.5 + self.water)
     }
-    fn values(self) -> [f32; 22] {
+    fn values(self) -> [f32; 33] {
         [
             self.height,
             self.water,
@@ -86,7 +117,21 @@ impl Cell {
             self.smoke,
             self.spent,
             self.material as u8 as f32,
+            self.ice,
+            self.fuel,
+            self.sediment,
+            self.compaction,
+            self.embers,
+            self.stale_air,
+            self.gust.x,
+            self.gust.y,
+            self.front.x,
+            self.front.y,
+            self.surge,
         ]
+    }
+    pub fn carries_material(self) -> bool {
+        self.active() || self.rubble > 0.01
     }
     fn active(self) -> bool {
         self.water
@@ -99,12 +144,21 @@ impl Cell {
             + self.pressure
             + self.smoke
             + self.conductor
+            + self.embers
+            + self.stale_air
+            + self.fuel
+            + self.ice
+            + self.sediment
+            + self.surge
             > 0.001
-            || self.current.length_squared() + self.impulse.length_squared() > 0.01
+            || self.current.length_squared()
+                + self.impulse.length_squared()
+                + self.gust.length_squared()
+                > 0.01
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Site {
     pub bed: Bed,
     pub material: Material,
@@ -115,13 +169,15 @@ pub struct Site {
 pub struct Landscape {
     pub ground: Ground,
     pub transport: Transport,
+    pub carried: BTreeMap<u32, Coating>,
 }
 impl Landscape {
     pub fn is_empty(&self) -> bool {
-        self.ground.is_empty() && self.transport.patches().is_empty()
+        self.ground.is_empty() && self.transport.patches().is_empty() && self.carried.is_empty()
     }
     pub fn valid(&self) -> bool {
         self.transport.valid()
+            && self.carried.values().all(Coating::valid)
             && self.ground.cells.len() <= LIMIT
             && self.ground.cells.iter().all(|(&(x, z), c)| {
                 x.unsigned_abs() <= 1_000_000
@@ -131,10 +187,26 @@ impl Landscape {
                     && (-5. ..=2.).contains(&c.relief)
                     && (0. ..=12.).contains(&c.rubble)
                     && (0. ..=1.).contains(&c.melted)
+                    && [c.stale_air, c.conductor, c.spent, c.compaction]
+                        .iter()
+                        .all(|v| (0. ..=1.).contains(v))
+                    && [
+                        c.ice, c.sediment, c.embers, c.fuel, c.surge, c.smoke, c.pressure,
+                        c.fallout,
+                    ]
+                    .iter()
+                    .all(|v| (0. ..=128.).contains(v))
             })
     }
     pub fn fingerprint(&self, mut put: impl FnMut(u32)) {
         self.transport.fingerprint(&mut put);
+        put(self.carried.len() as u32);
+        for (&id, c) in &self.carried {
+            put(id);
+            for v in c.values() {
+                put(v.to_bits())
+            }
+        }
         put(self.ground.cells.len() as u32);
         for (&(x, z), c) in &self.ground.cells {
             put(x as u32);
@@ -151,8 +223,9 @@ pub struct Ground {
     cells: BTreeMap<Key, Cell>,
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy)]
 struct Delta {
+    dirty: bool,
     water: f32,
     chemical: f32,
     gas: f32,
@@ -164,7 +237,76 @@ struct Delta {
     flow: Vec2,
     draft: Vec2,
     smoke: f32,
+    front: Vec2,
+    embers: f32,
+    fuel: f32,
+    ventilation: f32,
+    sediment: f32,
+    surge: f32,
 }
+
+/// Reused per-world work planes. An 8x8 tile stores indices into the packed
+/// active cells and their one-cell halo. The hash table is lookup-only during
+/// traversal. Neither thread timing nor hash order can decide who gets mass.
+#[derive(Default, Debug)]
+pub struct SurfaceWork {
+    tiles: FxHashMap<Key, [u16; 64]>,
+    sites: Vec<Option<Site>>,
+    previous: Vec<Cell>,
+    changes: Vec<Delta>,
+    edges: Vec<u8>,
+    dirty: Vec<(Key, usize)>,
+}
+impl SurfaceWork {
+    fn reset(&mut self) {
+        self.tiles.clear();
+        self.sites.clear();
+        self.previous.clear();
+        self.changes.clear();
+        self.edges.clear();
+        self.dirty.clear();
+    }
+    fn index(
+        &mut self,
+        k: Key,
+        cells: &BTreeMap<Key, Cell>,
+        probe: &mut impl FnMut(Vec2) -> Option<Site>,
+    ) -> usize {
+        let tile = self.tiles.entry((k.0 >> 3, k.1 >> 3)).or_insert([0; 64]);
+        let slot = &mut tile[((k.1 & 7) * 8 + (k.0 & 7)) as usize];
+        if *slot != 0 {
+            return *slot as usize - 1;
+        }
+        let id = self.sites.len();
+        // At most five samples per resident cell.
+        const _: () = assert!(5 * LIMIT < u16::MAX as usize);
+        *slot = (id + 1) as u16;
+        self.sites.push(probe(center(k)));
+        self.previous
+            .push(cells.get(&k).copied().unwrap_or_default());
+        self.edges.push(0);
+        self.changes.push(Delta::default());
+        id
+    }
+    fn mark(&mut self, k: Key, id: usize) {
+        if self.changes[id].dirty {
+            return;
+        }
+        self.changes[id].dirty = true;
+        self.dirty.push((k, id));
+    }
+    fn clear(&mut self, a: usize, b: usize, side: usize, probe: impl FnOnce() -> bool) -> bool {
+        let mask = 1 << side;
+        if self.edges[a] & mask == 0 {
+            let open = probe();
+            self.edges[a] |= mask | if open { mask << 4 } else { 0 };
+            let reverse = 1 << ((side + 2) % 4);
+            self.edges[b] |= reverse | if open { reverse << 4 } else { 0 };
+        }
+        self.edges[a] & (mask << 4) != 0
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum Deposit {
     Heat,
@@ -175,6 +317,8 @@ pub enum Deposit {
     Water,
     Debris,
     Smoke,
+    Fuel,
+    Embers,
 }
 
 impl Ground {
@@ -204,19 +348,29 @@ impl Ground {
         Some(self.cells.entry(k).or_default())
     }
     pub fn level(&self, p: Vec2, bed: Bed) -> Bed {
-        let c = self.sample(p);
+        self.sample(p).level(bed)
+    }
+}
+impl Cell {
+    fn level(self, bed: Bed) -> Bed {
+        let c = self;
         let base = if bed.water {
             bed.height
         } else {
             bed.height + c.relief + c.rubble
         };
         Bed {
-            height: base + c.water,
+            height: base + c.water + c.ice,
             water: bed.water || c.water > 0.32,
         }
     }
+}
+impl Ground {
     pub fn deposit(&mut self, p: Vec2, what: Deposit, amount: f32) {
         if !amount.is_finite() || amount <= 0. {
+            return;
+        }
+        if matches!(what, Deposit::Wash) && !self.cells.contains_key(&key(p)) {
             return;
         }
         let Some(c) = self.touch(p) else { return };
@@ -227,6 +381,8 @@ impl Ground {
             Deposit::Fallout => (&mut c.fallout, 4.),
             Deposit::Water => (&mut c.water, 64.),
             Deposit::Debris => (&mut c.rubble, 12.),
+            Deposit::Fuel => (&mut c.fuel, 4.),
+            Deposit::Embers => (&mut c.embers, 4.),
             Deposit::Smoke => (&mut c.smoke, 3.),
             Deposit::Wash => {
                 c.gas = 0.;
@@ -284,6 +440,11 @@ impl Ground {
                 c.relief = (c.relief + crater_profile(t) * d * yielding(material)).clamp(-5., 2.);
                 let power = energy * (1. - t).max(0.);
                 c.pressure = (c.pressure + power).min(4.);
+                c.front =
+                    (c.front + offset.normalize_or_zero() * power).clamp_length_max(c.pressure);
+                if material == Material::Water && power > 0. {
+                    c.surge = (c.surge + power * 0.65).min(3.);
+                }
                 c.impulse =
                     (c.impulse + offset.normalize_or_zero() * power * 14.).clamp_length_max(45.);
                 c.rubble = (c.rubble - 2. * power).max(0.);
@@ -303,11 +464,32 @@ impl Ground {
         c.water -= amount;
         amount
     }
-    /// One 100 ms step. `probe` also bounds the simulation to the actual map.
-    pub fn advance(
+    #[cfg(test)]
+    fn advance(
         &mut self,
         rain: f32,
         wind: Vec2,
+        probe: impl FnMut(Vec2) -> Option<Site>,
+        open: impl FnMut(Vec2, f32, Vec2, f32) -> bool,
+        vapor: impl FnMut(Vec2, f32, f32, f32),
+    ) {
+        self.step(
+            &mut SurfaceWork::default(),
+            rain,
+            wind,
+            false,
+            probe,
+            open,
+            vapor,
+        )
+    }
+    /// One 100 ms step. `probe` also bounds the simulation to the actual map.
+    pub fn step(
+        &mut self,
+        work: &mut SurfaceWork,
+        rain: f32,
+        wind: Vec2,
+        freezing: bool,
         mut probe: impl FnMut(Vec2) -> Option<Site>,
         mut open: impl FnMut(Vec2, f32, Vec2, f32) -> bool,
         mut vapor: impl FnMut(Vec2, f32, f32, f32),
@@ -315,21 +497,20 @@ impl Ground {
         if self.cells.is_empty() {
             return;
         }
-        let mut delta = BTreeMap::<Key, Delta>::new();
-        let mut cache = BTreeMap::new();
+        work.reset();
         let mut available = LIMIT.saturating_sub(self.cells.len());
-        let mut get = |k| *cache.entry(k).or_insert_with(|| probe(center(k)));
         let rain = rain.clamp(0., 1.);
         for (&k, &c) in &self.cells {
             if !c.active() && (rain == 0. || c.relief >= 0.) {
                 continue;
             }
-            let Some(a) = get(k) else {
-                delta.entry(k).or_default();
+            let i = work.index(k, &self.cells, &mut probe);
+            let Some(a) = work.sites[i] else {
+                work.mark(k, i);
                 continue;
             };
             let p = center(k);
-            let h = self.level(p, a.bed).height;
+            let h = c.level(a.bed).height;
             let wet = if a.bed.water {
                 1.
             } else {
@@ -338,22 +519,38 @@ impl Ground {
             let conduct = c.conductor.max(a.material.conductance(wet));
             let mut out = Delta::default();
             // An isolated damp stain only needs local absorption and drying.
-            if c.water + c.heat + c.pressure + c.gas + c.smoke + c.dissolved + c.fallout + c.charge
+            if c.water
+                + c.heat
+                + c.pressure
+                + c.gas
+                + c.smoke
+                + c.dissolved
+                + c.fallout
+                + c.charge
+                + c.embers
+                + c.fuel
+                + c.surge
                 < 0.002
             {
-                delta.entry(k).or_default();
+                work.mark(k, i);
                 continue;
             }
             let mut shelter = Vec2::ZERO;
             let mut inflow = Vec2::ZERO;
-            for (dx, dz) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+            let heading = c.front.normalize_or_zero();
+            // A pressure front keeps its normal. At a wall the blocked share
+            // turns back along the same edge. Opposing fronts cancel momentum.
+            let bias = heading.abs().element_sum();
+            let mut seaward = 0.;
+            for (side, (dx, dz)) in [(1, 0), (0, 1), (-1, 0), (0, -1)].into_iter().enumerate() {
                 let next = (k.0 + dx, k.1 + dz);
                 let q = center(next);
                 let dir = (q - p) / SPAN;
-                let Some(b) = get(next) else { continue };
-                let n = self.cells.get(&next).copied().unwrap_or_default();
-                let nh = self.level(q, b.bed).height;
-                let clear = open(p, h, q, nh);
+                let j = work.index(next, &self.cells, &mut probe);
+                let Some(b) = work.sites[j] else { continue };
+                let n = work.previous[j];
+                let nh = n.level(b.bed).height;
+                let clear = work.clear(i, j, side, || open(p, h, q, nh));
                 let pass = if clear {
                     (1. - n.rubble / 9.).clamp(0., 1.)
                 } else {
@@ -362,7 +559,10 @@ impl Ground {
                 if pass == 0. {
                     shelter += dir.abs() * 0.5;
                 }
-                let pulse = c.pressure * 0.19;
+                let along = heading.dot(dir).max(0.);
+                let pulse = c.pressure * (0.16 + 0.84 * along) / (0.64 + 0.84 * bias);
+                out.front -= dir * pulse * (1. - pass);
+                out.ventilation += pass * 0.25;
                 let incoming = pulse * pass;
                 out.pressure += pulse - incoming;
                 out.impulse -= dir * (pulse - incoming) * 12.;
@@ -373,10 +573,19 @@ impl Ground {
                 };
                 let contact = conduct.min(n.conductor.max(b.material.conductance(film)));
                 let charge = (c.charge - n.charge).max(0.) * 0.21 * contact * pass;
-                let heat = (c.heat - n.heat).max(0.) * (0.028 + 0.062 * contact) * pass;
+                let breeze = wind + c.wind + c.gust;
+                let up = (breeze.dot(dir) * 0.002 + (nh - h) * 0.005).clamp(-0.014, 0.032);
+                let heat = (c.heat - n.heat).max(0.) * (0.028 + 0.062 * contact + up) * pass;
                 let flow = (((h - nh) * 0.20 + c.current.dot(dir) * 0.018).max(0.) * pass)
                     .min(c.water * 0.245);
-                let drift = (wind + c.impulse + c.wind).dot(dir).max(0.);
+                let drift = (breeze + c.impulse).dot(dir).max(0.);
+                let wash = if a.bed.water && !b.bed.water && nh < h + c.surge * 2. {
+                    c.surge * 0.22 * pass
+                } else {
+                    0.
+                };
+                seaward += wash;
+                let ember = c.embers * (0.014 + drift * 0.008).min(0.22) * pass;
                 let aerosol =
                     (0.012 + 0.006 * drift + 0.006 * (h - nh).clamp(0., 5.)).min(0.21) * pass;
                 let gas = c.gas * aerosol;
@@ -387,19 +596,45 @@ impl Ground {
                     0.
                 };
                 let carried = (flow / (c.water + 0.01) + river * pass).min(0.245);
+                let carried = (carried + wash * 0.1).min(0.245);
                 let chemical = c.dissolved * carried;
+                let fuel = c.fuel * carried;
+                let sediment = c.sediment * carried;
                 let fallout = c.fallout * (0.35 * aerosol + 0.65 * carried);
                 inflow += dir * ((n.heat - c.heat) * 4. * pass);
-                if charge + heat + flow + gas + smoke + chemical + fallout + incoming < 0.0006 {
+                if charge
+                    + heat
+                    + flow
+                    + gas
+                    + smoke
+                    + chemical
+                    + fallout
+                    + incoming
+                    + fuel
+                    + sediment
+                    + wash
+                    + ember
+                    < 0.0006
+                {
                     continue;
                 }
-                if !self.cells.contains_key(&next) && !delta.contains_key(&next) {
+                if !work.changes[j].dirty && !self.cells.contains_key(&next) {
                     if available == 0 {
                         continue;
                     }
                     available -= 1;
                 }
-                let d = delta.entry(next).or_default();
+                work.mark(next, j);
+                let d = &mut work.changes[j];
+                d.front += dir * incoming;
+                d.embers += ember;
+                out.embers -= ember;
+                d.fuel += fuel;
+                out.fuel -= fuel;
+                d.sediment += sediment;
+                out.sediment -= sediment;
+                d.water += wash;
+                d.flow += dir * wash * 8.;
                 d.charge += charge;
                 out.charge -= charge;
                 d.draft -= dir * ((c.heat - n.heat).max(0.) * pass * 2.);
@@ -420,7 +655,14 @@ impl Ground {
                 d.pressure += incoming;
                 d.impulse += dir * incoming * 14.;
             }
-            let d = delta.entry(k).or_default();
+            work.mark(k, i);
+            let d = &mut work.changes[i];
+            d.front += out.front;
+            d.surge -= seaward;
+            d.ventilation = out.ventilation;
+            d.embers += out.embers;
+            d.sediment += out.sediment;
+            d.fuel += out.fuel;
             d.water += out.water;
             d.charge += out.charge;
             d.heat += out.heat;
@@ -438,8 +680,9 @@ impl Ground {
             // Only the local deviation is stored. The map owns the base wind.
             d.draft += guided;
         }
-        for (k, d) in delta {
-            let Some(a) = get(k) else {
+        for &(k, i) in &work.dirty {
+            let d = work.changes[i];
+            let Some(a) = work.sites[i] else {
                 self.cells.remove(&k);
                 continue;
             };
@@ -447,14 +690,23 @@ impl Ground {
             let c = self.cells.entry(k).or_default();
             c.material = a.material;
             c.water = (c.water + d.water).clamp(0., 128.);
-            let absorb = c
-                .water
-                .min(a.material.props().porosity * 0.027 * (1. - c.damp).max(0.));
+            let absorb = c.water.min(
+                a.material.props().porosity
+                    * (1. - 0.85 * c.compaction)
+                    * 0.027
+                    * (1. - c.damp).max(0.),
+            );
             c.damp = (c.damp + absorb).min(1.) * 0.994;
             c.water -= absorb;
             let pooled = rain * (-c.relief).max(0.) * 0.008;
             c.water += (pooled.min((-c.relief - c.water).max(0.)) - 0.001).max(-c.water);
-            c.pressure = (d.pressure * 0.85).min(4.);
+            c.pressure = (d.pressure * 0.79).min(4.);
+            c.front = (d.front * 0.79).clamp_length_max(c.pressure);
+            c.surge = (c.surge + d.surge).max(0.) * 0.62;
+            c.gust *= 0.48;
+            c.sediment = ((c.sediment + d.sediment) * 0.98).clamp(0., 4.);
+            c.fuel = ((c.fuel + d.fuel) * 0.997).clamp(0., 6.);
+            c.embers = ((c.embers + d.embers) * 0.965).clamp(0., 6.);
             c.impulse = (c.impulse * 0.47 + d.impulse).clamp_length_max(42.);
             c.current = (c.current * 0.73 + d.flow).clamp_length_max(36.);
             c.wind = (c.wind * 0.55 + (c.impulse + d.draft) * 0.45).clamp_length_max(36.);
@@ -472,17 +724,45 @@ impl Ground {
                 c.water += melt;
                 c.heat -= melt;
             }
-            if c.heat > 0.4 + wet * 0.45 {
-                let fuel = a.material.props().flammability * (1. - c.spent).max(0.);
-                let burn = (fuel * 0.035).min(1. - c.spent);
-                c.heat += burn * 2.;
-                c.smoke += burn;
+            // Ice is stored mass. Only shallow, almost still films freeze.
+            if freezing
+                && c.heat < 0.04
+                && c.current.length_squared() < 0.64
+                && c.water + c.ice < 2.
+            {
+                let freeze = c.water.min(0.026);
+                c.water -= freeze;
+                c.ice += freeze;
+            } else if c.ice > 0. {
+                let thaw = c
+                    .ice
+                    .min(c.heat * 0.075 + if freezing { 0. } else { 0.042 });
+                c.ice -= thaw;
+                c.water += thaw;
+                c.heat = (c.heat - thaw).max(0.);
+            }
+            c.embers *= (1. - wet * 0.38 - rain * 0.14).max(0.);
+            let ventilation = (d.ventilation * 0.8 + (wind + c.gust).length() * 0.035).min(1.);
+            c.stale_air *= 1. - (0.012 + ventilation * 0.28);
+            let oxygen = 1. - c.stale_air;
+            let rekindle = (c.embers * 0.20).min(0.09) * oxygen;
+            c.heat += rekindle;
+            c.embers -= rekindle;
+            if c.heat > 0.4 + wet * 0.45 || (c.fuel > 0. && c.heat > 0.32) {
+                let plant = a.material.props().flammability * (1. - c.spent).max(0.);
+                let burn = (plant * 0.035 * (1. - wet) * oxygen).min(1. - c.spent);
+                let oil = c.fuel.min(0.032 * oxygen);
+                c.fuel -= oil;
+                c.heat += burn * 2. + oil * 4.;
+                c.smoke += (burn + oil) * (1. + c.stale_air);
+                c.embers += burn * 0.55 + oil * 0.25;
+                c.stale_air = (c.stale_air + (burn + oil) * 2.).min(1.);
                 c.spent += burn;
             }
             let steam = c.water.min(c.heat * 0.04);
             c.water -= steam;
             c.heat -= steam;
-            c.height = a.bed.height + c.water + if a.bed.water { 0. } else { c.relief + c.rubble };
+            c.height = c.level(a.bed).height;
             if c.heat > 0.25 || steam > 0.001 {
                 vapor(p, c.height, c.heat, steam);
             }
@@ -498,7 +778,12 @@ impl Ground {
             if c.active() {
                 return true;
             }
-            if c.relief.abs() < 0.01 && c.rubble < 0.01 && c.spent < 0.01 && c.melted < 0.01 {
+            if c.relief.abs() < 0.01
+                && c.rubble < 0.01
+                && c.spent < 0.01
+                && c.melted < 0.01
+                && c.compaction < 0.01
+            {
                 return false;
             }
             c.wind = Vec2::ZERO;

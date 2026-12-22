@@ -473,6 +473,9 @@ impl PathfindingSystem {
                         step += 100 * COST_ORTHO;
                     }
                 }
+                if !is_human {
+                    step = (step + self.grid.tactical_cost(nc, layer, seeker_inf)).max(1);
+                }
                 let ng = g + step;
                 if scratch.g(nx, ny).is_some_and(|og| ng >= og) {
                     continue;

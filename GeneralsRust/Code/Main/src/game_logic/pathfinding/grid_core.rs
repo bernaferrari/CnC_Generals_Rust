@@ -21,6 +21,7 @@ impl PathfindingGrid {
             height,
             grid_size,
             origin,
+            exposure: Default::default(),
             blocked_bits: vec![0u64; words],
             explicit_dynamic_bits: vec![0u64; words],
             cell_types: vec![PathfindCellType::Clear as u8; cells],
@@ -1616,5 +1617,73 @@ impl PathfindingGrid {
             }
         }
         Some((stop, Vec3::ZERO))
+    }
+}
+
+impl PathfindingGrid {
+    pub(crate) fn observe_landscape(
+        &mut self,
+        ground: &generals_sim::environment::landscape::Ground,
+    ) {
+        use generals_sim::environment::landscape::SPAN;
+        self.exposure.clear();
+        for (p, c) in ground.iter() {
+            let costs = [
+                c.crossing_cost(false),
+                c.crossing_cost(true),
+                (c.cover() * 2.).min(8.) as u16,
+            ];
+            if costs != [0; 3] {
+                let k = (p / SPAN).floor();
+                self.exposure.insert((k.x as i32, k.y as i32), costs);
+            }
+        }
+    }
+    pub(in crate::game_logic) fn has_hazards(&self) -> bool {
+        !self.exposure.is_empty()
+    }
+    // Reuse the exact A* samples when reconsidering an installed segment.
+    pub(in crate::game_logic) fn segment_risk(&self, from: Vec3, to: Vec3, foot: bool) -> i32 {
+        self.trace_exposure(from, to, foot, false)
+    }
+    fn trace_exposure(&self, from: Vec3, to: Vec3, foot: bool, shortcut: bool) -> i32 {
+        let (a, b) = (self.world_to_grid(from), self.world_to_grid(to));
+        let mut cost = 0;
+        generals_sim::pathfinding::visit_cell_line((a.x, a.y), (b.x, b.y), |_, xy| {
+            let p = GridPos::new(xy.0, xy.1);
+            // Count each corner once. Smoothing only tests the interior
+            // since the endpoint is required on both paths.
+            if p != a && (!shortcut || p != b) {
+                cost += self.hazard_cost(p, PathfindLayerEnum::Ground, foot);
+            }
+            !shortcut || cost == 0
+        });
+        cost
+    }
+    fn local_exposure(&self, pos: GridPos, layer: PathfindLayerEnum) -> [u16; 3] {
+        use generals_sim::environment::landscape::SPAN;
+        if self.exposure.is_empty() || layer != PathfindLayerEnum::Ground {
+            return [0; 3];
+        }
+        let k =
+            ((self.cell_corner_xz(pos) + glam::Vec2::splat(self.grid_size * 0.5)) / SPAN).floor();
+        self.exposure
+            .get(&(k.x as i32, k.y as i32))
+            .copied()
+            .unwrap_or_default()
+    }
+    pub(super) fn hazard_cost(&self, pos: GridPos, layer: PathfindLayerEnum, foot: bool) -> i32 {
+        self.local_exposure(pos, layer)[foot as usize] as i32
+    }
+    pub(super) fn tactical_cost(&self, pos: GridPos, layer: PathfindLayerEnum, foot: bool) -> i32 {
+        let costs = self.local_exposure(pos, layer);
+        // Preserve positive step costs. Safe low cover breaks ties for infantry.
+        costs[foot as usize] as i32 - if foot { costs[2].min(3) as i32 } else { 0 }
+    }
+    pub(super) fn cuts_hazard(&self, a: Vec3, b: Vec3, layer: PathfindLayerEnum) -> bool {
+        if self.exposure.is_empty() || layer != PathfindLayerEnum::Ground {
+            return false;
+        }
+        self.trace_exposure(a, b, self.query_seeker_infantry, true) > 0
     }
 }

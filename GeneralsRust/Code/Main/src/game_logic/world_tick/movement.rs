@@ -61,6 +61,7 @@ impl GameLogic {
         self.refresh_movement_goal_objects(Some(active_ids));
         self.repath_airborne_projectiles(active_ids);
         self.repath_if_move_goal_moved(active_ids);
+        self.reconsider_exposed_moves(active_ids);
         let result = self.update_movement_locomotor_pass_with_effects(active_ids, dt, effects);
         if let Some(mut buf) = filtered_storage.take() {
             buf.clear();

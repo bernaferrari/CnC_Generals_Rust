@@ -230,6 +230,7 @@ impl GameLogic {
         // The terrain reads above and this force pass visit the same receiving
         // registrations in order. Per-object work here cannot add or retire
         // Objects, so the sampled actors can be consumed as a subsequence.
+        let players = &self.players;
         let air = &self.atmosphere;
         let mut physics_due = ground_heights.iter().peekable();
         let surface = self.ground_surface.as_ref();
@@ -261,6 +262,37 @@ impl GameLogic {
                 }
                 if rules.enhanced() && !air.parcels().is_empty() {
                     object.receive_airflow(air, *ground_y, frame);
+                    if object
+                        .owner_player_id
+                        .and_then(|id| players.get(&id))
+                        .is_some_and(|player| !player.is_human)
+                        && object.aircraft_coupling().is_some()
+                        && object.get_position().y > *ground_y + 10.
+                    {
+                        let v = object.movement.velocity.with_y(0.);
+                        let forward = v.normalize_or_zero();
+                        let side = glam::Vec3::new(-forward.z, 0., forward.x);
+                        let ahead = object.get_position() + forward * v.length().min(42.);
+                        let load = |p| {
+                            let (hot, mist) =
+                                generals_sim::environment::atmosphere::Atmosphere::sample(
+                                    air.parcels(),
+                                    p,
+                                );
+                            hot + mist
+                        };
+                        let center = load(ahead);
+                        if center > 0.18 {
+                            let left = load(ahead - side * 16.);
+                            let right = load(ahead + side * 16.);
+                            let bank = if left <= right {
+                                -(center - left).max(0.)
+                            } else {
+                                (center - right).max(0.)
+                            };
+                            object.physics_accel += side * bank.clamp(-1., 1.) * 0.08;
+                        }
+                    }
                 }
                 let grip = object.ground_grip(rules, surface, *ground_y);
                 let drag = object.ground_drag(rules, surface);
@@ -270,8 +302,30 @@ impl GameLogic {
                     && (object.get_position().y - *ground_y).abs() < 4.
                 {
                     let at = object.get_position();
-                    ground.sample(glam::Vec2::new(at.x, at.z)).traction()
-                } else { (1., 1.) };
+                    let p = glam::Vec2::new(at.x, at.z);
+                    let (grip, drag) = ground.sample(p).traction();
+                    if object.road_chassis()
+                        && object
+                            .owner_player_id
+                            .and_then(|id| players.get(&id))
+                            .is_some_and(|player| !player.is_human)
+                    {
+                        let v =
+                            glam::Vec2::new(object.movement.velocity.x, object.movement.velocity.z);
+                        let lane = ground.sample(p + v.clamp_length_max(30.));
+                        if lane.crossing_cost(false) > 15 || lane.traction().0 < 0.68 {
+                            object.apply_physics_force(
+                                -object.movement.velocity.with_y(0.)
+                                    * object.physics_get_mass()
+                                    * 0.012,
+                                frame,
+                            );
+                        }
+                    }
+                    (grip, drag)
+                } else {
+                    (1., 1.)
+                };
                 object.integrate_force_with_contact(frame, grip * traction, drag * resistance);
             }
         });

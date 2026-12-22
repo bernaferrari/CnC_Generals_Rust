@@ -6,7 +6,7 @@ A new vehicle should need a locomotor, a physical footprint and material data. I
 
 Interactive physics is always active. Heat a river with a flame weapon and fly through the rising vapor to feel turbulence. A boat wake can extinguish a fire on the bank, and dense spray can screen a target. These interactions use the units’ existing stats and abilities. Particle detail and surface motion settings control presentation only.
 
-Native archive version 3 stores airborne parcels, surface water losses, material transport and ground cells. Earlier archives are rejected. The original movement rules are available only to comparison tests.
+Native archive version 4 stores airborne parcels, surface water losses, material transport, ground cells and material carried by bodies. Earlier archives are rejected. The original movement rules are available only to comparison tests.
 
 ## How effects combine
 
@@ -15,6 +15,16 @@ A shell crosses a street. Before the first damage callback the game measures cov
 A burning wreck releases fuel once. A slick can flow downhill, ride the current, ignite from a hot surface or plume, and heat water. Dense fragments sink and buoyant pieces move with the current. Crests reflect from the bank and leave water on shore. Spray can put out a tree. Smoke, gas and steam can screen a shot near the ground. A low aircraft can disturb the slick or fly into the vapor it helped create.
 
 A broken dam can spill a finite volume. Authored wave guides also inject runoff along the advancing front. Rain collects in depressions. Porous ground absorbs water and snow can melt only once per cell. Runoff changes grip, carries dissolved contaminants and can conduct a pulse between nearby metal contacts. Cleanup removes contamination from the affected cells. A deck separates its occupants from effects below.
+
+## Beam impacts and changing routes
+
+Weapon delivery and armor class are independent. The USA Laser Crusader uses an armor-piercing damage table. Its accepted beam deposits heat at the resolved hit, using the same exposed surface, finite water and vapor budget as a flame weapon. Only the impact contributes energy. The visible beam, its lifetime, designators and targeting locks contribute none. A laser with an explosive payload still delivers its authored blast. Steam can obscure the next shot, and a low aircraft encounters the resulting air motion.
+
+An ordinary move considers exposure when the route is built. During travel the host staggers checks by object ID over nine ticks. Each check looks up to 120 units along the current leg. A costly crossing can use one of two spare searches per tick under the existing pathfinding budget. A replacement must reach the same corner, reduce exposure by more than 12 cost units and fit within 1.55 times the direct distance plus 12 units. The remainder of the route stays intact. The unit continues on its old route if a search fails or the budget runs out. Selection changes have no effect. Exact paths and attack approaches are excluded from this mid-move check. A hazard is a cost and never makes an ordered destination impassable. Elevated decks do not inherit exposure from the ground beneath.
+
+Bodies take up and shed finite films of water, fuel, mud and contaminants through [contact](../Code/GameEngine/Sim/src/environment/landscape/contact.rs). A moving hull can carry burning fuel into water. Wet snow can freeze a local film, passing loads fracture it, and heat thaws it. Ice changes grip on traversable ground. It does not turn a permanent river into a road. Contact stress accumulates and relaxes. Heavy traffic can finish a damaged bridge. Supported loose objects respond to local grade and grip. Crushed hulls retire through the existing death owner.
+
+The surface solver reuses per-match buffers and indexes occupied cells in eight-by-eight tiles. It samples one support per visited cell and tests each shared edge at most once per step. Directional fronts reflect from blocked edges. Exposed material carries smoke and embers with the wind, including nearby rotor wash. Burning consumes local fuel and depends on ventilation. These are bounded local approximations. The simulation does not solve a full 3D fluid volume or a structural stress mesh.
 
 ## Simulation ownership and limits
 

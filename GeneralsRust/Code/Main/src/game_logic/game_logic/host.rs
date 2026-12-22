@@ -85,6 +85,7 @@ pub struct GameLogic {
     pub(crate) damage_fx_definitions: game_engine::common::ini::ini_damage_fx::DamageFXStore,
     pub(crate) lighting_definitions: crate::game_logic::lighting_rules::LightingDefinitions,
     pub(crate) physics_definitions: crate::game_logic::physics_rules::PhysicsDefinitions,
+    pub(in crate::game_logic) surface_work: generals_sim::environment::landscape::SurfaceWork,
     pub(crate) landscape: generals_sim::environment::landscape::Landscape,
     pub(crate) atmosphere: generals_sim::environment::atmosphere::Atmosphere,
     pub(crate) ground_surface: Option<crate::game_logic::ground_surface::GroundSurface>,

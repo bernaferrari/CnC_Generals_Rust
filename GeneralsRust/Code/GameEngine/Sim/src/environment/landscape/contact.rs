@@ -1,0 +1,372 @@
+//! Surface exchange at one supported contact on the six-frame body clock.
+//! No independent timers or damage handlers. Loads travel with the body's ID.
+use super::*;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Coating {
+    pub heat: f32,
+    pub water: f32,
+    pub fuel: f32,
+    pub toxin: f32,
+    pub fallout: f32,
+    pub charge: f32,
+    pub mud: f32,
+    pub stress: f32,
+    last: Vec2,
+}
+impl Coating {
+    pub(super) fn values(&self) -> [f32; 10] {
+        [
+            self.heat,
+            self.water,
+            self.fuel,
+            self.toxin,
+            self.fallout,
+            self.charge,
+            self.mud,
+            self.stress,
+            self.last.x,
+            self.last.y,
+        ]
+    }
+    pub(super) fn valid(&self) -> bool {
+        self.last.is_finite() && self.values()[..8].iter().all(|v| (0. ..=16.).contains(v))
+    }
+    pub fn burning(self) -> bool {
+        self.fuel > 0.004 && self.heat > 0.26 && self.water < 0.08
+    }
+    fn empty(self) -> bool {
+        self.values()[..8].iter().all(|x| *x < 0.0008)
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Contact {
+    pub at: Vec2,
+    pub speed: f32,
+    /// Effective supported load scaled by footprint.
+    pub load: f32,
+    pub body: Material,
+    pub substrate: Material,
+    pub moisture: f32,
+    pub river: bool,
+    pub burning: bool,
+    pub fixed: bool,
+}
+
+fn balance(a: &mut f32, b: &mut f32, capacity: f32, rate: f32) {
+    let exchange = ((*a).min(capacity) - *b) * rate.clamp(0., 1.);
+    *a -= exchange;
+    *b += exchange;
+}
+impl Landscape {
+    /// Returns the volume converted to steam. The caller deposits it in the
+    /// atmosphere at the support height, respecting overhead decks.
+    pub fn contact(&mut self, id: u32, hit: Contact) -> f32 {
+        let p = hit.at;
+        if !p.is_finite() || !hit.speed.is_finite() || !hit.load.is_finite() {
+            return 0.;
+        }
+        let Some(c) = self.ground.touch(p) else {
+            return 0.;
+        };
+        let mut skin = self.carried.remove(&id).unwrap_or(Coating {
+            last: p,
+            ..Default::default()
+        });
+        let travel = (p.distance(skin.last) / SPAN).min(1.);
+        skin.last = p;
+        let load = hit.load.clamp(0.1, 3.);
+        let rolling = if hit.fixed {
+            0.
+        } else {
+            (hit.speed * 0.026).min(1.)
+        };
+        let contact = 0.15 + 0.55 * travel;
+        if !hit.fixed {
+            if hit.river {
+                skin.water = skin.water.max(0.22)
+            }
+            if !hit.river {
+                balance(&mut c.water, &mut skin.water, 0.25, contact);
+            }
+            balance(&mut c.fuel, &mut skin.fuel, 0.11, contact);
+            balance(&mut c.dissolved, &mut skin.toxin, 0.12, contact);
+            balance(&mut c.fallout, &mut skin.fallout, 0.13, contact * 0.65);
+            let loose = hit.substrate.props().porosity * (1. - c.compaction);
+            let wet = c.saturation().max(hit.moisture);
+            let bite = loose * rolling * load;
+            if !hit.river && bite > 0. {
+                // Compact loose substrate once. A saturated rut deepens more.
+                let packed = (bite * 0.055).min(1. - c.compaction);
+                c.compaction += packed;
+                c.relief = (c.relief - packed * (0.28 + wet * 0.86)).max(-5.);
+                c.sediment += packed * wet;
+            }
+            balance(&mut c.sediment, &mut skin.mud, 0.18, contact);
+            let fracture = c.ice.min(load * (0.016 + 0.045 * rolling));
+            c.ice -= fracture;
+            c.water += fracture;
+        }
+        let wet = (skin.water * 6.).max(c.saturation()).min(1.);
+        balance(
+            &mut c.charge,
+            &mut skin.charge,
+            1.,
+            contact * hit.body.conductance(wet),
+        );
+        skin.charge *= 0.79;
+        balance(
+            &mut c.heat,
+            &mut skin.heat,
+            1.6,
+            contact / hit.body.thermal_capacity(),
+        );
+        if hit.burning {
+            skin.heat = skin.heat.max(0.65);
+        }
+        if skin.burning() {
+            let spent = skin.fuel.min(0.008);
+            skin.fuel -= spent;
+            skin.heat = (skin.heat + spent * 9.).min(2.);
+            c.smoke = (c.smoke + spent * 6.).min(6.);
+            c.embers = (c.embers + spent * 2.).min(4.);
+        }
+        let steam = skin.water.min(skin.heat * 0.23);
+        skin.water -= steam;
+        skin.heat = (skin.heat - steam * 3.).max(0.) * 0.955;
+        skin.water *= 0.98;
+        if hit.river || c.water > 0.3 {
+            // Oil floats off before it can ignite again.
+            let wash = skin.fuel * 0.75;
+            skin.fuel -= wash;
+            c.fuel += wash;
+            let silt = skin.mud * 0.7;
+            skin.mud -= silt;
+            c.sediment += silt;
+        }
+        let shock = (c.impulse.length() * 0.015 + c.pressure * 0.25).min(1.);
+        skin.stress = (skin.stress * 0.92 + shock + rolling * c.rubble * 0.003).min(2.);
+        if !skin.empty() {
+            self.carried.insert(id, skin);
+        }
+        steam
+    }
+    /// A death leaves the remainder exactly once. A despawn simply retires it.
+    pub fn shed(&mut self, id: u32, at: Vec2) {
+        if let Some(s) = self.carried.remove(&id)
+            && let Some(c) = self.ground.touch(at)
+        {
+            c.water = (c.water + s.water).min(128.);
+            c.heat = (c.heat + s.heat).min(6.);
+            c.fuel = (c.fuel + s.fuel).min(6.);
+            c.dissolved = (c.dissolved + s.toxin).min(64.);
+            c.fallout = (c.fallout + s.fallout).min(16.);
+            c.charge = (c.charge + s.charge).min(4.);
+            c.sediment = (c.sediment + s.mud).min(4.);
+        }
+    }
+}
+impl Ground {
+    pub fn gust(&mut self, at: Vec2, velocity: Vec2) {
+        if velocity.is_finite()
+            && velocity.length_squared() > 0.01
+            && let Some(c) = self.cells.get_mut(&key(at))
+        {
+            c.gust = (c.gust + velocity).clamp_length_max(32.);
+        }
+    }
+    pub fn spill(&mut self, p: Vec2, amount: f32) -> f32 {
+        let Some(c) = self.touch(p) else { return 0. };
+        let captured = amount.max(0.).min((4. - c.fuel).max(0.));
+        c.fuel += captured;
+        captured
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const A: Vec2 = Vec2::splat(8.);
+    const B: Vec2 = Vec2::new(24., 8.);
+    fn hit(at: Vec2) -> Contact {
+        Contact {
+            at,
+            speed: 25.,
+            load: 2.,
+            body: Material::Metal,
+            substrate: Material::Soil,
+            moisture: 0.,
+            river: false,
+            burning: false,
+            fixed: false,
+        }
+    }
+    #[test]
+    fn tire_exchange_and_destruction_preserve_the_inventory() {
+        let mut field = Landscape::default();
+        let g = &mut field.ground;
+        g.deposit(A, Deposit::Fuel, 0.4);
+        g.deposit(A, Deposit::Fallout, 0.2);
+        g.touch(A).unwrap().dissolved = 0.2;
+        field.contact(1, hit(A));
+        assert!(field.carried[&1].fuel > 0.);
+        field.contact(1, hit(B));
+        let trail = field.ground.sample(B);
+        assert!(trail.dissolved > 0. && trail.fuel > 0. && trail.fallout > 0.);
+        field.shed(1, B);
+        field.shed(1, B);
+        let mass = field
+            .ground
+            .iter()
+            .map(|(_, c)| c.fuel + c.dissolved + c.fallout)
+            .sum::<f32>();
+        assert!((mass - 0.8).abs() < 0.00001);
+        assert!(field.carried.is_empty());
+    }
+    #[test]
+    fn burning_residue_steams_and_floats_off_in_the_river() {
+        let mut field = Landscape::default();
+        field.ground.deposit(A, Deposit::Fuel, 1.);
+        field.ground.deposit(A, Deposit::Heat, 2.);
+        for _ in 0..5 {
+            field.contact(2, hit(A));
+        }
+        assert!(field.carried[&2].burning());
+        let steam = field.contact(
+            2,
+            Contact {
+                river: true,
+                ..hit(B)
+            },
+        );
+        assert!(steam > 0. && field.ground.sample(B).fuel > 0.);
+        assert!(!field.carried[&2].burning());
+    }
+    #[test]
+    fn load_packs_mud_then_leaves_it_on_paving() {
+        let mut field = Landscape::default();
+        field.contact(
+            7,
+            Contact {
+                moisture: 1.,
+                ..hit(A)
+            },
+        );
+        let rut = field.ground.sample(A);
+        assert!(rut.compaction > 0. && rut.relief < 0.);
+        field.contact(
+            7,
+            Contact {
+                substrate: Material::Concrete,
+                ..hit(B)
+            },
+        );
+        assert!(field.ground.sample(B).sediment > 0.);
+    }
+    fn step(g: &mut Ground, frozen: bool, open: bool) {
+        g.step(
+            &mut SurfaceWork::default(),
+            0.,
+            Vec2::ZERO,
+            frozen,
+            |_| {
+                Some(Site {
+                    bed: Bed {
+                        water: false,
+                        height: 0.,
+                    },
+                    material: Material::Concrete,
+                    moisture: 0.,
+                })
+            },
+            |_, _, _, _| open,
+            |_, _, _, _| {},
+        )
+    }
+    #[test]
+    fn seasonal_ice_fractures_by_load_then_thaws() {
+        let mut field = Landscape::default();
+        field.ground.wet(A, 0.6);
+        for _ in 0..24 {
+            step(&mut field.ground, true, false);
+        }
+        let before = field.ground.sample(A);
+        assert!(before.ice > 0.35 && before.traction().0 < 0.8);
+        let mut light = field.clone();
+        light.contact(
+            1,
+            Contact {
+                load: 0.2,
+                ..hit(A)
+            },
+        );
+        field.contact(1, hit(A));
+        assert!(field.ground.sample(A).ice < light.ground.sample(A).ice);
+        for _ in 0..20 {
+            step(&mut field.ground, false, false);
+        }
+        assert_eq!(field.ground.sample(A).ice, 0.);
+        assert!(field.ground.sample(A).water > 0.);
+    }
+    #[test]
+    fn pressure_reflects_and_counterpropagating_fronts_cancel_momentum() {
+        let mut field = Ground::default();
+        for p in [A, B + Vec2::X * SPAN] {
+            field.excavate(p, 8., 1., |_| Some(Material::Concrete));
+        }
+        step(&mut field, false, true);
+        assert!(field.sample(B).pressure > 0.2);
+        assert!(field.sample(B).front.length() < 0.001 && field.sample(B).impulse.length() < 0.001);
+    }
+    #[test]
+    fn one_probe_per_undirected_edge_and_no_reused_floor_after_a_map_change() {
+        let mut work = SurfaceWork::default();
+        let mut field = Ground::default();
+        for y in 0..2 {
+            for x in 0..2 {
+                field.burn(Vec2::new(x as f32, y as f32) * SPAN, 1.);
+            }
+        }
+        let mut edges = 0;
+        for h in [4., 19.] {
+            field.step(
+                &mut work,
+                0.,
+                Vec2::ZERO,
+                false,
+                |_| {
+                    Some(Site {
+                        bed: Bed {
+                            height: h,
+                            water: false,
+                        },
+                        material: Material::Stone,
+                        moisture: 0.,
+                    })
+                },
+                |_, _, _, _| {
+                    edges += 1;
+                    false
+                },
+                |_, _, _, _| {},
+            );
+            assert_eq!(field.sample(A).height, h);
+        }
+        assert_eq!(edges, 24);
+    }
+    #[test]
+    fn downwash_drives_embers_and_ventilates_a_fire() {
+        let mut closed = Ground::default();
+        closed.burn(A, 2.);
+        closed.deposit(A, Deposit::Embers, 1.);
+        closed.deposit(A, Deposit::Fuel, 1.);
+        let mut open = closed.clone();
+        for _ in 0..8 {
+            open.gust(A, Vec2::X * 20.);
+            step(&mut open, false, true);
+            step(&mut closed, false, false);
+        }
+        assert!(open.sample(B).embers > open.sample(A - Vec2::X * SPAN).embers);
+        assert!(closed.sample(A).stale_air > open.sample(A).stale_air);
+    }
+}

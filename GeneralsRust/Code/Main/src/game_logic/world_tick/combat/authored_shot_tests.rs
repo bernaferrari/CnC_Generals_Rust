@@ -825,6 +825,30 @@ fn scatter_target_table_discards_victim_identity_for_the_shot() {
 /// projectileDestination stays the scattered aim point (Weapon.cpp:1011-1027
 /// resets it to the object's actual position only when victimObj exists).
 #[test]
+fn armor_piercing_beam_steams_an_empty_river_once_without_a_kinetic_splash() {
+    let mut world = world_with("RiverShooter", "OrderBeamGun", "");
+    crate::game_logic::atmosphere::river(&mut world);
+    let at = Vec3::new(105., 20., 105.);
+    let shooter = world
+        .create_object("RiverShooter", Team::USA, Vec3::new(30., 24., 105.))
+        .unwrap();
+    world.set_current_frame(100);
+    world.unit_command_attack_position(shooter, at, 1).unwrap();
+    step(&mut world, &[shooter]);
+    assert_eq!(world.weapon_lasers.len(), 1);
+    let aim = Vec3::from(world.weapon_lasers[0].to_pos());
+    let mut reference = GameLogic::new();
+    crate::game_logic::atmosphere::river(&mut reference);
+    reference.heat_surface(aim, 0., 50., shooter);
+    assert!(
+        world.atmosphere.parcels().iter().any(|p| p.vapor > 0.),
+        "aim {aim:?}"
+    );
+    assert_eq!(world.atmosphere, reference.atmosphere);
+    assert_eq!(world.landscape, reference.landscape);
+}
+
+#[test]
 fn coordinate_laser_near_scatter_splashes_at_the_scattered_aim() {
     let extra = infantry_object("LaserBystander");
     let mut world = world_with("AuthoredCoordShooter", "LaserCoordGun", &extra);

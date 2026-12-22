@@ -296,6 +296,12 @@ impl GameLogic {
             after_damage_fx,
             effects,
         );
+        if destroyed && hp_lost > 0. && self.motion_rules.enhanced() && !context.is_kill() {
+            self.landscape.shed(
+                victim_id.0,
+                glam::Vec2::new(victim_position.x, victim_position.z),
+            );
+        }
         if destroyed
             && hp_lost > 0.
             && self.motion_rules.enhanced()

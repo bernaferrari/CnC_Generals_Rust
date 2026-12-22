@@ -212,11 +212,39 @@ impl WorldEnvironment {
     #[cfg(feature = "game_client")]
     fn project_landscape(&mut self, world: &crate::game_logic::GameLogic) {
         self.patches.clear();
-        self.patches.extend_from_slice(world.landscape.transport.patches());
+        self.patches
+            .extend_from_slice(world.landscape.transport.patches());
+        use generals_sim::environment::transport::{Load, Patch};
+        for (&id, skin) in &world.landscape.carried {
+            if !skin.burning() {
+                continue;
+            }
+            let Some(o) = world.objects.get(&crate::game_logic::ObjectId(id)) else {
+                continue;
+            };
+            if o.contained_by.is_some()
+                || o.drawable_is_effectively_hidden()
+                || o.is_effectively_stealthed()
+            {
+                continue;
+            }
+            let velocity = o.movement.velocity;
+            self.patches.push(Patch {
+                at: o.get_position() + glam::Vec3::Y * 1.5,
+                velocity: Vec2::new(velocity.x, velocity.z),
+                radius: o.selection_radius.clamp(2., 6.),
+                load: Load::Fuel,
+                amount: skin.fuel.max(0.06),
+                age: world.frame as f32 / 30.,
+                burning: true,
+            });
+        }
         self.ground_effects.clear();
         self.ground_effects.extend(world.landscape.ground.iter().filter(|(_, c)| {
             c.water > 0.12 || c.smoke > 0.10 || c.gas > 0.08 || c.charge > 0.08
                 || c.fallout > 0.10 || c.dissolved > 0.08 || c.rubble > 1.
+                || c.ice > 0.04 || c.fuel > 0.02 || c.sediment > 0.015
+                || c.pressure > 0.16 || c.embers > 0.08
         }));
     }
 

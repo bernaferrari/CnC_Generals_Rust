@@ -146,7 +146,20 @@ impl Object {
         }
     }
 
+    pub(crate) fn fallen_trunk(&self) -> bool {
+        self.topple_data.as_ref().is_some_and(|t| {
+            !t.kill_when_toppled && t.state == super::host_topple::HostToppleState::Down
+        })
+    }
+
+    pub(crate) fn loose_remnant(&self) -> bool {
+        self.is_kind_of(KindOf::Hulk) || self.fallen_trunk()
+    }
+
     fn body_mobility(&self, material: Material, size: SizeClass) -> Mobility {
+        if self.loose_remnant() {
+            return Mobility::Loose;
+        }
         if self.is_kind_of(KindOf::Structure) {
             return Mobility::Fixed;
         }

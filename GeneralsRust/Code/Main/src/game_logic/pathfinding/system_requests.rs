@@ -787,6 +787,13 @@ impl PathfindingSystem {
                 if PathfindingGrid::bit_test(pinched_bits, idx) || ty == PathfindCellType::Cliff {
                     return false;
                 }
+                if self
+                    .grid
+                    .hazard_cost(pos, PathfindLayerEnum::Ground, self.seeker_is_infantry)
+                    > 0
+                {
+                    return false;
+                }
                 let coord = GridCoord::new(xy.0, xy.1);
                 if samples
                     .sample(footprint, &self.grid, coord, PathfindLayerEnum::Ground)
@@ -1211,8 +1218,9 @@ impl PathfindingSystem {
                 // 3*COST_DIAGONAL, fixed infantry admits infantry, and crushable
                 // enemies are free. Rejections carry the already-accumulated
                 // ally cost above the sentinel so tunneling can expand them.
+                let exposure = grid.hazard_cost(pos, layer, seeker_inf) as u32;
                 if let Some((cost, _, invalid)) = sample(c, layer) {
-                    let cost = cost as u32;
+                    let cost = cost as u32 + exposure;
                     return if invalid {
                         OCCUPANCY_REJECT_COST.saturating_add(cost)
                     } else {
@@ -1222,12 +1230,13 @@ impl PathfindingSystem {
                 // The seeker object is gone: fall back to the one-cell scan.
                 match grid.occupancy_cost_on_layer(pos, seeker_inf, Some(start), layer) {
                     None => OCCUPANCY_REJECT_COST,
-                    Some(cost) => (cost * 10.0).round() as u32,
+                    Some(cost) => (cost * 10.0).round() as u32 + exposure,
                 }
             };
             let extra_ref = &extra;
             let line_ok = |c: GridCoord, from_layer: PathfindLayerEnum| {
-                sample(c, from_layer).is_none_or(|(_, ally, invalid)| !ally && !invalid)
+                grid.hazard_cost(GridPos::new(c.x, c.y), from_layer, seeker_inf) == 0
+                    && sample(c, from_layer).is_none_or(|(_, ally, invalid)| !ally && !invalid)
             };
             let blocked_by_ally = |c: GridCoord, layer: PathfindLayerEnum| {
                 !self.seeker_can_path_through_units
@@ -2036,6 +2045,42 @@ mod system_requests_opt_tests {
             Some(PathfindLayerEnum::Invalid)
         );
         assert!(finder.is_zone_passable(probe_zone));
+    }
+
+    #[test]
+    fn hazard_field_bends_a_route_without_blocking_the_goal_or_bridge() {
+        use generals_sim::environment::landscape::{Deposit, Ground};
+        let mut sys = PathfindingSystem::new(200., 200.);
+        sys.set_pathfind_cells_per_frame(10000);
+        let objects = HostObjectStore::new();
+        let start = Vec3::new(15., 0., 75.);
+        let goal = Vec3::new(145., 0., 75.);
+        let mut field = Ground::default();
+        field.deposit(glam::Vec2::splat(72.), Deposit::Heat, 4.);
+        sys.grid.observe_landscape(&field);
+        let p = sys.grid.world_to_grid(Vec3::new(75., 0., 75.));
+        assert!(sys.grid.hazard_cost(p, PathfindLayerEnum::Ground, false) > 0);
+        assert_eq!(
+            sys.grid.hazard_cost(p, PathfindLayerEnum::Bridge1, false),
+            0
+        );
+        let mut find = |end| {
+            sys.find_path_ex_surfaces(
+                start,
+                end,
+                objects.read(),
+                false,
+                SURFACE_GROUND,
+                false,
+                None,
+                &PathfindingGround::Flat(0.),
+            )
+            .unwrap()
+        };
+        let route = find(goal);
+        assert!(route.iter().any(|p| (p.z - 75.).abs() > 9.), "{route:?}");
+        let target = Vec3::new(75., 0., 75.);
+        assert!(find(target).last().unwrap().distance(target) < 8.);
     }
 
     #[test]

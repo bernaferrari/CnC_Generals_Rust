@@ -339,6 +339,149 @@ impl GameLogic {
     }
 
     /// C++ `AIInternalMoveToState::update` goal-moved repath. `MIN_REPATH_TIME` is 10.
+    /// Selection never owns a route. Look at one ninth of moving bodies each
+    /// tick and spend at most two spare searches. Rotate first consideration
+    /// so a long convoy doesn't starve behind an unavoidable crossing.
+    pub(in crate::game_logic) fn reconsider_exposed_moves(&mut self, ids: &[ObjectId]) {
+        use generals_sim::pathfinding::{PathRoute, PathfindLayerEnum, SURFACE_GROUND};
+        if ids.is_empty() || !self.pathfinding_system.grid.has_hazards() {
+            return;
+        }
+        let first = (self.frame as usize / 9 * 17) % ids.len();
+        let mut searches = 0;
+        for &id in ids[first..].iter().chain(&ids[..first]) {
+            if id.0 % 9 != self.frame % 9 {
+                continue;
+            }
+            if searches == 2 || !self.pathfinding_system.pathfind_budget_remaining() {
+                break;
+            }
+            let Some(o) = self.objects.get(&id) else {
+                continue;
+            };
+            if !matches!(o.ai_state(), AIState::Moving)
+                || !o.is_alive()
+                || o.is_disabled()
+                || o.waiting_for_path
+                || o.queue_for_path_frame > 0
+                || o.is_exact_path
+                || o.is_attack_path
+                || o.is_safe_path
+                || o.can_path_through_units
+                || o.contained_by.is_some()
+                || o.status.airborne_target
+                || o.pathfind_layer != PathfindLayerEnum::Ground as u8
+                || o.is_kind_of(KindOf::Projectile)
+                || o.is_kind_of(KindOf::Aircraft)
+                || self.frame.saturating_sub(o.path_timestamp) < 9
+            {
+                continue;
+            }
+            let path = &o.movement.path;
+            let Some(idx) = o.movement.path_cursor.current() else {
+                continue;
+            };
+            let Some(node) = path.node(idx) else { continue };
+            if node
+                .layer
+                .is_some_and(|l| l != PathfindLayerEnum::Ground as u8)
+            {
+                continue;
+            }
+            let from = o.get_position();
+            let goal = node.position;
+            let foot = o.is_kind_of(KindOf::Infantry);
+            let delta = (goal - from).with_y(0.);
+            let grid = &self.pathfinding_system.grid;
+            let ahead = from + delta.clamp_length_max(120.);
+            let near_risk = grid.segment_risk(from, ahead, foot);
+            if near_risk < 18 {
+                continue;
+            }
+            let old_risk = if delta.length_squared() <= 120. * 120. {
+                near_risk
+            } else {
+                grid.segment_risk(from, goal, foot)
+            };
+            let surfaces = if o.locomotor_surfaces == 0 {
+                SURFACE_GROUND
+            } else {
+                o.locomotor_surfaces
+            };
+            let saved = self.pathfinding_system.adjusts_goal();
+            self.pathfinding_system.set_adjust_goal(false);
+            searches += 1;
+            let candidate = {
+                let terrain = read_or_recover(self.world_services.terrain());
+                let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
+                    terrain.geometry(),
+                    self.map_loaded,
+                    self.terrain.as_ref(),
+                    &self.pathfinding_system.grid,
+                );
+                self.pathfinding_system.find_path_ex_surfaces(
+                    from,
+                    goal,
+                    self.objects
+                        .read()
+                        .with_players(&self.players)
+                        .with_team_factory(&self.team_factory),
+                    false,
+                    surfaces,
+                    o.crusher_level > 0,
+                    Some(id),
+                    &ground,
+                )
+            };
+            self.pathfinding_system.set_adjust_goal(saved);
+            let Some(mut route) = candidate else { continue };
+            // A* centers the goal according to the footprint. Retain the
+            // order's sub-cell point, but never accept a neighboring cell or
+            // a different floor as a substitute for the waypoint.
+            let grid = &self.pathfinding_system.grid;
+            if route.len() < 3
+                || route.last().is_none_or(|p| grid.world_to_grid(*p) != grid.world_to_grid(goal))
+                || route.nodes().last().and_then(|n| n.layer)
+                    .is_some_and(|layer| layer != PathfindLayerEnum::Ground as u8)
+            {
+                continue;
+            }
+            route.set_node_position(route.nodes().len()-1,goal);
+            let mut risk = 0;
+            let mut distance = 0.;
+            let mut prev = from;
+            for p in route.iter().skip(1) {
+                distance += p.distance(prev);
+                risk += self.pathfinding_system.grid.segment_risk(prev, *p, foot);
+                prev = *p;
+            }
+            if risk + 12 >= old_risk || distance > delta.length() * 1.55 + 12. {
+                continue;
+            }
+            // Replace just the threatened leg. Keep subsequent waypoints,
+            // destination reservations and the existing movement/audio state.
+            if node.next_optimized.is_some() {
+                let mut tail = path.nodes()[idx..].to_vec();
+                for n in &mut tail {
+                    n.next_optimized = n.next_optimized.map(|i| i - idx);
+                }
+                let Some(tail) = PathRoute::from_nodes(tail, path.blocked_by_ally) else {
+                    continue;
+                };
+                route.append_route(tail);
+            }
+            let Some(unit) = self.objects.get_mut(&id) else {
+                continue;
+            };
+            unit.movement.path_cursor = route.cursor_at_ordinal(1);
+            unit.movement.target_position = Some(route[1]);
+            unit.movement.path = route;
+            unit.path_timestamp = self.frame;
+            unit.refresh_follow_path_extra_distance();
+            unit.set_locomotor_goal_position_on_path();
+        }
+    }
+
     pub(in super::super::super) fn repath_if_move_goal_moved(&mut self, object_ids: &[ObjectId]) {
         const MIN_REPATH_TIME: u32 = 10;
         let due: Vec<(ObjectId, Vec3)> = object_ids

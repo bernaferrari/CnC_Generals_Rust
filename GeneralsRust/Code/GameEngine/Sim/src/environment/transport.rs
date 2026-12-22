@@ -238,6 +238,9 @@ impl Transport {
                             sample.material.props().porosity
                         };
                         p.amount -= STEP * (0.003 + 0.012 * soak);
+                        // The slick supplies the film that tires can pick up.
+                        p.amount -=
+                            field.spill(xy, p.amount * if here.water { 0.009 } else { 0.022 });
                         p.burning |= sample.heat.max(heat(p.at + Vec3::Y))
                             > 0.32 + 0.25 * sample.saturation();
                         if p.burning {

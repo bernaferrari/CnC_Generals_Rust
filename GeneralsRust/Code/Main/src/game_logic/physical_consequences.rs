@@ -416,6 +416,36 @@ End
     }
 
     #[test]
+    fn interactive_fuel_tracks_follow_the_body_and_continue_after_reload() {
+        use glam::Vec3Swizzles;
+        let mut w = world(MotionRules::Enhanced);
+        let id = spawn(&mut w, "Tank", Vec3::ZERO);
+        w.landscape.ground.spill(CENTER.xz(), 1.);
+        w.frame = 6;
+        w.exchange_with_bodies(&mut Default::default()).unwrap();
+        assert!(w.landscape.carried[&id.0].fuel > 0.);
+        let mut restored = world(MotionRules::Enhanced);
+        let builder = crate::save_load::SnapshotBuilder::new();
+        let bytes =
+            generals_save::codec::encode(&builder.create_world_snapshot(&w).unwrap()).unwrap();
+        let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
+        builder
+            .restore_from_snapshot(&snapshot, &mut restored)
+            .unwrap();
+        assert_eq!(restored.landscape, w.landscape);
+        let dest = CENTER + Vec3::X * 18.;
+        for game in [&mut w, &mut restored] {
+            assert!(game.set_owned_object_position_with_effects(
+                id, dest, game.frame, &mut Default::default()
+            ));
+            game.frame = 12;
+            game.exchange_with_bodies(&mut Default::default()).unwrap();
+            assert!(game.landscape.ground.sample(dest.xz()).fuel > 0.);
+        }
+        assert_eq!(restored.landscape, w.landscape);
+    }
+
+    #[test]
     fn street_cover_accumulates_and_the_last_building_cannot_shield_itself() {
         let mut w = world(generals_sim::world_rules::MotionRules::Enhanced);
         let ids = [10., 20., 30.].map(|x| spawn(&mut w, "Shelter", Vec3::X * x));

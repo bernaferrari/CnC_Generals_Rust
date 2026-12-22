@@ -268,6 +268,7 @@ impl PathfindingSystem {
                     }
                 }
                 step += occupied_cost;
+                step = (step + self.grid.tactical_cost(n, layer, self.seeker_is_infantry)).max(1);
                 if tunneling && !movement_valid {
                     step += 100;
                 }
@@ -529,7 +530,11 @@ impl PathfindingSystem {
                     continue;
                 };
                 let step = if i >= 4 { COST_DIAG } else { COST_ORTHO };
-                let ng = g + step + occupied_cost;
+                let ng = g
+                    + (step
+                        + occupied_cost
+                        + self.grid.tactical_cost(nc, layer, self.seeker_is_infantry))
+                    .max(1);
                 g_score.insert(nkey, ng);
                 parents.insert(nkey, key);
                 if !self.seeker_can_path_through_units && ally_blocks {
