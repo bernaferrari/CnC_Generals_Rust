@@ -703,6 +703,9 @@ impl EnvironmentField {
         &mut self, receiver: Receiver, center: Vec2, radius: f32, effect: SurfaceEffect,
         mut reaches: impl FnMut(Vec2) -> bool,
     ) {
+        // Only actual water contacts contribute spray. Deposit after the hot
+        // pulse so cell iteration order cannot decide whether a bank dries.
+        let mut spray = Vec::new();
         self.splat(receiver, center, radius, |cell, material, w, point| {
             if !reaches(point) {
                 return;
@@ -729,7 +732,11 @@ impl EnvironmentField {
                 SurfaceEffect::Blast(energy) => {
                     let energy = energy.clamp(0., 2.);
                     if material == Material::Water {
-                        cell.disturbance = (cell.disturbance + energy * w).min(1.);
+                        let lift = energy * w;
+                        cell.disturbance = (cell.disturbance + lift).min(1.);
+                        if lift > 0.01 {
+                            spray.push((point, lift));
+                        }
                         return;
                     }
                     cell.heat = (cell.heat + 1.2 * energy * w * w).min(2.);
@@ -749,6 +756,20 @@ impl EnvironmentField {
                 }
             }
         });
+        // Only a strip of water beside the bank needs a second pass. Bound
+        // its width independently of blast size; a lake cannot soak a town.
+        for (source, lift) in spray {
+            let bank = [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].into_iter().any(|dir| {
+                self.cell_at(source + dir * CELL).is_some_and(|(_, m)| m != Material::Water)
+            });
+            if !bank { continue; }
+            self.splat(receiver, source, (radius * 2.).clamp(CELL * 1.25, CELL * 2.5),
+                |cell, material, w, point| {
+                    if material != Material::Water && reaches(point) {
+                        Self::moisten(cell, material, lift * w * 2.5);
+                    }
+                });
+        }
     }
 
     /// A fire, burning hull or hot exhaust warms the ground and dries it.
@@ -1361,6 +1382,26 @@ mod tests {
         field.take_dirty();
         field.advance(0.1);
         assert!(field.take_dirty().is_none());
+    }
+
+    #[test]
+    fn only_reached_water_can_cool_a_bank_and_never_the_deck_above() {
+        let source = Vec2::new(72., 88.); // one cell inland
+        let strike = |cutoff: f32, target| {
+            let mut field = beach();
+            field.deposit(target, source, 45., SurfaceEffect::Blast(1.), |p| p.x >= cutoff);
+            field
+        };
+        let wet = strike(0., Receiver::Terrain);
+        let dry = strike(64., Receiver::Terrain);
+        assert!(wet.sample(source).wetness > 0.);
+        assert!(wet.sample(source).heat < dry.sample(source).heat);
+        assert_eq!(dry.sample(source).wetness, 0.);
+        assert_eq!(wet.sample(source + Vec2::X * 48.).wetness, 0.);
+        assert_eq!(wet.sample(source - Vec2::X * CELL).scorch, 0.);
+        let deck = strike(0., Receiver::Layer(1));
+        assert_eq!(deck.sample_on(Receiver::Layer(1), source).wetness, 0.);
+        assert_eq!(deck.sample(source - Vec2::X * CELL).disturbance, 0.);
     }
 
     #[test]

@@ -7,6 +7,21 @@ from sample_world_presentation import (
 )
 
 
+class ShoreStrikeTest(unittest.TestCase):
+    def test_shore_probe_uses_one_real_strike_and_keeps_the_default_fixture_separate(self):
+        from sample_world_presentation import main
+        with patch("sample_world_presentation.run_once", return_value={}) as run, patch("builtins.print"):
+            with patch("sys.argv", ["sample", "--shore-strike"]):
+                main()
+            args = run.call_args.args[0]
+            self.assertTrue(args.shore_strike and args.nuclear_crowd and args.direct and args.crowd_4k)
+            self.assertEqual((args.scene, args.warmup), ("Heartland Shield", 24))
+            with patch("sys.argv", ["sample", "--extreme-crowd"]):
+                main()
+            args = run.call_args.args[0]
+            self.assertFalse(args.shore_strike or args.nuclear_crowd)
+
+
 class GpuTimingTest(unittest.TestCase):
     def test_overlaps_do_not_count_as_separate_frame_budgets(self):
         runs = []

@@ -131,18 +131,32 @@ pub(super) fn reaches_cell(
     floor: Receiver,
     point: Vec2,
 ) -> bool {
+    reachable_surface(world, shelters, source, from, floor, point).is_some()
+}
+
+/// Reuse the exposed receiver for the ridge test. A second terrain query
+/// would aim the ray at the riverbed or an unrelated deck.
+#[cfg(feature = "game_client")]
+fn reachable_surface(
+    world: &crate::game_logic::GameLogic,
+    shelters: &std::collections::HashSet<crate::game_logic::ObjectId>,
+    source: Option<u32>,
+    from: glam::Vec3,
+    floor: Receiver,
+    point: Vec2,
+) -> Option<glam::Vec3> {
     let mut to = glam::Vec3::new(point.x, from.y, point.y);
     if let Some(support) = super::surface_contact::SurfaceContact::at(world, to, 0.) {
         if Receiver::from_layer(support.layer) != floor {
-            return false;
+            return None;
         }
         to.y = support.height();
     }
     let lift = glam::Vec3::Y * 0.3;
-    !world.separated_by_floor(from, to)
+    (!world.separated_by_floor(from, to)
         && (shelters.is_empty() || world.airflow_clear_with_candidates(from + lift, to + lift, Some(shelters), |id| {
             Some(id.0) != source && shelters.contains(&id)
-        }))
+        }))).then_some(to)
 }
 
 impl WorldEnvironment {
@@ -546,10 +560,8 @@ impl WorldEnvironment {
             let from = glam::Vec3::new(x, mark.location[2], y);
             let shelters = &self.travel.shelters;
             let reaches = |p: Vec2| world.is_none_or(|w| {
-                reaches_cell(w, shelters, None, from, target, p) && (mark.radius < 10. || {
-                    let mut to = glam::Vec3::new(p.x, from.y, p.y);
-                    to.y = w.terrain_height_at(to).unwrap_or(from.y);
-                    w.terrain_transmission(from + glam::Vec3::Y, to + glam::Vec3::Y) >= 0.25
+                reachable_surface(w, shelters, None, from, target, p).is_some_and(|to| {
+                    mark.radius < 10. || w.terrain_transmission(from + glam::Vec3::Y, to + glam::Vec3::Y) >= 0.25
                 })
             });
             self.field.deposit(target, at, mark.radius * 1.25, SurfaceEffect::Blast(energy), reaches);
@@ -575,10 +587,7 @@ impl WorldEnvironment {
             if target == Receiver::Terrain {
                 self.field.crater(at, mark.radius, energy);
             }
-            if ground == Some(Material::Water) {
-                // A blast in the shallows throws its water onto the banks.
-                self.field.deposit(target, at, mark.radius * 3., SurfaceEffect::Spray(2.5 * energy), reaches);
-            } else if matches!(ground, Some(Material::Turf | Material::Foliage)) {
+            if matches!(ground, Some(Material::Turf | Material::Foliage)) {
                 // Burning wadding and hot grit singe the grass past the crater.
                 self.field.deposit(target, at, mark.radius * 2.2, SurfaceEffect::Char(1.2 * energy), reaches);
             }

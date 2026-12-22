@@ -30,14 +30,23 @@ impl ParticleContact {
         }
     }
 
+    pub(crate) fn pickup(
+        &self, ground: impl FnOnce() -> ImpactSurface,
+    ) -> (f32, game_client::effects::particle_renderer::PickupSurface) {
+        use game_client::effects::particle_renderer::PickupSurface;
+        match self.plane.exposed_water() {
+            Some(level) => (level, PickupSurface::Water),
+            None => (self.plane.height, PickupSurface::Ground(self.material(ground))),
+        }
+    }
+
     pub(crate) fn rotor_pickup(
         &self, ground: impl FnOnce() -> ImpactSurface,
     ) -> Option<(f32, game_client::effects::particle_renderer::RotorSurface)> {
-        use game_client::effects::particle_renderer::RotorSurface;
-        if let Some(height) = self.plane.exposed_water() {
-            return Some((height, RotorSurface::Water));
+        if self.plane.exposed_water().is_none() {
+            self.dust_height()?;
         }
-        Some((self.dust_height()?, RotorSurface::Ground(ground())))
+        Some(self.pickup(ground))
     }
 
     pub(crate) fn dust_height(&self) -> Option<f32> {
@@ -496,6 +505,7 @@ use generals_sim::terrain::TerrainGeometry;
         hit.layer = PathfindLayerEnum::Bridge1 as u8;
         hit.plane.height = 9.;
         assert_eq!(hit.rotor_pickup(|| panic!("under deck")), None);
+        assert_eq!(hit.pickup(|| panic!("under deck")), (9., RotorSurface::Ground(ImpactSurface::Stone)));
         hit.layer = PathfindLayerEnum::Ground as u8;
         assert_eq!(hit.rotor_pickup(|| ImpactSurface::Soil),
             Some((9., RotorSurface::Ground(ImpactSurface::Soil))));

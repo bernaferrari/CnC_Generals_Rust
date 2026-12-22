@@ -390,6 +390,26 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str) -> String {
                                 target.x += [42., 0., -42.][rank];
                                 target.y = world.raw_terrain_ground_height_at(target);
                             }
+                            // Optional shoreline replay. Keep the formations on clear
+                            // ground and aim the single strike at nearby exposed water.
+                            if !extreme && std::env::var_os("GENERALS_SHORE_PROBE").is_some() {
+                                let shore = (1..=180).find_map(|r| (0..128).find_map(|i| {
+                                    let dir = glam::Vec2::from_angle(i as f32 * std::f32::consts::TAU / 128.);
+                                    let p = center + glam::Vec3::new(dir.x, 0., dir.y) * (r as f32 * 10.);
+                                    let grid = &world.pathfinding_system.grid;
+                                    if !grid.in_logical_extent(grid.world_to_grid(p)) { return None; }
+                                    let level = world.water_surface_at(p)?;
+                                    (level > world.terrain_height_at(p)? + 1.).then_some(p.with_y(level))
+                                }));
+                                let Some(wet) = shore else { return "crowd_no_shore".into() };
+                                // The river may be far outside the staging army's sight.
+                                if let Ok(mut shroud) = world.world_services.shroud().lock() {
+                                    let _ = shroud.reveal_map_for_player_permanently(player);
+                                }
+                                target = wet;
+                                world.session_view.target = wet;
+                                log::info!("Shore probe: impact {wet:?}, staged at {center:?}");
+                            }
                             // Start at the normal dive waypoint. A ground tank has no silo
                             // launch bone and otherwise detonates the round at its feet.
                             use generals_sim::combat::neutron_missile::NEUTRON_TARGET_FROM_ABOVE;

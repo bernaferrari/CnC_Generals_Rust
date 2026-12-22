@@ -691,7 +691,7 @@ fn mounted_stock_scorpion_collects_authored_salvage_at_partition_contact() {
 fn neutron_missile_height_die_delivers_once_at_snapped_ground_only_when_armed() {
     use generals_sim::combat::neutron_missile::{NeutronMissileFlight, NeutronMissileFlightPhase};
 
-    for armed in [false, true] {
+    for (armed, water) in [(false, None), (true, None), (true, Some(18.)), (true, Some(2.))] {
         let start = Vec3::new(20., 130., 40.);
         let target = Vec3::new(20., 4., 40.);
         let (mut world, id) = authored(
@@ -701,6 +701,22 @@ fn neutron_missile_height_die_delivers_once_at_snapped_ground_only_when_armed() 
             start,
         );
         world.host_object_mut(id).unwrap().ground_height = target.y;
+        let mut impact = target;
+        if let Some(level) = water {
+            world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+            let mut map = game_engine::map_data::MapData::new();
+            map.width = 16;
+            map.height = 16;
+            map.heightmap = vec![8; 256]; // five world units above zero
+            let mut grid = generals_sim::terrain::WaterGridState::default();
+            grid.enabled = true;
+            grid.set_resolution(16., 16., 10.);
+            grid.set_height(level);
+            let mut terrain = world.world_services.terrain().write().unwrap();
+            assert!(terrain.load_map_geometry(map).is_empty());
+            terrain.regions_mut().restore_water_grid_state(grid);
+            impact.y = level.max(5.);
+        }
         let mut flight = NeutronMissileFlight::launch_at(start, target, None, 0, false);
         flight.phase = NeutronMissileFlightPhase::AttackDive;
         flight.is_armed = armed;
@@ -714,7 +730,7 @@ fn neutron_missile_height_die_delivers_once_at_snapped_ground_only_when_armed() 
         world.update_neutron_missile_flights().unwrap();
         assert_eq!(world.special_power_strikes.neutron_slow_death_spawned_total(), armed as u32);
         if armed {
-            assert_eq!(world.special_power_strikes.neutron_slow_death_meta()[0].position, target);
+            assert_eq!(world.special_power_strikes.neutron_slow_death_meta()[0].position, impact);
         }
     }
 }

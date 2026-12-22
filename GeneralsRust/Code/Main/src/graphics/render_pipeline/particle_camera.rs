@@ -17,11 +17,12 @@ impl NativeParticleFrame {
         scene: &crate::presentation_frame::PresentationFrame,
         lag: f32,
         gentle: bool,
-        floor: impl Fn(Vec3, Vec3) -> (f32, f32),
+        pickup: impl Fn(Vec3) -> (f32, game_client::effects::particle_renderer::PickupSurface),
+        transmission: impl Fn(Vec3, Vec3) -> f32,
     ) {
         self.scene.add_nuclear_bursts(
             self.mirror.as_mut(), &scene.nuclear_bursts, lag,
-            scene.world_env.terrain_motion.wind(), gentle, floor,
+            scene.world_env.terrain_motion.wind(), gentle, pickup, transmission,
         );
     }
 

@@ -158,7 +158,8 @@ impl Cloud {
         fronts: &[Front],
         wind: Vec2,
         gentle: bool,
-        floor: &impl Fn(Vec3, Vec3) -> (f32, f32),
+        pickup: &impl Fn(Vec3) -> (f32, PickupSurface),
+        transmission: &impl Fn(Vec3, Vec3) -> f32,
     ) {
         let Front {
             burst,
@@ -197,8 +198,10 @@ impl Cloud {
             }
         };
 
-        // One large hot surface, then a smaller amber heart at the foot of
-        // the rising column. Both continue through the lethal wave.
+        // The hot head continues through the lethal wave. Water quenches
+        // the low flash first and feeds a pale column beneath it.
+        let (level, material) = pickup(center);
+        let wet_core = material == PickupSurface::Water && (center.z - level).abs() <= 6.;
         let heat = 1. - ease((t - 1.04) / 0.88);
         if heat > 0. {
             let power = if gentle { 0.68 } else { 1.32 };
@@ -212,15 +215,22 @@ impl Cloud {
                 0.,
                 t * 0.175,
             ));
-            self.fire.push(puff(
-                center + Vec3::Z * 13.,
-                d * 0.98,
-                d * 0.43,
-                Vec3::new(1., 0.61, 0.24),
-                power * heat * 0.82,
-                1.,
-                t * 0.20,
-            ));
+            let base = if wet_core {
+                1. - ease((t - 0.18) / 0.68)
+            } else {
+                heat
+            };
+            if base > 0. {
+                self.fire.push(puff(
+                    center + Vec3::Z * 13.,
+                    d * 0.98,
+                    d * 0.43,
+                    Vec3::new(1., 0.61, 0.24),
+                    power * base * 0.82,
+                    1.,
+                    t * 0.20,
+                ));
+            }
             // Break up the edge with a few rolling pockets in the same draw.
             // They cool into the cap before the stem loses its glow.
             if !gentle && open > 0. {
@@ -252,11 +262,16 @@ impl Cloud {
                 let u = (i as f32 + 0.4) / 5.;
                 let pos = center.lerp(head, u) + Vec3::X * (phase + 7. * u + t).sin() * 4.;
                 let width = 36. + (2. * u - 1.).abs() * 25. + 8. * t;
+                let vapor = if wet_core {
+                    (1. - ease(u)) * (1. - ease((t - 1.5) / 1.4))
+                } else {
+                    0.
+                };
                 self.stem.push(puff(
                     pos,
                     width,
                     width * 1.32,
-                    Vec3::new(0.43, 0.37, 0.32),
+                    Vec3::new(0.43, 0.37, 0.32).lerp(Vec3::new(1.12, 1.31, 1.44), vapor),
                     cloud * 0.93 * share.sqrt(),
                     i as f32 + 2.,
                     age,
@@ -301,26 +316,83 @@ impl Cloud {
                 let gust = (5. * a + t).sin() + 0.6 * (13. * a).cos();
                 let mut pos =
                     center + Vec2::from_angle(a).extend(0.) * radius * (1. + 0.024 * gust);
-                let (ground, reach) = floor(center, pos);
+                let (ground, material) = pickup(pos);
+                pos.z = ground;
+                let reach = transmission(center, pos);
                 if reach < 0.04 {
                     continue;
                 }
-                let (lift, cover) = front.ridge(fronts, pos, |from| floor(from, pos).1);
+                let (lift, cover) = front.ridge(fronts, pos, |from| transmission(from, pos));
                 if cover <= 0. {
                     continue;
                 }
-                pos.z = ground + 6. + gust * 2. + 18. * lift;
+                // Lift the material under this arc. A bridge presents its slab,
+                // and a high bank presents soil even beside a wet arc.
+                let (tint, density, height) = match material {
+                    PickupSurface::Water => (Vec3::new(0.78, 1.08, 1.22), 1.34, 0.82),
+                    PickupSurface::Ground(kind) => {
+                        let soil = impact::Soil::at(kind);
+                        let tint = Vec3::from(soil.tint) * 0.83 + Vec3::splat(0.31);
+                        (tint, 0.62 + soil.pickup, 0.45 + soil.pickup * 0.47)
+                    }
+                };
+                pos.z += 6. + gust * 2. + 18. * lift;
                 let width = (18. + radius * 0.31) * front.energy.min(4.).cbrt();
                 self.skirt.push(puff(
                     pos,
                     width,
-                    width * (0.56 + 0.60 * lift),
-                    Vec3::new(0.94, 0.80, 0.58),
-                    coverage * ease(t / 0.35) * 0.94 * cover * reach,
+                    width * (height + 0.60 * lift),
+                    tint,
+                    coverage * ease(t / 0.35) * density * cover * reach,
                     n + 20.,
                     age,
                 ));
             }
+        }
+
+        // Sample fixed places the leading edge has already crossed. Deriving
+        // launch time and location from the wave clock lets steam stay behind
+        // on the river, even if the camera skipped the actual splash.
+        let life = NEUTRON_LOGIC_FPS * 0.9;
+        let step = if gentle { 3 } else { 1 };
+        let first = ((ticks - life).max(0.) / step as f32).ceil() as u32;
+        let last = (ticks / step as f32).floor() as u32;
+        for i in first..=last {
+            let born = (i * step) as f32;
+            let (distance, strength) = pressure(born);
+            if strength < 1. {
+                break;
+            }
+            let u = (ticks - born) / life;
+            let fade = ease(u * 5.) * (1. - ease(u));
+            if fade <= 0. {
+                continue;
+            }
+            let dir = Vec2::from_angle(phase + i as f32 * 2.399963);
+            let mut pos = center + (dir * distance).extend(0.);
+            let (level, PickupSurface::Water) = pickup(pos) else {
+                continue;
+            };
+            pos.z = level;
+            let reach = transmission(center, pos);
+            if reach < 0.04 {
+                continue;
+            }
+            // Rising vapour loses outward momentum and is carried by wind.
+            let seconds = u * life / NEUTRON_LOGIC_FPS;
+            let hot = (1. - 0.65 * born / NEUTRON_LOGIC_FPS).max(0.25);
+            let drift = wind.clamp_length_max(12.) * seconds + dir * (u * (2. - u) * 8.);
+            pos += drift.extend(3. + (12. + hot * 20.) * u);
+            let size = (31. + 38. * u) * scale;
+            self.skirt.push(puff(
+                pos,
+                size,
+                size * (0.64 + 0.58 * u),
+                Vec3::new(1.24, 1.53, 1.68),
+                fade * reach * (1.42 + hot) * share.sqrt(),
+                64. + i as f32,
+                u * 0.55,
+            ));
         }
     }
 }
@@ -359,7 +431,8 @@ impl ParticleRenderFrame {
         lag: f32,
         wind: Vec2,
         gentle: bool,
-        floor: impl Fn(Vec3, Vec3) -> (f32, f32),
+        pickup: impl Fn(Vec3) -> (f32, PickupSurface),
+        transmission: impl Fn(Vec3, Vec3) -> f32,
     ) {
         if bursts.is_empty() || self.uniforms.source_z_up == 0 {
             return;
@@ -371,7 +444,7 @@ impl ParticleRenderFrame {
         let mut layers = Cloud::default();
         let active = fronts(bursts, lag);
         for front in &active {
-            layers.add(front, &active, wind, gentle, &floor);
+            layers.add(front, &active, wind, gentle, &pickup, &transmission);
         }
         for (field, vertices) in [
             (FieldShader::DustFront, layers.skirt),
@@ -434,10 +507,132 @@ mod tests {
         if active.is_empty() {
             return cloud;
         }
-        cloud.add(&active[0], &active, Vec2::X, gentle, &|_, p| {
-            (if p.x < 10. { 60. } else { 40. }, 1.)
-        });
+        cloud.add(
+            &active[0],
+            &active,
+            Vec2::X,
+            gentle,
+            &|p| {
+                (
+                    if p.x < 10. { 60. } else { 40. },
+                    PickupSurface::Ground(Default::default()),
+                )
+            },
+            &|_, _| 1.,
+        );
         cloud
+    }
+
+    #[test]
+    fn only_surface_contact_quenches_the_base_of_the_flash() {
+        let strike = |altitude| {
+            let active = fronts(
+                &[NuclearBurst {
+                    id: 7,
+                    center: Vec3::Z * altitude,
+                    elapsed_ticks: 32,
+                    lifetime_ticks: 105,
+                }],
+                0.,
+            );
+            let mut cloud = Cloud::default();
+            cloud.add(
+                &active[0],
+                &active,
+                Vec2::ZERO,
+                false,
+                &|_| (10., PickupSurface::Water),
+                &|_, _| 1.,
+            );
+            cloud
+        };
+        let water = strike(10.);
+        let air = strike(50.);
+        assert_eq!(water.fire.len() + 1, air.fire.len());
+        assert_eq!(water.fire[0].alpha, air.fire[0].alpha);
+        assert!(water.stem[0].color[2] > air.stem[0].color[2]);
+    }
+
+    #[test]
+    fn shoreline_changes_pickup_and_leaves_a_short_windblown_wake() {
+        use crate::terrain::scorch_mesh::ImpactSurface;
+        let observe = |ticks, wind, reach, gentle| {
+            let mut cloud = Cloud::default();
+            let active = fronts(
+                &[NuclearBurst {
+                    id: 3,
+                    center: Vec3::ZERO,
+                    elapsed_ticks: ticks,
+                    lifetime_ticks: 105,
+                }],
+                0.,
+            );
+            cloud.add(
+                &active[0],
+                &active,
+                wind,
+                gentle,
+                &|p| {
+                    if p.x <= 0. {
+                        (18., PickupSurface::Water)
+                    } else {
+                        (22., PickupSurface::Ground(ImpactSurface::Sand))
+                    }
+                },
+                &|_, pos| {
+                    assert_eq!(pos.z, if pos.x <= 0. { 18. } else { 22. });
+                    reach
+                },
+            );
+            cloud.skirt
+        };
+        let still = observe(20, Vec2::ZERO, 1., false);
+        let gust = observe(20, Vec2::X * 6., 1., false);
+        assert!(still.len() > 32 && still.len() <= 59);
+        for p in &still[..32] {
+            assert_eq!(p.color[2] > p.color[0], p.position[0] <= 0.);
+        }
+        // The first steam sample comes from the epicentre at tick zero.
+        let vapor = &still[32];
+        assert!(vapor.position[2] > 18.);
+        assert!((gust[32].position[0] - vapor.position[0] - 4.).abs() < 0.001);
+        assert_eq!(gust[32].position[2], vapor.position[2]);
+        assert!(observe(20, Vec2::ZERO, 0., false).is_empty());
+        assert!(observe(20, Vec2::ZERO, 1., true).len() < still.len());
+        assert!(observe(65, Vec2::ZERO, 1., false).is_empty());
+    }
+
+    #[test]
+    fn loose_sand_and_snow_lift_more_than_a_stone_deck() {
+        use crate::terrain::scorch_mesh::ImpactSurface;
+        let front = |kind| {
+            let mut cloud = Cloud::default();
+            let active = fronts(
+                &[NuclearBurst {
+                    id: 7,
+                    center: Vec3::ZERO,
+                    elapsed_ticks: 24,
+                    lifetime_ticks: 105,
+                }],
+                0.,
+            );
+            cloud.add(
+                &active[0],
+                &active,
+                Vec2::ZERO,
+                false,
+                &|_| (10., PickupSurface::Ground(kind)),
+                &|_, _| 1.,
+            );
+            assert_eq!(cloud.skirt.len(), 32);
+            cloud.skirt.remove(0)
+        };
+        let rock = front(ImpactSurface::Stone);
+        let sand = front(ImpactSurface::Sand);
+        let snow = front(ImpactSurface::Snow);
+        assert!(snow.alpha > rock.alpha && sand.alpha > rock.alpha);
+        assert!(sand.size[1] > rock.size[1]);
+        assert!(snow.color[2] > snow.color[0] && sand.color[2] < sand.color[0]);
     }
 
     #[test]

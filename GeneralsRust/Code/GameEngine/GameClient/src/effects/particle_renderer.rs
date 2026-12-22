@@ -37,10 +37,13 @@ pub use prepared_frame::{
 
 /// Material at the pickup point, retained for the lifetime of a drifting puff.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RotorSurface {
+pub enum PickupSurface {
     Water,
     Ground(crate::terrain::scorch_mesh::ImpactSurface),
 }
+
+// Kept for existing callers of the rotor-only API.
+pub use PickupSurface as RotorSurface;
 
 /// C++ `W3DParticleSystemManager::MAX_POINTS_PER_GROUP`.
 ///

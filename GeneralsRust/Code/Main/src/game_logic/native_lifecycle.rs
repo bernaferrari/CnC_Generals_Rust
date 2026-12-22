@@ -590,7 +590,9 @@ impl GameLogic {
         let ground = self
             .terrain_ground_height_at(position)
             .unwrap_or(object.ground_height);
-        let terrain = if definition.target_height_includes_structures {
+        let terrain = if self.motion_rules.enhanced() && self.objects.neutron_missile_flight(id).is_some() {
+            self.strike_surface_height(position).unwrap_or(ground).max(ground)
+        } else if definition.target_height_includes_structures {
             self.terrain_height_at(position)
                 .unwrap_or(ground)
                 .max(ground)

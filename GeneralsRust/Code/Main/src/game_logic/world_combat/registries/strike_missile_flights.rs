@@ -5,6 +5,16 @@ use super::*;
 use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 
 impl GameLogic {
+    /// A descending strike meets the highest exposed surface in the column.
+    /// Keep the deck when water lies below it, even over a deep riverbed.
+    pub(crate) fn strike_surface_height(&self, p: Vec3) -> Option<f32> {
+        let (solid, surface, _) = self.terrain_surface_and_underwater_at(p);
+        match (solid, surface) {
+            (Some(floor), Some(level)) => Some(floor.max(level)),
+            _ => solid.or(surface),
+        }
+    }
+
     #[cfg(test)]
     /// C++ NeutronMissileUpdate::update residual.
     pub fn update_neutron_missile_flights(&mut self) -> generals_sim::GameLogicResult<()> {
@@ -186,9 +196,11 @@ impl GameLogic {
                     host_geom_collides(projectile, other)
                         .map(|_| oid.0)
                 });
-                let terrain_y = self
-                    .terrain_height_at(new_pos)
-                    .unwrap_or_else(|| target.y.max(0.0));
+                let terrain_y = if self.motion_rules.enhanced() {
+                    self.strike_surface_height(new_pos)
+                } else {
+                    self.terrain_height_at(new_pos)
+                }.unwrap_or_else(|| target.y.max(0.0));
                 let mut detonate = false;
                 if let Some((o, data)) = self.objects.object_and_neutron_missile_flight_mut(id) {
                     if post_collision.is_some() {
@@ -204,6 +216,11 @@ impl GameLogic {
                     }
                 }
                 if detonate {
+                    if self.motion_rules.enhanced() && new_pos.y < terrain_y {
+                        self.set_owned_object_position_with_effects(
+                            id, new_pos.with_y(terrain_y), self.frame, presentation_effects,
+                        );
+                    }
                     grounded = true;
                     phase = NeutronMissileFlightPhase::Dead;
                 }
