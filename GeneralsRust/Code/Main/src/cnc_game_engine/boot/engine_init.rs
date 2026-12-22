@@ -944,6 +944,12 @@ impl CnCGameEngine {
             default_starting_cash: crate::game_logic::Player::DEFAULT_STARTING_MONEY,
             presentation_terrain_cache: PresentationTerrainCache::default(),
             last_presentation_frame: None,
+            last_tick_meta: None,
+            sim_feedback: std::collections::VecDeque::new(),
+            sim_worker: None,
+            #[cfg(feature = "game_client")]
+            pending_material_observations: None,
+            pending_published_tick: None,
             world_environment: Default::default(),
             #[cfg(feature = "game_client")]
             collapse_dust: Default::default(),

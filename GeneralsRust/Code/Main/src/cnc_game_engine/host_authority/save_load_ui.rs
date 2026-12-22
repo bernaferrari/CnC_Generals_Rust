@@ -810,6 +810,8 @@ impl CnCGameEngine {
                     self.application_map_fallback = Some(loaded_map_name.clone());
                 }
                 self.last_presentation_frame = None;
+                self.last_tick_meta = None;
+                self.sim_feedback.clear();
                 self.last_ui_state = None;
                 self.render_pipeline.set_presentation_frame(None);
 

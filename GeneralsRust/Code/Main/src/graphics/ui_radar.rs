@@ -30,6 +30,18 @@ impl NativeRadarFrame {
             .filter(|radar| owner.owns_presentation(radar));
         Self { camera, radar }
     }
+    #[cfg(feature = "game_client")]
+    pub(crate) fn capture_with_owner(
+        camera: RadarCamera,
+        owner_identity: &Arc<()>,
+        ui: Option<&InGameUISubsystem>,
+    ) -> Self {
+        let radar = ui
+            .as_ref()
+            .and_then(|ui| ui.radar_presentation())
+            .filter(|radar| Arc::ptr_eq(owner_identity, radar.identity()));
+        Self { camera, radar }
+    }
     pub(crate) fn with_matrices(&self, view: glam::Mat4, projection: glam::Mat4) -> Self {
         Self {
             camera: self.camera.with_matrices(view, projection),

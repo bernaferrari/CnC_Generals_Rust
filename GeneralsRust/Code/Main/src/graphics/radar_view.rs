@@ -11,14 +11,29 @@ pub(crate) struct RadarCamera {
 }
 impl RadarCamera {
     pub(crate) fn capture(view: &SessionView, terrain_average: f32) -> Self {
+        Self::capture_from_parts(
+            view.camera.viewport,
+            view.camera.view_matrix,
+            view.camera.projection_matrix,
+            view.target.y,
+            terrain_average,
+        )
+    }
+    pub(crate) fn capture_from_parts(
+        viewport: TacticalViewport,
+        view: Mat4,
+        projection: Mat4,
+        target_y: f32,
+        terrain_average: f32,
+    ) -> Self {
         Self {
-            viewport: view.camera.viewport,
-            view: view.camera.view_matrix,
-            projection: view.camera.projection_matrix,
+            viewport,
+            view,
+            projection,
             terrain: if terrain_average.is_finite() {
                 terrain_average
             } else {
-                view.target.y
+                target_y
             },
         }
     }

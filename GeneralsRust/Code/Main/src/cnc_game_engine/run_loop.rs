@@ -1089,6 +1089,9 @@ impl CnCGameEngine {
             &FrameTiming,
         ) -> std::result::Result<(), String>,
     ) -> std::result::Result<HostFrameUpdate, String> {
+        // Recover `GameLogic` from `SimWorker` without fencing Metal submit,
+        // so the upcoming `GameLogic` tick overlaps the in-flight submission.
+        let _ = self.recover_sim_worker_logic()?;
         // Frame-start captured ONCE per drive_frame, before any work: the
         // logic dt must span the full previous frame, the way C++
         // GameEngine::execute measures one whole update()+draw iteration
@@ -1184,6 +1187,19 @@ impl CnCGameEngine {
             self.update_with_timing(&timing)?;
         } else {
             self.update_with_frame_clock()?;
+        }
+
+        // Launch asynchronous snapshot/audio/meta/material publication after
+        // all synchronous post-presentation residuals have finished touching
+        // `GameLogic`, so the entire publish overlaps `render()` on Main.
+        if super::sim_worker::sim_thread_requested()
+            && self.current_state == GameState::InGame
+            && self.last_presentation_frame.is_some()
+            && self.replay_seek_target.is_none()
+            && self.golden_capture.is_none()
+            && !self.sim_worker.as_ref().is_some_and(|w| w.is_in_flight())
+        {
+            self.submit_sim_worker_publish(true)?;
         }
 
         let update_elapsed = update_started.elapsed();

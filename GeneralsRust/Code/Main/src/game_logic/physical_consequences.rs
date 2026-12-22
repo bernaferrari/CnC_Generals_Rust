@@ -112,7 +112,15 @@ impl GameLogic {
         &self, geometry: &generals_sim::terrain::TerrainGeometry<game_engine::common::ascii_string::AsciiString>,
         from: Vec3, to: Vec3,
     ) -> f32 {
-        self.transmission_over_ground(geometry, from, to, 0.12)
+        Self::pressure_over_ground_with_grid(&self.pathfinding_system.grid, geometry, from, to)
+    }
+
+    pub(crate) fn pressure_over_ground_with_grid(
+        grid: &crate::game_logic::pathfinding::PathfindingGrid,
+        geometry: &generals_sim::terrain::TerrainGeometry<game_engine::common::ascii_string::AsciiString>,
+        from: Vec3, to: Vec3,
+    ) -> f32 {
+        Self::transmission_over_ground_with_grid(grid, geometry, from, to, 0.12)
     }
 
     /// Pressure leaks past a deck, direct heat does not. Both follow
@@ -121,9 +129,16 @@ impl GameLogic {
         &self, geometry: &generals_sim::terrain::TerrainGeometry<game_engine::common::ascii_string::AsciiString>,
         from: Vec3, to: Vec3, through_deck: f32,
     ) -> f32 {
+        Self::transmission_over_ground_with_grid(&self.pathfinding_system.grid, geometry, from, to, through_deck)
+    }
+
+    pub(super) fn transmission_over_ground_with_grid(
+        grid: &crate::game_logic::pathfinding::PathfindingGrid,
+        geometry: &generals_sim::terrain::TerrainGeometry<game_engine::common::ascii_string::AsciiString>,
+        from: Vec3, to: Vec3, through_deck: f32,
+    ) -> f32 {
         let map = &geometry.height_map;
         let has_ground = map.has_height_map();
-        let grid = &self.pathfinding_system.grid;
         let floor = if grid.crosses_solid_span(geometry, from, to) { through_deck } else { 1. };
         if floor == 0. { return 0.; }
         floor * Self::ridge_transmission(from, to, |p| {

@@ -1,20 +1,31 @@
 //! Admission of logic-origin material writes into their receiving Drawable.
 //! The same operation serves match seeding and the ordinary native shell.
-use crate::game_logic::GameLogic;
+use super::tick_meta::SimFeedback;
+use crate::game_logic::{GameLogic, ObjectId};
 use crate::presentation_frame::PresentationFrame;
 use game_client::core::GameClient;
 use game_client::core::game_client::NativeMaterialObservation;
 use game_client::drawable::drawable::StealthLook;
 
-pub(super) fn prepare(
-    logic: &mut GameLogic,
-    frame: Option<&PresentationFrame>,
-    client: &mut GameClient,
-    host_epoch: u64,
-) -> Result<Vec<NativeMaterialObservation>, String> {
-    let Some(frame) = frame else {
-        return Ok(Vec::new());
-    };
+/// Pure simulation-side snapshot of the object fields needed to drive
+/// receiving `Drawable` material state without borrowing `GameLogic`.
+#[derive(Debug, Clone)]
+pub(super) struct PreResolvedMaterialObservation {
+    pub object_id: u32,
+    pub effectively_dead: bool,
+    pub frenzy: bool,
+    pub look: StealthLook,
+    pub is_disguised: bool,
+    pub is_mine: bool,
+    pub friendly_opacity: f32,
+    pub pending_opacity: Option<f32>,
+}
+
+/// Capture material observations from `GameLogic` on the simulation side.
+pub(super) fn capture_from_logic(
+    logic: &GameLogic,
+    frame: &PresentationFrame,
+) -> Result<Vec<PreResolvedMaterialObservation>, String> {
     // C++ destroys an Object's Drawable the moment the Object is destroyed
     // (GameLogic::sendObjectDestroyed -> GameClient::destroyDrawable,
     // GameLogic.cpp:4134-4151 / GameClient.cpp:799-805 remove it from
@@ -22,7 +33,7 @@ pub(super) fn prepare(
     // owner is alive. A completed frame may predate this logic step (the shell
     // map steps logic between renders); an entry whose owner has since been
     // destroyed has no Drawable to receive materials and is skipped.
-    let observations = frame
+    frame
         .direct_host_drawables
         .iter()
         .filter(|direct| direct.resident)
@@ -41,15 +52,6 @@ pub(super) fn prepare(
                         frozen.id.0
                     )
                 })?;
-            let binding_key = client
-                .presentation_direct_drawable_state(host_epoch, frozen.id.0)
-                .ok_or_else(|| {
-                    format!(
-                        "resident material object {} lacks its current Drawable binding",
-                        frozen.id.0
-                    )
-                })?
-                .binding_key;
             let look = match object.camo_stealth_look {
                 1 => StealthLook::VisibleFriendly,
                 2 => StealthLook::DisguisedEnemy,
@@ -58,8 +60,8 @@ pub(super) fn prepare(
                 5 => StealthLook::Invisible,
                 _ => StealthLook::None,
             };
-            Ok(NativeMaterialObservation {
-                binding_key,
+            Ok(PreResolvedMaterialObservation {
+                object_id: frozen.id.0,
                 effectively_dead,
                 frenzy: object.drawable_tint_status & 0x10 != 0,
                 look,
@@ -71,15 +73,76 @@ pub(super) fn prepare(
                 pending_opacity: object.pending_second_material_pass(),
             })
         })
+        .collect()
+}
+
+/// Bind pre-resolved observations to current `GameClient` Drawable keys,
+/// prepare client material state, and return opacity acknowledgments to queue
+/// back to the simulation owner.
+pub(super) fn apply_to_client(
+    pre_resolved: Vec<PreResolvedMaterialObservation>,
+    client: &mut GameClient,
+    host_epoch: u64,
+) -> Result<(Vec<NativeMaterialObservation>, Vec<SimFeedback>), String> {
+    let observations = pre_resolved
+        .into_iter()
+        .map(|pre| {
+            let binding_key = client
+                .presentation_direct_drawable_state(host_epoch, pre.object_id)
+                .ok_or_else(|| {
+                    format!(
+                        "resident material object {} lacks its current Drawable binding",
+                        pre.object_id
+                    )
+                })?
+                .binding_key;
+            Ok(NativeMaterialObservation {
+                binding_key,
+                effectively_dead: pre.effectively_dead,
+                frenzy: pre.frenzy,
+                look: pre.look,
+                is_disguised: pre.is_disguised,
+                is_mine: pre.is_mine,
+                friendly_opacity: pre.friendly_opacity,
+                pending_opacity: pre.pending_opacity,
+            })
+        })
         .collect::<Result<Vec<_>, String>>()?;
     client
         .prepare_presentation_materials(&observations)
         .map_err(|error| error.to_string())?;
-    for observation in &observations {
-        if let Some(expected) = observation.pending_opacity {
-            if let Some(object) = logic.host_object_mut(crate::game_logic::ObjectId(
-                observation.binding_key.object_id,
-            )) {
+    let acks = observations
+        .iter()
+        .filter_map(|observation| {
+            observation.pending_opacity.map(|expected| {
+                SimFeedback::AckSecondMaterialPass {
+                    object_id: ObjectId(observation.binding_key.object_id),
+                    expected,
+                }
+            })
+        })
+        .collect();
+    Ok((observations, acks))
+}
+
+pub(super) fn prepare(
+    logic: &mut GameLogic,
+    frame: Option<&PresentationFrame>,
+    client: &mut GameClient,
+    host_epoch: u64,
+) -> Result<Vec<NativeMaterialObservation>, String> {
+    let Some(frame) = frame else {
+        return Ok(Vec::new());
+    };
+    let pre_resolved = capture_from_logic(logic, frame)?;
+    let (observations, acks) = apply_to_client(pre_resolved, client, host_epoch)?;
+    for ack in acks {
+        if let SimFeedback::AckSecondMaterialPass {
+            object_id,
+            expected,
+        } = ack
+        {
+            if let Some(object) = logic.host_object_mut(object_id) {
                 object.acknowledge_second_material_pass(expected);
             }
         }

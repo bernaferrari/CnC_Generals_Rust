@@ -41,6 +41,14 @@ impl BeaconClientState {
     pub(crate) fn caption(&self, id: ObjectId) -> Option<&str> {
         self.entries.get(&id)?.caption.as_deref()
     }
+    pub(crate) fn captions_snapshot(
+        &self,
+    ) -> game_engine::common::fast_hash::FxHashMap<ObjectId, String> {
+        self.entries
+            .iter()
+            .filter_map(|(id, state)| Some((*id, state.caption.clone()?)))
+            .collect()
+    }
     pub(crate) fn smoke(&self, id: ObjectId) -> Option<u32> {
         self.entries.get(&id)?.smoke
     }

@@ -40,7 +40,7 @@ impl WaypointPathStyle {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WaypointOverlayPath {
     pub(crate) origin: Vec3,
     pub(crate) goals: Vec<Vec3>,

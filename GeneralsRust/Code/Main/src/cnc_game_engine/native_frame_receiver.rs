@@ -27,6 +27,31 @@ impl DrawTerrain {
     }
 }
 
+/// Detached snapshot of `DrawView` fields published with each tick so the
+/// decoupled renderer never borrows `GameLogic::session_view`.
+#[derive(Debug, Clone)]
+pub(in crate::cnc_game_engine) struct DrawViewSnapshot {
+    pub camera: crate::presentation_frame::camera::SessionCamera,
+    pub target: Vec3,
+    pub impulse: Vec3,
+    pub filter: game_client::display::view_filter::ViewFilterState,
+    pub client_random: game_engine::common::random_value::RandomState,
+}
+
+impl DrawViewSnapshot {
+    pub(in crate::cnc_game_engine) fn from_session_view(
+        source: &crate::presentation_frame::SessionView,
+    ) -> Self {
+        Self {
+            camera: source.camera.clone(),
+            target: source.target,
+            impulse: source.impulse.offset,
+            filter: source.filter.clone(),
+            client_random: source.client_random.clone(),
+        }
+    }
+}
+
 /// The renderer owns exactly the view registers it may advance. The
 /// simulation retains audio, scripted motion and all event queues.
 pub(super) struct DrawView {
@@ -48,11 +73,31 @@ impl DrawView {
         }
     }
 
+    pub(super) fn from_snapshot(snapshot: DrawViewSnapshot) -> Self {
+        Self {
+            camera: snapshot.camera,
+            target: snapshot.target,
+            impulse: snapshot.impulse,
+            filter: snapshot.filter,
+            client_random: snapshot.client_random,
+        }
+    }
+
     pub(super) fn finish(self, target: &mut crate::presentation_frame::SessionView) {
         target.camera = self.camera;
         target.target = self.target;
         target.filter = self.filter;
         target.client_random = self.client_random;
+    }
+
+    pub(super) fn into_snapshot(self) -> DrawViewSnapshot {
+        DrawViewSnapshot {
+            camera: self.camera,
+            target: self.target,
+            impulse: self.impulse,
+            filter: self.filter,
+            client_random: self.client_random,
+        }
     }
 }
 
@@ -312,7 +357,8 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
 impl CnCGameEngine {
     pub(super) fn apply_native_frame_feedback(&mut self, feedback: NativeFrameFeedback) {
         if feedback.cancel_look_at {
-            self.game_logic.split_filter_camera_owner().3.cancel();
+            self.push_sim_feedback(super::tick_meta::SimFeedback::CancelLookAt);
+            self.drain_sim_feedback();
         }
         if feedback.tree_fx.is_empty() {
             return;

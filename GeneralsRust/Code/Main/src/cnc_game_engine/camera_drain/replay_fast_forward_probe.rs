@@ -106,6 +106,8 @@ fn install_replay_factory(engine: &mut CnCGameEngine) -> ObjectId {
     engine.game_logic.session_view.camera.settings = camera;
     engine.last_frame_timing = None;
     engine.last_presentation_frame = None;
+    engine.last_tick_meta = None;
+    engine.sim_feedback.clear();
     engine.host_match_time_frozen = None;
     engine.game_paused = false;
 

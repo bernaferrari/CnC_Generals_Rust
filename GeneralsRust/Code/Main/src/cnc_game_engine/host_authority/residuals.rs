@@ -400,6 +400,8 @@ impl CnCGameEngine {
         self.host_clear_match_residuals();
         self.selected_objects.clear();
         self.last_presentation_frame = None;
+        self.last_tick_meta = None;
+        self.sim_feedback.clear();
         self.last_ui_state = None;
         Ok(())
     }

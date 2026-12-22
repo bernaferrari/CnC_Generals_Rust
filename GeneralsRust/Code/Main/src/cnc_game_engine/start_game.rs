@@ -513,6 +513,8 @@ impl CnCGameEngine {
         self.host_match_game_mode = Some(mode);
         self.render_pipeline.set_presentation_frame(None);
         self.last_presentation_frame = None;
+        self.last_tick_meta = None;
+        self.sim_feedback.clear();
         self.host_match_map_name = Some(loaded_map_name.clone());
         self.host_match_local_player_id = Some(self.current_player_id);
         self.host_refresh_match_sim_residuals_from_logic();

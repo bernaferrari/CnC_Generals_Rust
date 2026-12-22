@@ -5,6 +5,24 @@ include!("command_set_strip.rs");
 #[path = "control_bar_power_tests.rs"]
 mod control_bar_power_tests;
 
+/// Audio event captured at tick end with all GameLogic-owned facts already
+/// resolved so the main/audio thread can admit and play strictly once without
+/// borrowing `GameLogic`.
+#[derive(Debug, Clone)]
+pub struct PreResolvedAudioEvent {
+    pub event: crate::game_logic::AudioEventRequest,
+    pub position_shroud_clear: Option<bool>,
+    pub bound_object: Option<(std::sync::Arc<()>, glam::Vec3)>,
+}
+
+/// Ordered per-tick audio admission packet produced by the simulation thread
+/// and consumed by `AudioManagerSubsystem` on the main thread.
+#[derive(Debug, Clone)]
+pub struct PreResolvedPresentationAudio {
+    pub locality: crate::game_logic::audio_dispatch_impl::LiveAudioLocality,
+    pub events: Vec<PreResolvedAudioEvent>,
+}
+
 impl PresentationFrame {
     /// Selected unit identity (health/name/type) from snapshot only.
     ///
@@ -853,32 +871,60 @@ impl PresentationFrame {
         out
     }
 
-    /// Dispatch presentation audio directly to the audio subsystem.
-    /// Fail-closed boundary: does **not** mutate GameLogic mid-frame.
-    pub fn dispatch_audio_events_direct(
+    /// Pre-resolve every `GameLogic`-owned fact needed to admit this frame's
+    /// audio events (policy, local-player cell shroud, and live object binding)
+    /// without mutating either `GameLogic` or `AudioManagerSubsystem`.
+    pub fn resolve_audio_events_from_logic(
         &self,
-        audio: &mut crate::subsystem_manager::AudioManagerSubsystem,
         receiving_world: &GameLogic,
         observer_look_at: Option<i32>,
-    ) -> usize {
+    ) -> PreResolvedPresentationAudio {
         let locality = self.receiving_audio_locality(observer_look_at);
-        let events = self.collect_audio_events();
-        let n = events.len();
-        for mut event in events {
-            event.script_audio_policy = Some(receiving_world.queued_audio_events.policy().clone());
+        let policy = receiving_world.queued_audio_events.policy().clone();
+        let local_player = locality.local_player_index;
+        let events = self
+            .collect_audio_events()
+            .into_iter()
+            .map(|mut event| {
+                event.script_audio_policy = Some(policy.clone());
+                let position_shroud_clear = event.position.map(|position| {
+                    receiving_world.receiving_audio_cell_shroud_clear(local_player, position)
+                });
+                let bound_object =
+                    receiving_world.pre_resolve_receiving_audio_binding(event.object_id, event.stop);
+                PreResolvedAudioEvent {
+                    event,
+                    position_shroud_clear,
+                    bound_object,
+                }
+            })
+            .collect();
+        PreResolvedPresentationAudio { locality, events }
+    }
+
+    /// Admit and queue a pre-resolved per-tick audio packet in exact simulation
+    /// order without borrowing `GameLogic`.
+    pub fn dispatch_pre_resolved_audio_events(
+        audio: &mut crate::subsystem_manager::AudioManagerSubsystem,
+        packet: PreResolvedPresentationAudio,
+    ) -> usize {
+        let n = packet.events.len();
+        for pre in packet.events {
+            let shroud_clear = pre.position_shroud_clear;
+            let bound = pre.bound_object;
             let Some(mut event) =
                 crate::game_logic::audio_dispatch_impl::admit_audio_request_with_info_lookup(
-                    event,
-                    Some(&locality),
-                    &mut |player, position| {
-                        receiving_world.receiving_audio_cell_shroud_clear(player, position)
-                    },
+                    pre.event,
+                    Some(&packet.locality),
+                    &mut |_player, _position| shroud_clear.unwrap_or(false),
                     |name| audio.receiving_audio_event_info(name),
                 )
             else {
                 continue;
             };
-            receiving_world.bind_receiving_audio_object(&mut event);
+            if let Some(binding) = bound {
+                event.bind_receiving_object(|_| Some(binding));
+            }
             if let Some(obj_id) = event.object_id {
                 if let Some(pos) = event.position {
                     log::trace!(
@@ -902,6 +948,18 @@ impl PresentationFrame {
             audio.queue_admitted_event(event);
         }
         n
+    }
+
+    /// Dispatch presentation audio directly to the audio subsystem.
+    /// Fail-closed boundary: does **not** mutate GameLogic mid-frame.
+    pub fn dispatch_audio_events_direct(
+        &self,
+        audio: &mut crate::subsystem_manager::AudioManagerSubsystem,
+        receiving_world: &GameLogic,
+        observer_look_at: Option<i32>,
+    ) -> usize {
+        let packet = self.resolve_audio_events_from_logic(receiving_world, observer_look_at);
+        Self::dispatch_pre_resolved_audio_events(audio, packet)
     }
 
     fn receiving_audio_locality(

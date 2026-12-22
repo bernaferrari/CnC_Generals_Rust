@@ -9,7 +9,7 @@ pub(crate) enum RotationKind {
 
 /// One representation of the C++ overlapping payload, never a scalar mirror
 /// plus a cached Vec3. Optional words retain initialization provenance safely.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RotationRegisters {
     first: Option<u32>,          // ObjectID OR startAngle.to_bits()
     second: Option<u32>,         // endAngle.to_bits() OR target position x.to_bits()

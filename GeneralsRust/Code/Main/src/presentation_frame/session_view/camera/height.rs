@@ -4,7 +4,7 @@ use glam::Vec3;
 
 /// Original XYZ coordinates. Conversion to Main's X/Z ground plane happens
 /// only at the pose boundary; HAG always uses the unrotated source Z.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct CameraBasis {
     offset: Vec3,
     ground_level: f32,
@@ -120,7 +120,7 @@ fn normalize_angle(mut angle: f32) -> f32 {
     angle
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct CameraHeight {
     basis: CameraBasis,
     desired: f32,

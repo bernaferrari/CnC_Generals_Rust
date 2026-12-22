@@ -163,6 +163,18 @@ impl GameLogic {
         outgoing
     }
 
+    pub(crate) fn pre_resolve_receiving_audio_binding(
+        &self,
+        object_id: Option<ObjectId>,
+        stop: bool,
+    ) -> Option<(Arc<()>, glam::Vec3)> {
+        if self.uses_legacy_script_bindings() || stop {
+            return None;
+        }
+        let object = self.objects.get_registered(&object_id?)?;
+        Some((Arc::clone(&object.visual_draw_identity_token), object.get_position()))
+    }
+
     pub(crate) fn bind_receiving_audio_object(
         &self,
         event: &mut crate::game_logic::audio_dispatch_impl::AdmittedAudioRequest,

@@ -128,7 +128,11 @@ impl CnCGameEngine {
         }
     }
 
-    pub(in crate::cnc_game_engine) fn host_build_presentation(
+    /// Pure simulation-side presentation snapshot build.
+    ///
+    /// Does not touch `game_client`, `render_pipeline`, `application_assets`,
+    /// or `ww3d` so it can execute independently on the future simulation thread.
+    pub(in crate::cnc_game_engine) fn host_build_sim_presentation(
         &mut self,
         with_victory: bool,
     ) -> Result<crate::presentation_frame::PresentationFrame, String> {
@@ -159,17 +163,8 @@ impl CnCGameEngine {
         }
         #[cfg(feature = "game_client")]
         {
-            frame.dynamic_lights = self.game_client.dynamic_lights().to_vec();
-            if let Some(map) = self.render_pipeline.native_terrain() {
-                self.world_environment.observe(&frame, &self.game_logic, |p| {
-                    self.game_logic.ground_surface.as_ref()
-                        .and_then(|surface| surface.at(p.x, p.y))
-                        .unwrap_or_else(|| crate::presentation_frame::material_of(map.impact_surface_at(p.x, p.y)))
-                });
-                self.world_environment.observe_scorches(map.scorch_marks(), &self.game_logic);
-                self.collapse_dust.observe(&frame, &self.game_logic);
-                self.crash_breakup.observe(&frame, &self.game_logic);
-            }
+            self.collapse_dust.observe(&frame, &self.game_logic);
+            self.crash_breakup.observe(&frame, &self.game_logic);
             // Initial observation or a rewind can reset the environment.
             let surfaces = &mut self.world_environment.surfaces;
             surfaces.capture(&frame, &self.game_logic);
@@ -179,14 +174,21 @@ impl CnCGameEngine {
                 &mut surfaces.spray,
             );
         }
-        #[cfg(feature = "game_client")]
-        frame.scene_lines.extend(
-            self.game_client
-                .owned_tracer_geometry(frame.frame.0)
-                .into_iter()
-                .filter_map(crate::presentation_frame::PresentationSceneLine::from_cpp_desc),
-        );
-        #[cfg(feature = "game_client")]
+        Ok(frame)
+    }
+
+    /// Attach client-owned dynamic lights, scene lines, and drained projectile
+    /// streams onto a frozen presentation frame before rendering.
+    #[cfg(feature = "game_client")]
+    pub(in crate::cnc_game_engine) fn host_attach_client_bridge_state(
+        &mut self,
+        frame: &mut crate::presentation_frame::PresentationFrame,
+        include_dynamic_lights: bool,
+        drain_projectile_streams: bool,
+    ) {
+        if include_dynamic_lights {
+            frame.dynamic_lights = self.game_client.dynamic_lights().to_vec();
+        }
         frame.scene_lines.extend(
             self.game_client
                 .render_bridge()
@@ -194,8 +196,7 @@ impl CnCGameEngine {
                 .into_iter()
                 .map(crate::presentation_frame::PresentationSceneLine::from),
         );
-        #[cfg(feature = "game_client")]
-        {
+        if drain_projectile_streams {
             let bridge_streams = self
                 .game_client
                 .render_bridge_mut()
@@ -208,8 +209,39 @@ impl CnCGameEngine {
                 );
             }
         }
+    }
+
+    /// Consumer-side attachment of `game_client`, `render_pipeline.native_terrain`,
+    /// and `application_assets` presentation artifacts onto a completed sim snapshot.
+    pub(in crate::cnc_game_engine) fn host_attach_client_presentation_state(
+        &mut self,
+        frame: &mut crate::presentation_frame::PresentationFrame,
+    ) {
         #[cfg(feature = "game_client")]
         {
+            frame.dynamic_lights = self.game_client.dynamic_lights().to_vec();
+            if let Some(map) = self.render_pipeline.native_terrain() {
+                self.world_environment.observe(frame, &self.game_logic, |p| {
+                    self.game_logic
+                        .ground_surface
+                        .as_ref()
+                        .and_then(|surface| surface.at(p.x, p.y))
+                        .unwrap_or_else(|| {
+                            crate::presentation_frame::material_of(
+                                map.impact_surface_at(p.x, p.y),
+                            )
+                        })
+                });
+                self.world_environment
+                    .observe_scorches(map.scorch_marks(), &self.game_logic);
+            }
+            frame.scene_lines.extend(
+                self.game_client
+                    .owned_tracer_geometry(frame.frame.0)
+                    .into_iter()
+                    .filter_map(crate::presentation_frame::PresentationSceneLine::from_cpp_desc),
+            );
+            self.host_attach_client_bridge_state(frame, false, true);
             // The asset cache is a native service shared with loader workers;
             // only immutable authored texture dimensions cross this boundary.
             let texture_store = self.application_assets.as_ref();
@@ -236,6 +268,16 @@ impl CnCGameEngine {
                 Err(error) => log::warn!("receiving laser geometry unavailable: {error}"),
             }
         }
+        #[cfg(not(feature = "game_client"))]
+        let _ = frame;
+    }
+
+    pub(in crate::cnc_game_engine) fn host_build_presentation(
+        &mut self,
+        with_victory: bool,
+    ) -> Result<crate::presentation_frame::PresentationFrame, String> {
+        let mut frame = self.host_build_sim_presentation(with_victory)?;
+        self.host_attach_client_presentation_state(&mut frame);
         Ok(frame)
     }
 
@@ -259,13 +301,7 @@ impl CnCGameEngine {
                 false,
             )?;
         #[cfg(feature = "game_client")]
-        pres.scene_lines.extend(
-            self.game_client
-                .render_bridge()
-                .snapshot_visible_scene_lines()
-                .into_iter()
-                .map(crate::presentation_frame::PresentationSceneLine::from),
-        );
+        self.host_attach_client_bridge_state(&mut pres, false, false);
         // Seed the same instance HUD used by input and ordinary frame updates.
         let selection = pres.selected_unit_display_infos();
         self.apply_presentation_to_huds(&pres, selection.clone());
@@ -399,6 +435,11 @@ impl CnCGameEngine {
         let host_epoch = self.host_direct_visual_world_epoch;
         let draw_module_cache = &self.draw_module_name_cache;
         let mut audio_locality = game_engine::common::fast_hash::FxHashMap::default();
+        let meta_locality = self
+            .last_tick_meta
+            .as_deref()
+            .filter(|meta| meta.epoch == host_epoch)
+            .map(|meta| &meta.audio_locality_by_player);
         // Validate every authored association before mutating GameClient.
         for direct in &pres.direct_host_drawables {
             if direct.resident
@@ -412,7 +453,9 @@ impl CnCGameEngine {
             }
             let player = direct.object.owner_player_id.map(|owner| owner as i32).unwrap_or(-1);
             audio_locality.entry(player).or_insert_with(|| {
-                self.game_logic.receiving_audio_locality_for_player(player)
+                meta_locality
+                    .and_then(|map| map.get(&player).copied())
+                    .unwrap_or_else(|| self.game_logic.receiving_audio_locality_for_player(player))
             });
         }
         let sync_entries = pres

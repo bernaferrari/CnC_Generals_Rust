@@ -18,6 +18,7 @@ mod alive;
 mod shadow;
 pub(crate) use shadow::{ShadowSource, UnitShadow};
 mod apply;
+pub use apply::{PreResolvedAudioEvent, PreResolvedPresentationAudio};
 #[cfg(feature = "game_client")]
 mod beacon_limit;
 #[cfg(test)]
@@ -74,7 +75,7 @@ mod world_env;
 pub use terrain_motion::PresentationTerrainMotion;
 pub(crate) use environment::WorldEnvironment;
 #[cfg(feature = "game_client")]
-pub(crate) use environment::material_of;
+pub(crate) use environment::{SurfaceDrawInputs, material_of};
 
 #[cfg(test)]
 mod tests;

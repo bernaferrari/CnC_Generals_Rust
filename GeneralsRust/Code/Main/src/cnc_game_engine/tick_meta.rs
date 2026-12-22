@@ -1,0 +1,257 @@
+//! Immutable per-tick simulation metadata and ordered client-to-sim feedback
+//! queue used to decouple `GameClient` / `RenderPipeline` from live `GameLogic`.
+use super::CnCGameEngine;
+use crate::game_logic::{GameLogic, ObjectId};
+use game_engine::common::audio::AudioSubmissionLocality;
+use game_engine::common::fast_hash::FxHashMap;
+use game_engine::common::ini::TimeOfDay;
+use std::sync::Arc;
+use std::time::Instant;
+
+/// Ordered side-effect / acknowledgment message sent from the main/render
+/// thread back to the simulation owner.
+///
+/// In single-threaded mode `drain_sim_feedback` applies these immediately at
+/// phase boundaries; when `SimWorker` is enabled the exact same enum crosses a
+/// channel and drains at the start of each simulation tick.
+#[derive(Debug, Clone)]
+pub(in crate::cnc_game_engine) enum SimFeedback {
+    #[cfg(feature = "game_client")]
+    AckSecondMaterialPass { object_id: ObjectId, expected: f32 },
+    SetTimeOfDay(TimeOfDay),
+    CancelLookAt,
+    AdmitHostGhostDraws(
+        Vec<crate::game_logic::game_logic::world_objects::fog_ghosts::CommittedHostGhostDraw>,
+    ),
+}
+
+/// Small immutable simulation snapshot accompanying each published
+/// `PresentationFrame` so the client shell, drawable sync, and decoupled
+/// renderer never borrow `GameLogic`.
+#[derive(Clone)]
+pub(in crate::cnc_game_engine) struct PublishedTickMeta {
+    pub epoch: u64,
+    pub frame: u32,
+    pub completed_at: Instant,
+    pub paused: bool,
+    pub time_frozen: bool,
+    pub draw_icon_ui: bool,
+    pub lighting: crate::game_logic::lighting_rules::LightingContentRules,
+    pub weather_is_snowy: bool,
+    pub promotion_template: Option<String>,
+    pub supply_box_value: i32,
+    pub object_hotkey_group: FxHashMap<u32, i8>,
+    pub beacon_captions: FxHashMap<ObjectId, String>,
+    pub audio_locality_by_player: FxHashMap<i32, AudioSubmissionLocality>,
+    pub letterbox_visibility: Vec<bool>,
+    pub letterbox_delivered_synchronously: bool,
+    pub radar_terrain_average_z: f32,
+    pub radar_owner_identity: Arc<()>,
+    #[cfg(feature = "game_client")]
+    pub visual_time: Result<game_client::core::game_client::NativeVisualTime, String>,
+    #[cfg(feature = "game_client")]
+    pub drawable_policy: game_client::core::game_client::ReceivingDrawablePolicy,
+    #[cfg(feature = "game_client")]
+    pub draw_view: Option<super::native_frame_receiver::DrawViewSnapshot>,
+    #[cfg(feature = "game_client")]
+    pub terrain_logic: Arc<std::sync::RwLock<gamelogic::terrain::TerrainLogic>>,
+    #[cfg(feature = "game_client")]
+    pub particle_grid: Option<Arc<crate::game_logic::pathfinding::PathfindingGrid>>,
+    #[cfg(feature = "game_client")]
+    pub waypoint_paths_selected:
+        Vec<crate::presentation_frame::waypoint_overlay::WaypointOverlayPath>,
+}
+
+/// Standalone metadata capture callable from either the main thread or `SimWorker`.
+pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
+    logic: &mut GameLogic,
+    pres: &crate::presentation_frame::PresentationFrame,
+    epoch: u64,
+    current_player_id: u32,
+    game_paused: bool,
+    include_decoupled_render_snapshots: bool,
+    #[cfg(feature = "game_client")]
+    cached_particle_grid: Option<Arc<crate::game_logic::pathfinding::PathfindingGrid>>,
+) -> PublishedTickMeta {
+    let mut audio_locality_by_player = FxHashMap::default();
+    for player in &pres.players {
+        let id = player.id as i32;
+        audio_locality_by_player
+            .entry(id)
+            .or_insert_with(|| logic.receiving_audio_locality_for_player(id));
+    }
+    for direct in &pres.direct_host_drawables {
+        let player = direct
+            .object
+            .owner_player_id
+            .map(|owner| owner as i32)
+            .unwrap_or(-1);
+        audio_locality_by_player
+            .entry(player)
+            .or_insert_with(|| logic.receiving_audio_locality_for_player(player));
+    }
+    audio_locality_by_player
+        .entry(-1)
+        .or_insert_with(|| logic.receiving_audio_locality_for_player(-1));
+
+    let object_hotkey_group: FxHashMap<u32, i8> = if let Some(hotkey_squads) = logic
+        .get_player(current_player_id)
+        .map(|player| &player.hotkey_squads)
+    {
+        let total_entries: usize = hotkey_squads.iter().map(Vec::len).sum();
+        if total_entries == 0 {
+            FxHashMap::default()
+        } else {
+            let mut map =
+                FxHashMap::with_capacity_and_hasher(total_entries, Default::default());
+            for (group, ids) in hotkey_squads.iter().enumerate() {
+                let g = i8::try_from(group).unwrap_or(-1);
+                if g < 0 {
+                    continue;
+                }
+                for id in ids {
+                    map.entry(id.0).or_insert(g);
+                }
+            }
+            map
+        }
+    } else {
+        FxHashMap::default()
+    };
+
+    let promotion_template = logic.motion_rules.enhanced().then(|| {
+        logic
+            .session_view
+            .definitions
+            .rules
+            .animation_name
+            .clone()
+    });
+
+    #[cfg(feature = "game_client")]
+    let time_frozen = super::native_visual_time::simulation_frozen(logic, game_paused);
+    #[cfg(not(feature = "game_client"))]
+    let time_frozen = game_paused;
+
+    #[cfg(feature = "game_client")]
+    let visual_time = super::native_visual_time::observe_receiving(logic, game_paused, None);
+    #[cfg(feature = "game_client")]
+    let drawable_policy = super::native_view_effects::receiving_native_drawable_policy_for(logic);
+
+    let (letterbox_visibility, letterbox_delivered_synchronously) = logic
+        .session_view
+        .take_letterbox_visibility_output();
+
+    let radar_terrain_average_z = logic.radar().terrain_average_z();
+    let radar_owner_identity = logic.radar().owner_identity();
+
+    #[cfg(feature = "game_client")]
+    let (draw_view, particle_grid, waypoint_paths_selected) = if include_decoupled_render_snapshots {
+        // Reuse the cached `Arc<PathfindingGrid>` unless its wall count changed
+        // (avoids cloning the entire grid every tick while SimWorker overlaps render).
+        let grid = cached_particle_grid
+            .filter(|g| g.wall_piece_count() == logic.pathfinding_system.grid.wall_piece_count())
+            .unwrap_or_else(|| Arc::new(logic.pathfinding_system.grid.clone()));
+        (
+            Some(super::native_frame_receiver::DrawViewSnapshot::from_session_view(
+                &logic.session_view,
+            )),
+            Some(grid),
+            crate::presentation_frame::waypoint_overlay::capture(logic, true, None),
+        )
+    } else {
+        (None, None, Vec::new())
+    };
+    #[cfg(not(feature = "game_client"))]
+    let _ = include_decoupled_render_snapshots;
+
+    PublishedTickMeta {
+        epoch,
+        frame: logic.frame,
+        completed_at: Instant::now(),
+        paused: logic.is_paused(),
+        time_frozen,
+        draw_icon_ui: logic.get_draw_icon_ui(),
+        lighting: logic.lighting_rules().clone(),
+        weather_is_snowy: logic.weather_state().is_snowy(),
+        promotion_template,
+        supply_box_value: logic.supply_box_value(),
+        object_hotkey_group,
+        beacon_captions: logic.beacon_client.captions_snapshot(),
+        audio_locality_by_player,
+        letterbox_visibility,
+        letterbox_delivered_synchronously,
+        radar_terrain_average_z,
+        radar_owner_identity,
+        #[cfg(feature = "game_client")]
+        visual_time,
+        #[cfg(feature = "game_client")]
+        drawable_policy,
+        #[cfg(feature = "game_client")]
+        draw_view,
+        #[cfg(feature = "game_client")]
+        terrain_logic: Arc::clone(logic.world_services.terrain()),
+        #[cfg(feature = "game_client")]
+        particle_grid,
+        #[cfg(feature = "game_client")]
+        waypoint_paths_selected,
+    }
+}
+
+/// Apply an ordered batch of `SimFeedback` directly to a `GameLogic` instance.
+pub(in crate::cnc_game_engine) fn apply_sim_feedback_item(
+    logic: &mut GameLogic,
+    item: SimFeedback,
+) {
+    match item {
+        #[cfg(feature = "game_client")]
+        SimFeedback::AckSecondMaterialPass {
+            object_id,
+            expected,
+        } => {
+            if let Some(object) = logic.host_object_mut(object_id) {
+                object.acknowledge_second_material_pass(expected);
+            }
+        }
+        SimFeedback::SetTimeOfDay(time_of_day) => {
+            logic.set_receiving_time_of_day(time_of_day);
+        }
+        SimFeedback::CancelLookAt => {
+            logic.split_filter_camera_owner().3.cancel();
+        }
+        SimFeedback::AdmitHostGhostDraws(draws) => {
+            logic.admit_host_ghost_draws(draws);
+        }
+    }
+}
+
+impl CnCGameEngine {
+    pub(in crate::cnc_game_engine) fn capture_published_tick_meta(
+        &mut self,
+        pres: &crate::presentation_frame::PresentationFrame,
+    ) -> PublishedTickMeta {
+        capture_published_tick_meta_from_logic(
+            &mut self.game_logic,
+            pres,
+            self.host_direct_visual_world_epoch,
+            self.current_player_id,
+            self.game_paused,
+            false,
+            #[cfg(feature = "game_client")]
+            None,
+        )
+    }
+
+    pub(in crate::cnc_game_engine) fn push_sim_feedback(&mut self, feedback: SimFeedback) {
+        self.sim_feedback.push_back(feedback);
+    }
+
+    pub(in crate::cnc_game_engine) fn drain_sim_feedback(&mut self) {
+        if self.sim_worker.as_ref().is_some_and(|w| w.is_in_flight()) {
+            return;
+        }
+        while let Some(item) = self.sim_feedback.pop_front() {
+            apply_sim_feedback_item(&mut self.game_logic, item);
+        }
+    }
+}

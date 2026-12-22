@@ -579,6 +579,8 @@ impl CnCGameEngine {
         // continuation already admitted its fixed basis, HAG goal, pending
         // movements and impulses; rebuilding them here would discard callback FX.
         self.last_presentation_frame = None;
+        self.last_tick_meta = None;
+        self.sim_feedback.clear();
         self.render_pipeline.set_presentation_frame(None);
         self.ensure_presentation_env_seeded()?;
         if !has_camera_continuation {

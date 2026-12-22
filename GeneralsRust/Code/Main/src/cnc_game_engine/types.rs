@@ -987,6 +987,23 @@ pub struct CnCGameEngine {
     /// Immutable presentation feed for client/render after last logic step.
     pub(crate) last_presentation_frame:
         Option<std::sync::Arc<crate::presentation_frame::PresentationFrame>>,
+    /// Small immutable simulation metadata paired with `last_presentation_frame`.
+    pub(in crate::cnc_game_engine) last_tick_meta:
+        Option<std::sync::Arc<super::tick_meta::PublishedTickMeta>>,
+    /// Ordered feedback messages from client/render back to the simulation owner.
+    pub(in crate::cnc_game_engine) sim_feedback:
+        std::collections::VecDeque<super::tick_meta::SimFeedback>,
+    /// Optional asynchronous publication worker (`GENERALS_SIM_THREAD=1`).
+    pub(in crate::cnc_game_engine) sim_worker: Option<super::sim_worker::SimWorker>,
+    /// Cached pre-resolved material observations delivered by `SimWorker` for
+    /// the current frame so `host_prepare_presentation_materials` skips `GameLogic`.
+    #[cfg(feature = "game_client")]
+    pub(in crate::cnc_game_engine) pending_material_observations:
+        Option<Result<Vec<super::presentation_materials::PreResolvedMaterialObservation>, String>>,
+    /// Completed `SimWorker` tick recovered without fencing Metal, waiting to
+    /// be attached after the next `GameLogic` step finishes overlapping submit.
+    pub(in crate::cnc_game_engine) pending_published_tick:
+        Option<std::sync::Arc<super::sim_worker::PublishedTick>>,
     /// Persistent heat, wetness, disturbance and scorch fed by presented
     /// frames and shared by every environmental consumer.
     pub(crate) world_environment: crate::presentation_frame::WorldEnvironment,

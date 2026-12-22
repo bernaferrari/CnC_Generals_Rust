@@ -20,7 +20,7 @@ pub(crate) mod shaker;
 pub(crate) mod viewport;
 pub(crate) use shaker::ScriptCameraShaker;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct SessionCamera {
     pub(crate) settings: settings::CameraSettings,
     pub(crate) movement_policy: movement_rules::CameraMovementPolicy,

@@ -370,6 +370,8 @@ impl CnCGameEngine {
         // the retail map's decoded HeightMapData, lighting, roads, and bounds.
         self.render_pipeline.set_presentation_frame(None);
         self.last_presentation_frame = None;
+        self.last_tick_meta = None;
+        self.sim_feedback.clear();
 
         if let Some(active_map_name) = result.loaded_map_name.as_ref() {
             if result.replay_requested {

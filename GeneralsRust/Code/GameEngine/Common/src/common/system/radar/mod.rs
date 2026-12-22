@@ -294,6 +294,12 @@ impl RadarSystem {
         self.terrain_average_z
     }
 
+    /// Owner token matching `RadarPresentation::identity()` so decoupled
+    /// renderers can validate radar presentations without borrowing `RadarSystem`.
+    pub fn owner_identity(&self) -> Arc<()> {
+        Arc::clone(&self.owner_identity)
+    }
+
     /// Initialize radar for new map (matches C++ Radar::newMap)
     pub fn new_map(
         &mut self,

@@ -178,6 +178,14 @@ impl CnCGameEngine {
         let (use_shadow_decals, occluded_luminance) = self.last_presentation_frame.as_deref()
             .filter(|_| !skip_world_scene)
             .map_or((false, None), |frame| (frame.use_shadow_decals, frame.occluded_luminance));
+        let decoupled_meta = self
+            .last_tick_meta
+            .clone()
+            .filter(|meta| meta.epoch == self.host_direct_visual_world_epoch && meta.draw_view.is_some());
+        #[cfg(feature = "game_client")]
+        let mut decoupled_view = decoupled_meta
+            .as_deref()
+            .and_then(|meta| meta.draw_view.clone());
         #[cfg(feature = "game_client")]
         {
             let waypoints = self.game_client.in_game_ui_subsystem()
@@ -197,6 +205,12 @@ impl CnCGameEngine {
                         self.formation_drag_preview()
                     } else if self.modern_camera_enabled() && !in_waypoint_mode {
                         self.modern_order_paths(hovered)
+                    } else if let Some(meta) = decoupled_meta.as_deref() {
+                        if in_waypoint_mode {
+                            meta.waypoint_paths_selected.clone()
+                        } else {
+                            Vec::new()
+                        }
                     } else {
                         crate::presentation_frame::waypoint_overlay::capture(
                             &self.game_logic,
@@ -253,9 +267,12 @@ impl CnCGameEngine {
         let live_shell = phase.is_some()
             && self.current_state == GameState::Menu
             && self.last_presentation_frame.as_ref().is_some_and(|frame| frame.game_mode == GameMode::Shell);
+        let is_paused = decoupled_meta
+            .as_deref()
+            .map_or_else(|| self.game_logic.is_paused(), |meta| meta.paused);
         let interpolation_alpha = if (phase.is_some() || self.render_interpolation)
             && (matches!(self.current_state, GameState::InGame) || live_shell)
-            && !self.game_logic.is_paused()
+            && !is_paused
             && !self.presentation_or_boot_time_frozen()
             && self.fixed_logic_step.is_none()
             && self
@@ -263,7 +280,14 @@ impl CnCGameEngine {
                 .as_ref()
                 .is_none_or(|golden| !golden.logic_frozen())
         {
-            Some(phase.unwrap_or_else(|| self.game_logic.logic_interpolation_alpha()))
+            Some(phase.unwrap_or_else(|| {
+                if let Some(meta) = decoupled_meta.as_deref() {
+                    let step = f64::from(game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL);
+                    (meta.completed_at.elapsed().as_secs_f64() / step).clamp(0.0, 1.0) as f32
+                } else {
+                    self.game_logic.logic_interpolation_alpha()
+                }
+            }))
         } else {
             None
         };
@@ -273,26 +297,72 @@ impl CnCGameEngine {
         let continuous = self.camera_tracking_selection
             || self.presentation_or_boot_camera_follow_active()
             || self.look_at_modes.look_at_host_is_scrolling();
-        let camera = &self.game_logic.session_view.camera;
+        #[cfg(feature = "game_client")]
+        let (camera_base_pos, camera_zoom, raw_view_matrix, projection_matrix, camera_viewport, camera_target_y) =
+            if let Some(view) = decoupled_view.as_ref() {
+                (
+                    view.camera.camera_position,
+                    view.camera.camera_zoom,
+                    view.camera.view_matrix,
+                    view.camera.projection_matrix,
+                    view.camera.viewport,
+                    view.target.y,
+                )
+            } else {
+                let cam = &self.game_logic.session_view.camera;
+                (
+                    cam.camera_position,
+                    cam.camera_zoom,
+                    cam.view_matrix,
+                    cam.projection_matrix,
+                    cam.viewport,
+                    self.game_logic.session_view.target.y,
+                )
+            };
+        #[cfg(not(feature = "game_client"))]
+        let (camera_base_pos, camera_zoom, raw_view_matrix, projection_matrix) = {
+            let cam = &self.game_logic.session_view.camera;
+            (cam.camera_position, cam.camera_zoom, cam.view_matrix, cam.projection_matrix)
+        };
         let camera_position = self.render_limit.present_camera(
-            camera.camera_position, interpolation_alpha, continuous,
+            camera_base_pos, interpolation_alpha, continuous,
         );
-        let view_matrix = self.displayed_view_matrix();
-        let projection_matrix = camera.projection_matrix;
+        let view_matrix = {
+            let offset = camera_base_pos - self.render_limit.displayed_eye(camera_base_pos);
+            if offset == glam::Vec3::ZERO {
+                raw_view_matrix
+            } else {
+                raw_view_matrix * glam::Mat4::from_translation(offset)
+            }
+        };
         #[cfg(feature = "game_client")]
         {
             let ui = self.game_client.in_game_ui_subsystem();
-            let camera = crate::graphics::radar_view::RadarCamera::capture(
-                &self.game_logic.session_view,
-                self.game_logic.radar().terrain_average_z(),
-            );
-            self.render_pipeline.set_native_radar_frame(
+            let radar_frame = if let Some(meta) = decoupled_meta.as_deref() {
+                let camera = crate::graphics::radar_view::RadarCamera::capture_from_parts(
+                    camera_viewport,
+                    raw_view_matrix,
+                    projection_matrix,
+                    camera_target_y,
+                    meta.radar_terrain_average_z,
+                );
+                crate::graphics::ui_radar::NativeRadarFrame::capture_with_owner(
+                    camera,
+                    &meta.radar_owner_identity,
+                    ui,
+                )
+            } else {
+                let camera = crate::graphics::radar_view::RadarCamera::capture(
+                    &self.game_logic.session_view,
+                    self.game_logic.radar().terrain_average_z(),
+                );
                 crate::graphics::ui_radar::NativeRadarFrame::capture(
                     camera,
                     self.game_logic.radar(),
                     ui,
-                ),
-            );
+                )
+            };
+            self.render_pipeline.set_native_radar_frame(radar_frame);
         }
         #[cfg(feature = "game_client")]
         if let Some(frame) = self.last_presentation_frame.as_ref() {
@@ -385,7 +455,7 @@ impl CnCGameEngine {
                 self.show_move_lines,
                 self.show_attack_lines,
                 (display_w as f32, display_h as f32),
-                self.game_logic.session_view.camera.camera_zoom,
+                camera_zoom,
                 hovered_drawable,
             );
             let outline_units = self.modern_camera_enabled();
@@ -409,8 +479,12 @@ impl CnCGameEngine {
             .map_or(0, |presentation| presentation.frame.0);
         #[cfg(feature = "game_client")]
         {
-            self.game_logic.session_view.camera.native_filter_scroll =
-                self.native_filter_render_scroll();
+            let scroll = self.native_filter_render_scroll();
+            if let Some(view) = decoupled_view.as_mut() {
+                view.camera.native_filter_scroll = scroll;
+            } else {
+                self.game_logic.session_view.camera.native_filter_scroll = scroll;
+            }
         }
         #[cfg(feature = "game_client")]
         let native_radius_items = {
@@ -522,11 +596,21 @@ impl CnCGameEngine {
             );
         }
         #[cfg(feature = "game_client")]
+        let terrain_ref = decoupled_meta
+            .as_deref()
+            .map(|meta| &meta.terrain_logic)
+            .unwrap_or_else(|| self.game_logic.world_services.terrain());
+        #[cfg(feature = "game_client")]
+        let grid_ref = decoupled_meta
+            .as_deref()
+            .and_then(|meta| meta.particle_grid.as_deref())
+            .unwrap_or(&self.game_logic.pathfinding_system.grid);
+        #[cfg(feature = "game_client")]
         if let Some(map) = self.render_pipeline.native_terrain_mut() {
             let scene = self.last_presentation_frame.as_deref()
                 .filter(|s| !reduced_surface_motion && !s.nuclear_bursts.is_empty());
-            if let Some(scene) = scene && let Ok(terrain) = self.game_logic.world_services.terrain().read() {
-                let grid = &self.game_logic.pathfinding_system.grid;
+            if let Some(scene) = scene && let Ok(terrain) = terrain_ref.read() {
+                let grid = grid_ref;
                 let lag = interpolation_alpha.map_or(0., |a| 1. - a);
                 map.admit_water_bursts(scene.nuclear_bursts.iter().filter_map(|b| {
                     let water = grid.particle_contact(&terrain, b.center).plane.exposed_water()?;
@@ -549,8 +633,8 @@ impl CnCGameEngine {
             #[cfg(not(gpui_menu_native))]
             let style = 2;
             frame.apply_sprite_preferences(style == 0, style == 1 || reduced_surface_motion);
-            if style != 0 && let Ok(terrain) = self.game_logic.world_services.terrain().read() {
-                let grid = &self.game_logic.pathfinding_system.grid;
+            if style != 0 && let Ok(terrain) = terrain_ref.read() {
+                let grid = grid_ref;
                 let contact = |pos| grid.particle_contact(&terrain, pos);
                 let map = self.render_pipeline.native_terrain();
                 let surface = |pos: glam::Vec3| self.world_environment.impact_surface(
@@ -566,7 +650,9 @@ impl CnCGameEngine {
                             use glam::Vec3Swizzles;
                             let from = origin.xzy() + glam::Vec3::Y;
                             let to = pos.xzy() + glam::Vec3::Y;
-                            let ridge = self.game_logic.pressure_over_ground(terrain.geometry(), from, to);
+                            let ridge = crate::game_logic::GameLogic::pressure_over_ground_with_grid(
+                                grid, terrain.geometry(), from, to,
+                            );
                             let barriers = self.world_environment.surfaces.shelters.pressure_barriers(from, to);
                             ridge * crate::game_logic::GameLogic::wall_transmission(reach, barriers)
                         },
@@ -654,7 +740,11 @@ impl CnCGameEngine {
                     )
                     .map(|state| state.binding_key)
             });
-            let filter_scroll = self.game_logic.session_view.camera.native_filter_scroll;
+            let filter_scroll = decoupled_view
+                .as_ref()
+                .map_or(self.game_logic.session_view.camera.native_filter_scroll, |view| {
+                    view.camera.native_filter_scroll
+                });
             let snow = self.game_client.snow_render_state();
             let receiving_power = self.receiving_power_observation();
             #[cfg(not(target_arch = "wasm32"))]
@@ -736,10 +826,19 @@ impl CnCGameEngine {
                         Ok(())
                     }
                 };
-            let terrain = super::native_frame_receiver::DrawTerrain::capture(self.game_logic.world_services.terrain());
+            let terrain_owner = decoupled_meta
+                .as_deref()
+                .map(|meta| &meta.terrain_logic)
+                .unwrap_or_else(|| self.game_logic.world_services.terrain());
+            let terrain = super::native_frame_receiver::DrawTerrain::capture(terrain_owner);
+            let using_decoupled_view = decoupled_view.is_some();
+            let draw_view = match decoupled_view.take() {
+                Some(snapshot) => super::native_frame_receiver::DrawView::from_snapshot(snapshot),
+                None => super::native_frame_receiver::DrawView::take(&mut self.game_logic.session_view),
+            };
             let mut receiver = super::native_frame_receiver::NativeFrameReceiver {
                 ground: self.world_environment.ground(),
-                view: super::native_frame_receiver::DrawView::take(&mut self.game_logic.session_view),
+                view: draw_view,
                 terrain,
                 shroud: self.last_presentation_frame.as_deref().map(|frame| frame.fow_grid()),
                 feedback: Default::default(),
@@ -771,7 +870,11 @@ impl CnCGameEngine {
                 Some(&mut ui_overlay),
             );
             let feedback = receiver.feedback;
-            receiver.view.finish(&mut self.game_logic.session_view);
+            if !using_decoupled_view {
+                receiver.view.finish(&mut self.game_logic.session_view);
+            } else {
+                let _ = receiver.view.into_snapshot();
+            }
             (result, feedback)
         };
         #[cfg(feature = "game_client")]
@@ -794,8 +897,13 @@ impl CnCGameEngine {
             None,
             None,
         )?;
-        self.game_logic
-            .admit_host_ghost_draws(self.render_pipeline.take_committed_host_ghost_draws());
+        let ghost_draws = self.render_pipeline.take_committed_host_ghost_draws();
+        if !ghost_draws.is_empty() {
+            self.push_sim_feedback(super::tick_meta::SimFeedback::AdmitHostGhostDraws(
+                ghost_draws,
+            ));
+            self.drain_sim_feedback();
+        }
         let render_pipeline_elapsed = render_pipeline_started.elapsed();
 
         let attachments_started = Instant::now();

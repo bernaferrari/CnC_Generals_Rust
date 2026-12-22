@@ -379,6 +379,16 @@ impl GeneralsGpuiHostView {
                         }
                         continue;
                     }
+                    if let Err(error) = engine.sync_sim_worker().map(|synced| {
+                        if synced {
+                            engine.host_tick_game_client_presentation_shell();
+                        }
+                    }) {
+                        error!("SimWorker sync failed: {error}");
+                        self.init_error = Some(error);
+                        cx.notify();
+                        return false;
+                    }
                     if let Err(error) = engine.apply_runtime_host_command(&command) {
                         warn!("GPUI runtime command failed: {error}");
                     }
@@ -473,6 +483,12 @@ impl GeneralsGpuiHostView {
                         {
                             self.awaiting_main_menu = false;
                             let command = format!("queue_new_game|mode=skirmish|faction=USA|map={map}");
+                            if let Err(error) = engine.sync_sim_worker() {
+                                error!("SimWorker sync failed: {error}");
+                                self.init_error = Some(error);
+                                cx.notify();
+                                return false;
+                            }
                             if let Err(error) = engine.apply_runtime_host_command(&command) {
                                 self.init_error = Some(format!("Direct skirmish failed {error}"));
                                 return false;
@@ -574,8 +590,16 @@ impl GeneralsGpuiHostView {
                     }
                 }
             }
-            if let (Some(bridge), Some(render_start)) = (self.runtime_bridge.as_mut(), render_start) {
-                let render_ms = render_start.elapsed().as_secs_f32() * 1000.;
+            let render_elapsed_ms = render_start.map(|s| s.elapsed().as_secs_f32() * 1000.);
+            // Recover `GameLogic` for status/digest inspection without fencing Metal,
+            // so the async submission overlaps the next tick's `GameLogic` step.
+            if let Err(error) = engine.recover_sim_worker_logic() {
+                error!("SimWorker recover failed: {error}");
+                self.init_error = Some(error);
+                cx.notify();
+                return false;
+            }
+            if let (Some(bridge), Some(render_ms)) = (self.runtime_bridge.as_mut(), render_elapsed_ms) {
                 if presented && let Some(output) = engine.render_pipeline.last_window_frame_output() {
                     bridge.note_windowed_gpu_frame(output);
                 }
