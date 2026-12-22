@@ -889,6 +889,141 @@ impl crate::game_logic::GameLogic {
         });
         clear
     }
+
+    /// Snapshot live `KindOf::Structure` hulls and partition bounds once for
+    /// repeated `airflow_clear` / `blast_barriers` queries in the same tick.
+    pub(in crate::game_logic) fn build_structure_air_cache(&self) -> StructureAirCache {
+        let mut entries = Vec::new();
+        for (&id, obj) in self.objects.registered() {
+            if !obj.is_kind_of(super::super::KindOf::Structure) {
+                continue;
+            }
+            let Some(bounds) = self.partition_manager.object_cell_bounds(id.0) else {
+                continue;
+            };
+            let Some(hull) = self.structure_hull(id) else {
+                continue;
+            };
+            entries.push(StructureAirEntry { id, bounds, hull });
+        }
+        StructureAirCache {
+            entries,
+            sweep_cell_margin: self.partition_manager.sweep_cell_margin(),
+            enhanced: self.motion_rules.enhanced(),
+        }
+    }
+}
+
+struct StructureAirEntry {
+    id: super::super::ObjectId,
+    bounds: [i32; 4],
+    hull: Hull,
+}
+
+/// Operation-local cache of solid `KindOf::Structure` hulls avoiding repeated
+/// partition-cell scans over dense moving units.
+pub(in crate::game_logic) struct StructureAirCache {
+    entries: Vec<StructureAirEntry>,
+    sweep_cell_margin: f32,
+    enhanced: bool,
+}
+
+impl StructureAirCache {
+    pub(in crate::game_logic) fn airflow_clear(
+        &self,
+        pm: &crate::game_logic::PartitionManager,
+        from: Vec3,
+        to: Vec3,
+        visible: impl Fn(super::super::ObjectId) -> bool,
+    ) -> bool {
+        if !from.is_finite() || !to.is_finite() {
+            return false;
+        }
+        if from == to {
+            return true;
+        }
+        let pad = Vec3::splat(0.005);
+        let probe = Hull { center: from, axes: [Vec3::X, Vec3::Z], half: pad, round: true };
+        let search = if self.enhanced {
+            pad + Vec3::splat(self.sweep_cell_margin)
+        } else {
+            pad
+        };
+        let cell_box = pm.cell_box_for_xz(from.min(to) - search, from.max(to) + search);
+        let [x0, z0, x1, z1] = cell_box;
+        let delta = to - from;
+        for entry in &self.entries {
+            if entry.bounds[0] > x1
+                || entry.bounds[2] < x0
+                || entry.bounds[1] > z1
+                || entry.bounds[3] < z0
+            {
+                continue;
+            }
+            if probe.hit(entry.hull, delta).is_none() {
+                continue;
+            }
+            if (entry.bounds[0] < x0
+                || entry.bounds[2] > x1
+                || entry.bounds[1] < z0
+                || entry.bounds[3] > z1)
+                && !pm.object_touches_cell_box(entry.id.0, cell_box)
+            {
+                continue;
+            }
+            if visible(entry.id) {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub(in crate::game_logic) fn blast_barriers(
+        &self,
+        pm: &crate::game_logic::PartitionManager,
+        from: Vec3,
+        to: Vec3,
+        include: impl Fn(super::super::ObjectId) -> bool,
+    ) -> usize {
+        let pad = Vec3::splat(0.005);
+        let probe = Hull { center: from, axes: [Vec3::X, Vec3::Z], half: pad, round: true };
+        let search = pad + Vec3::splat(self.sweep_cell_margin);
+        let cell_box = pm.cell_box_for_xz(from.min(to) - search, from.max(to) + search);
+        let [x0, z0, x1, z1] = cell_box;
+        let delta = to - from;
+        let mut count = 0usize;
+        for entry in &self.entries {
+            if entry.bounds[0] > x1
+                || entry.bounds[2] < x0
+                || entry.bounds[1] > z1
+                || entry.bounds[3] < z0
+            {
+                continue;
+            }
+            if !include(entry.id) {
+                continue;
+            }
+            if probe.hit(entry.hull, delta).is_none()
+                || entry.hull.contains(from)
+                || entry.hull.contains(to)
+            {
+                continue;
+            }
+            if (entry.bounds[0] < x0
+                || entry.bounds[2] > x1
+                || entry.bounds[1] < z0
+                || entry.bounds[3] > z1)
+                && !pm.object_touches_cell_box(entry.id.0, cell_box)
+            {
+                continue;
+            }
+            count += 1;
+            if count >= 4 {
+                break;
+            }
+        }
+        count
+    }
 }
 
 #[cfg(test)]

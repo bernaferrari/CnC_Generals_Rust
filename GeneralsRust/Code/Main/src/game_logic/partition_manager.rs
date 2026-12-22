@@ -833,6 +833,32 @@ impl PartitionManager {
     /// bounds for broad or crowded ones. The candidate set is the same as
     /// `visit_sweep_candidates`, read from the live membership, so a module
     /// that moved earlier in the tick is found where it is registered now.
+    #[inline]
+    pub(in crate::game_logic) fn object_cell_bounds(&self, id: u32) -> Option<[i32; 4]> {
+        self.object_cells.get(&id).and_then(|module| module.cell_bounds)
+    }
+
+    #[inline]
+    pub(in crate::game_logic) fn cell_box_for_xz(&self, lo: glam::Vec3, hi: glam::Vec3) -> [i32; 4] {
+        let (x0, z0) = self.receiving_cell_coords(lo.x, lo.z);
+        let (x1, z1) = self.receiving_cell_coords(hi.x, hi.z);
+        [x0, z0, x1, z1]
+    }
+
+    #[inline]
+    pub(in crate::game_logic) fn object_touches_cell_box(
+        &self,
+        id: u32,
+        [x0, z0, x1, z1]: [i32; 4],
+    ) -> bool {
+        self.object_cells.get(&id).is_some_and(|module| {
+            module
+                .cells
+                .iter()
+                .any(|&(x, z)| (x0..=x1).contains(&x) && (z0..=z1).contains(&z))
+        })
+    }
+
     pub(in crate::game_logic) fn visit_distinct_sweep_candidates(
         &self, lo: glam::Vec3, hi: glam::Vec3, visit: impl FnMut(u32),
     ) {

@@ -560,7 +560,18 @@ impl Object {
         };
         let mut y = pos.y + max_h + 10.0 + self.health_box_offset[1];
         let mut offset = max_h + 10.0 + self.health_box_offset[1];
-        if crate::game_logic::host_angry_mob::is_angry_mob_nexus_template(&self.template_name) {
+        if self
+            .get_template()
+            .legacy_traits_for_name(&self.template_name)
+            .map_or_else(
+                || {
+                    crate::game_logic::host_angry_mob::is_angry_mob_nexus_template(
+                        &self.template_name,
+                    )
+                },
+                |traits| traits.angry_mob_nexus,
+            )
+        {
             y += 20.0;
             offset += 20.0;
         }
@@ -1277,9 +1288,8 @@ impl Object {
                 bits |= 1u128 << b;
             }
         }
-        if let Some(bit) =
-            crate::game_logic::host_enum_table_residual::model_condition_bit_name_index("PRONE")
         {
+            let bit = game_engine::common::bit_flags::ModelConditionFlags::PRONE as u32;
             if (self.model_condition_bits & (1u128 << bit)) != 0 {
                 bits |= 1u128 << bit;
             }
@@ -1370,11 +1380,10 @@ impl Object {
             for bit in non_dying_bits {
                 bits &= !(1u128 << bit);
             }
-            if let Some(surrender) =
-                crate::game_logic::host_enum_table_residual::model_condition_bit_name_index(
-                    "SURRENDER",
-                )
+            #[cfg(feature = "allow_surrender")]
             {
+                let surrender =
+                    game_engine::common::bit_flags::ModelConditionFlags::SURRENDER as u32;
                 bits &= !(1u128 << surrender);
             }
             bits |= 1u128 << MC_BIT_DYING;

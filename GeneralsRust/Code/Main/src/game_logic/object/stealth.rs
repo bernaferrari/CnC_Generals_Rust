@@ -418,7 +418,17 @@ impl Object {
             || !self.is_attackable()
             || self.is_kind_of(KindOf::Unattackable)
             || self.status.masked
-            || crate::game_logic::host_angry_mob::is_angry_mob_nexus_template(&self.template_name)
+            || self
+                .get_template()
+                .legacy_traits_for_name(&self.template_name)
+                .map_or_else(
+                    || {
+                        crate::game_logic::host_angry_mob::is_angry_mob_nexus_template(
+                            &self.template_name,
+                        )
+                    },
+                    |traits| traits.angry_mob_nexus,
+                )
         {
             return false;
         }
@@ -456,7 +466,17 @@ impl Object {
         // UNATTACKABLE / Angry Mob nexus object cannot slip through.
         if target.is_kind_of(KindOf::Unattackable)
             || target.status.masked
-            || crate::game_logic::host_angry_mob::is_angry_mob_nexus_template(&target.template_name)
+            || target
+                .get_template()
+                .legacy_traits_for_name(&target.template_name)
+                .map_or_else(
+                    || {
+                        crate::game_logic::host_angry_mob::is_angry_mob_nexus_template(
+                            &target.template_name,
+                        )
+                    },
+                    |traits| traits.angry_mob_nexus,
+                )
         {
             return false;
         }

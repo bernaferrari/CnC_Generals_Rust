@@ -143,6 +143,7 @@ impl GameLogic {
                 .filter_map(Wake::of)
                 .collect::<Vec<_>>()
         });
+        let air_cache = self.build_structure_air_cache();
         let fetch = wind.normalize_or_zero() * 24.;
         air.advance_local(rain, |at| {
             let wake = match &wakes {
@@ -156,7 +157,7 @@ impl GameLogic {
             let upwind = at - Vec3::new(fetch.x, 0., fetch.y);
             let exposure = if fetch == Vec2::ZERO {
                 1.
-            } else if self.airflow_clear(upwind, at, |_| true) {
+            } else if air_cache.airflow_clear(&self.partition_manager, upwind, at, |_| true) {
                 self.terrain_transmission(upwind, at)
             } else {
                 0.12
