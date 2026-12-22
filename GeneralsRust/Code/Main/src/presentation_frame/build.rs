@@ -660,7 +660,7 @@ impl PresentationFrame {
                 {
                     emoticon_candidates.push(obj.id);
                 }
-                if projectile_draw_ids.contains(&obj.id) {
+                if obj.retired_blast_shell() || projectile_draw_ids.contains(&obj.id) {
                     continue;
                 }
                 let owner = obj.owner_player_id.or_else(|| team_player_id(obj.team));
@@ -1014,9 +1014,11 @@ impl PresentationFrame {
                     crate::game_logic::host_battlemaster::leftover_template_shadow_type(name, 0)
                 }),
             };
-            let special_power_module_states = template.special_power_modules.iter()
-                .map(|module| read_power(obj, module))
-                .collect();
+            let prior = previous.and_then(|frame| frame.objects.get(objects.len()))
+                .filter(|old| old.id == obj.id);
+            let special_power_module_states = read_power(
+                obj, &template.special_power_modules, prior.map(|row| &row.special_power_module_states),
+            );
             let braced = obj.holds_weapon_pose(logic_frame);
             let is_alive = obj.is_alive();
             let float_update = obj.float_update.as_ref();
@@ -1444,13 +1446,9 @@ impl PresentationFrame {
                 special_power_cooldown: obj.special_power_cooldown.max(0.0),
                 special_power_cooldown_remaining: obj.special_power_cooldown_remaining.max(0.0),
                 object_type: PresentationObjectType::from_host(obj.object_type),
-                applied_upgrades: {
-                    const MAX_UPGRADES: usize = 24;
-                    let mut v: Vec<String> = obj.applied_upgrades.iter().cloned().collect();
-                    v.sort();
-                    v.truncate(MAX_UPGRADES);
-                    v
-                },
+                applied_upgrades: lists.upgrades(
+                    &obj.applied_upgrades, prior.map(|row| &row.applied_upgrades),
+                ),
                 sub_object_visibility: obj.sub_object_visibility.clone(),
 
                 upgrade_cameo_names: template.upgrade_cameo_names.clone(),
@@ -1611,7 +1609,6 @@ impl PresentationFrame {
                 },
                 camo_heat_vision_opacity: obj.pending_second_material_pass().unwrap_or(0.0),
             };
-            let prior = previous.and_then(|frame| frame.objects.get(objects.len()));
             if renderable.drawable_hidden {
                 objects.push(RenderableObject::publish(renderable, prior));
                 continue;
@@ -2710,6 +2707,23 @@ impl PresentationFrame {
                 .accumulated_time_seconds,
             // Wave 563: freeze template name keys for presentation-owned contains residual.
             known_template_names: logic.presentation_known_template_names(),
+            #[cfg(feature = "game_client")]
+            nuclear_bursts: logic.special_power_strikes.neutron_slow_death_fields().iter()
+                .zip(logic.special_power_strikes.neutron_slow_death_meta())
+                .filter_map(|(state, meta)| {
+                    let p = meta.position;
+                    let age = logic.get_frame().checked_sub(state.activation_frame)?;
+                    if !state.is_active() { return None; }
+                    if fow_grid.state_at_world_xy(p.x, p.z) != crate::fow_rendering::PresentationFowGrid::CELL_VISIBLE {
+                        return None;
+                    }
+                    Some(game_client::effects::particle_renderer::NuclearBurst {
+                        center: glam::Vec3::new(p.x, p.z, p.y),
+                        id: meta.id,
+                        elapsed_ticks: age,
+                        lifetime_ticks: state.destruction_frame().saturating_sub(state.activation_frame),
+                    })
+                }).collect(),
             fow_grid,
             projected_shroud,
             particle_systems,

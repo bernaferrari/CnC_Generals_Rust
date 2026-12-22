@@ -2,6 +2,8 @@
 #![allow(unused_imports, non_snake_case)]
 use super::*;
 
+use crate::game_logic::object::blast::BlastLoad;
+
 impl GameLogic {
     #[cfg(test)]
     /// C++ NeutronMissileSlowDeathBehavior multi-blast residual.
@@ -24,15 +26,23 @@ impl GameLogic {
             return Ok(());
         }
 
-        // Snapshot object xyz + ids for 3D falloff planning.
-        let objects: Vec<(ObjectId, f32, f32, f32, bool)> = self
-            .objects
-            .registered()
-            .map(|(id, o)| {
-                let p = o.get_position();
-                (*id, p.x, p.y, p.z, o.is_alive())
-            })
-            .collect();
+        // Share one pre-wave sample across simultaneous strikes. Between
+        // waves the cloud can keep rising without walking the entire roster.
+        let mut objects = Vec::new();
+        let mut xyz = Vec::new();
+        if self.special_power_strikes.neutron_slow_death_fields().iter()
+            .any(|state| state.needs_targets(self.frame))
+        {
+            let roster = self.objects.registered();
+            let capacity = roster.len();
+            objects.reserve(capacity);
+            xyz.reserve(capacity);
+            for (id, object) in roster {
+                let p = object.get_position();
+                objects.push((*id, object.is_alive()));
+                xyz.push((p.x, p.y, p.z));
+            }
+        }
 
         // Access fields via temporary steal pattern.
         let fields = self
@@ -44,17 +54,35 @@ impl GameLogic {
             .to_vec();
 
         let frame = self.frame;
-        let mut destroy_ids: Vec<(ObjectId, Team)> = Vec::new();
+        let mut destroy_ids = Vec::new();
+        // Lazily allocate on a lethal wave, never on the rising cloud ticks.
+        let mut loads: Vec<BlastLoad> = Vec::new();
         let mut keep_fields = Vec::new();
         let mut keep_metas = Vec::new();
 
-        let xyz: Vec<_> = objects.iter().map(|(_, x, y, z, _)| (*x, *y, *z)).collect();
         // The same falloff that inflicts damage defines the flash core.
-        let peak = crate::game_logic::host_neutron_missile_slow_death::retail_neutron_blasts()
-            .iter().map(|b| b.max_damage).fold(0.0_f32, f32::max);
+        let blasts = crate::game_logic::host_neutron_missile_slow_death::retail_neutron_blasts();
         for (mut state, meta) in fields.into_iter().zip(metas.into_iter()) {
             let epicenter = (meta.position.x, meta.position.y, meta.position.z);
-            let (hits, place_scorch, done) = plan_neutron_frame(&mut state, frame, epicenter, &xyz);
+            let prior = state.completed_blasts;
+            let (mut hits, place_scorch, done) = plan_neutron_frame(&mut state, frame, epicenter, &xyz);
+
+            if !hits.is_empty() {
+                let radius = blasts.iter().map(|b| b.outer_radius).fold(0_f32, f32::max);
+                self.screen_pressure_wave(meta.position, radius, meta.source_object, &objects, &mut hits);
+            }
+
+            // One thermal footprint per detonation, even over empty ground.
+            // The existing surface field combines pressure, char and soil
+            // response. A separate impact per casualty would add false heat.
+            if self.motion_rules.enhanced() && let Some(terrain) = effects.terrain.as_deref_mut() {
+                for (i, wave) in blasts.iter().enumerate() {
+                    if !prior[i] && state.completed_blasts[i] && wave.max_damage > 0. {
+                        let radius = (wave.inner_radius + wave.outer_radius) * 0.5;
+                        terrain.add_world_scorch(meta.position, radius, (meta.id % 4) as i32);
+                    }
+                }
+            }
 
             // C++ SlowDeath MIDPOINT OCL_NukeRadiationField residual.
             if state.take_radiation_ocl_request(frame) {
@@ -90,7 +118,7 @@ impl GameLogic {
             #[cfg(feature = "game_client")]
             let fx_player = self.local_player_id();
             for hit in hits {
-                let Some((id, _, _, _, alive)) = objects.get(hit.target_index).copied() else {
+                let Some((id, alive)) = objects.get(hit.target_index).copied() else {
                     continue;
                 };
                 if id == meta.source_object {
@@ -158,38 +186,38 @@ impl GameLogic {
                 }
                 if hit.damage > 0.0 && alive {
                     // C++ NeutronMissileSlowDeathUpdate.cpp:284-286 DAMAGE_EXPLOSION / DEATH_EXPLODED.
-                    let flash = self.motion_rules.enhanced()
-                        && hit.damage >= peak * 0.8
-                        && obj.is_alive()
-                        && obj.is_kind_of(KindOf::Infantry)
-                        && obj.contained_by.is_none();
-                    let at = obj.get_position();
-                    let grounded = (at.y - obj.ground_height).abs() <= 0.5
-                        && obj.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
+                    if self.motion_rules.enhanced() && obj.blast_response_threshold().is_some()
+                    {
+                        if loads.is_empty() {
+                            loads.resize(objects.len(), BlastLoad::default());
+                        }
+                        loads[hit.target_index].add(
+                            Vec3::new(hit.topple_dx, 0., hit.topple_dz),
+                            hit.push_force,
+                            hit.damage,
+                        );
+                    }
+                    // Sample all simultaneous waves, but deliver death only once.
+                    if !obj.is_alive() {
+                        continue;
+                    }
                     let destroyed = {
                         let owned_victim_id = obj.id;
                         let owned_damage_type = crate::game_logic::combat::DamageType::Explosive;
-                        self.apply_residual_damage_owned_with_effects(
+                        self.apply_owned_damage_with_effects(
                             owned_victim_id,
                             hit.damage,
                             Some(meta.source_object),
                             owned_damage_type,
                             crate::game_logic::host_usa_pilot::HostDeathType::Exploded,
                             None,
+                            &crate::game_logic::object::DamageHitContext::combined_blast(),
                             effects,
-                        )?
+                        )?.is_some_and(|result| result.destroyed)
                     };
 
                     if destroyed {
-                        if flash && let Some(body) = self.objects.get_mut(&id) {
-                            // Render the thermal imprint only on the ground that
-                            // received the flash. Death and kill credit still run.
-                            body.start_drawable_fade_out(18, self.frame);
-                            if grounded && let Some(terrain) = effects.terrain.as_deref_mut() {
-                                terrain.add_scorch(at.to_array(), 3.5, (id.0 % 4) as i32);
-                            }
-                        }
-                        destroy_ids.push((id, meta.source_team));
+                        destroy_ids.push((id, meta.source_team, hit.target_index));
                     }
                 }
             }
@@ -203,7 +231,12 @@ impl GameLogic {
         self.special_power_strikes
             .restore_neutron_slow_death_fields(keep_fields, keep_metas);
 
-        for (id, team) in destroy_ids {
+        for (id, team, index) in destroy_ids {
+            if let Some(load) = loads.get(index)
+                && let Some(body) = self.objects.get_mut(&id)
+            {
+                load.resolve(body);
+            }
             self.mark_object_for_destruction_with_effects(id, Some(team), effects)?;
         }
         Ok(())

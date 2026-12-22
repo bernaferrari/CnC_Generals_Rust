@@ -209,11 +209,7 @@ impl GameLogic {
                     let position = event.position;
                     // The C++ Scorch_1 through Scorch_4 ordinals.
                     let scorch = self.session_view.client_random.next_int(0, 3);
-                    terrain.add_scorch(
-                        [position.x, position.z, position.y],
-                        event.scorch_radius,
-                        scorch,
-                    );
+                    terrain.add_world_scorch(position, event.scorch_radius, scorch);
                 }
                 if let Some(fx) = event.ground_hit_fx.as_deref() {
                     self.dispatch_fx_list_at_host_position(fx, event.position);

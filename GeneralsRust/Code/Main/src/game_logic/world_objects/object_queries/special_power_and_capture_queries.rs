@@ -153,31 +153,64 @@ impl GameLogic {
 
     /// Borrow registered objects directly while freezing one world. Only
     /// remote charges need the planter index, shared across all owners.
+    /// Sample mutable timers every tick. Keep the previous ordered payload
+    /// until the first changed module, even while the owner moves or fires.
     pub(crate) fn presentation_power_reader<'a>(
         &'a self,
-    ) -> impl FnMut(&Object, &'a crate::game_logic::thing::SpecialPowerModuleMetadata)
-        -> generals_presentation::SpecialPowerModulePresentationState + 'a {
+    ) -> impl FnMut(
+        &Object,
+        &'a [crate::game_logic::thing::SpecialPowerModuleMetadata],
+        Option<&std::sync::Arc<[generals_presentation::SpecialPowerModulePresentationState]>>,
+    ) -> std::sync::Arc<[generals_presentation::SpecialPowerModulePresentationState]> + 'a {
         use game_engine::common::fast_hash::{FxHashMap, FxHashSet};
+        use generals_presentation::SpecialPowerModulePresentationState as State;
+        use std::sync::Arc;
         let mut names = FxHashMap::default();
         let planters = std::cell::OnceCell::new();
-        move |object, module| {
-            let name = names.entry(module.special_power_template.as_str())
-                .or_insert_with(|| module.special_power_template.to_ascii_lowercase());
-            let (ready, percent_ready) = self.power_readiness(object, module, name);
-            let (in_use, detonate_without_charges) = self.power_usage(object, module, name, || {
-                planters.get_or_init(|| {
-                    self.host_objects().registered_values()
-                        .filter(|other| other.is_alive())
-                        .filter_map(|other| other.remote_charge_planter())
-                        .collect::<FxHashSet<_>>()
-                }).contains(&object.id)
-            });
-            generals_presentation::SpecialPowerModulePresentationState {
-                template_name: module.special_power_template.clone(),
-                ready,
-                percent_ready,
-                in_use,
-                detonate_without_charges,
+        let empty = Arc::<[State]>::default();
+        move |object, modules, prior| {
+            let old = prior.unwrap_or(&empty);
+            if modules.is_empty() {
+                return if old.is_empty() { old.clone() } else { empty.clone() };
+            }
+            let mut changed = None;
+            for (index, module) in modules.iter().enumerate() {
+                let name = names.entry(module.special_power_template.as_str())
+                    .or_insert_with(|| module.special_power_template.to_ascii_lowercase());
+                let (ready, percent_ready) = self.power_readiness(object, module, name);
+                let (in_use, detonate_without_charges) = self.power_usage(object, module, name, || {
+                    planters.get_or_init(|| {
+                        self.host_objects().registered_values()
+                            .filter(|other| other.is_alive())
+                            .filter_map(|other| other.remote_charge_planter())
+                            .collect::<FxHashSet<_>>()
+                    }).contains(&object.id)
+                });
+                if changed.is_none() && old.get(index).is_some_and(|state| {
+                    state.template_name == module.special_power_template
+                        && state.ready == ready
+                        && state.percent_ready.to_bits() == percent_ready.to_bits()
+                        && state.in_use == in_use
+                        && state.detonate_without_charges == detonate_without_charges
+                }) {
+                    continue;
+                }
+                changed.get_or_insert_with(|| {
+                    let mut states = Vec::with_capacity(modules.len());
+                    states.extend_from_slice(&old[..index]);
+                    states
+                }).push(State {
+                    template_name: module.special_power_template.clone(),
+                    ready,
+                    percent_ready,
+                    in_use,
+                    detonate_without_charges,
+                });
+            }
+            match changed {
+                Some(states) => states.into(),
+                None if old.len() == modules.len() => old.clone(),
+                None => Arc::from(&old[..modules.len()]),
             }
         }
     }

@@ -1473,15 +1473,146 @@ fn neutron_flash_retires_only_fatal_core_infantry_visuals() {
         for id in [core, outer] {
             let body = &world.objects[&id];
             assert!(!body.is_alive());
-            assert!(!body.drawable_hidden);
-            let start = body.drawable_fade_start_frame;
-            assert_eq!(body.drawable_fade_opacity(start), 1.);
-            if rules.enhanced() && id == core {
-                assert_eq!(body.drawable_fade_opacity(start + 9), 0.5);
-                assert_eq!(body.drawable_fade_opacity(start + 18), 0.);
-            } else {
-                assert_eq!(body.drawable_fade_opacity(start + 18), 1.);
+            let flash = rules.enhanced() && id == core;
+            assert_eq!(body.drawable_hidden, flash);
+            assert_eq!(body.retired_blast_shell(), flash);
+            if rules.enhanced() && id == outer {
+                assert!(body.movement.velocity.x > 0. && body.movement.velocity.y > 0.);
+                assert_eq!(body.movement.velocity.z, 0.);
+                assert!(body.physics_motion.allow_to_fall);
+            } else if !rules.enhanced() {
+                assert_eq!(body.movement.velocity, Vec3::ZERO);
             }
         }
+        if rules.enhanced() {
+            let start = world.objects[&outer].get_position();
+            let core_pos = world.objects[&core].get_position();
+            let mut peak = start.y;
+            for _ in 0..90 {
+                world.frame += 1;
+                world.tick_physics_collisions_all();
+                let p = world.objects[&outer].get_position();
+                peak = peak.max(p.y);
+                assert!(p.is_finite() && p.y >= start.y - 0.01);
+                assert_eq!(world.objects[&core].get_position(), core_pos);
+            }
+            let end = world.objects[&outer].get_position();
+            assert!(peak > start.y + 1. && end.x > start.x);
+            assert!((end.y - start.y).abs() < 0.1, "failed to land at {end:?}");
+        }
     }
+}
+
+#[test]
+fn simultaneous_pressure_fronts_lift_once_and_combined_heat_retires_the_shell() {
+    use generals_sim::world_rules::MotionRules;
+    let strike = |centers: &[f32]| {
+        let mut world = force_world_with_kinds("INFANTRY", 0, false, SINKING_VISUAL_DEATH);
+        world.motion_rules = MotionRules::Enhanced;
+        let id = world.create_object("AuthoredWreck", Team::GLA, Vec3::ZERO).unwrap();
+        for (i, &x) in centers.iter().enumerate() {
+            world.special_power_strikes.spawn_neutron_slow_death_field(
+                ObjectId(9001 + i as u32), Team::China, Vec3::X * x, world.frame, i as u32 + 1,
+            );
+        }
+        for _ in 0..40 {
+            world.frame += 1;
+            world.update_neutron_slow_death_fields().unwrap();
+        }
+        let body = &world.objects[&id];
+        assert!(!body.is_alive());
+        (body.retired_blast_shell(), body.movement.velocity)
+    };
+    let (hidden, single) = strike(&[-180.]);
+    assert!(!hidden && single.x > 0.);
+    let opposed = strike(&[-180., 180.]);
+    assert!(!opposed.0 && opposed.1.x.abs() < 0.001 && opposed.1.y > single.y);
+    assert_eq!(opposed, strike(&[180., -180.]));
+    assert!(strike(&[-180., 180., 180.]).0);
+}
+
+#[cfg(feature = "game_client")]
+#[test]
+fn neutron_surface_receives_one_map_space_impact_even_on_empty_ground() {
+    use generals_sim::world_rules::MotionRules;
+    let mut world = GameLogic::new();
+    world.motion_rules = MotionRules::Enhanced;
+    let mut terrain = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
+    let mut impacts = Vec::new();
+    let mut effects = crate::game_logic::ScriptPresentationEffects {
+        terrain: Some(&mut terrain),
+        ..Default::default()
+    };
+    world.special_power_strikes.spawn_neutron_slow_death_field(
+        ObjectId(9001), Team::China, Vec3::new(405., 16., 317.), world.frame, 1,
+    );
+    for tick in 1..=110 {
+        world.frame += 1;
+        world.update_neutron_slow_death_fields_with_effects(&mut effects).unwrap();
+        effects.terrain.as_deref_mut().unwrap().finish_impacts(&mut impacts);
+        if tick == 36 {
+            assert_eq!(impacts.len(), 1);
+            assert_eq!(impacts[0].location, [405., 317., 16.]);
+            assert_eq!(impacts[0].radius, 135.);
+        } else {
+            assert!(impacts.is_empty(), "unexpected heat at tick {tick}");
+        }
+    }
+}
+
+#[test]
+fn missile_throw_uses_the_same_scale_and_only_the_lethal_hit_launches() {
+    use crate::game_logic::combat::DamageType;
+    use crate::game_logic::object::DamageHitContext;
+    use crate::game_logic::host_usa_pilot::HostDeathType;
+    use generals_sim::world_rules::MotionRules;
+    let launch = |kind, damage, radial| {
+        let mut world = force_world_with_kinds("INFANTRY", 0, false, SINKING_VISUAL_DEATH);
+        world.motion_rules = MotionRules::Enhanced;
+        let from = world.create_object("AuthoredWreck", Team::China, Vec3::ZERO).unwrap();
+        let id = world.create_object("AuthoredWreck", Team::GLA, Vec3::X * 40.).unwrap();
+        let context = DamageHitContext::new(world.objects.get(&from), None, kind);
+        let context = if radial {
+            context.with_blast_offset(Vec3::Z * 9., 10.)
+        } else {
+            context
+        };
+        for amount in [1., damage, damage * 2.] {
+            let previous = world.objects[&id].movement.velocity;
+            let alive = world.objects[&id].is_alive();
+            world.apply_owned_damage(id, amount, Some(from), kind, HostDeathType::Exploded, None, &context).unwrap();
+            if !alive || amount == 1. {
+                assert_eq!(world.objects[&id].movement.velocity, previous);
+            }
+        }
+        assert!(!world.objects[&id].is_alive());
+        world.objects[&id].movement.velocity
+    };
+    let missile = launch(DamageType::InfantryMissile, 125., false);
+    let shell = launch(DamageType::Explosive, 500., false);
+    let splash = launch(DamageType::Explosive, 125., true);
+    assert!(missile.x > 0. && missile.y > 0. && missile.z == 0.);
+    assert!(shell.x > missile.x && shell.y > missile.y);
+    assert!(splash.x == 0. && splash.z > 0. && splash.z < missile.x);
+    assert_eq!(launch(DamageType::Bullet, 125., false), Vec3::ZERO);
+}
+
+#[test]
+fn blast_shell_ground_armor_is_consumed_in_core_and_shielded_by_a_wall() {
+    use crate::game_logic::physical_consequences::tests::{CENTER, spawn, world};
+    use generals_sim::world_rules::MotionRules;
+    let mut w = world(MotionRules::Enhanced);
+    let open = spawn(&mut w, "Tank", Vec3::X * 15.);
+    let shielded = spawn(&mut w, "Tank", Vec3::NEG_X * 15.);
+    spawn(&mut w, "Shelter", Vec3::NEG_X * 7.);
+    w.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+    w.special_power_strikes.spawn_neutron_slow_death_field(
+        ObjectId(9001), Team::China, CENTER, w.frame, 1,
+    );
+    for _ in 0..36 {
+        w.frame += 1;
+        w.update_neutron_slow_death_fields().unwrap();
+    }
+    assert!(!w.objects[&open].is_alive() && w.objects[&open].retired_blast_shell());
+    assert!(!w.objects[&shielded].is_alive() && !w.objects[&shielded].retired_blast_shell());
 }

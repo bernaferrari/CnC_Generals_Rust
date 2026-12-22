@@ -5,6 +5,7 @@ use crate::terrain::scorch_mesh::ImpactSurface;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Impact {
+    AuthoredNuclear(glam::Vec2),
     Burst { structure: bool },
     Composed { scale: f32, lift: f32 },
     Grains { origin: Vec3, burst_age: Option<u32>, energy: f32 },

@@ -512,6 +512,10 @@ pub struct PresentationFrame {
     /// contains checks without dual-reading live `GameLogic::templates` mid-frame.
     /// Sorted; capped. Fail-closed: not full template body freeze / playable_claim.
     pub known_template_names: std::sync::Arc<Vec<String>>,
+    /// Active visible impacts on the same clock as their gameplay damage.
+    #[cfg(feature = "game_client")]
+    #[serde(skip)]
+    pub(crate) nuclear_bursts: Vec<game_client::effects::particle_renderer::NuclearBurst>,
     /// Compact local-player cell-grid FOW for terrain overlay / minimap texture.
     /// Frozen at build so GPU upload does not re-query shroud mid-render.
     /// Fail-closed: not full SAGE dirty-rect / multi-layer shroud streaming.

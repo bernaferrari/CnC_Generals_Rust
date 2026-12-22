@@ -31,8 +31,8 @@ mod volumetric_pass;
 pub use decal_mesh::{DecalVertex, ParticleGroundHeight};
 pub use particle_quad::{expand_particle_world_corners, particle_ground_quad_axes};
 pub use prepared_frame::{
-    COLLAPSE_DUST_SECONDS, CRASH_BREAKUP_SECONDS, CollapseDust, CrashBreakup, ParticleRenderFrame,
-    SlideSpray, SprayKind, collapse_jets, slide_spray_puffs,
+    COLLAPSE_DUST_SECONDS, CRASH_BREAKUP_SECONDS, CollapseDust, CrashBreakup, NuclearBurst,
+    ParticleRenderFrame, SlideSpray, SprayKind, collapse_jets, slide_spray_puffs,
 };
 
 /// Material at the pickup point, retained for the lifetime of a drifting puff.

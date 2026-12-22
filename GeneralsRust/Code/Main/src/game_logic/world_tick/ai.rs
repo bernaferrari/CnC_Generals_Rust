@@ -628,8 +628,21 @@ impl GameLogic {
                 // Apply the receiving object's height-death result.
                 if !topple_kill
                     && let Some((terrain, ini)) = height_die_terrain
-                    && obj.tick_height_die_with_ini(self.frame, terrain, ini)
+                    && obj.height_die_due(self.frame, terrain, ini)
                 {
+                    // Restored legacy HeightDie uses the same armed payload
+                    // as an authored module or a direct collision.
+                    let birth = (obj.visual_object_generation, self.visual_world_epoch);
+                    let _ = obj;
+                    if self.objects.neutron_missile_flight(object_id).is_some() {
+                        self.detonate_strike_missile(object_id, presentation_effects)?;
+                        if !self.spawn_identity_matches(object_id, birth.0, birth.1) {
+                            continue;
+                        }
+                    }
+                    let Some(current) = self.objects.get_mut(&object_id) else { continue };
+                    obj = current;
+                    obj.finish_height_die(self.frame);
                     topple_kill = true;
                 }
                 // JetSlowDeathBehavior::update extends the base update in the same slot.

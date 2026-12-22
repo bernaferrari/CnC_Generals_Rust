@@ -1,0 +1,535 @@
+//! A strike is one immutable observation of the active damage field. Nothing
+//! here spawns emitters, advances the world RNG or integrates per render.
+use super::*;
+use generals_sim::special_power_strikes::{NEUTRON_LOGIC_FPS, retail_neutron_blasts};
+use glam::Vec2;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NuclearBurst {
+    /// Particle coordinates (Z up).
+    pub center: Vec3,
+    pub id: u32,
+    pub elapsed_ticks: u32,
+    pub lifetime_ticks: u32,
+}
+
+// Only substitute the large strategic missile emitters. Tactical cannon,
+// scripted and other warheads keep their independent artwork.
+pub(super) fn authored_cloud(name: &str) -> bool {
+    [
+        "NukeMushroom",
+        "NeutronMushroom",
+        "NukeShockwave",
+        "NukeFlare",
+        "NukeRing",
+        "NukeBlastWave",
+    ]
+    .iter()
+    .any(|prefix| {
+        name.get(..prefix.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
+    })
+}
+
+fn ease(t: f32) -> f32 {
+    let x = t.clamp(0., 1.);
+    x * x * (3. - 2. * x)
+}
+
+// Follow the actual topple and damage fronts. A fast leading flash precedes
+// the pressure wave, which loses definition as it passes the outer radius.
+fn pressure(ticks: f32) -> (f32, f32) {
+    let mut previous = (0., 0.);
+    for wave in retail_neutron_blasts() {
+        if !wave.enabled || wave.outer_radius <= previous.1 {
+            continue;
+        }
+        if ticks <= wave.delay_frames {
+            let t = (ticks - previous.0) / (wave.delay_frames - previous.0);
+            return (previous.1 + (wave.outer_radius - previous.1) * t, 1.);
+        }
+        previous = (wave.delay_frames, wave.outer_radius);
+    }
+    let coast = (ticks - previous.0) / NEUTRON_LOGIC_FPS;
+    (previous.1 + coast * 35., 1. - ease(coast / 0.8))
+}
+
+/// Cache the wave once per visible origin. Coincident salvos feed a
+/// single column and ring, without drawing a stack of identical surfaces.
+struct Front {
+    burst: NuclearBurst,
+    ticks: f32,
+    radius: f32,
+    coverage: f32,
+    energy: f32,
+}
+
+fn fronts(bursts: &[NuclearBurst], lag: f32) -> Vec<Front> {
+    let mut result: Vec<Front> = Vec::with_capacity(bursts.len());
+    for &burst in bursts {
+        let ticks = (burst.elapsed_ticks as f32 - lag).max(0.);
+        if ticks >= burst.lifetime_ticks as f32 || !burst.center.is_finite() {
+            continue;
+        }
+        if let Some(front) = result.iter_mut().find(|f| {
+            f.burst.elapsed_ticks == burst.elapsed_ticks
+                && f.burst.center.distance_squared(burst.center) < 36.
+        }) {
+            front.energy += 1.;
+            continue;
+        }
+        let (radius, coverage) = pressure(ticks);
+        result.push(Front {
+            burst,
+            ticks,
+            radius,
+            coverage,
+            energy: 1.,
+        });
+    }
+    result
+}
+
+impl Front {
+    /// Entrainment starts when the two fronts reach one another. Fade
+    /// the coupling as the older column dissipates to avoid snapping back.
+    fn updraft(&self, fronts: &[Front]) -> (Vec3, f32, f32) {
+        let mut mass = self.energy;
+        let mut pull = Vec3::ZERO;
+        for f in fronts {
+            if std::ptr::eq(self, f) {
+                continue;
+            }
+            let delta = f.burst.center - self.burst.center;
+            let d = delta.length();
+            let separation = (f.ticks - self.ticks).abs();
+            let coupling = (1. - ease((d - 70.) / 135.))
+                * (1. - ease(separation / NEUTRON_LOGIC_FPS))
+                * ease((self.radius + f.radius - d) / 175.)
+                * (1. - ease((f.ticks / f.burst.lifetime_ticks as f32 - 0.55) / 0.45));
+            mass += coupling * f.energy;
+            pull += delta * (coupling * f.energy);
+        }
+        (
+            pull * (0.88 / mass),
+            mass.min(4.).cbrt(),
+            self.energy / mass,
+        )
+    }
+
+    /// Sweep dust up where the leading edges meet and clear the arc
+    /// already swept by a neighbouring wave. Reuse the skirt vertices.
+    fn ridge(&self, fronts: &[Front], p: Vec3, transmission: impl Fn(Vec3) -> f32) -> (f32, f32) {
+        let mut lift: f32 = 0.;
+        let mut cover: f32 = 1.;
+        for f in fronts {
+            if std::ptr::eq(self, f) || f.coverage == 0. || f.radius < 10. {
+                continue;
+            }
+            let distance = p.distance(f.burst.center) - f.radius;
+            if distance > 24. {
+                continue;
+            }
+            // Outside arcs remain intact. Shut down interior ones quickly,
+            // without bringing them back as both waves fade. A shielded
+            // neighbour cannot erase a front on this side of a mountain.
+            let reach = transmission(f.burst.center);
+            let edge = 1. - ease(distance.abs() / 24.);
+            lift = lift.max(edge * f.coverage * reach);
+            let swept = ease((4. - distance) / 19.);
+            cover = cover.min(1. - swept * reach * (f.coverage / self.coverage.max(0.001)).min(1.));
+        }
+        (lift, cover)
+    }
+}
+
+#[derive(Default)]
+struct Cloud {
+    fire: Vec<ParticleVertex>,
+    stem: Vec<ParticleVertex>,
+    cap: Vec<ParticleVertex>,
+    skirt: Vec<ParticleVertex>,
+}
+
+impl Cloud {
+    fn add(
+        &mut self,
+        front: &Front,
+        fronts: &[Front],
+        wind: Vec2,
+        gentle: bool,
+        floor: &impl Fn(Vec3, Vec3) -> (f32, f32),
+    ) {
+        let Front {
+            burst,
+            ticks,
+            radius,
+            coverage,
+            ..
+        } = *front;
+        let age = ticks / burst.lifetime_ticks as f32;
+        let (pull, scale, share) = front.updraft(fronts);
+        let t = ticks / NEUTRON_LOGIC_FPS;
+        let seed = (burst.id.wrapping_mul(0x9e3779b9) >> 16) as f32 / 65536.;
+        let phase = seed * std::f32::consts::TAU;
+        let drift = wind.clamp_length_max(12.).extend(0.) * t;
+        let center = burst.center;
+        let clear = 1. - ease((age - 0.53) / 0.47);
+        let rise = 11. + 47. * t + 23. * ease(t / 0.68);
+        let head = center + drift + pull + Vec3::Z * (rise * (0.5 + 0.5 * scale));
+        let open = 1. - (-3.2 * t).exp();
+        let puff = |pos: Vec3, w: f32, h: f32, color: Vec3, alpha: f32, lane: f32, life: f32| {
+            ParticleVertex {
+                position: pos.into(),
+                size: [w, h],
+                color: color.extend(1.).into(),
+                uv_rect: [
+                    (seed + lane * 0.618034).fract(),
+                    (seed + lane * 0.37).fract(),
+                    life,
+                    1.,
+                ],
+                alpha,
+                billboard: 1.,
+                contact_plane: [0., 0., 0., 1.],
+                ceiling_plane: [0., 0., 0., 1.],
+                ..Default::default()
+            }
+        };
+
+        // One large hot surface, then a smaller amber heart at the foot of
+        // the rising column. Both continue through the lethal wave.
+        let heat = 1. - ease((t - 1.04) / 0.88);
+        if heat > 0. {
+            let power = if gentle { 0.68 } else { 1.32 };
+            let d = (44. + 75. * open) * scale;
+            self.fire.push(puff(
+                head,
+                d,
+                0.92 * d,
+                Vec3::new(1.65, 1.24, 0.72),
+                power * share.sqrt() * (1. + 0.55 * (-t * 7.).exp()) * heat,
+                0.,
+                t * 0.175,
+            ));
+            self.fire.push(puff(
+                center + Vec3::Z * 13.,
+                d * 0.98,
+                d * 0.43,
+                Vec3::new(1., 0.61, 0.24),
+                power * heat * 0.82,
+                1.,
+                t * 0.20,
+            ));
+            // Break up the edge with a few rolling pockets in the same draw.
+            // They cool into the cap before the stem loses its glow.
+            if !gentle && open > 0. {
+                for i in 0..5 {
+                    let a = phase + i as f32 * std::f32::consts::TAU / 5.;
+                    let curl = (a * 3. + t * 3.5).sin();
+                    let pos = head
+                        + Vec2::from_angle(a).extend(0.) * (42. * open * scale)
+                        + Vec3::Z * (curl * 9. - 7.);
+                    let width = (46. + curl * 9.) * open;
+                    self.fire.push(puff(
+                        pos,
+                        width,
+                        width * 0.9,
+                        Vec3::new(1.25, 0.74, 0.35),
+                        heat * open * share.sqrt() * (1. + curl * 0.17),
+                        52. + i as f32,
+                        t * 0.26,
+                    ));
+                }
+            }
+        }
+
+        // Roll the rim outward and over itself. Neighbouring lobes have
+        // distinct, stable phases. The low stem stays pinned to ground.
+        let cloud = ease(t / 0.64) * clear;
+        if cloud > 0. {
+            for i in 0..5 {
+                let u = (i as f32 + 0.4) / 5.;
+                let pos = center.lerp(head, u) + Vec3::X * (phase + 7. * u + t).sin() * 4.;
+                let width = 36. + (2. * u - 1.).abs() * 25. + 8. * t;
+                self.stem.push(puff(
+                    pos,
+                    width,
+                    width * 1.32,
+                    Vec3::new(0.43, 0.37, 0.32),
+                    cloud * 0.93 * share.sqrt(),
+                    i as f32 + 2.,
+                    age,
+                ));
+            }
+            for i in 0..11 {
+                let n = i as f32;
+                let angle = phase + n * std::f32::consts::TAU / 11.;
+                let curl = (3. * angle + t * 2.3).sin();
+                let ring = (24. + 36. * open + 9. * t + 6. * curl) * open * scale;
+                let pos = head
+                    + Vec2::from_angle(angle).extend(0.) * ring
+                    + Vec3::Z * (curl * 8. + 5. * (5. * angle - t).cos());
+                let d = (56. + 21. * open + 7. * t) * (1. + 0.11 * curl);
+                let light = 0.68 + 0.22 * angle.cos() + 0.10 * curl;
+                self.cap.push(puff(
+                    pos,
+                    d * 1.18,
+                    d,
+                    Vec3::new(0.76, 0.64, 0.53) * light,
+                    cloud * 0.83 * share,
+                    n + 7.,
+                    age,
+                ));
+            }
+            self.cap.push(puff(
+                head + Vec3::Z * 8.,
+                125. * open * scale,
+                99. * open * scale,
+                Vec3::new(0.68, 0.59, 0.52),
+                cloud * share,
+                19.,
+                age,
+            ));
+        }
+
+        if coverage > 0. && radius > 10. {
+            let count = if gentle { 16 } else { 32 };
+            for i in 0..count {
+                let n = i as f32;
+                let a = phase + n * std::f32::consts::TAU / count as f32;
+                let gust = (5. * a + t).sin() + 0.6 * (13. * a).cos();
+                let mut pos =
+                    center + Vec2::from_angle(a).extend(0.) * radius * (1. + 0.024 * gust);
+                let (ground, reach) = floor(center, pos);
+                if reach < 0.04 {
+                    continue;
+                }
+                let (lift, cover) = front.ridge(fronts, pos, |from| floor(from, pos).1);
+                if cover <= 0. {
+                    continue;
+                }
+                pos.z = ground + 6. + gust * 2. + 18. * lift;
+                let width = (18. + radius * 0.31) * front.energy.min(4.).cbrt();
+                self.skirt.push(puff(
+                    pos,
+                    width,
+                    width * (0.56 + 0.60 * lift),
+                    Vec3::new(0.94, 0.80, 0.58),
+                    coverage * ease(t / 0.35) * 0.94 * cover * reach,
+                    n + 20.,
+                    age,
+                ));
+            }
+        }
+    }
+}
+
+impl ParticleRenderFrame {
+    fn replace_authored_clouds(&mut self, bursts: &[NuclearBurst]) {
+        // Keep the authored emitter lifecycle, random draws, sounds and lights.
+        // Replace only artwork at a visible detonation, including in reflections.
+        // Large legacy heat lenses would refract an entire column, cutting
+        // hard triangles through the new fireball. Keep local exhaust haze.
+        self.heat_smudges.retain(|smudge| {
+            smudge.size < 40.
+                || !bursts.iter().any(|b| {
+                    let delta = Vec3::from(smudge.world_pos) - b.center;
+                    delta.truncate().length_squared() < 55. * 55. && delta.z.abs() < 180.
+                })
+        });
+        self.batches.retain(|batch| {
+            if let Some(Impact::AuthoredNuclear(origin)) = batch.impact
+                && bursts
+                    .iter()
+                    .any(|b| b.center.truncate().distance_squared(origin) < 32. * 32.)
+            {
+                self.particles_rendered =
+                    self.particles_rendered.saturating_sub(batch.vertices.len());
+                return false;
+            }
+            true
+        });
+    }
+
+    pub fn add_nuclear_bursts(
+        &mut self,
+        mut mirror: Option<&mut Self>,
+        bursts: &[NuclearBurst],
+        lag: f32,
+        wind: Vec2,
+        gentle: bool,
+        floor: impl Fn(Vec3, Vec3) -> (f32, f32),
+    ) {
+        if bursts.is_empty() || self.uniforms.source_z_up == 0 {
+            return;
+        }
+        self.replace_authored_clouds(bursts);
+        if let Some(other) = mirror.as_deref_mut() {
+            other.replace_authored_clouds(bursts);
+        }
+        let mut layers = Cloud::default();
+        let active = fronts(bursts, lag);
+        for front in &active {
+            layers.add(front, &active, wind, gentle, &floor);
+        }
+        for (field, vertices) in [
+            (FieldShader::DustFront, layers.skirt),
+            (FieldShader::Column, layers.stem),
+            (FieldShader::Crown, layers.cap),
+            (FieldShader::Fireball, layers.fire),
+        ] {
+            if vertices.is_empty() {
+                continue;
+            }
+            let hot = field == FieldShader::Fireball;
+            let batch = PreparedParticleBatch {
+                field,
+                vertices,
+                heat: None,
+                impact: None,
+                plume_base: None,
+                emits_heat: false,
+                verify_artwork: hot,
+                shader_type: if hot {
+                    ParticleShaderType::Additive
+                } else {
+                    ParticleShaderType::Alpha
+                },
+                texture_name: if hot {
+                    "EXexplo03.tga"
+                } else {
+                    "EXCloud01.tga"
+                }
+                .into(),
+            };
+            if let Some(other) = mirror
+                .as_deref_mut()
+                .filter(|m| m.uniforms.source_z_up != 0)
+            {
+                other.particles_rendered += batch.vertices.len();
+                other.batches.push(batch.clone());
+            }
+            self.particles_rendered += batch.vertices.len();
+            self.batches.push(batch);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(tick: u32, gentle: bool) -> Cloud {
+        let mut cloud = Cloud::default();
+        let active = fronts(
+            &[NuclearBurst {
+                id: 7,
+                center: Vec3::new(10., 20., 30.),
+                elapsed_ticks: tick,
+                lifetime_ticks: 105,
+            }],
+            0.,
+        );
+        if active.is_empty() {
+            return cloud;
+        }
+        cloud.add(&active[0], &active, Vec2::X, gentle, &|_, p| {
+            (if p.x < 10. { 60. } else { 40. }, 1.)
+        });
+        cloud
+    }
+
+    #[test]
+    fn salvos_merge_only_where_and_when_the_fronts_interact() {
+        let origin = NuclearBurst {
+            id: 1,
+            center: Vec3::ZERO,
+            elapsed_ticks: 25,
+            lifetime_ticks: 105,
+        };
+        let stacked = fronts(&[origin; 50], 0.);
+        assert_eq!(stacked.len(), 1);
+        assert!(stacked[0].updraft(&stacked).1 < 1.6);
+        let pair = |x, elapsed_ticks| {
+            fronts(
+                &[
+                    origin,
+                    NuclearBurst {
+                        center: Vec3::X * x,
+                        elapsed_ticks,
+                        id: 2,
+                        ..origin
+                    },
+                ],
+                0.,
+            )
+        };
+        let adjacent = pair(105., 25);
+        let (pull, scale, share) = adjacent[0].updraft(&adjacent);
+        assert!(pull.x > 0. && scale > 1. && share < 1.);
+        let contact = Vec3::X * (105. + adjacent[1].radius);
+        assert_eq!(adjacent[0].ridge(&adjacent, contact, |_| 1.).0, 1.);
+        assert_eq!(
+            adjacent[0].ridge(&adjacent, Vec3::X * 105., |_| 1.),
+            (0., 0.)
+        );
+        assert_eq!(
+            adjacent[0].ridge(&adjacent, Vec3::X * 105., |_| 0.),
+            (0., 1.)
+        );
+        for isolated in [pair(500., 25), pair(60., 72)] {
+            assert_eq!(isolated[0].updraft(&isolated), (Vec3::ZERO, 1., 1.));
+        }
+    }
+
+    #[test]
+    fn only_strategic_clouds_are_replaced() {
+        assert!(authored_cloud("NukeMushroomRingSmall"));
+        assert!(authored_cloud("NukeRing"));
+        assert!(authored_cloud("NukeBlastWave"));
+        assert!(!authored_cloud("NukeCannonBlastWave"));
+        assert!(authored_cloud("nukeshockwaveinverted"));
+        assert!(!authored_cloud("NukeCannonMushroomExplosion"));
+        assert!(!authored_cloud("NukeRadiationInitial"));
+    }
+
+    #[test]
+    fn pressure_reaches_each_gameplay_radius_and_coasts() {
+        for wave in retail_neutron_blasts()
+            .into_iter()
+            .filter(|w| w.enabled && w.delay_frames < 105.)
+        {
+            assert!((pressure(wave.delay_frames).0 - wave.outer_radius).abs() < 0.001);
+        }
+        assert_eq!(pressure(61.).1, 0.);
+        assert!(pressure(36.).0 >= 210.);
+    }
+
+    #[test]
+    fn skipped_frames_preserve_flash_front_and_ground_contact_at_damage() {
+        let impact = sample(0, false);
+        assert!(!impact.fire.is_empty());
+        let damage = sample(36, false);
+        assert!(damage.fire[0].alpha > 1. && damage.fire[0].uv_rect[2] < 0.3);
+        assert_eq!(damage.skirt.len(), 32);
+        for p in &damage.skirt {
+            let [x, _, z] = p.position;
+            let height = z - if x < 10. { 60. } else { 40. };
+            assert!((2.0..10.0).contains(&height));
+        }
+        let gentle = sample(36, true);
+        assert_eq!(gentle.skirt.len(), 16);
+        assert!(gentle.fire[0].alpha < damage.fire[0].alpha);
+        assert_eq!(damage.cap[2].position, gentle.cap[2].position);
+        let late = sample(75, false);
+        assert!(late.cap[2].position[2] > damage.cap[2].position[2]);
+        assert!(late.fire.is_empty() && late.skirt.is_empty());
+        for tick in 0..=105 {
+            let c = sample(tick, false);
+            let count = c.fire.len() + c.cap.len() + c.skirt.len() + c.stem.len();
+            assert!(count <= 56);
+            assert_eq!(count == 0, tick == 105);
+        }
+    }
+}

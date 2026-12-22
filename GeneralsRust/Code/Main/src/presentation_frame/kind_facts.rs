@@ -11,6 +11,7 @@ pub(crate) struct SnapshotLists {
     kinds: FxHashMap<u128, Arc<Vec<KindOf>>>,
     paths: Vec<Arc<[Vec3]>>,
     empty: Arc<[Vec3]>,
+    no_upgrades: Arc<[String]>,
 }
 
 impl SnapshotLists {
@@ -21,6 +22,29 @@ impl SnapshotLists {
                 .entry(set.bits())
                 .or_insert_with(|| Arc::new(set.presentation_order().collect())),
         )
+    }
+
+    pub(super) fn upgrades(
+        &self,
+        current: &std::collections::HashSet<String>,
+        prior: Option<&Arc<[String]>>,
+    ) -> Arc<[String]> {
+        const LIMIT: usize = 24;
+        if current.is_empty() {
+            return self.no_upgrades.clone();
+        }
+        // A truncated list cannot prove that a newly inserted name sorts
+        // after the visible prefix. Re-sort borrowed keys in that case.
+        if let Some(old) = prior
+            && current.len() == old.len()
+            && old.iter().all(|name| current.contains(name))
+        {
+            return old.clone();
+        }
+        let mut names: Vec<_> = current.iter().collect();
+        names.sort_unstable();
+        names.truncate(LIMIT);
+        names.into_iter().cloned().collect()
     }
 
     pub(super) fn path(&mut self, row: usize, points: impl Iterator<Item = Vec3>) -> Arc<[Vec3]> {
@@ -61,6 +85,23 @@ impl SnapshotLists {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upgrades_share_an_unchanged_set_and_recheck_the_truncation_boundary() {
+        let cache = SnapshotLists::default();
+        let mut set: std::collections::HashSet<_> = (1..=24).map(|n| format!("u{n:02}")).collect();
+        let first = cache.upgrades(&set, None);
+        assert!(Arc::ptr_eq(&first, &cache.upgrades(&set, Some(&first))));
+        set.insert("a".into());
+        let changed = cache.upgrades(&set, Some(&first));
+        assert_eq!(changed.len(), 24);
+        assert_eq!(changed[0], "a");
+        assert_eq!(first[0], "u01");
+        set.remove("u24");
+        set.remove("a");
+        set.insert("b".into());
+        assert_eq!(cache.upgrades(&set, Some(&changed))[0], "b");
+    }
 
     #[test]
     fn paths_share_exact_visible_prefix_and_detach_on_change() {

@@ -484,6 +484,7 @@ impl GameLogic {
         for vid in victims {
             // Weapon.cpp:1470 completes this victim's callbacks and onDie
             // before visiting the next frozen candidate. Keep objects installed.
+            let offset = self.objects.get(&vid).map_or(Vec3::ZERO, |o| o.get_position() - epicenter);
             let Some(result) = self.apply_owned_damage_with_effects(
                 vid,
                 damage,
@@ -493,7 +494,7 @@ impl GameLogic {
                     damage_type,
                 ),
                 None,
-                &crate::game_logic::object::DamageHitContext::default(),
+                &crate::game_logic::object::DamageHitContext::default().with_blast_offset(offset, radius),
                 presentation_effects,
             )? else {
                 continue;

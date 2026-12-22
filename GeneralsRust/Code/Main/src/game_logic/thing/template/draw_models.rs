@@ -22,7 +22,7 @@ impl DrawModuleStorage {
 
 impl PartialEq for DrawModuleStorage {
     fn eq(&self, other: &Self) -> bool {
-        self.as_slice() == other.as_slice()
+        std::ptr::eq(self.as_slice(), other.as_slice()) || self.as_slice() == other.as_slice()
     }
 }
 

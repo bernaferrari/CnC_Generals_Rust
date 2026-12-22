@@ -154,8 +154,14 @@ fn power_module_frame_reader_matches_individual_queries() {
         test_module(SpecialPowerType::BurtonRemoteCharges, "RemoteCharge", SpecialPowerModuleKind::OclSpecialPower),
     ];
     let mut read = logic.presentation_power_reader();
-    for module in &modules {
-        let state = read(logic.host_object(id).unwrap(), module);
+    let obj = logic.host_object(id).unwrap();
+    let first = read(obj, &modules, None);
+    let stable = read(obj, &modules, Some(&first));
+    assert!(std::sync::Arc::ptr_eq(&first, &stable));
+    let shortened = read(obj, &modules[..1], Some(&first));
+    assert_eq!(&*shortened, &first[..1]);
+    assert_eq!(&*read(obj, &modules, Some(&shortened)), &*first);
+    for (module, state) in modules.iter().zip(first.iter()) {
         assert_eq!(Some((state.ready, state.percent_ready)), logic.exact_special_power_module_readiness(id, module));
         assert_eq!((state.in_use, state.detonate_without_charges), logic.exact_special_power_module_in_use(id, module));
     }

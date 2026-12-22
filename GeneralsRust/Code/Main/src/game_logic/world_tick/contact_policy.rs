@@ -170,8 +170,7 @@ pub(super) fn wreck_response(driver: &Object, wreck: &Object) -> Option<Response
 pub(super) fn flatten_wreck(wreck: &mut Object) {
     wreck.front_crushed = true;
     wreck.back_crushed = true;
-    wreck.set_status_no_collisions(true);
-    wreck.set_drawable_hidden(true);
+    wreck.retire_death_shell();
 }
 
 pub(super) fn tread_on_wreck(driver: &Object, wreck: &Object) -> bool {

@@ -345,8 +345,12 @@ fn plume_noise(p: vec2f) -> f32 {
     let cell = floor(p);
     let t = fract(p);
     let w = t*t*(3.0-2.0*t);
-    let h = vec4f(dot(cell, vec2f(43.17, 91.73))) + vec4f(0., 43.17, 91.73, 134.9);
-    let n = fract(sin(h) * 1537.39);
+    // Hash exact lattice addresses as in wisp_noise. Adding fractional
+    // phases before sin gave shared corners different values on large bursts.
+    let corners = dot(cell, vec2f(1., 113.)) + vec4f(0., 1., 113., 114.);
+    var h = fract(corners * 0.1031);
+    h = h * (h + 33.33);
+    let n = fract(h * (h + h));
     let row = mix(n.xz, n.yw, w.x);
     return mix(row.x, row.y, w.y) * 2.0 - 1.0;
 }

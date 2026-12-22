@@ -449,10 +449,14 @@ impl Object {
     }
 
     pub fn tick_height_die(&mut self, current_frame: u32, terrain_height: f32) -> bool {
-        self.tick_height_die_with_ini(current_frame, terrain_height, self.legacy_height_die_ini())
+        if !self.height_die_due(current_frame, terrain_height, self.legacy_height_die_ini()) {
+            return false;
+        }
+        self.finish_height_die(current_frame);
+        true
     }
 
-    pub(in crate::game_logic) fn tick_height_die_with_ini(
+    pub(in crate::game_logic) fn height_die_due(
         &mut self,
         current_frame: u32,
         terrain_height: f32,
@@ -468,13 +472,13 @@ impl Object {
         let Some(hd) = self.height_die.as_mut() else {
             return false;
         };
-        if hd.tick(current_frame, hat, contained) {
-            self.health.current = 0.0;
-            self.status.destroyed = true;
-            self.refresh_model_condition_bits_with_source(None, current_frame);
-            return true;
-        }
-        false
+        hd.tick(current_frame, hat, contained)
+    }
+
+    pub(in crate::game_logic) fn finish_height_die(&mut self, current_frame: u32) {
+        self.health.current = 0.0;
+        self.status.destroyed = true;
+        self.refresh_model_condition_bits_with_source(None, current_frame);
     }
 
     /// C++ DieModule admission for one authored die class. Native declarations
@@ -708,6 +712,13 @@ impl Object {
             self.status.destroyed = false;
         }
         true
+    }
+
+    /// The timer still owns scheduled death events and removal. The physical
+    /// shell and its shadow leave together, even during a long SlowDeath.
+    pub(in crate::game_logic) fn retire_death_shell(&mut self) {
+        self.set_status_no_collisions(true);
+        self.set_drawable_hidden(true);
     }
 
     /// C++ SlowDeathBehavior::update residual. True when ready to destroyObject.

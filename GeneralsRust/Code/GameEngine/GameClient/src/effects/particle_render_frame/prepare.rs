@@ -703,7 +703,9 @@ impl ParticleRenderFrame {
             // `W3DParticleSystemManager::doParticles` renders every live system
             // immediately in `m_allParticleSystemList` order.  Keep a separate
             // submission even when adjacent systems share a texture/shader.
-            let impact = if matches!(field, FieldShader::Burst { .. }) && is_auto {
+            let impact = if nuclear::authored_cloud(template.name()) {
+                Some(Impact::AuthoredNuclear(system.position().truncate()))
+            } else if matches!(field, FieldShader::Burst { .. }) && is_auto {
                 let structure = template
                     .name()
                     .get(..9)

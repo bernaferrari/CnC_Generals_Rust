@@ -510,12 +510,13 @@ impl CnCGameEngine {
         );
         #[cfg(feature = "game_client")]
         if prepared_particles.is_none()
-            && self.render_pipeline.native_terrain().is_some_and(|map| map.has_rotor_wash())
+            && (self.render_pipeline.native_terrain().is_some_and(|map| map.has_rotor_wash())
+                || self.last_presentation_frame.as_ref().is_some_and(|s| !s.nuclear_bursts.is_empty()))
         {
             let min_height = self.last_presentation_frame.as_ref()
                 .and_then(|scene| scene.world_env.runtime_heightmap.as_ref())
                 .map_or(0., |map| map.min_height);
-            prepared_particles = crate::graphics::render_pipeline::NativeParticleFrame::for_downwash(
+            prepared_particles = crate::graphics::render_pipeline::NativeParticleFrame::for_environment(
                 view_matrix, projection_matrix, camera_position, render_time_delta, min_height,
             );
         }
@@ -533,6 +534,21 @@ impl CnCGameEngine {
             if style != 0 && let Ok(terrain) = self.game_logic.world_services.terrain().read() {
                 let grid = &self.game_logic.pathfinding_system.grid;
                 let contact = |pos| grid.particle_contact(&terrain, pos);
+                if let Some(scene) = self.last_presentation_frame.as_deref().filter(|s| !s.nuclear_bursts.is_empty()) {
+                    frame.add_nuclear_bursts(
+                        scene, interpolation_alpha.map_or(0., |a| 1. - a), style == 1 || reduced_surface_motion,
+                        |origin, pos| {
+                            use glam::Vec3Swizzles;
+                            let plane = contact(pos).plane;
+                            let ground = plane.exposed_water().unwrap_or(plane.height);
+                            let from = origin.xzy() + glam::Vec3::Y;
+                            let to = pos.xzy().with_y(ground + 1.);
+                            let ridge = self.game_logic.pressure_over_ground(terrain.geometry(), from, to);
+                            let clear = self.world_environment.surfaces.shelters.airflow_clear(from, to);
+                            (ground, ridge * crate::game_logic::GameLogic::wall_transmission(from.distance(to), clear))
+                        },
+                    );
+                }
                 if let Some(map) = self.render_pipeline.native_terrain() {
                     let surface = |pos: glam::Vec3| self.world_environment
                         .impact_surface(glam::Vec2::new(pos.x, pos.y), map.impact_surface_at(pos.x, pos.y));

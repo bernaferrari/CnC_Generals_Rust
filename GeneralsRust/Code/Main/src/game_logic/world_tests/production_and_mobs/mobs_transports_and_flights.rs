@@ -2275,7 +2275,47 @@ fn neutron_missile_delivery_decal_clears_when_killed_before_impact() {
             .delivery_decal
             .is_empty()
     );
+    assert_eq!(logic.special_power_strikes.neutron_slow_death_spawned_total(), 0);
     assert_eq!(logic.radius_decal_update_reg.kills, 1);
+}
+
+#[test]
+fn neutron_missile_dive_moves_once_per_tick_and_hands_off_exactly_one_blast() {
+    use crate::game_logic::KindOf;
+    use generals_sim::combat::neutron_missile::NeutronMissileFlightPhase;
+    let mut logic = GameLogic::new();
+    ensure_test_player_for_team(&mut logic, Team::China);
+    let mut silo = crate::game_logic::ThingTemplate::new("TestSilo");
+    silo.add_kind_of(KindOf::Structure).set_health(5000.);
+    logic.templates.insert("TestSilo".into(), silo);
+    let launcher = logic.create_object("TestSilo", Team::China, Vec3::ZERO).unwrap();
+    let target = Vec3::new(200., 0., 0.);
+    let start = target + Vec3::Y * 500.;
+    let id = logic.execute_ocl_fire_weapon(
+        "SUPERWEAPON_NeutronMissile", launcher, start, target,
+    ).unwrap();
+    let (_, flight) = logic.objects.object_and_neutron_missile_flight_mut(id).unwrap();
+    flight.phase = NeutronMissileFlightPhase::AttackDive;
+    flight.reached_intermediate = true;
+    flight.no_turn_dist_left = 0.;
+    flight.is_armed = true;
+    flight.vel = -Vec3::Y * 8.;
+    let mut previous = start.y;
+    for tick in 100..165 {
+        logic.set_current_frame(tick);
+        logic.update_neutron_missile_flights().unwrap();
+        if logic.special_power_strikes.neutron_slow_death_spawned_total() > 0 {
+            break;
+        }
+        let guided = logic.host_object(id).unwrap().get_position();
+        assert!(guided.y < previous && previous - guided.y <= 10.01);
+        let mut effects = crate::game_logic::ScriptPresentationEffects::default();
+        logic.integrate_owned_physics_motion_with_effects(&mut effects).unwrap();
+        assert_eq!(logic.host_object(id).unwrap().get_position(), guided);
+        previous = guided.y;
+    }
+    logic.update_neutron_missile_flights().unwrap();
+    assert_eq!(logic.special_power_strikes.neutron_slow_death_spawned_total(), 1);
 }
 
 #[test]

@@ -100,6 +100,7 @@ impl GameLogic {
         let DamageEvent::Area {
             shooter_id,
             radius,
+            secondary_radius,
             damage_type,
             death_type,
             shooter_owner_player_id,
@@ -191,6 +192,7 @@ impl GameLogic {
             // no health effect while preserving DamageFX and object callbacks.
             let context = DamageHitContext::new(self.objects.get(shooter_id), None, *damage_type)
                 .with_damage_status(*damage_status_type)
+                .with_blast_offset(contact_pos - area.origin(), radius.max(*secondary_radius))
                 .with_shock_wave_force(shock)
                 .with_source_player_mask(source_player_mask);
             let result = self.apply_owned_damage_with_effects(
@@ -263,6 +265,7 @@ impl GameLogic {
             secondary_radius,
             shock_wave_amount,
             shock_wave_radius,
+            shooter_id,
             ..
         } = event
         else {
@@ -291,7 +294,8 @@ impl GameLogic {
                 let away = (o.get_position() - *position).with_y(0.);
                 let d = away.length();
                 (d >= inner && d < ring && d > 0.).then(|| {
-                    let strength = *shock_wave_amount * 0.35 * (1. - (d - inner) / (ring - inner));
+                    let strength = *shock_wave_amount * 0.35 * (1. - (d - inner) / (ring - inner))
+                        * self.blast_exposure(*position, ring, o, *shooter_id);
                     // Object.cpp:1811-1822 shape: outward push plus equal lift.
                     let push = away / d * strength;
                     (*id, push.with_y(push.length()))

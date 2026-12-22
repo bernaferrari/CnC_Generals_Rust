@@ -1022,7 +1022,7 @@ impl PresentationFrame {
                 panel.garrisoned_count = ro.garrisoned_units.len();
                 panel.under_construction = ro.under_construction;
                 panel.construction_percent = ro.construction_percent;
-                panel.applied_upgrades = ro.applied_upgrades.clone();
+                panel.applied_upgrades = ro.applied_upgrades.to_vec();
                 panel.upgrade_cameo_names.clone_from(ro.upgrade_cameo_names.as_ref());
                 panel.rally_point = ro.rally_point.map(|p| [p.x, p.y, p.z]);
                 panel.special_power_ready = ro.special_power_ready;
@@ -1085,7 +1085,7 @@ impl PresentationFrame {
         object: Option<&RenderableObject>,
     ) -> game_client::gui::control_bar::PresentationAvailabilityResidual {
         let applied = object
-            .map(|object| object.applied_upgrades.as_slice())
+            .map(|object| object.applied_upgrades.as_ref())
             .unwrap_or_default();
         let mut completed_upgrades = applied.to_vec();
         for name in &self.local_unlocked_sciences {
@@ -1334,7 +1334,7 @@ impl PresentationFrame {
                         ..Default::default()
                     },
                     availability: self.control_bar_object_availability(Some(object)),
-                    special_power_module_states: object.special_power_module_states.clone(),
+                    special_power_module_states: object.special_power_module_states.to_vec(),
                     special_power_ready: object.special_power_ready,
                     ignored_in_gui: Self::object_has_kind(
                         object,

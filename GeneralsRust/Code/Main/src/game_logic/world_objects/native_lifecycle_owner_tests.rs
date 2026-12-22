@@ -688,6 +688,38 @@ fn mounted_stock_scorpion_collects_authored_salvage_at_partition_contact() {
 }
 
 #[test]
+fn neutron_missile_height_die_delivers_once_at_snapped_ground_only_when_armed() {
+    use generals_sim::combat::neutron_missile::{NeutronMissileFlight, NeutronMissileFlightPhase};
+
+    for armed in [false, true] {
+        let start = Vec3::new(20., 130., 40.);
+        let target = Vec3::new(20., 4., 40.);
+        let (mut world, id) = authored(
+            "AltitudeStrike",
+            "Behavior = HeightDieUpdate HeightTag\nTargetHeight = 100\nInitialDelay = 0\nOnlyWhenMovingDown = Yes\nSnapToGroundOnDeath = Yes\nEnd",
+            30,
+            start,
+        );
+        world.host_object_mut(id).unwrap().ground_height = target.y;
+        let mut flight = NeutronMissileFlight::launch_at(start, target, None, 0, false);
+        flight.phase = NeutronMissileFlightPhase::AttackDive;
+        flight.is_armed = armed;
+        world.objects.replace_neutron_missile_flight(id, Some(flight));
+        world.frame = 40;
+        world.update_ai(&[id], 1. / 30.).unwrap();
+        assert_eq!(world.special_power_strikes.neutron_slow_death_spawned_total(), 0);
+        world.set_fixture_object_position(id, target + Vec3::Y * 97.);
+        world.frame += 1;
+        world.update_ai(&[id], 1. / 30.).unwrap();
+        world.update_neutron_missile_flights().unwrap();
+        assert_eq!(world.special_power_strikes.neutron_slow_death_spawned_total(), armed as u32);
+        if armed {
+            assert_eq!(world.special_power_strikes.neutron_slow_death_meta()[0].position, target);
+        }
+    }
+}
+
+#[test]
 fn authored_height_die_uses_its_own_clock_and_sample_through_ai() {
     let (mut world, id) = authored(
         "NativeAltitudeOwner",

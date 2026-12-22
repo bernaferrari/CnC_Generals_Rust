@@ -9,7 +9,7 @@ use glam::Vec3;
 
 /// Damage fraction that leaks past an intact building to a sheltered body.
 const BLAST_SHELTER: f32 = 0.35;
-/// Blasts wider than this wrap around single buildings.
+/// Broader waves wrap partially around buildings, never through mountains.
 const BLAST_WRAPS_RADIUS: f32 = 200.;
 
 /// Ground directions (x, z) of a structure's four sides, in `section_damage` order.
@@ -62,7 +62,7 @@ impl GameLogic {
         victim: &Object,
         shooter: ObjectId,
     ) -> f32 {
-        if !self.motion_rules.enhanced() || victim.is_kind_of(KindOf::Structure) {
+        if !self.motion_rules.enhanced() {
             return 1.;
         }
         let height = super::partition_geometry::max_height_above(victim.geometry_info());
@@ -75,18 +75,85 @@ impl GameLogic {
     ) -> f32 {
         let from = blast + Vec3::Y;
         let aim = root + Vec3::Y * (height * 0.5).clamp(0.5, 3.);
-        let clear = !self.separated_by_floor(blast, root)
-            && self.airflow_clear(from, aim, |id| {
-                Some(id) != victim_id
-                    && id != shooter
-                    && self.air_obstacle(id).is_none_or(|hull| !hull_contains(&hull, from))
-            });
-        if clear {
-            return 1.;
-        }
-        // Huge blasts wrap around a single building.
+        let shield = self.terrain_transmission(from, aim);
+        let clear = self.airflow_clear(from, aim, |id| {
+            Some(id) != victim_id && id != shooter
+                && self.air_obstacle(id).is_none_or(|hull| !hull_contains(&hull, from))
+        });
+        shield * Self::wall_transmission(radius, clear)
+    }
+
+    pub(crate) fn wall_transmission(radius: f32, clear: bool) -> f32 {
+        if clear { return 1.; }
         let wrap = (radius / BLAST_WRAPS_RADIUS).clamp(0., 1.);
-        BLAST_SHELTER + (1. - BLAST_SHELTER) * wrap * wrap
+        BLAST_SHELTER + 0.25 * wrap * wrap
+    }
+
+    /// Fraction of the impulse left after crossing the highest obstruction
+    /// above the source-to-receiver line. A steady slope is not a ridge.
+    pub(crate) fn ridge_transmission(from: Vec3, to: Vec3, height: impl Fn(Vec3) -> f32) -> f32 {
+        let delta = to - from;
+        let steps = (delta.with_y(0.).length() / 5.).ceil().clamp(1., 64.) as usize;
+        let mut peak = 0_f32;
+        for i in 1..steps {
+            let p = from + delta * (i as f32 / steps as f32);
+            peak = peak.max(height(p) - p.y);
+            if peak >= 30. { return 0.01; }
+        }
+        1. / (1. + peak * peak / 9.)
+    }
+
+    pub(crate) fn terrain_transmission(&self, from: Vec3, to: Vec3) -> f32 {
+        let terrain = crate::read_or_recover(self.world_services.terrain());
+        self.pressure_over_ground(terrain.geometry(), from, to)
+    }
+
+    /// Also used by the dust front with the renderer’s existing terrain loan.
+    pub(crate) fn pressure_over_ground(
+        &self, geometry: &generals_sim::terrain::TerrainGeometry<game_engine::common::ascii_string::AsciiString>,
+        from: Vec3, to: Vec3,
+    ) -> f32 {
+        let map = &geometry.height_map;
+        let has_ground = map.has_height_map();
+        let grid = &self.pathfinding_system.grid;
+        let floor = if grid.crosses_solid_span(geometry, from, to) { 0.12 } else { 1. };
+        floor * Self::ridge_transmission(from, to, |p| {
+            let ground = if has_ground { map.get_ground_height(p.x, p.z, None) } else { f32::NEG_INFINITY };
+            if grid.is_point_on_wall(p) { ground.max(grid.wall_height()) } else { ground }
+        })
+    }
+
+    /// Freeze cover before the first casualty. All victims of this wave
+    /// see the same walls, even when a nearer one is itself destroyed.
+    pub(in crate::game_logic) fn screen_pressure_wave(
+        &self, origin: Vec3, radius: f32, source: ObjectId,
+        objects: &[(ObjectId, bool)], hits: &mut [generals_sim::special_power_strikes::NeutronDamageHit],
+    ) {
+        if !self.motion_rules.enhanced() || !hits.iter().any(|h| h.damage > 0. || h.topple_speed > 0.) {
+            return;
+        }
+        let from = origin + Vec3::Y;
+        let hulls = self.collect_visible_shelter_hulls(objects.iter().filter_map(|&(id, _)| {
+            let hull = self.air_obstacle(id)?;
+            let reach = radius + hull.half.length();
+            (id != source && hull.center.distance_squared(from) <= reach * reach
+                && !hull_contains(&hull, from)).then_some(id)
+        }));
+        let terrain = crate::read_or_recover(self.world_services.terrain());
+        let geometry = terrain.geometry();
+        for hit in hits {
+            let Some(&(id, true)) = objects.get(hit.target_index) else { continue };
+            let Some(body) = self.objects.get(&id) else { continue };
+            if hit.damage <= 0. && body.topple_data.is_none() { continue; }
+            let height = super::partition_geometry::max_height_above(body.geometry_info());
+            let aim = body.get_position() + Vec3::Y * (height * 0.5).clamp(0.5, 3.);
+            let mut transmission = self.pressure_over_ground(geometry, from, aim);
+            if !body.is_kind_of(KindOf::Structure) {
+                transmission *= Self::wall_transmission(radius, hulls.airflow_clear(from, aim));
+            }
+            hit.damage *= transmission;
+            hit.topple_speed *= if transmission < 0.2 { 0. } else { transmission };
+        }
     }
 
     /// Optimized map trees have no Object or health pool. Their crown
@@ -321,6 +388,22 @@ End
 
     pub(crate) fn health(world: &GameLogic, id: ObjectId) -> f32 {
         world.objects[&id].health.current
+    }
+
+    #[test]
+    fn ridge_breaks_pressure_without_shielding_a_continuous_slope() {
+        let from = Vec3::Y;
+        let to = Vec3::new(100., 11., 0.);
+        let slope = |p: Vec3| 0.1 * p.x;
+        let strength = |bump| GameLogic::ridge_transmission(from, to, |p| {
+            slope(p) + if (40.0..60.0).contains(&p.x) { bump } else { 0. }
+        });
+        assert_eq!(strength(0.), 1.);
+        assert!(strength(4.) < 1. && strength(4.) > strength(12.));
+        assert!(strength(40.) < 0.02);
+        assert_eq!(GameLogic::ridge_transmission(from, to + Vec3::Y * 40., |p| {
+            slope(p) + if (40.0..60.0).contains(&p.x) { 10. } else { 0. }
+        }), 1.);
     }
 
     #[test]

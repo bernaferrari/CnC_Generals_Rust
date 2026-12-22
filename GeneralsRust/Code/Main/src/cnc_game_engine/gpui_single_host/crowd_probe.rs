@@ -397,12 +397,18 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str) -> String {
                             let Some(missile) = world.execute_ocl_fire_weapon_with_effects(
                                 "SUPERWEAPON_NeutronMissile", id, drop_at, target, effects,
                             ) else { return "crowd_rejected_nuke".into() };
+                            // An in-progress dive has already passed the launch loft.
+                            // Its elapsed clock uses wrapping frame arithmetic, including
+                            // when this probe starts before the end of the loft window.
+                            let launch = world.get_frame().wrapping_sub(
+                                generals_sim::combat::neutron_missile::NEUTRON_SPECIAL_SPEED_TIME_FRAMES + 1,
+                            );
                             let Some((_, flight)) = world.objects.object_and_neutron_missile_flight_mut(missile)
                             else { return "crowd_missing_flight".into() };
                             flight.phase = generals_sim::combat::neutron_missile::NeutronMissileFlightPhase::AttackDive;
                             flight.reached_intermediate = true;
                             flight.no_turn_dist_left = 0.;
-                            flight.launch_frame = 0;
+                            flight.launch_frame = launch;
                             flight.special_frames_left = 0;
                             flight.vel = -glam::Vec3::Y * 8.;
                             flight.is_armed = true;

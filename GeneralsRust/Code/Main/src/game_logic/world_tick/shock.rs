@@ -103,6 +103,7 @@ impl GameLogic {
         ground_heights.clear();
         {
             let projectiles = self.combat_system.get_projectiles();
+            let has_strike_flights = self.objects.has_neutron_missile_flights();
             let has_projectile_actors = !projectiles.is_empty()
                 && projectiles
                     .values()
@@ -126,6 +127,14 @@ impl GameLogic {
                 }
                 // The cargo delivery update already installs this plane's position.
                 if self.authored_paradrop_owns_motion(*id, o) {
+                    continue;
+                }
+                // Strike guidance already moved and collision-tested this missile.
+                // Integrating its reported velocity again can retire it before impact.
+                if has_strike_flights && self.objects.neutron_missile_flight(*id).is_some() && o.is_alive() {
+                    continue;
+                }
+                if o.retired_blast_shell() {
                     continue;
                 }
                 // The projectile phase advances the actor's owned flight.
@@ -417,7 +426,7 @@ impl GameLogic {
                     if let Some(terrain) = effects.terrain.as_deref_mut() {
                         let p = wreck.get_position().with_y(wreck.ground_height);
                         let radius = wreck.geometry_info().major_radius.clamp(3., 24.);
-                        terrain.add_scorch(p.to_array(), radius, (id.0 % 4) as i32);
+                        terrain.add_world_scorch(p, radius, (id.0 % 4) as i32);
                     }
                     continue;
                 }
@@ -789,7 +798,7 @@ impl GameLogic {
         let cpp_to_host = |v: Vec3| Vec3::new(v.x, v.z, v.y);
         let mut hits = 0u32;
         for (id, distance_squared) in candidates {
-            let (hit, shock) = {
+            let (hit, shock, offset) = {
                 let Some(obj) = self.objects.lookup(&id) else {
                     continue;
                 };
@@ -936,7 +945,7 @@ impl GameLogic {
                     hit.shock_wave_taper_off,
                 )
                 .map(cpp_to_host);
-                (hit, shock)
+                (hit, shock, victim_pos - impact)
             };
 
             let context = crate::game_logic::object::DamageHitContext::new_selected(
@@ -946,6 +955,7 @@ impl GameLogic {
                 native_rule,
             )
             .with_source_player_mask(hit.source_player_mask)
+            .with_blast_offset(offset, max_r)
             .with_shock_wave_force(shock);
             // C++ Weapon::dealDamageInternal completes each attemptDamage:
             // body callbacks -> scoreTheKill -> onDie -> fresh-source FX.

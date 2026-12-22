@@ -246,7 +246,8 @@ impl RenderableObject {
     pub(super) fn publish(data: RenderableObjectData, previous: Option<&Self>) -> Self {
         if let Some(old) = previous
             && old.id == data.id
-            && old.position.to_array().map(f32::to_bits) == data.position.to_array().map(f32::to_bits)
+            && old.position == data.position
+            && old.position.is_negative_bitmask() == data.position.is_negative_bitmask()
             && old.orientation.to_bits() == data.orientation.to_bits()
             && old.health_current == data.health_current
             && std::sync::Arc::ptr_eq(&old.path_waypoints, &data.path_waypoints)
@@ -821,7 +822,7 @@ pub struct RenderableObjectData {
     /// Exact parsed SpecialPower module states keyed by canonical template name.
     /// Command buttons must use these instead of the compatibility aggregate.
     #[serde(default)]
-    pub special_power_module_states: Vec<generals_presentation::SpecialPowerModulePresentationState>,
+    pub special_power_module_states: std::sync::Arc<[generals_presentation::SpecialPowerModulePresentationState]>,
     /// Special power full cooldown seconds residual.
     pub special_power_cooldown: f32,
     /// Special power remaining cooldown seconds residual.
@@ -829,7 +830,7 @@ pub struct RenderableObjectData {
     /// Host ObjectType residual (UI / command set feed).
     pub object_type: PresentationObjectType,
     /// Applied upgrade tags residual (capped, sorted).
-    pub applied_upgrades: Vec<String>,
+    pub applied_upgrades: std::sync::Arc<[String]>,
     /// C++ `ThingTemplate::m_upgradeCameoUpgradeNames` (`UpgradeCameo1..5`).
     #[serde(default)]
     pub upgrade_cameo_names: std::sync::Arc<[String; 5]>,

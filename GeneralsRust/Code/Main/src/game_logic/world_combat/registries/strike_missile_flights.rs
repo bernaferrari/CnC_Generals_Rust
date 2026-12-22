@@ -66,7 +66,7 @@ impl GameLogic {
         let mut destroy = Vec::new();
         let mut intermediate_hits = 0u32;
         for id in ids {
-            let (pos, producer, launcher, sphere, current_transform, launch_transform, launcher_missing, target) = {
+            let (pos, launcher, sphere, current_transform, launch_transform, launcher_missing, target) = {
                 let Some(o) = self.objects.get(&id) else {
                     continue;
                 };
@@ -80,7 +80,6 @@ impl GameLogic {
                 });
                 (
                     o.get_position(),
-                    o.producer_id,
                     launcher,
                     o.geometry_info().bounding_sphere_radius(),
                     o.get_transform_matrix(),
@@ -94,8 +93,6 @@ impl GameLogic {
             let (
                 mut grounded,
                 mut phase,
-                is_cruise,
-                producer,
                 launch_fx,
                 ignition_fx,
                 instance_jitter,
@@ -106,9 +103,7 @@ impl GameLogic {
                 let Some((o, data)) = self.objects.object_and_neutron_missile_flight_mut(id) else {
                     continue;
                 };
-                let producer = o.producer_id.or(producer);
                 let was_inter = data.reached_intermediate;
-                let is_cruise = data.is_cruise;
                 let tick = data.tick_world_with_rng(
                     pos,
                     self.frame,
@@ -163,8 +158,6 @@ impl GameLogic {
                 (
                     grounded,
                     phase,
-                    is_cruise,
-                    producer,
                     launch_fx,
                     ignition_fx,
                     instance_jitter,
@@ -269,102 +262,12 @@ impl GameLogic {
                 }
             }
             if grounded || matches!(phase, NeutronMissileFlightPhase::Dead) {
-                if let Some(o) = self.objects.get_mut(&id) {
-                    // C++ detonate hides the projectile drawable before kill.
-                    o.set_drawable_hidden(true);
-                }
-                // Impact residuals: neutron SlowDeath vs cruise MOAB detonation.
-                let (pos, team, producer) = self
-                    .objects
-                    .get(&id)
-                    .map(|o| (o.get_position(), o.team, o.producer_id.or(producer)))
-                    .unwrap_or((Vec3::ZERO, Team::Neutral, producer));
-                let source = producer.unwrap_or(id);
-                // C++ detonate() clears only the missile module's decal; the
-                // launcher never owns a second delivery decal.
-                if let Some(o) = self.objects.get_mut(&id) {
-                    if let Some(rd) = o.radius_decal_update.as_mut() {
-                        if !rd.delivery_decal.is_empty() {
-                            rd.kill_radius_decal();
-                            self.radius_decal_update_reg.record_kill(false);
-                        }
-                    }
-                }
-                if is_cruise {
-                    use crate::game_logic::combat::DamageType;
-                    use crate::game_logic::special_power_strikes::{
-                        CRUISE_MISSILE_DAMAGE, CRUISE_MISSILE_RADIUS, MOAB_FLAME_DAMAGE,
-                    };
-                    self.apply_fuel_air_radius_damage_with_effects(
-                        id,
-                        producer,
-                        team,
-                        pos,
-                        CRUISE_MISSILE_DAMAGE,
-                        CRUISE_MISSILE_RADIUS,
-                        DamageType::Explosive,
-                        presentation_effects,
-                    )?;
-                    self.apply_fuel_air_radius_damage_with_effects(
-                        id,
-                        producer,
-                        team,
-                        pos,
-                        MOAB_FLAME_DAMAGE,
-                        CRUISE_MISSILE_RADIUS,
-                        DamageType::Flame,
-                        presentation_effects,
-                    )?;
-                } else {
-                    {
-                        let (fx_arg_0, fx_arg_1, fx_arg_2, fx_arg_3, fx_arg_4) =
-                            (source, team, pos, self.frame, 0);
-                        #[cfg(feature = "game_client")]
-                        {
-                            let fx_operation_environment = self.observe_object_fx_environment();
-                            let player = self.local_player_id();
-                            let receiver = &mut self.special_power_strikes;
-                            Self::with_object_fx_services(
-                                &mut self.session_view,
-                                &mut self.queued_audio_events,
-                                player,
-                                self.world_services.shroud(),
-                                presentation_effects,
-                                &fx_operation_environment,
-                                self.world_services.terrain(),
-                                &self.pathfinding_system.grid,
-                                &self.logic_random,
-                                |view| {
-                                    receiver.spawn_neutron_slow_death_field_with_view(
-                                        fx_arg_0, fx_arg_1, fx_arg_2, fx_arg_3, fx_arg_4, view,
-                                    )
-                                },
-                            )
-                        }
-                        #[cfg(not(feature = "game_client"))]
-                        {
-                            self.special_power_strikes.spawn_neutron_slow_death_field(
-                                fx_arg_0, fx_arg_1, fx_arg_2, fx_arg_3, fx_arg_4,
-                            )
-                        }
-                    };
-                    // C++ SlowDeath detonation carries the impact sound (FXList
-                    // audio at the blast position) — the registry blob that also
-                    // queues it is suppressed for live delivery.
-                    self.queue_audio_event(
-                        crate::game_logic::AudioEventRequest::new(
-                            crate::game_logic::special_power_strikes::HostSuperweaponKind::NuclearMissile
-                                .impact_audio())
-                        .with_position(pos)
-                        .with_priority(200),
-                    );
-                }
+                self.detonate_strike_missile(id, presentation_effects)?;
                 if let Some(o) = self.objects.get_mut(&id) {
                     o.fire_create_object_die();
                 }
                 self.fire_owned_fx_list_die_with_effects(id, presentation_effects);
                 self.apply_pending_create_object_die_with_effects(id, presentation_effects)?;
-                self.neutron_missile_update_reg.record_ground();
                 destroy.push(id);
             }
         }
@@ -374,6 +277,104 @@ impl GameLogic {
         for id in destroy {
             let _ = self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
         }
+        Ok(())
+    }
+
+    /// HeightDie can reach the authored detonation altitude before flight
+    /// contacts terrain. Both paths consume the same armed payload exactly once.
+    /// Destruction by interception does not pass through either trigger.
+    pub(crate) fn detonate_strike_missile(
+        &mut self,
+        id: ObjectId,
+        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        let Some((o, flight)) = self.objects.object_and_neutron_missile_flight_mut(id) else {
+            return Ok(());
+        };
+        if !flight.is_armed || !o.is_alive() {
+            return Ok(());
+        }
+        flight.is_armed = false;
+        flight.phase = generals_sim::combat::neutron_missile::NeutronMissileFlightPhase::Dead;
+        let is_cruise = flight.is_cruise;
+        let (pos, team, producer) = (o.get_position(), o.team, o.producer_id);
+        let source = producer.unwrap_or(id);
+        o.set_drawable_hidden(true);
+        if let Some(rd) = o.radius_decal_update.as_mut()
+            && !rd.delivery_decal.is_empty()
+        {
+            rd.kill_radius_decal();
+            self.radius_decal_update_reg.record_kill(false);
+        }
+        if is_cruise {
+            use crate::game_logic::combat::DamageType;
+            use crate::game_logic::special_power_strikes::{
+                CRUISE_MISSILE_DAMAGE, CRUISE_MISSILE_RADIUS, MOAB_FLAME_DAMAGE,
+            };
+            self.apply_fuel_air_radius_damage_with_effects(
+                id,
+                producer,
+                team,
+                pos,
+                CRUISE_MISSILE_DAMAGE,
+                CRUISE_MISSILE_RADIUS,
+                DamageType::Explosive,
+                presentation_effects,
+            )?;
+            self.apply_fuel_air_radius_damage_with_effects(
+                id,
+                producer,
+                team,
+                pos,
+                MOAB_FLAME_DAMAGE,
+                CRUISE_MISSILE_RADIUS,
+                DamageType::Flame,
+                presentation_effects,
+            )?;
+        } else {
+            {
+                let frame = self.frame;
+                #[cfg(feature = "game_client")]
+                {
+                    let fx_operation_environment = self.observe_object_fx_environment();
+                    let player = self.local_player_id();
+                    let receiver = &mut self.special_power_strikes;
+                    Self::with_object_fx_services(
+                        &mut self.session_view,
+                        &mut self.queued_audio_events,
+                        player,
+                        self.world_services.shroud(),
+                        presentation_effects,
+                        &fx_operation_environment,
+                        self.world_services.terrain(),
+                        &self.pathfinding_system.grid,
+                        &self.logic_random,
+                        |view| {
+                            receiver.spawn_neutron_slow_death_field_with_view(
+                                source, team, pos, frame, 0, view,
+                            )
+                        },
+                    )
+                }
+                #[cfg(not(feature = "game_client"))]
+                {
+                    self.special_power_strikes.spawn_neutron_slow_death_field(
+                        source, team, pos, frame, 0,
+                    )
+                }
+            };
+            // C++ SlowDeath detonation carries the impact sound (FXList
+            // audio at the blast position) — the registry blob that also
+            // queues it is suppressed for live delivery.
+            self.queue_audio_event(
+                crate::game_logic::AudioEventRequest::new(
+                    crate::game_logic::special_power_strikes::HostSuperweaponKind::NuclearMissile
+                        .impact_audio())
+                .with_position(pos)
+                .with_priority(200),
+            );
+        }
+        self.neutron_missile_update_reg.record_ground();
         Ok(())
     }
 

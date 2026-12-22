@@ -284,6 +284,25 @@ mod tests {
     use crate::presentation_frame::FrameObjects;
     use glam::Vec3;
 
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn nuclear_burst_is_observed_from_the_field_without_consuming_it() {
+        let mut logic = GameLogic::new();
+        let id = logic.special_power_strikes.spawn_neutron_slow_death_field_with_dispatch(
+            crate::game_logic::ObjectId(1), Team::USA, Vec3::new(20., 9., 40.),
+            0, 0, &mut |_, _, _, _, _, _| false,
+        );
+        let first = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        let again = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        assert_eq!(first.nuclear_bursts, again.nuclear_bursts);
+        assert_eq!(first.nuclear_bursts.len(), 1);
+        let burst = first.nuclear_bursts[0];
+        assert_eq!(burst.center, Vec3::new(20., 40., 9.));
+        assert_eq!(burst.id, id);
+        assert_eq!(burst.elapsed_ticks, 0);
+        assert_eq!(burst.lifetime_ticks, 105);
+    }
+
     fn crowd() -> Arc<PresentationFrame> {
         let mut logic = GameLogic::new();
         let mut template = ThingTemplate::new("WorkerTank");

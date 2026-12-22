@@ -296,6 +296,18 @@ impl GameLogic {
             after_damage_fx,
             effects,
         );
+        // Only the lethal transition owns a fling. Living shock recipients
+        // still use the ordinary force accumulator. Scripted kills have no
+        // physical impact and simultaneous fields resolve their own sum.
+        if destroyed && hp_lost > 0. && self.motion_rules.enhanced() && !context.is_kill()
+            && let Some(load) = context.blast.load(damage_type, damage, context.shock_wave_force(), || {
+                source_id.and_then(|id| self.objects.get(&id))
+                    .map_or(glam::Vec3::ZERO, |o| victim_position - o.get_position())
+            })
+            && let Some(body) = self.objects.get_mut(&victim_id)
+        {
+            load.resolve(body);
+        }
         Ok(Some(OwnedDamageResult {
             destroyed,
             hp_lost,

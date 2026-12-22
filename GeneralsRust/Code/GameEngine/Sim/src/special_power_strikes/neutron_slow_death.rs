@@ -16,6 +16,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub const NEUTRON_PEAK_DAMAGE: f32 = 3500.;
+pub const NEUTRON_PEAK_PUSH: f32 = 4.;
 pub const NEUTRON_LOGIC_FPS: f32 = 30.0;
 pub const NEUTRON_SCORCH_MARK_SIZE: f32 = 320.0;
 pub const NEUTRON_DESTRUCTION_DELAY_MS: u32 = 3501;
@@ -135,10 +137,10 @@ pub fn retail_neutron_blasts() -> [NeutronBlastInfo; 9] {
             scorch_delay_frames: ms_to_frames_real(500),
             inner_radius: 60.0,
             outer_radius: 210.0,
-            max_damage: 3500.0,
+            max_damage: NEUTRON_PEAK_DAMAGE,
             min_damage: 300.0,
             topple_speed: 0.35,
-            push_force: 4.0,
+            push_force: NEUTRON_PEAK_PUSH,
         },
         // Scorch-only rings (delay 999999 = skip damage wave).
         NeutronBlastInfo {
@@ -255,6 +257,25 @@ impl HostNeutronMissileSlowDeathData {
             .saturating_add(ms_to_frames(NEUTRON_DESTRUCTION_DELAY_MS))
     }
 
+    fn blast_due(&self, index: usize, wave: &NeutronBlastInfo, elapsed: f32) -> bool {
+        !self.completed_blasts[index]
+            && elapsed > wave.delay_frames
+            && wave.delay_frames < ms_to_frames_real(900_000)
+    }
+
+    fn scorch_due(&self, index: usize, wave: &NeutronBlastInfo, elapsed: f32) -> bool {
+        !self.completed_scorch[index] && elapsed > wave.scorch_delay_frames
+    }
+
+    /// Only blast and scorch steps read object positions. Radiation and
+    /// retirement still run on their own frames, even with no targets.
+    pub fn needs_targets(&self, current_frame: u32) -> bool {
+        let elapsed = current_frame.saturating_sub(self.activation_frame) as f32;
+        self.is_active() && retail_neutron_blasts().iter().enumerate().any(|(i, wave)| {
+            wave.enabled && (self.blast_due(i, wave, elapsed) || self.scorch_due(i, wave, elapsed))
+        })
+    }
+
     /// C++ SlowDeath MIDPOINT OCL residual (OCL_NukeRadiationField).
     pub fn take_radiation_ocl_request(&mut self, current_frame: u32) -> bool {
         if !self.is_active() || self.radiation_ocl_spawned || self.done {
@@ -318,10 +339,7 @@ pub fn plan_neutron_frame(
             continue;
         }
         // Damage / topple wave
-        if !state.completed_blasts[i]
-            && (elapsed as f32) > info.delay_frames
-            && info.delay_frames < ms_to_frames_real(900_000)
-        {
+        if state.blast_due(i, info, elapsed as f32) {
             state.completed_blasts[i] = true;
             for (idx, &(ox, oy, oz)) in object_xyz.iter().enumerate() {
                 let dx = ox - epicenter.0;
@@ -361,7 +379,7 @@ pub fn plan_neutron_frame(
             }
         }
         // Scorch / burned wave
-        if !state.completed_scorch[i] && (elapsed as f32) > info.scorch_delay_frames {
+        if state.scorch_due(i, info, elapsed as f32) {
             state.completed_scorch[i] = true;
             state.scorch_waves = state.scorch_waves.saturating_add(1);
             for (idx, &(ox, _oy, oz)) in object_xyz.iter().enumerate() {
@@ -393,6 +411,28 @@ pub fn plan_neutron_frame(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sparse_target_sampling_preserves_the_full_schedule() {
+        let mut baseline = HostNeutronMissileSlowDeathData::begin(24);
+        let mut sparse = baseline.clone();
+        let at = (20., 3., 0.);
+        let world = [at, (170., 5., 0.), (800., 20., 0.)];
+        let mut reads = 0;
+        for tick in 24..=baseline.destruction_frame() {
+            let sample = if sparse.needs_targets(tick) {
+                reads += 1;
+                &world[..]
+            } else {
+                &[]
+            };
+            let (all, scorch, done) = plan_neutron_frame(&mut baseline, tick, at, &world);
+            let (hits, mark, end) = plan_neutron_frame(&mut sparse, tick, at, sample);
+            assert_eq!((all.len(), scorch, done), (hits.len(), mark, end));
+            assert_eq!(baseline, sparse);
+        }
+        assert!((1..=15).contains(&reads));
+    }
 
     #[test]
     fn radiation_ocl_midpoint_once() {

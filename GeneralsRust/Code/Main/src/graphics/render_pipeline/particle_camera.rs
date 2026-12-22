@@ -12,8 +12,21 @@ pub struct NativeParticleFrame {
 }
 
 impl NativeParticleFrame {
-    /// A quiet landing zone may have no authored particle systems at all.
-    pub(crate) fn for_downwash(
+    pub(crate) fn add_nuclear_bursts(
+        &mut self,
+        scene: &crate::presentation_frame::PresentationFrame,
+        lag: f32,
+        gentle: bool,
+        floor: impl Fn(Vec3, Vec3) -> (f32, f32),
+    ) {
+        self.scene.add_nuclear_bursts(
+            self.mirror.as_mut(), &scene.nuclear_bursts, lag,
+            scene.world_env.terrain_motion.wind(), gentle, floor,
+        );
+    }
+
+    /// Environment effects can be present even without authored emitters.
+    pub(crate) fn for_environment(
         view: Mat4, projection: Mat4, position: Vec3, time: f32, min_height: f32,
     ) -> Option<Self> {
         let camera = ParticleCamera::capture(view, projection, position, time, min_height)?;
@@ -224,7 +237,7 @@ mod tests {
     fn collapse_dust_is_bounded_by_sprite_preferences() {
         use game_client::effects::particle_renderer::CollapseDust;
         let frame = |original: bool, gentle: bool| {
-            let mut camera = NativeParticleFrame::for_downwash(
+            let mut camera = NativeParticleFrame::for_environment(
                 Mat4::look_at_rh(Vec3::new(0., -90., 60.), Vec3::ZERO, Vec3::Z),
                 Mat4::perspective_rh(0.8, 1.6, 10., 12_000.),
                 Vec3::ZERO,

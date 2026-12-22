@@ -724,6 +724,10 @@ pub(crate) trait NativeTerrainEffects {
     fn add_water_velocity(&mut self, x: f32, y: f32, velocity: f32, preferred_height: f32);
     #[cfg(feature = "game_client")]
     fn finish_impacts(&mut self, _output: &mut Vec<game_client::terrain::ScorchMark>) {}
+    /// World simulation uses Y up. The terrain receiver uses map XY and height.
+    fn add_world_scorch(&mut self, p: glam::Vec3, radius: f32, kind: i32) {
+        self.add_scorch([p.x, p.z, p.y], radius, kind);
+    }
     fn add_scorch(&mut self, location: [f32; 3], radius: f32, kind: i32);
     fn accepted_height(&mut self, change: generals_sim::terrain::TerrainHeightChange);
     fn water_state(&mut self, state: &generals_sim::terrain::WaterGridState);

@@ -545,7 +545,13 @@ impl WorldEnvironment {
             let energy = blast_energy(mark.radius) * blast::coverage(self.overlap.neighbors(pulse));
             let from = glam::Vec3::new(x, mark.location[2], y);
             let shelters = &self.travel.shelters;
-            let reaches = |p| world.is_none_or(|w| reaches_cell(w, shelters, None, from, target, p));
+            let reaches = |p: Vec2| world.is_none_or(|w| {
+                reaches_cell(w, shelters, None, from, target, p) && (mark.radius < 10. || {
+                    let mut to = glam::Vec3::new(p.x, from.y, p.y);
+                    to.y = w.terrain_height_at(to).unwrap_or(from.y);
+                    w.terrain_transmission(from + glam::Vec3::Y, to + glam::Vec3::Y) >= 0.25
+                })
+            });
             self.field.deposit(target, at, mark.radius * 1.25, SurfaceEffect::Blast(energy), reaches);
             let height = if target == Receiver::Terrain {
                 0.

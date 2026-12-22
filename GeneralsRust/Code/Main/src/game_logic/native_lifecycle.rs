@@ -697,6 +697,11 @@ impl GameLogic {
                     return Ok(());
                 }
             }
+            // HeightDie may snap a guided strike to ground before the next
+            // flight update. Deliver from the snapped pose before killing it.
+            if self.objects.neutron_missile_flight(id).is_some() {
+                self.detonate_strike_missile(id, effects)?;
+            }
             self.apply_owned_kill_with_effects(
                 id,
                 super::combat::DamageType::Unresistable,

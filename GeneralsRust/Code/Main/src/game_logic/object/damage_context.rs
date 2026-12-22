@@ -68,6 +68,7 @@ pub(crate) struct DamageHitContext<'a> {
     // Area impacts carry their computed shared DamageInfo shock force through
     // the synchronous HiveStructureBody forwarding stack.
     shock_wave_force: Option<glam::Vec3>,
+    pub(in crate::game_logic) blast: super::blast::BlastContact,
     neutral_player_id: Option<u32>,
     incoming_history: LastDamageSourceObservation,
     previous_history: LastDamageSourceObservation,
@@ -81,6 +82,7 @@ impl<'a> DamageHitContext<'a> {
             kill: false,
             healing_entry: false,
             shock_wave_force: None,
+            blast: Default::default(),
             source_player_mask: 0,
             neutral_player_id: None,
             incoming_history: LastDamageSourceObservation::observe(source),
@@ -145,6 +147,15 @@ impl<'a> DamageHitContext<'a> {
     pub(crate) fn with_neutral_player_id(mut self, id: Option<u32>) -> Self {
         self.neutral_player_id = id;
         self
+    }
+
+    pub(in crate::game_logic) fn with_blast_offset(mut self, offset: glam::Vec3, radius: f32) -> Self {
+        self.blast = super::blast::BlastContact::Radial { offset, radius };
+        self
+    }
+
+    pub(in crate::game_logic) fn combined_blast() -> Self {
+        Self { blast: super::blast::BlastContact::Combined, ..Self::default() }
     }
 
     pub(crate) fn with_shock_wave_force(mut self, force: Option<glam::Vec3>) -> Self {
@@ -216,7 +227,7 @@ impl<'a> DamageHitContext<'a> {
         self.topple_interpreter
     }
 
-    pub(super) fn is_kill(&self) -> bool {
+    pub(in crate::game_logic) fn is_kill(&self) -> bool {
         self.kill
     }
 

@@ -804,7 +804,7 @@ impl CnCGameEngine {
                     disguise_as_team: o.disguise_as_team.map(|t| t.get_name().to_owned()),
                     kind_names,
                     special_power_ready: o.special_power_ready,
-                    special_power_module_states: o.special_power_module_states.clone(),
+                    special_power_module_states: o.special_power_module_states.to_vec(),
                     airborne_target: o.airborne_target
                         || o.kind_of.iter().any(|k| k.name() == "Aircraft"),
                     shroud_status: presentation_shroud_status(o.fow_visibility),
@@ -1206,7 +1206,7 @@ fn update_catalog_entry_in_place(
         &entry.special_power_module_states,
         &o.special_power_module_states,
     ) {
-        entry.special_power_module_states = o.special_power_module_states.clone();
+        entry.special_power_module_states = o.special_power_module_states.to_vec();
     }
     entry.airborne_target =
         o.airborne_target || o.kind_of.iter().any(|k| k.name() == "Aircraft");
