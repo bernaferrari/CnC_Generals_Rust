@@ -11,7 +11,7 @@ impl GeneralsGpuiHostView {
     // HUD children can consume a press before it reaches the battlefield.
     // Acquire the real world in capture phase for production, orders, saves
     // and pause. Hover alone never fences a simulation step.
-    fn acquire_command_world(&mut self) -> bool {
+    pub(super) fn acquire_command_world(&mut self) -> bool {
         if let Some(engine) = self.engine.as_mut()
             && engine.sim_worker_owns_scene
             && let Err(error) = engine.sync_sim_worker()

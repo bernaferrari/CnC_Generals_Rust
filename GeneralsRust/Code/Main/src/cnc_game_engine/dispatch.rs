@@ -1308,9 +1308,8 @@ impl CnCGameEngine {
         let view = &self.game_logic.session_view;
         let (camera, target) = (&view.camera, view.target);
         #[cfg(feature = "game_client")]
-        let (camera, target) = self.last_tick_meta.as_ref()
-            .filter(|meta| self.sim_worker_owns_scene && meta.epoch == self.host_direct_visual_world_epoch)
-            .and_then(|meta| meta.draw_view.as_ref())
+        let (camera, target) = self.sim_worker.as_ref()
+            .and_then(|worker| worker.borrowed_view.as_ref())
             .map_or((camera, target), |draw| (&draw.camera, draw.target));
         let eye = camera.camera_position;
 

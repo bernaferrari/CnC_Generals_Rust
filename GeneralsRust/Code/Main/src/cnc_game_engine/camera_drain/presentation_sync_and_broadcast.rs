@@ -1030,7 +1030,7 @@ impl CnCGameEngine {
             client_frame: self.game_client.get_frame(),
         };
         let native_mode = self.receiving_menu_world_facts().game_mode;
-        let begin_result = if let Some(meta) = tick_meta.as_deref().filter(|m| m.draw_view.is_some()) {
+        let begin_result = if let Some(meta) = tick_meta.as_deref().filter(|m| m.has_render_snapshot()) {
             let mut world = SnapshotClientWorld {
                 meta,
                 pres: self.last_presentation_frame.as_deref(),

@@ -27,8 +27,7 @@ impl DrawTerrain {
     }
 }
 
-/// Detached snapshot of `DrawView` fields published with each tick so the
-/// decoupled renderer never borrows `GameLogic::session_view`.
+/// Host view frozen when the simulation takes ownership of the scene.
 #[derive(Debug, Clone)]
 pub(in crate::cnc_game_engine) struct DrawViewSnapshot {
     pub camera: crate::presentation_frame::camera::SessionCamera,

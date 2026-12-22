@@ -204,6 +204,8 @@ pub(in crate::cnc_game_engine) struct SimWorker {
     placeholder: Option<SimPublishPayload>,
     #[cfg(feature = "game_client")]
     scene_placeholder: Option<SimScenePayload>,
+    #[cfg(feature = "game_client")]
+    pub(super) borrowed_view: Option<super::native_frame_receiver::DrawViewSnapshot>,
     in_flight: bool,
     pub(super) completed_ticks: u64,
     handle: Option<JoinHandle<()>>,
@@ -619,6 +621,8 @@ impl SimWorker {
             placeholder: None,
             #[cfg(feature = "game_client")]
             scene_placeholder: None,
+            #[cfg(feature = "game_client")]
+            borrowed_view: None,
             in_flight: false,
             completed_ticks: 0,
             handle: Some(handle),
@@ -788,6 +792,7 @@ impl super::CnCGameEngine {
                 };
                 if let Some(worker) = self.sim_worker.as_mut() {
                     worker.store_placeholder(placeholder);
+                    worker.borrowed_view = None;
                     worker.store_scene_placeholder(scene_placeholder);
                     worker.completed_ticks += job.deferred.len() as u64
                         + u64::from(matches!(outcome.status, SimTickStatus::Completed { .. }));
@@ -1116,6 +1121,12 @@ impl super::CnCGameEngine {
             .sim_worker
             .as_mut()
             .expect("SimWorker initialized above");
+        // Input can move the camera after publication, even between two
+        // displays of the same tick. Freeze it only when ownership leaves
+        // the host, and resume using the live view on return.
+        worker.borrowed_view = Some(super::native_frame_receiver::DrawViewSnapshot::from_session_view(
+            &self.game_logic.session_view,
+        ));
         let mut payload = worker.take_placeholder();
         let scene_placeholder = worker.take_scene_placeholder(&self.graphics_system);
         std::mem::swap(&mut self.game_logic, &mut payload.game_logic);

@@ -47,6 +47,21 @@ class GpuTimingTest(unittest.TestCase):
         self.assertEqual(len(build_budget_table(summary)), 1)
 
 
+class CameraDragTest(unittest.TestCase):
+    def test_worker_must_display_the_drag_between_simulation_ticks(self):
+        from sample_world_presentation import camera_motion, check_drag_motion
+
+        def measure(xs):
+            return camera_motion([(frame, (x, 0., 1.)) for frame, x in enumerate(xs)])
+
+        self.assertIsNone(check_drag_motion(measure(range(15)), True))
+        self.assertIsNone(check_drag_motion(measure([0, 0, 1, 1, 2, 2, 3]), True))
+        stalled = measure([0, 1] + [1] * 12 + [2, 3])
+        with self.assertRaisesRegex(RuntimeError, "stalled"):
+            check_drag_motion(stalled, True)
+        self.assertIsNotNone(check_drag_motion(stalled, False))
+
+
 class BattleWindowTest(unittest.TestCase):
     def measure(self, seconds, ticks=(24, 25, 26), hidden_at=None, require_visible=False):
         frames = [dict(state="battle", logic_frame=t, windowed_presented_frames=i,

@@ -1094,7 +1094,7 @@ impl CnCGameEngine {
                 && self
                     .last_tick_meta
                     .as_ref()
-                    .is_some_and(|m| m.epoch == self.host_direct_visual_world_epoch && m.draw_view.is_some())
+                    .is_some_and(|m| m.epoch == self.host_direct_visual_world_epoch && m.has_render_snapshot())
                 && !self.last_presentation_frame.as_ref().is_none_or(|p| p.fow_shell_bypass)
                 && self.replay_seek_target.is_none()
                 && self.golden_capture.is_none()

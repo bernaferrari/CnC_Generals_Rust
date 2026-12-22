@@ -176,6 +176,19 @@ def camera_motion(positions):
     }
 
 
+def check_drag_motion(motion, require_worker):
+    """A changing target alone can hide a stale displayed view between ticks."""
+    if not motion or motion["max_step"] == 0:
+        raise RuntimeError("No measured pan. Check debug pointer support and camera settings.")
+    if motion["longest_repeat_run"] >= 5:
+        # Isolated repeats around a direction reversal can be normal. A
+        # stationary median during this continuous gesture is a regression.
+        if require_worker and motion["median_step"] == 0:
+            raise RuntimeError("Camera stalled for most of the worker drag")
+        return "Camera stopped for five or more consecutive frames. Check drag capture."
+    return None
+
+
 def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=False, limit=60, end_tick=None, require_visible=False):
     deadline = time.monotonic() + 90 + warmup / 30
     first = None
@@ -749,11 +762,9 @@ def run_once(args):
                     report["nuclear_crowd"] = args.nuclear_crowd or args.extreme_crowd
                 report["blades_disabled_requested"] = args.no_blades
                 if args.pan:
-                    motion = report["displayed_camera_motion"]
-                    if not motion or motion["max_step"] == 0:
-                        raise RuntimeError("No measured pan. Check debug pointer support and camera settings.")
-                    if motion["longest_repeat_run"] >= 5:
-                        report["pan_warning"] = "Camera stopped for five or more consecutive frames. Check drag capture."
+                    warning = check_drag_motion(report["displayed_camera_motion"], args.require_worker)
+                    if warning:
+                        report["pan_warning"] = warning
                     report["order"] = "gpui_pointer right drag"
                 report["direct"] = args.direct
                 report["scene"] = args.scene or "Menu"

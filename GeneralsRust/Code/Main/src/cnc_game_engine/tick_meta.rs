@@ -52,14 +52,21 @@ pub(in crate::cnc_game_engine) struct PublishedTickMeta {
     #[cfg(feature = "game_client")]
     pub drawable_policy: game_client::core::game_client::ReceivingDrawablePolicy,
     #[cfg(feature = "game_client")]
-    pub draw_view: Option<super::native_frame_receiver::DrawViewSnapshot>,
-    #[cfg(feature = "game_client")]
     pub terrain_logic: Arc<std::sync::RwLock<gamelogic::terrain::TerrainLogic>>,
     #[cfg(feature = "game_client")]
     pub particle_grid: Option<Arc<crate::game_logic::pathfinding::PathfindingGrid>>,
     #[cfg(feature = "game_client")]
     pub waypoint_paths_selected:
         Vec<crate::presentation_frame::waypoint_overlay::WaypointOverlayPath>,
+}
+
+#[cfg(feature = "game_client")]
+impl PublishedTickMeta {
+    pub(super) fn has_render_snapshot(&self) -> bool {
+        // The grid and waypoint paths are captured together, including
+        // for maps with an empty grid and no selected waypoints.
+        self.particle_grid.is_some()
+    }
 }
 
 /// Standalone metadata capture callable from either the main thread or `SimWorker`.
@@ -146,21 +153,18 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
     let radar_owner_identity = logic.radar().owner_identity();
 
     #[cfg(feature = "game_client")]
-    let (draw_view, particle_grid, waypoint_paths_selected) = if include_decoupled_render_snapshots {
+    let (particle_grid, waypoint_paths_selected) = if include_decoupled_render_snapshots {
         // Reuse the cached `Arc<PathfindingGrid>` unless its wall count changed
         // (avoids cloning the entire grid every tick while SimWorker overlaps render).
         let grid = cached_particle_grid
             .filter(|g| g.wall_piece_count() == logic.pathfinding_system.grid.wall_piece_count())
             .unwrap_or_else(|| Arc::new(logic.pathfinding_system.grid.clone()));
         (
-            Some(super::native_frame_receiver::DrawViewSnapshot::from_session_view(
-                &logic.session_view,
-            )),
             Some(grid),
             crate::presentation_frame::waypoint_overlay::capture(logic, true, None),
         )
     } else {
-        (None, None, Vec::new())
+        (None, Vec::new())
     };
     #[cfg(not(feature = "game_client"))]
     let _ = include_decoupled_render_snapshots;
@@ -187,8 +191,6 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
         visual_time,
         #[cfg(feature = "game_client")]
         drawable_policy,
-        #[cfg(feature = "game_client")]
-        draw_view,
         #[cfg(feature = "game_client")]
         terrain_logic: Arc::clone(logic.world_services.terrain()),
         #[cfg(feature = "game_client")]

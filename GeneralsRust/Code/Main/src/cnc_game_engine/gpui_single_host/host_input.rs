@@ -207,6 +207,9 @@ impl GeneralsGpuiHostView {
     }
 
     pub(super) fn navigate(&mut self, navigation: Navigation) {
+        if !self.acquire_command_world() {
+            return;
+        }
         let Some(engine) = self.engine.as_mut() else { return };
         match navigation {
             Navigation::Pan(x, y) if x.is_finite() && y.is_finite() && (x != 0. || y != 0.) => {

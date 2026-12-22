@@ -573,6 +573,13 @@ impl CnCGameEngine {
     }
 
     pub(super) fn apply_cursor_position(&mut self, x: f32, y: f32) -> Result<(), String> {
+        // A captured gesture can change the view or issue a placement. The
+        // passive hover path must never wait for a logic tick.
+        if self.sim_worker_owns_scene && (self.is_rmb_scrolling || self.is_mmb_rotating
+            || self.is_dragging || self.pending_structure_placement.is_some())
+        {
+            self.sync_sim_worker()?;
+        }
         let scale = self.window.scale_factor().max(0.0001) as f32;
         let logical_x = x / scale;
         let logical_y = y / scale;

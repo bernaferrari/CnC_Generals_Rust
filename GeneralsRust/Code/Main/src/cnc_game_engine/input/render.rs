@@ -183,11 +183,10 @@ impl CnCGameEngine {
         let decoupled_meta = self
             .last_tick_meta
             .clone()
-            .filter(|meta| meta.epoch == self.host_direct_visual_world_epoch && meta.draw_view.is_some());
+            .filter(|meta| meta.epoch == self.host_direct_visual_world_epoch && meta.has_render_snapshot());
         #[cfg(feature = "game_client")]
-        let mut decoupled_view = decoupled_meta
-            .as_deref()
-            .and_then(|meta| meta.draw_view.clone());
+        let mut decoupled_view = self.sim_worker.as_ref()
+            .and_then(|worker| worker.borrowed_view.clone());
         #[cfg(feature = "game_client")]
         if !self.sim_worker_owns_scene {
             let waypoints = self.game_client.in_game_ui_subsystem()
