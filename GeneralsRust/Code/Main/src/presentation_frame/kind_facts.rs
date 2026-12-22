@@ -74,6 +74,43 @@ impl SnapshotLists {
         Arc::clone(old)
     }
 
+    pub(super) fn upgrades_match(
+        current: &std::collections::HashSet<String>,
+        old: &[String],
+    ) -> bool {
+        if current.is_empty() {
+            return old.is_empty();
+        }
+        // Only claim a match when the visible slice holds the full set so a
+        // truncated list can never hide a newly inserted name sorting earlier.
+        current.len() == old.len() && old.iter().all(|name| current.contains(name))
+    }
+
+    pub(super) fn path_matches(
+        old: &[Vec3],
+        points: impl Iterator<Item = Vec3>,
+    ) -> bool {
+        let mut idx = 0usize;
+        for point in points.take(16) {
+            let Some(prev) = old.get(idx) else {
+                return false;
+            };
+            if prev.to_array().map(f32::to_bits) != point.to_array().map(f32::to_bits) {
+                return false;
+            }
+            idx += 1;
+        }
+        idx == old.len()
+    }
+
+    pub(super) fn retain_path_row(&mut self, row: usize, existing: &Arc<[Vec3]>) {
+        if row == self.paths.len() {
+            self.paths.push(Arc::clone(existing));
+        } else if !Arc::ptr_eq(&self.paths[row], existing) {
+            self.paths[row] = Arc::clone(existing);
+        }
+    }
+
     pub(super) fn finish(&mut self, count: usize) {
         self.paths.truncate(count);
         if self.kinds.len() > 512 {

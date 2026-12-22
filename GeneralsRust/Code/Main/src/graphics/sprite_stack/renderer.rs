@@ -455,6 +455,7 @@ pub struct SpriteStackGpu {
     opaque_pipeline: Arc<wgpu::RenderPipeline>,
     translucent_pipeline: Arc<wgpu::RenderPipeline>,
     scene_buffer: Arc<wgpu::Buffer>,
+    last_scene_uniform_bytes: Option<[u8; std::mem::size_of::<CameraAndLightUniform>()]>,
     scene_bg: Arc<wgpu::BindGroup>,
     strip_bgl: wgpu::BindGroupLayout,
     nearest_sampler: wgpu::Sampler,
@@ -570,6 +571,7 @@ impl SpriteStackGpu {
             opaque_pipeline,
             translucent_pipeline,
             scene_buffer,
+            last_scene_uniform_bytes: None,
             scene_bg,
             strip_bgl,
             nearest_sampler,
@@ -763,7 +765,18 @@ impl SpriteStackGpu {
             sun_color: [sun_color.x, sun_color.y, sun_color.z, 1.0],
             ambient_color: [ambient_color.x, ambient_color.y, ambient_color.z, 1.0],
         };
-        queue.write_buffer(self.scene_buffer.as_ref(), 0, bytemuck::bytes_of(&uniform));
+        let uniform_bytes = bytemuck::bytes_of(&uniform);
+        if self
+            .last_scene_uniform_bytes
+            .as_ref()
+            .map(|b| b.as_slice())
+            != Some(uniform_bytes)
+        {
+            queue.write_buffer(self.scene_buffer.as_ref(), 0, uniform_bytes);
+            let mut copy = [0u8; std::mem::size_of::<CameraAndLightUniform>()];
+            copy.copy_from_slice(uniform_bytes);
+            self.last_scene_uniform_bytes = Some(copy);
+        }
 
         let needed = self.flat_instances.len();
         if self.instance_buffer.is_none() || needed > self.instance_capacity {

@@ -255,9 +255,18 @@ impl RenderableObject {
             && a.native_pose() == b.native_pose()
             && *old.data == data
         {
-            return Self { data: old.data.clone(), status_tint: [0.0; 3] };
+            return Self::reuse_unchanged(old);
         }
         Self::from(data)
+    }
+
+    pub(super) fn reuse_unchanged(old: &Self) -> Self {
+        Self { data: old.data.clone(), status_tint: [0.0; 3] }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn shares_payload_with(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.data, &other.data)
     }
 }
 
