@@ -135,6 +135,28 @@ class BattleWindowTest(unittest.TestCase):
 
 
 class MatchedBuildTest(unittest.TestCase):
+    def test_late_status_suffix_can_only_supply_the_exact_final_tick(self):
+        from sample_world_presentation import collect_final_checkpoint
+
+        report = {"ticks": [30, 60], "crowd_digests": {"30": "first"}}
+        process = Mock()
+        process.poll.return_value = None
+        statuses = [{}, {"crowd_digest_frame": "30", "crowd_digest": "old"},
+                    {"crowd_digest_frame": "60", "crowd_digest": "last"}]
+        with patch("sample_world_presentation.read_status", side_effect=statuses), \
+                patch("sample_world_presentation.time.sleep"):
+            collect_final_checkpoint(process, Path("."), report)
+            collect_final_checkpoint(process, Path("."), report)
+        self.assertEqual(report["crowd_digests"], {"30": "first", "60": "last"})
+
+    def test_worker_must_own_the_entire_measured_interval(self):
+        from sample_world_presentation import verify_worker_ticks
+
+        verify_worker_ticks({"ticks": [30, 180], "worker_ticks": 150})
+        for count in (None, 0, 1, 149, 151):
+            with self.subTest(count=count), self.assertRaisesRegex(RuntimeError, "Expected 150"):
+                verify_worker_ticks({"ticks": [30, 180], "worker_ticks": count})
+
     def test_settling_preserves_spawn_tick_and_requires_a_timed_interval(self):
         from sample_world_presentation import main
         argv = ["sample", "--extreme-crowd", "--settle-ticks", "4"]
@@ -207,6 +229,26 @@ class MatchedBuildTest(unittest.TestCase):
 
             with patch("sample_world_presentation.run_once", side_effect=divergent):
                 with self.assertRaisesRegex(RuntimeError, "diverged"):
+                    compare_builds(args)
+
+            def incomplete(launch):
+                result = trial(launch)
+                if seen[-1] == "B":
+                    del result["crowd_digests"]["60"]
+                return result
+
+            with patch("sample_world_presentation.run_once", side_effect=incomplete):
+                with self.assertRaisesRegex(RuntimeError, "Missing simulation checkpoints.*60"):
+                    compare_builds(args)
+
+            def different_interval(launch):
+                result = trial(launch)
+                if seen[-1] == "B":
+                    result["ticks"][0] += 1
+                return result
+
+            with patch("sample_world_presentation.run_once", side_effect=different_interval):
+                with self.assertRaisesRegex(RuntimeError, "different simulation intervals"):
                     compare_builds(args)
 
             def missed_poll(launch):

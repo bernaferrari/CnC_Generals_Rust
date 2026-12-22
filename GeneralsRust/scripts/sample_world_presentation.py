@@ -451,6 +451,35 @@ def metric_stats(values):
     }
 
 
+# Mirrors CROWD_DIGEST_CHECKPOINT_INTERVAL in crowd_probe.rs.
+CHECKPOINT_INTERVAL = 30
+
+
+def collect_final_checkpoint(process, directory, report):
+    # The host publishes status first, then appends the crowd digest. The
+    # last timed poll can land between those writes. Finish reading the
+    # checkpoint outside the FPS interval, without issuing a gameplay command.
+    end = report["ticks"][1]
+    key = str(end)
+    if end % CHECKPOINT_INTERVAL or key in report.get("crowd_digests", {}):
+        return
+
+    def at_end():
+        status = read_status(directory / "status.txt")
+        if status.get("crowd_digest_frame") == key:
+            return status.get("crowd_digest")
+
+    digest = wait_for(process, at_end, 1, f"simulation checkpoint at tick {end}")
+    report.setdefault("crowd_digests", {})[key] = digest
+
+
+def verify_worker_ticks(report):
+    start, end = report["ticks"]
+    completed = report["worker_ticks"]
+    if end <= start or completed != end - start:
+        raise RuntimeError(f"Expected {end - start} simulation worker ticks, observed {completed}")
+
+
 def verify_digests(runs, require_match=False):
     per_run = [
         {int(tick): digest for tick, digest in run.get("crowd_digests", {}).items()}
@@ -735,9 +764,6 @@ def run_once(args):
                 report = sample(process, directory, args.seconds, args.warmup + args.settle_ticks,
                                 states, args.memory,
                                 args.pan, args.limit, args.end_tick, require_visible=args.require_visible)
-                if args.crowd and not report.get("crowd_digests"):
-                    tick, digest = request_crowd_digest(process, directory)
-                    report["crowd_digests"] = {str(tick): digest}
                 if log:
                     with timing_log.open("rb") as reader:
                         reader.seek(offset)
@@ -749,6 +775,11 @@ def run_once(args):
                         report["gpu_pass_intervals"] = gpu_pass_summary(lines)
                     if args.gpu_timings and not report["gpu_pass_intervals"]:
                         report["gpu_warning"] = "No GPU timestamps received during sample"
+                if args.baseline:
+                    collect_final_checkpoint(process, directory, report)
+                if args.crowd and not report.get("crowd_digests"):
+                    tick, digest = request_crowd_digest(process, directory)
+                    report["crowd_digests"] = {str(tick): digest}
                 if args.crowd:
                     report["crowd"] = crowd
                     report["crowd_admission_ms"] = round(admission_ms, 2)
@@ -771,8 +802,8 @@ def run_once(args):
                 report["hud_backend_requested"] = args.hud_backend or "default"
                 if args.drive:
                     report["order"] = "move_selected|x=1000|y=0|z=1000"
-                if args.require_worker and not report["worker_ticks"]:
-                    raise RuntimeError("No full simulation worker ticks observed during measurement")
+                if args.require_worker:
+                    verify_worker_ticks(report)
                 if args.capture:
                     capture(process, directory, args.capture)
                     report["capture"] = str(args.capture)
@@ -833,7 +864,17 @@ def compare_builds(args):
     all_runs = runs["baseline"] + runs["candidate"]
     if len({run["render_size"] for run in all_runs}) != 1:
         raise RuntimeError("Cannot compare different render sizes")
+    intervals = {tuple(run["ticks"]) for run in all_runs}
+    if len(intervals) != 1:
+        raise RuntimeError(f"Cannot compare different simulation intervals: {sorted(intervals)}")
     verification = verify_digests(all_runs, require_match=True)
+    # CrowdProbeState publishes at every 30th logic tick. A matching spawn
+    # alone cannot establish that a later battle (including impacts) matched.
+    start, end = intervals.pop()
+    expected = range(start + (-start % CHECKPOINT_INTERVAL), end + 1, CHECKPOINT_INTERVAL)
+    missing = sorted(set(expected).difference(verification["matched_ticks"]))
+    if missing:
+        raise RuntimeError(f"Missing simulation checkpoints in paired runs: {missing}")
     # A missed poll in one launch must not hide a divergence in another pair.
     seen = {}
     for run in all_runs:
@@ -905,7 +946,7 @@ def main():
     parser.add_argument("--memory", action="store_true",
                         help="sample game process RSS via ps every five seconds (macOS/Linux)")
     parser.add_argument("--require-worker", action="store_true",
-                        help="fail if the simulation worker completed no measured ticks")
+                        help="require the simulation worker to complete every measured tick")
     parser.add_argument("--capture", type=Path, help="save a new PNG after the timed interval")
     parser.add_argument("--repeats", type=int, default=1,
                         help="number of isolated benchmark runs to execute (default 1)")
