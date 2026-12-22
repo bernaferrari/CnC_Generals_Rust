@@ -656,7 +656,10 @@ impl GeneralsGpuiHostView {
             {
                 let submit_dt = if let Some(step) = engine.fixed_logic_step {
                     Some(step.as_secs_f32())
-                } else if engine.sim_tick_due(std::time::Instant::now()) {
+                } else if engine.sim_tick_due_with_lead(
+                    std::time::Instant::now(),
+                    std::time::Duration::from_millis(16),
+                ) {
                     Some(generals_sim::time::LOGIC_FRAME_TIMESTEP)
                 } else {
                     None

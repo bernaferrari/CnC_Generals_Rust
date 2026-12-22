@@ -23,11 +23,25 @@ fn ground_memory_cell(cell: vec2<i32>) -> vec4<f32> {
 
 // Bilinear between cell centres, matching `EnvironmentField::sample`.
 fn ground_memory_at(ground: vec2<f32>) -> vec4<f32> {
+    let size = vec2<i32>(ground_memory_params.size);
     let g = (ground - ground_memory_params.origin) / 16.0 - 0.5;
     let base = floor(g);
     let f = g - base;
     let c = vec2<i32>(base);
-    let near = mix(ground_memory_cell(c), ground_memory_cell(c + vec2<i32>(1, 0)), f.x);
-    let far = mix(ground_memory_cell(c + vec2<i32>(0, 1)), ground_memory_cell(c + vec2<i32>(1, 1)), f.x);
+    let x0 = clamp(c.x, 0, size.x - 1);
+    let x1 = clamp(c.x + 1, 0, size.x - 1);
+    let y0 = clamp(c.y, 0, size.y - 1);
+    let y1 = clamp(c.y + 1, 0, size.y - 1);
+    let row0 = y0 * size.x;
+    let row1 = y1 * size.x;
+    let w00 = ground_memory[u32(row0 + x0)];
+    let w10 = ground_memory[u32(row0 + x1)];
+    let w01 = ground_memory[u32(row1 + x0)];
+    let w11 = ground_memory[u32(row1 + x1)];
+    if ((w00 | w10 | w01 | w11) == 0u) {
+        return vec4<f32>(0.0);
+    }
+    let near = mix(unpack4x8unorm(w00), unpack4x8unorm(w10), f.x);
+    let far = mix(unpack4x8unorm(w01), unpack4x8unorm(w11), f.x);
     return mix(near, far, f.y);
 }

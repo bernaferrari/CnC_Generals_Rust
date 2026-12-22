@@ -30,6 +30,8 @@ struct VertexOutput {
     @location(9) coastal_exposure: vec2f,
     @location(10) meadow_edge: vec4f,
     @location(11) surface_cover: vec4f,
+    @location(12) macro_noise: vec4f,
+    @location(13) detail_env: vec4f,
 }
 
 
@@ -141,7 +143,44 @@ fn terrain_vertex(vertex: TerrainVertex) -> VertexOutput {
         let fog_distance = distance(camera.position.xyz, world_position);
         out.fog_factor = clamp((fog_distance - camera.fog_range.x) / fog_span, 0.0, 1.0);
     }
-    
+
+    let mode = u32(camera.position.w + 0.5);
+    var macro_noise = vec4f(0.0);
+    var detail_env = vec4f(0.0, 1.0, 0.0, 0.0);
+    if ((mode & 4u) != 0u) {
+        let ground = world_position.xz;
+        let plane = ground + world_position.y * vec2f(0.53, -0.79);
+        let drift = vec2f(
+            surface_noise(plane * 0.0107),
+            surface_noise(plane.yx * 0.0131 + 41.7),
+        );
+        let swell_v = surface_noise(ground * 0.0041 + 7.3)
+            + 0.5 * surface_noise(ground * 0.0113 - 3.1);
+        let warmth = surface_noise(ground * 0.0067 + vec2f(19.2, -4.4));
+        macro_noise = vec4f(drift.x, drift.y, swell_v, warmth);
+        let var_noise = surface_noise(plane * 0.021 + drift);
+        let bend = surface_noise(ground * 0.073);
+        let gust = select(
+            0.0,
+            foliage_gust(foliage_phase(ground) + 1.25 * bend, 0.0),
+            (mode & 8u) != 0u,
+        );
+        detail_env.x = var_noise;
+        detail_env.z = bend;
+        detail_env.w = gust;
+    }
+    if ((mode & 1u) != 0u) {
+        let cloud_uv = world_position.xz * 0.004
+            + vec2<f32>(camera.time * -0.025, camera.time * -0.035);
+        detail_env.y *= 0.80 + 0.20 * smooth_fbm(cloud_uv);
+    }
+    if ((mode & 2u) != 0u) {
+        let noise_uv = world_position.xz * 0.015;
+        detail_env.y *= 0.90 + 0.10 * smooth_value_noise(noise_uv + vec2<f32>(17.0, 9.0));
+    }
+    out.macro_noise = macro_noise;
+    out.detail_env = detail_env;
+
     return out;
 }
 
@@ -175,9 +214,21 @@ fn meadow_motion(ground: vec2f, bend: f32, flow: vec3f) -> vec3f {
     return vec3f(drift, breeze);
 }
 
+fn meadow_motion_cached(bend: f32, flow: vec3f, gust: f32) -> vec3f {
+    if (u32(camera.position.w) & 8u) == 0u { return vec3f(0.); }
+    let press = saturate(flow.z);
+    let wind = camera.foliage_wind;
+    let response = saturate(wind.w * 6.) * (0.83 + 0.47 * bend);
+    let sway = 0.38 * wind.z + (0.12 + 0.16 * gust) * response;
+    let breeze = sway;
+    let drift = wind.xy * breeze * (1. - press)
+        + flow.xy * (0.92 / (1. + 0.55 * flow.z));
+    return vec3f(drift, breeze);
+}
+
 // Two crossing, wind-bent fields of grass. The texture stays attached to
 // map pixels, but there are no rows of evenly spaced blade sprites.
-fn meadow(base: vec3f, world: vec3f, footprint: f32, growth: f32, flow: vec3f, standing: f32) -> vec3f {
+fn meadow(base: vec3f, world: vec3f, footprint: f32, growth: f32, flow: vec3f, standing: f32, bend: f32, gust: f32) -> vec3f {
     let ground = world.xz;
     let fresh = smoothstep(-0.42, 0.42, growth);
     let tone = mix(vec3f(0.18, 0.54, 0.39), vec3f(0.71, 0.93, 0.35), fresh);
@@ -187,8 +238,7 @@ fn meadow(base: vec3f, world: vec3f, footprint: f32, growth: f32, flow: vec3f, s
     let fade = 1.0 - smoothstep(0.23, 0.81, footprint);
     if fade <= 0.0 { return turf; }
     let p = ground;
-    let bend = surface_noise(p * 0.073);
-    let motion = meadow_motion(ground, bend, flow);
+    let motion = meadow_motion_cached(bend, flow, gust);
     let drift = motion.xy;
     let breeze = motion.z;
     let press = saturate(flow.z);
@@ -251,20 +301,16 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let wp_dx = dpdx(in.world_position);
         let wp_dy = dpdy(in.world_position);
         footprint = sqrt(max(dot(wp_dx, wp_dx), dot(wp_dy, wp_dy)));
-        let ground = in.world_position.xz;
         // Drift the secondary projection continuously across map tiles.
         // The original UVs still own the class mask, borders and alpha.
-        let plane = ground + in.world_position.y * vec2f(0.53, -0.79);
-        let drift = vec2f(surface_noise(plane * 0.0107),
-                          surface_noise(plane.yx * 0.0131 + 41.7));
+        let drift = in.macro_noise.xy;
         projection += vec3f(drift.x, drift.x - drift.y, drift.y) * vec3f(24., 9., 24.);
         // The mix exists to break tiling where texture features still
         // resolve. Past that regime the base sample mips flat on its own and
         // any residual structure the second sample carries only reads as
         // muddy patches, so the mix dissolves with the footprint instead.
         if footprint < 0.85 {
-            variation = (0.16 + 0.59 * smoothstep(-0.34, 0.35,
-                surface_noise(plane * 0.021 + drift)))
+            variation = (0.16 + 0.59 * smoothstep(-0.34, 0.35, in.detail_env.x))
                 * (1.0 - smoothstep(0.30, 0.85, footprint));
         }
         let n = max(abs(in.normal) - 0.19, vec3f(0.0));
@@ -415,11 +461,8 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         }
         // Broad, slow swells of tone and warmth break the tile repetition
         // the RTS camera sees, without touching the authored texels.
-        let swell = surface_noise(ground * 0.0041 + 7.3) + 0.5 * surface_noise(ground * 0.0113 - 3.1);
-        var warmth = 0.0;
-        if snow < 1.0 {
-            warmth = surface_noise(ground * 0.0067 + vec2f(19.2, -4.4)) * (1.0 - snow);
-        }
+        let swell = in.macro_noise.z;
+        let warmth = in.macro_noise.w * (1.0 - snow);
         // Bare dunes need fine contrast, but broad tonal patches look like
         // stains once the camera can no longer resolve individual crests.
         let macro_strength = mix(0.085, 0.024 + 0.018 * fine, sand);
@@ -484,7 +527,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         }
         if standing > 0.002 {
             let growth = 0.68 * swell + 0.63 * pocket + 0.18 * mottle;
-            stone = mix(stone, meadow(stone, in.world_position, footprint, growth, flow, standing), standing);
+            stone = mix(stone, meadow(stone, in.world_position, footprint, growth, flow, standing, in.detail_env.z, in.detail_env.w), standing);
             if flow.z > 0.002 {
                 stone = rotor_laid_turf(stone, in.world_position, standing, footprint, flow);
             }
@@ -569,15 +612,8 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         }
         final_color = vec4f(stone * (1.0 + (relief + crystals) * (1. - 0.72 * compression * (sand + snow))) + glow, final_color.a);
     }
-    if ((mode & 1) != 0) {
-        let cloud_uv = in.world_position.xz * 0.004 + vec2<f32>(camera.time * -0.025, camera.time * -0.035);
-        let cloud = 0.80 + 0.20 * smooth_fbm(cloud_uv);
-        final_color = vec4<f32>(final_color.rgb * cloud, final_color.a);
-    }
-    if ((mode & 2) != 0) {
-        let noise_uv = in.world_position.xz * 0.015;
-        let noise = 0.90 + 0.10 * smooth_value_noise(noise_uv + vec2<f32>(17.0, 9.0));
-        final_color = vec4<f32>(final_color.rgb * noise, final_color.a);
+    if ((mode & 3) != 0) {
+        final_color = vec4<f32>(final_color.rgb * in.detail_env.y, final_color.a);
     }
 
     // Modulate by baked vb.diffuse (doTheDynamicLight). Do not fake-N·L again.

@@ -997,20 +997,15 @@ impl super::CnCGameEngine {
     /// drain the lossless audio/event FIFO in exact tick order, and adopt the
     /// latest immutable `PublishedTick`.
     pub(in crate::cnc_game_engine) fn sim_tick_due(&mut self, now: std::time::Instant) -> bool {
-        const STEP: std::time::Duration = std::time::Duration::from_nanos(33_333_333);
-        match self.next_sim_tick_at {
-            None => {
-                self.next_sim_tick_at = Some(now + STEP);
-                true
-            }
-            Some(deadline) if now >= deadline => {
-                // Fixed-deadline cadence locks logic_hz to 30 Hz without drift,
-                // while clamping at `now - STEP` prevents spiral-of-death bursts.
-                self.next_sim_tick_at = Some((deadline + STEP).max(now.checked_sub(STEP).unwrap_or(now)));
-                true
-            }
-            Some(_) => false,
-        }
+        self.sim_tick_due_with_lead(now, std::time::Duration::ZERO)
+    }
+
+    pub(in crate::cnc_game_engine) fn sim_tick_due_with_lead(
+        &mut self,
+        now: std::time::Instant,
+        lead: std::time::Duration,
+    ) -> bool {
+        advance_sim_tick_deadline(&mut self.next_sim_tick_at, now, lead)
     }
 
     pub(in crate::cnc_game_engine) fn sync_sim_worker(&mut self) -> Result<bool, String> {
@@ -1203,6 +1198,28 @@ impl super::CnCGameEngine {
     }
 }
 
+fn advance_sim_tick_deadline(
+    next: &mut Option<std::time::Instant>,
+    now: std::time::Instant,
+    lead: std::time::Duration,
+) -> bool {
+    const STEP: std::time::Duration = std::time::Duration::from_nanos(33_333_333);
+    match *next {
+        None => {
+            *next = Some(now + STEP);
+            true
+        }
+        Some(deadline) if now + lead >= deadline => {
+            // Fixed-deadline cadence locks logic_hz to 30 Hz without drift,
+            // while lead-time pipelining overlaps SimWorker with the preceding
+            // render frame and clamping prevents spiral-of-death bursts.
+            *next = Some((deadline + STEP).max(now.checked_sub(STEP).unwrap_or(now)));
+            true
+        }
+        Some(_) => false,
+    }
+}
+
 impl Drop for SimWorker {
     fn drop(&mut self) {
         let _ = self.tx.send(WorkerMsg::Stop);
@@ -1234,5 +1251,20 @@ mod tests {
         assert!(!worker.is_in_flight());
         assert!(worker.drain_event_batches().is_empty());
         drop(worker);
+    }
+
+    #[test]
+    fn lead_time_deadline_admits_thirty_ticks_per_second() {
+        let start = std::time::Instant::now();
+        let frame_dt = std::time::Duration::from_micros(16_667);
+        let lead = std::time::Duration::from_millis(16);
+        let mut next = None;
+        let mut admitted = 0usize;
+        for i in 0..60 {
+            if advance_sim_tick_deadline(&mut next, start + frame_dt * i, lead) {
+                admitted += 1;
+            }
+        }
+        assert_eq!(admitted, 30);
     }
 }
