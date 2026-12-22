@@ -512,6 +512,10 @@ pub struct PresentationFrame {
     /// contains checks without dual-reading live `GameLogic::templates` mid-frame.
     /// Sorted; capped. Fail-closed: not full template body freeze / playable_claim.
     pub known_template_names: std::sync::Arc<Vec<String>>,
+    /// Only visible air is copied. None selects Classic's authored burst trail.
+    #[cfg(feature = "game_client")]
+    #[serde(skip)]
+    pub(crate) airborne: Option<Vec<generals_sim::environment::atmosphere::Parcel>>,
     /// Active visible impacts on the same clock as their gameplay damage.
     #[cfg(feature = "game_client")]
     #[serde(skip)]
@@ -567,6 +571,12 @@ pub struct PresentationFrame {
 }
 
 impl PresentationFrame {
+    #[cfg(feature = "game_client")]
+    pub(crate) fn has_airborne_effects(&self) -> bool {
+        !self.nuclear_bursts.is_empty()
+            || self.airborne.as_ref().is_some_and(|air| air.iter().any(|p| p.visible_vapor()))
+    }
+
     /// Project frozen HUD-facing values into the shared presentation contract.
     ///
     /// This borrows the already frozen values: UI application cannot re-read simulation state, and

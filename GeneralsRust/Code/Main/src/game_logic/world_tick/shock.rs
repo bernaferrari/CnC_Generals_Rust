@@ -217,6 +217,7 @@ impl GameLogic {
         // The terrain reads above and this force pass visit the same receiving
         // registrations in order. Per-object work here cannot add or retire
         // Objects, so the sampled actors can be consumed as a subsequence.
+        let air = &self.atmosphere;
         let mut physics_due = ground_heights.iter().peekable();
         let surface = self.ground_surface.as_ref();
         let rules = self.motion_rules;
@@ -243,6 +244,9 @@ impl GameLogic {
             if let Some((_, _, ground_y)) = physics_due.next_if(|entry| entry.0 == id) {
                 if rules.enhanced() && Self::rolling_body(object, frame) {
                     return;
+                }
+                if rules.enhanced() && !air.parcels().is_empty() {
+                    object.receive_airflow(air, *ground_y, frame);
                 }
                 let grip = object.ground_grip(rules, surface, *ground_y);
                 let drag = object.ground_drag(rules, surface);
@@ -745,6 +749,10 @@ impl GameLogic {
             crate::game_logic::host_usa_pilot::HostDeathType::from_store(rule.death_type)
         });
 
+        self.apply_air_impact(
+            impact, max_r, damage_type, primary_damage.max(secondary_damage),
+            shock_wave_amount, attacker_id,
+        );
         // Weapon.cpp:1283 iterateObjectsInRange — partition fastest-iterator
         // order, never HostObjectStore registration order. Distances freeze at
         // iterator creation; admission and pose are live at each victim's turn.

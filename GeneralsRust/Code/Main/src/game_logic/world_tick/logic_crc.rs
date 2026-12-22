@@ -84,6 +84,25 @@ impl GameLogic {
         // about Enhanced motion desynchronize on the first frame.
         if self.motion_rules.enhanced() {
             crc.write_ascii("MARKER:EnhancedMotion");
+            if !self.atmosphere.is_empty() {
+                crc.write_ascii("MARKER:Atmosphere");
+                crc.write_u32(self.atmosphere.losses().len() as u32);
+                for l in self.atmosphere.losses() {
+                    crc.write_u32(l.x as u32);
+                    crc.write_u32(l.z as u32);
+                    crc.write_u32(l.level as u32);
+                    crc.write_u32(l.missing.to_bits());
+                    crc.write_bool(l.water);
+                }
+                crc.write_u32(self.atmosphere.parcels().len() as u32);
+                for p in self.atmosphere.parcels() {
+                    for v in p.center.to_array().into_iter().chain(p.velocity.to_array())
+                        .chain([p.radius, p.heat, p.vapor]) {
+                        crc.write_u32(v.to_bits());
+                    }
+                    crc.write_u32(p.ceiling.map_or(u32::MAX, f32::to_bits));
+                }
+            }
             if let Some(surface) = &self.ground_surface {
                 crc.write_u32(surface.checksum);
                 let rain = self.weather_state().rain_intensity();

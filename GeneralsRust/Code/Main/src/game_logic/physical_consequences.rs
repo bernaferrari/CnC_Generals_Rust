@@ -112,10 +112,20 @@ impl GameLogic {
         &self, geometry: &generals_sim::terrain::TerrainGeometry<game_engine::common::ascii_string::AsciiString>,
         from: Vec3, to: Vec3,
     ) -> f32 {
+        self.transmission_over_ground(geometry, from, to, 0.12)
+    }
+
+    /// Pressure leaks past a deck, direct heat does not. Both follow
+    /// the same ray through ridges, wall cells and elevated spans.
+    pub(super) fn transmission_over_ground(
+        &self, geometry: &generals_sim::terrain::TerrainGeometry<game_engine::common::ascii_string::AsciiString>,
+        from: Vec3, to: Vec3, through_deck: f32,
+    ) -> f32 {
         let map = &geometry.height_map;
         let has_ground = map.has_height_map();
         let grid = &self.pathfinding_system.grid;
-        let floor = if grid.crosses_solid_span(geometry, from, to) { 0.12 } else { 1. };
+        let floor = if grid.crosses_solid_span(geometry, from, to) { through_deck } else { 1. };
+        if floor == 0. { return 0.; }
         floor * Self::ridge_transmission(from, to, |p| {
             let ground = if has_ground { map.get_ground_height(p.x, p.z, None) } else { f32::NEG_INFINITY };
             if grid.is_point_on_wall(p) { ground.max(grid.wall_height()) } else { ground }

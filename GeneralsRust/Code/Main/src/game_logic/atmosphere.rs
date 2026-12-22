@@ -1,0 +1,383 @@
+//! Transfer at the weapon/terrain boundary. Water and fire are queried even
+//! on an empty patch with no damage recipients or active presentation.
+use super::{GameLogic, Object, ObjectId};
+use generals_sim::airflow::{self, WingWake};
+use generals_sim::environment::atmosphere::{Atmosphere, BREEZE_SPEED, Parcel, breeze};
+use generals_sim::surface_motion::Coupling;
+use glam::{Vec2, Vec3, Vec3Swizzles};
+
+/// Freeze only the aircraft that can transfer momentum this step.
+pub(super) enum Wake {
+    Rotor(Vec3, f32),
+    Wing(WingWake),
+}
+
+impl Wake {
+    pub(super) fn of(o: &Object) -> Option<Self> {
+        let coupling = o.aircraft_coupling()?;
+        let pos = o.get_position();
+        if pos.y <= o.ground_height + 2. {
+            return None;
+        }
+        match coupling {
+            Coupling::Rotor => Some(Self::Rotor(pos, airflow::rotor_radius(o.selection_radius))),
+            Coupling::Wing => {
+                WingWake::new(pos, o.movement.velocity, o.selection_radius).map(Self::Wing)
+            }
+            _ => None,
+        }
+    }
+    pub(super) fn sample(&self, world: &GameLogic, point: Vec3) -> Vec2 {
+        let (pos, delta) = match *self {
+            Self::Rotor(pos, radius) => (
+                pos,
+                airflow::rotor((point - pos).xz() / radius, pos.y - point.y, radius).0,
+            ),
+            Self::Wing(wake) => (wake.origin, wake.sample(point)),
+        };
+        if delta != Vec2::ZERO
+            && pos.y > point.y
+            && world.airflow_reaches_surface(pos, point, |_| true)
+        {
+            delta
+        } else {
+            Vec2::ZERO
+        }
+    }
+}
+
+impl GameLogic {
+    pub(super) fn advance_atmosphere(&mut self, frame: u32, rain: f32) {
+        if self.atmosphere.is_empty() {
+            return;
+        }
+        let wind = self.script_interpreter().map_or(Vec2::ZERO, |i| {
+            let f = i.frame();
+            let b = &f.breeze_info;
+            breeze(
+                frame,
+                b.direction_vec.into(),
+                b.lean,
+                b.intensity,
+                b.breeze_period.max(1) as u32,
+            ) * BREEZE_SPEED
+        });
+        let mut air = std::mem::take(&mut self.atmosphere);
+        // A large detonation in a crowd touches the same partition cells
+        // repeatedly. Walk the roster once, and test only powered aircraft.
+        if air.parcels().len() > 8 {
+            let wakes: Vec<_> = self
+                .objects
+                .registered_values()
+                .filter_map(Wake::of)
+                .collect();
+            air.advance(wind, rain, |at| {
+                wakes
+                    .iter()
+                    .map(|w| w.sample(self, at))
+                    .sum::<Vec2>()
+                    .clamp_length_max(1.)
+            });
+        } else {
+            air.advance(wind, rain, |at| self.aircraft_airflow(at));
+        }
+        self.atmosphere = air;
+    }
+
+    /// Both projectile and immediate area hits enter here before victim
+    /// filtering. Trees and airborne material use the same pressure radius.
+    pub(super) fn apply_air_impact(
+        &mut self,
+        origin: Vec3,
+        reach: f32,
+        kind: super::combat::DamageType,
+        damage: f32,
+        shock: f32,
+        owner: ObjectId,
+    ) -> Option<f32> {
+        use super::combat::DamageType::*;
+        if !self.motion_rules.enhanced() {
+            return None;
+        }
+        let explosive = matches!(
+            kind,
+            Explosive | LandMine | AuroraBomb | InfantryMissile | JetMissiles | StealthJetMissiles
+        );
+        let pressure = (reach > 0. && (explosive || shock > 0.)).then_some(reach);
+        if pressure.is_some() {
+            self.push_air(
+                origin,
+                reach,
+                0.0..reach,
+                (damage.max(shock) * 0.5).clamp(0., 55.),
+                owner,
+            );
+        }
+        if kind == Flame {
+            self.heat_surface(origin, reach, damage, owner);
+        }
+        pressure
+    }
+
+    pub(super) fn push_air(
+        &mut self,
+        origin: Vec3,
+        reach: f32,
+        band: std::ops::Range<f32>,
+        speed: f32,
+        owner: ObjectId,
+    ) {
+        if self.atmosphere.parcels().is_empty() || speed <= 0. || !speed.is_finite() {
+            return;
+        }
+        let mut air = std::mem::take(&mut self.atmosphere);
+        air.push(origin, reach, band, speed, |p| {
+            self.blast_exposure_at(origin, reach, p, 0., None, owner)
+        });
+        self.atmosphere = air;
+    }
+
+    /// Distribute a thermal footprint over the actual exposed supports.
+    /// Water spends part of the deposit on vaporization. Dry material
+    /// contributes only sensible heat. Samples outside the footprint never
+    /// acquire heat, even when an explosion straddles a narrow river.
+    pub(super) fn heat_surface(&mut self, source: Vec3, radius: f32, amount: f32, owner: ObjectId) {
+        self.heat_band(source, radius, amount, owner, 0.0..f32::INFINITY)
+    }
+
+    /// All rings of a travelling wave use one lattice. Each cell is visited
+    /// once, including on the tick when two adjacent rings share its edge.
+    pub(super) fn heat_band(
+        &mut self,
+        source: Vec3,
+        radius: f32,
+        amount: f32,
+        owner: ObjectId,
+        band: std::ops::Range<f32>,
+    ) {
+        if !self.motion_rules.enhanced()
+            || !source.is_finite()
+            || !amount.is_finite()
+            || !radius.is_finite()
+            || amount <= 0.
+        {
+            return;
+        }
+        let r = radius.clamp(6., 256.);
+        let spacing = (r / 5.).max(18.);
+        let n = (r.min(band.end) / spacing).floor() as i32;
+        let range = band.start.powi(2)..band.end.powi(2);
+        let terrain = crate::read_or_recover(self.world_services.terrain());
+        let geometry = terrain.geometry();
+        let grid = &self.pathfinding_system.grid;
+        for z in -n..=n {
+            for x in -n..=n {
+                let offset = Vec3::new(x as f32, 0., z as f32) * spacing;
+                let falloff = 1. - offset.length_squared() / (r * r);
+                if falloff <= 0. || !range.contains(&offset.length_squared()) {
+                    continue;
+                }
+                let probe = source + offset;
+                let ground = terrain.get_ground_height(probe.x, probe.z, None);
+                let support = grid.support_below(
+                    geometry.height_map.has_height_map().then_some(geometry),
+                    probe + Vec3::Y * 0.05,
+                    ground,
+                    true,
+                );
+                let water = support
+                    .exposed_water(terrain.regions().water_height_at_location(probe.x, probe.z));
+                let y = water.unwrap_or(support.height.max(ground));
+                // A shot aimed at the riverbed still contacts the waterline.
+                if probe.y - y > r + 8. || (water.is_none() && y - probe.y > r) {
+                    continue;
+                }
+                let at = probe.with_y(y + 0.5);
+                if support.ceiling.is_some_and(|h| at.y >= h) {
+                    continue;
+                }
+                let from = source + Vec3::Y * 0.5;
+                let reach = if x == 0 && z == 0 {
+                    1.
+                } else {
+                    self.transmission_over_ground(geometry, from, at, 0.)
+                        * Self::wall_transmission(
+                            r,
+                            self.blast_barriers(from, at, |id| id != owner),
+                        )
+                };
+                let energy = (amount / 18.).clamp(0., 2.) * falloff * reach;
+                if energy < 0.03 {
+                    continue;
+                }
+                let available = if let Some(level) = water {
+                    level - ground
+                } else if support.layer
+                    == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
+                {
+                    self.ground_surface
+                        .as_ref()
+                        .and_then(|g| g.ground_at(at.x, at.z))
+                        .map_or(0., |(_, wet)| wet * 0.45)
+                } else {
+                    0.
+                };
+                let vapor = self
+                    .atmosphere
+                    .evaporate(at, water.is_some(), available, energy);
+                let drift = offset.normalize_or_zero() * energy * 6.;
+                self.atmosphere.emit(Parcel {
+                    center: at,
+                    velocity: drift + Vec3::Y * (12. + energy * 16.),
+                    radius: (spacing * 0.85).clamp(12., 40.),
+                    heat: energy - vapor,
+                    vapor,
+                    ceiling: support.ceiling,
+                });
+            }
+        }
+    }
+}
+
+impl Object {
+    /// Let the normal flight controller recover. Never change an order,
+    /// force a stun, or draw from the simulation RNG to shake a plane.
+    pub(super) fn receive_airflow(&mut self, air: &Atmosphere, ground: f32, frame: u32) {
+        let p = self.get_position();
+        if p.y <= ground + 4. || self.aircraft_coupling().is_none() {
+            return;
+        }
+        let clearance = ((p.y - ground - 4.) / 12.).clamp(0., 1.);
+        self.physics_accel += air.gust(p, frame) * (0.15 * clearance);
+    }
+}
+
+#[cfg(test)]
+pub(super) fn river(world: &mut GameLogic) {
+    let mut map = game_engine::map_data::MapData::new();
+    map.width = 32;
+    map.height = 32;
+    map.heightmap = (0..32 * 32)
+        .map(|i| if i % 32 < 5 { 36 } else { 8 })
+        .collect();
+    let mut water = generals_sim::terrain::WaterGridState::default();
+    water.enabled = true;
+    water.set_resolution(32., 32., 10.);
+    water.set_height(20.);
+    let mut terrain = world.world_services.terrain().write().unwrap();
+    assert!(terrain.load_map_geometry(map).is_empty());
+    terrain.regions_mut().restore_water_grid_state(water);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
+    use crate::game_logic::{KindOf, Team, ThingTemplate};
+    use generals_sim::world_rules::MotionRules;
+
+    #[test]
+    fn dragon_firewall_heats_empty_water_once_per_damage_tick_and_classic_stays_dry() {
+        for rule in [MotionRules::Classic, MotionRules::Enhanced] {
+            let mut world = GameLogic::new();
+            world.motion_rules = rule;
+            river(&mut world);
+            let mut tank = ThingTemplate::new("ChinaTankDragon");
+            tank.add_kind_of(KindOf::Vehicle)
+                .add_kind_of(KindOf::Attackable)
+                .set_health(400.);
+            world.templates.insert("ChinaTankDragon".into(), tank);
+            let source = world
+                .create_object("ChinaTankDragon", Team::China, Vec3::new(20., 20., 100.))
+                .unwrap();
+            world
+                .activate_firewall(source, Vec3::new(120., 20., 100.))
+                .unwrap();
+            world.update_firewalls().unwrap();
+            let first = world.atmosphere.clone();
+            world.update_firewalls().unwrap();
+            assert_eq!(first, world.atmosphere);
+            assert_eq!(
+                first.parcels().iter().any(|p| p.vapor > 0.),
+                rule.enhanced()
+            );
+            assert!(
+                first
+                    .parcels()
+                    .iter()
+                    .all(|p| p.vapor == 0. || p.center.x >= 40.)
+            );
+            world.reset();
+            assert!(world.atmosphere.parcels().is_empty());
+        }
+    }
+
+    #[test]
+    fn simultaneous_waves_heat_the_river_as_they_pass_and_share_one_volume() {
+        let mut world = GameLogic::new();
+        river(&mut world);
+        let center = Vec3::new(145., 20., 145.);
+        for id in 1..=3 {
+            world.special_power_strikes.spawn_neutron_slow_death_field(
+                ObjectId(id),
+                Team::China,
+                center,
+                world.frame,
+                id,
+            );
+        }
+        for tick in 1..=40 {
+            world.frame += 1;
+            world.update_neutron_slow_death_fields().unwrap();
+            let radius = generals_sim::special_power_strikes::neutron_front(tick as f32).0;
+            let air = world.atmosphere.parcels();
+            assert!(
+                air.iter()
+                    .all(|p| p.center.xz().distance(center.xz()) < radius)
+            );
+            if tick == 1 {
+                assert_eq!(air.len(), 1);
+                assert_eq!(air[0].vapor, 3.);
+            }
+        }
+        let mut reference = GameLogic::new();
+        river(&mut reference);
+        for id in 1..=3 {
+            reference.heat_surface(center, GameLogic::neutron_reach(), 3500., ObjectId(id));
+        }
+        assert_eq!(world.atmosphere.losses(), reference.atmosphere.losses());
+        let air = world.atmosphere.parcels();
+        assert_eq!(air.len(), reference.atmosphere.parcels().len());
+        for (p, q) in air.iter().zip(reference.atmosphere.parcels()) {
+            assert_eq!((p.center, p.vapor, p.heat), (q.center, q.vapor, q.heat));
+        }
+    }
+
+    #[test]
+    fn mixed_shore_uses_wet_receivers_and_saved_air_continues_without_rendering() {
+        let mut world = GameLogic::new();
+        let mut other = GameLogic::new();
+        river(&mut world);
+        river(&mut other);
+        let dry = Vec3::new(20., 23., 100.);
+        let before = world.logic_crc();
+        world.heat_surface(dry, 8., 20., ObjectId(9));
+        assert!(world.atmosphere.parcels().iter().all(|p| p.vapor == 0.));
+        world.heat_surface(dry, 90., 60., ObjectId(9));
+        assert!(world.atmosphere.parcels().iter().any(|p| p.vapor > 0.));
+        assert_ne!(before, world.logic_crc());
+        assert!(other.atmosphere.parcels().is_empty());
+        let builder = crate::save_load::SnapshotBuilder::new();
+        let snapshot = builder.create_world_snapshot(&world).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
+        let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
+        builder.restore_from_snapshot(&decoded, &mut other).unwrap();
+        assert_eq!(world.atmosphere, other.atmosphere);
+        for frame in 1..=300 {
+            world.advance_atmosphere(frame, 0.);
+            other.advance_atmosphere(frame, 0.);
+            assert_eq!(world.atmosphere, other.atmosphere);
+        }
+        assert!(world.atmosphere.parcels().is_empty());
+    }
+}

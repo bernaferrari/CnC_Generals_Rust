@@ -63,7 +63,7 @@ pub(crate) struct Support {
     pub(crate) layer: u8,
     pub(crate) height: f32,
     normal: Vec3,
-    ceiling: Option<f32>,
+    pub(crate) ceiling: Option<f32>,
 }
 
 impl Support {
@@ -83,7 +83,6 @@ impl Support {
         }
     }
 
-    #[cfg(feature = "game_client")]
     pub(crate) fn exposed_water(&self, water: Option<f32>) -> Option<f32> {
         water.filter(|&h| h.is_finite() && h > self.height && self.ceiling.is_none_or(|top| h < top))
     }

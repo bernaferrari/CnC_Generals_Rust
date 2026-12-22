@@ -62,18 +62,6 @@ impl<'a> AreaDamage<'a> {
         self.position
     }
 
-    /// Pressure belongs to the detonation, including when the weapon's team
-    /// mask omits neutral scenery. Health damage still uses impact() below.
-    pub(in crate::game_logic) fn pressure_radius(&self) -> Option<f32> {
-        use DamageType::*;
-        let DamageEvent::Area { radius, secondary_radius, damage_type, shock_wave_amount, .. }
-            = self.event else { return None };
-        let reach = radius.max(*secondary_radius);
-        let explosive = matches!(damage_type, Explosive | LandMine | AuroraBomb
-            | InfantryMissile | JetMissiles | StealthJetMissiles);
-        (reach > 0. && (explosive || *shock_wave_amount > 0.)).then_some(reach)
-    }
-
     fn cone_allows(&self, point: Vec3, angle: f32) -> bool {
         let cpp = |p: Vec3| Vec3::new(p.x, p.z, p.y);
         generals_sim::combat::damage_admission::radius_damage_cone_allows(

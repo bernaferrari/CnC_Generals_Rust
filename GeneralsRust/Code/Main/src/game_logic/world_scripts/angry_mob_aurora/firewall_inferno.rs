@@ -144,7 +144,7 @@ impl GameLogic {
 
     #[cfg(test)]
     /// Advance FireWall residual: apply periodic flame damage along active segments.
-    pub(in super::super::super) fn update_firewalls(&mut self) -> generals_sim::GameLogicResult<()> {
+    pub(in crate::game_logic) fn update_firewalls(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_firewalls_with_effects(&mut Default::default())
     }
 
@@ -161,6 +161,15 @@ impl GameLogic {
         let frame = self.frame;
 
         for plan in plans {
+            if self.motion_rules.enhanced()
+                && let Some((i, wall)) = self.fire_walls.active_walls().iter().enumerate().find(|(_, w)| w.id == plan.wall_id)
+            {
+                let heat = generals_sim::firewall::HostFireWallRegistry::wall_damage_per_tick(wall.upgraded);
+                for index in 0..wall.segments.len() {
+                    let segment = &self.fire_walls.active_walls()[i].segments[index];
+                    self.heat_surface(segment.position, segment.radius, heat, plan.source_object);
+                }
+            }
             let mut total_damage = 0.0_f32;
             let mut applications = 0_u32;
             let mut destroyed = 0_u32;
@@ -409,6 +418,11 @@ impl GameLogic {
         let frame = self.frame;
 
         for plan in plans {
+            if self.motion_rules.enhanced()
+                && let Some(zone) = self.inferno_fire_zones.active_zones().iter().find(|z| z.id == plan.zone_id)
+            {
+                self.heat_surface(zone.position, zone.radius, zone.damage_per_tick, plan.source_object);
+            }
             let mut total_damage = 0.0_f32;
             let mut applications = 0_u32;
             let mut destroyed = 0_u32;

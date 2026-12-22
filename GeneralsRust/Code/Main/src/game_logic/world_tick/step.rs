@@ -104,6 +104,7 @@ impl FixedStepWorld for GameLogic {
     fn frame_advanced(&mut self, frame: u32) {
         if self.motion_rules.enhanced() {
             let rain = self.weather_state().rain_intensity();
+            self.advance_atmosphere(frame, rain);
             if let Some(surface) = &mut self.ground_surface {
                 surface.moisture.advance_tick(rain);
             }

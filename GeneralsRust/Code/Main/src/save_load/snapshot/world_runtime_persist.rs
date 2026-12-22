@@ -148,6 +148,16 @@ impl Default for DrawableXferPersist {
     }
 }
 
+// Preserve the original two discriminants, including old Enhanced saves
+// without active air. Positional bincode cannot append an optional field.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+enum SavedMotion {
+    Classic,
+    #[default]
+    Enhanced,
+    EnhancedAir(generals_sim::environment::atmosphere::Atmosphere),
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorldRuntimeSnapshot {
     pub rank_level_limit: i32,
@@ -187,7 +197,7 @@ pub struct WorldRuntimeSnapshot {
     pub script_engine_tail: Option<ScriptContinuation>,
     pub side_scripts: Option<generals_sim::scripting::side_scripts::SideScriptContinuation>,
     /// Rust-only movement rules fixed when the match started.
-    pub motion_rules: generals_sim::world_rules::MotionRules,
+    motion_rules: SavedMotion,
 }
 
 impl Default for WorldRuntimeSnapshot {
@@ -361,7 +371,13 @@ fn capture_world_runtime_impl(
     let mut persist = WorldRuntimeSnapshot::default();
 
     persist.rank_level_limit = game_logic.rank_level_limit();
-    persist.motion_rules = game_logic.motion_rules;
+    persist.motion_rules = if !game_logic.motion_rules.enhanced() {
+        SavedMotion::Classic
+    } else if game_logic.atmosphere.is_empty() {
+        SavedMotion::Enhanced
+    } else {
+        SavedMotion::EnhancedAir(game_logic.atmosphere.clone())
+    };
     persist.show_behind_building_markers = game_logic.show_behind_building_markers();
     persist.draw_icon_ui = game_logic.get_draw_icon_ui();
     persist.show_dynamic_lod = game_logic.show_dynamic_lod();
@@ -669,7 +685,13 @@ pub(super) fn apply_world_runtime(
         }
     }
     game_logic.set_rank_level_limit(persist.rank_level_limit);
-    game_logic.motion_rules = persist.motion_rules;
+    use generals_sim::world_rules::MotionRules;
+    (game_logic.motion_rules, game_logic.atmosphere) = match &persist.motion_rules {
+        SavedMotion::Classic => (MotionRules::Classic, Default::default()),
+        SavedMotion::Enhanced => (MotionRules::Enhanced, Default::default()),
+        SavedMotion::EnhancedAir(air) if air.valid() => (MotionRules::Enhanced, air.clone()),
+        SavedMotion::EnhancedAir(_) => return Err(SaveLoadError::Corrupted("invalid atmospheric state".into())),
+    };
     game_logic.set_draw_icon_ui(persist.draw_icon_ui);
     game_logic.set_show_behind_building_markers(persist.show_behind_building_markers);
     game_logic.set_show_dynamic_lod(persist.show_dynamic_lod);

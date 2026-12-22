@@ -44,7 +44,7 @@ fn mounted_dragon_flame_collides_with_an_enemy_and_passes_an_ally() {
         WeaponCollideMask::ENEMIES | WeaponCollideMask::STRUCTURES
             | WeaponCollideMask::WALLS | WeaponCollideMask::SHRUBBERY,
     );
-    let make_world = || {
+    let setup = || {
         let mut world = GameLogic::new();
         let mut locomotors = game_engine::common::ini::ini_locomotor::LocomotorStore::new_owned();
         locomotors.apply_source(&locomotor).unwrap();
@@ -94,6 +94,26 @@ End
             "DragonCollisionShooter", 1, Vec3::new(20.0, 20.0, 20.0),
         ).unwrap();
         let goal = Vec3::new(80.0, 20.0, 20.0);
+        (world, shooter, goal)
+    };
+    // A force-fired coordinate has no victim. Resolve the retail flight and
+    // its detonation before checking the air above the exposed water.
+    let (mut river, dragon, aim) = setup();
+    crate::game_logic::atmosphere::river(&mut river);
+    river.unit_command_attack_position(dragon, aim, 1).unwrap();
+    river.update_combat(&[dragon], 1./30.).unwrap();
+    river.drain_pending_projectiles_into_combat();
+    assert_eq!(river.combat_system.projectile_count(), 1);
+    assert!(river.atmosphere.parcels().is_empty());
+    for _ in 0..18 {
+        river.frame += 1;
+        river.update_owned_projectile_impacts(1./30.).unwrap();
+        river.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+    }
+    assert!(river.atmosphere.parcels().iter().any(|p| p.vapor > 0.), "{:?}", river.atmosphere);
+
+    let make_world = || {
+        let (mut world, shooter, goal) = setup();
         let target = world.create_object_for_player("DragonCollisionVehicle", 2, goal).unwrap();
         let source = world.objects.get_mut(&shooter).unwrap();
         assert!(source.is_alive());

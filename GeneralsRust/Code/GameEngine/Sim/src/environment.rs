@@ -19,7 +19,7 @@
 use crate::material::Material;
 pub mod blast;
 pub mod relief;
-pub mod unified_field;
+pub mod atmosphere;
 
 use glam::{Vec2, Vec3};
 use std::sync::Arc;

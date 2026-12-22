@@ -1,8 +1,11 @@
 //! A strike is one immutable observation of the active damage field. Nothing
 //! here spawns emitters, advances the world RNG or integrates per render.
 use super::*;
-use generals_sim::special_power_strikes::{NEUTRON_LOGIC_FPS, retail_neutron_blasts};
-use glam::Vec2;
+use generals_sim::special_power_strikes::{NEUTRON_LOGIC_FPS, neutron_front as pressure};
+#[cfg(test)]
+use generals_sim::special_power_strikes::retail_neutron_blasts;
+use generals_sim::environment::atmosphere::{Atmosphere, Parcel};
+use glam::{Vec2, Vec3Swizzles};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NuclearBurst {
@@ -34,24 +37,6 @@ pub(super) fn authored_cloud(name: &str) -> bool {
 fn ease(t: f32) -> f32 {
     let x = t.clamp(0., 1.);
     x * x * (3. - 2. * x)
-}
-
-// Follow the actual topple and damage fronts. A fast leading flash precedes
-// the pressure wave, which loses definition as it passes the outer radius.
-fn pressure(ticks: f32) -> (f32, f32) {
-    let mut previous = (0., 0.);
-    for wave in retail_neutron_blasts() {
-        if !wave.enabled || wave.outer_radius <= previous.1 {
-            continue;
-        }
-        if ticks <= wave.delay_frames {
-            let t = (ticks - previous.0) / (wave.delay_frames - previous.0);
-            return (previous.1 + (wave.outer_radius - previous.1) * t, 1.);
-        }
-        previous = (wave.delay_frames, wave.outer_radius);
-    }
-    let coast = (ticks - previous.0) / NEUTRON_LOGIC_FPS;
-    (previous.1 + coast * 35., 1. - ease(coast / 0.8))
 }
 
 /// Cache the wave once per visible origin. Coincident salvos feed a
@@ -187,14 +172,42 @@ impl Front {
 }
 
 #[derive(Default)]
-struct Cloud {
+struct Cloud<'a> {
+    // In Enhanced the fixed-step atmosphere supplies all persistent vapor.
+    air: Option<&'a [Parcel]>,
     fire: Vec<ParticleVertex>,
     stem: Vec<ParticleVertex>,
     cap: Vec<ParticleVertex>,
     skirt: Vec<ParticleVertex>,
 }
 
-impl Cloud {
+impl Cloud<'_> {
+    fn add_vapor(&mut self, lag: f32, gentle: bool) {
+        let Some(parcels) = self.air else { return };
+        for p in parcels {
+            if !p.visible_vapor() { continue; }
+            let mut center = (p.center - p.velocity * (lag / NEUTRON_LOGIC_FPS)).xzy();
+            let size = p.radius * 2.;
+            // Compress against the underside of a deck without erasing
+            // the entire volume when its center reaches the ceiling.
+            let height = p.ceiling.map_or(size, |h| size.min((h - center.z + p.radius).max(0.)));
+            if height < 0.5 { continue; }
+            center.z -= (size - height) * 0.5;
+            let density = p.vapor / (0.45 + p.vapor);
+            self.skirt.push(ParticleVertex {
+                position: center.to_array(),
+                size: [size, height],
+                color: [1.15, 1.36, 1.48, 1.],
+                uv_rect: [0.37, 0.67, 0.5 * (1. - density), 1.],
+                alpha: density * if gentle { 0.6 } else { 1.35 },
+                billboard: 1.,
+                contact_plane: [0., 0., 0., 1.],
+                ceiling_plane: [0., 0., 0., 1.],
+                ..Default::default()
+            });
+        }
+    }
+
     fn add(
         &mut self,
         front: &Front,
@@ -316,7 +329,9 @@ impl Cloud {
                 let u = (i as f32 + 0.4) / 5.;
                 let pos = center.lerp(head, u) + Vec3::X * (phase + 7. * u + t).sin() * 4.;
                 let width = 36. + (2. * u - 1.).abs() * 25. + 8. * t;
-                let vapor = if wet_core {
+                let vapor = if let Some(air) = self.air {
+                    Atmosphere::sample(air, pos.xzy()).1
+                } else if wet_core {
                     (1. - ease(u)) * (1. - ease((t - 1.5) / 1.4))
                 } else {
                     0.
@@ -408,6 +423,7 @@ impl Cloud {
             }
         }
 
+        if self.air.is_some() { return; }
         // Sample fixed places the leading edge has already crossed. Deriving
         // launch time and location from the wave clock lets steam stay behind
         // on the river, even if the camera skipped the actual splash.
@@ -480,10 +496,11 @@ impl ParticleRenderFrame {
         });
     }
 
-    pub fn add_nuclear_bursts(
+    pub fn add_airborne_effects(
         &mut self,
         mut mirror: Option<&mut Self>,
         bursts: &[NuclearBurst],
+        air: Option<&[Parcel]>,
         replaced: &[(Vec3, u32)],
         lag: f32,
         wind: Vec2,
@@ -498,8 +515,9 @@ impl ParticleRenderFrame {
         if let Some(other) = mirror.as_deref_mut() {
             other.replace_authored_clouds(bursts, replaced);
         }
-        if bursts.is_empty() { return; }
-        let mut layers = Cloud::default();
+        if bursts.is_empty() && air.is_none_or(|a| a.is_empty()) { return; }
+        let mut layers = Cloud { air, ..Default::default() };
+        layers.add_vapor(lag, gentle);
         let active = fronts(bursts, lag);
         for front in &active {
             layers.add(front, &active, wind, gentle, &pickup, &transmission);
@@ -551,7 +569,31 @@ impl ParticleRenderFrame {
 mod tests {
     use super::*;
 
-    fn sample(tick: u32, gentle: bool) -> Cloud {
+    #[test]
+    fn detached_steam_interpolates_in_particle_coordinates_and_stays_below_decks() {
+        let mut p = Parcel {
+            center: Vec3::new(10., 20., 30.),
+            velocity: Vec3::Y * NEUTRON_LOGIC_FPS,
+            radius: 15., heat: 1., vapor: 0.8, ceiling: None,
+        };
+        let render = |p: Parcel| {
+            let parcels = [p];
+            let mut cloud = Cloud { air: Some(&parcels), ..Default::default() };
+            cloud.add_vapor(0.5, false);
+            cloud.skirt
+        };
+        let free = render(p);
+        assert_eq!(free.len(), 1);
+        assert_eq!(free[0].position, [10., 30., 19.5]);
+        p.ceiling = Some(20.);
+        let trapped = render(p);
+        assert_eq!(trapped.len(), 1);
+        assert_eq!(trapped[0].position[2] + trapped[0].size[1] * 0.5, 20.);
+        p.vapor = 0.;
+        assert!(render(p).is_empty());
+    }
+
+    fn sample(tick: u32, gentle: bool) -> Cloud<'static> {
         let mut cloud = Cloud::default();
         let active = fronts(
             &[NuclearBurst {

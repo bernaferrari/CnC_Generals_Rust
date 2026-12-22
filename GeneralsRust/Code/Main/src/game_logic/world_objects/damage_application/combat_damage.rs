@@ -101,6 +101,9 @@ impl GameLogic {
             shooter_id,
             radius,
             secondary_radius,
+            damage,
+            secondary_damage,
+            shock_wave_amount,
             damage_type,
             death_type,
             shooter_owner_player_id,
@@ -116,12 +119,11 @@ impl GameLogic {
             .map(|pid| 1u32 << pid.min(31))
             .unwrap_or(0);
         let area = AreaDamage::new(event, self.objects.read()).expect("Area event");
+        let pressure = self.apply_air_impact(
+            area.origin(), radius.max(*secondary_radius), *damage_type,
+            damage.max(*secondary_damage), *shock_wave_amount, *shooter_id,
+        );
         let candidates = area.candidates(self.objects.read(), position_at_contact);
-        let pressure = if self.motion_rules.enhanced() {
-            area.pressure_radius()
-        } else {
-            None
-        };
         #[cfg(feature = "game_client")]
         if let Some(reach) = pressure
             && let Some(terrain) = effects

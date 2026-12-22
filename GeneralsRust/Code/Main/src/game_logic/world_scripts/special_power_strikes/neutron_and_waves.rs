@@ -7,7 +7,7 @@ use crate::game_logic::object::blast::BlastLoad;
 impl GameLogic {
     #[cfg(test)]
     /// C++ NeutronMissileSlowDeathBehavior multi-blast residual.
-    pub(in super::super::super) fn update_neutron_slow_death_fields(
+    pub(in crate::game_logic) fn update_neutron_slow_death_fields(
         &mut self,
     ) -> generals_sim::GameLogicResult<()> {
         self.update_neutron_slow_death_fields_with_effects(&mut Default::default())
@@ -77,6 +77,17 @@ impl GameLogic {
             // The existing surface field combines pressure, char and soil
             // response. A separate impact per casualty would add false heat.
             if self.motion_rules.enhanced() {
+                use generals_sim::special_power_strikes::{NEUTRON_PEAK_DAMAGE, neutron_front};
+                let age = frame.saturating_sub(state.activation_frame);
+                if age > 0 {
+                    let inner = neutron_front((age - 1) as f32).0;
+                    let reach = Self::neutron_reach();
+                    if inner < reach {
+                        let outer = neutron_front(age as f32).0;
+                        self.push_air(meta.position, reach, inner..outer, 55., meta.source_object);
+                        self.heat_band(meta.position, reach, NEUTRON_PEAK_DAMAGE, meta.source_object, inner..outer);
+                    }
+                }
                 for (i, wave) in blasts.iter().enumerate() {
                     if !prior[i] && state.completed_blasts[i] && wave.max_damage > 0. {
                         let radius = (wave.inner_radius + wave.outer_radius) * 0.5;

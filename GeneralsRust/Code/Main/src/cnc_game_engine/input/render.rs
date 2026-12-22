@@ -511,7 +511,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         if prepared_particles.is_none()
             && (self.render_pipeline.native_terrain().is_some_and(|map| map.has_rotor_wash())
-                || self.last_presentation_frame.as_ref().is_some_and(|s| !s.nuclear_bursts.is_empty()))
+                || self.last_presentation_frame.as_ref().is_some_and(|s| s.has_airborne_effects()))
         {
             let min_height = self.last_presentation_frame.as_ref()
                 .and_then(|scene| scene.world_env.runtime_heightmap.as_ref())
@@ -556,9 +556,9 @@ impl CnCGameEngine {
                     pos.truncate(), map.map_or_else(Default::default, |m| m.impact_surface_at(pos.x, pos.y)),
                 );
                 let replaced = &self.world_environment.surfaces.replaced_clouds;
-                if let Some(scene) = self.last_presentation_frame.as_deref().filter(|s| !s.nuclear_bursts.is_empty() || !replaced.is_empty()) {
+                if let Some(scene) = self.last_presentation_frame.as_deref().filter(|s| s.has_airborne_effects() || !replaced.is_empty()) {
                     let reach = crate::game_logic::GameLogic::neutron_reach();
-                    frame.add_nuclear_bursts(
+                    frame.add_airborne_effects(
                         scene, replaced, interpolation_alpha.map_or(0., |a| 1. - a), style == 1 || reduced_surface_motion,
                         |pos| contact(pos).pickup(|| surface(pos)),
                         |origin, pos| {
@@ -596,11 +596,21 @@ impl CnCGameEngine {
                             .with_wings(surfaces.wings.iter().copied());
                         let thermal = |pos: glam::Vec3| {
                             use glam::Vec3Swizzles;
-                            self.world_environment.ground().thermal_in_column(pos.xzy(), || {
+                            let mut sample = self.world_environment.ground().thermal_in_column(pos.xzy(), || {
                                 let hit = contact(pos);
                                 hit.plane.exposed_water().is_none()
                                     .then_some((hit.receiver(), hit.plane.height))
-                            }, |floor| clear(pos.with_z(floor), pos))
+                            }, |floor| clear(pos.with_z(floor), pos));
+                            if let Some(parcels) = scene.airborne.as_deref().filter(|a| !a.is_empty()) {
+                                use generals_sim::environment::atmosphere::Atmosphere;
+                                let (heat, vapor) = Atmosphere::sample(parcels, pos.xzy());
+                                if heat > 0. || vapor > 0. {
+                                    let air = sample.get_or_insert_with(Default::default);
+                                    air.heat = air.heat.max(heat);
+                                    air.wetness = air.wetness.max(vapor);
+                                }
+                            }
+                            sample
                         };
                         frame.apply_airflow(&air, clear, thermal, |pos| {
                             if wall(pos.x, pos.y) { return None; }

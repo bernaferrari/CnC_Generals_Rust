@@ -577,9 +577,9 @@ impl TerrainVisualMotion {
     /// Same instantaneous breeze for airborne effects and rooted vegetation.
     pub fn wind(self) -> glam::Vec2 {
         let b = self.breeze;
-        let period = b.breeze_period.max(1) as u32;
-        let phase = (self.frame % period) as f32 * std::f32::consts::TAU / period as f32;
-        b.direction_vec.normalize_or_zero() * (b.lean + b.intensity * phase.cos()).sin()
+        generals_sim::environment::atmosphere::breeze(
+            self.frame, b.direction_vec, b.lean, b.intensity, b.breeze_period.max(1) as u32,
+        )
     }
 
     fn foliage_wind(self) -> [f32; 4] {

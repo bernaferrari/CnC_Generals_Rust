@@ -12,10 +12,9 @@ impl GameLogic {
 
     /// Sample authoritative poses only when an ember transfer is due. Neither
     /// view visibility nor the renderer's history can select a fire recipient.
-    fn fire_airflow(&self, point: glam::Vec3) -> glam::Vec2 {
-        use generals_sim::surface_motion::Coupling;
-        use generals_sim::airflow::{self, WingWake};
-        use glam::{Vec2, Vec3Swizzles};
+    pub(in crate::game_logic) fn aircraft_airflow(&self, point: glam::Vec3) -> glam::Vec2 {
+        use generals_sim::airflow;
+        use glam::Vec2;
 
         if !self.motion_rules.enhanced() {
             return Vec2::ZERO;
@@ -23,22 +22,8 @@ impl GameLogic {
         let mut flow = Vec2::ZERO;
         self.partition_manager.visit_radius_coi_order(point.x, point.z, airflow::MAX_REACH, |raw| {
             let Some(o) = self.objects.lookup(&ObjectId(raw)) else { return };
-            let Some(coupling) = o.aircraft_coupling() else { return };
-            let pos = o.get_position();
-            let delta = match coupling {
-                Coupling::Rotor => {
-                    let radius = airflow::rotor_radius(o.selection_radius);
-                    airflow::rotor((point - pos).xz() / radius, pos.y - point.y, radius).0
-                }
-                Coupling::Wing => WingWake::new(pos, o.movement.velocity, o.selection_radius)
-                    .map_or(Vec2::ZERO, |wake| wake.sample(point)),
-                _ => return,
-            };
-            if delta == Vec2::ZERO || pos.y <= point.y || pos.y <= o.ground_height + 2. {
-                return;
-            }
-            if self.airflow_reaches_surface(pos, point, |_| true) {
-                flow += delta;
+            if let Some(wake) = crate::game_logic::atmosphere::Wake::of(o) {
+                flow += wake.sample(self, point);
             }
         });
         flow.clamp_length_max(1.)
@@ -265,6 +250,7 @@ impl GameLogic {
             // burned and aflame-end timers; allow its Body callbacks to finish
             // before advancing this object's timer tail.
             if aflame_damage > 0.0 {
+                self.heat_surface(position, 18., aflame_damage, id);
                 let _ = self.apply_residual_damage_owned_with_effects(
                     id,
                     aflame_damage,
@@ -383,7 +369,7 @@ impl GameLogic {
             // original strict 3-D range and first COI on ties — no
             // whole-world scan.
             let nearest = if range != 0.0 {
-                let air = self.fire_airflow(position);
+                let air = self.aircraft_airflow(position);
                 self.partition_manager.closest_in_radius(
                     position.x,
                     position.z,
@@ -418,7 +404,13 @@ impl GameLogic {
                         let along = glam::Vec2::new(offset.x, offset.z).dot(air);
                         let wind = 0.45 * along.max(0.) / distance.sqrt().max(0.01);
                         let warmth = body.heat * body.ignition_readiness();
-                        Some(distance * (1. - wind) * (1. - 0.25 * warmth))
+                        let (heat, vapor) = generals_sim::environment::atmosphere::Atmosphere::sample(
+                            self.atmosphere.parcels(), destination,
+                        );
+                        // Warm, dry targets win ties. Vapor cools the path, but cannot
+                        // extend the authored transfer radius or ignite a blocked target.
+                        let environment = 1. + 0.55 * vapor - 0.15 * heat.min(1.);
+                        Some(distance * (1. - wind) * (1. - 0.25 * warmth) * environment)
                     },
                 ).map(ObjectId)
             } else {
@@ -504,6 +496,29 @@ End
             ])
             .unwrap();
         world
+    }
+
+    #[test]
+    fn airborne_wings_crossing_river_vapor_receive_a_bounded_physics_impulse() {
+        use crate::game_logic::Team;
+        use glam::Vec3;
+        let mut world = airflow_world();
+        crate::game_logic::atmosphere::river(&mut world);
+        let bank = Vec3::new(105., 20., 105.);
+        world.heat_surface(bank, 14., 36., ObjectId(77));
+        for frame in 1..=45 {
+            world.advance_atmosphere(frame, 0.);
+        }
+        let p = world.atmosphere.parcels()[0];
+        assert!(p.center.y > 50. && p.vapor > 0.);
+        let id = world.create_object("WINGSCraft", Team::Neutral, p.center).unwrap();
+        let aircraft = world.objects.get_mut(&id).unwrap();
+        let before = aircraft.physics_accel;
+        aircraft.receive_airflow(&world.atmosphere, p.center.y - 1., 45);
+        assert_eq!(aircraft.physics_accel, before);
+        world.integrate_owned_physics_motion_with_stun_hint(&mut Default::default()).unwrap();
+        let delta = world.host_object(id).unwrap().physics_previous_accel - before;
+        assert!(delta.length() > 0.01 && delta.length() <= 0.151, "{delta:?}");
     }
 
     #[test]
@@ -599,19 +614,19 @@ End
                 let building = world.create_object("Shelter", Team::Neutral, center - Vec3::X * 7.).unwrap();
                 world.update_owned_partition_with_effects(&mut effects).unwrap();
                 let origin = world.host_object(id).unwrap().get_position();
-                assert_eq!(world.fire_airflow(center), glam::Vec2::ZERO);
+                assert_eq!(world.aircraft_airflow(center), glam::Vec2::ZERO);
                 assert!(world.airflow_clear(origin, center, |other| other != building));
                 assert!(world.airflow_clear(origin, center.with_y(14.), |_| true));
                 assert!(!world.airflow_clear(origin.with_y(1.), center.with_y(1.), |_| true));
                 world.host_object_mut(building).unwrap().status.no_collisions = true;
-                assert!(world.fire_airflow(center).x > 0.);
+                assert!(world.aircraft_airflow(center).x > 0.);
                 for destroyed in [false, true] {
                     world.pathfinding_system.grid.stamp_bridge_deck(
                         Vec3::new(80., 8., 80.), Vec3::new(130., 8., 80.),
                         Vec3::new(80., 8., 130.), Vec3::new(130., 8., 130.),
                         destroyed, &crate::game_logic::pathfinding::PathfindingGround::Flat(0.),
                     );
-                    assert_eq!(world.fire_airflow(center).x > 0., destroyed);
+                    assert_eq!(world.aircraft_airflow(center).x > 0., destroyed);
                 }
             }
             world.host_object_mut(source).unwrap().fire_spread.as_mut().unwrap().next_spread_frame = 0;
@@ -694,7 +709,7 @@ End
                 for (i, wall) in walls.iter().enumerate() {
                     game.host_object_mut(*wall).unwrap().status.destroyed = mask & (1 << i) != 0;
                 }
-                game.fire_airflow(point)
+                game.aircraft_airflow(point)
             };
             let flows = [0, 1, 2, 3].map(|mask| {
                 let flow = sample(&mut world, mask);

@@ -179,6 +179,25 @@ pub fn retail_neutron_blasts() -> [NeutronBlastInfo; 9] {
     ]
 }
 
+/// Follow the actual topple and damage fronts. A fast leading flash precedes
+/// the pressure wave, which loses definition as it passes the outer radius.
+pub fn neutron_front(ticks: f32) -> (f32, f32) {
+    let mut previous = (0., 0.);
+    for wave in retail_neutron_blasts() {
+        if !wave.enabled || wave.outer_radius <= previous.1 {
+            continue;
+        }
+        if ticks <= wave.delay_frames {
+            let t = (ticks - previous.0) / (wave.delay_frames - previous.0);
+            return (previous.1 + (wave.outer_radius - previous.1) * t, 1.);
+        }
+        previous = (wave.delay_frames, wave.outer_radius);
+    }
+    let coast = (ticks - previous.0) / NEUTRON_LOGIC_FPS;
+    let x = (coast / 0.8).clamp(0., 1.);
+    (previous.1 + coast * 35., 1. - x * x * (3. - 2. * x))
+}
+
 /// C++ damage falloff for one target at **3D** distance.
 ///
 /// `NeutronMissileSlowDeathBehavior::doBlast` selects candidates in 2D but

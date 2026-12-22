@@ -105,6 +105,7 @@ impl GameLogic {
             damage_fx_definitions: Default::default(),
             lighting_definitions: Default::default(),
             physics_definitions: Default::default(),
+            atmosphere: Default::default(),
             ground_surface: None,
             motion_rules: Default::default(),
             object_lifecycle_callback_depth: 0,
@@ -1300,6 +1301,7 @@ impl GameLogic {
         self.replay_beacons.clear();
         self.recent_beacons.clear();
         self.terrain = None;
+        self.atmosphere = Default::default();
         self.ground_surface = None;
         self.runtime_road_segments = Default::default();
         self.weather_state = RuntimeWeatherState::default();

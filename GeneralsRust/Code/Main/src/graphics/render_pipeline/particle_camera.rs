@@ -12,7 +12,7 @@ pub struct NativeParticleFrame {
 }
 
 impl NativeParticleFrame {
-    pub(crate) fn add_nuclear_bursts(
+    pub(crate) fn add_airborne_effects(
         &mut self,
         scene: &crate::presentation_frame::PresentationFrame,
         replaced: &[(Vec3, u32)],
@@ -21,8 +21,8 @@ impl NativeParticleFrame {
         pickup: impl Fn(Vec3) -> (f32, game_client::effects::particle_renderer::PickupSurface),
         transmission: impl Fn(Vec3, Vec3) -> f32,
     ) {
-        self.scene.add_nuclear_bursts(
-            self.mirror.as_mut(), &scene.nuclear_bursts, replaced, lag,
+        self.scene.add_airborne_effects(
+            self.mirror.as_mut(), &scene.nuclear_bursts, scene.airborne.as_deref(), replaced, lag,
             scene.world_env.terrain_motion.wind(), gentle, pickup, transmission,
         );
     }
