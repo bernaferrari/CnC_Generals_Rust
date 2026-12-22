@@ -18,28 +18,45 @@ fn tree_vertex_pose(
     } else { 0. };
     let mut fall = [0., along];
     if tree.topple_state != W3DToppleState::Upright {
+        let across = -location.dot(tree.topple_direction);
         location = tree.matrix.transform_point3(location);
         if enhanced {
-            // Follow the actual tilt through bounce. Compress the flexible
-            // crown against the root plane without flattening the rigid log.
-            let t = (1. - tree.matrix.z_axis.z.max(0.) / 0.48).clamp(0., 1.);
+            // The original conifer mesh has horizontal fans. Rigidly rotating
+            // them with the stem leaves a stack of vertical, edge-on slices.
+            // Sweep each bough along the log as its weight comes to rest,
+            // retaining its authored span across the trunk and its atlas UVs.
+            let t = (1. - tree.matrix.z_axis.z.max(0.) / 0.68).clamp(0., 1.);
             let contact = t * t * (3. - 2. * t);
-            let crown = ((along - 0.16) / 0.36).clamp(0., 1.);
-            let dz = location.z - tree.location.z;
-            // A fallen spruce rests on its lower boughs. Fold their tips
-            // back along the trunk instead of clipping a row of flat cards
-            // into the snow. The root stays pinned, including during rebound.
-            let flex = contact * crown;
-            let cushion = (tree.bounds.radius * 0.072).clamp(0.18, 1.6);
-            // A shrub compresses against the ground instead of resting on a trunk.
-            let settled = if tree_type.data.do_topple {
-                cushion + dz.max(0.) * 0.70
-            } else {
-                cushion + dz.max(0.) * 0.22
-            };
-            let fold = (-dz).max(0.) * 0.48 + dz.max(0.) * 0.14;
-            location -= tree.topple_direction * (fold * flex);
-            location.z += (settled - dz) * flex;
+            if contact > 0. {
+                let axis = tree.topple_direction;
+                let relative = location - tree.location;
+                let side = axis.x * relative.y - axis.y * relative.x;
+                let radius = tree.bounds.radius.max(0.1);
+                let radial = (side * side + across * across).sqrt();
+                let branch = ((radial / radius - 0.04) * 7.).clamp(0., 1.);
+                let tip = along * along;
+                // Smaller apical branches bend more. The whole fan keeps a
+                // shallow pitch, with a different roll at each growth tier.
+                let roll = (along * 19. + tree.cos * 4.).sin();
+                // Settle the fan almost parallel to the ground. A steep
+                // pitch disappears edge-on when the tree falls away from
+                // the camera, even when the trunk is fully horizontal.
+                let pitch = across * (0.08 * roll - 0.06) + side * (0.12 * roll);
+                let flex = branch * contact;
+                let rake = across * (0.95 + tip * 0.14) + side * roll * 0.24;
+                location -= axis * (rake * flex);
+                // Keep the root fixed. Arch the trunk over its lower boughs
+                // and squash foliage against the ground, never through it.
+                let support = radius * along * (1. - 0.72 * along);
+                let bed = if tree_type.data.do_topple {
+                    support * 0.47 + 0.28 * branch
+                } else {
+                    0.12 * support
+                };
+                let folded = relative.z + branch * (pitch - relative.z);
+                let height = (bed + folded).max(0.08 * branch);
+                location.z += (height - relative.z) * contact;
+            }
             fall = [contact, along];
         }
     } else {
@@ -499,6 +516,7 @@ pub fn fill_tree_gpu_upload_vertices(cpu: &[TreeVertexXyznduv1]) -> Vec<TreeGpuV
             let b = (vertex.diffuse & 0xFF) as f32 / 255.0;
             TreeGpuVertex {
                 fall: vertex.fall,
+                scorch: vertex.scorch,
                 position: [vertex.x, vertex.z, vertex.y],
                 color: [r, g, b],
                 tex_coords: [vertex.u1, vertex.v1],

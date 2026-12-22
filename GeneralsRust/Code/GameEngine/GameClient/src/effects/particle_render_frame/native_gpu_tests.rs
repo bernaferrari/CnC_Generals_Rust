@@ -360,7 +360,7 @@ fn collapse_dust_vents_above_the_settling_skirt_on_native_gpu() {
         fallout: 1.,
         ..Default::default()
     };
-    stain.add_surface_transport(None, &[], &[(glam::Vec2::ZERO, ground)], |_| true);
+    stain.add_surface_transport(None, &[], &[], &[(glam::Vec2::ZERO, ground)], |_| true);
     let mark = &mut stain.batches[0].vertices[0];
     mark.size = [60.; 2];
     mark.rotation = 0.;

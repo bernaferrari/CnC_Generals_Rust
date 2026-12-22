@@ -170,6 +170,7 @@ impl W3DTreeBuffer {
 
                     self.cpu_vertices.push(TreeVertexXyznduv1 {
                         fall,
+                        scorch: self.trees[cur_tree].foliage.charred,
                         x: v_loc.x,
                         y: v_loc.y,
                         z: v_loc.z,
@@ -290,12 +291,14 @@ impl W3DTreeBuffer {
                         tree, tree_type, position, self.last_motion_frame.is_some(),
                     );
                     vertex.fall = fall;
+                    vertex.scorch = tree.foliage.charred;
                     vertex.x = position.x;
                     vertex.y = position.y;
                     vertex.z = position.z;
                     vertex.ny = darkening;
                     TreeGpuVertexDynamic {
                         fall,
+                        scorch: vertex.scorch,
                         position: [position.x, position.z, position.y],
                         darkening,
                     }

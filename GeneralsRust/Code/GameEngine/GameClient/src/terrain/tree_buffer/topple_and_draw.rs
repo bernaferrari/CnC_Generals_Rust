@@ -506,6 +506,7 @@ impl W3DTreeBuffer {
                     options: tree.options,
                     matrix: tree.matrix,
                     sink_frames_left: tree.sink_frames_left,
+                    foliage: tree.foliage,
                 }
             })
             .collect()
@@ -522,6 +523,8 @@ impl W3DTreeBuffer {
         self.last_motion_frame = None;
         self.simulation_frame = None;
         self.active_falls.clear();
+        self.heated_trees.clear();
+        self.max_crown = 0.;
         self.pending_landings.clear();
         self.casters.changed();
         self.motion_trees.clear();
@@ -574,6 +577,10 @@ impl W3DTreeBuffer {
                 self.active_falls.push(index);
             }
             tree.sink_frames_left = record.sink_frames_left;
+            tree.foliage = record.foliage;
+            if tree.foliage.heat > 0. {
+                self.heated_trees.insert(index);
+            }
         }
         self.anything_changed = true;
     }

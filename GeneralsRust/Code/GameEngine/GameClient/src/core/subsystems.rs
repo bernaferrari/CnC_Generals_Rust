@@ -103,6 +103,7 @@ fn registration_to_tree_save_record(tree: &TerrainTreeRegistration) -> TreeSaveR
         options: 0,
         matrix: Mat4::from_translation(tree.location),
         sink_frames_left: 0,
+        foliage: Default::default(),
     }
 }
 

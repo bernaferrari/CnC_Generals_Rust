@@ -91,6 +91,7 @@ pub struct TreeVertexXyznduv1 {
     pub v1: f32,
     /// Ground contact weight and longitudinal coordinate along the original trunk.
     pub fall: [f32; 2],
+    pub scorch: f32,
 }
 
 /// wgpu upload vertex: Y-up position + unpacked doLighting RGB + packed BGRA.
@@ -106,6 +107,7 @@ pub struct TreeGpuVertex {
     pub tree_effects: [f32; 3],
     /// Ground contact weight and longitudinal coordinate along the original trunk.
     pub fall: [f32; 2],
+    pub scorch: f32,
 }
 
 #[repr(C)]
@@ -124,6 +126,7 @@ pub(super) struct TreeGpuVertexDynamic {
     pub darkening: f32,
     /// Ground contact weight and longitudinal coordinate along the original trunk.
     pub fall: [f32; 2],
+    pub scorch: f32,
 }
 
 impl TreeGpuVertex {
@@ -140,6 +143,7 @@ impl TreeGpuVertex {
         TreeGpuVertexDynamic {
             position: self.position,
             fall: self.fall,
+            scorch: self.scorch,
             darkening: self.tree_effects[1],
         }
     }
@@ -234,6 +238,7 @@ pub struct TreeEntry {
     pub options: u32,
     pub matrix: Mat4,
     pub sink_frames_left: u32,
+    pub foliage: generals_game_domain::terrain::FoliageHeat,
     /// Enhanced render-only drop into the terrain's crater relief (<= 0).
     /// Never saved; the logic root stays at `location`.
     pub relief_sink: f32,
@@ -272,6 +277,7 @@ impl Default for TreeEntry {
             options: W3D_TOPPLE_OPTIONS_NONE,
             matrix: Mat4::IDENTITY,
             sink_frames_left: 0,
+            foliage: Default::default(),
             relief_sink: 0.,
             crown_limits: [Vec4::ZERO; 2],
         }
@@ -494,6 +500,8 @@ pub struct W3DTreeBuffer {
     casters: CasterRevision,
     motion_trees: std::collections::BTreeSet<usize>,
     active_falls: Vec<usize>,
+    heated_trees: std::collections::BTreeSet<usize>,
+    max_crown: f32,
     pending_landings: Vec<usize>,
     cur_sway_offset: [f32; MAX_SWAY_TYPES],
     cur_sway_step: [f32; MAX_SWAY_TYPES],

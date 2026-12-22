@@ -134,6 +134,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
         .flat_map(|(left, right, coord)| {
             [[left, -1.0], [right, -1.0], [right, 1.0], [left, 1.0]].map(|[x, y]| TreeGpuVertex {
                 fall: [0.; 2],
+                scorch: 0.,
                 position: [x, y, 0.5],
                 color: [1.0; 3],
                 tex_coords: [coord, 0.5],
@@ -369,6 +370,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     let minified = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]
         .map(|[x, y]| TreeGpuVertex {
             fall: [0.; 2],
+            scorch: 0.,
             position: [x, y, 0.5],
             color: [1.0; 3],
             tex_coords: [if x < 0.0 { 0.175 } else { 0.825 }, 0.5],
@@ -383,6 +385,21 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     for x in 0..4 {
         assert_eq!(image[4 * x + 3], 112, "one mip supplies pixel {x}");
     }
+    let mut burned = minified;
+    for vertex in &mut burned {
+        vertex.scorch = 1.;
+    }
+    visual.tree_meshes =
+        vec![TerrainVisualImpl::upload_tree_mesh(&device, &burned, &[0, 1, 2, 0, 2, 3]).unwrap()];
+    let charred = render(&visual);
+    assert!(
+        charred[1] < image[1] / 2,
+        "scorched wood retains little green"
+    );
+    assert_eq!(
+        charred[3], image[3],
+        "solid trunk must retain atlas coverage"
+    );
 }
 
 

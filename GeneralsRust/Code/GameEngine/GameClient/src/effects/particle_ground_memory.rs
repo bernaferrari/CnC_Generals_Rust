@@ -161,12 +161,15 @@ impl ParticleRenderFrame {
         &mut self,
         mut mirror: Option<&mut Self>,
         patches: &[generals_sim::environment::transport::Patch],
+        attached: &[generals_sim::environment::landscape::AttachedFire],
         cells: &[(Vec2, generals_sim::environment::landscape::Cell)],
         visible: impl Fn(glam::Vec3) -> bool,
     ) {
         use generals_sim::environment::transport::Load;
         use glam::Vec3Swizzles;
-        if self.uniforms.source_z_up == 0 || (patches.is_empty() && cells.is_empty()) {
+        if self.uniforms.source_z_up == 0
+            || (patches.is_empty() && attached.is_empty() && cells.is_empty())
+        {
             return;
         }
         let mut film = Vec::new();
@@ -315,7 +318,51 @@ impl ParticleRenderFrame {
                 smoke.push(mark(5., [27., 15. + seed * 5.], color, (c.smoke + c.gas) * 0.45, 1.));
             }
         }
-        for p in patches.iter().filter(|p| visible(p.at)) {
+        // Spread the same fire material along the actual fuel. A small
+        // contact gets a single tongue, a long branch gets three. Each
+        // source shares a plume and the existing flame and smoke draws.
+        let mut burn = |at: Vec3, axis: Vec3, radius: f32, amount: f32| {
+            let load = (amount * 8.).min(1.);
+            let time = self.uniforms.time;
+            let phase = at.x * 0.77 + at.z * 1.13;
+            let long = axis.length_squared() > 5.;
+            let count = if long { 3 } else { 1 };
+            for i in 0..count {
+                let angle = phase + i as f32 * 2.4;
+                let flicker = (time * 8. + angle).sin();
+                let offset = if long { (i as f32 - 0.77) * 0.79 } else { 0. };
+                let base = at + axis * offset;
+                let span = radius * if long { 0.66 } else { 1. };
+                let height = span * (1.34 + 0.39 * flicker + 0.24 * angle.cos());
+                fire.push(ParticleVertex {
+                    position: (base.xzy() + Vec3::Z * height * 0.36).to_array(),
+                    size: [span * (1. + 0.12 * flicker), height],
+                    color: [1.95, 0.72 + 0.16 * flicker, 0.19, 1.],
+                    alpha: load * (0.82 + 0.15 * angle.sin()),
+                    rotation: 0.14 * (angle + time * 3.).sin(),
+                    uv_rect: [0., 0.4, time * 2.1 + angle, 1.],
+                    billboard: 1.,
+                    ..Default::default()
+                });
+            }
+            smoke.push(ParticleVertex {
+                position: (at.xzy() + Vec3::Z * radius * 1.62).to_array(),
+                size: [radius * 1.7, radius * 2.4],
+                color: [0.17, 0.15, 0.14, 1.],
+                alpha: 0.58 * load,
+                rotation: phase + time * 0.18,
+                uv_rect: [phase.sin(), 0.4, (time * 0.4).fract(), 1.],
+                billboard: 1.,
+                ..Default::default()
+            });
+        };
+        for source in attached.iter().filter(|source| visible(source.at)) {
+            burn(source.at, source.axis, source.radius, source.intensity);
+        }
+        for p in patches {
+            if !visible(p.at) {
+                continue;
+            }
             let radius = p.radius;
             let seed = ((p.at.x * 0.002 + p.at.z * 0.003).sin() + 1.) * 0.5;
             let fade = (p.age * 6.).min(1.);
@@ -358,20 +405,7 @@ impl ParticleRenderFrame {
                         0.,
                     ));
                     if p.burning {
-                        let h = radius * (1.3 + 0.22 * (p.age * 12. + seed * 8.).sin());
-                        let mut flame = quad(h * 0.46, [radius, h], [1.9, 0.71, 0.18], load, 1.);
-                        flame.rotation = 0.;
-                        flame.uv_rect[2] = p.age * 1.6;
-                        fire.push(flame);
-                        let mut puff = quad(
-                            h + radius,
-                            [radius * 1.7, radius * 2.4],
-                            [0.17, 0.15, 0.14],
-                            0.65 * load,
-                            1.,
-                        );
-                        puff.rotation = seed + p.age * 0.18;
-                        smoke.push(puff);
+                        burn(p.at, Vec3::ZERO, radius, p.amount * fade);
                     }
                 }
             }
@@ -599,7 +633,7 @@ mod tests {
                 ..Default::default()
             },
         )];
-        front.add_surface_transport(Some(&mut mirror), falling.patches(), &cells, |_| true);
+        front.add_surface_transport(Some(&mut mirror), falling.patches(), &[], &cells, |_| true);
         for f in [&front, &mirror] {
             let batch = f
                 .batches
@@ -628,9 +662,9 @@ mod tests {
             age: 0.5,
             burning: true,
         };
-        front.add_surface_transport(Some(&mut mirror), &[patch], &[], |_| false);
+        front.add_surface_transport(Some(&mut mirror), &[patch], &[], &[], |_| false);
         assert_eq!(front.particles_rendered + mirror.particles_rendered, 0);
-        front.add_surface_transport(Some(&mut mirror), &[patch; 3], &[], |_| true);
+        front.add_surface_transport(Some(&mut mirror), &[patch; 3], &[], &[], |_| true);
         assert_eq!((front.batches.len(), front.particles_rendered), (3, 9));
         assert_eq!(mirror.particles_rendered, 9);
         for f in [&front, &mirror] {
@@ -650,9 +684,9 @@ mod tests {
         let cells = [(Vec2::X, generals_sim::environment::landscape::Cell {
             water: 2., charge: 1., gas: 0.5, height: 12., ..Default::default()
         })];
-        front.add_surface_transport(Some(&mut mirror), &[], &cells, |_| false);
+        front.add_surface_transport(Some(&mut mirror), &[], &[], &cells, |_| false);
         assert_eq!(front.particles_rendered, 9);
-        front.add_surface_transport(Some(&mut mirror), &[], &cells, |_| true);
+        front.add_surface_transport(Some(&mut mirror), &[], &[], &cells, |_| true);
         assert_eq!(
             (front.particles_rendered, mirror.particles_rendered),
             (12, 12)
@@ -669,7 +703,7 @@ mod tests {
                 ..Default::default()
             },
         )];
-        front.add_surface_transport(Some(&mut mirror), &[], &mixed, |_| true);
+        front.add_surface_transport(Some(&mut mirror), &[], &[], &mixed, |_| true);
         assert_eq!(
             (front.particles_rendered, mirror.particles_rendered),
             (18, 18) // The pressure edge also lifts a fan of loose soil.
@@ -686,7 +720,7 @@ mod tests {
             height: 9.,
             ..Default::default()
         };
-        front.add_surface_transport(None, &[], &[(Vec2::ZERO, cell)], |_| true);
+        front.add_surface_transport(None, &[], &[], &[(Vec2::ZERO, cell)], |_| true);
         assert_eq!(front.particles_rendered, 2);
         let vertices = &front.batches[0].vertices;
         assert!(

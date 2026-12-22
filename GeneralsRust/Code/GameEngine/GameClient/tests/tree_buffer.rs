@@ -491,6 +491,7 @@ fn load_records_rebuilds_from_known_types_and_restores_cpp_subset() {
             options: 0,
             matrix: Mat4::IDENTITY,
             sink_frames_left: 0,
+            foliage: Default::default(),
         },
         TreeSaveRecord {
             model_name: "Unknown".to_string(),
@@ -508,6 +509,7 @@ fn load_records_rebuilds_from_known_types_and_restores_cpp_subset() {
             options: 0,
             matrix: Mat4::IDENTITY,
             sink_frames_left: 0,
+            foliage: Default::default(),
         },
         TreeSaveRecord {
             model_name: "Oak".to_string(),
@@ -525,6 +527,7 @@ fn load_records_rebuilds_from_known_types_and_restores_cpp_subset() {
             options: W3D_TOPPLE_OPTIONS_NO_BOUNCE,
             matrix,
             sink_frames_left: 12,
+            foliage: Default::default(),
         },
     ];
 

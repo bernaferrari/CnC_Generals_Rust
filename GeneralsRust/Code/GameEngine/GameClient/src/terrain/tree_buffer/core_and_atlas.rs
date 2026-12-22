@@ -31,6 +31,8 @@ impl W3DTreeBuffer {
             casters: Default::default(),
             motion_trees: Default::default(),
             active_falls: Vec::new(),
+            heated_trees: Default::default(),
+            max_crown: 0.,
             pending_landings: Vec::new(),
             cur_sway_offset: [0.0; MAX_SWAY_TYPES],
             cur_sway_step: [0.0; MAX_SWAY_TYPES],

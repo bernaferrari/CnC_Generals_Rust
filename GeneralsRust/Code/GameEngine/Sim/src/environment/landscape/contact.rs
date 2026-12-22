@@ -370,3 +370,51 @@ mod tests {
         assert!(closed.sample(A).stale_air > open.sample(A).stale_air);
     }
 }
+
+pub const SINGE_HEAT: f32 = 0.13;
+pub const IGNITION_HEAT: f32 = 0.65;
+
+/// Fixed 0.1 s surface step. Peak heat singes leaves immediately. Stored
+/// heat lets repeated smaller doses ignite the same finite reserve of wood.
+pub fn heat_foliage(
+    tree: &mut generals_game_domain::terrain::FoliageHeat,
+    exposure: f32,
+    wet: f32,
+) -> f32 {
+    let dry = 1. - wet.clamp(0., 1.);
+    let incident = exposure.clamp(0., 2.) * dry;
+    tree.heat = (tree.heat * (0.60 + 0.24 * dry) + incident * 0.44).min(2.);
+    if tree.heat < 0.005 {
+        tree.heat = 0.;
+    }
+    tree.charred = tree
+        .charred
+        .max(((incident - SINGE_HEAT) * 0.38).clamp(0., 0.52));
+    let threshold = if tree.burning { 0.25 } else { IGNITION_HEAT };
+    tree.burning = dry > 0.32 && tree.heat > threshold && tree.charred < 1.;
+    if !tree.burning {
+        return 0.;
+    }
+    let consumed = (0.016 * dry * (0.6 + 0.4 * tree.heat)).min(1. - tree.charred);
+    tree.charred = (tree.charred + consumed).min(1.);
+    tree.heat = (tree.heat + 8. * consumed).min(2.);
+    consumed
+}
+
+#[test]
+fn foliage_remembers_exposure_and_can_only_consume_its_fuel_once() {
+    let mut dry = Default::default();
+    let mut wet = Default::default();
+    for _ in 0..12 {
+        heat_foliage(&mut dry, 0.45, 0.);
+        heat_foliage(&mut wet, 0.45, 0.96);
+    }
+    assert!(dry.burning);
+    assert!(!wet.burning && wet.charred == 0.);
+    for _ in 0..150 {
+        heat_foliage(&mut dry, 0., 0.);
+    }
+    assert_eq!(dry.charred, 1.);
+    assert_eq!(heat_foliage(&mut dry, 2., 0.), 0.);
+    assert!(!dry.burning);
+}

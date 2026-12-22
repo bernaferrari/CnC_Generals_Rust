@@ -586,6 +586,7 @@ impl CnCGameEngine {
         if prepared_particles.is_none()
             && (self.render_pipeline.native_terrain().is_some_and(|map| map.has_rotor_wash())
                 || !self.world_environment.patches.is_empty()
+                || !self.world_environment.attached_fires.is_empty()
                 || !self.world_environment.ground_effects.is_empty()
                 || self.last_presentation_frame.as_ref().is_some_and(|s| s.has_airborne_effects()))
         {
@@ -699,8 +700,12 @@ impl CnCGameEngine {
                             }
                             sample
                         };
-                        frame.add_surface_transport(scene, &self.world_environment.patches,
-                            &self.world_environment.ground_effects);
+                        frame.add_surface_transport(
+                            scene,
+                            &self.world_environment.patches,
+                            &self.world_environment.attached_fires,
+                            &self.world_environment.ground_effects,
+                        );
                         frame.apply_airflow(&air, clear, thermal, |pos| {
                             if wall(pos.x, pos.y) { return None; }
                             contact(pos).rotor_pickup(|| surface(pos))

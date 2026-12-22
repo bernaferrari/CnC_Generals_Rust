@@ -3,6 +3,58 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fallen_boughs_have_ground_clearance_and_longitudinal_span() {
+        let root = Vec3::new(70., 50., 10.);
+        let info = TreeTypeInfo::from_module(
+            TreeModuleData {
+                do_topple: true,
+                ..Default::default()
+            },
+            TreeSphere {
+                center: Vec3::Z * 16.,
+                radius: 16.,
+            },
+        );
+        let tree = TreeEntry {
+            location: root,
+            scale: 1.,
+            cos: 1.,
+            bounds: info.bounds,
+            topple_state: W3DToppleState::Down,
+            topple_direction: Vec3::X,
+            matrix: Mat4::from_translation(root)
+                * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2),
+            ..Default::default()
+        };
+        let pose = |v| tree_vertex_pose(&tree, &info, v, true).0;
+        assert_eq!(pose([0.; 3]), root);
+        let a = pose([-6., 0., 16.]);
+        let b = pose([6., 0., 16.]);
+        assert!(a.z >= root.z && b.z >= root.z);
+        assert!((a.x - b.x).abs() > 7., "branch seen edge-on: {a} {b}");
+        assert!(pose([0., 5., 16.]).y > root.y + 4.);
+        assert!(pose([0., 0., 16.]).z > root.z + 1.);
+        // Project an entire fan at an oblique RTS view. Flipping the fall
+        // away from the camera must not turn it into an edge-on strip.
+        for octant in 0..8 {
+            let angle = octant as f32 * std::f32::consts::FRAC_PI_4;
+            let axis = Vec3::new(angle.cos(), angle.sin(), 0.);
+            let mut fallen = tree.clone();
+            fallen.topple_direction = axis;
+            fallen.matrix = Mat4::from_translation(root) * Mat4::from_axis_angle(
+                Vec3::Z.cross(axis), std::f32::consts::FRAC_PI_2,
+            );
+            let project = |x, y| {
+                let point = tree_vertex_pose(&fallen, &info, [x, y, 16.], true).0;
+                Vec2::new(point.x, 0.5 * point.y + 0.866 * point.z)
+            };
+            let u = project(6., 0.) - project(-6., 0.);
+            let v = project(0., 6.) - project(0., -6.);
+            assert!(u.perp_dot(v).abs() > 35., "edge-on fan at octant {octant}");
+        }
+    }
+
+    #[test]
     fn authored_tree_model_fits_the_ordered_sphere_then_applies_mesh_offset() {
         crate::test_support::ensure_ambient_host();
         let mut buffer = W3DTreeBuffer::new();
@@ -40,6 +92,7 @@ mod tests {
     fn tree_gpu_upload_preserves_native_sway_and_darken_registers() {
         let cpu = [TreeVertexXyznduv1 {
             fall: [0.; 2],
+            scorch: 0.,
             x: 2.0,
             y: 4.0,
             z: 3.0,

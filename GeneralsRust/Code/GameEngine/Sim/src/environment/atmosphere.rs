@@ -472,9 +472,20 @@ impl Atmosphere {
 
     /// Hot air and visible vapor influence nearby recipients through the same kernel.
     pub fn sample(parcels: &[Parcel], point: Vec3) -> (f32, f32) {
+        Self::sample_exposed(parcels, point, |_| true)
+    }
+
+    pub fn sample_exposed(
+        parcels: &[Parcel],
+        point: Vec3,
+        open: impl Fn(Vec3) -> bool,
+    ) -> (f32, f32) {
         let mut heat = 0.;
         let mut vapor = 0.;
         for (p, w) in Self::neighbors(parcels, point) {
+            if !open(p.center) {
+                continue;
+            }
             heat += p.heat * w;
             vapor += p.vapor * w;
         }

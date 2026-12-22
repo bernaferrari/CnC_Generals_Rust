@@ -89,6 +89,7 @@ pub(crate) struct WorldEnvironment {
     field: EnvironmentField,
     #[cfg(feature = "game_client")]
     pub(crate) patches: Vec<generals_sim::environment::transport::Patch>,
+    pub(crate) attached_fires: Vec<generals_sim::environment::landscape::AttachedFire>,
     #[cfg(feature = "game_client")]
     pub(crate) ground_effects: Vec<(Vec2, generals_sim::environment::landscape::Cell)>,
     /// Resolve the floor once per new impact. Reuse the allocation across batches.
@@ -214,7 +215,10 @@ impl WorldEnvironment {
         self.patches.clear();
         self.patches
             .extend_from_slice(world.landscape.transport.patches());
-        use generals_sim::environment::transport::{Load, Patch};
+        self.attached_fires.clear();
+        self.attached_fires
+            .extend_from_slice(world.burning_crowns());
+        use generals_sim::environment::landscape::AttachedFire;
         for (&id, skin) in &world.landscape.carried {
             if !skin.burning() {
                 continue;
@@ -228,15 +232,11 @@ impl WorldEnvironment {
             {
                 continue;
             }
-            let velocity = o.movement.velocity;
-            self.patches.push(Patch {
+            self.attached_fires.push(AttachedFire {
                 at: o.get_position() + glam::Vec3::Y * 1.5,
-                velocity: Vec2::new(velocity.x, velocity.z),
+                axis: glam::Vec3::ZERO,
                 radius: o.selection_radius.clamp(2., 6.),
-                load: Load::Fuel,
-                amount: skin.fuel.max(0.06),
-                age: world.frame as f32 / 30.,
-                burning: true,
+                intensity: skin.fuel.max(0.06),
             });
         }
         self.ground_effects.clear();

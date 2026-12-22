@@ -986,6 +986,7 @@ impl TerrainVisualImpl {
             {
                 cached.position = dynamic.position;
                 cached.fall = dynamic.fall;
+                cached.scorch = dynamic.scorch;
                 cached.tree_effects[1] = dynamic.darkening;
             }
         }

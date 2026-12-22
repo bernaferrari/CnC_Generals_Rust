@@ -12,6 +12,8 @@ impl W3DTreeBuffer {
         self.last_motion_frame = None;
         self.simulation_frame = None;
         self.active_falls.clear();
+        self.heated_trees.clear();
+        self.max_crown = 0.;
         self.pending_landings.clear();
         self.motion_trees.clear();
         self.visible_trees.get_or_insert_with(Vec::new).clear();
@@ -193,6 +195,7 @@ impl W3DTreeBuffer {
             ..TreeEntry::default()
         };
         entry.bounds = self.scaled_bounds(tree_type, location, entry.scale);
+        self.max_crown = self.max_crown.max(entry.bounds.radius);
 
         // Rooted brush also receives wind. Keep the original unit-collision
         // filter at the point where a moving vehicle visits this bucket.
@@ -512,6 +515,51 @@ impl W3DTreeBuffer {
         radius: f32,
         mut load_at: impl FnMut(Vec3, f32, bool) -> Option<CrownLoad>,
     ) {
+        self.visit_tree_buckets(origin, radius, |this, index| {
+            let tree = &this.trees[index];
+            let away = (tree.location - origin).with_z(0.);
+            if tree.tree_type < 0
+                || tree.topple_state != W3DToppleState::Upright
+                || away.length_squared() >= radius * radius
+            {
+                return;
+            }
+            let data = &this.tree_types[tree.tree_type as usize].data;
+            let Some(load) = load_at(tree.location, tree.bounds.radius, data.do_topple) else {
+                return;
+            };
+            let bend = match load {
+                CrownLoad::Topple { direction, speed } => {
+                    let options = if data.do_topple {
+                        W3D_TOPPLE_OPTIONS_NONE
+                    } else {
+                        W3D_TOPPLE_OPTIONS_NO_BOUNCE | W3D_TOPPLE_OPTIONS_NO_FX
+                    };
+                    this.apply_toppling_force_by_index(index, direction, speed, options);
+                    return;
+                }
+                CrownLoad::Bend(bend) => bend,
+            };
+            if tree.push_aside_delta == 0. {
+                let tree = &mut this.trees[index];
+                // Wind bends the tip at most a fifth of the trunk height.
+                let bend = bend.clamp_length_max(1.) * 0.2;
+                tree.push_aside_source = u32::MAX;
+                tree.push_aside_cos = bend.x;
+                tree.push_aside_sin = bend.y;
+                tree.push_aside_delta = 1. / data.frames_to_move_outward.max(3) as f32;
+                this.motion_trees.insert(index);
+                this.any_push_changed = true;
+            }
+        });
+    }
+
+    fn visit_tree_buckets(
+        &mut self,
+        origin: Vec3,
+        radius: f32,
+        mut visit: impl FnMut(&mut Self, usize),
+    ) {
         if self.trees.is_empty() || !origin.is_finite() || !radius.is_finite() || radius <= 0. {
             return;
         }
@@ -526,42 +574,55 @@ impl W3DTreeBuffer {
                     let index = link as usize;
                     let Some(tree) = self.trees.get(index) else { break };
                     link = tree.next_in_partition;
-                    let away = (tree.location - origin).with_z(0.);
-                    if tree.tree_type < 0 || tree.topple_state != W3DToppleState::Upright
-                        || away.length_squared() >= radius * radius
-                    {
-                        continue;
-                    }
-                    let data = &self.tree_types[tree.tree_type as usize].data;
-                    let Some(load) = load_at(tree.location, tree.bounds.radius, data.do_topple)
-                    else {
-                        continue;
-                    };
-                    let bend = match load {
-                        CrownLoad::Topple { direction, speed } => {
-                            let options = if data.do_topple {
-                                W3D_TOPPLE_OPTIONS_NONE
-                            } else {
-                                W3D_TOPPLE_OPTIONS_NO_BOUNCE | W3D_TOPPLE_OPTIONS_NO_FX
-                            };
-                            self.apply_toppling_force_by_index(index, direction, speed, options);
-                            continue;
-                        }
-                        CrownLoad::Bend(bend) => bend,
-                    };
-                    if tree.push_aside_delta == 0. {
-                        let tree = &mut self.trees[index];
-                        // Wind bends the tip at most a fifth of the trunk height.
-                        let bend = bend.clamp_length_max(1.) * 0.2;
-                        tree.push_aside_source = u32::MAX;
-                        tree.push_aside_cos = bend.x;
-                        tree.push_aside_sin = bend.y;
-                        tree.push_aside_delta = 1. / data.frames_to_move_outward.max(3) as f32;
-                        self.motion_trees.insert(index);
-                        self.any_push_changed = true;
-                    }
+                    visit(self, index);
                 }
             }
         }
+    }
+}
+
+impl W3DTreeBuffer {
+    /// All patches that could reach a crown share the motion partition.
+    /// Include the horizontal reach of a downed trunk. Overlap never heats
+    /// a receiver twice, and only warm trees need visits between sources.
+    pub fn exchange_foliage_heat(
+        &mut self,
+        sources: impl Iterator<Item = (Vec2, f32)>,
+        mut exchange: impl FnMut(Vec3, Vec3, f32, &mut generals_game_domain::terrain::FoliageHeat),
+    ) {
+        let mut active = std::mem::take(&mut self.heated_trees);
+        for (center, radius) in sources {
+            self.visit_tree_buckets(center.extend(0.), radius + self.max_crown, |this, index| {
+                let tree = &this.trees[index];
+                if tree.tree_type >= 0
+                    && tree.foliage.charred < 1.
+                    && tree.location.truncate().distance_squared(center)
+                        <= (radius + tree.bounds.radius).powi(2)
+                {
+                    active.insert(index);
+                }
+            });
+        }
+        active.retain(|&index| {
+            let tree = &mut self.trees[index];
+            if tree.tree_type < 0 {
+                return false;
+            }
+            let radius = tree.bounds.radius;
+            let crown = if tree.topple_state == W3DToppleState::Upright {
+                tree.location + Vec3::Z * radius
+            } else {
+                let tip = tree.matrix.transform_point3(Vec3::Z * radius);
+                tip.with_z(tip.z.max(tree.location.z + radius * 0.13))
+            };
+            let previous = tree.foliage.charred;
+            exchange(tree.location, crown, radius, &mut tree.foliage);
+            if previous != tree.foliage.charred && tree.visible && tree.buffer_ndx >= 0 {
+                self.pending_landings.push(index);
+                self.any_push_changed = true;
+            }
+            tree.foliage.heat > 0.
+        });
+        self.heated_trees = active;
     }
 }

@@ -297,6 +297,55 @@ impl GameLogic {
         Ok(())
     }
 
+    pub(crate) fn burning_crowns(&self) -> &[generals_sim::environment::landscape::AttachedFire] {
+        &self.surface_work.burning_crowns
+    }
+
+    #[cfg(feature = "game_client")]
+    fn heat_canopies(&mut self, trees: &mut game_client::terrain::W3DTreeBuffer) {
+        use generals_sim::environment::landscape::{AttachedFire, Deposit, SPAN, heat_foliage};
+        use glam::Vec3Swizzles;
+        let mut fires = std::mem::take(&mut self.surface_work.burning_crowns);
+        fires.clear();
+        let rain = self.weather_state().rain_intensity();
+        let ground = &self.landscape.ground;
+        let air = self.atmosphere.parcels();
+        let sources = ground
+            .iter()
+            .filter(|(_, c)| c.heat > 0.03 || c.embers > 0.05)
+            .map(|(p, _)| (p, SPAN * 0.71))
+            .chain(
+                air.iter()
+                    .filter(|p| p.heat > 0.03)
+                    .map(|p| (p.center.xz(), p.radius)),
+            );
+        trees.exchange_foliage_heat(sources, |root, crown, radius, foliage| {
+            let root = swap(root);
+            let crown = swap(crown);
+            let (incident, wet) = self.foliage_exposure(root, crown, rain);
+            let consumed = heat_foliage(foliage, incident, wet);
+            if consumed > 0. {
+                let size = (radius * 0.55).clamp(2., 13.);
+                fires.push(AttachedFire {
+                    at: crown,
+                    axis: (crown - root) * 0.48,
+                    radius: size,
+                    intensity: consumed * 7.,
+                });
+            }
+        });
+        // Publish after sampling so map order cannot start a second fire
+        // in the same step. The surface solver transports heat and embers.
+        for fire in &fires {
+            let amount = fire.intensity * (fire.radius / 9.).min(1.4);
+            self.landscape.ground.burn(fire.at.xz(), amount);
+            self.landscape
+                .ground
+                .deposit(fire.at.xz(), Deposit::Embers, amount * 0.48);
+        }
+        self.surface_work.burning_crowns = fires;
+    }
+
     pub(super) fn resolve_tree_falls(
         &mut self,
         mut falls: Vec<Sweep>,
@@ -311,6 +360,9 @@ impl GameLogic {
             .as_deref_mut()
             .and_then(|t| t.track_terrain())
         {
+            if self.frame.is_multiple_of(3) {
+                self.heat_canopies(terrain.tree_buffer_mut());
+            }
             terrain
                 .tree_buffer_mut()
                 .step_falling_trees(self.frame, |tree| {
@@ -469,6 +521,105 @@ mod tests {
         assert!(w.objects[&first].presentation_topple_lean_radians() > 1.4);
         assert!(health(&w, hidden) < 100.);
         assert_eq!(hits, 1);
+    }
+
+    #[test]
+    fn a_hot_plume_also_reaches_authored_shrubbery_without_a_ground_hit() {
+        use generals_sim::environment::atmosphere::Parcel;
+        let mut w = GameLogic::new();
+        w.motion_rules = MotionRules::Enhanced;
+        let ini = crate::game_logic::host_fire_spread::fire_fixture_ini(&["Birch"], &[])
+            .replace("Object Birch", "Object Birch\n KindOf = IMMOBILE SHRUBBERY");
+        w.admit_object_ini_sources([("birch.ini".into(), ini)]).unwrap();
+        let close = spawn(&mut w, "Birch", Vec3::X * 2.);
+        let edge = spawn(&mut w, "Birch", Vec3::X * 16.);
+        w.atmosphere.emit(Parcel {
+            center: CENTER + Vec3::Y * 2.,
+            heat: 2.,
+            vapor: 0.,
+            velocity: Vec3::ZERO,
+            radius: 21.,
+            ceiling: None,
+        });
+        w.frame = 6;
+        w.exchange_with_bodies(&mut Default::default()).unwrap();
+        assert!(w.objects[&close].fire_spread.as_ref().unwrap().is_aflame());
+        let singed = &w.objects[&edge];
+        assert!(!singed.fire_spread.as_ref().unwrap().is_aflame());
+        assert_ne!(
+            singed.model_condition_bits & (1u128 << generals_sim::special_power_strikes::MC_BIT_BURNED),
+            0
+        );
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn foliage_samples_heat_after_cover_and_follows_the_fallen_crown() {
+        use game_client::terrain::{TreeModuleData, TreeRegion2D, TreeSphere, W3DTreeBuffer};
+        use generals_sim::environment::atmosphere::Parcel;
+        use glam::Vec3Swizzles;
+        let mut w = world(MotionRules::Enhanced);
+        spawn(&mut w, "Shelter", -Vec3::X * 5.);
+        w.update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
+        let mut trees = W3DTreeBuffer::new();
+        trees.set_bounds(TreeRegion2D::new(glam::Vec2::ZERO, glam::Vec2::splat(500.)));
+        for (index, x) in [2., 16., -10., 32.].into_iter().enumerate() {
+            trees
+                .add_tree(
+                    100 + index as u32,
+                    swap(CENTER + Vec3::X * x),
+                    1.,
+                    0.,
+                    0.,
+                    TreeModuleData {
+                        model_name: "Fir".into(),
+                        texture_name: "FirT".into(),
+                        do_topple: true,
+                        ..Default::default()
+                    },
+                    TreeSphere {
+                        center: Vec3::ZERO,
+                        radius: 8.,
+                    },
+                )
+                .unwrap();
+        }
+        w.atmosphere.emit(Parcel {
+            center: CENTER + Vec3::Y * 2.,
+            heat: 2.,
+            vapor: 0.,
+            velocity: Vec3::ZERO,
+            radius: 21.,
+            ceiling: None,
+        });
+        w.frame = 3;
+        w.heat_canopies(&mut trees);
+        let exposed = trees.trees()[0].foliage;
+        assert!(exposed.burning && exposed.charred > 0.);
+        let singed = trees.trees()[1].foliage;
+        assert!(!singed.burning && singed.charred > 0. && singed.charred < exposed.charred);
+        assert_eq!(trees.trees()[2].foliage, Default::default(), "shelter");
+        assert_eq!(trees.trees()[3].foliage, Default::default(), "beyond plume");
+        assert_eq!(w.burning_crowns().len(), 1);
+        let start = w.burning_crowns()[0].at;
+        assert!(w.landscape.ground.sample(start.xz()).embers > 0.);
+        assert!(trees.apply_toppling_force(100, Vec3::X, 1., 0));
+        for tick in 4..=35 {
+            trees.step_falling_trees(tick, |_| None);
+        }
+        w.atmosphere = Default::default();
+        w.heat_canopies(&mut trees);
+        let landed = w.burning_crowns()[0].at;
+        assert!(landed.x > start.x + 6. && landed.y < start.y - 5.);
+        let records = trees.save_records();
+        trees.load_records(&records);
+        assert_eq!(trees.trees()[0].foliage, records[0].foliage);
+        w.landscape.ground.wet(landed.xz(), 2.);
+        w.heat_canopies(&mut trees);
+        assert!(!trees.trees()[0].foliage.burning);
+        assert_eq!(trees.trees()[0].foliage.charred, records[0].foliage.charred);
+        assert!(w.burning_crowns().is_empty());
     }
 
     #[cfg(feature = "game_client")]

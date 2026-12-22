@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 mod contact;
-pub use contact::{Coating, Contact};
+pub use contact::{Coating, Contact, IGNITION_HEAT, SINGE_HEAT, heat_foliage};
 
 pub const SPAN: f32 = 16.;
 const LIMIT: usize = 1536;
@@ -250,11 +250,22 @@ struct Delta {
     surge: f32,
 }
 
+/// Fire bound to a body. The axis follows the fuel, even after it falls.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AttachedFire {
+    pub at: glam::Vec3,
+    pub axis: glam::Vec3,
+    pub radius: f32,
+    pub intensity: f32,
+}
+
 /// Reused per-world work planes. An 8x8 tile stores indices into the packed
 /// active cells and their one-cell halo. The hash table is lookup-only during
 /// traversal. Neither thread timing nor hash order can decide who gets mass.
 #[derive(Default, Debug)]
 pub struct SurfaceWork {
+    /// Presentation of the last heat exchange. The tree owns the fuel and heat.
+    pub burning_crowns: Vec<AttachedFire>,
     tiles: FxHashMap<Key, [u16; 64]>,
     sites: Vec<Option<Site>>,
     previous: Vec<Cell>,

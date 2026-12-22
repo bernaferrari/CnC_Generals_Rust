@@ -7,6 +7,7 @@ struct TreeVertex {
     @location(4) sway_index: f32,
     @location(5) darkening: f32,
     @location(6) base_z: f32,
+    @location(7) scorch: f32,
 }
 
 struct VertexOutput {
@@ -14,6 +15,7 @@ struct VertexOutput {
     @location(0) color: vec3<f32>,
     @location(1) tex_coords: vec2<f32>,
     @location(2) world_xz: vec2<f32>,
+    @location(4) scorch: f32,
     @location(3) fall: vec2f,
 }
 
@@ -96,6 +98,7 @@ fn vs_main(vertex: TreeVertex) -> VertexOutput {
     }
     // Grounded branches stop moving with the breeze but still receive light.
     out.fall = vertex.fall;
+    out.scorch = vertex.scorch;
     position = mix(position, vertex.position, vertex.fall.x);
     out.clip_position = camera.view_proj * vec4<f32>(position, 1.0);
     out.color = vertex.color * (vertex.darkening * leaf_light);
@@ -143,6 +146,20 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             smoothstep(0.20, 0.83, along));
         let resting = mix(stem, foliage, smoothstep(0.14, 0.32, along));
         albedo = mix(albedo, resting, in.fall.x);
+    }
+    if (in.scorch > 0.) {
+        // Use the mesh UVs so singed tips stay attached through the fall.
+        let grain = sin(dot(in.tex_coords, vec2f(389., 523.)) + 24. * in.fall.y);
+        let tip = smoothstep(0.12, 0.55, in.fall.y);
+        let damage = saturate(in.scorch * (1.12 + 0.26 * grain + 0.3 * tip));
+        let ash = dot(albedo, vec3f(0.24, 0.62, 0.14));
+        let dry = vec3f(0.98, 0.55, 0.21) * ash;
+        let coal = vec3f(0.25, 0.21, 0.18) * ash
+            + vec3f(0.105, 0.076, 0.057) * (0.79 + 0.39 * grain);
+        albedo = mix(albedo, dry, smoothstep(0., 0.38, damage));
+        albedo = mix(albedo, coal, smoothstep(0.24, 0.92, damage));
+        // Thin the feathered edges first. Preserve the woody centre.
+        if (tex.a < 0.376 + tip * damage * damage * 0.18) { discard; }
     }
     return vec4<f32>(albedo * in.color * fog_light, tex.a);
 }

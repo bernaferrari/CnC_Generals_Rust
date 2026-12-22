@@ -67,6 +67,12 @@ pub fn prepare_terrain_visual_archive(
             archive.tree_records.len()
         ));
     }
+    if archive.tree_records.iter().any(|tree| {
+        let f = tree.foliage;
+        !(0. ..=2.).contains(&f.heat) || !(0. ..=1.).contains(&f.charred)
+    }) {
+        return Err("invalid tree heat or fuel fraction".into());
+    }
     if archive
         .tree_records
         .iter()
@@ -122,6 +128,11 @@ mod tests {
             options: 3,
             matrix,
             sink_frames_left: 31,
+            foliage: generals_game_domain::terrain::FoliageHeat {
+                heat: 0.9,
+                charred: 0.38,
+                burning: true,
+            },
         };
         let marks = [ScorchMark {
             location: [10.0, 20.0, 3.0],
@@ -131,7 +142,8 @@ mod tests {
 
         let archive = capture_terrain_visual_archive(&source, Some(&marks), vec![tree.clone()]);
         let encoded = generals_save::codec::encode(&archive).expect("encode terrain companion");
-        let decoded = generals_save::codec::decode_exact(&encoded).expect("decode terrain companion");
+        let decoded =
+            generals_save::codec::decode_exact(&encoded).expect("decode terrain companion");
         let prepared =
             prepare_terrain_visual_archive(&receiving, &decoded).expect("prepare terrain");
 

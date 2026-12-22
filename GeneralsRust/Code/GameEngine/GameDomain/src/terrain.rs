@@ -30,6 +30,14 @@ pub enum W3DToppleState {
     Down = 4,
 }
 
+/// Heat held in live foliage and the irreversible fraction of the crown lost.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct FoliageHeat {
+    pub heat: f32,
+    pub charred: f32,
+    pub burning: bool,
+}
+
 /// Snapshot record order used by C++ `W3DTreeBuffer::xfer`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TreeSaveRecord {
@@ -48,6 +56,7 @@ pub struct TreeSaveRecord {
     pub options: u32,
     pub matrix: Mat4,
     pub sink_frames_left: u32,
+    pub foliage: FoliageHeat,
 }
 
 /// C++ `TScorch`.

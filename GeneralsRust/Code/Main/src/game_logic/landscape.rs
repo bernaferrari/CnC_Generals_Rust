@@ -3,7 +3,7 @@
 use super::{GameLogic, KindOf, ObjectId, ScriptPresentationEffects, combat::DamageType};
 use generals_sim::environment::{
     atmosphere::{Atmosphere, Parcel},
-    landscape::{Contact, Deposit, Site},
+    landscape::{Contact, Deposit, IGNITION_HEAT, SINGE_HEAT, Site},
     transport::{Bed, Release},
 };
 use generals_sim::material::Material;
@@ -256,6 +256,28 @@ impl GameLogic {
         (impact, speed)
     }
 
+    /// Sample at the stem and live crown. A fallen crown can pick up
+    /// ground fire or water a trunk length from the original root.
+    pub(super) fn foliage_exposure(&self, root: Vec3, crown: Vec3, rain: f32) -> (f32, f32) {
+        let ground = &self.landscape.ground;
+        let soil = ground.sample(root.xz());
+        let sample = |at| {
+            Atmosphere::sample_exposed(self.atmosphere.parcels(), at, |from| {
+                self.airflow_clear(from, at, |_| true)
+            })
+        };
+        let (low, spray) = sample(root + Vec3::Y * 2.);
+        let (high, mist) = sample(crown);
+        let mut incident = high.max(low).max(soil.heat + soil.embers * 0.4);
+        let mut wet = soil.saturation().max(spray).max(mist).max(rain);
+        if crown.y - root.y < 6. {
+            let litter = ground.sample(crown.xz());
+            incident = incident.max(litter.heat + litter.embers * 0.4);
+            wet = wet.max(litter.saturation());
+        }
+        (incident, wet.clamp(0., 1.))
+    }
+
     pub(super) fn advance_landscape(&mut self, frame: u32, rain: f32) {
         if !frame.is_multiple_of(3) || self.landscape.is_empty() {
             return;
@@ -506,7 +528,20 @@ impl GameLogic {
                 continue;
             }
             let speed = o.movement.velocity.xz();
-            if ground.is_empty()
+            let plant = o.is_kind_of(KindOf::Shrubbery)
+                && !o.is_kind_of(KindOf::Structure)
+                && !o.is_kind_of(KindOf::Vehicle);
+            let plant_heat =
+                if plant && (!ground.is_empty() || !self.atmosphere.parcels().is_empty()) {
+                    let height = super::partition_geometry::max_height_above(o.geometry_info());
+                    let (incident, wet) =
+                        self.foliage_exposure(at, at + Vec3::Y * (height * 0.5), rain);
+                    incident * (1. - wet)
+                } else {
+                    0.
+                };
+            if plant_heat <= SINGE_HEAT
+                && ground.is_empty()
                 && self.landscape.carried.is_empty()
                 && !hot
                 && !(o.road_chassis() && speed.length_squared() > 1.)
@@ -558,9 +593,6 @@ impl GameLogic {
             {
                 sources.push((o.id, p, Deposit::Water, rain * 0.025));
             }
-            if !active && !charged {
-                continue;
-            }
             if charged
                 && !o.status.airborne_target
                 && o.body_material() == Material::Metal
@@ -575,9 +607,11 @@ impl GameLogic {
             {
                 conductors.push(p);
             }
-            if !active
-                || (coating == Default::default()
-                    && (at.y > cell.height + 8. || at.y + 24. < cell.height - cell.water))
+            // Hot air can reach a crown above a cold or untouched cell.
+            if plant_heat <= SINGE_HEAT
+                && (!active
+                    || (coating == Default::default()
+                        && (at.y > cell.height + 8. || at.y + 24. < cell.height - cell.water)))
             {
                 continue;
             }
@@ -592,11 +626,16 @@ impl GameLogic {
                 0.
             };
             let chemical = cell.gas + cell.concentration() + coating.toxin;
-            let heat = cell.heat.max(if coating.burning() {
+            let carried_heat = if coating.burning() {
                 coating.heat.max(0.85)
             } else {
                 coating.heat
-            }) * (1. - 0.55 * wet);
+            };
+            let heat = if plant {
+                plant_heat.max(carried_heat)
+            } else {
+                cell.heat.max(carried_heat) * (1. - 0.55 * wet)
+            };
             let fallout = cell.fallout + coating.fallout;
             let fatigue = if fixed {
                 let support =
@@ -613,6 +652,7 @@ impl GameLogic {
             let force = cell.impulse + cell.current * (wet * 0.5);
             if electric > 0.025
                 || chemical > 0.08
+                || plant_heat > SINGE_HEAT
                 || heat > 0.47
                 || fallout > 0.1
                 || fatigue > 0.05
@@ -710,7 +750,15 @@ impl GameLogic {
                 // RNG or repeatedly arming the detonation stun timer.
                 o.apply_physics_force(Vec3::new(force.x, 0., force.y) * 0.018, self.frame);
             }
-            if !hot && heat > 0.65 && o.fire_spread.is_some() {
+            if heat > SINGE_HEAT
+                && o.is_kind_of(KindOf::Shrubbery)
+                && !structure
+                && !o.is_kind_of(KindOf::Vehicle)
+            {
+                o.model_condition_bits |=
+                    1u128 << generals_sim::special_power_strikes::MC_BIT_BURNED;
+            }
+            if !hot && heat > IGNITION_HEAT && o.fire_spread.is_some() {
                 self.ignite_object_fire_spread(id, ui);
             }
             use DamageType::*;
