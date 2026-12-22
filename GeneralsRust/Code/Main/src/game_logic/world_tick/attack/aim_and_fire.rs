@@ -307,6 +307,9 @@ impl GameLogic {
                 vic,
                 &self.solo_weapon_bonus_set,
             );
+            if range_ok && self.screened(atk, vic) {
+                return Ok(AttackFireResult::Continue);
+            }
             (true, can, pre_continue, range_ok)
         };
         let _ = alive;

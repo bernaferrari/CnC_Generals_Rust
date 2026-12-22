@@ -112,6 +112,14 @@ End
     }
     assert!(river.atmosphere.parcels().iter().any(|p| p.vapor > 0.), "{:?}", river.atmosphere);
 
+    // The actual impact, with no synthetic clouds added, cuts a firing
+    // lane across the river. An observer above the bank still has a view.
+    let mist = river.atmosphere.parcels().iter().find(|p| p.vapor > 0.).unwrap();
+    let across = Vec3::Z * 40.;
+    assert!(river.atmosphere.screens(mist.center - across, mist.center + across));
+    let high = mist.center + Vec3::Y * 50.;
+    assert!(!river.atmosphere.screens(high - across, high + across));
+
     let make_world = || {
         let (mut world, shooter, goal) = setup();
         let target = world.create_object_for_player("DragonCollisionVehicle", 2, goal).unwrap();

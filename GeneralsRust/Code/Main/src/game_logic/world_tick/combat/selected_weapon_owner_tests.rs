@@ -1391,3 +1391,37 @@ End
         "the correctly selected rifle does not ignite the non-shrub"
     );
 }
+
+#[test]
+fn vapor_screen_holds_a_live_order_but_allows_ground_fire_and_reacquisition() {
+    use generals_sim::environment::atmosphere::Parcel;
+    use generals_sim::world_rules::MotionRules;
+    for (mode, ground) in [(MotionRules::Enhanced, false), (MotionRules::Enhanced, true),
+        (MotionRules::Classic, false)] {
+        let (mut game, source, target) = world(20.);
+        game.motion_rules = mode;
+        game.frame = 100;
+        game.atmosphere.emit(Parcel {
+            center: Vec3::new(20., 3., 0.), radius: 16., heat: 1., vapor: 1.,
+            velocity: Vec3::ZERO, ceiling: None,
+        });
+        let actor = game.host_object_mut(source).unwrap();
+        actor.set_force_attack(true);
+        if ground {
+            actor.target = None;
+            actor.target_location = Some(Vec3::new(40., 0., 0.));
+            actor.restore_ai_state(AIState::AttackingGround);
+        }
+        game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
+        if mode.enhanced() && !ground {
+            assert_eq!(game.objects[&target].health.current, 1000.);
+            assert_eq!(game.objects[&source].weapon.as_ref().unwrap().ammo, Some(4));
+            assert_eq!(game.objects[&source].target, Some(target));
+            for tick in 101..=131 { game.advance_atmosphere(tick, 0.); }
+            game.frame = 131;
+            game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
+        }
+        assert_eq!(game.objects[&source].weapon.as_ref().unwrap().ammo, Some(3));
+        assert_eq!(game.objects[&target].health.current, 980.);
+    }
+}

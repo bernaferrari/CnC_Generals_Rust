@@ -94,6 +94,8 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         let mut carriers = Vec::new();
+        let lift_water = self.motion_rules.enhanced() && self.frame.is_multiple_of(6);
+        let mut rotors = Vec::new();
         let mut any_stun_or_bounce = false;
         // Per-frame blocked bookkeeping residual (before new collide pairs).
         // Snapshot ground heights before mut pass (terrain borrow).
@@ -201,6 +203,12 @@ impl GameLogic {
                     ground_cache.insert(*id, (x_bits, z_bits, o.pathfind_layer, lh));
                     lh
                 };
+                if lift_water && o.is_kind_of(KindOf::Aircraft)
+                    && let Some(crate::game_logic::atmosphere::Wake::Rotor(pos, radius)) =
+                        crate::game_logic::atmosphere::Wake::of(o)
+                {
+                    rotors.push((pos, radius));
+                }
                 ground_heights.push((
                     *id,
                     std::sync::Arc::downgrade(&o.visual_draw_identity_token),
@@ -208,6 +216,11 @@ impl GameLogic {
                 ));
             }
             self.physics_ground_cache = ground_cache;
+        }
+        // Use the existing flight pose pass. Pickup runs only five times
+        // a second and never needs another walk over all map objects.
+        for (pos, radius) in rotors {
+            self.lift_spray(pos, radius, 0.30, true);
         }
         // Ground sampling is mass independent. Refresh nested payloads
         // before the first force is applied without another roster walk.

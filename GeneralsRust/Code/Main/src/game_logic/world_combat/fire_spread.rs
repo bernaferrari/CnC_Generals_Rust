@@ -225,6 +225,12 @@ impl GameLogic {
             if !due {
                 continue;
             }
+            // Reuse the normal timer tail so a doused tree stops its loop,
+            // body particles and ember clock together. Preserve existing char.
+            let soaked = !self.atmosphere.parcels().is_empty()
+                && self.objects.get(&id).is_some_and(|o| {
+                    self.spray_reaches_fire(o.get_position() + glam::Vec3::Y * 2., id)
+                });
             let (position, aflame_damage, incarnation, flammable_due) = {
                 let Some(object) = self.objects.get_mut(&id) else {
                     continue;
@@ -233,8 +239,17 @@ impl GameLogic {
                 let Some(fire) = object.fire_spread.as_mut() else {
                     continue;
                 };
-                let flammable_due = fire.flammable_due(frame);
-                let aflame_damage = if flammable_due {
+                let doused = soaked && fire.is_aflame();
+                let flammable_due = doused || fire.flammable_due(frame);
+                let aflame_damage = if doused {
+                    fire.aflame_end_frame = frame;
+                    fire.damage_end_frame = 0;
+                    fire.burned_end_frame = 0;
+                    fire.flame_damage_accum = 0.;
+                    fire.flame_damage_limit = fire.flame_damage_limit_data;
+                    fire.next_spread_frame = u32::MAX;
+                    0.
+                } else if flammable_due {
                     fire.begin_tick_flammable(frame)
                 } else {
                     0.0
@@ -398,6 +413,9 @@ impl GameLogic {
                         if !self.motion_rules.enhanced() {
                             return Some(distance);
                         }
+                        if self.spray_reaches_fire(destination + glam::Vec3::Y * 2., candidate) {
+                            return None;
+                        }
                         // Authored fire eligibility and radius remain hard limits.
                         // Only bias the rank inside the current partition ring.
                         let body = object.physical_profile(self.ground_surface.as_ref(), self.frame);
@@ -496,6 +514,40 @@ End
             ])
             .unwrap();
         world
+    }
+
+    #[test]
+    fn cold_splash_and_low_rotors_can_save_a_burning_tree_but_heat_and_high_flight_cannot() {
+        use crate::game_logic::{Team, combat::DamageType};
+        use glam::Vec3;
+        for (height, flame, doused) in [(0., false, true), (0., true, false),
+            (14., false, true), (230., false, false)] {
+            let mut world = airflow_world();
+            crate::game_logic::atmosphere::river(&mut world);
+            let at = Vec3::new(105., 20., 105.);
+            let tree = world.create_object("Tree", Team::Neutral, at + Vec3::X * 4.).unwrap();
+            assert!(world.ignite_object_fire_spread(tree, &mut Default::default()));
+            if height > 0. {
+                world.create_object("HOVERCraft", Team::Neutral, at + Vec3::Y * height).unwrap();
+                world.frame = 6;
+                world.integrate_owned_physics_motion_with_stun_hint(&mut Default::default()).unwrap();
+            } else {
+                let kind = if flame { DamageType::Flame } else { DamageType::Explosive };
+                world.apply_air_impact(at, 18., kind, 80., 0., ObjectId(44));
+            }
+            let health = world.objects[&tree].health.current;
+            world.frame = world.objects[&tree].fire_spread.as_ref().unwrap().damage_end_frame;
+            world.update_fire_spread().unwrap();
+            let victim = &world.objects[&tree];
+            let fire = victim.fire_spread.as_ref().unwrap();
+            assert_eq!(!fire.is_aflame(), doused, "height={height} flame={flame}");
+            assert_eq!(!victim.has_object_status_bit("AFLAME"), doused);
+            assert_eq!(victim.health.current == health, doused);
+            if doused {
+                assert!(!fire.burning_sound_active && !fire.body_aflame);
+                assert_eq!(fire.next_spread_frame, u32::MAX);
+            }
+        }
     }
 
     #[test]

@@ -193,7 +193,7 @@ impl Cloud<'_> {
             let height = p.ceiling.map_or(size, |h| size.min((h - center.z + p.radius).max(0.)));
             if height < 0.5 { continue; }
             center.z -= (size - height) * 0.5;
-            let density = p.vapor / (0.45 + p.vapor);
+            let density = p.opacity();
             self.skirt.push(ParticleVertex {
                 position: center.to_array(),
                 size: [size, height],

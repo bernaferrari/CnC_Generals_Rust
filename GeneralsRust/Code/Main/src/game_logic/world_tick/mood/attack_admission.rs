@@ -162,6 +162,13 @@ impl GameLogic {
         let Some(victim) = self.objects.get(&victim_id) else {
             return CanAttackResult::NotPossible;
         };
+        // An explicit order can wait for a clear shot. Idle acquisition
+        // can choose another visible enemy immediately.
+        if !from_player && matches!(attack_type, AbleToAttackType::NewTarget)
+            && self.screened(source, victim)
+        {
+            return CanAttackResult::NotPossible;
+        }
         if !self.passenger_allowed_to_fire(unit_id) {
             return CanAttackResult::NotPossible;
         }

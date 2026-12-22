@@ -172,6 +172,15 @@ impl GameLogic {
         };
 
         if let Some(slot) = selected_slot {
+            // Hold the order while the sightline is obscured. Do not spend
+            // ammunition, start wind-up or ask pathfinding to route around air.
+            if !self.atmosphere.parcels().is_empty()
+                && let (Some(source), Some(target)) =
+                    (self.objects.get(&attacker_id), self.objects.get(&target_id))
+                && self.screened(source, target)
+            {
+                return CombatShotResult::NoShot;
+            }
             if let Some(attacker) = self.objects.get_mut(&attacker_id) {
                 let flying = attacker.is_above_terrain()
                     && (attacker.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR)

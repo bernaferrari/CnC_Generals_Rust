@@ -84,6 +84,88 @@ impl GameLogic {
         self.atmosphere = air;
     }
 
+    /// A sighting uses each body's height. High lookouts can see over a
+    /// low bank of mist without exempting any unit by template name.
+    pub(super) fn screened(&self, source: &Object, target: &Object) -> bool {
+        if !self.motion_rules.enhanced() || self.atmosphere.parcels().is_empty() {
+            return false;
+        }
+        let eye = |o: &Object| {
+            o.get_position()
+                + Vec3::Y
+                    * (super::partition_geometry::max_height_above(o.geometry_info()) * 0.65)
+                        .clamp(2., 28.)
+        };
+        self.atmosphere.screens(eye(source), eye(target))
+    }
+
+    /// Liquid thrown into the air by pressure or rotor wash. Resolve the
+    /// actual surface from above so the deck of a bridge stays dry.
+    pub(super) fn lift_spray(&mut self, at: Vec3, radius: f32, energy: f32, rotor: bool) {
+        if !self.motion_rules.enhanced() || energy < 0.06 || !at.is_finite() {
+            return;
+        }
+        let terrain = crate::read_or_recover(self.world_services.terrain());
+        let Some(level) = terrain.regions().water_height_at_location(at.x, at.z) else {
+            return;
+        };
+        let (surface, ground, Some(level)) =
+            self.pathfinding_system
+                .grid
+                .air_contact(&terrain, at, Some(level))
+        else {
+            return;
+        };
+        let gap = at.y - level;
+        let (power, size) = if rotor {
+            if gap <= 2. {
+                return;
+            }
+            (
+                energy * airflow::rotor_clearance(gap, radius),
+                radius * 0.72,
+            )
+        } else {
+            if gap > radius + 2. {
+                return;
+            }
+            (
+                energy * (1. - gap.max(0.) / (radius + 2.)),
+                (radius * 1.6).clamp(12., 38.),
+            )
+        };
+        if power < 0.06 {
+            return;
+        }
+        let base = at.with_y(level + 0.5);
+        let center = base.with_y((level + 2.).min(surface.ceiling.unwrap_or(f32::INFINITY) - 0.01));
+        if center.y < base.y {
+            return;
+        }
+        let vapor = self
+            .atmosphere
+            .draw_water(base, true, level - ground, power);
+        if vapor > 0. {
+            self.atmosphere.emit(Parcel {
+                center,
+                velocity: Vec3::Y * if rotor { 1. } else { 14. * power },
+                radius: size,
+                heat: 0.,
+                vapor,
+                ceiling: surface.ceiling,
+            });
+        }
+    }
+
+    pub(super) fn spray_reaches_fire(&self, point: Vec3, receiver: ObjectId) -> bool {
+        self.motion_rules.enhanced()
+            && self.atmosphere.wets(point, |from| {
+                !self.separated_by_floor(from, point)
+                    && self.airflow_clear(from, point, |id| id != receiver)
+                    && self.terrain_transmission(from, point) > 0.5
+            })
+    }
+
     /// Both projectile and immediate area hits enter here before victim
     /// filtering. Trees and airborne material use the same pressure radius.
     pub(super) fn apply_air_impact(
@@ -111,6 +193,16 @@ impl GameLogic {
                 0.0..reach,
                 (damage.max(shock) * 0.5).clamp(0., 55.),
                 owner,
+            );
+        }
+        // A kinetic round displaces water without gaining a blast radius
+        // against trees or pushing other objects as high explosives do.
+        if (explosive || kind == ArmorPiercing) && reach > 0. {
+            self.lift_spray(
+                origin,
+                reach,
+                (damage.max(shock) / 80.).clamp(0., 1.4),
+                false,
             );
         }
         if kind == Flame {
@@ -178,15 +270,11 @@ impl GameLogic {
                     continue;
                 }
                 let probe = source + offset;
-                let ground = terrain.get_ground_height(probe.x, probe.z, None);
-                let support = grid.support_below(
-                    geometry.height_map.has_height_map().then_some(geometry),
-                    probe + Vec3::Y * 0.05,
-                    ground,
-                    true,
+                let (support, ground, water) = grid.air_contact(
+                    &terrain,
+                    probe,
+                    terrain.regions().water_height_at_location(probe.x, probe.z),
                 );
-                let water = support
-                    .exposed_water(terrain.regions().water_height_at_location(probe.x, probe.z));
                 let y = water.unwrap_or(support.height.max(ground));
                 // A shot aimed at the riverbed still contacts the waterline.
                 if probe.y - y > r + 8. || (water.is_none() && y - probe.y > r) {
@@ -275,6 +363,57 @@ mod tests {
     use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     use generals_sim::world_rules::MotionRules;
+
+    #[test]
+    fn kinetic_splash_makes_cover_then_heat_opens_the_lane_from_below() {
+        use crate::game_logic::combat::DamageType;
+        let mut game = GameLogic::new();
+        river(&mut game);
+        let water = Vec3::new(105., 20., 105.);
+        let a = water + Vec3::Y * 2. - Vec3::X * 50.;
+        let b = a + Vec3::X * 100.;
+        // Same damage and radius as the stock BattleMaster. Neither shot
+        // should gain an explosive shock wave against solid targets.
+        for point in [water.with_x(12.), water] {
+            assert_eq!(
+                game.apply_air_impact(point, 5., DamageType::ArmorPiercing, 60., 0., ObjectId(11)),
+                None
+            );
+            assert_eq!(game.atmosphere.screens(a, b), point == water);
+        }
+        assert_eq!(game.atmosphere.parcels().len(), 1);
+        assert!(game.spray_reaches_fire(water + Vec3::Y * 2., ObjectId(7)));
+        game.heat_surface(water, 10., 36., ObjectId(12));
+        assert_eq!(game.atmosphere.parcels().len(), 1);
+        assert!(!game.spray_reaches_fire(water + Vec3::Y * 2., ObjectId(7)));
+        for tick in 1..=35 {
+            game.advance_atmosphere(tick, 0.);
+        }
+        assert!(!game.atmosphere.screens(a, b));
+        assert!(
+            game.atmosphere
+                .screens(a + Vec3::Y * 40., b + Vec3::Y * 40.)
+        );
+    }
+
+    #[test]
+    fn a_bridge_prevents_rotor_pickup_until_the_deck_breaks() {
+        use crate::game_logic::pathfinding::PathfindingGround;
+        for broken in [false, true] {
+            let mut game = GameLogic::new();
+            river(&mut game);
+            game.pathfinding_system.grid.stamp_bridge_deck(
+                Vec3::new(80., 28., 80.),
+                Vec3::new(130., 28., 80.),
+                Vec3::new(80., 28., 130.),
+                Vec3::new(130., 28., 130.),
+                broken,
+                &PathfindingGround::Flat(5.),
+            );
+            game.lift_spray(Vec3::new(105., 42., 105.), 42., 0.3, true);
+            assert_eq!(!game.atmosphere.is_empty(), broken);
+        }
+    }
 
     #[test]
     fn dragon_firewall_heats_empty_water_once_per_damage_tick_and_classic_stays_dry() {

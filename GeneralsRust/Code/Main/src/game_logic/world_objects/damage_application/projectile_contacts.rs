@@ -512,6 +512,7 @@ impl GameLogic {
                             historic_damage_limit,
                             self.receiving_object_definitions.as_ref(),
                             true,
+                            self.motion_rules.enhanced().then_some(&self.atmosphere),
                             view,
                         )
                 },
@@ -532,6 +533,7 @@ impl GameLogic {
                 historic_damage_limit,
                 self.receiving_object_definitions.as_ref(),
                 true,
+                self.motion_rules.enhanced().then_some(&self.atmosphere),
                 &mut (),
             );
 

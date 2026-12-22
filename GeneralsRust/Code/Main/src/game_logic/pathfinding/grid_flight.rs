@@ -89,6 +89,21 @@ impl Support {
 }
 
 impl PathfindingGrid {
+    /// Heat, splash and rotor pickup contact the same exposed layer. A
+    /// ground-targeted shot may have its aim point below the waterline.
+    pub(crate) fn air_contact(
+        &self, terrain: &gamelogic::terrain::TerrainLogic, point: Vec3, water: Option<f32>,
+    ) -> (Support, f32, Option<f32>) {
+        let ground = terrain.get_ground_height(point.x, point.z, None);
+        let geometry = terrain.geometry();
+        let support = self.support_below(
+            geometry.height_map.has_height_map().then_some(geometry),
+            point + Vec3::Y * 0.05, ground, true,
+        );
+        let exposed = support.exposed_water(water);
+        (support, ground, exposed)
+    }
+
     /// Main owns wall cells and height. TerrainLogic's unqualified Wall
     /// queries refer to Core AI, which is absent from a Main match.
     pub(crate) fn receiving_surface_height(

@@ -223,6 +223,7 @@ impl CombatSystem {
             historic_damage_limit,
             receiving_objects,
             false,
+            None,
             runtime,
         )
     }
@@ -246,6 +247,7 @@ impl CombatSystem {
         historic_damage_limit: u32,
         receiving_objects: Option<&crate::assets::ReceivingObjectDefinitions>,
         defer_garrison_hit_kill: bool,
+        air: Option<&generals_sim::environment::atmosphere::Atmosphere>,
         runtime: &mut dyn ProjectilePresentationRuntime,
     ) -> PreparedProjectileImpact {
         let mut result = PreparedProjectileImpact::default();
@@ -281,7 +283,12 @@ impl CombatSystem {
                     // CPP getGoalObject uses registry presence even for a dead object.
                     // Sample the target row here; generals-sim owns whether and
                     // how the MoveTo goal is refreshed inside advance_flight.
-                    let homing_goal_target = target.map(missile_goal_object_facts);
+                    // A screened seeker coasts toward its last fix. Keep the
+                    // live ID for reacquisition, fuel, collision and kill rules.
+                    let tracked = target.filter(|t| !air.is_some_and(|a| {
+                        a.screens(projectile.position, t.get_position())
+                    }));
+                    let homing_goal_target = tracked.map(missile_goal_object_facts);
                     let kill_target = if projectile.is_homing
                         && projectile.completed_missile_kill_move()
                     {
@@ -311,7 +318,7 @@ impl CombatSystem {
                         // victim must not regenerate it and revive the shell.
                         if dumb.flight_path_adjust_per_frame > 0.0
                             && projectile.flight_runtime.step < projectile.flight_runtime.path.len()
-                            && let Some(tgt) = target
+                            && let Some(tgt) = tracked
                         {
                             retarget_failed =
                                 !crate::game_logic::weapon_bootstrap::adjust_flight_path_end(

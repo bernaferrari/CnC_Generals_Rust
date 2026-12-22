@@ -1147,3 +1147,32 @@ End
         }
     }
 }
+
+#[test]
+fn vapor_screen_interrupts_guidance_without_losing_the_missile_or_victim() {
+    use generals_sim::environment::atmosphere::Parcel;
+    let (mut owner, source, target) = world();
+    let (victim, partition) = owner.host_object_and_partition_mut(target).unwrap();
+    victim.set_position_with_partition_owner(
+        Vec3::new(1000., 0., 0.), 0, &mut Default::default(), partition,
+    );
+    let id = ObjectId(9001);
+    let mut missile = shell(id, source);
+    missile.target_id = Some(target);
+    missile.target_position = Vec3::new(950., 0., 0.);
+    missile.is_homing = true;
+    missile.flight = Some(HostProjectileFlight::Missile(HostMissileFlight::default()));
+    owner.combat_system.projectiles.insert_fixture(id, missile);
+    owner.atmosphere.emit(Parcel {
+        center: Vec3::new(500., 2., 0.), radius: 18., heat: 1., vapor: 1.,
+        velocity: Vec3::ZERO, ceiling: None,
+    });
+    owner.update_owned_projectile_impacts(1./30.).unwrap();
+    let flight = &owner.combat_system.projectiles.as_map()[&id];
+    assert_eq!(flight.target_id, Some(target));
+    assert_eq!(flight.target_position.x, 950.);
+    assert!(flight.position.x > 0.);
+    for tick in 101..=131 { owner.advance_atmosphere(tick, 0.); }
+    owner.update_owned_projectile_impacts(1./30.).unwrap();
+    assert_eq!(owner.combat_system.projectiles.as_map()[&id].target_position.x, 1000.);
+}
