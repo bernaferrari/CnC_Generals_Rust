@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Field view · Generals trace inspector</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas aria-label="3D object positions. Drag to orbit and scroll to zoom."></canvas>
+    <header>
+      <div>
+        <small id="source">Starting renderer</small>
+        <h1 id="title">Field view</h1>
+      </div>
+      <div class="actions">
+        <button id="reset">Fit view</button> <button id="open">Open trace</button
+        ><input type="file" id="file" accept=".json" hidden />
+      </div>
+    </header>
+    <main>
+      <p id="error" role="alert" hidden></p>
+      <section>
+        <div class="status"><span id="metadata"></span><span id="backend"></span></div>
+        <div class="transport">
+          <button id="play">Play</button>
+          <button id="back" aria-label="Previous tick">‹</button>
+          <input type="range" id="tick" aria-label="Logic tick" step="1" />
+          <button id="next" aria-label="Next tick">›</button>
+          <output id="counter" for="tick"></output>
+        </div>
+        <div class="status">
+          <span>Proxy vehicles · Flat grid · All objects visible</span
+          ><button id="demo">Load demo</button>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
