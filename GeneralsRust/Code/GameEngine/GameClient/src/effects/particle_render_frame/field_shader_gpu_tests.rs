@@ -154,7 +154,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             _ => ParticleShaderType::Additive,
         };
         info.is_ground_aligned = !matches!(name, "MortarDebris" | "MortarDust" | "TankStruckDebris" | "JetDebris")
-            && !name.starts_with("Nuke") && !hillside.get() && occluder.get() == 1.0;
+            && !name.starts_with("Nuke") && !hillside.get() && (name == "TestGroundFilm" || occluder.get() == 1.0);
         info.particle_type_name = match name {
             "MortarDebris" | "TankStruckDebris" | "JetDebris" => "EXDrtExp01.tga",
             "MortarDust" => "EXSmokePuff.tga",
@@ -227,6 +227,13 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         // at the same camera depth. The motion test checks world height.
         if name == "MortarDust" {
             frame.batches[0].vertices[0].position[2] = 0.5;
+        }
+        if name == "TestGroundFilm" {
+            let v = &mut frame.batches[0].vertices[0];
+            v.position = [0., 0., 0.5];
+            v.size = [1.5; 2];
+            assert_eq!(v.billboard, 0.);
+            assert!(frame.needs_soft_depth());
         }
         if sediment_only.get() {
             // Frame the cloud alone in the identity camera. Leave actual
@@ -466,6 +473,24 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
     backdrop.set(Color::BLACK);
     // A roof at increasing distances behind a puff should reveal it gradually.
     soft.set(true);
+    // A shallow ridge passing through a deposit must fade continuously.
+    // A wall in front must fully hide it. No standing particles in this batch.
+    for style in [
+        FieldShader::Puff { motion: 0., density: 1. },
+        FieldShader::Radiance { motion: 1., density: 1. },
+    ] {
+        let mut energy = |z| {
+            occluder.set(z);
+            draw(80, style, "TestGroundFilm").chunks_exact(4)
+                .map(|p| u64::from(p[0])).sum::<u64>()
+        };
+        assert_eq!(energy(0.2), 0);
+        let rim = energy(0.38);
+        let level = energy(0.5);
+        assert!(0 < rim && rim < level, "{style:?}: {rim} / {level}");
+        assert_eq!(level, energy(0.8));
+    }
+    occluder.set(0.99);
     // Validate the debris pipeline against a read-only scene depth attachment.
     let _ = draw(80, FieldShader::Cutout { motion: 1., density: 1. }, "exgenbit02.tga");
     let mut previous = 0;

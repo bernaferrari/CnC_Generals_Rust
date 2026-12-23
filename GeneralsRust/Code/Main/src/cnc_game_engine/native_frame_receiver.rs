@@ -106,7 +106,7 @@ pub(super) struct NativeFrameReceiver<'a> {
     pub terrain: DrawTerrain,
     pub shroud: Option<&'a crate::fow_rendering::PresentationFowGrid>,
     pub feedback: NativeFrameFeedback,
-    pub drawables: game_client::core::game_client::NativeDrawableOwner<'a>,
+    pub drawables: Option<game_client::core::game_client::NativeDrawableOwner<'a>>,
     pub look_at_modes: &'a mut super::mouse::LookAtHostModes,
     pub world_bounds: (Vec3, Vec3),
     pub slave_source: Option<&'a crate::game_logic::NativeSlaveSource>,
@@ -132,7 +132,7 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
     fn native_draw_candidates(
         &mut self,
     ) -> std::result::Result<Vec<game_client::core::game_client::NativeDrawCandidate>, String> {
-        self.drawables
+        self.drawables.as_mut().ok_or("retained frame cannot collect drawables")?
             .native_draw_candidates()
             .map_err(|error| error.to_string())
     }
@@ -143,7 +143,7 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
         Option<game_client::core::game_client::NativeAuxiliaryDrawObservation>,
         String,
     > {
-        self.drawables
+        self.drawables.as_mut().ok_or("retained frame cannot collect auxiliaries")?
             .observe_auxiliary_drawable(receipt)
             .map_err(|error| error.to_string())
     }
@@ -153,23 +153,22 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
         key: game_client::core::PresentationDirectDrawableBindingKey,
         input: &mut crate::presentation_frame::UnitRenderInput,
     ) -> std::result::Result<Option<NativeDrawableMeshObservation>, String> {
+        let Some(drawables) = &self.drawables else { return Ok(None); };
         if key.host_epoch != self.host_epoch
             || key.object_id != input.id.0
-            || self.drawables.binding_key(key.host_epoch, key.object_id) != Some(key)
+            || drawables.binding_key(key.host_epoch, key.object_id) != Some(key)
         {
             return Ok(None);
         }
         if !input.drawable_shroud.lifetime.is_direct_host_object() {
             return Ok(Some(NativeDrawableMeshObservation::default()));
         }
-        let (instance, physics) = self
-            .drawables
+        let (instance, physics) = drawables
             .native_draw_mesh_pose(key)
             .map_err(|error| error.to_string())?;
         input.physics_visual_local = physics;
         let scene_light_tint = if input.native_emp_update {
-            let (scale, color) = self
-                .drawables
+            let (scale, color) = drawables
                 .observe_emp_visual(key)
                 .map_err(|error| error.to_string())?;
             input.mesh_scale = scale;
@@ -192,7 +191,7 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
     ) -> std::result::Result<bool, String> {
         // The actor observation above admits this birth for one uninterrupted
         // draw. The receiving particle owner rechecks the generation on write.
-        self.drawables.receive_installed_state_particle_rows(
+        self.drawables.as_mut().ok_or("retained frame cannot install particles")?.receive_installed_state_particle_rows(
             key, module_tag, state_index, rows, self.logic_frame,
         )
     }
@@ -218,7 +217,8 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
         // Drawable before forward rendering, and retains Clear versus
         // PartialClear/Fogged pass eligibility for hq-1a1's projected
         // material route. No scalar FOW result is used here.
-        self.drawables
+        let Some(drawables) = &mut self.drawables else { return Vec::new(); };
+        drawables
                     .evaluate_frozen_direct_scene_shroud_candidates(
                         self.logic_frame,
                         game_client_candidates,

@@ -3,9 +3,9 @@ use super::super::*;
 /// Negative resolutions owned by one pipeline. Collection borrows this state
 /// synchronously; independent pipelines must not suppress one another's loads.
 /// Successful model-cache lookups still precede this retry policy.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct FailedModelResolutions {
-    keys: game_engine::common::fast_hash::FxHashSet<String>,
+    keys: Arc<game_engine::common::fast_hash::FxHashSet<String>>,
 }
 
 impl FailedModelResolutions {
@@ -32,13 +32,13 @@ impl FailedModelResolutions {
     pub(super) fn record(&mut self, model_name: &str) {
         let canonical = crate::assets::mesh_asset_resolve::canonical_model_key_str(model_name);
         if !canonical.is_empty() {
-            self.keys.insert(canonical.to_ascii_lowercase());
+            Arc::make_mut(&mut self.keys).insert(canonical.to_ascii_lowercase());
         }
     }
 
     #[cfg(test)]
     pub(super) fn clear(&mut self) {
-        self.keys.clear();
+        Arc::make_mut(&mut self.keys).clear();
     }
 }
 

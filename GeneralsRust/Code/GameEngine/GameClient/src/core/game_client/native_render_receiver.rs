@@ -895,7 +895,7 @@ impl GameClient {
         &mut self,
     ) -> (
         &mut crate::render_bridge::RenderBridge,
-        NativeDrawableOwner<'_>,
+        Option<NativeDrawableOwner<'_>>,
         Option<&mut crate::gui::UIRenderer>,
         &crate::gui::window_manager::WindowManagerOwner,
         &crate::gui::ime_manager::ImeManager,
@@ -909,17 +909,9 @@ impl GameClient {
             .map(|text| (text, self.cinematic_overlay_font.as_deref()));
         (
             &mut self.render_bridge,
-            NativeDrawableOwner {
-                auxiliary_identity: &self.drawables.auxiliary_identity,
-                drawables: &mut self.drawables.state,
-                particles: self
-                    .drawables
-                    .particles
-                    .as_mut()
-                    .expect("GameClient particle manager"),
-                audio_device: self.native_audio_device.as_ref(),
-                audio_instance: Some(&self.native_audio_instance),
-            },
+            self.drawables.available().then(|| self.drawables.borrow_native_with_audio(
+                self.native_audio_device.as_ref(), Some(&self.native_audio_instance),
+            )),
             self.ui_renderer.as_mut(),
             &self.window_manager_owner,
             &self.ime,

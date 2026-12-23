@@ -779,7 +779,7 @@ impl CnCGameEngine {
                 .and_then(|frame| frame.camera_attachment.as_ref())
                 .map(|source| source.as_ref().map_err(|reason| anyhow::Error::msg(*reason)))
                 .transpose()?;
-            let slave_binding_key = slave_source.and_then(|source| {
+            let slave_binding_key = slave_source.filter(|_| !self.sim_worker_owns_scene).and_then(|source| {
                 self.game_client
                     .presentation_direct_drawable_state(
                         self.host_direct_visual_world_epoch,
@@ -818,7 +818,7 @@ impl CnCGameEngine {
             let client_frame = game_client.get_frame();
             let (
                 render_bridge,
-                mut scene_drawables,
+                scene_drawables,
                 ui_renderer,
                 window_owner,
                 ime,

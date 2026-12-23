@@ -793,7 +793,11 @@ pub struct RenderPipeline {
     debug_warned_bad_mesh_transforms: HashSet<String>,
     model_cull_bounds_cache: HashMap<String, (Vec3, f32)>,
     /// Canonical per-session Draw state; device/cache services stay on the pipeline.
-    native_draw_world: native_draw_world::NativeDrawWorld,
+    #[cfg(feature = "game_client")]
+    native_draw_world: game_client::core::scene_access::SceneOwner<NativeDrawWorld>,
+    #[cfg(not(feature = "game_client"))]
+    native_draw_world: NativeDrawWorld,
+    frame_poses: installed_draw_pose::FramePoses,
     /// Exact active W3D ghost scene frozen at the latest GameClient bridge
     /// boundary. It is not a normal Drawable/FOW-alpha stream.
     #[cfg(feature = "game_client")]

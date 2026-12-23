@@ -414,11 +414,11 @@ impl GameClient {
     pub fn set_client_frame_number(&mut self, frame: u32) {
         self.frame = frame;
     }
-    pub fn swap_drawable_world(
-        &mut self,
-        replacement: drawable_world::DrawableWorld,
-    ) -> drawable_world::DrawableWorld {
-        std::mem::replace(&mut self.drawables, replacement)
+    pub fn begin_drawable_tick(&mut self) -> crate::core::scene_access::TickAccess<NativeDrawableWorld> {
+        self.drawables.begin_tick()
+    }
+    pub fn finish_drawable_tick(&mut self, tick: crate::core::scene_access::TickAccess<NativeDrawableWorld>) {
+        self.drawables.finish_tick(tick);
     }
     pub fn native_audio_device_and_instance(
         &self,

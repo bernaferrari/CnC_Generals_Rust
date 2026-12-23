@@ -228,7 +228,7 @@ impl RenderPipeline {
 
         // The frozen session is the source of both scene and terrain light.
         // A valid empty view (fog, open water) is still a completed scene.
-        // Recollecting it would read the worker's inert stand-ins.
+        // Recollection requires the live scene, which may be animating on the worker.
         let reuse_scene = self.reuse_collected_items;
         // A changed time of day must replace the previous frame's values.
         if !reuse_scene {
@@ -587,11 +587,11 @@ impl RenderPipeline {
         #[cfg(feature = "game_client")]
         let filter_resources = &mut self.view_filter_resources;
         #[cfg(feature = "game_client")]
-        let mut native_poses = self.native_draw_world.borrow_installed_poses(
+        let mut native_poses = (!reuse_scene).then(|| self.native_draw_world.borrow_installed_poses(
             &mut self.failed_model_resolutions,
             self.animation_sync_ms,
             self.forward_pass.application_assets.clone(),
-        );
+        ));
         #[cfg(feature = "game_client")]
         let mut finish_filters = |gpu_frame: &mut ww3d_engine::RenderFrame,
                                   graphics: &mut GraphicsSystem| {
@@ -642,8 +642,9 @@ impl RenderPipeline {
             }
             // C++ LookAt executes inside postRender, before the locked Drawable
             // uses the new matrix. This is not another camera/view update.
+            let Some(poses) = native_poses.as_mut() else { return Ok(None); };
             native_receiver
-                .complete_filter_camera(look_at, &mut native_poses, graphics)
+                .complete_filter_camera(look_at, poses, graphics)
                 .map(Some)
                 .map_err(ww3d_renderer_3d::Error::InvalidOperation)
         };

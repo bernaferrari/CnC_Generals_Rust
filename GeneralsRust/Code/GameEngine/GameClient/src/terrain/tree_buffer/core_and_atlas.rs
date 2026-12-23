@@ -35,7 +35,7 @@ impl Default for W3DTreeBuffer {
 impl W3DTreeBuffer {
     pub fn new() -> Self {
         let mut buffer = Self {
-            stand: TreeStand::default(),
+            stand: Default::default(),
             geometry: Vec::new(),
             pending_vertex_update_trees: Vec::new(),
             update_all_keys: false,
@@ -81,13 +81,14 @@ impl W3DTreeBuffer {
     }
 
     pub fn tree_mut(&mut self, index: usize) -> Option<&mut TreeEntry> {
-        let tree = self.stand.trees.get_mut(index)?;
+        let stand = &mut *self.stand;
+        let tree = stand.trees.get_mut(index)?;
         // A raw edit may change either visibility or motion. Reclassify on
         // the next walk, including externally restored poses.
-        self.stand.casters.changed();
+        stand.casters.changed();
         self.visible_trees = None;
         self.sampled_relief = None;
-        self.stand.motion_trees.insert(index);
+        stand.motion_trees.insert(index);
         Some(tree)
     }
 
@@ -188,6 +189,7 @@ impl W3DTreeBuffer {
         &mut self,
         field: Option<&generals_sim::environment::EnvironmentField>,
     ) {
+        let stand = &mut *self.stand;
         let field = field.filter(|g| !g.relief().is_empty());
         let source = field.map(|g| g.revision_source());
         let revision = field.map_or(0, |g| g.relief().revision());
@@ -202,23 +204,23 @@ impl W3DTreeBuffer {
             }
         }
         let visible = self.visible_trees.as_deref();
-        let count = visible.map_or(self.stand.trees.len(), <[usize]>::len);
+        let count = visible.map_or(stand.trees.len(), <[usize]>::len);
         for i in 0..count {
             let index = visible.map_or(i, |list| list[i]);
-            let tree = &mut self.stand.trees[index];
+            let tree = &mut stand.trees[index];
             if tree.visible && tree.tree_type >= 0 {
                 let sink = field.map_or(0., |g| g.relief().sink_at(tree.location.truncate()));
                 if Self::settle_root(tree, sink) {
-                    self.stand.casters.changed();
-                    if self.stand.last_motion_frame.is_some() && tree.buffer_ndx >= 0 {
-                        if self.stand.simulation_frame.is_some() {
-                            tree.mark_pose(index, &mut self.stand.pending_poses);
+                    stand.casters.changed();
+                    if stand.last_motion_frame.is_some() && tree.buffer_ndx >= 0 {
+                        if stand.simulation_frame.is_some() {
+                            tree.mark_pose(index, &mut stand.pending_poses);
                         } else {
                             self.pending_vertex_update_trees.push(index);
                         }
-                        self.stand.any_push_changed = true;
+                        stand.any_push_changed = true;
                     } else {
-                        self.stand.anything_changed = true;
+                        stand.anything_changed = true;
                     }
                 }
             }
@@ -239,12 +241,13 @@ impl W3DTreeBuffer {
     /// (`sink` maps the C++ ground plane to the drop; `None` in Classic).
     /// Rebuilds the vertices only when some tree visibly moved.
     pub fn settle_on_relief(&mut self, sink: Option<&dyn Fn(Vec2) -> f32>) {
+        let stand = &mut *self.stand;
         self.sampled_relief = None;
-        for tree in self.stand.trees.iter_mut().filter(|t| t.tree_type >= 0) {
+        for tree in stand.trees.iter_mut().filter(|t| t.tree_type >= 0) {
             let next = sink.map_or(0., |sink| sink(tree.location.truncate()));
             if Self::settle_root(tree, next) {
-                self.stand.casters.changed();
-                self.stand.anything_changed = true;
+                stand.casters.changed();
+                stand.anything_changed = true;
             }
         }
     }
@@ -296,9 +299,10 @@ impl W3DTreeBuffer {
     }
 
     pub(super) fn discard_pending_vertex_updates(&mut self) {
+        let stand = &mut *self.stand;
         self.pending_vertex_update_trees.clear();
-        for index in self.stand.pending_poses.drain(..) {
-            self.stand.trees[index].pose_pending = false;
+        for index in stand.pending_poses.drain(..) {
+            stand.trees[index].pose_pending = false;
         }
     }
 
@@ -621,19 +625,20 @@ impl W3DTreeBuffer {
         camera_look_at_vector: Vec3,
         mut is_visible: impl FnMut(&TreeSphere) -> bool,
     ) {
+        let stand = &mut *self.stand;
         self.camera_look_at_vector = camera_look_at_vector;
         let admitted = self.visible_trees.get_or_insert_with(Vec::new);
         admitted.clear();
-        for (index, tree) in self.stand.trees.iter_mut().enumerate() {
+        for (index, tree) in stand.trees.iter_mut().enumerate() {
             let mut update_key = false;
             let visible = is_visible(&tree.bounds);
             if visible && tree.tree_type >= 0 {
                 admitted.push(index);
             }
             if visible != tree.visible {
-                self.stand.casters.changed();
+                stand.casters.changed();
                 tree.visible = visible;
-                self.stand.anything_changed = true;
+                stand.anything_changed = true;
                 if visible {
                     self.sampled_relief = None;
                     update_key = true;

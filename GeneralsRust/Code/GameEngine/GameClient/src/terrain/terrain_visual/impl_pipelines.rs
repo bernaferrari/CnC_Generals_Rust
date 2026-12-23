@@ -694,7 +694,7 @@ impl TerrainVisualImpl {
                     unclipped_depth: false,
                     conservative: false,
                 },
-                depth_stencil: Some(wgpu::DepthStencilState {
+                depth_stencil: (fragment != "fs_imprint").then_some(wgpu::DepthStencilState {
                     format: TERRAIN_PIPELINES_DEPTH_FORMAT,
                     depth_write_enabled: Some(write_depth),
                     depth_compare: Some(wgpu::CompareFunction::LessEqual), // Roads should render on top of terrain
@@ -724,6 +724,10 @@ impl TerrainVisualImpl {
         self.scorch_pipeline = Some(ground_overlay_pipeline(
             "Scorch relief", "vs_scorch", RoadVertex::desc(), "fs_scorch", false,
         ));
+        self.imprint_pipelines = Some([
+            ground_overlay_pipeline("Impact material bake", "vs_imprint", RoadVertex::desc(), "fs_imprint", false),
+            ground_overlay_pipeline("Lit impact material", "vs_scorch", RoadVertex::desc(), "fs_lit_imprint", false),
+        ]);
         self.terrain_alpha_pipeline = Some(ground_overlay_pipeline(
             "Terrain Alpha Pipeline",
             "vs_main",

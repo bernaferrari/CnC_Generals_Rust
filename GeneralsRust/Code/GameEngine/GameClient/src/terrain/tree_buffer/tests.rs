@@ -74,12 +74,13 @@ mod tests {
         assert_eq!(debris.len(), 1);
         assert!(debris[0].0.x < root.x && debris[0].1.x > 0.);
         assert!(hit(&mut b).is_empty());
-        let tree = &mut b.stand.trees[0];
+        let stand = &mut *b.stand;
+        let tree = &mut stand.trees[0];
         assert_eq!(tree.topple_state, W3DToppleState::Upright);
         assert!(tree.foliage.stripped.x < -0.4);
         tree.foliage.scorch_from = -Vec2::X;
         tree.foliage.charred = 0.4;
-        let pose = |x| posed_branch(tree, &b.stand.tree_types[0], [x, 0., 10.], 1., Vec2::ZERO, true);
+        let pose = |x| posed_branch(tree, &stand.tree_types[0], [x, 0., 10.], 1., Vec2::ZERO, true);
         let (hot, _, burnt) = pose(-6.);
         let (cool, _, green) = pose(6.);
         assert!(burnt > 0.35 && green < 0.05);
@@ -169,7 +170,8 @@ mod tests {
     fn dense_crowns_preserve_every_admitted_tree_and_its_update_range() {
         let mut b = layered_tree();
         let count = (MAX_TREE_VERTEX - 3) / 17 - 3;
-        b.stand.trees.resize(count, b.stand.trees[0].clone());
+        let prototype = b.stand.trees[0].clone();
+        b.stand.trees.resize(count, prototype);
         b.cull_trees(Vec3::Z, |_| true);
         b.begin_timed_cpu_draw(1, false);
         b.load_trees_in_vertex_and_index_buffers(&[]);
@@ -426,7 +428,8 @@ mod tests {
         buffer.load_trees_in_vertex_and_index_buffers(&[]);
         let vertices = buffer.cpu_vertices.as_ptr();
         let mesh = buffer.tree_type_mesh(0).unwrap().positions.as_ptr();
-        let mut stand = std::mem::take(&mut buffer.stand);
+        let mut access = buffer.stand.begin_tick();
+        let mut stand = access.borrow();
         assert_eq!(buffer.cpu_vertices.as_ptr(), vertices);
         assert_eq!(buffer.tree_type_mesh(0).unwrap().positions.as_ptr(), mesh);
         stand.trees[0].push_aside_delta = 0.25;
@@ -437,7 +440,8 @@ mod tests {
         }
         assert_eq!(stand.trees[0].push_aside, 0.75);
         assert_eq!(stand.pending_poses, [0]);
-        buffer.stand = stand;
+        drop(stand);
+        buffer.stand.finish_tick(access);
         for draw in 0..4 {
             let mut cursor = if draw == 2 {
                 buffer.begin_cpu_draw(false)

@@ -202,30 +202,26 @@ fn receiving_client_destroys_moved_drawable_and_its_owned_bookkeeping() {
 }
 
 #[test]
-fn actual_drawable_owner_can_move_across_threads_without_shared_mutation() {
+fn actual_drawable_stays_resident_during_exclusive_worker_callbacks() {
     crate::test_support::ensure_ambient_host();
     let mut client = GameClient::new().unwrap();
     let id = client
         .register_drawable(Box::new(BasicDrawable::new(DrawableId::INVALID)))
         .unwrap();
     let allocation = basic_address(&client, id);
-    let owner = std::mem::replace(
-        &mut client.drawables,
-        super::super::drawable_world::DrawableWorld::new(),
-    );
-    assert!(client.find_drawable_by_id(id).is_none());
-    let owner = std::thread::spawn(move || {
-        let mut owner = owner;
-        owner
+    let mut access = client.begin_drawable_tick();
+    assert!(!client.drawables.available());
+    let access = std::thread::spawn(move || {
+        access.borrow()
             .drawable_map
             .get_mut(&id)
             .unwrap()
             .set_position(Vector3::new(8.0, 9.0, 10.0));
-        owner
+        access
     })
     .join()
     .unwrap();
-    client.drawables = owner;
+    client.finish_drawable_tick(access);
     assert_eq!(basic_address(&client, id), allocation);
     assert_eq!(
         client.find_drawable_by_id(id).unwrap().get_position(),

@@ -129,8 +129,7 @@ struct ScorchOutput {
     @location(6) @interpolate(flat) material: u32,
 }
 
-@vertex
-fn vs_scorch(vertex: RoadVertex) -> ScorchOutput {
+fn scorch_vertex(vertex: RoadVertex) -> ScorchOutput {
     let key = vertex.packed_diffuse;
     let tile = key & 15u;
     let center = vec2f(f32(tile % 3u), f32(tile / 3u)) * 1.5 + 0.5;
@@ -144,11 +143,48 @@ fn vs_scorch(vertex: RoadVertex) -> ScorchOutput {
         vertex.tex_coords, local, vertex.position, vec3f(center, gain), delta, key >> 29u);
 }
 
+@vertex
+fn vs_scorch(vertex: RoadVertex) -> ScorchOutput {
+    return scorch_vertex(vertex);
+}
+
+// The same terrain triangles interpolate the exact world coordinates and
+// footprint both on the ground and in this mark's private texture.
+@vertex
+fn vs_imprint(vertex: RoadVertex) -> ScorchOutput {
+    var out = scorch_vertex(vertex);
+    out.clip_position = vec4f(out.unrotated * vec2f(2., -2.), 0., 1.);
+    return out;
+}
+
 @fragment
 fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     if ((u32(camera.position.w) & 4u) == 0u) {
         return textureSample(road_texture, road_sampler, in.tex_coords) * vec4f(in.color, 1.0);
     }
+    let mark = impact_material(in);
+    return vec4f(overlay_light(in.world, mark.rgb, mark.rgb * in.color), mark.a);
+}
+
+@fragment
+fn fs_imprint(in: ScorchOutput) -> @location(0) vec4f {
+    return impact_material(in);
+}
+
+// The bake blends over transparent black. Undo premultiplication only
+// after filtering so even the outermost texels pick up no dark fringe.
+@fragment
+fn fs_lit_imprint(in: ScorchOutput) -> @location(0) vec4f {
+    let uv = in.unrotated + 0.5;
+    let mark = textureSample(road_texture, road_sampler, clamp(uv, vec2f(0.), vec2f(1.)));
+    if ((u32(camera.position.w) & 4u) == 0u) {
+        return vec4f(0.);
+    }
+    let pigment = mark.rgb / max(mark.a, 1. / 255.);
+    return vec4f(overlay_light(in.world, pigment, pigment * in.color), mark.a);
+}
+
+fn impact_material(in: ScorchOutput) -> vec4f {
     // The mesh extends to whole terrain cells. Never sample another decal
     // from the atlas when a small impact straddles a grid boundary.
     let p = in.local;
@@ -375,7 +411,7 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
         result = mix(result, mix(shaded_ground, stone, chip), cover / max(0.001, combined));
         opacity = combined;
     }
-    return vec4f(overlay_light(in.world, result, result * in.color), opacity);
+    return vec4f(result, opacity);
 }
 
 @fragment

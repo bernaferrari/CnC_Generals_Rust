@@ -261,6 +261,8 @@ pub struct TerrainVisualImpl {
     placement_road_pipelines: Option<[wgpu::RenderPipeline; 2]>,
     terrain_alpha_pipeline: Option<wgpu::RenderPipeline>,
     scorch_pipeline: Option<wgpu::RenderPipeline>,
+    imprint_pipelines: Option<[wgpu::RenderPipeline; 2]>,
+    imprints: Vec<ScorchImprint>,
     surface_detail_flags: u8,
     /// C++ W3DSnow _PresetAlphaShader DEPTH_WRITE_DISABLE.
     snow_pipeline: Option<wgpu::RenderPipeline>,
@@ -667,6 +669,12 @@ struct WaterTrackIndexBuffer {
 enum RoadDiffuseMode {
     Compatibility,
     AuthoredRoad,
+}
+
+struct ScorchImprint {
+    mark: crate::terrain::scorch_mesh::ImpactFootprint,
+    source: BindGroup,
+    material: BindGroup,
 }
 
 struct GpuRoadMesh {

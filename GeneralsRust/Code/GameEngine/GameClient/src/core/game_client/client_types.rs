@@ -169,7 +169,10 @@ pub struct GameClient {
     pub(crate) audio_random: game_engine::common::random_value::RandomState,
 
     // Drawable management
-    pub(crate) drawables: drawable_world::DrawableWorld,
+    pub(crate) drawables: crate::core::scene_access::SceneOwner<NativeDrawableWorld>,
+    // Projected handles belong to the tick. Keep the last resolved overlay
+    // for interpolated displays, separate from per-frame terrain decals.
+    pub(crate) radius_snapshot: Vec<crate::effects::decals::DecalRenderItem>,
     /// Drawable snapshot IDs in successful archive visitation order.
     /// `None` means no completed restore is awaiting Drawable postprocessing.
     pub(crate) pending_drawable_post_process_order:

@@ -129,7 +129,6 @@ pub(crate) struct NativeDrawWorld {
         game_engine::common::fast_hash::FxHashMap<NativeDrawOwnerId, NativeDrawableLifetime>,
     /// Runtime identity and current state for each original Draw module.
     pub(super) drawable_visual_states: DrawableVisualStates,
-    pub(super) poses: super::installed_draw_pose::FramePoses,
     pub(super) live_draw_playback:
         HashMap<crate::assets::LiveDrawPlaybackKey, crate::assets::LiveDrawPlayback>,
     /// Validated payload awaiting actual receiving topology, consumed once.
@@ -169,12 +168,19 @@ impl RenderPipeline {
     /// bindings or replay Creating: candidate identity is already admitted.
     pub(crate) fn install_native_draw_world(&mut self, world: NativeDrawWorld) {
         self.invalidate_world_visual_state();
-        self.native_draw_world = world;
+        self.frame_poses = Default::default();
+        let current: &mut NativeDrawWorld = &mut self.native_draw_world;
+        *current = world;
     }
 
-    /// Swap `NativeDrawWorld` with `SimWorker` without invalidating device caches.
-    pub(crate) fn swap_native_draw_world(&mut self, replacement: NativeDrawWorld) -> NativeDrawWorld {
-        std::mem::replace(&mut self.native_draw_world, replacement)
+    #[cfg(feature = "game_client")]
+    pub(crate) fn begin_draw_tick(&mut self) -> game_client::core::scene_access::TickAccess<NativeDrawWorld> {
+        self.native_draw_world.begin_tick()
+    }
+
+    #[cfg(feature = "game_client")]
+    pub(crate) fn finish_draw_tick(&mut self, access: game_client::core::scene_access::TickAccess<NativeDrawWorld>) {
+        self.native_draw_world.finish_tick(access);
     }
 
     pub(crate) fn set_reuse_collected_items(&mut self, reuse: bool) {
@@ -189,11 +195,12 @@ impl RenderPipeline {
         self.animation_sync_ms
     }
 
-    pub(crate) fn swap_failed_model_resolutions(
-        &mut self,
-        replacement: pipeline_collect::FailedModelResolutions,
-    ) -> pipeline_collect::FailedModelResolutions {
-        std::mem::replace(&mut self.failed_model_resolutions, replacement)
+    pub(crate) fn model_misses(&self) -> FailedModelResolutions {
+        self.failed_model_resolutions.clone()
+    }
+
+    pub(crate) fn publish_model_misses(&mut self, misses: FailedModelResolutions) {
+        self.failed_model_resolutions = misses;
     }
 
     pub(crate) fn application_assets_handle(

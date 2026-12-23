@@ -797,9 +797,10 @@ impl RenderPipeline {
         &mut self,
         frame: &crate::presentation_frame::PresentationFrame,
     ) {
+        let native_draw_world: &mut NativeDrawWorld = &mut self.native_draw_world;
         prepare_client_drawable_restore_for_collection(
-            &mut self.native_draw_world.pending_client_drawable_restore,
-            &mut self.native_draw_world.pending_client_drawable_imports,
+            &mut native_draw_world.pending_client_drawable_restore,
+            &mut native_draw_world.pending_client_drawable_imports,
             frame,
         );
     }
@@ -848,19 +849,19 @@ impl RenderPipeline {
         f32,
         Vec<crate::assets::W3dWeaponVisualControl>,
     ) {
+        let native_draw_world: &mut NativeDrawWorld = &mut self.native_draw_world;
         let Some(identity) =
             frozen_visual_identity_for_draw_model(source_template_name, draw_model)
         else {
             Self::notify_unplayable_transition_complete(
-                &mut self.native_draw_world.live_draw_playback,
+                &mut native_draw_world.live_draw_playback,
                 completion_target,
                 draw_model,
             );
             return (None, 0.0, Vec::new());
         };
         let key = (NativeDrawOwnerId::Actor(object_id.0), draw_module_index);
-        let state = self
-            .native_draw_world
+        let state = native_draw_world
             .drawable_visual_states
             .entry(key)
             .or_default();
@@ -948,7 +949,7 @@ impl RenderPipeline {
             ) {
                 if restored.binding.is_none() {
                     Self::notify_unplayable_transition_complete(
-                        &mut self.native_draw_world.live_draw_playback,
+                        &mut native_draw_world.live_draw_playback,
                         completion_target,
                         draw_model,
                     );
@@ -969,7 +970,7 @@ impl RenderPipeline {
             restore::reject_client_drawable_restore(state);
             discard_unvisualizable_discharges(state, &discharges);
             Self::notify_unplayable_transition_complete(
-                &mut self.native_draw_world.live_draw_playback,
+                &mut native_draw_world.live_draw_playback,
                 completion_target,
                 draw_model,
             );
@@ -1024,7 +1025,7 @@ impl RenderPipeline {
                 &discharges,
             );
             Self::notify_unplayable_transition_complete(
-                &mut self.native_draw_world.live_draw_playback,
+                &mut native_draw_world.live_draw_playback,
                 completion_target,
                 draw_model,
             );
@@ -1074,7 +1075,7 @@ impl RenderPipeline {
                             &draw_model.weapon_bone_bindings,
                         );
                         Self::notify_unplayable_transition_complete(
-                            &mut self.native_draw_world.live_draw_playback,
+                            &mut native_draw_world.live_draw_playback,
                             completion_target,
                             draw_model,
                         );
@@ -1102,7 +1103,7 @@ impl RenderPipeline {
                     &draw_model.weapon_bone_bindings,
                 );
             Self::notify_unplayable_transition_complete(
-                &mut self.native_draw_world.live_draw_playback,
+                &mut native_draw_world.live_draw_playback,
                 completion_target,
                 draw_model,
             );
@@ -1183,7 +1184,7 @@ impl RenderPipeline {
                         == (animation.num_frames.saturating_sub(1) as f32) =>
             {
                 Self::notify_unplayable_transition_complete(
-                    &mut self.native_draw_world.live_draw_playback,
+                    &mut native_draw_world.live_draw_playback,
                     completion_target,
                     draw_model,
                 );
@@ -1192,7 +1193,7 @@ impl RenderPipeline {
                 if animation.current_frame == 0.0 =>
             {
                 Self::notify_unplayable_transition_complete(
-                    &mut self.native_draw_world.live_draw_playback,
+                    &mut native_draw_world.live_draw_playback,
                     completion_target,
                     draw_model,
                 );

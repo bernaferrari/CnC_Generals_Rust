@@ -76,16 +76,17 @@ impl GameClient {
         let logic_frame = self.draw_logic_frame_snapshot();
         let smudge_manager = self.ensure_smudge_manager();
         let snow = self.snow_render_state();
+        let drawables = &mut *self.drawables;
         if let Some(world) = self
             .visual_world
             .as_ref()
             .map(|visual| std::sync::Arc::clone(visual.world_services()))
         {
-            self.drawables.tracer_ray.lock_tracers().update(logic_frame);
+            drawables.tracer_ray.lock_tracers().update(logic_frame);
             crate::effects::ray_effect_system::update_ray_effects_in_world(&world, logic_frame);
         }
-        let tracer_meshes = self.drawables.tracer_ray.lock_tracers().gpu_meshes();
-        let live_rays = self.drawables.tracer_ray.lock_rays().live_effects();
+        let tracer_meshes = drawables.tracer_ray.lock_tracers().gpu_meshes();
+        let live_rays = drawables.tracer_ray.lock_rays().live_effects();
         let tracer_ray_input = crate::effects::particle_renderer::TracerRayFxRenderInput {
             tracer_meshes: &tracer_meshes,
             rays: &live_rays,
@@ -117,11 +118,11 @@ impl GameClient {
                     logic_frame,
                     &mut self.drawable_manager,
                     &mut self.render_bridge,
-                    &self.drawables.state.fx,
-                    &self.drawables.state.projected_decals.manager,
+                    &drawables.state.fx,
+                    &drawables.state.projected_decals.manager,
                     &mut self.client_random,
                     Some(&tracer_ray_input),
-                    self.drawables.particles.as_mut(),
+                    drawables.particles.as_mut(),
                     particle_ground_height,
                     &smudge_manager,
                 )?;

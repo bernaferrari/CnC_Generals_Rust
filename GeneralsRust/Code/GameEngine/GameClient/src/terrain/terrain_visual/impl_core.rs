@@ -231,6 +231,8 @@ impl TerrainVisualImpl {
             placement_road_pipelines: None,
             terrain_alpha_pipeline: None,
             scorch_pipeline: None,
+            imprint_pipelines: None,
+            imprints: Vec::new(),
             surface_detail_flags: 0,
             snow_pipeline: None,
             road_texture_bind_group_layout: None,
@@ -773,6 +775,7 @@ impl TerrainVisualImpl {
 
     pub fn clear_scorches(&mut self) {
         self.scorches.clear();
+        self.imprints.clear();
         self.scorch_meshes.clear();
     }
 

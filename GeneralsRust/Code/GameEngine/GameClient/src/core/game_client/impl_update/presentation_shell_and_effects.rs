@@ -570,13 +570,14 @@ impl GameClient {
     /// `FXListManagerInterface` bridge into this client's live `FxClientState`
     /// (`DisplayLightScene`) and `ParticleSystemManager`.
     pub fn flush_bridge_fx_effects(&mut self) -> (usize, usize) {
+        let drawables = &mut *self.drawables;
         let Some(visual_world) = self.visual_world.as_ref() else {
             return (0, 0);
         };
         crate::fx_list::flush_bridge_fx_effects_for_world(
             visual_world.world_services(),
-            &mut self.drawables.state.fx,
-            self.drawables.particles.as_mut(),
+            &mut drawables.state.fx,
+            drawables.particles.as_mut(),
         )
     }
 

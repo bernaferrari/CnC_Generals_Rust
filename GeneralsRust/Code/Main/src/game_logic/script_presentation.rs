@@ -681,7 +681,7 @@ pub(crate) trait NativeTerrainEffects {
     /// stays on the rendering thread.
     #[cfg(feature = "game_client")]
     fn simulation_trees(&mut self) -> Option<&mut game_client::terrain::TreeStand> {
-        self.track_terrain().map(|terrain| &mut terrain.tree_buffer_mut().stand)
+        self.track_terrain().map(|terrain| &mut *terrain.tree_buffer_mut().stand)
     }
 
     /// Test/standalone effect recorders may intentionally omit tree simulation.

@@ -15,6 +15,8 @@ impl TerrainVisualImpl {
     pub fn set_surface_detail(&mut self, enabled: bool, reduce_motion: bool) {
         if self.surface_detail_enabled() != enabled {
             self.shroud_gpu.dirty = true;
+            self.imprints.clear();
+            self.scorches.scorches_in_buffer = 0;
         }
         self.surface_detail_flags = if !enabled { 0 } else if reduce_motion { 4 } else { 12 };
     }

@@ -189,7 +189,8 @@ impl GameClient {
             host_contained_flash_queue: Vec::new(),
             client_random: game_engine::common::random_value::RandomState::default(),
             audio_random: game_engine::common::random_value::RandomState::default(),
-            drawables: drawable_world::DrawableWorld::new(),
+            drawables: crate::core::scene_access::SceneOwner::new(NativeDrawableWorld::new()),
+            radius_snapshot: Vec::new(),
             pending_drawable_post_process_order: None,
             loaded_map: None,
             translators: [TRANSLATOR_ID_INVALID; super::MAX_CLIENT_TRANSLATORS],
@@ -582,7 +583,8 @@ impl GameClient {
     /// the candidate, so its IDs/order and continuation are installed unchanged.
     pub fn install_prepared_native_drawable_world(&mut self, world: NativeDrawableWorld) {
         self.pending_drawable_post_process_order = None;
-        self.drawables = world;
+        self.drawables = crate::core::scene_access::SceneOwner::new(world);
+        self.radius_snapshot.clear();
     }
 
     /// Resets the game client for a new game

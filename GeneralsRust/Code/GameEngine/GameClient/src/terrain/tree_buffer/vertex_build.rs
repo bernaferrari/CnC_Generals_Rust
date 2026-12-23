@@ -4,13 +4,14 @@ impl W3DTreeBuffer {
     /// Fills the CPU VB/IB with `doLighting` on every vertex when `doVertexLighting`
     /// is true (live C++ path; POINT dynamic lights stay `#if 0`).
     pub fn load_trees_in_vertex_and_index_buffers(&mut self, object_lighting: &[TreeObjectLight]) {
+        let stand = &mut *self.stand;
         if !self.initialized {
             return;
         }
-        if !self.stand.anything_changed {
+        if !stand.anything_changed {
             return;
         }
-        self.stand.anything_changed = false;
+        stand.anything_changed = false;
 
         self.cpu_vertices.clear();
         self.cpu_indices.clear();
@@ -20,16 +21,16 @@ impl W3DTreeBuffer {
         let tex_w = self.texture_width.max(1) as f32;
         let tex_h = self.texture_height.max(1) as f32;
         let visible = self.visible_trees.as_deref();
-        let num_trees = visible.map_or(self.stand.trees.len(), <[usize]>::len);
+        let num_trees = visible.map_or(stand.trees.len(), <[usize]>::len);
         let mut slot = 0usize;
-        let enhanced = self.stand.last_motion_frame.is_some();
+        let enhanced = stand.last_motion_frame.is_some();
         // Reserve all authored meshes first. In a dense stand, detail may
         // consume spare capacity but can never evict a later tree.
         let mut spare_vertices = MAX_TREE_VERTEX - 3;
         let mut spare_indices = MAX_TREE_INDEX - 7;
         if enhanced {
             for i in 0..num_trees {
-                let tree = &mut self.stand.trees[visible.map_or(i, |indices| indices[i])];
+                let tree = &mut stand.trees[visible.map_or(i, |indices| indices[i])];
                 tree.buffer_ndx = -1;
                 if tree.visible
                     && let Some(src) = self.geometry.get(tree.tree_type as usize)
@@ -50,17 +51,17 @@ impl W3DTreeBuffer {
 
             while slot < num_trees {
                 let cur_tree = visible.map_or(slot, |indices| indices[slot]);
-                let type_idx = self.stand.trees[cur_tree].tree_type;
+                let type_idx = stand.trees[cur_tree].tree_type;
                 if type_idx < 0 {
                     slot += 1;
                     continue;
                 }
-                if !self.stand.trees[cur_tree].visible {
+                if !stand.trees[cur_tree].visible {
                     slot += 1;
                     continue;
                 }
                 let type_idx = type_idx as usize;
-                let Some(tree_type) = self.stand.tree_types.get(type_idx) else {
+                let Some(tree_type) = stand.tree_types.get(type_idx) else {
                     slot += 1;
                     continue;
                 };
@@ -74,14 +75,14 @@ impl W3DTreeBuffer {
                     spare_indices -= extra_i;
                     true
                 });
-                self.stand.trees[cur_tree].detailed = detailed;
+                stand.trees[cur_tree].detailed = detailed;
                 let Some((mesh, tips)) = geometry.draw_mesh(detailed) else {
                     slot += 1;
                     continue;
                 };
 
-                let the_sin = self.stand.trees[cur_tree].sin;
-                let the_cos = self.stand.trees[cur_tree].cos;
+                let the_sin = stand.trees[cur_tree].sin;
+                let the_cos = stand.trees[cur_tree].cos;
                 let tile_width = tree_type.tile_width;
                 let half_tile = tree_type.half_tile;
                 let texture_origin = tree_type.texture_origin;
@@ -99,7 +100,7 @@ impl W3DTreeBuffer {
 
                 let mut do_vertex_lighting = true;
                 let mut shared_diffuse = 0u32;
-                let root = self.stand.trees[cur_tree].location;
+                let root = stand.trees[cur_tree].location;
                 let tint = if enhanced {
                     // Stable per stand and per tree. Never consume simulation RNG.
                     (root.x * 0.071 + root.y * 0.053).sin() * 0.045
@@ -112,8 +113,8 @@ impl W3DTreeBuffer {
                 }
 
                 let start_vertex = self.cur_num_tree_vertices[b_ndx];
-                self.stand.trees[cur_tree].first_index = start_vertex;
-                self.stand.trees[cur_tree].buffer_ndx = b_ndx as i32;
+                stand.trees[cur_tree].first_index = start_vertex;
+                stand.trees[cur_tree].buffer_ndx = b_ndx as i32;
 
                 let mut u_scale = tile_width as f32 * TILE_PIXEL_EXTENT as f32 / tex_w;
                 let mut v_scale = tile_width as f32 * TILE_PIXEL_EXTENT as f32 / tex_h;
@@ -125,9 +126,9 @@ impl W3DTreeBuffer {
                     v_offset += (TILE_PIXEL_EXTENT as f32 / 2.0) / tex_h;
                 }
 
-                let shape = crown_shape(&self.stand.trees[cur_tree]);
-                let push_aside = self.stand.trees[cur_tree].push_aside;
-                let sway_type = self.stand.trees[cur_tree].sway_type as f32;
+                let shape = crown_shape(&stand.trees[cur_tree]);
+                let push_aside = stand.trees[cur_tree].push_aside;
+                let sway_type = stand.trees[cur_tree].sway_type as f32;
 
                 for i in 0..num_vertex {
                     if self.cur_num_tree_vertices[b_ndx] as usize >= MAX_TREE_VERTEX {
@@ -151,7 +152,7 @@ impl W3DTreeBuffer {
 
                     let p = mesh.positions[i];
                     let (v_loc, fall, scorch) = posed_branch(
-                        &self.stand.trees[cur_tree], tree_type, p, tips.get(i).copied().unwrap_or(0.), shape, enhanced,
+                        &stand.trees[cur_tree], tree_type, p, tips.get(i).copied().unwrap_or(0.), shape, enhanced,
                     );
 
                     let diffuse = if do_vertex_lighting {
@@ -205,7 +206,7 @@ impl W3DTreeBuffer {
                         z: v_loc.z,
                         nx: sway_type,
                         ny: 1.0 - darkening * push_aside,
-                        nz: self.stand.trees[cur_tree].location.z,
+                        nz: stand.trees[cur_tree].location.z,
                         diffuse,
                         u1: u * u_scale + u_offset,
                         v1: v * v_scale + v_offset,

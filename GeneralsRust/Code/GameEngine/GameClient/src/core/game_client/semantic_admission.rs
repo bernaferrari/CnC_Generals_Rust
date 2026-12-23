@@ -1925,9 +1925,12 @@ impl GameClient {
         &mut self,
         live: impl IntoIterator<Item = crate::radius_decal::LiveTerrainDecalSpec>,
     ) -> Vec<crate::effects::decals::DecalRenderItem> {
-        let manager = &mut self.drawables.projected_decals.manager;
-        manager.cleanup();
-        let mut items = manager.collect_render_items_with_policy(false);
+        if self.drawables.available() {
+            let manager = &mut self.drawables.projected_decals.manager;
+            manager.cleanup();
+            self.radius_snapshot = manager.collect_render_items_with_policy(false);
+        }
+        let mut items = self.radius_snapshot.clone();
         // C++ W3DProjectedShadowManager::addDecal inserts new decals ahead of the
         // first existing entry with the same texture, or at the head of m_decalList.
         for item in live

@@ -2618,6 +2618,55 @@ fn authored_tank_tracks_draw_in_used_order_and_fade_on_the_receiving_clock() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 #[ignore = "requires a native GPU adapter"]
+fn persistent_impact_matches_live_shading_and_survives_other_hits() {
+    let (device, queue) = terrain_pixel_device();
+    let classes = [(TerrainSourceTileClass {
+        first_tile: 0, num_tiles: 1, width: 1, name: "Grass".into(),
+    }, [115, 160, 81])];
+    let mut visual = live_terrain_visual(
+        &device, &queue, &classes, HeightMap::new(24, 24, 0., 10.), 1.,
+    );
+    visual.create_road_pipeline(&device).unwrap();
+    visual.set_surface_detail(true, false);
+    let transform = Mat4::from_cols_array_2d(&[
+        [0.01, 0., 0., 0.], [0., 0., -0.02, 0.],
+        [0., 0.01, 0., 0.], [-1., -1., 0.5, 1.],
+    ]);
+    let render = |visual: &mut TerrainVisualImpl| {
+        render_live_terrain_visual_with_transform_and_size(
+            &device, &queue, visual, transform, 256, 256,
+        )
+    };
+    let bare = render(&mut visual);
+    assert!(visual.add_scorch([100., 100., 0.], 75., 0));
+    visual.update_scorch_meshes(&device);
+    assert_eq!(visual.imprints.len(), 1);
+    let cached = render(&mut visual);
+    let active = std::mem::take(&mut visual.imprints);
+    let live = render(&mut visual);
+    let error = |other: &[u8]| live.iter().zip(other).map(|(&a, &b)| {
+        u64::from(a.abs_diff(b))
+    }).sum::<u64>();
+    assert!(error(&cached) * 5 < error(&bare), "cache {}, bare {}", error(&cached), error(&bare));
+    let material = active[0].material.clone();
+    visual.imprints = active;
+    assert!(visual.add_scorch([60., 70., 0.], 12., 1));
+    visual.update_scorch_meshes(&device);
+    assert_eq!(visual.imprints.len(), 1);
+    assert_eq!(visual.imprints[0].material, material);
+    visual.set_surface_detail(false, false);
+    visual.update_scorch_meshes(&device);
+    assert!(visual.imprints.is_empty());
+    visual.set_surface_detail(true, false);
+    visual.update_scorch_meshes(&device);
+    assert_eq!(visual.imprints.len(), 1);
+    visual.clear_scorches();
+    assert!(visual.imprints.is_empty());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
 fn sand_scorch_displaces_grains_into_an_irregular_depression_and_classic_is_unchanged() {
     let (device, queue) = terrain_pixel_device();
     let transform = Mat4::from_cols_array_2d(&[

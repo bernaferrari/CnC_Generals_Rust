@@ -257,13 +257,14 @@ impl W3DTreeBuffer {
     }
 
     pub fn remove_tree(&mut self, drawable_id: u32) {
-        for tree in &mut self.stand.trees {
+        let stand = &mut *self.stand;
+        for tree in &mut stand.trees {
             if tree.drawable_id == drawable_id {
                 tree.location = Vec3::ZERO;
-                self.stand.casters.changed();
+                stand.casters.changed();
                 tree.tree_type = DELETED_TREE_TYPE;
                 tree.bounds = TreeSphere::default();
-                self.stand.anything_changed = true;
+                stand.anything_changed = true;
             }
         }
     }

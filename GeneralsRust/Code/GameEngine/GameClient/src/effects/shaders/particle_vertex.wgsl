@@ -227,6 +227,36 @@ fn vs_soft(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput 
     return expand_soft(expand_particle(vertex, particle), vertex, particle);
 }
 
+// Ground films straddle ruts, crater lips and broken pavement. Give their
+// existing contact fade a shallow interval on the near side of the film.
+// Only depth changes. XY and clip W stay fixed, so the deposit remains
+// pinned to the ground as the camera moves. The one-texel binding means
+// no readable scene depth (reflections and direct draws).
+@group(0) @binding(1) var scene_depth: texture_depth_2d;
+
+fn deposit_contact(base: VertexOutput, particle: ParticleInstance) -> VertexOutput {
+    if particle.billboard > 0.5 || textureDimensions(scene_depth).x == 1u || base.position.w <= 0. {
+        return base;
+    }
+    var out = base;
+    let rate = abs(base.soft_depth.x - base.position.z / base.position.w * base.soft_depth.y);
+    let band = min(3., 0.16 * particle.size.y);
+    out.position.z -= rate * band;
+    out.soft_depth.z = band;
+    return out;
+}
+
+@vertex
+fn vs_puff(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+    let base = expand_soft(expand_particle(vertex, particle), vertex, particle);
+    return deposit_contact(base, particle);
+}
+
+@vertex
+fn vs_radiance(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+    return deposit_contact(field_sprite(vertex, particle), particle);
+}
+
 fn scatter_sprite(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
     // Keep part of the dense middle above the fade band on large
     // ground-hugging puffs. Neutral planes and airborne smoke stay put.

@@ -77,6 +77,14 @@ pub struct ScorchVertex {
 pub struct ScorchGpuMesh {
     pub vertices: Vec<ScorchVertex>,
     pub indices: Vec<u16>,
+    // Only footprints large enough to amortize a separate material bake.
+    pub(crate) large_marks: Vec<ImpactFootprint>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ImpactFootprint {
+    pub key: [u32; 4],
+    pub indices: std::ops::Range<u32>,
 }
 
 /// Shared by airborne dirt and persistent ground marks. The numeric codes
@@ -296,6 +304,7 @@ impl TerrainScorchBuffer {
                 }
             }
 
+            let first_index = mesh.indices.len() as u32;
             let stride = columns as u16;
             let index_count = rows.saturating_sub(1)
                 .saturating_mul(columns.saturating_sub(1))
@@ -322,6 +331,12 @@ impl TerrainScorchBuffer {
                     };
                     mesh.indices.extend_from_slice(&indices);
                 }
+            }
+            if radius >= 42. && mesh.indices.len() as u32 > first_index {
+                mesh.large_marks.push(ImpactFootprint {
+                    key: [loc[0].to_bits(), loc[1].to_bits(), radius.to_bits(), variation],
+                    indices: first_index..mesh.indices.len() as u32,
+                });
             }
         }
 

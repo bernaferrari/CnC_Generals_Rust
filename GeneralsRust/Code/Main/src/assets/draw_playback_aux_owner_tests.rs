@@ -40,7 +40,7 @@ fn create(client: &mut GameClient, model: &str, scale: f32) -> NativeAuxiliaryRe
     let mut phases = Vec::new();
     let receipt = client
         .split_render_bridge_drawables_and_ui_renderer()
-        .1
+        .1.unwrap()
         .create_auxiliary_drawable(
             plan,
             &mut factory,
@@ -95,7 +95,7 @@ fn renderer_identity_rejects_equal_id_and_generation_from_peer_client() {
     assert!(identity_a.matches_auxiliary_receipt(&receipt_a));
     assert!(
         a.split_render_bridge_drawables_and_ui_renderer()
-            .1
+            .1.unwrap()
             .observe_auxiliary_drawable(&receipt_a)
             .unwrap()
             .is_some()

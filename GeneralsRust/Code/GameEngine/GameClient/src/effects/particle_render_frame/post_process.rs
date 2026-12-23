@@ -224,7 +224,8 @@ impl ParticleRenderFrame {
     pub fn needs_soft_depth(&self) -> bool {
         self.batches.iter().any(|b| b.field != FieldShader::Classic
             && matches!(b.shader_type, ParticleShaderType::Alpha | ParticleShaderType::Additive)
-            && b.vertices.iter().any(|v| v.billboard > 0.5))
+            && (matches!(b.field, FieldShader::Puff { .. } | FieldShader::Radiance { .. })
+                || b.vertices.iter().any(|v| v.billboard > 0.5)))
     }
 
     pub fn preloaded_texture_assets(&self) -> &[String] {

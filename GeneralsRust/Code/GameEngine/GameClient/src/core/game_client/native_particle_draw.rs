@@ -19,19 +19,20 @@ struct NativeParticleCapabilityGap {
 }
 impl GameClient {
     fn retire_native_drawable_particles(&mut self, id: Option<DrawableId>) -> GameClientResult<()> {
+        let drawables = &mut *self.drawables;
         // Preflight before erasing diagnostics or reaching any service.
-        let required = self.drawables.native_particle_retirement_required(id)?;
+        let required = drawables.native_particle_retirement_required(id)?;
         if !required {
             self.native_particle_capability_gaps
                 .retain(|gap| id.is_some_and(|id| gap.drawable_id != id));
             return Ok(());
         }
-        let manager = self.drawables.particles.as_mut().ok_or_else(|| {
+        let manager = drawables.particles.as_mut().ok_or_else(|| {
             GameClientError::SubsystemError(
                 "receiving particle manager absent during Drawable retirement".into(),
             )
         })?;
-        self.drawables
+        drawables
             .state
             .retire_native_particles_with_services(id, manager)?;
         self.native_particle_capability_gaps
@@ -101,9 +102,10 @@ impl GameClient {
             .admit_effective_definitions()
             .map_err(|error| GameClientError::SubsystemError(error.to_string()))?;
         let local_player_id = self.local_player_id();
+        let drawables = &mut *self.drawables;
         let (state, particles) = (
-            &mut self.drawables.state,
-            self.drawables.particles.as_mut().ok_or_else(|| {
+            &mut drawables.state,
+            drawables.particles.as_mut().ok_or_else(|| {
                 GameClientError::SubsystemError(
                     "receiving particle manager absent during native draw particle phase".into(),
                 )

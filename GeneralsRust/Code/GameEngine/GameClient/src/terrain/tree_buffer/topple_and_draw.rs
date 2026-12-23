@@ -576,23 +576,24 @@ impl W3DTreeBuffer {
             ) else {
                 continue;
             };
-            let tree = &mut self.stand.trees[index];
+            let stand = &mut *self.stand;
+            let tree = &mut stand.trees[index];
             tree.angular_acceleration = record.angular_acceleration;
             tree.angular_velocity = record.angular_velocity;
             tree.topple_direction = record.topple_direction;
             tree.topple_state = record.topple_state;
             if tree.topple_state != W3DToppleState::Upright {
-                self.stand.motion_trees.insert(index);
+                stand.motion_trees.insert(index);
             }
             tree.options = record.options;
             tree.matrix = record.matrix;
             if matches!(tree.topple_state, W3DToppleState::Falling | W3DToppleState::Fogged) {
-                self.stand.active_falls.push(index);
+                stand.active_falls.push(index);
             }
             tree.sink_frames_left = record.sink_frames_left;
             tree.foliage = record.foliage;
             if tree.foliage.heat > 0. {
-                self.stand.heated_trees.insert(index);
+                stand.heated_trees.insert(index);
             }
         }
         self.stand.anything_changed = true;

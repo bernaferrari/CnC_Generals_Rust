@@ -2190,7 +2190,7 @@ End
             terrain: super::native_frame_receiver::DrawTerrain::capture(world.world_services.terrain()),
             shroud: None,
             feedback: Default::default(),
-            drawables,
+            drawables: Some(drawables),
             look_at_modes: &mut modes,
             world_bounds: (Vec3::splat(-100.), Vec3::splat(100.)),
             slave_source: None,
@@ -2204,7 +2204,7 @@ End
             0., false, 0, false, &mut receiver, vec![], None, &snow, Vec2::ZERO, clock, None,
         ).unwrap();
         receiver.view.finish(&mut world.session_view);
-        let active_systems: Vec<_> = receiver.drawables.particle_systems().draw_particle_systems()
+        let active_systems: Vec<_> = receiver.drawables.as_mut().unwrap().particle_systems().draw_particle_systems()
             .into_iter().filter(|system| !system.is_destroyed()).collect();
         let saved = pipeline.capture_client_drawable_snapshot(&visual_world);
         let scaffold = saved.drawables.iter().find(|row| row.draw_module_index == 1);
@@ -2938,7 +2938,7 @@ fn retained_scene_keeps_drawing_the_ground_between_ticks() {
             ),
             shroud: None,
             feedback: Default::default(),
-            drawables: client.borrow_native_drawable_owner(),
+            drawables: Some(client.borrow_native_drawable_owner()),
             look_at_modes: &mut modes,
             world_bounds: (Vec3::splat(-100.), Vec3::splat(100.)),
             slave_source: None,

@@ -156,7 +156,7 @@ fn create_uniform_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLay
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
+                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture {
                     sample_type: wgpu::TextureSampleType::Depth,
                     view_dimension: wgpu::TextureViewDimension::D2,
@@ -557,7 +557,7 @@ impl ParticlePipelines {
             ),
             flame: screen("Flame", "vs_flame", "fs_flame"),
             ripple: additive("Ripple", "vs_field", "fs_ripple"),
-            radiance: additive("Ground radiance", "vs_field", "fs_radiance"),
+            radiance: additive("Ground radiance", "vs_radiance", "fs_radiance"),
             field: additive("Ground field", "vs_field", "fs_field"),
             glow: additive("Glow", "vs_field", "fs_glow"),
             spark: additive("Spark", "vs_field", "fs_spark"),
@@ -581,7 +581,7 @@ impl ParticlePipelines {
             frost: alpha("Frost", "vs_soft", "fs_frost"),
             oil: alpha("Oil", "vs_soft", "fs_oil"),
             fragment: alpha("Fragment", "vs_soft", "fs_fragment"),
-            puff: alpha("Puff", "vs_soft", "fs_puff"),
+            puff: alpha("Puff", "vs_puff", "fs_puff"),
             trail_alpha: alpha("Smoke trail", "vs_trail", "fs_trail"),
             foam: alpha("Foam", "vs_soft", "fs_foam"),
 

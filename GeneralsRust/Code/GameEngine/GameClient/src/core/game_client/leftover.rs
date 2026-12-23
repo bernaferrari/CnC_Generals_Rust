@@ -345,8 +345,7 @@ impl GameClient {
     /// Destroys a drawable and removes it from all systems
     pub fn destroy_drawable(&mut self, id: DrawableId) -> GameClientResult<()> {
         let mut count = 0;
-        if let Some(basic) = self
-            .drawables
+        if let Some(basic) = self.drawables
             .drawable_map
             .get_mut(&id)
             .and_then(|draw| draw.as_any_mut().downcast_mut::<BasicDrawable>())
@@ -365,8 +364,9 @@ impl GameClient {
             return self.destroy_drawable_with_particles(id, None);
         }
         let local_player_id = self.local_player_id();
+        let drawables = &mut *self.drawables;
         NativeRenderReceiver::new(
-            &mut self.drawables.state,
+            &mut drawables.state,
             &mut self.native_particle_capability_gaps,
             self.native_audio_device.as_ref(),
             self.subsystem_manager.in_game_ui.as_mut(),
@@ -376,7 +376,7 @@ impl GameClient {
         )
         .destroy_drawable_with_particles(
             id,
-            self.drawables.particles.as_mut(),
+            drawables.particles.as_mut(),
         )
     }
 

@@ -118,6 +118,13 @@ impl GraphicsSystem {
         }
     }
 
+    // Only model admission is published by the tick. Keep display counters,
+    // camera uniforms, lighting and device handles on the receiving renderer.
+    pub(crate) fn publish_models(&mut self, admitted: Self) {
+        self.loaded_models = admitted.loaded_models;
+        self.model_revision = admitted.model_revision;
+    }
+
     /// Retained for the render-pipeline call site; no GPU buffer consumes the
     /// camera globals, so there is nothing to update.
     pub fn update_global_uniforms(

@@ -328,7 +328,7 @@ fn motion_blur_retained_scene_does_not_advance_the_receiving_wake() {
                 terrain: super::DrawTerrain::capture(world.world_services.terrain()),
                 shroud: None,
                 feedback: Default::default(),
-                drawables: client.borrow_native_drawable_owner(),
+                drawables: Some(client.borrow_native_drawable_owner()),
                 look_at_modes: &mut modes,
                 world_bounds: (Vec3::ZERO, Vec3::splat(70.0)),
                 slave_source: None,

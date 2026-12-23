@@ -697,6 +697,8 @@ impl TerrainVisualImpl {
         else {
             return;
         };
+        // Interpolated displays reuse the last complete shadow geometry.
+        if enabled && !self.tree_buffer.stand.available() { return; }
         let active = enabled && decals.ready;
         if active {
             let (source, revision) = self.tree_buffer.caster_stamp();

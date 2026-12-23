@@ -233,9 +233,10 @@ impl GameClient {
                 .admit_effective_definitions()
                 .map_err(|error| GameClientError::SubsystemError(error.to_string()))?;
             let local_player_id = self.local_player_id();
+            let drawables = &mut *self.drawables;
             let (state, particles) = (
-                &mut self.drawables.state,
-                self.drawables.particles.as_mut().expect("particle manager"),
+                &mut drawables.state,
+                drawables.particles.as_mut().expect("particle manager"),
             );
             let ui = self.subsystem_manager.in_game_ui.as_mut();
             if let Some(ambient) = ambient {

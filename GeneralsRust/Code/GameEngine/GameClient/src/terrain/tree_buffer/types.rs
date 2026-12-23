@@ -516,7 +516,7 @@ pub struct TreeStand {
 
 #[derive(Debug, Clone)]
 pub struct W3DTreeBuffer {
-    pub stand: TreeStand,
+    pub stand: crate::core::scene_access::SceneOwner<TreeStand>,
     geometry: Vec<TreeGeometry>,
     pending_vertex_update_trees: Vec<usize>,
     update_all_keys: bool,

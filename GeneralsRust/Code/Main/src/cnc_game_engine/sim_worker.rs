@@ -6,7 +6,7 @@
 //!
 //! Design invariants:
 //! - No process statics / globals: `SimWorker` is an owned field on `CnCGameEngine`.
-//! - Exclusive ownership: `GameLogic` (and scene worlds during `TickAndPublish`)
+//! - Exclusive ownership: `GameLogic`
 //!   lives either on `CnCGameEngine` OR inside the worker job — never both at
 //!   once (compile-time race freedom, zero `unsafe`).
 //! - The worker cannot advance past an ordered host command, a pending
@@ -124,14 +124,13 @@ pub(in crate::cnc_game_engine) struct TickEventBatch {
     pub audio: PreResolvedPresentationAudio,
 }
 
-/// Scene-side CPU owners transferred exclusively to `SimWorker` during a full
-/// 30 Hz `TickAndPublish` job so the real `NativeRendererViewEffects` runs
-/// verbatim without faking drawable/pose/particle callbacks.
+/// Callback rights for the installed world. No drawable, playback table,
+/// particle manager, terrain stand or frame pose cache travels in a job.
 #[cfg(feature = "game_client")]
-pub(in crate::cnc_game_engine) struct SimScenePayload {
-    trees: Option<game_client::terrain::TreeStand>,
-    pub drawables: game_client::core::game_client::NativeDrawableWorld,
-    pub native_draw_world: NativeDrawWorld,
+struct SceneTick {
+    trees: Option<game_client::core::scene_access::TickAccess<game_client::terrain::TreeStand>>,
+    drawables: game_client::core::scene_access::TickAccess<game_client::core::game_client::NativeDrawableWorld>,
+    native_draw_world: game_client::core::scene_access::TickAccess<NativeDrawWorld>,
     pub graphics_system: GraphicsSystem,
     pub failed_model_resolutions: FailedModelResolutions,
 }
@@ -143,7 +142,7 @@ pub(in crate::cnc_game_engine) struct SimTickAndPublishJob {
     observe_frame: Option<u32>,
     deferred: TickBacklog,
     pub payload: SimPublishPayload,
-    pub scene: SimScenePayload,
+    scene: SceneTick,
     pub animation_sync_ms: u32,
     pub application_assets: Arc<Mutex<crate::assets::manager::AssetManager>>,
     pub pipeline_assets: Option<Arc<Mutex<crate::assets::AssetManager>>>,
@@ -213,8 +212,6 @@ pub(in crate::cnc_game_engine) struct SimWorker {
     /// is owned by the worker thread (allocated once, zero per-tick churn).
     placeholder: Option<SimPublishPayload>,
     #[cfg(feature = "game_client")]
-    scene_placeholder: Option<SimScenePayload>,
-    #[cfg(feature = "game_client")]
     pub(super) borrowed_view: Option<super::native_frame_receiver::DrawViewSnapshot>,
     #[cfg(feature = "game_client")]
     catch_up_storage: SnapshotStorage,
@@ -275,8 +272,9 @@ fn execute_tick_and_publish_job(job: SimTickAndPublishJob) -> SimTickAndPublishO
         }
 
         let mut surface_impacts = Vec::new();
+        let mut stand = scene.trees.as_mut().map(|access| access.borrow());
         let mut terrain_recorder = RecordedTerrainEffects {
-            trees: scene.trees.as_mut(),
+            trees: stand.as_deref_mut(),
             ops: Vec::new(),
         };
         let drawable_audio_parts = audio_adapter.as_ref().map(SimAudioAdapter::audio_parts);
@@ -284,13 +282,14 @@ fn execute_tick_and_publish_job(job: SimTickAndPublishJob) -> SimTickAndPublishO
         let drawable_audio_instance = drawable_audio_parts.as_ref().map(|(_, i)| i);
         let (progress, retire_tracks) = {
             let mut retirement = game_client::core::game_client::NativeParticleRetirementService;
-            let poses = scene.native_draw_world.borrow_installed_poses(
+            let mut draw_world = scene.native_draw_world.borrow();
+            let mut drawables = scene.drawables.borrow();
+            let poses = draw_world.borrow_installed_poses(
                 &mut scene.failed_model_resolutions,
                 animation_sync_ms,
                 pipeline_assets.clone(),
             );
-            let drawable_owner = scene
-                .drawables
+            let drawable_owner = drawables
                 .borrow_native_with_audio(drawable_audio_device, drawable_audio_instance);
             let mut view = super::native_view_effects::NativeRendererViewEffects::new(
                 poses,
@@ -618,8 +617,7 @@ impl SimTickAndPublishOutcome {
 
 impl SimWorker {
     /// Compile-time proof that `SimPublishPayload` (including `GameLogic`) and
-    /// `SimTickAndPublishJob` (including `NativeDrawableWorld`, `NativeDrawWorld`,
-    /// `GraphicsSystem`) can safely move across threads without `unsafe`.
+    /// the scoped scene access in `SimTickAndPublishJob` can cross threads safely.
     const fn _assert_send<T: Send>() {}
 
     pub(in crate::cnc_game_engine) fn spawn() -> Result<Self, String> {
@@ -699,8 +697,6 @@ impl SimWorker {
             ready,
             placeholder: None,
             #[cfg(feature = "game_client")]
-            scene_placeholder: None,
-            #[cfg(feature = "game_client")]
             borrowed_view: None,
             #[cfg(feature = "game_client")]
             catch_up_storage: SnapshotStorage::default(),
@@ -726,34 +722,6 @@ impl SimWorker {
 
     pub(in crate::cnc_game_engine) fn store_placeholder(&mut self, payload: SimPublishPayload) {
         self.placeholder = Some(payload);
-    }
-
-    #[cfg(feature = "game_client")]
-    pub(in crate::cnc_game_engine) fn take_scene_placeholder(
-        &mut self,
-        graphics_template: &GraphicsSystem,
-    ) -> SimScenePayload {
-        // Recycle scratch storage, never the previous tick's asset view.
-        let graphics_system = graphics_template.retained_view();
-        if let Some(scene) = self.scene_placeholder.take() {
-            SimScenePayload {
-                graphics_system,
-                ..scene
-            }
-        } else {
-            SimScenePayload {
-                trees: None,
-                drawables: game_client::core::game_client::NativeDrawableWorld::new(),
-                native_draw_world: NativeDrawWorld::default(),
-                graphics_system,
-                failed_model_resolutions: FailedModelResolutions::default(),
-            }
-        }
-    }
-
-    #[cfg(feature = "game_client")]
-    pub(in crate::cnc_game_engine) fn store_scene_placeholder(&mut self, scene: SimScenePayload) {
-        self.scene_placeholder = Some(scene);
     }
 
     pub(in crate::cnc_game_engine) fn is_in_flight(&self) -> bool {
@@ -842,26 +810,19 @@ impl super::CnCGameEngine {
                         job.payload.surfaces,
                     ),
                 };
-                let scene_placeholder = SimScenePayload {
-                    trees: self.swap_sim_trees(job.scene.trees),
-                    drawables: self.game_client.swap_drawable_world(job.scene.drawables),
-                    native_draw_world: self
-                        .render_pipeline
-                        .swap_native_draw_world(job.scene.native_draw_world),
-                    graphics_system: std::mem::replace(
-                        &mut self.graphics_system,
-                        job.scene.graphics_system,
-                    ),
-                    failed_model_resolutions: self
-                        .render_pipeline
-                        .swap_failed_model_resolutions(job.scene.failed_model_resolutions),
-                };
+                if let Some(access) = job.scene.trees {
+                    self.render_pipeline.native_terrain_mut()
+                        .expect("terrain replaced during tick").tree_buffer_mut().stand.finish_tick(access);
+                }
+                self.game_client.finish_drawable_tick(job.scene.drawables);
+                self.render_pipeline.finish_draw_tick(job.scene.native_draw_world);
+                self.graphics_system.publish_models(job.scene.graphics_system);
+                self.render_pipeline.publish_model_misses(job.scene.failed_model_resolutions);
                 if let Some(worker) = self.sim_worker.as_mut() {
                     let [unused, _] = job.storage;
                     worker.catch_up_storage = unused;
                     worker.store_placeholder(placeholder);
                     worker.borrowed_view = None;
-                    worker.store_scene_placeholder(scene_placeholder);
                     worker.completed_ticks += job.deferred.effects.len() as u64
                         + u64::from(matches!(outcome.status, SimTickStatus::Completed { .. }));
                 }
@@ -1116,20 +1077,7 @@ impl super::CnCGameEngine {
         self.apply_pending_sim_worker_tick()
     }
 
-    // Move only the stand. Camera, mesh, atlas, upload storage and draw
-    // identity stay on the renderer across every autonomous tick.
-    #[cfg(feature = "game_client")]
-    fn swap_sim_trees(
-        &mut self,
-        spare: Option<game_client::terrain::TreeStand>,
-    ) -> Option<game_client::terrain::TreeStand> {
-        let trees = &mut self.render_pipeline.native_terrain_mut()?.tree_buffer_mut().stand;
-        Some(std::mem::replace(trees, spare.unwrap_or_default()))
-    }
-
-    /// Launch a full 30 Hz `GameLogic` tick + snapshot publication onto `SimWorker`,
-    /// transferring exclusive ownership of `(GameLogic, NativeDrawableWorld,
-    /// NativeDrawWorld, GraphicsSystem)` so Main keeps rendering at 60–120 Hz.
+    /// Launch a full 30 Hz tick while Main displays the completed frame.
     #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn submit_sim_worker_tick_and_publish(
         &mut self,
@@ -1200,7 +1148,6 @@ impl super::CnCGameEngine {
         );
         let storage = [storage, std::mem::take(&mut worker.catch_up_storage)];
         let mut payload = worker.take_placeholder();
-        let scene_placeholder = worker.take_scene_placeholder(&self.graphics_system);
         std::mem::swap(&mut self.game_logic, &mut payload.game_logic);
         // Keep the displayed tick's shelter hulls, wakes and debris intact
         // through every intervening draw. Only these short histories carry
@@ -1211,21 +1158,13 @@ impl super::CnCGameEngine {
             .surfaces
             .replaced_clouds
             .clone_from(&self.world_environment.surfaces.replaced_clouds);
-        let scene = SimScenePayload {
-            trees: self.swap_sim_trees(scene_placeholder.trees),
-            drawables: self
-                .game_client
-                .swap_drawable_world(scene_placeholder.drawables),
-            native_draw_world: self
-                .render_pipeline
-                .swap_native_draw_world(scene_placeholder.native_draw_world),
-            graphics_system: std::mem::replace(
-                &mut self.graphics_system,
-                scene_placeholder.graphics_system,
-            ),
-            failed_model_resolutions: self
-                .render_pipeline
-                .swap_failed_model_resolutions(scene_placeholder.failed_model_resolutions),
+        let scene = SceneTick {
+            trees: self.render_pipeline.native_terrain_mut()
+                .map(|terrain| terrain.tree_buffer_mut().stand.begin_tick()),
+            drawables: self.game_client.begin_drawable_tick(),
+            native_draw_world: self.render_pipeline.begin_draw_tick(),
+            graphics_system: self.graphics_system.retained_view(),
+            failed_model_resolutions: self.render_pipeline.model_misses(),
         };
         let job = SimTickAndPublishJob {
             next_tick: self
@@ -1378,7 +1317,14 @@ mod tests {
             observe_frame: Some(target),
             deferred: Default::default(),
             payload,
-            scene: worker.take_scene_placeholder(&graphics),
+            scene: SceneTick {
+                trees: None,
+                drawables: game_client::core::scene_access::SceneOwner::new(
+                    game_client::core::game_client::NativeDrawableWorld::new()).begin_tick(),
+                native_draw_world: game_client::core::scene_access::SceneOwner::<NativeDrawWorld>::default().begin_tick(),
+                graphics_system: graphics.retained_view(),
+                failed_model_resolutions: Default::default(),
+            },
             animation_sync_ms: 0,
             application_assets: Arc::new(Mutex::new(
                 crate::assets::manager::AssetManager::new().unwrap(),

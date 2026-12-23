@@ -1456,10 +1456,14 @@ impl TerrainVisualImpl {
         self.ensure_scorch_texture_bind_group(device);
         // BaseHeightMap::updateScorches reuses the baked vertices during road
         // rebuilds. Scorch vertices use static terrain height and diffuse.
-        if !self.scorches_need_gpu_rebuild() {
+        let replaced_art = self.imprints.first().is_some_and(|imprint| {
+            Some(&imprint.source) != self.scorch_texture_bind_group.as_ref()
+        });
+        if !replaced_art && !self.scorches_need_gpu_rebuild() {
             return;
         }
         let Some(height_map) = self.height_map.as_ref() else {
+            self.imprints.clear();
             self.scorch_meshes.clear();
             return;
         };
@@ -1478,6 +1482,7 @@ impl TerrainVisualImpl {
         };
         let baked = self.scorches.update_scorches(&ground, diffuse);
         if baked.vertices.is_empty() || baked.indices.is_empty() {
+            self.imprints.clear();
             self.scorch_meshes.clear();
             return;
         }
@@ -1504,6 +1509,84 @@ impl TerrainVisualImpl {
             Self::upload_overlay_mesh(device, "Scorch Mesh", &gpu_vertices, &gpu_indices)
                 .into_iter()
                 .collect();
+        self.refresh_imprints(device, baked.large_marks);
+    }
+
+    // Keep at most four 1024-square BGRA surfaces (16 MiB). A blast often
+    // covers millions of pixels for the rest of the match. Bake the static
+    // soil once, then apply live light at the original draped geometry.
+    fn refresh_imprints(
+        &mut self,
+        device: &wgpu::Device,
+        mut marks: Vec<crate::terrain::scorch_mesh::ImpactFootprint>,
+    ) {
+        let mut old = std::mem::take(&mut self.imprints);
+        if !self.surface_detail_enabled() || marks.is_empty() { return; }
+        let (Some(mesh), Some([bake, _]), Some(layout), Some(camera), Some(source),
+             Some(sampler), Some(queue)) = (
+            self.scorch_meshes.first(), &self.imprint_pipelines, &self.road_texture_bind_group_layout,
+            &self.terrain_camera_bind_group, &self.scorch_texture_bind_group,
+            &self.scorch_sampler, &self.queue,
+        ) else { return; };
+
+        // Positive radius bits sort in size order. Restore the authored blend
+        // order after selecting the costliest stamps. Smaller hits stay batched.
+        marks.sort_by_key(|mark| std::cmp::Reverse(mark.key[2]));
+        marks.truncate(4);
+        marks.sort_by_key(|mark| mark.indices.start);
+        let mut commands = None;
+        for mark in marks {
+            if let Some(i) = old.iter().position(|x| x.mark.key == mark.key && x.source == *source) {
+                let mut imprint = old.swap_remove(i);
+                imprint.mark = mark;
+                self.imprints.push(imprint);
+                continue;
+            }
+            let extent = (mark.indices.len() as f32 / 6.).sqrt();
+            let side = if extent < 14. { 512 } else { 1024 };
+            let target = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("Persistent impact material"),
+                size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Bgra8Unorm,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let view = target.create_view(&Default::default());
+            let encoder = commands.get_or_insert_with(|| device.create_command_encoder(&Default::default()));
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("New impact materials"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            pass.set_pipeline(bake);
+            pass.set_bind_group(0, camera, &[]);
+            pass.set_bind_group(1, source, &[]);
+            pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+            pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(mark.indices.clone(), 0, 0..1);
+            drop(pass);
+            let material = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("Draped impact material"),
+                layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
+                ],
+            });
+            self.imprints.push(ScorchImprint { mark, source: source.clone(), material });
+        }
+        if let Some(encoder) = commands { queue.submit([encoder.finish()]); }
     }
 
     fn upload_overlay_mesh(
@@ -1895,13 +1978,26 @@ impl TerrainVisualImpl {
             && let Some(scorch_bg) = self.scorch_texture_bind_group.as_ref()
             && let Some(pipeline) = self.scorch_pipeline.as_ref()
         {
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, camera_bg, &[]);
-            pass.set_bind_group(1, scorch_bg, &[]);
             for mesh in &self.scorch_meshes {
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+                let mut start = 0;
+                let mut draw = |pipe: &wgpu::RenderPipeline, art: &BindGroup, end: u32| {
+                    if end > start {
+                        pass.set_pipeline(pipe);
+                        pass.set_bind_group(0, camera_bg, &[]);
+                        pass.set_bind_group(1, art, &[]);
+                        pass.draw_indexed(start..end, 0, 0..1);
+                        start = end;
+                    }
+                };
+                if self.surface_detail_enabled() && let Some([_, lit]) = &self.imprint_pipelines {
+                    for imprint in &self.imprints {
+                        draw(pipeline, scorch_bg, imprint.mark.indices.start);
+                        draw(lit, &imprint.material, imprint.mark.indices.end);
+                    }
+                }
+                draw(pipeline, scorch_bg, mesh.index_count);
             }
         }
     }

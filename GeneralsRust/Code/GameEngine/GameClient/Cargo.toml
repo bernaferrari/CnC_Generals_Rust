@@ -44,7 +44,7 @@ env_logger = {workspace = true}
 
 # Utilities
 bitflags = {workspace = true}
-parking_lot = { workspace = true }
+parking_lot = { workspace = true, features = ["send_guard"] }
 rand = { workspace = true }
 reqwest = { workspace = true, optional = true }
 url.workspace = true
