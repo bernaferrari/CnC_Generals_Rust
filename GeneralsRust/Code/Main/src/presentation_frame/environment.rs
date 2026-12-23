@@ -42,7 +42,7 @@ impl SurfaceDrawInputs {
         // finished 105-tick damage field must never uncover those sprites.
         self.replaced_clouds.retain(|&(_, end)| tick <= end);
         for b in bursts {
-            let end = tick.saturating_sub(b.elapsed_ticks).saturating_add(750);
+            let end = tick.saturating_sub(b.elapsed_ticks).saturating_add(game_client::effects::particle_renderer::CLOUD_TICKS);
             if let Some((_, until)) = self.replaced_clouds.iter_mut().find(|(p, _)| *p == b.center) {
                 *until = end;
             } else {

@@ -15,7 +15,7 @@ mod crash_breakup;
 pub use crash_breakup::{CrashBreakup, CRASH_BREAKUP_SECONDS};
 #[path = "particle_nuclear.rs"]
 mod nuclear;
-pub use nuclear::NuclearBurst;
+pub use nuclear::{CLOUD_TICKS, NuclearBurst};
 #[path = "particle_slide_spray.rs"]
 mod slide_spray;
 pub use slide_spray::{SlideSpray, SprayKind, slide_spray_puffs};
@@ -45,9 +45,41 @@ pub struct ParticleRenderFrame {
     pub(super) preparation_time: std::time::Duration,
     pub(super) scatter: SurfacePulses,
     heat_smudges: Vec<crate::effects::heat_haze::HeatHazeSmudge>,
+    /// Soft effects draw as one lit medium instead of separate sprites.
+    pub(super) gas: Option<super::gas_volume::GasFrame>,
 }
 
 impl ParticleRenderFrame {
+    /// Draw this frame's smoke, dust and fire as one shared volume.
+    pub fn use_gas(&mut self, light: super::gas_volume::GasLight) {
+        self.gas = Some(super::gas_volume::GasFrame { light, bodies: Vec::new() });
+    }
+
+    /// Move large smoke, dust and fire sprites into the shared medium. Call
+    /// once wind, heat and terrain have finished moving them.
+    pub fn settle_gas(&mut self) {
+        use super::gas_volume::{GasBody, GasKind};
+        let Some(gas) = self.gas.as_mut().filter(|_| self.uniforms.source_z_up != 0) else { return };
+        for batch in &mut self.batches {
+            let Some(kind) = GasKind::of(
+                batch.shader_type,
+                batch.field,
+                &batch.texture_name,
+                batch.vertices.first().is_some_and(|v| v.billboard < 0.5),
+            ) else { continue };
+            let additive = batch.shader_type == ParticleShaderType::Additive;
+            let impact = &batch.impact;
+            batch.vertices.retain(|vertex| {
+                let mut placed = *vertex;
+                if let Some(impact) = impact { impact.compose_vertex(&mut placed); }
+                let Some(body) = GasBody::from_particle(&placed, kind, additive) else { return true };
+                gas.bodies.push(body);
+                false
+            });
+        }
+        self.batches.retain(|batch| !batch.vertices.is_empty());
+    }
+
     pub fn set_uniforms(&mut self, uniforms: ParticleUniforms) {
         self.uniforms = uniforms;
     }

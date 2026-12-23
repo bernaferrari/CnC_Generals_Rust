@@ -27,6 +27,14 @@ impl NativeParticleFrame {
         }
     }
 
+    pub(crate) fn use_gas(&mut self, light: game_client::effects::particle_renderer::GasLight) {
+        self.scene.use_gas(light);
+    }
+
+    pub(crate) fn settle_gas(&mut self) {
+        self.scene.settle_gas();
+    }
+
     pub(crate) fn add_airborne_effects(
         &mut self,
         scene: &crate::presentation_frame::PresentationFrame,
@@ -37,7 +45,7 @@ impl NativeParticleFrame {
         transmission: impl Fn(Vec3, Vec3) -> f32,
     ) {
         self.scene.add_airborne_effects(
-            self.mirror.as_mut(), &scene.nuclear_bursts, scene.airborne.as_ref(), replaced, lag,
+            self.mirror.as_mut(), &scene.nuclear_bursts, scene.airborne.as_ref(), replaced, scene.frame.0, lag,
             scene.world_env.terrain_motion.wind(), gentle, pickup, transmission,
         );
     }

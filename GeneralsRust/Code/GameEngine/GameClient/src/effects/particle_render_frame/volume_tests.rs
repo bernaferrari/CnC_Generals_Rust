@@ -13,6 +13,7 @@ fn frame() -> ParticleRenderFrame {
         preparation_time: std::time::Duration::ZERO,
         scatter: Default::default(),
         heat_smudges: Vec::new(),
+        gas: None,
     }
 }
 

@@ -4,6 +4,7 @@
 //! ```text
 //! golden_capture <out.png> [--scene shell|lone-eagle] [--frame N]
 //!                [--compare ref.png] [--timeout SECS] [--surface 0..3]
+//!                [--strikes "nuke@x,z@frame;Weapon@x,z@frame"]
 //!                [--map "Name"] [--view x,z[,zoom]] [--size WxH]
 //! ```
 //! The child `generals` runs headless (`-runtime_host=headless`, 800x600) with
@@ -37,6 +38,7 @@ struct Args {
     /// Installed skirmish map used by the lone-eagle scene.
     map: String,
     view: Option<String>,
+    strikes: Option<String>,
     size: (u32, u32),
 }
 
@@ -52,6 +54,7 @@ fn parse_args() -> Option<Args> {
         surface: 0,
         map: "Lone Eagle".into(),
         view: None,
+        strikes: None,
         size: (800, 600),
     };
     while let Some(flag) = it.next() {
@@ -70,6 +73,7 @@ fn parse_args() -> Option<Args> {
             "--surface" => args.surface = value.parse().ok().filter(|v| *v <= 3)?,
             // The name lands in a control line whose fields are split on `|`.
             "--map" => args.map = Some(value).filter(|v| !v.contains(['|', '\n', '/']))?,
+            "--strikes" => args.strikes = Some(value),
             "--view" => args.view = Some(value),
             "--size" => {
                 let (w, h) = value.split_once('x')?;
@@ -212,6 +216,9 @@ fn main() {
     }
     if let Some(view) = &args.view {
         command.env("GENERALS_GOLDEN_VIEW", view);
+    }
+    if let Some(strikes) = &args.strikes {
+        command.env("GENERALS_GOLDEN_STRIKES", strikes);
     }
     let mut child = match command
         .current_dir(workspace_root())

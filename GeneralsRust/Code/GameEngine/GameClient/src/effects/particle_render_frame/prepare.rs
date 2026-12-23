@@ -185,6 +185,7 @@ impl ParticleRenderFrame {
             preparation_time: std::time::Duration::ZERO,
             scatter: Default::default(),
             heat_smudges: Vec::new(),
+            gas: None,
         };
         for system in systems {
             let info = system.info();
@@ -259,6 +260,7 @@ impl ParticleRenderFrame {
             preparation_time: std::time::Duration::ZERO,
             scatter: Default::default(),
             heat_smudges: Vec::new(),
+            gas: None,
         };
         for system in systems {
             frame.collect_system_particles_with_smudge_manager(

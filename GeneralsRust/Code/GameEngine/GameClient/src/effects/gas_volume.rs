@@ -1,0 +1,547 @@
+//! Smoke, dust, steam and fire as one ray-marched medium.
+//!
+//! Sprites that overlap stay two sprites. Here every soft effect becomes a
+//! body of gas in a single density field, so neighbouring blasts share one
+//! surface, block each other's sunlight and cast one shadow. The pass draws
+//! into the half-resolution target owned by [`super::volumetric_pass`] and
+//! reuses its depth proxy and depth-aware upsample.
+//!
+//! Cost is bounded: at most [`MAX_BODIES`] bodies per frame (small ones are
+//! joined first), a 32x32 screen grid of body masks, and up to 30 steps along
+//! the stretch of each ray that crosses gas. Frames without gas do nothing.
+
+use bytemuck::{Pod, Zeroable};
+use glam::{Mat4, Vec2, Vec3, Vec4};
+use std::collections::HashMap;
+
+use super::volumetric_pass::VolumeCoverage;
+use super::{FieldShader, ParticleShaderType, ParticleUniforms, ParticleVertex};
+
+pub(super) const MAX_BODIES: usize = 256;
+const WORDS: usize = MAX_BODIES / 32;
+const TILES: usize = 32 * 32;
+const NOISE: u32 = 64;
+
+/// Light for this frame. Vectors are in particle space, Z up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GasLight {
+    pub to_sun: Vec3,
+    pub night: bool,
+    pub time: f32,
+}
+
+/// Gas requested for one prepared frame.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct GasFrame {
+    pub light: GasLight,
+    pub bodies: Vec<GasBody>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum GasKind {
+    Smoke,
+    Dust,
+    /// Radiation and toxins that cling to the ground.
+    Haze,
+    /// A tongue of standing fire, taller than it is wide.
+    Flame,
+    Fire,
+}
+
+impl GasKind {
+    /// What a sprite batch depicts, from its field or its original artwork.
+    pub(super) fn of(shader: ParticleShaderType, field: FieldShader, artwork: &str, flat: bool) -> Option<Self> {
+        let art = |names: &[&str]| {
+            names.iter().any(|name| artwork.get(..name.len()).is_some_and(|s| s.eq_ignore_ascii_case(name)))
+        };
+        match (shader, field) {
+            (ParticleShaderType::Alpha, FieldShader::Plume { .. } | FieldShader::Column | FieldShader::Crown) => {
+                Some(Self::Smoke)
+            }
+            (_, FieldShader::Mist { .. } | FieldShader::Radiance { .. }) => Some(Self::Haze),
+            (ParticleShaderType::Alpha, FieldShader::Puff { .. }) => Some(if flat { Self::Haze } else { Self::Smoke }),
+            (ParticleShaderType::Additive, FieldShader::Flame { .. }) => Some(Self::Flame),
+            (ParticleShaderType::Alpha, FieldShader::DustFront) => Some(Self::Dust),
+            (ParticleShaderType::Additive, FieldShader::Fireball | FieldShader::Burst { .. }) => Some(Self::Fire),
+            (ParticleShaderType::Alpha, FieldShader::Classic) => {
+                art(&["EXCloud0", "EXSmokePuf", "EXSmokNew", "EXRedSmokePuff"]).then_some(Self::Smoke)
+            }
+            (ParticleShaderType::Additive, FieldShader::Classic) => {
+                art(&["EXexplo0", "EXFireball0"]).then_some(Self::Fire)
+            }
+            _ => None,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+pub(super) struct GasBody {
+    pub center: [f32; 3],
+    /// Major radius of a torus around Z; zero for an ellipsoid.
+    pub ring: f32,
+    pub radius: f32,
+    pub height: f32,
+    /// Optical depth per world unit.
+    pub density: f32,
+    pub heat: f32,
+    pub tint: [f32; 3],
+    /// 0 holds solid billows together, 1 tears them into wisps.
+    pub torn: f32,
+    /// Radians rolled around the torus tube.
+    pub roll: f32,
+    /// Share of the noise that travels with the body.
+    pub carry: f32,
+    pub pad: [f32; 2],
+}
+
+impl GasBody {
+    pub(super) fn ball(center: Vec3, radius: f32, height: f32) -> Self {
+        Self { center: center.to_array(), radius, height, ..Self::zeroed() }
+    }
+
+    fn visible(&self) -> bool {
+        Vec3::from(self.center).is_finite()
+            && self.radius > 0.2
+            && self.height > 0.2
+            && (self.radius + self.ring + self.height).is_finite()
+            && self.density * self.radius.min(self.height) > 0.004
+    }
+
+    fn bound(&self) -> f32 {
+        (self.radius + self.ring).max(self.height)
+    }
+
+    /// Optical mass, conserved when bodies join.
+    fn mass(&self) -> f32 {
+        self.density * self.radius * self.radius * self.height
+    }
+
+    /// The gas behind one soft particle. Small puffs and flames stay sprites:
+    /// at half resolution they would lose their shape.
+    pub(super) fn from_particle(v: &ParticleVertex, kind: GasKind, additive: bool) -> Option<Self> {
+        let size = Vec2::from(v.size).abs() * 0.5;
+        let rgb = Vec3::new(v.color[0], v.color[1], v.color[2]);
+        // Classic sprites carry texture corners where field sprites keep age.
+        let aged = v.uv_rect != [0., 0., 1., 1.];
+        let age = if aged { v.uv_rect[2].clamp(0., 1.) } else { 0.45 };
+        // Additive art fades through colour, not alpha.
+        let amount = if additive { rgb.max_element() } else { v.alpha * v.color[3] }.clamp(0., 1.6);
+        let (thickness, heat, tint, torn, swell) = match kind {
+            GasKind::Fire => {
+                let left = 1. - smooth(0.60, 1., age);
+                (5.4 * amount * left, (1.10 - 1.25 * age).clamp(0., 1.), Vec3::splat(0.19), 0.12, 1.18)
+            }
+            GasKind::Smoke => {
+                let fade = if aged { 1. - smooth(0.70, 0.98, age) } else { 1. };
+                (3.1 * amount * fade, 0., rgb.max(Vec3::splat(0.085)), 0.28 + 0.60 * age, 1.22)
+            }
+            GasKind::Flame => {
+                let heat = (0.98 - 0.75 * age).clamp(0., 1.);
+                (4.2 * amount.min(1.) * (1. - smooth(0.55, 1., age)), heat, Vec3::splat(0.13), 0.55, 0.92)
+            }
+            GasKind::Haze => (0.85 * amount.min(1.), 0., rgb / rgb.max_element().max(0.05) * 0.62, 0.92, 1.05),
+            GasKind::Dust => (2.5 * amount, 0., rgb.max(Vec3::splat(0.12)), 0.45 + 0.40 * age, 1.15),
+        };
+        let radius = size.x * swell;
+        // A flat ground sprite still describes a low layer of dust.
+        let height = if kind == GasKind::Haze {
+            size.min_element() * 0.42
+        } else if v.billboard > 0.5 { size.y * swell } else { size.min_element() * 0.35 };
+        let smallest = match kind {
+            GasKind::Flame => 5.,
+            GasKind::Fire => 3.4,
+            _ => 2.4,
+        };
+        if radius < smallest { return None; }
+        let body = Self {
+            density: thickness / (radius + height),
+            heat,
+            tint: tint.min(Vec3::splat(1.1)).to_array(),
+            torn,
+            carry: 0.45,
+            ..Self::ball(Vec3::from(v.position), radius, height)
+        };
+        Vec3::from(v.position).is_finite().then_some(body)
+    }
+
+    fn join(&mut self, other: &Self) {
+        let (a, b) = (self.mass(), other.mass());
+        let t = b / (a + b).max(1e-6);
+        let (ca, cb) = (Vec3::from(self.center), Vec3::from(other.center));
+        let apart = (ca - cb).abs();
+        let mix = |x: f32, y: f32| x + (y - x) * t;
+        self.radius = mix(self.radius, other.radius) + apart.truncate().length() * 0.32;
+        self.height = mix(self.height, other.height) + apart.z * 0.32;
+        self.density = (a + b) / (self.radius * self.radius * self.height).max(1e-6);
+        self.center = ca.lerp(cb, t).to_array();
+        self.tint = Vec3::from(self.tint).lerp(Vec3::from(other.tint), t).to_array();
+        self.heat = mix(self.heat, other.heat);
+        self.torn = mix(self.torn, other.torn);
+    }
+}
+
+pub(super) fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+/// Join the smallest bodies by cell until the frame fits. Large and rolling
+/// bodies always keep their shape. The result does not depend on hash order.
+fn fit(bodies: &mut Vec<GasBody>) {
+    let mut cell = 10.;
+    while bodies.len() > MAX_BODIES {
+        let mut slots: HashMap<(i32, i32, i32), usize> = HashMap::new();
+        let mut joined: Vec<GasBody> = Vec::with_capacity(bodies.len());
+        for body in bodies.iter() {
+            if body.ring > 0. || body.bound() > cell * 2.5 {
+                joined.push(*body);
+                continue;
+            }
+            let key = (Vec3::from(body.center) / cell).floor().as_ivec3();
+            match slots.entry((key.x, key.y, key.z)) {
+                std::collections::hash_map::Entry::Occupied(slot) => joined[*slot.get()].join(body),
+                std::collections::hash_map::Entry::Vacant(slot) => {
+                    slot.insert(joined.len());
+                    joined.push(*body);
+                }
+            }
+        }
+        *bodies = joined;
+        cell *= 1.6;
+        if cell > 400. {
+            bodies.sort_by(|a, b| b.mass().total_cmp(&a.mass()));
+            bodies.truncate(MAX_BODIES);
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct GasUniforms {
+    clip_to_world: [[f32; 4]; 4],
+    eye: [f32; 4],
+    sun: [f32; 4],
+    size: [f32; 4],
+    rows: [u32; 32],
+}
+
+/// CPU result: visible bodies and the tiles their gas and shadows touch.
+pub(super) struct GasPlan {
+    bodies: Vec<GasBody>,
+    tiles: Vec<u32>,
+    pub rows: [u32; 32],
+    uniforms: GasUniforms,
+}
+
+impl GasPlan {
+    pub(super) fn new(
+        frame: &GasFrame,
+        camera: &ParticleUniforms,
+        half: (u32, u32),
+    ) -> Option<Self> {
+        let mut bodies: Vec<GasBody> = frame.bodies.iter().copied().filter(GasBody::visible).collect();
+        let sun = frame.light.to_sun.normalize_or(Vec3::Z);
+        let mut coverage = VolumeCoverage::new(camera, half);
+        // Bound a body by its sphere, padded for perspective.
+        let mut touch = |center: Vec3, radius: f32| {
+            coverage.rows = [0; 32];
+            coverage.include(
+                &ParticleVertex {
+                    position: center.to_array(),
+                    size: [radius * 2.3; 2],
+                    billboard: 1.,
+                    ..Default::default()
+                },
+                FieldShader::Column,
+            );
+            coverage.rows
+        };
+        // A shadow lands down-sun of its body. Low suns stop at a fixed reach.
+        let shadow = |b: &GasBody, touch: &mut dyn FnMut(Vec3, f32) -> [u32; 32]| {
+            let center = Vec3::from(b.center);
+            let drop = (center.z + b.height).clamp(0., 320.) / sun.z.max(0.30);
+            let mut rows = [0; 32];
+            for i in 1..=4 {
+                let r = touch(center - sun * (drop * i as f32 / 4.), b.bound());
+                for (row, add) in rows.iter_mut().zip(r) { *row |= add; }
+            }
+            // Fire also lights the ground around it.
+            if b.heat > 0.12 {
+                let r = touch(center, b.bound() * 2.6);
+                for (row, add) in rows.iter_mut().zip(r) { *row |= add; }
+            }
+            rows
+        };
+        bodies.retain(|b| {
+            touch(Vec3::from(b.center), b.bound()) != [0; 32] || shadow(b, &mut touch) != [0; 32]
+        });
+        if bodies.is_empty() { return None; }
+        fit(&mut bodies);
+        let mut tiles = vec![0_u32; TILES * WORDS * 2];
+        let mut rows = [0_u32; 32];
+        for (id, b) in bodies.iter().enumerate() {
+            let gas = touch(Vec3::from(b.center), b.bound());
+            let shade = shadow(b, &mut touch);
+            for (half, mask) in [gas, shade].into_iter().enumerate() {
+                for (y, bits) in mask.into_iter().enumerate() {
+                    rows[y] |= bits;
+                    let mut left = bits;
+                    while left != 0 {
+                        let x = left.trailing_zeros() as usize;
+                        left &= left - 1;
+                        tiles[(y * 32 + x) * WORDS * 2 + half * WORDS + id / 32] |= 1 << (id % 32);
+                    }
+                }
+            }
+        }
+        let view = Mat4::from_cols_array_2d(&camera.view_matrix);
+        let clip = Mat4::from_cols_array_2d(&camera.projection_matrix) * view;
+        let eye = view.inverse().w_axis.truncate();
+        let uniforms = GasUniforms {
+            clip_to_world: clip.inverse().to_cols_array_2d(),
+            eye: eye.extend(frame.light.time).to_array(),
+            sun: sun.extend(f32::from(u8::from(frame.light.night))).to_array(),
+            size: Vec4::new(half.0 as f32, half.1 as f32, bodies.len() as f32, 0.).to_array(),
+            rows,
+        };
+        Some(Self { bodies, tiles, rows, uniforms })
+    }
+}
+
+/// Tileable billow noise: R broad lobes, G medium lobes, B fine grain.
+fn noise_texels() -> Vec<u8> {
+    fn hash(x: u32, y: u32, z: u32, k: u32) -> f32 {
+        let mut h = x.wrapping_mul(0x8da6_b343) ^ y.wrapping_mul(0xd816_3841)
+            ^ z.wrapping_mul(0xcb1a_b31f) ^ k.wrapping_mul(0x1656_67b1);
+        h ^= h >> 15;
+        h = h.wrapping_mul(0x2c1b_3c6d);
+        h ^= h >> 12;
+        h = h.wrapping_mul(0x297a_2d39);
+        h ^= h >> 15;
+        h as f32 / u32::MAX as f32
+    }
+    /// Feature points of one wrapped lattice, and 1 - distance to the nearest.
+    struct Cells { n: i32, points: Vec<Vec3> }
+    impl Cells {
+        fn new(n: i32) -> Self {
+            let mut points = Vec::with_capacity((n * n * n) as usize);
+            for z in 0..n as u32 { for y in 0..n as u32 { for x in 0..n as u32 {
+                let k = n as u32 * 4;
+                points.push(Vec3::new(hash(x, y, z, k), hash(x, y, z, k + 1), hash(x, y, z, k + 2)));
+            }}}
+            Self { n, points }
+        }
+        fn at(&self, p: Vec3) -> f32 {
+            let p = p * self.n as f32;
+            let base = p.floor().as_ivec3();
+            let f = p - p.floor();
+            let mut best = 9.0_f32;
+            for z in -1..=1 { for y in -1..=1 { for x in -1..=1 {
+                let c = |v: i32| v.rem_euclid(self.n);
+                let i = (c(base.z + z) * self.n + c(base.y + y)) * self.n + c(base.x + x);
+                let d = Vec3::new(x as f32, y as f32, z as f32) + self.points[i as usize] - f;
+                best = best.min(d.length_squared());
+            }}}
+            (1. - best.sqrt()).clamp(0., 1.)
+        }
+    }
+    let lattices = [4, 8, 16, 21].map(Cells::new);
+    let mut out = Vec::with_capacity((NOISE * NOISE * NOISE * 4) as usize);
+    for z in 0..NOISE { for y in 0..NOISE { for x in 0..NOISE {
+        let p = (Vec3::new(x as f32, y as f32, z as f32) + 0.5) / NOISE as f32;
+        let [a, b, c, d] = [0, 1, 2, 3].map(|i| lattices[i].at(p));
+        // Stretch the useful middle of the distribution over a byte.
+        let byte = |v: f32| (((v - 0.12) / 0.76).clamp(0., 1.) * 255.).round() as u8;
+        out.extend([byte(a * 0.68 + b * 0.32), byte(b * 0.68 + c * 0.32), byte(d), 255]);
+    }}}
+    out
+}
+
+struct Resources {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    uniforms: wgpu::Buffer,
+    bodies: wgpu::Buffer,
+    tiles: wgpu::Buffer,
+    noise: wgpu::TextureView,
+    sampler: wgpu::Sampler,
+    group: Option<(wgpu::TextureView, wgpu::BindGroup)>,
+}
+
+/// GPU half of the medium. Built the first time a frame contains gas.
+#[derive(Default)]
+pub(super) struct GasVolume(Option<Resources>);
+
+impl GasVolume {
+    pub(super) fn prepare(
+        &mut self, device: &wgpu::Device, queue: &wgpu::Queue, plan: &GasPlan, depth: &wgpu::TextureView,
+    ) {
+        let r = self.0.get_or_insert_with(|| Resources::new(device, queue));
+        queue.write_buffer(&r.uniforms, 0, bytemuck::bytes_of(&plan.uniforms));
+        queue.write_buffer(&r.bodies, 0, bytemuck::cast_slice(&plan.bodies));
+        queue.write_buffer(&r.tiles, 0, bytemuck::cast_slice(&plan.tiles));
+        if r.group.as_ref().is_none_or(|(old, _)| old != depth) {
+            let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("Gas volume"),
+                layout: &r.layout,
+                entries: &[
+                    entry(0, r.uniforms.as_entire_binding()),
+                    entry(1, r.bodies.as_entire_binding()),
+                    entry(2, r.tiles.as_entire_binding()),
+                    entry(3, wgpu::BindingResource::TextureView(depth)),
+                    entry(4, wgpu::BindingResource::TextureView(&r.noise)),
+                    entry(5, wgpu::BindingResource::Sampler(&r.sampler)),
+                ],
+            });
+            r.group = Some((depth.clone(), group));
+        }
+    }
+
+    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let Some(Resources { pipeline, group: Some((_, group)), .. }) = &self.0 else { return };
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, group, &[]);
+        pass.draw(0..6, 0..TILES as u32);
+    }
+}
+
+impl Resources {
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        use wgpu::*;
+        let shader = device.create_shader_module(ShaderModuleDescriptor {
+            label: Some("Gas volume"),
+            source: ShaderSource::Wgsl(include_str!("shaders/gas_volume.wgsl").into()),
+        });
+        let entry = |binding, visibility, ty| BindGroupLayoutEntry { binding, visibility, ty, count: None };
+        let storage = BindingType::Buffer {
+            ty: BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None,
+        };
+        let texture = |sample_type, view_dimension| BindingType::Texture { sample_type, view_dimension, multisampled: false };
+        let layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+            label: Some("Gas volume"),
+            entries: &[
+                entry(0, ShaderStages::VERTEX_FRAGMENT, BindingType::Buffer {
+                    ty: BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None,
+                }),
+                entry(1, ShaderStages::FRAGMENT, storage),
+                entry(2, ShaderStages::FRAGMENT, storage),
+                entry(3, ShaderStages::FRAGMENT, texture(TextureSampleType::Depth, TextureViewDimension::D2)),
+                entry(4, ShaderStages::FRAGMENT, texture(TextureSampleType::Float { filterable: true }, TextureViewDimension::D3)),
+                entry(5, ShaderStages::FRAGMENT, BindingType::Sampler(SamplerBindingType::Filtering)),
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
+            label: Some("Gas volume"), bind_group_layouts: &[Some(&layout)], immediate_size: 0,
+        });
+        let over = BlendComponent {
+            src_factor: BlendFactor::One, dst_factor: BlendFactor::OneMinusSrcAlpha, operation: BlendOperation::Add,
+        };
+        let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
+            label: Some("Gas volume"),
+            layout: Some(&pipeline_layout),
+            vertex: VertexState {
+                module: &shader, entry_point: Some("vs_gas"), buffers: &[], compilation_options: Default::default(),
+            },
+            fragment: Some(FragmentState {
+                module: &shader,
+                entry_point: Some("fs_gas"),
+                targets: &[Some(ColorTargetState {
+                    format: super::volumetric_pass::VOLUMETRIC_COLOR_FORMAT,
+                    blend: Some(BlendState { color: over, alpha: over }),
+                    write_mask: ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: Default::default(),
+            depth_stencil: Some(DepthStencilState {
+                format: super::volumetric_pass::VOLUMETRIC_DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let buffer = |label, size, usage| device.create_buffer(&BufferDescriptor {
+            label: Some(label), size: size as u64, usage: usage | BufferUsages::COPY_DST, mapped_at_creation: false,
+        });
+        let extent = Extent3d { width: NOISE, height: NOISE, depth_or_array_layers: NOISE };
+        let noise = device.create_texture(&TextureDescriptor {
+            label: Some("Gas billows"),
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D3,
+            format: TextureFormat::Rgba8Unorm,
+            usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            noise.as_image_copy(),
+            &noise_texels(),
+            TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(NOISE * 4), rows_per_image: Some(NOISE) },
+            extent,
+        );
+        Self {
+            pipeline,
+            layout,
+            uniforms: buffer("Gas camera", std::mem::size_of::<GasUniforms>(), BufferUsages::UNIFORM),
+            bodies: buffer("Gas bodies", MAX_BODIES * std::mem::size_of::<GasBody>(), BufferUsages::STORAGE),
+            tiles: buffer("Gas tiles", TILES * WORDS * 2 * 4, BufferUsages::STORAGE),
+            noise: noise.create_view(&Default::default()),
+            sampler: device.create_sampler(&SamplerDescriptor {
+                address_mode_u: AddressMode::Repeat,
+                address_mode_v: AddressMode::Repeat,
+                address_mode_w: AddressMode::Repeat,
+                mag_filter: FilterMode::Linear,
+                min_filter: FilterMode::Linear,
+                ..Default::default()
+            }),
+            group: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gas_shader_validates_and_matches_the_host_layout() {
+        let module = naga::front::wgsl::parse_str(include_str!("shaders/gas_volume.wgsl")).expect("gas parses");
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&module)
+            .expect("gas validates");
+        let size = |name: &str| module.types.iter()
+            .find(|(_, ty)| ty.name.as_deref() == Some(name))
+            .map(|(_, ty)| ty.inner.size(module.to_ctx()) as usize);
+        assert_eq!(size("Gas"), Some(std::mem::size_of::<GasUniforms>()));
+        assert_eq!(size("Body"), Some(std::mem::size_of::<GasBody>()));
+    }
+
+    #[test]
+    fn crowded_gas_joins_without_losing_optical_mass() {
+        let mut bodies: Vec<_> = (0..1500)
+            .map(|i| GasBody {
+                density: 0.1,
+                tint: [0.4; 3],
+                ..GasBody::ball(Vec3::new((i % 50) as f32 * 4., (i / 50) as f32 * 4., 5.), 6., 6.)
+            })
+            .collect();
+        let rolling = GasBody { ring: 40., ..bodies[0] };
+        bodies.push(rolling);
+        let before: f32 = bodies.iter().map(GasBody::mass).sum();
+        let mut again = bodies.clone();
+        fit(&mut bodies);
+        fit(&mut again);
+        assert!(bodies.len() <= MAX_BODIES);
+        assert!(bodies.contains(&rolling));
+        let after: f32 = bodies.iter().map(GasBody::mass).sum();
+        assert!((after / before - 1.).abs() < 0.01, "{before} -> {after}");
+        assert_eq!(bodies, again);
+    }
+}

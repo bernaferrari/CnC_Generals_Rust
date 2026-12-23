@@ -8,6 +8,11 @@ use generals_sim::environment::atmosphere::{Atmosphere, ThermalColumn};
 #[cfg(test)]
 use generals_sim::environment::atmosphere::Parcel;
 use glam::{Vec2, Vec3Swizzles};
+#[path = "particle_mushroom.rs"]
+mod mushroom;
+
+/// Ticks a strategic cloud stays in the air after detonation.
+pub const CLOUD_TICKS: u32 = 750;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NuclearBurst {
@@ -21,6 +26,12 @@ pub struct NuclearBurst {
 // Only substitute the large strategic missile emitters. Tactical cannon,
 // scripted and other warheads keep their independent artwork.
 pub(super) fn authored_cloud(name: &str) -> bool {
+    // Every faction's warhead lights the same air.
+    let family = ["NukeBaikonur", "NukeGLA"]
+        .iter()
+        .find_map(|prefix| name.get(..prefix.len()).filter(|s| s.eq_ignore_ascii_case(prefix)));
+    let renamed = family.map(|prefix| format!("Nuke{}", &name[prefix.len()..]));
+    let name = renamed.as_deref().unwrap_or(name);
     [
         "NukeMushroom",
         "NeutronMushroom",
@@ -576,6 +587,7 @@ impl ParticleRenderFrame {
         bursts: &[NuclearBurst],
         air: Option<&Atmosphere>,
         replaced: &[(Vec3, u32)],
+        tick: u32,
         lag: f32,
         wind: Vec2,
         gentle: bool,
@@ -586,6 +598,14 @@ impl ParticleRenderFrame {
             return;
         }
         self.replace_authored_clouds(bursts, replaced);
+        if let Some(gas) = &mut self.gas {
+            mushroom::add(gas, bursts, replaced, tick, air, lag, wind, &pickup, &transmission);
+            if let Some(other) = mirror.filter(|m| m.uniforms.source_z_up != 0) {
+                other.replace_authored_clouds(bursts, replaced);
+                other.reflect_gas(&gas.bodies);
+            }
+            return;
+        }
         if let Some(other) = mirror.as_deref_mut() {
             other.replace_authored_clouds(bursts, replaced);
         }
@@ -632,6 +652,45 @@ impl ParticleRenderFrame {
             }
             self.particles_rendered += batch.vertices.len();
             self.batches.push(batch);
+        }
+    }
+}
+
+impl ParticleRenderFrame {
+    /// Water is wavy and dim, so it reflects each body as one soft sprite
+    /// instead of marching the medium a second time.
+    fn reflect_gas(&mut self, bodies: &[super::super::gas_volume::GasBody]) {
+        for (hot, shader_type, field) in [
+            (false, ParticleShaderType::Alpha, FieldShader::Column),
+            (true, ParticleShaderType::Additive, FieldShader::Fireball),
+        ] {
+            let vertices: Vec<_> = bodies
+                .iter()
+                .enumerate()
+                .filter(|(_, b)| (b.heat > 0.3) == hot)
+                .map(|(i, b)| ParticleVertex {
+                    position: b.center,
+                    size: [2. * (b.radius + b.ring), 2. * b.height],
+                    color: if hot { [1., 0.62, 0.30, 1.] } else { [b.tint[0], b.tint[1], b.tint[2], 1.] },
+                    uv_rect: [(i as f32 * 0.618).fract(), 0.5, if hot { 1. - b.heat } else { 0.3 }, 1.],
+                    alpha: 1. - (-b.density * b.radius).exp(),
+                    billboard: 1.,
+                    ..Default::default()
+                })
+                .collect();
+            if vertices.is_empty() { continue; }
+            self.particles_rendered += vertices.len();
+            self.batches.push(PreparedParticleBatch {
+                field,
+                vertices,
+                heat: None,
+                impact: None,
+                plume_base: None,
+                emits_heat: false,
+                verify_artwork: false,
+                shader_type,
+                texture_name: "EXCloud01.tga".into(),
+            });
         }
     }
 }

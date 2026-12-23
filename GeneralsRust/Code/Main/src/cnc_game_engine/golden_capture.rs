@@ -8,6 +8,8 @@
 //! frame's counters go to `<out>.stats.txt`, then the engine exits.
 //! `GENERALS_GOLDEN_SURFACE=<0..3>` picks the surface preset, and
 //! `GENERALS_GOLDEN_VIEW=<x>,<z>[,<zoom>]` uncovers the map and looks there.
+//! `GENERALS_GOLDEN_STRIKES=<weapon>@<x>,<z>@<frame>[;...]` fires real weapons
+//! (`nuke` is the strategic warhead) so a capture can show a blast at any age.
 //! `GENERALS_GOLDEN_STATE=menu` freezes the shell map instead of a match.
 //!
 //! Logic steps are capped so the freeze lands exactly on the requested frame;
@@ -43,7 +45,30 @@ pub(crate) struct GoldenCapture {
     pub(crate) surface: i32,
     /// Ground position and zoom to look at, until it has been applied.
     view: Option<[f32; 3]>,
+    /// Weapons still to be fired, by logic frame.
+    strikes: Vec<Strike>,
     phase: Phase,
+}
+
+/// One staged weapon impact.
+#[derive(Debug, Clone, PartialEq)]
+struct Strike {
+    weapon: String,
+    at: [f32; 2],
+    frame: u32,
+}
+
+/// `weapon@x,z@frame`, separated by `;`. One bad entry rejects the request.
+fn parse_strikes(text: &str) -> Option<Vec<Strike>> {
+    text.split(';')
+        .map(|entry| {
+            let mut parts = entry.trim().split('@');
+            let weapon = parts.next().filter(|name| !name.is_empty())?.to_owned();
+            let [x, z, _] = parse_view(parts.next()?)?;
+            let frame = parts.next()?.parse().ok()?;
+            parts.next().is_none().then_some(Strike { weapon, at: [x, z], frame })
+        })
+        .collect()
 }
 
 /// `x,z` or `x,z,zoom`.
@@ -55,7 +80,7 @@ fn parse_view(text: &str) -> Option<[f32; 3]> {
 
 /// Ticks between moving the camera and the freeze, so the uncovered map and
 /// the streamed terrain are both on screen.
-const VIEW_LEAD: u32 = 12;
+const VIEW_LEAD: u32 = 45;
 
 impl GoldenCapture {
     /// Read the request from the process environment (`None` when disabled).
@@ -76,6 +101,10 @@ impl GoldenCapture {
             settle_presents: number("GENERALS_GOLDEN_SETTLE_FRAMES", 4),
             surface: number("GENERALS_GOLDEN_SURFACE", 0).min(3) as i32,
             view: std::env::var("GENERALS_GOLDEN_VIEW").ok().and_then(|text| parse_view(&text)),
+            strikes: std::env::var("GENERALS_GOLDEN_STRIKES")
+                .ok()
+                .and_then(|text| parse_strikes(&text))
+                .unwrap_or_default(),
             phase: Phase::Running,
         })
     }
@@ -167,10 +196,52 @@ impl super::CnCGameEngine {
         }
     }
 
+    /// Fire the staged weapons whose frame has come, through the same paths a
+    /// superweapon or bomb uses in play.
+    fn fire_golden_strikes(&mut self, frame: u32) {
+        let Some(golden) = self.golden_capture.as_mut().filter(|golden| !golden.strikes.is_empty())
+        else {
+            return;
+        };
+        let (due, later): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut golden.strikes).into_iter().partition(|strike| strike.frame <= frame);
+        golden.strikes = later;
+        for strike in due {
+            let result = self.with_native_camera_effects(|world, effects| {
+                let player = world.local_player_id();
+                let source = world
+                    .get_objects()
+                    .registered_values()
+                    .filter(|object| object.owner_player_id == player)
+                    .map(|object| object.id)
+                    .min()
+                    .ok_or("the local player owns nothing to fire from")?;
+                let mut at = glam::Vec3::new(strike.at[0], 0., strike.at[1]);
+                at.y = world.terrain_ground_height_at(at).unwrap_or_default();
+                if strike.weapon == "nuke" {
+                    return world
+                        .activate_baikonur_detonation_with_effects(source, at, effects)
+                        .then_some(())
+                        .ok_or_else(|| "the warhead did not detonate".into());
+                }
+                world
+                    .fire_owned_temporary_weapon_at(source, &strike.weapon, at, effects)
+                    .map_err(|error| error.to_string())
+            });
+            match result {
+                Ok(()) => log::info!("golden capture: fired {strike:?} at frame {frame}"),
+                Err(error) => log::error!("golden capture: {strike:?} failed: {error}"),
+            }
+        }
+    }
+
     /// Freeze the world once the golden logic frame is reached. Returns true
     /// while frozen: the caller must skip every logic/client update.
     pub(super) fn golden_logic_frozen(&mut self) -> bool {
         let source_frame = self.golden_source_frame();
+        if let Some(frame) = source_frame {
+            self.fire_golden_strikes(frame);
+        }
         if let (Some(frame), Some(golden)) = (source_frame, self.golden_capture.as_mut())
             && !golden.in_shell
             && frame + VIEW_LEAD >= golden.freeze_logic_frame
@@ -253,6 +324,7 @@ mod tests {
             settle_presents: settle,
             surface: 0,
             view: None,
+            strikes: Vec::new(),
             phase: Phase::Running,
         }
     }
@@ -263,6 +335,16 @@ mod tests {
         assert_eq!(parse_view("120,80,0.6"), Some([120., 80., 0.6]));
         for bad in ["", "1", "1,x", "1,2,3,4", "nan,2"] {
             assert_eq!(parse_view(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn strikes_name_a_weapon_a_place_and_a_frame() {
+        let strikes = parse_strikes("nuke@10,20@30; MOABDetonationWeapon@1.5,2@40").unwrap();
+        assert_eq!(strikes[0], Strike { weapon: "nuke".into(), at: [10., 20.], frame: 30 });
+        assert_eq!((strikes[1].weapon.as_str(), strikes[1].frame), ("MOABDetonationWeapon", 40));
+        for bad in ["", "nuke", "nuke@1,2", "@1,2@3", "nuke@1@3", "nuke@1,2@3@4", "nuke@1,2@3;"] {
+            assert_eq!(parse_strikes(bad), None, "{bad}");
         }
     }
 

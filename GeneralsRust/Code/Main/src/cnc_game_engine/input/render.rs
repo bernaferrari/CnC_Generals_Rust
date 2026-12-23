@@ -623,6 +623,7 @@ impl CnCGameEngine {
                 || !self.world_environment.patches.is_empty()
                 || !self.world_environment.attached_fires.is_empty()
                 || !self.world_environment.ground_effects.is_empty()
+                || !self.world_environment.surfaces.replaced_clouds.is_empty()
                 || self.last_presentation_frame.as_ref().is_some_and(|s| s.has_airborne_effects()))
         {
             let min_height = self.last_presentation_frame.as_ref()
@@ -670,6 +671,13 @@ impl CnCGameEngine {
             #[cfg(not(gpui_menu_native))]
             let style = 2;
             frame.apply_sprite_preferences(style == 0, style == 1 || reduced_surface_motion);
+            if style != 0 && let Some(map) = self.render_pipeline.native_terrain().filter(|map| map.painted_surfaces()) {
+                use glam::Vec3Swizzles;
+                let (to_sun, time, _) = map.sky_state();
+                frame.use_gas(game_client::effects::particle_renderer::GasLight {
+                    to_sun: to_sun.xzy(), time, night: map.night_surface_detail(),
+                });
+            }
             if style != 0 && let Ok(terrain) = terrain_ref.read() {
                 let grid = grid_ref;
                 let contact = |pos| grid.particle_contact(&terrain, pos);
@@ -772,6 +780,7 @@ impl CnCGameEngine {
                     |pos| contact(pos).plane,
                     |from, to| grid.particle_deck_crossing(&terrain, from, to),
                 );
+                frame.settle_gas();
             }
         }
         #[cfg(feature = "game_client")]
