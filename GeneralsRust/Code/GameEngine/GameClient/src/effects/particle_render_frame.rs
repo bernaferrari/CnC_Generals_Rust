@@ -108,6 +108,16 @@ impl ParticleRenderFrame {
                 gas.bodies.extend(haze);
             }
         }
+        let thick: Vec<_> = gas.bodies.iter().filter(|b| b.density * b.radius.min(b.height) > 0.25).copied().collect();
+        if !thick.is_empty() {
+            let eye = Mat4::from_cols_array_2d(&self.uniforms.view_matrix).inverse().w_axis.truncate();
+            for batch in &mut self.batches {
+                // Sprites placed by their own shader have no position here yet.
+                if batch.impact.is_some() { continue; }
+                let additive = batch.shader_type == ParticleShaderType::Additive;
+                super::gas_volume::hide_behind(&thick, eye, &mut batch.vertices, additive);
+            }
+        }
         self.batches.retain(|batch| !batch.vertices.is_empty());
     }
 

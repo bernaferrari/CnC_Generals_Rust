@@ -56,11 +56,25 @@ fn fs_detail(input: VsOut) -> @location(0) vec4f {
     let center = input.position.xy/size;
     let delta = (input.uv - center)*size;
     let p = input.local;
-    let resolve = 1.0 - smoothstep(0.14,0.65,length(fwidth(p)));
+    let texel = length(fwidth(p));
+    if input.opacity > 1. {
+        // Two sets of slanted ripples climb at different speeds. The bend is
+        // the slope of their product, a few pixels at most, and dies at the rim.
+        let reach = 1. - smoothstep(0.25, 1., dot(p, p));
+        let t = input.uv.x;
+        let a = vec2f(p.x * 9. + 1.7 * sin(p.y * 5. + input.uv.y), p.y * 13. - t * 1.9);
+        let b = vec2f(p.x * 17. - 1.3 * sin(p.y * 8. - t), p.y * 21. - t * 3.1 + input.uv.y);
+        let bend = vec2f(cos(a.x) * sin(a.y) + 0.6 * cos(b.x) * sin(b.y),
+                         0.6 * sin(a.x) * cos(a.y) + 0.4 * sin(b.x) * cos(b.y));
+        let pixels = 1. / max(texel, 0.0001);
+        let shift = bend * (reach * (input.opacity - 1.) * 0.0065 * pixels);
+        return vec4f(textureSampleLevel(scene_texture, scene_sampler, center + shift / size, 0.).rgb, reach);
+    }
+    let resolve = 1.0 - smoothstep(0.14,0.65,texel);
     let curl = sin(p.y*8.0 + 0.41*delta.x)*cos(p.x*5.0 - 0.28*delta.y);
     let falloff = 1.0 - smoothstep(0.0,1.0,dot(p,p));
     let eddy = vec2f(-delta.y,delta.x) * (0.26*curl*resolve);
     let uv = center + (delta + eddy) * (falloff/size);
-    let color = textureSample(scene_texture,scene_sampler,uv);
+    let color = textureSampleLevel(scene_texture,scene_sampler,uv,0.);
     return vec4f(color.rgb,input.opacity*falloff);
 }

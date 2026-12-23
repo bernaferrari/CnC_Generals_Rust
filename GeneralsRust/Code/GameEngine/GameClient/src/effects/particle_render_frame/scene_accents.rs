@@ -36,6 +36,9 @@ impl ParticleRenderFrame {
         use crate::fx_list::DisplayDynamicLight;
         use crate::effects::heat_haze::HeatHazeSmudge;
         let mut lights: Vec<DisplayDynamicLight> = Vec::new();
+        if heat && let Some(gas) = &self.gas {
+            self.heat_smudges.extend(gas.rising_heat(tick));
+        }
         let heat_limit = self.heat_smudges.len() + 12;
         // Bound synthetic emitters separately from the authored scene.
         const MAX_ACCENTS: usize = 12;

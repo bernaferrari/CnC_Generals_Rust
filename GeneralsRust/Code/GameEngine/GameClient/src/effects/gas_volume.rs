@@ -126,6 +126,20 @@ impl GasBody {
         (self.radius + self.ring).max(self.height)
     }
 
+    /// Optical depth this body puts between the eye and a point.
+    fn depth_before(&self, eye: Vec3, point: Vec3) -> f32 {
+        let size = Vec2::splat(self.radius + self.ring).extend(self.height);
+        let (o, d) = ((eye - Vec3::from(self.center)) / size, (point - eye) / size);
+        let (dd, half) = (d.length_squared(), o.dot(d));
+        let disc = half * half - dd * (o.length_squared() - 1.);
+        if disc <= 0. || dd <= 0. { return 0. }
+        let root = disc.sqrt();
+        let (enter, leave) = (((-half - root) / dd).max(0.), ((root - half) / dd).min(1.));
+        // The gas is densest in the middle of a chord and thin at its rim.
+        let open = (disc / dd).min(1.);
+        (leave - enter).max(0.) * (point - eye).length() * self.density * open * 0.67
+    }
+
     /// Optical mass, conserved when bodies join.
     fn mass(&self) -> f32 {
         self.density * self.radius * self.radius * self.height
@@ -228,6 +242,25 @@ pub(super) fn smooth(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
+/// Sprites draw after the medium. Dim the ones behind it, so a small flame
+/// never shines through a cloud that hides it.
+pub(super) fn hide_behind(bodies: &[GasBody], eye: Vec3, sprites: &mut Vec<ParticleVertex>, additive: bool) {
+    sprites.retain_mut(|v| {
+        let point = Vec3::from(v.position);
+        let mut depth = 0.;
+        for body in bodies {
+            depth += body.depth_before(eye, point);
+            if depth > 5. { return false; }
+        }
+        if depth > 0.02 {
+            let left = (-depth).exp();
+            v.alpha *= left;
+            if additive { for c in &mut v.color[..3] { *c *= left; } }
+        }
+        true
+    });
+}
+
 /// Join bodies whose centres share a cell, if `small` says they may. The
 /// result follows input order, never hash order.
 pub(super) fn join_cells(bodies: &[GasBody], cell: f32, small: impl Fn(&GasBody) -> bool) -> Vec<GasBody> {
@@ -264,6 +297,78 @@ fn fit(bodies: &mut Vec<GasBody>) {
     }
 }
 
+const FIRES: usize = 8;
+
+/// Burning gas gathered into one light for the smoke, air and ground near it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+struct Fire {
+    center: [f32; 3],
+    radius: f32,
+    light: [f32; 3],
+    reach: f32,
+}
+
+/// Hotter gas shines whiter and far brighter.
+fn fire_color(heat: f32) -> Vec3 {
+    let t = heat.clamp(0., 1.);
+    Vec3::new(1., 0.27 + 0.42 * t, 0.045 + 0.36 * t * t) * (0.25 + 1.35 * t)
+}
+
+/// Gather hot bodies into at most `FIRES` lights. The strongest ones lead and
+/// every other joins the leader that already lights it best, so no energy is
+/// lost and a spreading blaze brightens without popping.
+fn fires(bodies: &[GasBody], night: bool) -> Vec<Fire> {
+    let power = |b: &GasBody| {
+        let bound = b.bound();
+        b.heat * b.heat * smooth(0.10, 0.22, b.heat) * (b.density * b.radius).min(1.) * bound * bound
+    };
+    let mut hot: Vec<(f32, &GasBody)> = bodies.iter().map(|b| (power(b), b)).filter(|(p, _)| *p > 0.05).collect();
+    hot.sort_by(|a, b| b.0.total_cmp(&a.0));
+    struct Group { sum: Vec3, power: f32, heat: f32, radius: f32 }
+    let mut groups: Vec<Group> = Vec::new();
+    for (p, b) in hot {
+        let at = Vec3::from(b.center);
+        let near = (0..groups.len())
+            .map(|i| (at.distance(groups[i].sum / groups[i].power), i))
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        match near {
+            Some((gap, i)) if groups.len() == FIRES || gap < 1.1 * (groups[i].radius + b.bound()) => {
+                let g = &mut groups[i];
+                g.sum += at * p;
+                g.heat += b.heat * p;
+                g.power += p;
+            }
+            _ => groups.push(Group { sum: at * p, power: p, heat: b.heat * p, radius: b.bound() }),
+        }
+    }
+    groups.into_iter().map(|g| {
+        let heat = g.heat / g.power;
+        // Total power sets the size of an equal single ball.
+        let radius = (g.power / (heat * heat).max(0.01)).sqrt().min(3. * g.radius);
+        let gain = smooth(0.10, 0.35, heat) * if night { 1.25 } else { 1.20 };
+        Fire {
+            center: (g.sum / g.power).to_array(),
+            radius,
+            light: (fire_color(heat) * gain).to_array(),
+            reach: radius * if night { 5.5 } else { 3.8 },
+        }
+    }).collect()
+}
+
+impl GasFrame {
+    /// Air shimmering above each fire large enough to see it.
+    pub fn rising_heat(&self, tick: u32) -> impl Iterator<Item = crate::effects::heat_haze::HeatHazeSmudge> {
+        let phase = (tick % 36_000) as f32 * 0.1;
+        fires(&self.bodies, false).into_iter().filter(|f| f.radius > 6.).map(move |f| {
+            let strength = (Vec3::from(f.light).x * 0.9).min(1.);
+            crate::effects::heat_haze::HeatHazeSmudge::rising(
+                Vec3::from(f.center) + Vec3::Z * (f.radius * 0.9), f.radius * 4.4, strength, phase,
+            )
+        })
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct GasUniforms {
@@ -272,6 +377,7 @@ struct GasUniforms {
     sun: [f32; 4],
     size: [f32; 4],
     rows: [u32; 32],
+    fires: [Fire; FIRES],
 }
 
 /// CPU result: visible bodies and the tiles their gas and shadows touch.
@@ -314,11 +420,6 @@ impl GasPlan {
                 let r = touch(center - sun * (drop * i as f32 / 4.), b.bound());
                 for (row, add) in rows.iter_mut().zip(r) { *row |= add; }
             }
-            // Fire also lights the ground around it.
-            if b.heat > 0.12 {
-                let r = touch(center, b.bound() * if frame.light.night { 4.2 } else { 2.6 });
-                for (row, add) in rows.iter_mut().zip(r) { *row |= add; }
-            }
             rows
         };
         bodies.retain(|b| {
@@ -328,6 +429,14 @@ impl GasPlan {
         fit(&mut bodies);
         let mut tiles = vec![0_u32; TILES * WORDS * 2];
         let mut rows = [0_u32; 32];
+        let glowing = fires(&bodies, frame.light.night);
+        let mut lamps = [Fire::zeroed(); FIRES];
+        for (lamp, fire) in lamps.iter_mut().zip(&glowing) {
+            *lamp = *fire;
+            // Everything its light can reach is drawn, gas or not.
+            let lit = touch(Vec3::from(fire.center), fire.reach);
+            for (row, add) in rows.iter_mut().zip(lit) { *row |= add; }
+        }
         for (id, b) in bodies.iter().enumerate() {
             let gas = touch(Vec3::from(b.center), b.bound());
             let shade = shadow(b, &mut touch);
@@ -350,8 +459,9 @@ impl GasPlan {
             clip_to_world: clip.inverse().to_cols_array_2d(),
             eye: eye.extend(frame.light.time).to_array(),
             sun: sun.extend(f32::from(u8::from(frame.light.night))).to_array(),
-            size: Vec4::new(half.0 as f32, half.1 as f32, bodies.len() as f32, 0.).to_array(),
+            size: Vec4::new(half.0 as f32, half.1 as f32, bodies.len() as f32, glowing.len() as f32).to_array(),
             rows,
+            fires: lamps,
         };
         Some(Self { bodies, tiles, rows, uniforms })
     }

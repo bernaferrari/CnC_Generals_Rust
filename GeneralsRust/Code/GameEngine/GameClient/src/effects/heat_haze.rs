@@ -25,6 +25,19 @@ pub struct HeatHazeSmudge {
     pub opacity: f32,
 }
 
+impl HeatHazeSmudge {
+    /// Air shimmering above a fire. `strength` is 0 to 1; an opacity above one
+    /// marks the ripple, since a plain lens never exceeds it.
+    pub fn rising(center: glam::Vec3, size: f32, strength: f32, phase: f32) -> Self {
+        Self {
+            world_pos: center.to_array(),
+            size,
+            offset: [phase, (center.x + center.y) * 0.013],
+            opacity: 1.0 + strength.clamp(0.001, 1.0),
+        }
+    }
+}
+
 const CORNER_OFFSETS: [[f32; 3]; 4] = [
     [-0.5, 0.5, 0.0],
     [-0.5, -0.5, 0.0],
@@ -71,6 +84,9 @@ pub fn build_heat_haze_quad(
         uv: [0.0, 0.0],
         opacity: 0.0,
     }; 5];
+    // Hot air over a blaze bends light at every pixel. Its quad carries the
+    // ripple's phase in place of a texture position (see `HeatHazeSmudge::rising`).
+    let rising = smudge.opacity > 1.0;
     let mut offset = smudge.offset;
     for i in 0..4 {
         let pos = [
@@ -103,6 +119,12 @@ pub fn build_heat_haze_quad(
         ],
         opacity: smudge.opacity,
     };
+    if rising {
+        for vert in &mut verts {
+            vert.uv = smudge.offset;
+            vert.opacity = smudge.opacity;
+        }
+    }
     Some(verts)
 }
 
