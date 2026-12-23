@@ -275,15 +275,17 @@ impl CnCGameEngine {
         }
         // Use the presentation deadline between fixed ticks. Legacy hosts
         // retain the explicit -interpolate accumulator path.
-        let phase = if let Some(frame) = &self.last_presentation_frame {
+        // A retained step advances independently of its full scene anchor.
+        // Use one tick for interpolation, successful draw accounting and traces.
+        let (draw_tick, phase) = if let Some(frame) = &self.last_presentation_frame {
             let completed = decoupled_meta.as_ref()
                 .filter(|meta| meta.frame == frame.frame.0)
                 .map(|meta| meta.completed_at);
             let (tick, time) = self.render_pipeline.retained_step(frame.frame.0)
                 .map_or((frame.frame.0, completed), |(tick, time)| (tick, Some(time)));
-            self.render_limit.published_alpha(tick, time)
+            (tick, self.render_limit.published_alpha(tick, time))
         } else {
-            self.render_limit.alpha()
+            (0, self.render_limit.alpha())
         };
         self.render_pipeline.set_render_interpolation_enabled(
             phase.is_some() || self.render_interpolation,
@@ -959,12 +961,10 @@ impl CnCGameEngine {
                 && let Some(worker) = self.sim_worker.as_mut()
                 && let Some(frame) = self.last_presentation_frame.as_ref()
             {
-                let tick = self.render_pipeline.retained_step(frame.frame.0)
-                    .map_or(frame.frame.0, |(tick, _)| tick);
                 let epoch = frame.host_physics_visuals.world_epoch;
-                worker.record_rendered_step(epoch, tick);
-                if tick != frame.frame.0 {
-                    worker.record_motion_draw(epoch, tick, self.render_pipeline.moved_retained_items());
+                worker.record_rendered_step(epoch, draw_tick);
+                if draw_tick != frame.frame.0 {
+                    worker.record_motion_draw(epoch, draw_tick, self.render_pipeline.moved_retained_items());
                 }
             }
         }
@@ -997,8 +997,7 @@ impl CnCGameEngine {
         log::trace!(target: "presentation_clock",
             "scene draw={} epoch={} tick={} worker={} scheduled={:.5} blend={:.5} eye={:.4},{:.4},{:.4} items={}",
             render_call, self.host_direct_visual_world_epoch,
-            self.last_presentation_frame.as_ref().map_or(0, |frame| frame.frame.0),
-            self.sim_worker_owns_scene, self.render_limit.alpha().unwrap_or(1.),
+            draw_tick, self.sim_worker_owns_scene, self.render_limit.alpha().unwrap_or(1.),
             interpolation_alpha.unwrap_or(1.), camera_position.x, camera_position.y, camera_position.z,
             self.render_pipeline.debug_render_item_count());
         let render_pipeline_elapsed = render_pipeline_started.elapsed();
