@@ -21,6 +21,7 @@ pub(super) const MAX_BODIES: usize = 256;
 const WORDS: usize = MAX_BODIES / 32;
 const TILES: usize = 32 * 32;
 const NOISE: u32 = 64;
+const NOISE_MIPS: u32 = 4;
 
 /// Light for this frame. Vectors are in particle space, Z up.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,6 +44,10 @@ pub(super) enum GasKind {
     Dust,
     /// Radiation and toxins that cling to the ground.
     Haze,
+    /// A flat ring sprite: the shock lifting dust, or a ring of fire.
+    Ring { burning: bool },
+    /// A lens flare that stood in for an explosion.
+    Flash,
     /// A tongue of standing fire, taller than it is wide.
     Flame,
     Fire,
@@ -54,6 +59,12 @@ impl GasKind {
         let art = |names: &[&str]| {
             names.iter().any(|name| artwork.get(..name.len()).is_some_and(|s| s.eq_ignore_ascii_case(name)))
         };
+        if flat && art(&["EXFireRing", "EXShockWav"]) {
+            return Some(Self::Ring { burning: art(&["EXFireRing"]) });
+        }
+        if shader == ParticleShaderType::Additive && !flat && art(&["EXLnzFlar"]) {
+            return Some(Self::Flash);
+        }
         match (shader, field) {
             (ParticleShaderType::Alpha, FieldShader::Plume { .. } | FieldShader::Column | FieldShader::Crown) => {
                 Some(Self::Smoke)
@@ -130,20 +141,40 @@ impl GasBody {
         let (thickness, heat, tint, torn, swell) = match kind {
             GasKind::Fire => {
                 let left = 1. - smooth(0.60, 1., age);
-                (5.4 * amount * left, (1.10 - 1.25 * age).clamp(0., 1.), Vec3::splat(0.19), 0.12, 1.18)
+                (5.4 * amount * left, cooling(age), Vec3::splat(0.21), 0.15, 1.18)
             }
             GasKind::Smoke => {
                 let fade = if aged { 1. - smooth(0.70, 0.98, age) } else { 1. };
                 (3.1 * amount * fade, 0., rgb.max(Vec3::splat(0.085)), 0.28 + 0.60 * age, 1.22)
             }
+            GasKind::Ring { burning } => {
+                // Colour fades to nothing as the ring expands past its reach.
+                let mut body = Self::ball(Vec3::from(v.position), 1.6 + 0.10 * size.x, 1.4 + 0.07 * size.x);
+                body.ring = size.x * 0.80;
+                body.density = if burning { 2.6 } else { 1.5 } * amount.min(1.) / (body.radius + body.height);
+                body.heat = if burning { 0.75 * amount.min(1.) } else { 0. };
+                body.tint = if burning { [0.24, 0.19, 0.16] } else { [0.62, 0.53, 0.42] };
+                body.torn = 0.5;
+                body.center[2] += body.height * 0.4;
+                return (size.x > 6. && Vec3::from(v.position).is_finite()).then_some(body);
+            }
+            GasKind::Flash => {
+                // Blue flares belong to beams and lights, not to burning fuel.
+                if size.x < 12. || rgb.z > rgb.x * 1.1 { return None; }
+                let heat = cooling(age);
+                let reach = (size.x * 0.42).min(26.);
+                (5. * amount * (1. - smooth(0.45, 0.95, age)), heat, Vec3::splat(0.17), 0.15, reach / size.x)
+            }
             GasKind::Flame => {
                 let heat = (0.98 - 0.75 * age).clamp(0., 1.);
                 (4.2 * amount.min(1.) * (1. - smooth(0.55, 1., age)), heat, Vec3::splat(0.13), 0.55, 0.92)
             }
-            GasKind::Haze => (0.85 * amount.min(1.), 0., rgb / rgb.max_element().max(0.05) * 0.62, 0.92, 1.05),
+            GasKind::Haze => (0.6 * amount.min(1.), 0., (rgb / rgb.max_element().max(0.05) * 0.62).max(Vec3::splat(0.16)), 0.92, 1.05),
             GasKind::Dust => (2.5 * amount, 0., rgb.max(Vec3::splat(0.12)), 0.45 + 0.40 * age, 1.15),
         };
         let radius = size.x * swell;
+        // A broad fuel cloud burns up its air: soot wraps it while the folds glow.
+        let heat = heat * (1. - 0.50 * smooth(12., 34., radius) * smooth(0.06, 0.32, age));
         // A flat ground sprite still describes a low layer of dust.
         let height = if kind == GasKind::Haze {
             size.min_element() * 0.42
@@ -181,33 +212,44 @@ impl GasBody {
     }
 }
 
+/// Burning fuel flashes, then spends most of its life as glowing soot.
+fn cooling(age: f32) -> f32 {
+    (1.10 - 1.40 * age.powf(0.6)).clamp(0., 1.)
+}
+
 pub(super) fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0., 1.);
     t * t * (3. - 2. * t)
 }
 
-/// Join the smallest bodies by cell until the frame fits. Large and rolling
-/// bodies always keep their shape. The result does not depend on hash order.
+/// Join bodies whose centres share a cell, if `small` says they may. The
+/// result follows input order, never hash order.
+pub(super) fn join_cells(bodies: &[GasBody], cell: f32, small: impl Fn(&GasBody) -> bool) -> Vec<GasBody> {
+    let mut slots: HashMap<(i32, i32, i32), usize> = HashMap::new();
+    let mut joined: Vec<GasBody> = Vec::with_capacity(bodies.len());
+    for body in bodies {
+        if !small(body) {
+            joined.push(*body);
+            continue;
+        }
+        let key = (Vec3::from(body.center) / cell).floor().as_ivec3();
+        match slots.entry((key.x, key.y, key.z)) {
+            std::collections::hash_map::Entry::Occupied(slot) => joined[*slot.get()].join(body),
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(joined.len());
+                joined.push(*body);
+            }
+        }
+    }
+    joined
+}
+
+/// Join the smallest bodies until the frame fits. Large and rolling bodies
+/// always keep their shape.
 fn fit(bodies: &mut Vec<GasBody>) {
     let mut cell = 10.;
     while bodies.len() > MAX_BODIES {
-        let mut slots: HashMap<(i32, i32, i32), usize> = HashMap::new();
-        let mut joined: Vec<GasBody> = Vec::with_capacity(bodies.len());
-        for body in bodies.iter() {
-            if body.ring > 0. || body.bound() > cell * 2.5 {
-                joined.push(*body);
-                continue;
-            }
-            let key = (Vec3::from(body.center) / cell).floor().as_ivec3();
-            match slots.entry((key.x, key.y, key.z)) {
-                std::collections::hash_map::Entry::Occupied(slot) => joined[*slot.get()].join(body),
-                std::collections::hash_map::Entry::Vacant(slot) => {
-                    slot.insert(joined.len());
-                    joined.push(*body);
-                }
-            }
-        }
-        *bodies = joined;
+        *bodies = join_cells(bodies, cell, |b| b.ring == 0. && b.bound() <= cell * 2.5);
         cell *= 1.6;
         if cell > 400. {
             bodies.sort_by(|a, b| b.mass().total_cmp(&a.mass()));
@@ -268,7 +310,7 @@ impl GasPlan {
             }
             // Fire also lights the ground around it.
             if b.heat > 0.12 {
-                let r = touch(center, b.bound() * 2.6);
+                let r = touch(center, b.bound() * if frame.light.night { 4.2 } else { 2.6 });
                 for (row, add) in rows.iter_mut().zip(r) { *row |= add; }
             }
             rows
@@ -355,6 +397,23 @@ fn noise_texels() -> Vec<u8> {
         let byte = |v: f32| (((v - 0.12) / 0.76).clamp(0., 1.) * 255.).round() as u8;
         out.extend([byte(a * 0.68 + b * 0.32), byte(b * 0.68 + c * 0.32), byte(d), 255]);
     }}}
+    out
+}
+
+/// Average each 2x2x2 block of RGBA texels.
+fn half_volume(texels: &[u8], n: usize) -> Vec<u8> {
+    let half = n / 2;
+    let mut out = Vec::with_capacity(half * half * half * 4);
+    for i in 0..half * half * half {
+        let (x, y, z) = (i % half * 2, i / half % half * 2, i / (half * half) * 2);
+        for channel in 0..4 {
+            let sum: u32 = (0..8)
+                .map(|c| ((z + c / 4) * n + y + c / 2 % 2) * n + x + c % 2)
+                .map(|at| u32::from(texels[at * 4 + channel]))
+                .sum();
+            out.push((sum / 8) as u8);
+        }
+    }
     out
 }
 
@@ -473,19 +532,24 @@ impl Resources {
         let noise = device.create_texture(&TextureDescriptor {
             label: Some("Gas billows"),
             size: extent,
-            mip_level_count: 1,
+            mip_level_count: NOISE_MIPS,
             sample_count: 1,
             dimension: TextureDimension::D3,
             format: TextureFormat::Rgba8Unorm,
             usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        queue.write_texture(
-            noise.as_image_copy(),
-            &noise_texels(),
-            TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(NOISE * 4), rows_per_image: Some(NOISE) },
-            extent,
-        );
+        let mut texels = noise_texels();
+        for mip in 0..NOISE_MIPS {
+            let n = NOISE >> mip;
+            queue.write_texture(
+                TexelCopyTextureInfo { mip_level: mip, ..noise.as_image_copy() },
+                &texels,
+                TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n * 4), rows_per_image: Some(n) },
+                Extent3d { width: n, height: n, depth_or_array_layers: n },
+            );
+            texels = half_volume(&texels, n as usize);
+        }
         Self {
             pipeline,
             layout,
@@ -499,6 +563,7 @@ impl Resources {
                 address_mode_w: AddressMode::Repeat,
                 mag_filter: FilterMode::Linear,
                 min_filter: FilterMode::Linear,
+                mipmap_filter: MipmapFilterMode::Linear,
                 ..Default::default()
             }),
             group: None,
@@ -521,6 +586,15 @@ mod tests {
             .map(|(_, ty)| ty.inner.size(module.to_ctx()) as usize);
         assert_eq!(size("Gas"), Some(std::mem::size_of::<GasUniforms>()));
         assert_eq!(size("Body"), Some(std::mem::size_of::<GasBody>()));
+    }
+
+    #[test]
+    fn half_volumes_keep_the_average() {
+        let texels: Vec<u8> = (0..4 * 4 * 4 * 4).map(|i| (i * 7 % 251) as u8).collect();
+        let half = half_volume(&texels, 4);
+        assert_eq!(half.len(), 2 * 2 * 2 * 4);
+        let mean = |v: &[u8]| v.iter().step_by(4).map(|&x| f32::from(x)).sum::<f32>() / (v.len() / 4) as f32;
+        assert!((mean(&texels) - mean(&half)).abs() < 1.);
     }
 
     #[test]

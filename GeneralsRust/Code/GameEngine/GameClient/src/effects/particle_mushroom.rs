@@ -161,7 +161,6 @@ fn cloud(
     let (ground, _) = pickup(foot);
     gas.bodies.push(depth(GasBody {
         ring: base,
-        roll: -0.8 * grow(t, 4.),
         heat: heat * heat * 0.45,
         tint: stem_tint.lerp(Vec3::splat(0.7), 0.25).to_array(),
         torn: 0.35,

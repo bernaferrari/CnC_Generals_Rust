@@ -486,7 +486,7 @@ impl PlayOptions {
                     let hint = match (s.key, self.value(s.key)) {
                         ("SurfaceDetail", 0) => "Keep the original surfaces and lighting.",
                         ("SurfaceDetail", 2) => "Enable footprints, temporal anti-aliasing, ambient occlusion and bloom. Individual settings override this preset.",
-                        ("SurfaceDetail", 3) => "Painted light over everything in Ultra: drifting cloud shadows, sun shafts, valley mist, wind-swept grass and soft two-tone shading.",
+                        ("SurfaceDetail", 3) => "Everything in Ultra, plus smoke and fire as one 3D cloud that merges, casts shadows and lights the ground, drifting cloud shadows, sun shafts, valley mist, wind-swept grass and soft two-tone shading.",
                         ("SceneAA", -1) => "Ultra and Wild use temporal smoothing. Other presets leave edges unfiltered.",
                         ("SceneAA", _) => "FXAA smooths one frame. Temporal combines frames to reduce shimmer in motion.",
                         ("SceneOcclusion", -1) => "Enhanced adds light contact shading and Ultra and Wild medium shading where surfaces meet. Original leaves it off.",

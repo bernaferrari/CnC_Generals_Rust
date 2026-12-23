@@ -18,7 +18,8 @@ struct VolumetricParams {
     curve: vec4f,
     // rgb = representative active flash tint, w = scatter gain (0 when unlit)
     fire_glow: vec4f,
-    // x = relative inverse-depth smoothstep min, y = max
+    // x = relative inverse-depth smoothstep min, y = max,
+    // z = full-res pixels per texel, w = 1 when marched gas is present
     depth_edge: vec4f,
     rows: array<vec4u, 8>,
 };
@@ -49,19 +50,22 @@ fn vs_covered(@builtin(vertex_index) index: u32, @builtin(instance_index) tile: 
     return vec4f(vec2f(p) * (2. / 32.) - 1., 0., 1.);
 }
 
-// Downsample the 2x2 full-res depth footprint to its closest depth (standard Z:
+// Downsample the full-res depth footprint of one texel to its closest depth (standard Z:
 // near = 0, far = 1). Using min depth lets the half-res volumetric pass reject
 // smoke occluded by foreground geometry and guarantees no mixed edge texel ever
 // stores background smoke behind a foreground silhouette.
 @fragment
 fn fs_downsample_depth(@builtin(position) pos: vec4f) -> @builtin(frag_depth) f32 {
     let max_coord = vec2i(params.sizes.xy) - vec2i(1);
-    let base = vec2i(pos.xy) * 2;
-    let d00 = textureLoad(opaque_depth, clamp(base, vec2i(0), max_coord), 0);
-    let d10 = textureLoad(opaque_depth, clamp(base + vec2i(1, 0), vec2i(0), max_coord), 0);
-    let d01 = textureLoad(opaque_depth, clamp(base + vec2i(0, 1), vec2i(0), max_coord), 0);
-    let d11 = textureLoad(opaque_depth, clamp(base + vec2i(1, 1), vec2i(0), max_coord), 0);
-    return min(min(d00, d10), min(d01, d11));
+    let scale = i32(params.depth_edge.z);
+    let base = vec2i(pos.xy) * scale;
+    var closest = 1.0;
+    for (var y = 0; y < scale; y++) {
+        for (var x = 0; x < scale; x++) {
+            closest = min(closest, textureLoad(opaque_depth, min(base + vec2i(x, y), max_coord), 0));
+        }
+    }
+    return closest;
 }
 
 // Relative inverse-depth difference mirrors view-depth ratio across perspective
@@ -145,13 +149,44 @@ fn bilateral_sample(pos: vec2f) -> vec4f {
     return tap_colors[best_idx];
 }
 
+// Smooth 3x3 upsample for marched gas. It averages the per-pixel ray offsets
+// away and hides the texel grid. Returns w_sum = 0 when no tap shares the surface.
+fn gas_sample(pos: vec2f) -> vec4f {
+    let half_max = vec2i(params.sizes.zw) - vec2i(1);
+    let coord = pos / params.depth_edge.z;
+    let mid = floor(coord);
+    let f = coord - mid;
+    let wx = vec3f(0.5 * (1.0 - f.x) * (1.0 - f.x), 0.5 + f.x * (1.0 - f.x), 0.5 * f.x * f.x);
+    let wy = vec3f(0.5 * (1.0 - f.y) * (1.0 - f.y), 0.5 + f.y * (1.0 - f.y), 0.5 * f.y * f.y);
+    let inv_full = 1.0 - textureLoad(opaque_depth, vec2i(pos), 0);
+    var sum = vec4f(0.0);
+    var total = 0.0;
+    for (var y = 0; y < 3; y++) {
+        for (var x = 0; x < 3; x++) {
+            let p = clamp(vec2i(mid) + vec2i(x, y) - vec2i(1), vec2i(0), half_max);
+            let inv = 1.0 - textureLoad(half_depth, p, 0);
+            let rel = abs(inv_full - inv) / max(max(inv_full, inv), 1e-6);
+            let w = wx[x] * wy[y] * (1.0 - smoothstep(params.depth_edge.x, params.depth_edge.y, rel));
+            sum += textureLoad(half_color, p, 0) * w;
+            total += w;
+        }
+    }
+    if total > 0.02 { return sum / total; }
+    return bilateral_sample(pos);
+}
+
 // Composite premultiplied half-res volumetric accumulation into the full-res
 // scene using blend (One, OneMinusSrcAlpha). Overlapping plumes combine via
 // Beer-Lambert optical thickness, subtle dense-core self-shadowing, shared
 // flash rim-scattering, and a hue-preserving highlight rolloff.
 @fragment
 fn fs_composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-    let raw = bilateral_sample(pos.xy);
+    var raw: vec4f;
+    if params.depth_edge.w > 0.5 {
+        raw = gas_sample(pos.xy);
+    } else {
+        raw = bilateral_sample(pos.xy);
+    }
     let raw_rgb = max(raw.rgb, vec3f(0.0));
     let a_safe = clamp(raw.a, 0.0, 0.9999);
     if a_safe <= 1e-4 && max(raw_rgb.r, max(raw_rgb.g, raw_rgb.b)) <= 1e-4 {

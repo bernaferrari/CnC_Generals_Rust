@@ -33,9 +33,15 @@ const DEFAULT_SELF_SHADOW: f32 = 0.12;
 const DEFAULT_DEPTH_EDGE_MIN: f32 = 0.015;
 const DEFAULT_DEPTH_EDGE_MAX: f32 = 0.05;
 
-/// Half-resolution ceiling dimensions `(ceil(w/2), ceil(h/2))`, clamped >= 1.
-pub(super) fn half_resolution(size: (u32, u32)) -> (u32, u32) {
-    (size.0.div_ceil(2).max(1), size.1.div_ceil(2).max(1))
+/// Full-res pixels per volumetric texel. Sprites use half resolution. Marched
+/// gas is soft, so it stays near 540 lines and costs about the same at 4K.
+pub(super) fn volume_scale(size: (u32, u32), gas: bool) -> u32 {
+    if gas { ((size.1 + 270) / 540).clamp(2, 4) } else { 2 }
+}
+
+/// Reduced ceiling dimensions, clamped >= 1.
+pub(super) fn reduced_resolution(size: (u32, u32), scale: u32) -> (u32, u32) {
+    (size.0.div_ceil(scale).max(1), size.1.div_ceil(scale).max(1))
 }
 
 /// Whether a resolved enhanced particle batch routes through the half-res
@@ -60,6 +66,7 @@ pub(super) fn half_res_clip(
     clip: [u32; 4],
     full_size: (u32, u32),
     half_size: (u32, u32),
+    scale: u32,
     margin: u32,
 ) -> Option<[u32; 4]> {
     let x0 = clip[0].min(full_size.0);
@@ -69,10 +76,10 @@ pub(super) fn half_res_clip(
     if x1 <= x0 || y1 <= y0 {
         return None;
     }
-    let hx0 = (x0 / 2).saturating_sub(margin).min(half_size.0);
-    let hy0 = (y0 / 2).saturating_sub(margin).min(half_size.1);
-    let hx1 = x1.div_ceil(2).saturating_add(margin).min(half_size.0);
-    let hy1 = y1.div_ceil(2).saturating_add(margin).min(half_size.1);
+    let hx0 = (x0 / scale).saturating_sub(margin).min(half_size.0);
+    let hy0 = (y0 / scale).saturating_sub(margin).min(half_size.1);
+    let hx1 = x1.div_ceil(scale).saturating_add(margin).min(half_size.0);
+    let hy1 = y1.div_ceil(scale).saturating_add(margin).min(half_size.1);
     if hx1 <= hx0 || hy1 <= hy0 {
         return None;
     }
@@ -194,6 +201,8 @@ impl VolumetricParams {
     pub(super) fn new(
         full_size: (u32, u32),
         half_size: (u32, u32),
+        scale: u32,
+        smooth_gas: bool,
         fire_glow: [f32; 4],
         rows: [u32; 32],
     ) -> Self {
@@ -207,7 +216,12 @@ impl VolumetricParams {
             ],
             fire_glow,
             rows,
-            depth_edge: [DEFAULT_DEPTH_EDGE_MIN, DEFAULT_DEPTH_EDGE_MAX, 0.0, 0.0],
+            depth_edge: [
+                DEFAULT_DEPTH_EDGE_MIN,
+                DEFAULT_DEPTH_EDGE_MAX,
+                scale as f32,
+                f32::from(u8::from(smooth_gas)),
+            ],
         }
     }
 }
@@ -683,11 +697,14 @@ impl VolumetricPass {
         device: &wgpu::Device,
         opaque_depth: &wgpu::Texture,
         uniform_buffer: &wgpu::Buffer,
+        half_size: (u32, u32),
     ) -> &VolumetricTargets {
         let full_size = (opaque_depth.width().max(1), opaque_depth.height().max(1));
         let opaque_depth_format = opaque_depth.format();
         let needs_alloc = self.targets.as_ref().is_none_or(|t| {
-            t.full_size != full_size || t.opaque_depth_format != opaque_depth_format
+            t.full_size != full_size
+                || t.half_size != half_size
+                || t.opaque_depth_format != opaque_depth_format
         });
 
         if !needs_alloc {
@@ -745,7 +762,6 @@ impl VolumetricPass {
             return self.targets.as_ref().expect("volumetric targets present");
         }
 
-        let half_size = half_resolution(full_size);
         let extent = wgpu::Extent3d {
             width: half_size.0,
             height: half_size.1,
@@ -914,25 +930,30 @@ mod tests {
     }
 
     #[test]
-    fn half_resolution_uses_ceil_and_minimum_one() {
-        assert_eq!(half_resolution((3840, 2160)), (1920, 1080));
-        assert_eq!(half_resolution((1921, 1081)), (961, 541));
-        assert_eq!(half_resolution((1, 1)), (1, 1));
-        assert_eq!(half_resolution((0, 0)), (1, 1));
+    fn reduced_resolution_uses_ceil_and_minimum_one() {
+        assert_eq!(reduced_resolution((3840, 2160), 2), (1920, 1080));
+        assert_eq!(reduced_resolution((1921, 1081), 2), (961, 541));
+        assert_eq!(reduced_resolution((1, 1), 2), (1, 1));
+        assert_eq!(reduced_resolution((0, 0), 2), (1, 1));
+        // Gas costs the same at 4K as at 1080p. Sprites always use half.
+        assert_eq!(reduced_resolution((3840, 2160), volume_scale((3840, 2160), true)), (960, 540));
+        assert_eq!(volume_scale((1920, 1080), true), 2);
+        assert_eq!(volume_scale((2560, 1440), true), 3);
+        assert_eq!(volume_scale((3840, 2160), false), 2);
     }
 
     #[test]
     fn half_res_clip_clamps_and_pads_margin() {
         assert_eq!(
-            half_res_clip([10, 12, 100, 80], (256, 256), (128, 128), 0),
+            half_res_clip([10, 12, 100, 80], (256, 256), (128, 128), 2, 0),
             Some([5, 6, 50, 40])
         );
         assert_eq!(
-            half_res_clip([1, 1, 10, 10], (65, 33), (33, 17), 1),
+            half_res_clip([1, 1, 10, 10], (65, 33), (33, 17), 2, 1),
             Some([0, 0, 7, 7])
         );
-        assert_eq!(half_res_clip([300, 0, 10, 10], (256, 256), (128, 128), 0), None);
-        assert_eq!(half_res_clip([0, 0, 0, 10], (256, 256), (128, 128), 0), None);
+        assert_eq!(half_res_clip([300, 0, 10, 10], (256, 256), (128, 128), 2, 0), None);
+        assert_eq!(half_res_clip([0, 0, 0, 10], (256, 256), (128, 128), 2, 0), None);
     }
 
     #[test]

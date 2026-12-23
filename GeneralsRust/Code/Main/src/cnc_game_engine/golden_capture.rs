@@ -9,7 +9,7 @@
 //! `GENERALS_GOLDEN_SURFACE=<0..3>` picks the surface preset, and
 //! `GENERALS_GOLDEN_VIEW=<x>,<z>[,<zoom>]` uncovers the map and looks there.
 //! `GENERALS_GOLDEN_STRIKES=<weapon>@<x>,<z>@<frame>[;...]` fires real weapons
-//! (`nuke` is the strategic warhead) so a capture can show a blast at any age.
+//! (`nuke` is the strategic warhead, `...FX_...` an effect list) so a capture can show a blast at any age.
 //! `GENERALS_GOLDEN_STATE=menu` freezes the shell map instead of a match.
 //!
 //! Logic steps are capped so the freeze lands exactly on the requested frame;
@@ -45,6 +45,8 @@ pub(crate) struct GoldenCapture {
     pub(crate) surface: i32,
     /// Ground position and zoom to look at, until it has been applied.
     view: Option<[f32; 3]>,
+    /// First frame that must already see the scene: an impact or the freeze.
+    view_needed: u32,
     /// Weapons still to be fired, by logic frame.
     strikes: Vec<Strike>,
     phase: Phase,
@@ -94,17 +96,20 @@ impl GoldenCapture {
         };
         let in_shell = std::env::var("GENERALS_GOLDEN_STATE")
             .is_ok_and(|state| state.trim().eq_ignore_ascii_case("menu"));
+        let strikes = std::env::var("GENERALS_GOLDEN_STRIKES")
+            .ok()
+            .and_then(|text| parse_strikes(&text))
+            .unwrap_or_default();
+        let freeze_logic_frame = number("GENERALS_GOLDEN_LOGIC_FRAME", 90);
         Some(Self {
+            view_needed: strikes.iter().map(|s| s.frame).min().unwrap_or(u32::MAX).min(freeze_logic_frame),
             out,
             in_shell,
-            freeze_logic_frame: number("GENERALS_GOLDEN_LOGIC_FRAME", 90),
+            freeze_logic_frame,
             settle_presents: number("GENERALS_GOLDEN_SETTLE_FRAMES", 4),
             surface: number("GENERALS_GOLDEN_SURFACE", 0).min(3) as i32,
             view: std::env::var("GENERALS_GOLDEN_VIEW").ok().and_then(|text| parse_view(&text)),
-            strikes: std::env::var("GENERALS_GOLDEN_STRIKES")
-                .ok()
-                .and_then(|text| parse_strikes(&text))
-                .unwrap_or_default(),
+            strikes,
             phase: Phase::Running,
         })
     }
@@ -224,6 +229,12 @@ impl super::CnCGameEngine {
                         .then_some(())
                         .ok_or_else(|| "the warhead did not detonate".into());
                 }
+                if strike.weapon.contains("FX_") {
+                    return world
+                        .dispatch_fx_list_at_host_position_with_effects(&strike.weapon, at, effects)
+                        .then_some(())
+                        .ok_or_else(|| "the effect list did not play".into());
+                }
                 world
                     .fire_owned_temporary_weapon_at(source, &strike.weapon, at, effects)
                     .map_err(|error| error.to_string())
@@ -244,7 +255,7 @@ impl super::CnCGameEngine {
         }
         if let (Some(frame), Some(golden)) = (source_frame, self.golden_capture.as_mut())
             && !golden.in_shell
-            && frame + VIEW_LEAD >= golden.freeze_logic_frame
+            && frame + VIEW_LEAD >= golden.view_needed
             && let Some([x, z, zoom]) = golden.view.take()
         {
             if let Some(player) = self.game_logic.local_player_id()
@@ -324,6 +335,7 @@ mod tests {
             settle_presents: settle,
             surface: 0,
             view: None,
+            view_needed: freeze,
             strikes: Vec::new(),
             phase: Phase::Running,
         }

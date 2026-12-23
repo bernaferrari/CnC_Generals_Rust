@@ -504,9 +504,10 @@ impl ParticleRenderer {
                 .usage()
                 .contains(wgpu::TextureUsages::TEXTURE_BINDING);
         let full_size = (depth_tex.width().max(1), depth_tex.height().max(1));
-        let half_size = volumetric_pass::half_resolution(full_size);
-        let half_clip = volumetric_pass::half_res_clip(clip, full_size, half_size, 0);
-        let depth_clip = volumetric_pass::half_res_clip(clip, full_size, half_size, 1);
+        let scale = volumetric_pass::volume_scale(full_size, prepared.gas.is_some());
+        let half_size = volumetric_pass::reduced_resolution(full_size, scale);
+        let half_clip = volumetric_pass::half_res_clip(clip, full_size, half_size, scale, 0);
+        let depth_clip = volumetric_pass::half_res_clip(clip, full_size, half_size, scale, 1);
 
         let mut coverage = volumetric_pass::VolumeCoverage::new(&prepared.uniforms, half_size);
         let mut has_volumetric = false;
@@ -559,10 +560,17 @@ impl ParticleRenderer {
         let half_clip = half_clip.expect("checked half_clip");
         let depth_clip = depth_clip.expect("checked depth_clip");
         let fire_glow = volumetric_pass::summarize_fire_glow(&prepared.scatter);
-        let params = volumetric_pass::VolumetricParams::new(full_size, half_size, fire_glow, coverage.rows);
+        let params = volumetric_pass::VolumetricParams::new(
+            full_size,
+            half_size,
+            scale,
+            gas_plan.is_some(),
+            fire_glow,
+            coverage.rows,
+        );
         self.volumetric.write_params(&self.queue, params);
         self.volumetric
-            .ensure_targets(&self.device, depth_tex, &self.scene_view.uniform_buffer);
+            .ensure_targets(&self.device, depth_tex, &self.scene_view.uniform_buffer, half_size);
 
         if let (Some(plan), Some((_, depth, _))) = (&gas_plan, self.volumetric.pass_attachments()) {
             self.gas.prepare(&self.device, &self.queue, plan, depth);

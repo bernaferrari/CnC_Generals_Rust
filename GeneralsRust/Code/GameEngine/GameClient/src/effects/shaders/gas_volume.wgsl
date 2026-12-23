@@ -54,6 +54,8 @@ fn vs_gas(@builtin(vertex_index) index: u32, @builtin(instance_index) tile: u32)
 
 const MAX_ACTIVE: u32 = 40u;
 var<private> active_bodies: array<u32, MAX_ACTIVE>;
+// Where the view ray enters and leaves each of them, and how squarely it hits.
+var<private> active_span: array<vec3f, MAX_ACTIVE>;
 var<private> active_count: u32;
 
 // Offset inside the body, scaled so its surface is at length 1.
@@ -74,22 +76,37 @@ struct Sample {
     lobe: f32,
     // 0 where a lobe turns away from the sun, 1 where it faces it.
     facing: f32,
+    // -1 at the underside of the gas, 1 at its top.
+    rise: f32,
+    // Next body along the ray, for skipping clear air.
+    next: f32,
 };
 
 fn lobes(at: vec3f, grain: f32) -> vec2f {
     let broad = textureSampleLevel(noise_map, noise_sampler, at / 104., 0.);
-    let fine = textureSampleLevel(noise_map, noise_sampler, at / 33. + broad.g * 0.10, 0.);
+    let fine = textureSampleLevel(noise_map, noise_sampler, at / 33. + broad.g * 0.10, 1.);
     let small = fine.r * 0.66 + fine.g * 0.34;
     let large = broad.r * 0.58 + broad.g * 0.24 + fine.r * 0.18;
     return vec2f(smoothstep(0.20, 0.80, mix(small, large, grain)), fine.b);
 }
 
-fn sample_gas(p: vec3f) -> Sample {
+// The same lobes from the scale that matters most, for shading only.
+fn main_lobe(at: vec3f, grain: f32) -> f32 {
+    let big = grain > 0.5;
+    let n = textureSampleLevel(noise_map, noise_sampler, at / select(33., 104., big), 1.);
+    return smoothstep(0.20, 0.80, n.r * 0.64 + n.g * 0.36);
+}
+
+fn sample_gas(p: vec3f, t: f32) -> Sample {
     var s: Sample;
+    s.next = 1e6;
     var torn = 0.;
     var solid = 0.;
     var carry = vec3f(0.);
     for (var k = 0u; k < active_count; k++) {
+        let span = active_span[k];
+        if t < span.x { s.next = min(s.next, span.x); continue; }
+        if t > span.y { continue; }
         let b = bodies[active_bodies[k]];
         let q = p - b.center.xyz;
         let across = length(q.xy);
@@ -104,6 +121,7 @@ fn sample_gas(p: vec3f) -> Sample {
         s.tint += w * b.tint.rgb;
         torn += w * b.tint.w;
         s.size += w * min(b.shape.x, b.shape.y);
+        s.rise += w * u.y;
         if b.center.w > 0. {
             // Undo the roll: the inner wall climbs, the rim falls.
             let c = cos(b.motion.x);
@@ -117,17 +135,19 @@ fn sample_gas(p: vec3f) -> Sample {
     }
     if s.fill <= 0.01 { return s; }
     let inv = 1. / s.fill;
-    s.sigma *= inv; s.heat *= inv; s.tint *= inv; torn *= inv; s.size *= inv;
+    s.sigma *= inv; s.heat *= inv; s.tint *= inv; torn *= inv; s.size *= inv; s.rise *= inv;
     let grain = smoothstep(9., 30., s.size);
     let at = p + carry * inv - vec3f(0., 0., gas.eye.w * 4.);
     let shape = lobes(at, grain);
     s.lobe = shape.x;
     // Bite the creases out of the smooth body. Its middle stays solid.
     let bite = (1. - s.lobe) * mix(0.70, 0.94, torn) + shape.y * torn * 0.16;
-    s.density = smoothstep(0., mix(0.10, 0.40, torn), pow(solid, 0.3333) - bite);
+    let core = pow(solid, 0.3333);
+    // Thin out toward the rim, so a lone lobe never pops in at full weight.
+    s.density = smoothstep(0., mix(0.10, 0.40, torn), core - bite) * smoothstep(0., 0.38, core);
     if s.density > 0.003 {
-        let toward = lobes(at + gas.sun.xyz * mix(2.6, 7.5, grain), grain).x;
-        s.facing = saturate(0.5 + 1.15 * (s.lobe - toward));
+        let toward = main_lobe(at + gas.sun.xyz * mix(2.6, 7.5, grain), grain);
+        s.facing = smoothstep(-0.6, 0.6, s.lobe - toward);
     }
     return s;
 }
@@ -139,7 +159,8 @@ fn haze(p: vec3f) -> f32 {
         let b = bodies[active_bodies[i]];
         let u = local(b, p);
         let w = max(0., 1. - dot(u, u));
-        sum += w * b.shape.z;
+        // A grazed body fades out, so its shade has no seam where rays miss it.
+        sum += w * b.shape.z * active_span[i].z;
     }
     return sum;
 }
@@ -175,7 +196,7 @@ fn cast_light(p: vec3f, n: vec3f, tile: u32) -> vec4f {
             depth += b.shape.z * open * sqrt(open) / sqrt(dd) * smoothstep(0., 0.35, t * sqrt(dd));
             if b.shape.w > 0.12 {
                 let to = b.center.xyz - p;
-                let reach = 2.6 * max(r.x, r.z);
+                let reach = mix(2.6, 4.2, gas.sun.w) * max(r.x, r.z);
                 let away = dot(to, to) / (reach * reach);
                 let fade = max(0., 1. - away);
                 let facing = 0.25 + 0.75 * saturate(dot(n, to) / max(length(to), 1.));
@@ -209,6 +230,9 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     var near_t = reach;
     var far_t = 0.;
     var finest = 1e6;
+    // Ground haze is thin and flat, so one lookup per layer replaces a march.
+    var veil = 0.;
+    var veil_tint = vec3f(0.);
     for (var word = 0u; word < 8u; word++) {
         var bits = tiles[tile * 16u + word];
         while bits != 0u {
@@ -225,11 +249,23 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
             let root = sqrt(disc);
             let t0 = max(0., (-half_b - root) / dd);
             let t1 = min(reach, (root - half_b) / dd);
-            if t1 <= t0 || active_count == MAX_ACTIVE { continue; }
+            if t1 <= t0 { continue; }
+            if b.tint.w > 0.91 && b.shape.w == 0. {
+                let mid = 0.5 * (t0 + t1);
+                let q = o + d * mid;
+                let open = max(0., 1. - dot(q, q));
+                let n = main_lobe(eye + ray * mid - vec3f(0., 0., gas.eye.w * 2.), 0.);
+                let tau = b.shape.z * open * (t1 - t0) * 0.67 * smoothstep(0.10, 0.85, n + 0.35 * open);
+                veil += tau;
+                veil_tint += tau * b.tint.rgb;
+                continue;
+            }
+            if active_count == MAX_ACTIVE { continue; }
             near_t = min(near_t, t0);
             far_t = max(far_t, t1);
             finest = min(finest, min(b.shape.x, b.shape.y));
             active_bodies[active_count] = id;
+            active_span[active_count] = vec3f(t0, t1, smoothstep(0., 0.45, disc / dd));
             active_count++;
         }
     }
@@ -237,49 +273,48 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     var light = vec3f(0.);
     var clear = 1.;
     let night = gas.sun.w;
-    let sun_light = mix(vec3f(1.30, 1.18, 0.98), vec3f(0.17, 0.21, 0.30), night);
-    let sky_light = mix(vec3f(0.42, 0.50, 0.60), vec3f(0.07, 0.09, 0.14), night);
-    let ground_light = mix(vec3f(0.30, 0.26, 0.20), vec3f(0.035, 0.035, 0.045), night);
+    let sun_light = mix(vec3f(1.12, 1.02, 0.86), vec3f(0.33, 0.39, 0.54), night);
+    let sky_light = mix(vec3f(0.42, 0.50, 0.60), vec3f(0.17, 0.20, 0.29), night);
+    let ground_light = mix(vec3f(0.30, 0.26, 0.20), vec3f(0.09, 0.09, 0.12), night);
     if active_count > 0u && far_t > near_t {
         let span = far_t - near_t;
-        // Long strides through clear air, short ones once inside gas.
-        let coarse = clamp(finest * 0.30, span / 30., span / 6.);
-        let fine = coarse * 0.28;
         let toward = dot(ray, gas.sun.xyz);
         // Bright rims when the sun is behind the smoke.
         let rim = 0.80 + 0.60 * pow(saturate(0.5 + 0.5 * toward), 4.);
-        let offset = dither(pos.xy);
-        var t = near_t + coarse * offset;
+        let offset = 0.15 + 0.7 * dither(pos.xy);
+        // Stride by the size of the gas at hand, not by the length of the ray.
+        var stride = clamp(finest * 0.28, span / 60., span / 6.);
+        var t = near_t + stride * offset;
         var close = 0;
-        for (var i = 0; i < 46 && t < far_t; i++) {
+        for (var i = 0; i < 36 && t < far_t; i++) {
             let p = eye + ray * t;
-            let s = sample_gas(p);
+            let s = sample_gas(p, t);
+            if s.fill > 0.01 { stride = clamp(s.size * 0.28, span / 60., span / 6.); }
+            let fine = stride * 0.36;
             if s.density <= 0.003 {
-                t += select(coarse, fine, close > 0);
-                close--;
+                let gap = s.fill <= 0.;
+                t = select(t + select(stride, fine, close > 0), max(t + fine, s.next + fine * offset), gap);
+                close = select(close - 1, 0, gap);
                 continue;
             }
             if close <= 0 {
                 // Entered gas: step back and find the surface precisely.
-                t = max(near_t, t - coarse) + fine * offset;
-                close = 6;
+                t = max(near_t, t - stride) + fine * offset;
+                close = 4;
                 continue;
             }
-            close = 6;
+            close = 4;
             // Hidden depths need less precision.
-            let step = mix(coarse, fine, smoothstep(0.1, 0.8, clear));
+            let step = mix(stride, fine, smoothstep(0.1, 0.8, clear));
             t += step;
 
-            // Light through the gas toward the sun, from two smooth taps.
+            // Light through the gas toward the sun, from one smooth tap.
             let h = max(s.size * 0.42, 2.);
-            let l0 = haze(p + gas.sun.xyz * h * 0.6);
-            let l1 = haze(p + gas.sun.xyz * h * 2.1);
-            let tau = h * (0.9 * l0 + 1.6 * l1) * 0.6;
+            let tau = 1.45 * h * haze(p + gas.sun.xyz * h * 1.4);
             // Multiple scattering keeps thick gas from going black.
             let direct = max(exp(-tau), 0.34 * exp(-0.18 * tau)) * mix(0.30, 1.30, s.facing);
             let crease = mix(0.46, 1.06, s.lobe);
-            let up = saturate(0.5 + 0.5 * (s.fill - haze(p + vec3f(0., 0., h)) / max(s.sigma, 0.001)));
-            let ambient = mix(ground_light, sky_light, 0.35 + 0.65 * up);
+            let ambient = mix(ground_light, sky_light, saturate(0.62 + 0.5 * s.rise));
             var glow = s.tint * (sun_light * direct * rim + ambient * crease);
             if s.heat > 0.004 {
                 // Lobes facing out cool to soot first. Fire shows in the folds.
@@ -293,8 +328,14 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
             let absorb = 1. - exp(-s.sigma * s.density * step);
             light += clear * absorb * glow;
             clear *= 1. - absorb;
-            if clear < 0.02 { clear = 0.; break; }
+            if clear < 0.04 { clear = 0.; break; }
         }
+    }
+
+    if veil > 0.002 {
+        let absorb = 1. - exp(-veil);
+        light += clear * absorb * veil_tint / veil * (sun_light * 0.55 + sky_light * 0.6);
+        clear *= 1. - absorb;
     }
 
     // The cloud darkens the ground it floats over. Sky pixels have no ground.
@@ -305,7 +346,7 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
         shade = mix(1., mix(0.44, 0.75, night), 1. - thrown.w);
         // Thin smoke lets warm light through, so shadow edges glow a little.
         let warm = thrown.w * (1. - thrown.w) * (1. - night) * vec3f(0.16, 0.085, 0.02);
-        light += clear * (thrown.rgb * mix(0.80, 1.05, night) + warm);
+        light += clear * (thrown.rgb * mix(0.80, 0.95, night) + warm);
     }
     let cover = 1. - clear * shade;
     if cover + light.r <= 0.002 { discard; }

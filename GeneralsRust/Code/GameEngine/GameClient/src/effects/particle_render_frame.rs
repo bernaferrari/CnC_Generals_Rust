@@ -58,7 +58,7 @@ impl ParticleRenderFrame {
     /// Move large smoke, dust and fire sprites into the shared medium. Call
     /// once wind, heat and terrain have finished moving them.
     pub fn settle_gas(&mut self) {
-        use super::gas_volume::{GasBody, GasKind};
+        use super::gas_volume::{GasBody, GasKind, join_cells};
         let Some(gas) = self.gas.as_mut().filter(|_| self.uniforms.source_z_up != 0) else { return };
         for batch in &mut self.batches {
             let Some(kind) = GasKind::of(
@@ -69,6 +69,7 @@ impl ParticleRenderFrame {
             ) else { continue };
             let additive = batch.shader_type == ParticleShaderType::Additive;
             let impact = &batch.impact;
+            let first = gas.bodies.len();
             batch.vertices.retain(|vertex| {
                 let mut placed = *vertex;
                 if let Some(impact) = impact { impact.compose_vertex(&mut placed); }
@@ -76,6 +77,12 @@ impl ParticleRenderFrame {
                 gas.bodies.push(body);
                 false
             });
+            // A contaminated field stacks dozens of layers on one spot.
+            if kind == GasKind::Haze {
+                let haze = join_cells(&gas.bodies[first..], 34., |_| true);
+                gas.bodies.truncate(first);
+                gas.bodies.extend(haze);
+            }
         }
         self.batches.retain(|batch| !batch.vertices.is_empty());
     }
