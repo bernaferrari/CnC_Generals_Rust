@@ -330,21 +330,14 @@ fn execute_tick_and_publish_job(job: SimTickAndPublishJob) -> SimTickAndPublishO
                 );
                 logic.complete_presentation_observations();
             };
-            // Amortize publication only for steps that were already due at
-            // admission. Each step owns its ordinary command phase, fixed
-            // delta, RNG and event recording. Never borrow time from the
-            // next deadline or step past a required observation.
-            let admitted = Instant::now();
+            // Check the next deadline after each completed step. A costly
+            // step can itself make another tick due. Share publication in
+            // that case, retaining each command phase, fixed dt and RNG.
             let logic = &mut payload.game_logic;
-            let steps = if budget.is_none()
+            let can_batch = budget.is_none()
                 && !game_paused
-                && dt == generals_sim::time::LOGIC_FRAME_TIMESTEP
-            {
-                due_steps(admitted, next_tick, logic.frame, observe_frame)
-            } else {
-                1
-            };
-            let mut remaining = steps;
+                && dt == generals_sim::time::LOGIC_FRAME_TIMESTEP;
+            let mut batch_steps = 0;
             let progress = loop {
                 let frame = logic.frame;
                 let letterbox = logic.cinematic_letterbox();
@@ -361,9 +354,16 @@ fn execute_tick_and_publish_job(job: SimTickAndPublishJob) -> SimTickAndPublishO
                 );
                 let completed = logic.frame.wrapping_sub(frame);
                 advanced += completed;
-                remaining -= 1;
-                if remaining == 0
+                batch_steps += 1;
+                if !can_batch
                     || completed != 1
+                    || !another_step_due(
+                        Instant::now(),
+                        next_tick,
+                        batch_steps,
+                        logic.frame,
+                        observe_frame,
+                    )
                     || !matches!(result, NativeTickProgress::Complete(_))
                     || logic.cinematic_letterbox() != letterbox
                     || logic.is_paused()
@@ -1263,17 +1263,18 @@ fn step_millis(advanced: u32) -> u32 {
 
 const MAX_BATCH: u32 = 4;
 
-/// The first step is already admitted by the host or by resume(). A
-/// stalled renderer may owe more. Bound the command latency to one small
-/// batch and respect the earliest order, observation or fixed-clock barrier.
-fn due_steps(now: Instant, next: Option<Instant>, frame: u32, observe: Option<u32>) -> u32 {
-    let Some(next) = next else { return 1 };
-    let cap = observe.map_or(MAX_BATCH, |at| at.saturating_sub(frame).clamp(1, MAX_BATCH));
-    let mut steps = 1;
-    while steps < cap && next + STEP * (steps - 1) <= now {
-        steps += 1;
-    }
-    steps
+/// Never borrow time from a future tick, bypass an observation, or
+/// extend the host's command latency beyond one bounded batch.
+fn another_step_due(
+    now: Instant,
+    next: Option<Instant>,
+    completed: u32,
+    frame: u32,
+    observe: Option<u32>,
+) -> bool {
+    completed < MAX_BATCH
+        && observe.is_none_or(|at| frame < at)
+        && next.is_some_and(|deadline| deadline <= now)
 }
 
 fn advance_sim_tick_deadline(
@@ -1598,12 +1599,14 @@ mod tests {
     #[test]
     fn late_frame_batches_only_elapsed_deadlines_and_stops_for_orders() {
         let at = Instant::now();
-        assert_eq!(due_steps(at, None, 7, None), 1);
-        assert_eq!(due_steps(at - PRESENT_LEAD, Some(at), 7, None), 1);
-        assert_eq!(due_steps(at, Some(at), 7, None), 2);
-        assert_eq!(due_steps(at + STEP * 9, Some(at), 7, None), MAX_BATCH);
-        assert_eq!(due_steps(at + STEP * 9, Some(at), 7, Some(9)), 2);
-        assert_eq!(due_steps(at + STEP * 9, Some(at), 7, Some(0)), 1);
+        assert!(!another_step_due(at, None, 1, 8, None));
+        assert!(!another_step_due(at - PRESENT_LEAD, Some(at), 1, 8, None));
+        assert!(another_step_due(at, Some(at), 1, 8, None));
+        let late = at + STEP * 9;
+        assert!(!another_step_due(late, Some(at), MAX_BATCH, 11, None));
+        assert!(another_step_due(late, Some(at), 1, 8, Some(9)));
+        assert!(!another_step_due(late, Some(at), 2, 9, Some(9)));
+        assert!(!another_step_due(late, Some(at), 1, 8, Some(0)));
     }
 
     #[test]
@@ -1612,7 +1615,8 @@ mod tests {
         let mut next = Some(now - STEP * 20);
         assert!(advance_sim_tick_deadline(&mut next, now, PRESENT_LEAD));
         assert_eq!(next, Some(now - STEP * MAX_BATCH));
-        assert_eq!(due_steps(now, next, 0, None), MAX_BATCH);
+        assert!(another_step_due(now, next, 1, 1, None));
+        assert!(!another_step_due(now, next, MAX_BATCH, MAX_BATCH, None));
         assert_eq!((1..=30).map(step_millis).sum::<u32>(), 1000);
     }
 
