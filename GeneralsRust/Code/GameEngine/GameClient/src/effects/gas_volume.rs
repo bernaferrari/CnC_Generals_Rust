@@ -3,11 +3,11 @@
 //! Sprites that overlap stay two sprites. Here every soft effect becomes a
 //! body of gas in a single density field, so neighbouring blasts share one
 //! surface, block each other's sunlight and cast one shadow. The pass draws
-//! into the half-resolution target owned by [`super::volumetric_pass`] and
+//! into the reduced-resolution target owned by [`super::volumetric_pass`] and
 //! reuses its depth proxy and depth-aware upsample.
 //!
 //! Cost is bounded: at most [`MAX_BODIES`] bodies per frame (small ones are
-//! joined first), a 32x32 screen grid of body masks, and up to 30 steps along
+//! joined first), a 32x32 screen grid of body masks, and up to 32 steps along
 //! the stretch of each ray that crosses gas. Frames without gas do nothing.
 
 use bytemuck::{Pod, Zeroable};
@@ -106,7 +106,8 @@ pub(super) struct GasBody {
     pub roll: f32,
     /// Share of the noise that travels with the body.
     pub carry: f32,
-    pub pad: [f32; 2],
+    /// Filled after merging, just before uploading the ray inputs.
+    pub inverse_radius_height: [f32; 2],
 }
 
 impl GasBody {
@@ -397,34 +398,23 @@ impl GasPlan {
         let mut bodies: Vec<GasBody> = frame.bodies.iter().copied().filter(GasBody::visible).collect();
         let sun = frame.light.to_sun.normalize_or(Vec3::Z);
         let mut coverage = VolumeCoverage::new(camera, half);
-        // Bound a body by its sphere, padded for perspective.
-        let mut touch = |center: Vec3, radius: f32| {
-            coverage.rows = [0; 32];
-            coverage.include(
-                &ParticleVertex {
-                    position: center.to_array(),
-                    size: [radius * 2.3; 2],
-                    billboard: 1.,
-                    ..Default::default()
-                },
-                FieldShader::Column,
-                false,
-            );
-            coverage.rows
-        };
+        // Use the same envelope as the view-ray intersection. A low dust
+        // sheet should not put a sphere of bodies in every tile above it.
+        let envelope = |b: &GasBody| Vec2::new(b.radius + b.ring, b.height);
+        let mut touch = |center: Vec3, radii: Vec2| coverage.ellipsoid_rows(center, radii);
         // A shadow lands down-sun of its body. Low suns stop at a fixed reach.
-        let shadow = |b: &GasBody, touch: &mut dyn FnMut(Vec3, f32) -> [u32; 32]| {
+        let shadow = |b: &GasBody, touch: &mut dyn FnMut(Vec3, Vec2) -> [u32; 32]| {
             let center = Vec3::from(b.center);
             let drop = (center.z + b.height).clamp(0., 320.) / sun.z.max(0.30);
             let mut rows = [0; 32];
             for i in 1..=4 {
-                let r = touch(center - sun * (drop * i as f32 / 4.), b.bound());
+                let r = touch(center - sun * (drop * i as f32 / 4.), Vec2::splat(b.bound()));
                 for (row, add) in rows.iter_mut().zip(r) { *row |= add; }
             }
             rows
         };
         bodies.retain(|b| {
-            touch(Vec3::from(b.center), b.bound()) != [0; 32] || shadow(b, &mut touch) != [0; 32]
+            touch(Vec3::from(b.center), envelope(b)) != [0; 32] || shadow(b, &mut touch) != [0; 32]
         });
         if bodies.is_empty() { return None; }
         fit(&mut bodies);
@@ -435,11 +425,12 @@ impl GasPlan {
         for (lamp, fire) in lamps.iter_mut().zip(&glowing) {
             *lamp = *fire;
             // Everything its light can reach is drawn, gas or not.
-            let lit = touch(Vec3::from(fire.center), fire.reach);
+            let lit = touch(Vec3::from(fire.center), Vec2::splat(fire.reach));
             for (row, add) in rows.iter_mut().zip(lit) { *row |= add; }
         }
-        for (id, b) in bodies.iter().enumerate() {
-            let gas = touch(Vec3::from(b.center), b.bound());
+        for (id, b) in bodies.iter_mut().enumerate() {
+            b.inverse_radius_height = [b.radius.recip(), b.height.recip()];
+            let gas = touch(Vec3::from(b.center), envelope(b));
             let shade = shadow(b, &mut touch);
             for (half, mask) in [gas, shade].into_iter().enumerate() {
                 for (y, bits) in mask.into_iter().enumerate() {

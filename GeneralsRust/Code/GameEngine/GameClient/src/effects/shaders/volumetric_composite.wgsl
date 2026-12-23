@@ -194,12 +194,38 @@ fn gas_sample(pos: vec2f) -> vec4f {
     let wx = vec4f(1.0 - f.x, 1.0, 1.0, f.x) / 3.0;
     let wy = vec4f(1.0 - f.y, 1.0, 1.0, f.y) / 3.0;
     let inv_full = 1.0 - textureLoad(opaque_depth, vec2i(pos), 0);
+    // Four gathers cover the full 4x4 footprint. On continuous surfaces
+    // every bilateral multiplier is identical and cancels in the division.
+    // Combine adjacent weights with hardware bilinear filtering there.
+    let texel = 1.0 / vec2f(params.sizes.zw);
+    let d0 = textureGather(half_depth, linear, mid * texel);
+    let d1 = textureGather(half_depth, linear, (mid + vec2f(2., 0.)) * texel);
+    let d2 = textureGather(half_depth, linear, (mid + vec2f(0., 2.)) * texel);
+    let d3 = textureGather(half_depth, linear, (mid + vec2f(2.)) * texel);
+    let lo = 1.0 - max(max(d0, d1), max(d2, d3));
+    let hi = 1.0 - min(min(d0, d1), min(d2, d3));
+    let tolerance = params.depth_edge.x;
+    if all(vec4f(inv_full) - lo <= vec4f(tolerance * max(inv_full, 1e-6)))
+        && all(hi - inv_full <= tolerance * max(hi, vec4f(1e-6))) {
+        let left = 2.0 - f;
+        let right = 1.0 + f;
+        let a = (mid - 0.5 + 1.0 / left) * texel;
+        let b = (mid + 1.5 + f / right) * texel;
+        let top = textureSampleLevel(half_color, linear, a, 0.) * left.x
+                + textureSampleLevel(half_color, linear, vec2f(b.x, a.y), 0.) * right.x;
+        let bottom = textureSampleLevel(half_color, linear, vec2f(a.x, b.y), 0.) * left.x
+                   + textureSampleLevel(half_color, linear, b, 0.) * right.x;
+        return (top * left.y + bottom * right.y) / 9.0;
+    }
+    // Gather order is lower left, lower right, upper right, upper left.
+    let depths = array<vec4f, 4>(vec4f(d0.wz, d1.wz), vec4f(d0.xy, d1.xy),
+                                 vec4f(d2.wz, d3.wz), vec4f(d2.xy, d3.xy));
     var sum = vec4f(0.0);
     var total = 0.0;
     for (var y = 0; y < 4; y++) {
         for (var x = 0; x < 4; x++) {
             let p = clamp(vec2i(mid) + vec2i(x, y) - vec2i(1), vec2i(0), half_max);
-            let inv = 1.0 - textureLoad(half_depth, p, 0);
+            let inv = 1.0 - depths[y][x];
             let rel = abs(inv_full - inv) / max(max(inv_full, inv), 1e-6);
             // The floor matters only where no texel shares this surface. There a
             // plain average keeps edges from showing through thick gas.

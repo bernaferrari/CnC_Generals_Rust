@@ -134,6 +134,22 @@ impl VolumeCoverage {
     /// Bound the final uploaded geometry, including composed impacts. Use
     /// clip-space intervals so asymmetric projections and near-plane crossings
     /// cannot underestimate the footprint.
+    fn ellipsoid_extent(&self, radii: Vec2) -> Vec4 {
+        let squared = self.horizontal_squared * (radii.x * radii.x)
+            + self.vertical_squared * (radii.y * radii.y);
+        Vec4::from_array(squared.to_array().map(f32::sqrt))
+    }
+
+    /// Mask for an actual world-space ellipsoid, without sprite lift or
+    /// a square billboard around it. The clip bounds include perspective.
+    pub(super) fn ellipsoid_rows(&mut self, center: Vec3, radii: Vec2) -> [u32; 32] {
+        let center = self.clip * center.extend(1.);
+        let extent = self.ellipsoid_extent(radii);
+        self.rows.fill(0);
+        self.cover(center - extent, center + extent);
+        self.rows
+    }
+
     pub(super) fn include(&mut self, v: &ParticleVertex, field: FieldShader, soil: bool) {
         let center = self.clip * Vec3::from(v.position).extend(1.);
         // vs_plume expands authored smoke by at most 1 + .16 + .38 + .19.
@@ -142,9 +158,7 @@ impl VolumeCoverage {
         // The projected support along each clip axis bounds both the
         // silhouette and the depth range, including edge-on steam layers.
         let mut extent = if v.billboard > 0.5 && !soil && field != FieldShader::VolumeGlow {
-            let squared = self.horizontal_squared * (size.x * size.x)
-                + self.vertical_squared * (size.y * size.y);
-            Vec4::from_array(squared.to_array().map(f32::sqrt)) * 0.5
+            self.ellipsoid_extent(size * 0.5)
         } else if v.billboard > 0.5 {
             let corner = if v.rotation == 0. { 0.5 } else { std::f32::consts::FRAC_1_SQRT_2 };
             (self.right * size.x + self.up * size.y) * corner
@@ -1051,6 +1065,24 @@ mod tests {
         v.position = [5., 0., 0.];
         coverage.include(&v, FieldShader::DustFront, false);
         assert_eq!(coverage.rows, [u32::MAX; 32]);
+    }
+
+    #[test]
+    fn gas_tiles_follow_flat_clouds_and_reset_between_bodies() {
+        let camera = ParticleUniforms {
+            view_matrix: Mat4::look_at_rh(Vec3::X * 5., Vec3::ZERO, Vec3::Z).to_cols_array_2d(),
+            projection_matrix: Mat4::perspective_rh(1., 2., 0.1, 100.).to_cols_array_2d(),
+            source_z_up: 1,
+            ..Default::default()
+        };
+        let mut coverage = VolumeCoverage::new(&camera, (1280, 720));
+        let sphere = coverage.ellipsoid_rows(Vec3::ZERO, Vec2::splat(1.));
+        let sheet = coverage.ellipsoid_rows(Vec3::ZERO, Vec2::new(1., 0.05));
+        assert_eq!(sphere[16], sheet[16]);
+        assert_ne!(sheet[16] & (1 << 16), 0);
+        assert!(sheet.iter().filter(|&&r| r != 0).count() < sphere.iter().filter(|&&r| r != 0).count());
+        assert_eq!(coverage.ellipsoid_rows(Vec3::X * 5., Vec2::ONE), [u32::MAX; 32]);
+        assert_eq!(coverage.ellipsoid_rows(Vec3::X * 10., Vec2::ONE), [0; 32]);
     }
 
     #[test]

@@ -32,6 +32,7 @@ struct Body {
     // rgb = albedo, w = 0 solid billows .. 1 torn wisps
     tint: vec4f,
     // x = angle rolled around the torus tube, y = share of noise carried along
+    // zw = reciprocal radius and height, shared by all ray samples
     motion: vec4f,
 };
 
@@ -67,10 +68,16 @@ var<private> active_bodies: array<u32, MAX_ACTIVE>;
 var<private> active_span: array<vec4f, MAX_ACTIVE>;
 var<private> active_count: u32;
 
-// Offset inside the body, scaled so its surface is at length 1.
-fn local(b: Body, p: vec3f) -> vec2f {
+// Ordinary puffs only need a squared distance. Only a rolling ring
+// needs the distance to its axis.
+fn falloff(b: Body, p: vec3f) -> f32 {
     let q = p - b.center.xyz;
-    return vec2f(length(q.xy) - b.center.w, q.z) / b.shape.xy;
+    if b.center.w == 0. {
+        let local = q * b.motion.zzw;
+        return max(0., 1. - dot(local, local));
+    }
+    let local = vec2f(length(q.xy) - b.center.w, q.z) * b.motion.zw;
+    return max(0., 1. - dot(local, local));
 }
 
 struct Sample {
@@ -133,11 +140,7 @@ fn sample_gas(p: vec3f, t: f32) -> Sample {
         if t < span.x { s.next = min(s.next, span.x); continue; }
         if t > span.y { continue; }
         let b = bodies[active_bodies[k]];
-        let q = p - b.center.xyz;
-        let across = length(q.xy);
-        let offset = vec2f(across - b.center.w, q.z);
-        let u = offset / b.shape.xy;
-        let w = max(0., 1. - dot(u, u)) * span.w;
+        let w = falloff(b, p) * span.w;
         if w <= 0. { continue; }
         s.fill += w;
         // Matter decides, not volume: a wisp of steam around a fireball must
@@ -153,8 +156,11 @@ fn sample_gas(p: vec3f, t: f32) -> Sample {
         s.tint += m * b.tint.rgb;
         torn += m * b.tint.w;
         s.size += m * min(b.shape.x, b.shape.y);
-        s.rise += m * u.y;
+        let q = p - b.center.xyz;
+        s.rise += m * (q.z * b.motion.w);
         if b.center.w > 0. {
+            let across = length(q.xy);
+            let offset = vec2f(across - b.center.w, q.z);
             // Undo the roll: the inner wall climbs, the rim falls.
             let c = cos(b.motion.x);
             let n = sin(b.motion.x);
@@ -186,15 +192,15 @@ fn sample_gas(p: vec3f, t: f32) -> Sample {
     return s;
 }
 
-// Optical depth per unit, without detail. Used for light.
-fn haze(p: vec3f) -> f32 {
-    var sum = 0.;
+// Sun and fire look through the very same bodies. Share the traversal
+// and the grazing factor, retaining both independent shadow samples.
+fn haze(sun: vec3f, fire: vec3f, lit: bool) -> vec2f {
+    var sum = vec2f(0.);
     for (var i = 0u; i < active_count; i++) {
         let b = bodies[active_bodies[i]];
-        let u = local(b, p);
-        let w = max(0., 1. - dot(u, u));
-        // A grazed body fades out, so its shade has no seam where rays miss it.
-        sum += w * b.shape.z * active_span[i].z;
+        let sigma = b.shape.z * active_span[i].z;
+        sum.x += falloff(b, sun) * sigma;
+        if lit { sum.y += falloff(b, fire) * sigma; }
     }
     return sum;
 }
@@ -225,7 +231,7 @@ fn firelight(p: vec3f) -> Glow {
 
 // Air between the eye and `far` lit by each fire. A point light in thin haze
 // has a closed-form integral, so the halo costs no march.
-fn halo(eye: vec3f, ray: vec3f, far: f32) -> vec3f {
+fn halo(eye: vec3f, ray: vec3f, far: f32, front: f32, clear: f32) -> vec3f {
     var sum = vec3f(0.);
     for (var i = 0u; i < u32(gas.size.w); i++) {
         let f = gas.fires[i];
@@ -235,7 +241,11 @@ fn halo(eye: vec3f, ray: vec3f, far: f32) -> vec3f {
         let edge = max(0., 1. - miss / (f.light.w * f.light.w));
         if edge <= 0. { continue; }
         let h = sqrt(miss + 0.30 * f.center.w * f.center.w);
-        let arc = atan((far - along) / h) + atan(along / h);
+        var end = atan((far - along) / h);
+        if front < far && clear < 1. {
+            end = mix(atan((front - along) / h), end, clear);
+        }
+        let arc = end + atan(along / h);
         sum += f.light.rgb * (edge * edge * arc * f.center.w / h);
     }
     return sum;
@@ -250,7 +260,7 @@ fn dither(p: vec2f) -> f32 {
 // has a closed form, so neither needs a ray of its own.
 fn cast_light(p: vec3f, n: vec3f, ray: vec3f, tile: u32) -> vec4f {
     var depth = 0.;
-    for (var word = 0u; word < 8u; word++) {
+    for (var word = 0u; word * 32u < u32(gas.size.z); word++) {
         var bits = tiles[tile * 16u + 8u + word];
         while bits != 0u {
             let b = bodies[word * 32u + countTrailingZeros(bits)];
@@ -261,7 +271,8 @@ fn cast_light(p: vec3f, n: vec3f, ray: vec3f, tile: u32) -> vec4f {
             let dd = dot(d, d);
             let t = max(0., -dot(o, d) / dd);
             let near = o + d * t;
-            let open = max(0., 1. - dot(near, near));
+            let open = 1. - dot(near, near);
+            if open <= 0. { continue; }
             depth += b.shape.z * open * sqrt(open) / sqrt(dd) * smoothstep(0., 0.35, t * sqrt(dd));
         }
     }
@@ -274,7 +285,7 @@ fn cast_light(p: vec3f, n: vec3f, ray: vec3f, tile: u32) -> vec4f {
         // Smooth faces mirror the fire at a shallow angle. One bounce, and the
         // reflected ray only has to pass near a glowing ball to pick it up.
         let gloss = pow(1. - saturate(-dot(n, ray)), 3.);
-        lit += gloss * 0.10 * halo(p + n, reflect(ray, n), 1e5);
+        lit += gloss * 0.10 * halo(p + n, reflect(ray, n), 1e5, 1e5, 1.);
     }
     // Roll off softly, so stacked fires never burn out to a flat disc.
     let peak = max(lit.r, 0.0001);
@@ -310,7 +321,7 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     var veil_t = 0.;
     // Where thick gas starts, to put the veil on the right side of it.
     var hit_t = 1e6;
-    for (var word = 0u; word < 8u; word++) {
+    for (var word = 0u; word * 32u < u32(gas.size.z); word++) {
         var bits = tiles[tile * 16u + word];
         while bits != 0u {
             let id = word * 32u + countTrailingZeros(bits);
@@ -403,7 +414,12 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 
             // Light through the gas toward the sun, from one smooth tap.
             let h = max(s.size * 0.42, 2.);
-            let tau = 1.45 * h * haze(p + gas.sun.xyz * h * 1.4);
+            var g: Glow;
+            if lit_by_fire && s.heat < 0.6 && clear > 0.08 { g = firelight(p); }
+            let level = length(g.toward);
+            let way = g.toward / max(level, 0.004);
+            let optical = haze(p + gas.sun.xyz * h * 1.4, p + way * h * 1.2, level > 0.004);
+            let tau = 1.45 * h * optical.x;
             // Multiple scattering keeps thick gas from going black.
             let direct = max(exp(-tau), 0.34 * exp(-0.18 * tau)) * mix(0.30, 1.30, s.facing);
             let crease = mix(0.46, 1.06, s.lobe);
@@ -426,18 +442,12 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
                 // Fire inside lights the soot around it.
                 glow += vec3f(0.36, 0.11, 0.015) * s.heat * (0.3 + fold) * (1. - burning);
             }
-            if lit_by_fire && s.heat < 0.6 && clear > 0.08 {
-                let g = firelight(p);
-                let level = length(g.toward);
-                if level > 0.004 {
-                    // The side toward the fire glows. Thick soot in between blocks it.
-                    let way = g.toward / level;
-                    let grain = smoothstep(9., 30., s.size);
-                    let nearer = main_lobe(s.at + way * mix(min(2.6, 0.5 * s.size), 7.5, grain), grain, s.size);
-                    let side = smoothstep(-0.6, 0.6, s.lobe - nearer);
-                    let reachable = max(exp(-0.9 * h * haze(p + way * h * 1.2)), 0.22);
-                    glow += (0.10 + 0.90 * s.tint) * g.rgb * (reachable * mix(0.22, 1.35, side) * (1. - s.heat / 0.6));
-                }
+            if level > 0.004 {
+                let grain = smoothstep(9., 30., s.size);
+                let nearer = main_lobe(s.at + way * mix(min(2.6, 0.5 * s.size), 7.5, grain), grain, s.size);
+                let side = smoothstep(-0.6, 0.6, s.lobe - nearer);
+                let reachable = max(exp(-0.9 * h * optical.y), 0.22);
+                glow += (0.10 + 0.90 * s.tint) * g.rgb * (reachable * mix(0.22, 1.35, side) * (1. - s.heat / 0.6));
             }
             let absorb = 1. - exp(-s.sigma * s.density * step);
             light += clear * absorb * glow;
@@ -468,7 +478,7 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     }
     if lit_by_fire {
         let air = mix(0.030, 0.055, night);
-        light += air * (clear * halo(eye, ray, reach) + (1. - clear) * halo(eye, ray, min(reach, hit_t)));
+        light += air * halo(eye, ray, reach, hit_t, clear);
     }
     let cover = 1. - clear * shade;
     if cover + light.r <= 0.002 { discard; }
