@@ -58,11 +58,11 @@ pub struct ThingTemplate {
     #[serde(skip)]
     pub(crate) has_propaganda_tower_behavior: Option<bool>,
     /// Precomputed at admission for `receiving_object_definition` templates:
-    /// unconditional bits for `scan_active_frame_object_mask`.
+    /// unconditional bits for `GameLogic::object_activity`.
     #[serde(skip)]
     pub(crate) static_frame_mask: Option<u64>,
     /// Precomputed at admission for `receiving_object_definition` templates:
-    /// liveness-gated bits (`3`, `23`, `24`, `25`) for `scan_active_frame_object_mask`.
+    /// liveness-gated bits (`3`, `23`, `24`, `25`) for `GameLogic::object_activity`.
     #[serde(skip)]
     pub(crate) static_live_frame_mask: u64,
     /// Precomputed at admission: whether this template's name matches

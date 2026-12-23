@@ -3538,6 +3538,7 @@ dependencies = [
  "parking_lot",
  "pollster 1.0.1",
  "raw-window-handle",
+ "rayon",
  "rmp-serde",
  "rodio",
  "rustix 1.1.4",

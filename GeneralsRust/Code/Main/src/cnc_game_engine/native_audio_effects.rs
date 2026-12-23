@@ -222,6 +222,12 @@ impl crate::game_logic::NativeAudioEffects for NativeAudioService<'_> {
             .map(|info| (*info).clone())
     }
 
+    fn needs_external_music_receipts(&self, track: &str) -> bool {
+        self.device.lock().map_or(true, |device| {
+            device.has_other_music_handle(track, self.receipts)
+        })
+    }
+
     fn music_track_completed(
         &mut self,
         track: &str,
@@ -1209,6 +1215,8 @@ mod music_completion_tests {
             receipts: &mut mine,
             queued_events: &mut queued,
         };
+        assert!(!service.needs_external_music_receipts("MissingMusic"));
+        assert!(service.needs_external_music_receipts("SharedMusic"));
         assert_eq!(service.music_track_completed("SharedMusic", 2, &[]), Ok(true));
         assert_eq!(service.music_track_completed("SharedMusic", 3, &[]), Ok(false));
         assert_eq!(service.music_track_completed("OtherMusic", 0, &[]), Ok(false));

@@ -22,6 +22,67 @@ class ShoreStrikeTest(unittest.TestCase):
             self.assertFalse(args.shore_strike or args.nuclear_crowd)
 
 
+class BenchmarkSuiteTest(unittest.TestCase):
+    def test_suite_keeps_presentation_checks_separate_from_paired_workloads(self):
+        from benchmark_world import CROWDS, SCENES, scene_args
+        options = Mock(binary=Path("/build"), baseline=Path("/old"), offscreen_comparison=True,
+                       repeats=2)
+        self.assertEqual(len(set(SCENES)), 10)
+        for name in SCENES:
+            with self.subTest(name=name):
+                args = scene_args(name, options)
+                self.assertTrue(args.require_worker and args.direct)
+                self.assertEqual(args.hud_backend, "gpui")
+                if name in CROWDS:
+                    self.assertTrue(args.crowd_4k and args.verify_digest and args.offscreen_comparison)
+                    self.assertEqual((args.warmup + args.settle_ticks, args.end_tick), (30, 180))
+                    self.assertEqual(args.baseline, options.baseline)
+                else:
+                    self.assertTrue(args.check_presentation)
+                    self.assertEqual(args.drive, name == "camera")
+                    self.assertIsNone(args.baseline)
+
+    def test_rates_gate_independently_and_use_the_measured_output(self):
+        from benchmark_world import losses
+        def rates(logic, visible, gpu):
+            return {metric: {"median": rate} for metric, rate in
+                    zip(("logic_hz", "fps", "gpu_output_fps"), (logic, visible, gpu))}
+        summary = {"baseline": rates(20, 100, 100), "candidate": rates(19, 90, 105)}
+        self.assertEqual(list(losses(summary, True, 5)), [])
+        self.assertEqual(list(losses(summary, False, 5)), ["fps fell by 10.0%"])
+        summary["candidate"] = rates(18, 0, 90)
+        self.assertEqual(len(list(losses(summary, True, 5))), 2)
+        with self.assertRaises(ValueError):
+            list(losses(summary, False, 5))
+
+
+class WorkloadsTest(unittest.TestCase):
+    def test_admission_checks_every_order_and_accepts_only_stationary_idle_units(self):
+        from sample_world_presentation import WORKLOADS, wait_for_crowd
+        for name, (foot, vehicles, orders, _) in WORKLOADS.items():
+            size = foot + vehicles
+            with self.subTest(name=name), patch("sample_world_presentation.wait_for") as wait:
+                wait.return_value = f"crowd_ready:{size}:{orders}"
+                with self.assertRaises(RuntimeError):
+                    wait_for_crowd(None, None, 24, size, name)
+                wait.return_value = f"crowd_ready:{size}:{orders}:{name}"
+                self.assertEqual(wait_for_crowd(None, None, 24, size, name)[0], wait.return_value)
+                wait.return_value = f"crowd_ready:{size}:{orders + 1}:{name}"
+                with self.assertRaises(RuntimeError):
+                    wait_for_crowd(None, None, 24, size, name)
+
+    def test_all_stress_workloads_use_direct_fixed_4k(self):
+        from sample_world_presentation import WORKLOADS, main
+        with patch("sample_world_presentation.run_once", return_value={}) as run, patch("builtins.print"):
+            for name in WORKLOADS:
+                with self.subTest(name=name), patch("sys.argv", ["sample", "--workload", name]):
+                    main()
+                    args = run.call_args.args[0]
+                    self.assertTrue(args.direct and args.crowd and args.crowd_4k)
+                    self.assertEqual(args.extreme_crowd, name != "forest")
+                    self.assertEqual(args.nuclear_crowd, name == "forest")
+
+
 class PresentationClockTest(unittest.TestCase):
     def test_deadline_wrap_is_allowed_but_reversing_the_same_pose_fails(self):
         from sample_world_presentation import check_presentation

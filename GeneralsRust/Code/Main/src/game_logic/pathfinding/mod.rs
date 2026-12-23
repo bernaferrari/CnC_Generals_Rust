@@ -364,7 +364,7 @@ pub struct PathfindingGrid {
     // Keep temporary road closures out of authored terrain and saved masks.
     rubble_bits: Vec<u64>,
     blocked_piles: Vec<glam::Vec2>,
-    exposure: game_engine::common::fast_hash::FxHashMap<(i32, i32), [u16; 3]>,
+    exposure: grid_core::ExposureMap,
     exposure_bounds: Option<(glam::Vec2, glam::Vec2)>,
     width: i32,
     height: i32,

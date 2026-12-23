@@ -401,15 +401,51 @@ impl PartitionManager {
         dx * dx + dz * dz > reach * reach
     }
 
+    // Four compact circles at a time, without a second spatial index. Keep
+    // the scalar expression's operation order and NaN fallthrough. Pending
+    // motion can bring a rejected row back into reach before the COI pass.
+    #[inline]
+    fn visit_reachable<'a>(
+        &'a self, rows: &'a [CellOccupant], center: glam::Vec3, radius: f32,
+        visit: &mut impl FnMut(&'a CellOccupant),
+    ) {
+        use glam::Vec4;
+        let (groups, tail) = rows.as_chunks::<4>();
+        let pending = !self.pending_cell_updates.is_empty();
+        for group @ [a, b, c, d] in groups {
+            let dx = Vec4::splat(center.x) - Vec4::new(a.x, b.x, c.x, d.x);
+            let dz = Vec4::splat(center.z) - Vec4::new(a.z, b.z, c.z, d.z);
+            let reach = Vec4::splat(radius)
+                + Vec4::new(a.contact_radius, b.contact_radius, c.contact_radius, d.contact_radius)
+                + Vec4::splat(0.01) + Vec4::splat(0.02);
+            let mut live = !(dx * dx + dz * dz).cmpgt(reach * reach).bitmask() & 0xf;
+            if pending {
+                let mut check = !live & 0xf;
+                while check != 0 {
+                    let lane = check.trailing_zeros() as usize;
+                    check &= check - 1;
+                    if self.pending_cell_updates.may_reach(group[lane].id, center, radius) {
+                        live |= 1 << lane;
+                    }
+                }
+            }
+            while live != 0 {
+                visit(&group[live.trailing_zeros() as usize]);
+                live &= live - 1;
+            }
+        }
+        for row in self.reachable_rows(tail, center, radius) {
+            visit(row);
+        }
+    }
+
     pub(super) fn visit_swept_contacts(
         &self, from: glam::Vec3, to: glam::Vec3, padding: f32,
         center: glam::Vec3, radius: f32, mut visit: impl FnMut(&CellOccupant),
     ) {
         self.for_each_swept_segment_cell(from, to, padding, |cx, cz| {
             if let Some(rows) = self.cell_slice(cx, cz) {
-                for row in self.reachable_rows(rows, center, radius) {
-                    visit(row);
-                }
+                self.visit_reachable(rows, center, radius, &mut visit);
             }
         });
     }
@@ -1765,6 +1801,29 @@ mod tests {
         // the stale entry pose at x = 5.0 it would have falsely rejected.
         let other = occupants.iter().find(|o| o.id == 2).expect("unit 2 occupant");
         assert!(pm.may_reach_occupant(glam::Vec3::new(6.5, 0., 5.), 1., other));
+    }
+
+    #[test]
+    fn packed_sweep_is_identical_to_scalar_including_dirty_rows_and_tails() {
+        let mut pm = PartitionManager::new();
+        let rows: Vec<_> = (0..33).map(|id| CellOccupant::of(
+            id, ((id * 773) % 17) as f32, ((id * 29) % 11) as f32,
+            HostPartitionFootprint::small_circle((id % 5) as f32),
+        )).collect();
+        for dirty in [false, true] {
+            if dirty {
+                for id in (0..33).step_by(3) { pm.pending_cell_updates.insert(id); }
+            }
+            for count in 0..=rows.len() {
+                for radius in [0., 0.97, 3., 8., f32::INFINITY, f32::NAN] {
+                    let center = glam::Vec3::new(4., 1., 3.);
+                    let expected = pm.reachable_rows(&rows[..count], center, radius).map(|r| r.id);
+                    let mut actual = Vec::new();
+                    pm.visit_reachable(&rows[..count], center, radius, &mut |r| actual.push(r.id));
+                    assert!(expected.eq(actual));
+                }
+            }
+        }
     }
 
     #[test]

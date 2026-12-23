@@ -13,6 +13,10 @@ use generals_sim::production::PendingSpecialPowerConstructionButton;
 pub struct HostObjectStore(ObjectRoster<Object>);
 
 impl RosterEntry for Object {
+    fn roster_activity(&self) -> u64 {
+        crate::game_logic::GameLogic::object_activity(self)
+    }
+
     fn roster_identity(&self) -> ObjectIdentity<'_> {
         ObjectIdentity {
             id: self.id,
@@ -362,6 +366,15 @@ impl HostObjectStore {
         self.0.for_each_registered_entry_mut(visit)
     }
 
+    #[inline]
+    pub(in crate::game_logic) fn active_mask(&mut self) -> u64 {
+        self.0.active_mask()
+    }
+
+    pub(in crate::game_logic) fn candidates(&self, mask: u64) -> impl Iterator<Item = (&ObjectId, &Object)> {
+        self.0.candidates(mask)
+    }
+
     /// IDs in the original GameLogic linked-list order.
     #[inline]
     pub fn ordered_ids(&self) -> &[ObjectId] {
@@ -598,6 +611,10 @@ impl<'a> HostObjectRead<'a> {
     }
 
     #[inline]
+    pub(crate) fn presentation_order(self) -> impl ExactSizeIterator<Item = (u64, &'a Object)> + 'a {
+        self.store.in_id_order()
+    }
+
     pub(crate) fn registered_ids(self) -> &'a [ObjectId] {
         self.store.ordered_ids()
     }

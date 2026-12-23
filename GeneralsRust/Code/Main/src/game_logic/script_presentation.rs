@@ -59,6 +59,10 @@ pub(crate) trait NativeAudioEffects {
         None
     }
 
+    fn needs_external_music_receipts(&self, _track: &str) -> bool {
+        true
+    }
+
     fn music_track_completed(
         &mut self,
         _track: &str,

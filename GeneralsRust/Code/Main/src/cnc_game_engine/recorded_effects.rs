@@ -191,6 +191,12 @@ impl NativeAudioEffects for SimAudioAdapter {
             .map(|info| (*info).clone())
     }
 
+    fn needs_external_music_receipts(&self, track: &str) -> bool {
+        self.device.lock().map_or(true, |device| {
+            device.has_other_music_handle(track, &self.existing_receipts)
+        })
+    }
+
     fn music_track_completed(
         &mut self,
         track: &str,

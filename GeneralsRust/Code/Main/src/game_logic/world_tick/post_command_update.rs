@@ -288,329 +288,326 @@ impl GameLogic {
         Ok(())
     }
 
-    fn scan_active_frame_object_mask(&self) -> u64 {
+    pub(in crate::game_logic) const AIR_OBSTACLE: u64 = 1 << 47;
+    pub(in crate::game_logic) const AIRCRAFT_WAKE: u64 = 1 << 48;
+    pub(in crate::game_logic) const STATE_PARTICLES: u64 = 1 << 46;
+    pub(in crate::game_logic) const RADIATION_FIELD: u64 = 1;
+    pub(in crate::game_logic) const TOXIN_FIELD: u64 = 1 << 1;
+    pub(in crate::game_logic) const FIRE_FIELD: u64 = 1 << 2;
+
+    pub(in crate::game_logic) fn object_activity(obj: &crate::game_logic::Object) -> u64 {
         use crate::game_logic::host_deliver_payload::CargoPayload;
         let mut mask = 0u64;
-        for obj in self.objects.registered_values() {
-            let tmpl = obj.get_template();
-            // Fast branchless precheck for rare dynamic bool flags (all false
-            // on 99%+ of objects in ordinary skirmishes).
-            let rare_bool = u8::from(obj.nuke_radiation_field)
-                | u8::from(obj.anthrax_toxin_field)
-                | u8::from(obj.inferno_fire_field)
-                | u8::from(obj.overcharge_enabled)
-                | u8::from(obj.carpet_bomb_payload)
-                | u8::from(obj.anthrax_bomb_payload)
-                | u8::from(obj.angry_mob_member)
-                | u8::from(obj.helix_napalm_bomb_projectile)
-                | u8::from(obj.aurora_bomb_projectile)
-                | u8::from(obj.firewall_segment)
-                | u8::from(obj.spectre_howitzer_shell)
-                | u8::from(obj.particle_orbital_laser)
-                | u8::from(obj.particle_connector_laser)
-                | u8::from(obj.particle_trail_remnant)
-                | u8::from(obj.booby_trap_special)
-                | u8::from(obj.radar_van_ping)
-                | u8::from(obj.spy_satellite_ping)
-                | u8::from(obj.leaflet_container)
-                | u8::from(obj.daisy_cutter_bomb)
-                | u8::from(obj.cluster_mines_bomb)
-                | u8::from(obj.paradrop_parachute);
-            if rare_bool != 0 {
-                if obj.nuke_radiation_field {
-                    mask |= 1 << 0;
-                }
-                if obj.anthrax_toxin_field {
-                    mask |= 1 << 1;
-                }
-                if obj.inferno_fire_field {
-                    mask |= 1 << 2;
-                }
-                if obj.overcharge_enabled {
-                    mask |= 1 << 6;
-                }
-                if obj.carpet_bomb_payload {
-                    mask |= 1 << 18;
-                }
-                if obj.anthrax_bomb_payload {
-                    mask |= 1 << 19;
-                }
-                if obj.angry_mob_member {
-                    mask |= 1 << 27;
-                }
-                if obj.helix_napalm_bomb_projectile {
-                    mask |= 1 << 28;
-                }
-                if obj.aurora_bomb_projectile {
-                    mask |= 1 << 29;
-                }
-                if obj.firewall_segment {
-                    mask |= 1 << 30;
-                }
-                if obj.spectre_howitzer_shell
-                    || obj.particle_orbital_laser
-                    || obj.particle_connector_laser
-                    || obj.particle_trail_remnant
-                {
-                    mask |= 1 << 33;
-                }
-                if obj.booby_trap_special {
-                    mask |= 1 << 34;
-                }
-                if obj.radar_van_ping {
-                    mask |= 1 << 36;
-                }
-                if obj.spy_satellite_ping {
-                    mask |= 1 << 37;
-                }
-                if obj.leaflet_container {
-                    mask |= 1 << 41;
-                }
-                if obj.daisy_cutter_bomb {
-                    mask |= 1 << 42;
-                }
-                if obj.cluster_mines_bomb {
-                    mask |= 1 << 43;
-                }
-                if obj.paradrop_parachute {
-                    mask |= 1 << 44;
-                }
+        let tmpl = obj.get_template();
+        if obj.is_kind_of(crate::game_logic::KindOf::Structure) {
+            mask |= Self::AIR_OBSTACLE;
+        }
+        if obj.is_kind_of(crate::game_logic::KindOf::Aircraft) {
+            mask |= Self::AIRCRAFT_WAKE;
+        }
+        if tmpl.receiving_object_definition.is_none()
+            || (tmpl.has_particle_sys_bones
+                && (tmpl.has_default_particle_sys_bones
+                    || obj.model_condition_bits & tmpl.particle_sys_bone_condition_mask != 0))
+        {
+            mask |= Self::STATE_PARTICLES;
+        }
+        // Fast branchless precheck for rare dynamic bool flags (all false
+        // on 99%+ of objects in ordinary skirmishes).
+        let rare_bool = u8::from(obj.nuke_radiation_field)
+            | u8::from(obj.anthrax_toxin_field)
+            | u8::from(obj.inferno_fire_field)
+            | u8::from(obj.overcharge_enabled)
+            | u8::from(obj.carpet_bomb_payload)
+            | u8::from(obj.anthrax_bomb_payload)
+            | u8::from(obj.angry_mob_member)
+            | u8::from(obj.helix_napalm_bomb_projectile)
+            | u8::from(obj.aurora_bomb_projectile)
+            | u8::from(obj.firewall_segment)
+            | u8::from(obj.spectre_howitzer_shell)
+            | u8::from(obj.particle_orbital_laser)
+            | u8::from(obj.particle_connector_laser)
+            | u8::from(obj.particle_trail_remnant)
+            | u8::from(obj.booby_trap_special)
+            | u8::from(obj.radar_van_ping)
+            | u8::from(obj.spy_satellite_ping)
+            | u8::from(obj.leaflet_container)
+            | u8::from(obj.daisy_cutter_bomb)
+            | u8::from(obj.cluster_mines_bomb)
+            | u8::from(obj.paradrop_parachute);
+        if rare_bool != 0 {
+            if obj.nuke_radiation_field {
+                mask |= Self::RADIATION_FIELD;
             }
-            // Fast branchless precheck for rare dynamic Option modules.
-            let rare_opt = u8::from(obj.fire_spread.is_some())
-                | u8::from(obj.base_regenerate.is_some())
-                | u8::from(obj.animation_steering.is_some())
-                | u8::from(obj.float_update.is_some())
-                | u8::from(obj.prone_update.is_some())
-                | u8::from(obj.radius_decal_update.is_some())
-                | u8::from(obj.smart_bomb_target_homing.is_some())
-                | u8::from(obj.spectre_gunship_update.is_some())
-                | u8::from(obj.fuel_air_gas_slow_death.is_some())
-                | u8::from(obj.default_auto_heal.is_some())
-                | u8::from(obj.mine_data.is_some())
-                | u8::from(obj.scud_storm_missile_flight.is_some())
-                | u8::from(obj.artillery_barrage_transport.is_some())
-                | u8::from(obj.a10_strike_transport.is_some())
-                | u8::from(obj.leaflet_transport_target.is_some())
-                | u8::from(obj.paradrop_transport_target.is_some());
-            if rare_opt != 0 {
-                if !obj.status.destroyed && obj.fire_spread.is_some() {
-                    mask |= 1 << 9;
-                }
-                if obj.base_regenerate.is_some() {
-                    mask |= 1 << 10;
-                }
-                if obj.animation_steering.is_some() {
-                    mask |= 1 << 11;
-                }
-                if obj.float_update.is_some() {
-                    mask |= 1 << 12;
-                }
-                if obj.prone_update.is_some() {
-                    mask |= 1 << 13;
-                }
-                if obj.radius_decal_update.is_some() {
-                    mask |= 1 << 14;
-                }
-                if obj.smart_bomb_target_homing.is_some() {
-                    mask |= 1 << 15;
-                }
-                if obj.spectre_gunship_update.is_some() {
-                    mask |= 1 << 16;
-                }
-                if obj.fuel_air_gas_slow_death.is_some() {
-                    mask |= 1 << 17;
-                }
-                if !obj.status.effectively_dead && obj.default_auto_heal.is_some() {
-                    mask |= 1 << 26;
-                }
-                if obj.mine_data.is_some() {
-                    mask |= 1 << 34;
-                }
-                if obj.scud_storm_missile_flight.is_some() {
-                    mask |= 1 << 38;
-                }
-                if obj.artillery_barrage_transport.is_some() {
-                    mask |= 1 << 39;
-                }
-                if obj.a10_strike_transport.is_some() {
-                    mask |= 1 << 40;
-                }
-                if obj.leaflet_transport_target.is_some() {
-                    mask |= 1 << 41;
-                }
-                if obj.paradrop_transport_target.is_some() {
-                    mask |= 1 << 44;
-                }
+            if obj.anthrax_toxin_field {
+                mask |= Self::TOXIN_FIELD;
             }
-            if (mask & (1 << 4)) == 0
-                && !obj.initial_transport_payload_created
-                && (obj.is_listening_outpost_transport
-                    || obj.is_troop_crawler_transport
-                    || tmpl.contain_module.kind
-                        == crate::game_logic::ContainModuleKind::RiderChange)
-            {
-                mask |= 1 << 4;
+            if obj.inferno_fire_field {
+                mask |= Self::FIRE_FIELD;
             }
-            if (mask & (1 << 5)) == 0 && !obj.occupants.is_empty() {
-                mask |= 1 << 5;
+            if obj.overcharge_enabled {
+                mask |= 1 << 6;
             }
-            if (mask & (1 << 8)) == 0 && obj.has_tensile_formation() {
-                mask |= 1 << 8;
+            if obj.carpet_bomb_payload {
+                mask |= 1 << 18;
             }
-            if obj.cargo_delivery.is_some() {
-                match obj.cargo_payload() {
-                    Some(CargoPayload::CarpetBombs) => mask |= 1 << 18,
-                    Some(CargoPayload::Anthrax(_)) => mask |= 1 << 19,
-                    Some(CargoPayload::DaisyCutter(_)) => mask |= 1 << 42,
-                    Some(CargoPayload::ClusterMines) => mask |= 1 << 43,
-                    _ => {}
-                }
+            if obj.anthrax_bomb_payload {
+                mask |= 1 << 19;
             }
-            if (mask & (1 << 27)) == 0 && !obj.spawn_behavior.child_births().is_empty() {
+            if obj.angry_mob_member {
                 mask |= 1 << 27;
             }
-            if (mask & (1 << 34)) == 0 && obj.remote_charge_planter().is_some() {
+            if obj.helix_napalm_bomb_projectile {
+                mask |= 1 << 28;
+            }
+            if obj.aurora_bomb_projectile {
+                mask |= 1 << 29;
+            }
+            if obj.firewall_segment {
+                mask |= 1 << 30;
+            }
+            if obj.spectre_howitzer_shell
+                || obj.particle_orbital_laser
+                || obj.particle_connector_laser
+                || obj.particle_trail_remnant
+            {
+                mask |= 1 << 33;
+            }
+            if obj.booby_trap_special {
                 mask |= 1 << 34;
             }
+            if obj.radar_van_ping {
+                mask |= 1 << 36;
+            }
+            if obj.spy_satellite_ping {
+                mask |= 1 << 37;
+            }
+            if obj.leaflet_container {
+                mask |= 1 << 41;
+            }
+            if obj.daisy_cutter_bomb {
+                mask |= 1 << 42;
+            }
+            if obj.cluster_mines_bomb {
+                mask |= 1 << 43;
+            }
+            if obj.paradrop_parachute {
+                mask |= 1 << 44;
+            }
+        }
+        // Fast branchless precheck for rare dynamic Option modules.
+        let rare_opt = u8::from(obj.fire_spread.is_some())
+            | u8::from(obj.base_regenerate.is_some())
+            | u8::from(obj.animation_steering.is_some())
+            | u8::from(obj.float_update.is_some())
+            | u8::from(obj.prone_update.is_some())
+            | u8::from(obj.radius_decal_update.is_some())
+            | u8::from(obj.smart_bomb_target_homing.is_some())
+            | u8::from(obj.spectre_gunship_update.is_some())
+            | u8::from(obj.fuel_air_gas_slow_death.is_some())
+            | u8::from(obj.default_auto_heal.is_some())
+            | u8::from(obj.mine_data.is_some())
+            | u8::from(obj.scud_storm_missile_flight.is_some())
+            | u8::from(obj.artillery_barrage_transport.is_some())
+            | u8::from(obj.a10_strike_transport.is_some())
+            | u8::from(obj.leaflet_transport_target.is_some())
+            | u8::from(obj.paradrop_transport_target.is_some());
+        if rare_opt != 0 {
+            if !obj.status.destroyed && obj.fire_spread.is_some() {
+                mask |= 1 << 9;
+            }
+            if obj.base_regenerate.is_some() {
+                mask |= 1 << 10;
+            }
+            if obj.animation_steering.is_some() {
+                mask |= 1 << 11;
+            }
+            if obj.float_update.is_some() {
+                mask |= 1 << 12;
+            }
+            if obj.prone_update.is_some() {
+                mask |= 1 << 13;
+            }
+            if obj.radius_decal_update.is_some() {
+                mask |= 1 << 14;
+            }
+            if obj.smart_bomb_target_homing.is_some() {
+                mask |= 1 << 15;
+            }
+            if obj.spectre_gunship_update.is_some() {
+                mask |= 1 << 16;
+            }
+            if obj.fuel_air_gas_slow_death.is_some() {
+                mask |= 1 << 17;
+            }
+            if !obj.status.effectively_dead && obj.default_auto_heal.is_some() {
+                mask |= 1 << 26;
+            }
+            if obj.mine_data.is_some() {
+                mask |= 1 << 34;
+            }
+            if obj.scud_storm_missile_flight.is_some() {
+                mask |= 1 << 38;
+            }
+            if obj.artillery_barrage_transport.is_some() {
+                mask |= 1 << 39;
+            }
+            if obj.a10_strike_transport.is_some() {
+                mask |= 1 << 40;
+            }
+            if obj.leaflet_transport_target.is_some() {
+                mask |= 1 << 41;
+            }
+            if obj.paradrop_transport_target.is_some() {
+                mask |= 1 << 44;
+            }
+        }
+        if !obj.initial_transport_payload_created
+            && (obj.is_listening_outpost_transport
+                || obj.is_troop_crawler_transport
+                || tmpl.contain_module.kind == crate::game_logic::ContainModuleKind::RiderChange)
+        {
+            mask |= 1 << 4;
+        }
+        if !obj.occupants.is_empty() {
+            mask |= 1 << 5;
+        }
+        if obj.has_tensile_formation() {
+            mask |= 1 << 8;
+        }
+        if obj.cargo_delivery.is_some() {
+            match obj.cargo_payload() {
+                Some(CargoPayload::CarpetBombs) => mask |= 1 << 18,
+                Some(CargoPayload::Anthrax(_)) => mask |= 1 << 19,
+                Some(CargoPayload::DaisyCutter(_)) => mask |= 1 << 42,
+                Some(CargoPayload::ClusterMines) => mask |= 1 << 43,
+                _ => {}
+            }
+        }
+        if !obj.spawn_behavior.child_births().is_empty() {
+            mask |= 1 << 27;
+        }
+        if obj.remote_charge_planter().is_some() {
+            mask |= 1 << 34;
+        }
 
-            // Static template bits: precomputed at admission for retail INI
-            // definitions, collapsing 10 template checks into bitwise ORs.
-            if let Some(uncond) = tmpl.static_frame_mask {
-                if tmpl.matches_name(&obj.template_name) {
-                    mask |= uncond;
-                    let live = tmpl.static_live_frame_mask;
-                    if live != 0 && (mask & live) != live {
-                        if !obj.status.effectively_dead {
-                            mask |= live & ((1 << 3) | (1 << 24));
-                        }
-                        if obj.is_alive() {
-                            mask |= live & (1 << 23);
-                        }
-                        if !obj.status.destroyed {
-                            mask |= live & (1 << 25);
-                        }
+        // Static template bits: precomputed at admission for retail INI
+        // definitions, collapsing 10 template checks into bitwise ORs.
+        if let Some(uncond) = tmpl.static_frame_mask {
+            if tmpl.matches_name(&obj.template_name) {
+                mask |= uncond;
+                let live = tmpl.static_live_frame_mask;
+                if live != 0 {
+                    if !obj.status.effectively_dead {
+                        mask |= live & ((1 << 3) | (1 << 24));
                     }
-                    continue;
+                    if obj.is_alive() {
+                        mask |= live & (1 << 23);
+                    }
+                    if !obj.status.destroyed {
+                        mask |= live & (1 << 25);
+                    }
                 }
+                return mask;
             }
-            if (mask & (1 << 3)) == 0
-                && !obj.status.effectively_dead
-                && tmpl
-                    .receiving_client_template
-                    .as_ref()
-                    .is_some_and(|t| t.has_whole_player_auto_heal())
+        }
+        if !obj.status.effectively_dead
+            && tmpl
+                .receiving_client_template
+                .as_ref()
+                .is_some_and(|t| t.has_whole_player_auto_heal())
+        {
+            mask |= 1 << 3;
+        }
+        if tmpl.horde_update.is_some() {
+            mask |= 1 << 7;
+        }
+        if !tmpl.railed_path_prefix_name.is_empty()
+            && tmpl.dock_kind == crate::game_logic::DockKind::RailedTransport
+        {
+            mask |= 1 << 20;
+        }
+        if tmpl
+            .receiving_client_template
+            .as_ref()
+            .is_some_and(|t| t.railed_dock.is_some())
+        {
+            mask |= 1 << 21;
+        }
+        if tmpl.production_exit_metadata.is_some_and(|m| m.is_queue()) {
+            mask |= 1 << 22;
+        }
+        let need_ambulance = obj.is_alive();
+
+        let wave_guide_kind = obj.is_kind_of(crate::game_logic::KindOf::WaveGuide);
+        if wave_guide_kind {
+            mask |= 1 << 32;
+        }
+        let need_wave_guide_traits = !wave_guide_kind;
+        if need_ambulance || need_wave_guide_traits {
+            let traits = tmpl.legacy_traits_for_name(&obj.template_name);
+            if need_ambulance
+                && traits.map_or_else(
+                    || crate::game_logic::host_heal::is_ambulance_healer(&obj.template_name),
+                    |traits| traits.ambulance_healer,
+                )
             {
-                mask |= 1 << 3;
+                mask |= 1 << 23;
             }
-            if (mask & (1 << 7)) == 0 && tmpl.horde_update.is_some() {
-                mask |= 1 << 7;
-            }
-            if (mask & (1 << 20)) == 0
-                && !tmpl.railed_path_prefix_name.is_empty()
-                && tmpl.dock_kind == crate::game_logic::DockKind::RailedTransport
+            if need_wave_guide_traits
+                && traits.map_or_else(
+                    || {
+                        crate::game_logic::host_wave_guide::is_wave_guide_template(
+                            &obj.template_name,
+                        )
+                    },
+                    |traits| traits.wave_guide,
+                )
             {
-                mask |= 1 << 20;
-            }
-            if (mask & (1 << 21)) == 0
-                && tmpl
-                    .receiving_client_template
-                    .as_ref()
-                    .is_some_and(|t| t.railed_dock.is_some())
-            {
-                mask |= 1 << 21;
-            }
-            if (mask & (1 << 22)) == 0
-                && tmpl
-                    .production_exit_metadata
-                    .is_some_and(|m| m.is_queue())
-            {
-                mask |= 1 << 22;
-            }
-            let need_ambulance = (mask & (1 << 23)) == 0 && obj.is_alive();
-            let need_wave_guide = (mask & (1 << 32)) == 0;
-            let wave_guide_kind =
-                need_wave_guide && obj.is_kind_of(crate::game_logic::KindOf::WaveGuide);
-            if wave_guide_kind {
                 mask |= 1 << 32;
             }
-            let need_wave_guide_traits = need_wave_guide && !wave_guide_kind;
-            if need_ambulance || need_wave_guide_traits {
-                let traits = tmpl.legacy_traits_for_name(&obj.template_name);
-                if need_ambulance
-                    && traits.map_or_else(
-                        || crate::game_logic::host_heal::is_ambulance_healer(&obj.template_name),
-                        |traits| traits.ambulance_healer,
-                    )
-                {
-                    mask |= 1 << 23;
-                }
-                if need_wave_guide_traits
-                    && traits.map_or_else(
-                        || {
-                            crate::game_logic::host_wave_guide::is_wave_guide_template(
-                                &obj.template_name,
-                            )
-                        },
-                        |traits| traits.wave_guide,
-                    )
-                {
-                    mask |= 1 << 32;
-                }
-            }
-            if (mask & (1 << 24)) == 0
-                && !obj.status.effectively_dead
-                && tmpl.receiving_object_definition.is_some()
-                && tmpl.has_point_defense_laser != Some(false)
-            {
-                mask |= 1 << 24;
-            }
-            if (mask & (1 << 25)) == 0
-                && !obj.status.destroyed
-                && tmpl
-                    .receiving_client_template
-                    .as_ref()
-                    .is_some_and(|t| t.spawn_behavior().is_some())
-            {
-                mask |= 1 << 25;
-            }
-            if (mask & (1 << 31)) == 0 {
-                let is_propaganda = match tmpl.has_propaganda_tower_behavior {
-                    Some(has) => has,
-                    None => {
-                        obj.authors_behavior_module("PropagandaTowerBehavior")
-                            || (tmpl.receiving_object_definition.is_none()
-                                && crate::game_logic::host_propaganda::is_propaganda_tower(
-                                    &obj.template_name,
-                                ))
-                    }
-                };
-                if is_propaganda {
-                    mask |= 1 << 31;
-                }
-            }
-            if (mask & (1 << 35)) == 0
-                && tmpl
-                    .legacy_traits_for_name(&obj.template_name)
-                    .map_or_else(
-                        || crate::game_logic::host_microwave::is_microwave_tank(&obj.template_name),
-                        |traits| traits.microwave_tank,
-                    )
-            {
-                mask |= 1 << 35;
-            }
-            if (mask & (1 << 45)) == 0
-                && (tmpl
-                    .receiving_client_template
-                    .as_ref()
-                    .is_some_and(|t| t.railroad.is_some())
-                    || (tmpl.receiving_client_template.is_none()
-                        && crate::game_logic::host_railroad::is_railroad_template(
+        }
+        if !obj.status.effectively_dead
+            && tmpl.receiving_object_definition.is_some()
+            && tmpl.has_point_defense_laser != Some(false)
+        {
+            mask |= 1 << 24;
+        }
+        if !obj.status.destroyed
+            && tmpl
+                .receiving_client_template
+                .as_ref()
+                .is_some_and(|t| t.spawn_behavior().is_some())
+        {
+            mask |= 1 << 25;
+        }
+        let is_propaganda = match tmpl.has_propaganda_tower_behavior {
+            Some(has) => has,
+            None => {
+                obj.authors_behavior_module("PropagandaTowerBehavior")
+                    || (tmpl.receiving_object_definition.is_none()
+                        && crate::game_logic::host_propaganda::is_propaganda_tower(
                             &obj.template_name,
-                        )))
-            {
-                mask |= 1 << 45;
+                        ))
             }
+        };
+        if is_propaganda {
+            mask |= 1 << 31;
+        }
+        if tmpl.legacy_traits_for_name(&obj.template_name).map_or_else(
+            || crate::game_logic::host_microwave::is_microwave_tank(&obj.template_name),
+            |traits| traits.microwave_tank,
+        ) {
+            mask |= 1 << 35;
+        }
+        if (tmpl
+            .receiving_client_template
+            .as_ref()
+            .is_some_and(|t| t.railroad.is_some())
+            || (tmpl.receiving_client_template.is_none()
+                && crate::game_logic::host_railroad::is_railroad_template(&obj.template_name)))
+        {
+            mask |= 1 << 45;
         }
         mask
     }
@@ -622,9 +619,6 @@ impl GameLogic {
         ui: &mut ScriptPresentationEffects<'_>,
         travel: &mut FrameTravel,
     ) -> GameLogicResult<()> {
-        const BIT_NUKE_RAD_FIELD: u64 = 1 << 0;
-        const BIT_ANTHRAX_TOXIN_FIELD: u64 = 1 << 1;
-        const BIT_INFERNO_FIRE_FIELD: u64 = 1 << 2;
         const BIT_WHOLE_PLAYER_HEAL: u64 = 1 << 3;
         const BIT_INITIAL_TRANSPORT_PAYLOAD: u64 = 1 << 4;
         const BIT_OCCUPANTS: u64 = 1 << 5;
@@ -669,13 +663,13 @@ impl GameLogic {
         const BIT_PARADROP_FLIGHT: u64 = 1 << 44;
         const BIT_RAILROAD: u64 = 1 << 45;
 
-        let mut active_mask = self.scan_active_frame_object_mask();
+        let mut active_mask = self.objects.active_mask();
         let mut mask_next_id = self.object_ids.next();
         macro_rules! has_active {
             ($bit:expr) => {{
                 let cur_next_id = self.object_ids.next();
                 if cur_next_id != mask_next_id {
-                    active_mask = self.scan_active_frame_object_mask();
+                    active_mask = self.objects.active_mask();
                     mask_next_id = cur_next_id;
                 }
                 (active_mask & $bit) != 0
@@ -691,8 +685,8 @@ impl GameLogic {
         {
             self.update_special_power_strikes_with_mask(
                 ui,
-                has_active!(BIT_WAVE_GUIDE),
-                has_active!(BIT_SUPERWEAPON_FX_OBJ),
+                active_mask & BIT_WAVE_GUIDE != 0,
+                active_mask & BIT_SUPERWEAPON_FX_OBJ != 0,
             )?;
         }
         // Resolve new field objects only when a strike spawned radiation.
@@ -703,7 +697,7 @@ impl GameLogic {
         {
             self.spawn_nuke_radiation_field_objects_for_new_fields_with_effects(ui);
         }
-        if has_active!(BIT_NUKE_RAD_FIELD) {
+        if has_active!(Self::RADIATION_FIELD) {
             self.update_nuke_radiation_field_objects_with_effects(ui)?;
         }
         // Gate: mirror of the radiation gate above, for toxin fields.
@@ -714,7 +708,7 @@ impl GameLogic {
         {
             self.spawn_anthrax_toxin_field_objects_for_new_fields_with_effects(ui);
         }
-        if has_active!(BIT_ANTHRAX_TOXIN_FIELD) {
+        if has_active!(Self::TOXIN_FIELD) {
             self.update_anthrax_toxin_field_objects_with_effects(ui)?;
         }
 
@@ -891,7 +885,7 @@ impl GameLogic {
         {
             self.update_inferno_fire_zones_with_effects(ui)?;
         }
-        if has_active!(BIT_INFERNO_FIRE_FIELD) {
+        if has_active!(Self::FIRE_FIELD) {
             self.update_inferno_fire_field_objects_with_effects(ui)?;
         }
 
@@ -1060,7 +1054,7 @@ impl GameLogic {
         let mut queue_exit_updates: Vec<_> = Vec::new();
         let mut spawn_actors: Vec<(ObjectId, u64)> = Vec::new();
         if check_queue_exit || check_spawn_behavior {
-            for (&id, object) in self.objects.registered() {
+            for (&id, object) in self.objects.candidates(BIT_QUEUE_EXIT | BIT_SPAWN_BEHAVIOR) {
                 let tmpl = object.get_template();
                 if check_queue_exit {
                     if let Some(metadata) = tmpl.production_exit_metadata {

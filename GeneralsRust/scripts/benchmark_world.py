@@ -1,0 +1,83 @@
+"""Exercise the Mac skirmish workloads with a fixed camera and tick interval per scene.
+
+Run from GeneralsRust after building the play profile. Each JSON line is a
+complete result, so a later failure leaves earlier measurements intact.
+
+    python3 scripts/benchmark_world.py > world.jsonl
+    python3 scripts/benchmark_world.py --scene battle --scene march --baseline /tmp/old-generals --max-loss 5
+
+Both builds must support the selected fixtures. The two Lone Eagle scenes
+check presentation order on the new build and have no paired speed gate.
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from sample_world_presentation import WORKLOADS, measure, parse_args
+
+
+CROWDS = {name: ["--workload", name] for name in WORKLOADS}
+CROWDS.update({name: [f"--{name}"] for name in ("extreme-crowd", "town-strike", "shore-strike")})
+SCENES = [*CROWDS, "stationary", "camera"]
+
+
+def scene_args(name, options):
+    args = ["--binary", str(options.binary), "--hud-backend", "gpui", "--limit", "120",
+            "--seconds", "240", "--require-worker", "--no-vsync"]
+    if name in CROWDS:
+        args += CROWDS[name] + ["--settle-ticks", "6", "--end-tick", "180",
+                                "--repeats", str(options.repeats), "--verify-digest"]
+        if options.baseline:
+            args += ["--baseline", str(options.baseline)]
+            if options.offscreen_comparison:
+                args.append("--offscreen-comparison")
+    else:
+        args += ["--lone-eagle", "--direct", "--check-presentation", "--warmup", "40",
+                 "--end-tick", "242"]
+        if name == "camera":
+            args.append("--drive")
+    return parse_args(args)
+
+
+def losses(summary, offscreen, tolerance):
+    for metric in ("logic_hz", "gpu_output_fps" if offscreen else "fps"):
+        before = summary["baseline"][metric]["median"]
+        after = summary["candidate"][metric]["median"]
+        if before <= 0 or after <= 0:
+            raise ValueError(f"Invalid {metric} measurement")
+        if after < before * (1 - tolerance / 100):
+            yield f"{metric} fell by {100 * (1 - after / before):.1f}%"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, default=Path("target/play/generals"))
+    parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--scene", action="append", choices=SCENES, help="Repeat to select scenes")
+    parser.add_argument("--repeats", type=int, default=2, help="Runs per crowd and build")
+    parser.add_argument("--offscreen-comparison", action="store_true")
+    parser.add_argument("--max-loss", type=float, help="Maximum percent drop in either median rate")
+    options = parser.parse_args()
+    scenes = options.scene or SCENES
+    if options.baseline and not any(name in CROWDS for name in scenes):
+        parser.error("select a crowd scene for a paired comparison")
+    if options.offscreen_comparison and not options.baseline:
+        parser.error("--offscreen-comparison needs --baseline")
+    if options.max_loss is not None and (not options.baseline or not 0 <= options.max_loss < 100):
+        parser.error("--max-loss needs --baseline and a percentage from 0 up to 100 exclusive")
+    failures = []
+    for name in scenes:
+        print(f"Measuring {name}", file=sys.stderr)
+        args = scene_args(name, options)
+        report = measure(args)
+        print(json.dumps({"scene": name, "report": report}), flush=True)
+        if args.baseline and options.max_loss is not None:
+            failures.extend(f"{name} {loss}" for loss in losses(
+                report["summary"], args.offscreen_comparison, options.max_loss))
+    if failures:
+        raise SystemExit("\n".join(failures))
+
+
+if __name__ == "__main__":
+    main()

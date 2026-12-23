@@ -123,7 +123,11 @@ impl GameLogic {
         let hulk_override_frames = self.native_hulk_max_lifetime_override;
         let due: Vec<_> = self
             .objects
-            .registered()
+            .candidates(match kind {
+                FieldLifetime::Fire => Self::FIRE_FIELD,
+                FieldLifetime::Toxin => Self::TOXIN_FIELD,
+                FieldLifetime::Radiation => Self::RADIATION_FIELD,
+            })
             .filter_map(|(id, object)| {
                 let deadline = kind.deadline(object).filter(|deadline| *deadline <= frame)?;
                 // A native weapon update can precede LifetimeUpdate in the

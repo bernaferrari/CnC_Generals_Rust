@@ -104,8 +104,8 @@ impl FixedStepWorld for GameLogic {
     fn frame_advanced(&mut self, frame: u32) {
         if self.motion_rules.enhanced() {
             let rain = self.weather_state().rain_intensity();
-            self.advance_landscape(frame, rain);
-            self.advance_atmosphere(frame, rain);
+            let scene = self.advance_landscape(frame, rain);
+            self.exchange_atmosphere(frame, rain, scene);
             self.pathfinding_system
                 .grid
                 .observe_landscape(&self.landscape.ground);

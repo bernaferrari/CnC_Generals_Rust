@@ -384,6 +384,26 @@ mod tests {
     }
 
     #[test]
+    fn parallel_projection_preserves_serial_rows_and_skips() {
+        let mut frame = crowd();
+        let seed = frame.objects[0].clone();
+        Arc::make_mut(&mut frame).objects = (1..=1024).map(|i| {
+            let mut row = seed.clone();
+            row.id.0 = i;
+            row.position.z = i as f32;
+            row.engine_bridged = i % 7 == 0;
+            row.drawable_hidden = i % 11 == 0;
+            row
+        }).collect();
+        let project = |threads| rayon::ThreadPoolBuilder::new().num_threads(threads)
+            .build().unwrap().install(|| frame.project_unit_rows(|| false).unwrap());
+        let serial = project(1);
+        assert!(!serial.is_empty());
+        assert_eq!(project(4), serial);
+        assert!(frame.project_unit_rows(|| true).is_none());
+    }
+
+    #[test]
     fn prepared_crowd_matches_inline_including_fallback_and_skipped_rows() {
         let mut frame = crowd();
         for id in [1, 810, 811] {

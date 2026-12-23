@@ -939,8 +939,20 @@ impl crate::game_logic::GameLogic {
     /// Snapshot live `KindOf::Structure` hulls and partition bounds once for
     /// repeated `airflow_clear` / `blast_barriers` queries in the same tick.
     pub(in crate::game_logic) fn build_structure_air_cache(&self) -> StructureAirCache {
+        self.collect_air_geometry(false, |_| {})
+    }
+
+    pub(in crate::game_logic) fn collect_air_geometry(
+        &self,
+        include_aircraft: bool,
+        mut aircraft: impl FnMut(&Object),
+    ) -> StructureAirCache {
         let mut entries = Vec::new();
-        for (&id, obj) in self.objects.registered() {
+        let classes = Self::AIR_OBSTACLE | if include_aircraft { Self::AIRCRAFT_WAKE } else { 0 };
+        for (&id, obj) in self.objects.candidates(classes) {
+            if include_aircraft && obj.is_kind_of(super::super::KindOf::Aircraft) {
+                aircraft(obj);
+            }
             if !obj.is_kind_of(super::super::KindOf::Structure) {
                 continue;
             }

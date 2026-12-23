@@ -1,6 +1,115 @@
 use game_engine::base_type::{real_to_int_ceil, real_to_int_floor};
 use super::*;
 
+/// One lookup covers 8x8 landscape samples. The presence mask invalidates
+/// old values without clearing or allocating 64 cost records per observation.
+#[derive(Clone, Debug, Default)]
+pub(super) struct ExposureMap {
+    index: game_engine::common::fast_hash::FxHashMap<(i32, i32), usize>,
+    pages: Vec<ExposurePage>,
+}
+
+#[derive(Clone, Debug)]
+struct ExposurePage {
+    present: u64,
+    harmful: [u64; 2],
+    costs: [[u16; 3]; 64],
+}
+
+impl ExposureMap {
+    fn clear(&mut self) {
+        self.index.clear();
+    }
+
+    fn is_empty(&self) -> bool {
+        self.index.is_empty()
+    }
+
+    fn slot(x: i32, z: i32) -> usize {
+        ((z & 7) * 8 + (x & 7)) as usize
+    }
+
+    fn insert(&mut self, (x, z): (i32, i32), costs: [u16; 3]) {
+        let next = self.index.len();
+        let page = *self.index.entry((x >> 3, z >> 3)).or_insert(next);
+        if page == next {
+            if next == self.pages.len() {
+                self.pages.push(ExposurePage { present: 0, harmful: [0; 2], costs: [[0; 3]; 64] });
+            }
+            self.pages[page].present = 0;
+            self.pages[page].harmful = [0; 2];
+        }
+        let page = &mut self.pages[page];
+        let slot = Self::slot(x, z);
+        let bit = 1 << slot;
+        page.present |= bit;
+        for (mask, cost) in page.harmful.iter_mut().zip(costs) {
+            if cost != 0 {
+                *mask |= bit;
+            } else {
+                *mask &= !bit;
+            }
+        }
+        page.costs[slot] = costs;
+    }
+
+    fn get(&self, x: i32, z: i32) -> [u16; 3] {
+        let Some(&index) = self.index.get(&(x >> 3, z >> 3)) else { return [0; 3] };
+        let page = &self.pages[index];
+        let slot = Self::slot(x, z);
+        if page.present & (1 << slot) != 0 { page.costs[slot] } else { [0; 3] }
+    }
+
+    // The line walker never leaves its endpoint rectangle. Avoid cell-by-cell
+    // sampling between distant fires, even inside the global affected bounds.
+    fn may_cross(&self, a: glam::IVec2, b: glam::IVec2, foot: bool) -> bool {
+        let lo = a.min(b);
+        let hi = a.max(b);
+        let x0 = lo.x >> 3;
+        let x1 = hi.x >> 3;
+        let z0 = lo.y >> 3;
+        let z1 = hi.y >> 3;
+        if (x1 - x0 + 1) as i64 * (z1 - z0 + 1) as i64 > 16 {
+            return true;
+        }
+        for z in z0..=z1 {
+            let bottom = (lo.y - (z << 3)).max(0) * 8;
+            let top = (hi.y - (z << 3)).min(7) * 8;
+            let rows = (u64::MAX << bottom) & (u64::MAX >> (56 - top));
+            for x in x0..=x1 {
+                let Some(&index) = self.index.get(&(x, z)) else { continue };
+                let left = (lo.x - (x << 3)).max(0);
+                let right = (hi.x - (x << 3)).min(7);
+                let columns = ((255u64 << left) & (255u64 >> (7 - right))) * 0x0101_0101_0101_0101;
+                if self.pages[index].harmful[foot as usize] & rows & columns != 0 {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn exposure_pages_cover_signed_edges_and_clear_reused_costs() {
+    let mut pages = ExposureMap::default();
+    for x in -9..=9 {
+        for z in -9..=9 {
+            pages.clear();
+            pages.insert((x, z), [0, 11, 3]);
+            assert_eq!(pages.get(x, z), [0, 11, 3]);
+            assert_eq!(pages.get(x, z - 1), [0; 3]);
+            let here = glam::IVec2::new(x, z);
+            for offset in [glam::IVec2::new(7, -8), glam::IVec2::new(-8, 7), glam::IVec2::ZERO] {
+                assert!(pages.may_cross(here + offset, here - offset, true));
+                assert!(!pages.may_cross(here - offset, here + offset, false));
+            }
+            assert!(!pages.may_cross(here + glam::IVec2::X, here + glam::IVec2::ONE, true));
+        }
+    }
+}
+
 impl PathfindingGrid {
     pub fn new(world_width: f32, world_height: f32, grid_size: f32) -> Self {
         Self::new_with_origin(Vec3::ZERO, world_width, world_height, grid_size)
@@ -1735,6 +1844,15 @@ impl PathfindingGrid {
             return 0;
         }
         let (a, b) = (self.world_to_grid(from), self.world_to_grid(to));
+        if a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)) >= 4 {
+            let tile = |cell| {
+                ((self.cell_corner_xz(cell) + glam::Vec2::splat(self.grid_size * 0.5))
+                    / generals_sim::environment::landscape::SPAN).floor().as_ivec2()
+            };
+            if !self.exposure.may_cross(tile(a), tile(b), foot) {
+                return 0;
+            }
+        }
         let mut cost = 0;
         generals_sim::pathfinding::visit_cell_line((a.x, a.y), (b.x, b.y), |_, xy| {
             let p = GridPos::new(xy.0, xy.1);
@@ -1754,10 +1872,7 @@ impl PathfindingGrid {
         }
         let k =
             ((self.cell_corner_xz(pos) + glam::Vec2::splat(self.grid_size * 0.5)) / SPAN).floor();
-        self.exposure
-            .get(&(k.x as i32, k.y as i32))
-            .copied()
-            .unwrap_or_default()
+        self.exposure.get(k.x as i32, k.y as i32)
     }
     pub(super) fn hazard_cost(&self, pos: GridPos, layer: PathfindLayerEnum, foot: bool) -> i32 {
         self.local_exposure(pos, layer)[foot as usize] as i32

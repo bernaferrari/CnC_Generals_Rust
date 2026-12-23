@@ -294,8 +294,8 @@ impl PresentationFrame {
         self.project_unit_rows_into(Vec::new(), cancelled)
     }
 
-    pub(super) fn project_unit_rows_into(
-        &self,
+    pub(super) fn project_unit_rows_into<'a>(
+        &'a self,
         mut inputs: Vec<UnitRenderInput>,
         cancelled: impl Fn() -> bool,
     ) -> Option<Vec<UnitRenderInput>> {
@@ -407,8 +407,9 @@ impl PresentationFrame {
             input.apply_debris_model_override(direct.debris_model_override.as_deref());
         };
 
-        let mut shadows = super::shadow::ShadowCatalog::default();
-        let mut assemble = |object: &RenderableObject, direct| {
+        let assemble = |shadows: &mut super::shadow::ShadowCatalog<'a>,
+                        object: &'a RenderableObject,
+                        direct: Option<&'a PresentationDirectHostDrawable>| {
             let mut input = make_input(object);
             if let Some(row) = direct {
                 apply_direct(&mut input, row);
@@ -416,10 +417,32 @@ impl PresentationFrame {
             input.shadow = shadows.resolve(object, direct, input.presentation_opacity);
             input
         };
-        inputs.reserve(self.objects.len().max(self.direct_host_drawables.len()));
-        self.visit_unit_sources(cancelled, |object, direct| {
-            inputs.push(assemble(object, direct));
-        })?;
+        // Admission owns the visual override and fallback order. Only project
+        // immutable rows in parallel, with a separate shadow catalog per job.
+        // Indexed collection writes directly into the recycled output arena.
+        let capacity = self.objects.len().max(self.direct_host_drawables.len());
+        if capacity >= 512 && rayon::current_num_threads() > 1 {
+            use rayon::prelude::*;
+            let mut sources = Vec::with_capacity(capacity);
+            self.visit_unit_sources(&cancelled, |object, direct| sources.push((object, direct)))?;
+            if cancelled() {
+                return None;
+            }
+            sources.par_iter().with_min_len(192)
+                .map_init(super::shadow::ShadowCatalog::default, |catalog, &(object, direct)| {
+                    assemble(catalog, object, direct)
+                })
+                .collect_into_vec(&mut inputs);
+            if cancelled() {
+                return None;
+            }
+        } else {
+            let mut shadows = super::shadow::ShadowCatalog::default();
+            inputs.reserve(capacity);
+            self.visit_unit_sources(cancelled, |object, direct| {
+                inputs.push(assemble(&mut shadows, object, direct));
+            })?;
+        }
         Some(inputs)
     }
 

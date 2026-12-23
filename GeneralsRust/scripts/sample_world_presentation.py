@@ -86,7 +86,19 @@ def start_skirmish(process, directory, scene="Lone Eagle"):
     wait_for(process, lambda: status().get("state") == "InGame", 120, scene)
 
 
-def wait_for_crowd(process, directory, warmup, count):
+# Admission counts are independent of the game. A failed spawn or order must
+# never turn an incomplete scene into an apparent performance improvement.
+# Each entry gives infantry, vehicles, attack-move orders and armed missiles.
+WORKLOADS = {
+    "idle": (10_000, 0, 0, 0),
+    "march": (2_000, 0, 2_000, 0),
+    "battle": (1_000, 0, 1_000, 0),
+    "chain": (1_008, 16, 1_024, 10),
+    "forest": (256, 12, 268, 1),
+}
+
+
+def wait_for_crowd(process, directory, warmup, count, workload=None):
     def status():
         return read_status(directory / "status.txt")
 
@@ -98,7 +110,9 @@ def wait_for_crowd(process, directory, warmup, count):
         return cmd if cmd.startswith("crowd_") else None
 
     result = wait_for(process, admission, 90 + warmup / 30, "crowd admission (requires GENERALS_CROWD_PROBE)")
-    if result != f"crowd_ready:{count}:{count}":
+    ordered = WORKLOADS[workload][2] if workload else count
+    suffix = f":{workload}" if workload else ""
+    if result != f"crowd_ready:{count}:{ordered}{suffix}":
         raise RuntimeError(f"Incomplete crowd fixture: {result}")
     return result, (time.monotonic() - issued) * 1000
 
@@ -789,6 +803,9 @@ def run_once(args):
             env.pop(key, None)
             if enabled:
                 env[key] = "1"
+        env.pop("GENERALS_CROWD_WORKLOAD", None)
+        if args.workload:
+            env["GENERALS_CROWD_WORKLOAD"] = args.workload
         env.pop("GENERALS_PROBE_DIRECT_MAP", None)
         if args.direct:
             env["GENERALS_PROBE_DIRECT_MAP"] = f"Maps/{args.scene}/{args.scene}.map"
@@ -804,6 +821,9 @@ def run_once(args):
                 crowd_cmd, count = "probe_nuclear_crowd", 1 if args.meadow else 268
             else:
                 crowd_cmd, count = "probe_skirmish_crowd", 128
+            if args.workload:
+                infantry, tanks, _, missiles = WORKLOADS[args.workload]
+                count = infantry + tanks
             env["GENERALS_CROWD_AUTO_TRIGGER"] = f"{crowd_cmd}@{args.warmup}"
         timing_log = directory / "gpu.log"
         if args.gpu_timings:
@@ -820,7 +840,7 @@ def run_once(args):
                 if args.drive:
                     follow_unit(process, directory)
                 if args.crowd:
-                    crowd, admission_ms = wait_for_crowd(process, directory, args.warmup, count)
+                    crowd, admission_ms = wait_for_crowd(process, directory, args.warmup, count, args.workload)
                 if args.crowd_4k:
                     wait_for(process, lambda: read_status(directory / "status.txt").get("render_size") == "3840x2160",
                              10, "3840x2160 crowd surface")
@@ -856,14 +876,19 @@ def run_once(args):
                 if args.crowd:
                     report["crowd"] = crowd
                     report["crowd_admission_ms"] = round(admission_ms, 2)
-                    if args.extreme_crowd:
+                    if args.workload:
+                        report["workload"] = dict(name=args.workload, infantry=infantry, tanks=tanks,
+                                                  armed_missiles=missiles)
+                        report["nuclear_crowd"] = missiles > 0
+                    elif args.extreme_crowd:
                         report["extreme_crowd"] = dict(infantry=1008, tanks=16, armed_missiles=3)
                     report["meadow"] = args.meadow
                     if args.town_strike:
                         report["town_strike"] = True
                     if args.shore_strike:
                         report["shore_strike"] = True
-                    report["nuclear_crowd"] = args.nuclear_crowd or args.extreme_crowd
+                    if not args.workload:
+                        report["nuclear_crowd"] = args.nuclear_crowd or args.extreme_crowd
                 report["blades_disabled_requested"] = args.no_blades
                 if args.pan:
                     warning = check_drag_motion(report["displayed_camera_motion"], args.require_worker)
@@ -979,7 +1004,7 @@ def compare_builds(args):
     }
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--require-visible", action="store_true",
@@ -1017,6 +1042,8 @@ def main():
     parser.add_argument("--crowd", action="store_true",
                         help="Order two opposing 64-unit formations after the skirmish warmup")
     parser.add_argument("--direct", action="store_true", help="Queue the skirmish at startup and skip the animated shell and lobby")
+    parser.add_argument("--workload", choices=WORKLOADS,
+                        help="4K stress scene with 10k idle troops, 2k movers, 1k combatants, ten strikes or a forest strike")
     parser.add_argument("--extreme-crowd", action="store_true",
                         help="1,008 infantry, 16 tanks and three simultaneous neutron missiles. Defaults to direct Heartland Shield at 4K.")
     parser.add_argument("--town-strike", action="store_true",
@@ -1040,8 +1067,12 @@ def main():
                         help="number of isolated benchmark runs to execute (default 1)")
     parser.add_argument("--verify-digest", action="store_true",
                         help="fail loudly if repeated runs diverge in crowd_digest at any matched logic tick")
-    args = parser.parse_args()
-    direct_fixture = args.extreme_crowd or args.shore_strike or args.town_strike
+    args = parser.parse_args(argv)
+    if args.workload:
+        if args.extreme_crowd or args.shore_strike or args.town_strike:
+            parser.error("choose one crowd fixture")
+        args.extreme_crowd = args.workload != "forest"
+    direct_fixture = args.extreme_crowd or args.shore_strike or args.town_strike or bool(args.workload)
     if args.limit is None:
         args.limit = 120 if direct_fixture else 60
     if args.warmup is None:
@@ -1049,7 +1080,7 @@ def main():
     if direct_fixture:
         if args.meadow or args.crowd or args.nuclear_crowd or sum((args.shore_strike, args.town_strike, args.extreme_crowd)) > 1:
             parser.error("choose one crowd fixture")
-        args.nuclear_crowd = args.shore_strike or args.town_strike
+        args.nuclear_crowd = args.shore_strike or args.town_strike or args.workload == "forest"
         args.scene = args.scene or "Heartland Shield"
         args.direct = args.crowd = args.crowd_4k = True
     if args.direct and not args.scene:
@@ -1084,27 +1115,34 @@ def main():
     if args.baseline:
         if not args.crowd or not args.end_tick or args.capture:
             parser.error("--baseline needs a crowd scenario and --end-tick, without --capture")
-        print(json.dumps(compare_builds(args), indent=2))
-        return
+    return args
+
+
+def measure(args):
+    if args.baseline:
+        return compare_builds(args)
     if args.repeats == 1:
         report = run_once(args)
         if args.verify_digest:
             verify_digests([report], require_match=True)
-        print(json.dumps(report, indent=2))
-        return
+        return report
     runs = [run_once(args) for _ in range(args.repeats)]
     digest_verification = verify_digests(runs, require_match=args.verify_digest)
     summary = summarize_runs(runs)
     budget_table = build_budget_table(summary)
     print(format_summary(args.repeats, summary, budget_table, digest_verification), file=sys.stderr)
-    print(json.dumps({
+    return {
         "repeats": args.repeats,
         "budget_120fps_ms": round(BUDGET_120FPS_MS, 3),
         "digest_verification": digest_verification,
         "summary": summary,
         "budget_table": budget_table,
         "runs": runs,
-    }, indent=2))
+    }
+
+
+def main():
+    print(json.dumps(measure(parse_args()), indent=2))
 
 
 if __name__ == "__main__":

@@ -15,6 +15,10 @@ use std::collections::HashSet;
 use std::sync::{Arc, Weak};
 
 pub trait RosterEntry {
+    /// Pure per-object scheduling facts. Re-evaluated on the first query
+    /// after a mutable loan. Never include the clock or another object's state.
+    fn roster_activity(&self) -> u64 { 0 }
+
     fn roster_identity(&self) -> ObjectIdentity<'_>;
 }
 
@@ -75,6 +79,65 @@ impl CleanupStreamFlight {
 /// into a single array load with zero hashing; IDs >= 8192 fall back to `id_to_slot`.
 const DENSE_ID_LIMIT: usize = 8192;
 
+/// A block of object membership can be skipped as a unit. Constructor
+/// lookup alone never schedules a callback. Registration is the commit point.
+#[derive(Debug, Default)]
+struct ActivityBlock {
+    registered: u64,
+    touched: u64,
+    union: u64,
+}
+
+#[derive(Debug, Default)]
+struct Activity {
+    blocks: Vec<ActivityBlock>,
+    masks: Vec<u64>,
+}
+
+impl Activity {
+    fn register(&mut self, slot: usize) {
+        if slot >= self.masks.len() {
+            self.masks.resize(slot + 1, 0);
+            self.blocks.resize_with(slot / 64 + 1, ActivityBlock::default);
+        }
+        let bit = 1 << (slot % 64);
+        let block = &mut self.blocks[slot / 64];
+        block.registered |= bit;
+        block.touched |= bit;
+    }
+
+    #[inline]
+    fn touch(&mut self, slot: usize) {
+        // Unfinished constructors can be loaned before registration.
+        if let Some(block) = self.blocks.get_mut(slot / 64) {
+            block.touched |= 1 << (slot % 64);
+        }
+    }
+
+    fn touch_all(&mut self) {
+        for block in &mut self.blocks {
+            block.touched = block.registered;
+        }
+    }
+
+    fn retire(&mut self, slot: usize) {
+        if let Some(block) = self.blocks.get_mut(slot / 64) {
+            let bit = 1 << (slot % 64);
+            block.registered &= !bit;
+            block.touched |= bit;
+            if let Some(mask) = self.masks.get_mut(slot) {
+                *mask = 0;
+            }
+        }
+    }
+
+    #[inline]
+    fn possible(&self, slot: usize, wanted: u64) -> bool {
+        self.masks[slot] & wanted != 0
+            || self.blocks[slot / 64].touched & (1 << (slot % 64)) != 0
+    }
+}
+
 /// Stable per-match allocations with separate ID lookup and linked visitation.
 #[derive(Debug)]
 pub struct ObjectRoster<T> {
@@ -83,6 +146,11 @@ pub struct ObjectRoster<T> {
     // addresses and O(1) ID lookup via `dense_id_to_slot` / `id_to_slot`.
     slots: Vec<Option<(ObjectId, Box<T>)>>,
     hot: ObjectHotTable,
+    activity: Activity,
+    // Simulation iterates in C++ registration order. Presentation has a
+    // different stable order, updated only on membership changes.
+    by_id: Vec<(ObjectId, usize, u64)>,
+    registration_serial: u64,
     free_slots: Vec<usize>,
     /// `slot + 1` indexed by `id.0 as usize` for `id.0 < DENSE_ID_LIMIT`; `0` = absent.
     dense_id_to_slot: Vec<u32>,
@@ -136,6 +204,9 @@ impl<T> Default for ObjectRoster<T> {
         Self {
             slots: Vec::new(),
             hot: ObjectHotTable::default(),
+            activity: Activity::default(),
+            by_id: Vec::new(),
+            registration_serial: 0,
             free_slots: Vec::new(),
             dense_id_to_slot: Vec::new(),
             id_to_slot: FxHashMap::default(),
@@ -351,12 +422,54 @@ impl<T: RosterEntry> ObjectRoster<T> {
     #[inline]
     pub fn for_each_registered_entry_mut(&mut self, mut visit: impl FnMut(ObjectId, &mut T)) {
         self.mark_objects_mutably_accessed();
+        self.activity.touch_all();
         for &slot in &self.registration_slots {
             let Some((id, object)) = self.slots[slot].as_mut() else {
                 panic!("registered Object exists");
             };
             visit(*id, object.as_mut());
         }
+    }
+
+    /// Only read object data for slots written since the previous query.
+    /// Reducing the small mask array also handles bits losing their last owner.
+    pub fn active_mask(&mut self) -> u64 {
+        let mut union = 0;
+        for (i, block) in self.activity.blocks.iter_mut().enumerate() {
+            if block.touched != 0 {
+                let start = i * 64;
+                let mut todo = block.touched & block.registered;
+                while todo != 0 {
+                    let slot = start + todo.trailing_zeros() as usize;
+                    todo &= todo - 1;
+                    let (_, obj) = self.slots[slot].as_ref().expect("registered activity row");
+                    self.activity.masks[slot] = obj.roster_activity();
+                }
+                block.union = self.activity.masks[start..].iter().take(64).fold(0, |a, b| a | b);
+                block.touched = 0;
+            }
+            union |= block.union;
+        }
+        union
+    }
+
+    /// Unknown rows are always visited, including changes within this tick.
+    pub fn candidates(&self, wanted: u64) -> impl Iterator<Item = (&ObjectId, &T)> {
+        self.registration_slots.iter().filter_map(move |&slot| {
+            if wanted != 0 && !self.activity.possible(slot, wanted) {
+                return None;
+            }
+            let (id, obj) = self.slots[slot].as_ref()?;
+            Some((id, obj.as_ref()))
+        })
+    }
+
+    /// The serial lets small overlays recover newest-first registration
+    /// order without sorting or indexing the entire draw roster every tick.
+    pub fn in_id_order(&self) -> impl ExactSizeIterator<Item = (u64, &T)> {
+        self.by_id.iter().map(|&(_, slot, serial)| {
+            (serial, self.slots[slot].as_ref().expect("registered presentation row").1.as_ref())
+        })
     }
 
     /// IDs in C++ `getFirstObject` / `getNextObject` order.
@@ -397,6 +510,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.point_defense_states.remove(&id);
         self.laser_beams.remove(&id);
         if let Some(slot) = self.slot_for_id(&id) {
+            self.activity.touch(slot);
             let previous = self.slots[slot].replace((id, Box::new(object)));
             self.hot.remove_slot(slot);
             self.hot.sync_slot(slot, id, ObjectHotSnapshot::default());
@@ -410,6 +524,10 @@ impl<T: RosterEntry> ObjectRoster<T> {
     }
 
     fn prepend_registered(&mut self, id: ObjectId, slot: usize) {
+        self.activity.register(slot);
+        let index = self.by_id.partition_point(|(key, _, _)| key.0 < id.0);
+        self.registration_serial += 1;
+        self.by_id.insert(index, (id, slot, self.registration_serial));
         self.registration_order.insert(0, id);
         self.registration_slots.insert(0, slot);
         self.registration_positions = None;
@@ -439,6 +557,9 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.laser_beams.remove(id);
         self.mark_objects_mutably_accessed();
         if let Some(pos) = self.registration_order.iter().position(|existing| existing == id) {
+            self.activity.retire(slot);
+            let row = self.by_id.partition_point(|(key, _, _)| key.0 < id.0);
+            self.by_id.remove(row);
             self.registration_order.remove(pos);
             self.registration_slots.remove(pos);
             self.registration_positions = None;
@@ -449,6 +570,9 @@ impl<T: RosterEntry> ObjectRoster<T> {
     pub fn clear(&mut self) {
         self.mark_objects_mutably_accessed();
         self.slots.clear();
+        self.activity = Activity::default();
+        self.by_id.clear();
+        self.registration_serial = 0;
         self.hot.clear();
         self.free_slots.clear();
         self.dense_id_to_slot.clear();
@@ -558,6 +682,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.mark_objects_mutably_accessed();
         let &slot = self.id_to_slot.get(&id)?;
         let flight = self.neutron_missile_flights.get_mut(&id)?;
+        self.activity.touch(slot);
         Some((
             self.slots[slot].as_mut()?.1.as_mut(),
             flight,
@@ -822,6 +947,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
     pub fn get_mut(&mut self, id: &ObjectId) -> Option<&mut T> {
         self.mark_objects_mutably_accessed();
         let slot = self.slot_for_id(id)?;
+        self.activity.touch(slot);
         self.slots[slot].as_mut().map(|(_, object)| object.as_mut())
     }
 
@@ -852,6 +978,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         let mut len = 0usize;
         for (out_idx, key) in keys.iter().enumerate() {
             if let Some(slot) = self.slot_for_id(key) {
+                self.activity.touch(slot);
                 present[len] = (slot, out_idx);
                 len += 1;
             }
@@ -979,6 +1106,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         let mut rows: Vec<_> = std::iter::repeat_with(|| None)
             .take(self.registration_order.len())
             .collect();
+        self.activity.touch_all();
         for entry in self.slots.iter_mut().flatten() {
             let (id, object) = entry;
             if let Some(&index) = order.get(id) {
@@ -1069,6 +1197,8 @@ mod tests {
     }
 
     impl RosterEntry for Entry {
+        fn roster_activity(&self) -> u64 { self.hits as u64 }
+
         fn roster_identity(&self) -> ObjectIdentity<'_> {
             ObjectIdentity {
                 id: self.id,
@@ -1076,6 +1206,36 @@ mod tests {
                 token: &self.token,
             }
         }
+    }
+
+    #[test]
+    fn scheduling_tracks_disjoint_loans_reuse_and_registration_across_blocks() {
+        let mut store = ObjectRoster::new();
+        for i in (1..=140).rev() {
+            store.admit(ObjectId(i), Entry::new(ObjectId(i)));
+        }
+        assert_eq!(store.active_mask(), 0);
+        assert_eq!(store.candidates(1).count(), 0);
+        let [Some(left), Some(right)] = store.get_disjoint_mut([&ObjectId(1), &ObjectId(139)]) else { panic!() };
+        left.hits = 4;
+        right.hits = 1;
+        assert_eq!(store.candidates(1).count(), 2);
+        assert_eq!(store.active_mask(), 5);
+        assert_eq!(store.candidates(1).count(), 1);
+        store.remove_owned(&ObjectId(139));
+        store.admit(ObjectId(9000), Entry::new(ObjectId(9000)));
+        assert_eq!(store.active_mask(), 4);
+        store[&ObjectId(1)].hits = 0;
+        assert_eq!(store.active_mask(), 0);
+        store.registered_values_mut().next().unwrap().hits = 8;
+        assert_eq!(store.active_mask(), 8);
+        store.for_each_registered_mut(|obj| obj.hits = 0);
+        assert_eq!(store.active_mask(), 0);
+        assert!(store.in_id_order().map(|(_, v)| v.id.0).is_sorted());
+        assert_eq!(store.registered_values().next().unwrap().id, ObjectId(9000));
+        store.clear();
+        assert_eq!(store.active_mask(), 0);
+        assert_eq!(store.in_id_order().len(), 0);
     }
 
     #[test]

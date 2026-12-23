@@ -158,6 +158,17 @@ impl AudioManager {
         self.music_track_completed_selected(track_name, number_of_times, None)
     }
 
+    /// A script can see additional handles held by ambient drawables and
+    /// menus. Do not enumerate those owners unless a matching track exists
+    /// outside its direct receipts. This check never polls the playback hook.
+    pub fn has_other_music_handle(&self, track: &str, owned: &[AudioHandle]) -> bool {
+        self.active_audio_events.values().any(|event| {
+            event.get_event_name() == track
+                && event.get_audio_event_info().is_some_and(|info| info.sound_type == AudioType::Music)
+                && !owned.contains(&event.get_playing_handle())
+        })
+    }
+
     /// The same source music-loop observation, restricted to the receiving session's receipts.
     pub fn has_owned_music_track_completed(
         &self,
@@ -175,8 +186,8 @@ impl AudioManager {
         receipts: Option<&[AudioHandle]>,
     ) -> Bool {
         self.active_audio_events.values().any(|event| {
-            receipts.is_none_or(|owned| owned.contains(&event.get_playing_handle()))
-                && event.get_event_name() == track_name
+            event.get_event_name() == track_name
+                && receipts.is_none_or(|owned| owned.contains(&event.get_playing_handle()))
                 && event
                     .get_audio_event_info()
                     .is_some_and(|info| info.sound_type == AudioType::Music)

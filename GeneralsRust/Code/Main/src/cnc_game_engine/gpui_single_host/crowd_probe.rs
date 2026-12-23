@@ -245,6 +245,7 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str) -> String {
     if std::env::var_os("GENERALS_CROWD_PROBE").is_none() {
         return "crowd_probe_disabled".into();
     }
+    let workload = std::env::var("GENERALS_CROWD_WORKLOAD").unwrap_or_default();
     let extreme = command == "probe_extreme_crowd";
     let nuclear = extreme || command == "probe_nuclear_crowd";
     use crate::game_logic::Team;
@@ -276,6 +277,33 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str) -> String {
         // The initial camera usually points at the command center itself.
         let grid = &world.pathfinding_system.grid;
         let origin = world.session_view.target;
+        if workload == "idle" {
+            // Populate real free cells, with no movement orders or synthetic
+            // sleep flags. Failure to admit every unit invalidates the sample.
+            let mut sites = Vec::with_capacity(10_000);
+            'rows: for y in 0..grid.height() {
+                for x in 0..grid.width() {
+                    let cell = crate::game_logic::pathfinding::GridPos::new(x, y);
+                    if !grid.in_logical_extent(cell) || grid.is_blocked(cell)
+                        || grid.cell_type(cell) != generals_sim::pathfinding::PathfindCellType::Clear
+                    {
+                        continue;
+                    }
+                    let mut at = grid.origin() + glam::Vec3::new(x as f32 + 0.5, 0., y as f32 + 0.5) * grid.grid_size();
+                    at.y = world.raw_terrain_ground_height_at(at);
+                    sites.push(at);
+                    if sites.len() == 10_000 { break 'rows; }
+                }
+            }
+            for &at in &sites {
+                if !matches!(world.create_object_for_player_with_effects_checked(
+                    "AmericaInfantryRanger", player, at, None, effects,
+                ), Ok(Some(_))) {
+                    return "crowd_rejected_idle_unit".into();
+                }
+            }
+            return format!("crowd_ready:{}:0:idle", sites.len());
+        }
         let reach: i32 = if extreme { 40 } else { 10 };
         let mut sites = (-reach..=reach)
             .flat_map(|x| (-reach..=reach).map(move |z| (x, z)))
@@ -322,7 +350,11 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str) -> String {
         }
         // Per army, 28 × 18 infantry and two four-tank flanks. Keep the
         // original fixtures' spacing, order and RNG consumption unchanged.
-        let (rows, columns, ranks, front, dx, dz, lane) = if extreme {
+        let (rows, columns, ranks, front, dx, dz, lane) = if workload == "march" {
+            (50, 20, 0, 42., 8., 6., 0.)
+        } else if workload == "battle" {
+            (25, 20, 0, 42., 8., 9., 0.)
+        } else if extreme {
             (28, 18, 4, 54., 8., 9., 146.)
         } else if nuclear {
             (16, 8, 3, 66., 12., 14., 133.)
@@ -331,7 +363,8 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str) -> String {
         };
         let mut units = Vec::with_capacity(2 * (rows * columns + 2 * ranks));
         let mut launches = 0;
-        for (owner, side) in [(player, -1.), (enemy, 1.)] {
+        let second_owner = if workload == "march" { player } else { enemy };
+        for (owner, side) in [(player, -1.), (second_owner, 1.)] {
             for row in 0..rows {
                 for column in 0..columns {
                     let mut at = center
@@ -383,16 +416,48 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str) -> String {
                         goal.y = world.raw_terrain_ground_height_at(goal);
                         units.push((id, goal));
                         let fire = if extreme { rank < 3 } else { rank == 2 };
-                        if owner == player && fire && flank < 0. {
+                        let launch = if workload == "chain" {
+                            rank < if owner == player { 3 } else { 2 }
+                        } else {
+                            owner == player && fire && flank < 0.
+                        };
+                        if launch {
                             let mut target = center;
                             if extreme {
                                 target.z += (rank as f32 - 1.) * 94.;
                                 target.x += [42., 0., -42.][rank];
+                                if workload == "chain" {
+                                    target.z += flank * 19.;
+                                    target.x += side * 25.;
+                                }
                                 target.y = world.raw_terrain_ground_height_at(target);
                             }
                             // Optional shoreline replay. Keep the formations on clear
                             // ground and aim the single strike at nearby exposed water.
-                            if !extreme && std::env::var_os("GENERALS_SHORE_PROBE").is_some() {
+                            if workload == "forest" {
+                                #[cfg(feature = "game_client")]
+                                {
+                                    // Pick the densest grove, breaking ties in stable map order.
+                                    let Some(stand) = effects.terrain.as_deref_mut().and_then(|t| t.simulation_trees()) else {
+                                        return "crowd_no_tree_stand".into();
+                                    };
+                                    let mut groves = std::collections::BTreeMap::new();
+                                    for tree in stand.trees() {
+                                        let p = tree.location;
+                                        let key = ((p.x / 80.).floor() as i32, (p.y / 80.).floor() as i32);
+                                        let group = groves.entry(key).or_insert((0u32, glam::Vec3::ZERO));
+                                        group.0 += 1;
+                                        group.1 += glam::Vec3::new(p.x, p.z, p.y);
+                                    }
+                                    let Some((count, sum)) = groves.into_values().max_by_key(|g| g.0) else {
+                                        return "crowd_no_forest".into();
+                                    };
+                                    target = sum / count as f32;
+                                    target.y = world.raw_terrain_ground_height_at(target);
+                                }
+                                #[cfg(not(feature = "game_client"))]
+                                return "crowd_no_tree_stand".into();
+                            } else if !extreme && std::env::var_os("GENERALS_SHORE_PROBE").is_some() {
                                 let shore = (1..=180).find_map(|r| (0..128).find_map(|i| {
                                     let dir = glam::Vec2::from_angle(i as f32 * std::f32::consts::TAU / 128.);
                                     let p = center + glam::Vec3::new(dir.x, 0., dir.y) * (r as f32 * 10.);
@@ -453,7 +518,13 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str) -> String {
                 }
             }
         }
-        if extreme && launches != 3 { return format!("crowd_incomplete_strikes:{launches}"); }
+        let expected = match workload.as_str() {
+            "chain" => 10,
+            "march" | "battle" => 0,
+            _ if extreme => 3,
+            _ => usize::from(nuclear),
+        };
+        if launches != expected { return format!("crowd_incomplete_strikes:{launches}"); }
         let ordered = units
             .iter()
             .filter(|&&(id, goal)| {
@@ -462,7 +533,12 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str) -> String {
                     .unwrap_or(false)
             })
             .count();
-        format!("crowd_ready:{}:{ordered}", units.len())
+        let mut result = format!("crowd_ready:{}:{ordered}", units.len());
+        if !workload.is_empty() {
+            result.push(':');
+            result.push_str(&workload);
+        }
+        result
     });
     if result.starts_with("crowd_ready:") && engine.set_native_camera_transform().is_err() {
         return "crowd_camera_error".into();

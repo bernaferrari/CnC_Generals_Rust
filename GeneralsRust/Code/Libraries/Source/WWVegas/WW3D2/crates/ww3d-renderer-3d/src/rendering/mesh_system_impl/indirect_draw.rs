@@ -199,40 +199,54 @@ fn sync_instances<T: bytemuck::Pod>(
     inputs: &[T],
     mut write: impl FnMut(usize, &[T]),
 ) {
-    // Skip clean pages with a bulk byte comparison. Trim the dirty edges so
-    // two distant moving units need only two records, even in a large scene.
+    // Keep the seven largest clean gaps, not just the first seven. A burst
+    // of motion near the front must not cause a whole static town to upload
+    // when one more soldier moves at the other end of the buffer.
     const PAGE: usize = 32;
     const MAX_WRITES: usize = 8;
     let mut runs = [const { 0..0 }; MAX_WRITES];
     let mut count = 0;
     for (page, rows) in inputs.chunks(PAGE).enumerate() {
-        let start = page * PAGE;
-        let end = start + rows.len();
+        let mut start = page * PAGE;
+        let mut end = start + rows.len();
         if resident.get(start..end).is_some_and(|old| {
             bytemuck::cast_slice::<_, u8>(old) == bytemuck::cast_slice::<_, u8>(rows)
         }) {
             continue;
         }
-        // Bound queue staging overhead in fragmented or fully animated scenes.
-        if count > 0 && (count == MAX_WRITES || runs[count - 1].end == start) {
-            runs[count - 1].end = end;
-        } else {
-            runs[count] = start..end;
-            count += 1;
-        }
-    }
-    for mut run in runs.into_iter().take(count) {
         let matches = |i: usize| {
-            resident
-                .get(i)
-                .is_some_and(|old| bytemuck::bytes_of(old) == bytemuck::bytes_of(&inputs[i]))
+            resident.get(i).is_some_and(|old| bytemuck::bytes_of(old) == bytemuck::bytes_of(&inputs[i]))
         };
-        while matches(run.start) {
-            run.start += 1;
+        while matches(start) { start += 1; }
+        while matches(end - 1) { end -= 1; }
+
+        // Absorb tiny gaps rather than allocating another staging area.
+        if count > 0 && start - runs[count - 1].end <= 2 {
+            runs[count - 1].end = end;
+            continue;
         }
-        while matches(run.end - 1) {
-            run.end -= 1;
+        if count == MAX_WRITES {
+            let mut join = count - 1;
+            let mut shortest = start - runs[join].end;
+            for i in 0..count - 1 {
+                let gap = runs[i + 1].start - runs[i].end;
+                if gap < shortest {
+                    shortest = gap;
+                    join = i;
+                }
+            }
+            if join == count - 1 {
+                runs[join].end = end;
+                continue;
+            }
+            runs[join].end = runs[join + 1].end;
+            runs[join + 1..].rotate_left(1);
+            count -= 1;
         }
+        runs[count] = start..end;
+        count += 1;
+    }
+    for run in runs.into_iter().take(count) {
         write(run.start, &inputs[run.clone()]);
         if run.end > resident.len() {
             resident.truncate(run.start);
@@ -241,6 +255,21 @@ fn sync_instances<T: bytemuck::Pod>(
             resident[run.clone()].copy_from_slice(&inputs[run]);
         }
     }
+}
+
+#[test]
+fn fragmented_motion_leaves_distant_static_instances_on_device() {
+    let mut resident = vec![0u32; 16_384];
+    let mut next = resident.clone();
+    for i in (0..512).step_by(64).chain([16_383]) {
+        next[i] = 1;
+    }
+    let mut uploads = Vec::new();
+    sync_instances(&mut resident, &next, |start, rows| uploads.push(start..start + rows.len()));
+    assert_eq!(resident, next);
+    assert_eq!(uploads.len(), 8);
+    assert_eq!(uploads.last(), Some(&(16_383..16_384)));
+    assert_eq!(uploads.iter().map(|r| r.len()).sum::<usize>(), 72);
 }
 
 #[test]

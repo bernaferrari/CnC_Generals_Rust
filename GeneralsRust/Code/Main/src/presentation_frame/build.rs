@@ -615,7 +615,7 @@ impl PresentationFrame {
         // One borrow freezes all shroud facts, then releases the manager before
         // gameplay queries. The vectors use the same unchanged object traversal;
         // rendering consumes values without locks or ambient world selection.
-        let (fow_grid, mut frozen_object_shrouds) = {
+        let (fow_grid, frozen_object_shrouds) = {
             let mut manager = logic.world_services.shroud().lock().ok();
             let grid = FOWRenderingBridge::snapshot_cached_terrain_grid(
                 manager.as_deref_mut(),
@@ -625,7 +625,7 @@ impl PresentationFrame {
             let facts = ObjectShroudFrame::new(manager.as_deref(), local_player_id);
             let visibility_active = facts.visibility_active();
             let mut objects = Vec::with_capacity(registered_len);
-            for obj in logic.host_objects().registered_values() {
+            for (serial, obj) in logic.host_objects().presentation_order() {
                 let status = &obj.status;
                 if status.disabled_underpowered
                     && !(status.under_construction
@@ -651,14 +651,14 @@ impl PresentationFrame {
                     && !hidden_superweapon_objects.contains(&obj.id)
                     && (obj.is_kind_of(KindOf::Structure) || obj.is_kind_of(KindOf::FSSuperweapon))
                 {
-                    superweapon_candidates.push(obj.id);
+                    superweapon_candidates.push((serial, obj.id));
                 }
                 if obj.emoticon_frames_left > 0
                     && !obj.emoticon_name.is_empty()
                     && !status.destroyed
                     && obj.is_alive()
                 {
-                    emoticon_candidates.push(obj.id);
+                    emoticon_candidates.push((serial, obj.id));
                 }
                 if obj.retired_blast_shell() || projectile_draw_ids.contains(&obj.id) {
                     continue;
@@ -709,9 +709,10 @@ impl PresentationFrame {
             }
             (grid, objects)
         };
-        // Sort the borrowed inputs once before constructing either output roster.
-        // The stable order remains ObjectId, including ties in diagnostic fixtures.
-        frozen_object_shrouds.sort_by_key(|(object, _, _, _)| object.id.0);
+        // Objects are already in presentation order. Only these sparse HUD
+        // queues require the original newest-first linked-list order.
+        superweapon_candidates.sort_unstable_by_key(|row| std::cmp::Reverse(row.0));
+        emoticon_candidates.sort_unstable_by_key(|row| std::cmp::Reverse(row.0));
         // Sample terrain heights under one read lock and release it before SurfaceContact::at.
         let ground_heights: Vec<(f32, bool)> = {
             let terrain = crate::read_or_recover(logic.world_services.terrain());
@@ -2694,7 +2695,7 @@ impl PresentationFrame {
 
             let mut modules_by_owner: FxHashMap<u32, Vec<_>> = FxHashMap::default();
             let mut owner_by_team = FxHashMap::default();
-            for obj_id in superweapon_candidates {
+            for (_, obj_id) in superweapon_candidates {
                 let Some(obj) = logic.host_object(obj_id) else {
                     continue;
                 };
@@ -3044,7 +3045,7 @@ impl PresentationFrame {
         // InGameUI floating text + MoneyPickUp Anim2D residual: freeze host registries.
         let mut floating_texts = collect_presentation_floating_texts(logic);
         // Wave 514: active host emoticons → floating-text residual (presentation-only).
-        for obj_id in emoticon_candidates {
+        for (_, obj_id) in emoticon_candidates {
             let Some(obj) = logic.host_object(obj_id) else {
                 continue;
             };

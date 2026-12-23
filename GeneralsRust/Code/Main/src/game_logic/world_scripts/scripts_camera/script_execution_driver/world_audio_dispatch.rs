@@ -20,7 +20,13 @@ impl HostScriptExecutionDriver<'_> {
         track: &str,
         number_of_times: i32,
     ) -> Option<generals_sim::GameLogicResult<bool>> {
-        let extra_handles = self.owned_audio_extra_receipts();
+        let extra_handles = if self.ui.audio.as_deref()
+            .is_some_and(|audio| audio.needs_external_music_receipts(track))
+        {
+            self.owned_audio_extra_receipts()
+        } else {
+            Vec::new()
+        };
         Some(match self.ui.audio.as_deref_mut() {
             Some(audio) => audio
                 .music_track_completed(track, number_of_times, &extra_handles)

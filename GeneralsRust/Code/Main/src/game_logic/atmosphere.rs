@@ -46,6 +46,25 @@ impl Wake {
     }
 }
 
+/// Terrain transport and atmospheric exchange run consecutively with no
+/// object callbacks in between. Their shared geometry expires at this boundary.
+pub(super) struct AirScene {
+    pub(super) obstacles: super::StructureAirCache,
+    pub(super) wakes: Vec<Wake>,
+}
+
+impl GameLogic {
+    pub(super) fn sample_air_scene(&self, include_aircraft: bool) -> AirScene {
+        let mut wakes = Vec::new();
+        let obstacles = self.collect_air_geometry(include_aircraft, |obj| {
+            if let Some(wake) = Wake::of(obj) {
+                wakes.push(wake);
+            }
+        });
+        AirScene { obstacles, wakes }
+    }
+}
+
 /// A contact is frozen during the existing physics pass. Both arms of a
 /// wake spend one withdrawal from the water under the hull.
 pub(super) struct Spray {
@@ -143,7 +162,14 @@ impl GameLogic {
         })
     }
 
+    #[cfg(test)]
     pub(super) fn advance_atmosphere(&mut self, frame: u32, rain: f32) {
+        self.exchange_atmosphere(frame, rain, None);
+    }
+
+    pub(in crate::game_logic) fn exchange_atmosphere(
+        &mut self, frame: u32, rain: f32, surface_scene: Option<AirScene>,
+    ) {
         if self.atmosphere.is_empty() {
             return;
         }
@@ -159,15 +185,12 @@ impl GameLogic {
                 ObjectId(wave.owner),
             )
         });
-        // A large detonation in a crowd touches the same partition cells
-        // repeatedly. Walk the roster once, and test only powered aircraft.
-        let wakes = (air.parcels().len() > 8).then(|| {
-            self.objects
-                .registered_values()
-                .filter_map(Wake::of)
-                .collect::<Vec<_>>()
-        });
-        let air_cache = self.build_structure_air_cache();
+        // Small wisps use the existing local lookup. Large clouds and the
+        // surface solver share one registration-ordered set of aircraft.
+        let use_wakes = air.parcels().len() > 8;
+        let scene = surface_scene.unwrap_or_else(|| self.sample_air_scene(use_wakes));
+        let air_cache = &scene.obstacles;
+        let wakes = use_wakes.then_some(&scene.wakes);
         let fetch = wind.normalize_or_zero() * 24.;
         let mut droplets = Vec::new();
         air.exchange(

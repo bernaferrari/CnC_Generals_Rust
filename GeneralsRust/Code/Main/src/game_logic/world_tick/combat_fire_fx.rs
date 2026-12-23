@@ -99,7 +99,14 @@ impl GameLogic {
         let mut shroud_guard = None;
         let definitions = self.receiving_object_definitions.as_ref();
         let mut selections = crate::assets::ParticleSelections::default();
-        for (&id, obj) in self.objects.registered() {
+        // Existing emitters must receive their final stop even after losing
+        // the last eligible state. Unknown or freshly changed rows always run.
+        let wanted = if receiving_active && bone_systems.is_empty() {
+            Self::STATE_PARTICLES
+        } else {
+            0
+        };
+        for (&id, obj) in self.objects.candidates(wanted) {
             if receiving_active
                 && obj.thing().template.receiving_object_definition.is_some()
                 && (!obj.thing().template.has_particle_sys_bones

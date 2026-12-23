@@ -320,23 +320,20 @@ impl GameLogic {
         (incident, wet.clamp(0., 1.), direction)
     }
 
-    pub(super) fn advance_landscape(&mut self, frame: u32, rain: f32) {
+    pub(super) fn advance_landscape(&mut self, frame: u32, rain: f32) -> Option<super::atmosphere::AirScene> {
         if !frame.is_multiple_of(3)
             || (self.landscape.transport.patches().is_empty()
                 && !self.landscape.ground.needs_step(rain))
         {
-            return;
+            return None;
         }
         let wind = self.prevailing_wind(frame);
         let mut work = std::mem::take(&mut self.surface_work);
         let mut land = std::mem::take(&mut self.landscape);
         // Evaluate each wake once per occupied surface, never per fragment.
         // Do this before borrowing terrain: wake visibility also queries floors.
-        let wakes: Vec<_> = self
-            .objects
-            .registered_values()
-            .filter_map(super::atmosphere::Wake::of)
-            .collect();
+        let scene = self.sample_air_scene(true);
+        let wakes = &scene.wakes;
         if !wakes.is_empty() || !self.atmosphere.fronts().is_empty() {
             // Ground is already canonical and unique. Sort and deduplicate
             // only the small set of floating patches absent from that list.
@@ -399,7 +396,7 @@ impl GameLogic {
         let terrain = crate::read_or_recover(self.world_services.terrain());
         let map = terrain.geometry();
         let (lo, hi) = self.world_bounds();
-        let air_cache = self.build_structure_air_cache();
+        let air_cache = &scene.obstacles;
         let open = |a: Vec3, b: Vec3| {
             self.transmission_over_ground(map, a, b, 0.) > 0.45
                 && air_cache.airflow_clear(&self.partition_manager, a, b, |_| true)
@@ -479,6 +476,7 @@ impl GameLogic {
         self.atmosphere = air;
         self.surface_work = work;
         self.landscape = land;
+        Some(scene)
     }
 
     /// A falling facade uses the same contact footprint and energy law as

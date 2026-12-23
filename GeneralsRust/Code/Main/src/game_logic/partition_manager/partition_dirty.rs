@@ -17,11 +17,17 @@ enum PendingBound {
 #[derive(Debug, Default)]
 pub(super) struct PendingCells {
     dense: Vec<PendingBound>,
+    dense_count: usize,
     sparse: super::FxHashSet<u32>,
 }
 
 impl PendingCells {
     const DENSE_LIMIT: u32 = 1 << 16;
+
+    #[inline]
+    pub(super) fn is_empty(&self) -> bool {
+        self.dense_count == 0 && self.sparse.is_empty()
+    }
 
     #[inline]
     fn bound(&self, id: u32) -> PendingBound {
@@ -73,11 +79,13 @@ impl PendingCells {
         if index >= self.dense.len() {
             self.dense.resize(index + 1, PendingBound::Clean);
         }
+        self.dense_count += usize::from(matches!(self.dense[index], PendingBound::Clean));
         self.dense[index] = PendingBound::Unknown;
     }
 
     fn remove(&mut self, id: u32) {
         if let Some(bound) = self.dense.get_mut(id as usize) {
+            self.dense_count -= usize::from(!matches!(bound, PendingBound::Clean));
             *bound = PendingBound::Clean;
         } else if id >= Self::DENSE_LIMIT {
             self.sparse.remove(&id);
@@ -85,6 +93,7 @@ impl PendingCells {
     }
 
     pub(super) fn clear(&mut self) {
+        self.dense_count = 0;
         self.dense.clear();
         self.sparse.clear();
     }
