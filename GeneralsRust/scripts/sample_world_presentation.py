@@ -862,8 +862,10 @@ def run_once(args):
                     if failure:
                         raise RuntimeError(f"Invalid frame timing after a render failure: {failure}")
                     if args.check_presentation:
+                        require_hud = args.drive and args.check_presentation == "full"
                         report["presentation"] = check_presentation(
-                            lines, args.warmup + args.settle_ticks, args.drive)
+                            lines, args.warmup + args.settle_ticks, require_hud)
+                        report["presentation"]["follow_hud_checked"] = require_hud
                     if args.gpu_timings:
                         report["gpu_pass_intervals"] = gpu_pass_summary(lines)
                     if args.gpu_timings and not report["gpu_pass_intervals"]:
@@ -1058,8 +1060,11 @@ def parse_args(argv=None):
                         help="in Lone Eagle, follow the starting mobile unit toward the map center")
     parser.add_argument("--memory", action="store_true",
                         help="sample game process RSS via ps every five seconds (macOS/Linux)")
-    parser.add_argument("--check-presentation", action="store_true",
-                        help="Check draw order. With --drive, also verify the modern dock, groups and shortcuts.")
+    check = parser.add_mutually_exclusive_group()
+    check.add_argument("--check-presentation", action="store_const", const="full",
+                       help="Check draw order. With --drive, also verify the modern dock, groups and shortcuts.")
+    check.add_argument("--check-scene-clock", dest="check_presentation", action="store_const", const="scene",
+                       help="Check scene draw order only. An occluded window may never paint the GPUI HUD.")
     parser.add_argument("--require-worker", action="store_true",
                         help="require the simulation worker to complete every measured tick")
     parser.add_argument("--capture", type=Path, help="save a new PNG after the timed interval")

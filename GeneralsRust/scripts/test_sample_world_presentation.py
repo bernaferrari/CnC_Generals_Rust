@@ -26,7 +26,7 @@ class BenchmarkSuiteTest(unittest.TestCase):
     def test_suite_keeps_presentation_checks_separate_from_paired_workloads(self):
         from benchmark_world import CROWDS, SCENES, scene_args
         options = Mock(binary=Path("/build"), baseline=Path("/old"), offscreen_comparison=True,
-                       repeats=2)
+                       repeats=2, check_scene_clock=False)
         self.assertEqual(len(set(SCENES)), 10)
         for name in SCENES:
             with self.subTest(name=name):
@@ -38,9 +38,13 @@ class BenchmarkSuiteTest(unittest.TestCase):
                     self.assertEqual((args.warmup + args.settle_ticks, args.end_tick), (30, 180))
                     self.assertEqual(args.baseline, options.baseline)
                 else:
-                    self.assertTrue(args.check_presentation)
+                    self.assertEqual(args.check_presentation, "full")
                     self.assertEqual(args.drive, name == "camera")
                     self.assertIsNone(args.baseline)
+        options.check_scene_clock = True
+        camera = scene_args("camera", options)
+        self.assertTrue(camera.drive)
+        self.assertEqual(camera.check_presentation, "scene")
 
     def test_rates_gate_independently_and_use_the_measured_output(self):
         from benchmark_world import losses

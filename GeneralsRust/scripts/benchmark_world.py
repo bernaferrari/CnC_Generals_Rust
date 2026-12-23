@@ -8,6 +8,8 @@ complete result, so a later failure leaves earlier measurements intact.
 
 Both builds must support the selected fixtures. The two Lone Eagle scenes
 check presentation order on the new build and have no paired speed gate.
+Use --check-scene-clock for unattended runs without visible GPUI draws.
+This omits the follow HUD check and marks it unchecked in the report.
 """
 import argparse
 import json
@@ -33,7 +35,8 @@ def scene_args(name, options):
             if options.offscreen_comparison:
                 args.append("--offscreen-comparison")
     else:
-        args += ["--lone-eagle", "--direct", "--check-presentation", "--warmup", "40",
+        check = "--check-scene-clock" if options.check_scene_clock else "--check-presentation"
+        args += ["--lone-eagle", "--direct", check, "--warmup", "40",
                  "--end-tick", "242"]
         if name == "camera":
             args.append("--drive")
@@ -57,6 +60,8 @@ def main():
     parser.add_argument("--scene", action="append", choices=SCENES, help="Repeat to select scenes")
     parser.add_argument("--repeats", type=int, default=2, help="Runs per crowd and build")
     parser.add_argument("--offscreen-comparison", action="store_true")
+    parser.add_argument("--check-scene-clock", action="store_true",
+                        help="Verify scene order only, omitting the visible camera HUD check")
     parser.add_argument("--max-loss", type=float, help="Maximum percent drop in either median rate")
     options = parser.parse_args()
     scenes = options.scene or SCENES
