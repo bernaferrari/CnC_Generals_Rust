@@ -377,6 +377,7 @@ impl MeshRenderManager {
         &mut self,
         opaque: &[Arc<MeshClass>],
         view_proj: &Mat4,
+        viewport: [f32; 4],
         encoder: &mut wgpu::CommandEncoder,
         has_ground: bool,
     ) {
@@ -384,7 +385,9 @@ impl MeshRenderManager {
         if std::env::var_os("GENERALS_NO_INDIRECT").is_some() {
             return;
         }
-        let mut plan = IndirectFramePlan::default();
+        let mut plan = IndirectFramePlan { viewport, ..Default::default() };
+        let supports_lod = self.gpu_device.wgpu_device().features()
+            .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE);
         let mut frame_lag = None;
         let mut skin_records = Vec::new();
         let mut pose_bounds = Vec::new();
@@ -438,6 +441,19 @@ impl MeshRenderManager {
                 base_vertex: 0,
                 first_instance: 0,
             });
+            // Two dense spans share the material, geometry binding and pose tail.
+            // Reserve a full run for each so no visibility prefix sum is needed.
+            let mut far_start = 0;
+            if supports_lod && let Some((first_index, index_count)) = prepared.distant_range {
+                far_start = run as u32;
+                plan.args.push(super::indirect_draw::DrawIndexedIndirectArgs {
+                    index_count,
+                    instance_count: 0,
+                    first_index,
+                    base_vertex: 0,
+                    first_instance: far_start,
+                });
+            }
             let indirect_byte_offset = batch_index as u64
                 * std::mem::size_of::<super::indirect_draw::DrawIndexedIndirectArgs>() as u64;
             let skinned = prepared.is_skinned;
@@ -475,25 +491,27 @@ impl MeshRenderManager {
                     world: world.to_cols_array_2d(),
                     normal_and_anim: normal.to_cols_array_2d(),
                     local_sphere,
-                    batch_meta: [batch_index, out_base, moving, 0],
+                    batch_meta: [batch_index, out_base, moving, far_start],
                 });
             }
             plan.by_first_mesh.insert(
                 Arc::as_ptr(&opaque[i]) as usize,
                 IndirectBatchDraw {
                     indirect_byte_offset,
+                    split_lod: far_start != 0,
                     out_base_mat4: out_base,
                     input_count: run as u32,
                     skinned,
                     bone_count: bone_count as u16,
                 },
             );
-            out_base += 2 * run as u32;
+            out_base += 2 * (run as u32 + far_start);
             i += run;
         }
         if plan.inputs.is_empty() {
             return;
         }
+        plan.header_matrices = out_base as usize;
         if !plan.palettes.is_empty() {
             let matrices = out_base as usize + plan.palettes.len();
             let limit = self.gpu_device.wgpu_device().limits().max_storage_buffer_binding_size as usize;
@@ -526,9 +544,7 @@ impl MeshRenderManager {
             indirect.record_cull_pass(
                 &self.gpu_device,
                 encoder,
-                &plan.inputs,
-                &plan.palettes,
-                &plan.args,
+                &plan,
                 view_proj,
                 lag,
                 None,
@@ -554,21 +570,13 @@ impl MeshRenderManager {
                     .contains(wgpu::TextureUsages::TEXTURE_BINDING)
                 && texture.format().has_depth_aspect()
         });
-        let (w, h) = frame.size();
-        let vp = camera.get_viewport();
-        let size = glam::Vec2::new(w as f32, h as f32);
-        let origin = vp.min * size;
-        let extent = ((vp.max - vp.min) * size).max(glam::Vec2::ONE);
-        let rect = [origin.x, origin.y, extent.x, extent.y];
         indirect.record_cull_pass(
             &self.gpu_device,
             frame.encoder(),
-            &plan.inputs,
-            &plan.palettes,
-            &plan.args,
+            plan,
             &camera.get_cached_view_projection_matrix(),
             lag,
-            depth.as_ref().map(|view| (view.texture(), rect)),
+            depth.as_ref().map(|view| view.texture()),
         );
     }
 

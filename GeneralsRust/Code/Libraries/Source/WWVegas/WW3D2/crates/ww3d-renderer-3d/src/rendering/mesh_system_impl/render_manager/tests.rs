@@ -42,7 +42,7 @@ fn request_test_gpu(
     };
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label,
-        required_features: wgpu::Features::empty(),
+        required_features: adapter.features() & wgpu::Features::INDIRECT_FIRST_INSTANCE,
         required_limits,
         ..Default::default()
     }))
@@ -159,6 +159,95 @@ fn make_triangle_model(name: &str, verts: [(f32, f32, f32); 3]) -> MeshModelClas
     model.vertex_count = 3;
     model.index_count = 3;
     model
+}
+
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn distant_skin_shares_geometry_and_contributes_to_posed_bounds() {
+    let gpu = request_test_gpu(None, false, false).expect("mesh upload requires a GPU adapter");
+    let mut near = make_triangle_model("near", [(0., 0., 0.), (1., 0., 0.), (0., 1., 0.)]);
+    let mut far = make_triangle_model("far", [(0., 0., 0.), (2., 0., 0.), (0., 2., 0.)]);
+    near.triangles.push(make_tri([2, 1, 0], 0., 1.));
+    near.index_count = 6;
+    near.set_vertex_bone_links(vec![0; 3]);
+    far.set_vertex_bone_links(vec![1; 3]);
+    near.distant = Some(Arc::new(far));
+
+    let prepared = PreparedMeshModel::from_model(gpu.wgpu_device(), &near).unwrap();
+    assert_eq!(prepared.distant_range, Some((6, 3)));
+    assert_eq!(prepared.vertex_count, 6);
+    assert_eq!(prepared.geometry.size(), prepared.vertex_bytes + 9 * 4);
+    assert_eq!(prepared.index_count, 6);
+    assert_eq!(&*prepared.indices, &[0, 1, 2, 2, 1, 0]);
+    let pose = [Mat4::IDENTITY, Mat4::from_translation(Vec3::X * 10.)];
+    let [x, y, z, radius] = prepared.bounds.sphere(&pose);
+    let center = Vec3::new(x, y, z);
+    assert!(center.length() <= radius + 1e-5);
+    assert!(center.distance(Vec3::X * 12.) <= radius + 1e-5);
+}
+
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn mixed_skin_detail_matches_individual_reference_depths() {
+    let gpu = request_test_gpu(Some("skin-lod"), false, false).expect("requires a GPU adapter");
+    let device = gpu.wgpu_device();
+    let split = device.features().contains(wgpu::Features::INDIRECT_FIRST_INSTANCE);
+    let format = wgpu::TextureFormat::Depth32Float;
+    let mut manager = new_test_manager(gpu.clone(), format);
+    let mut arena = FrameUniformArena::new(&gpu, 1 << 20);
+    let target = OffscreenTarget::new(device, "skin-lod", 64, 64, format, false, true);
+    let info = perspective_info();
+    let mut near = make_triangle_model("near", [(-1., -1., 0.), (1., -1., 0.), (0., 1., 0.)]);
+    // Use visibly different geometry so drawing the full mesh twice cannot pass.
+    let mut far = make_triangle_model("far", [(-2., 0., 0.), (2., 0., 0.), (0., 2., 0.)]);
+    near.triangles.push(make_tri([0, 1, 2], 0., 1.));
+    near.index_count = 6;
+    near.set_vertex_bone_links(vec![0; 3]);
+    far.set_vertex_bone_links(vec![0; 3]);
+    let far = Arc::new(far);
+    near.distant = Some(far.clone());
+    let near = Arc::new(near);
+    let soldier = |model, x, scale, y| {
+        let mut mesh = MeshClass::new();
+        mesh.model = Some(model);
+        mesh.transform = Mat4::from_translation(Vec3::X * x) * Mat4::from_scale(Vec3::splat(scale));
+        mesh.set_bone_palette(vec![Mat4::from_translation(Vec3::Y * y)]);
+        Arc::new(mesh)
+    };
+    let batch = [soldier(near.clone(), -1.5, 1., 0.), soldier(near.clone(), 1.5, 0.3, -1.)];
+    let reference = [batch[0].clone(), soldier(if split { far } else { near }, 1.5, 0.3, -1.)];
+    let mut draw = |indirect| {
+        manager.begin_frame_caches();
+        manager.reset_stats();
+        arena.reset();
+        let mut encoder = device.create_command_encoder(&Default::default());
+        if indirect {
+            let vp = info.camera.get_cached_view_projection_matrix();
+            manager.prepare_indirect_frame(&batch, &vp, [0., 0., 64., 64.], &mut encoder, false);
+            assert_eq!(manager.indirect_batch_for(&batch[0]).unwrap().split_lod, split);
+        } else {
+            manager.clear_indirect_plan();
+        }
+        {
+            let mut pass = target.begin_pass(&mut encoder, "skin-lod");
+            if indirect {
+                manager.render_pass(&mut pass, &batch, &[], &info, &mut arena).unwrap();
+                assert_eq!(manager.stats.draw_calls, if split { 2 } else { 1 });
+            } else {
+                manager.render_pass(&mut pass, &[], &reference, &info, &mut arena).unwrap();
+            }
+        }
+        arena.flush(&gpu);
+        read_back_texture(&gpu, encoder, &target.depth, 256, 64, "skin-lod")
+    };
+    let actual = draw(true);
+    let expected = draw(false);
+    for side in [0, 32] {
+        assert!(actual.chunks_exact(256).any(|row| {
+            row[side * 4..(side + 32) * 4].chunks_exact(4).any(|d| d != 1f32.to_ne_bytes())
+        }), "missing soldier on side {side}");
+    }
+    assert!(actual == expected, "GPU detail selection or palette addressing changed the depth image");
 }
 
 fn solid_texture(name: &str, rgba: [u8; 4]) -> Arc<TextureClass> {

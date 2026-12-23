@@ -8,6 +8,7 @@ mod rig;
 use rig::Rig;
 use ww3d_core::w3d_format::W3dVertInfStruct;
 
+const DISTANT: &[u8] = include_bytes!("../../../../Tools/field_models/ranger-distant.glb");
 pub(super) const RANGER: &[u8] = include_bytes!("../../../../Tools/field_models/ranger.glb");
 
 fn word(b: &[u8], i: usize) -> Option<usize> {
@@ -221,6 +222,7 @@ pub(super) struct Library {
 /// Both render paths consume this exact choice, including procedural geometry.
 pub(in crate::graphics) struct Replacement {
     pub mesh: W3DMesh,
+    pub distant: Option<Box<W3DMesh>>,
     pub palette: Option<Vec<u8>>,
 }
 
@@ -232,10 +234,28 @@ impl Library {
         if self.originals_only { return None; }
         if super::wheel_motion::tire(&source.name)
             && let Some(mesh) = super::wheel_mesh::rounded(source, tree) {
-            return Some(Replacement { mesh, palette: None });
+            return Some(Replacement { mesh, distant: None, palette: None });
         }
-        let (mesh, pixels) = self.resolve(source, team, tree)?;
-        Some(Replacement { mesh, palette: Some(pixels) })
+        let single = |(mesh, pixels)| Replacement { mesh, distant: None, palette: Some(pixels) };
+        if source.vertex_influences.is_none() {
+            return missile::build(source).map(single);
+        }
+        let key = format!("{}.{}", source.container_name, source.name).to_ascii_uppercase();
+        if let Some(data) = self.skins.get(&key) {
+            return load(data, source, team).map(single);
+        }
+        let rig;
+        let binding = if key == "AIRNGR_SKN.AIRNGR-SKN" {
+            Binding::Ranger
+        } else {
+            rig = Rig::fit(source, tree?)?;
+            Binding::Adapted(&rig)
+        };
+        let (mesh, pixels) = decode(RANGER, source, team, binding)?;
+        let distant = decode(DISTANT, source, team, binding)
+            .filter(|(lod, strip)| strip == &pixels && lod.indices.len() < mesh.indices.len())
+            .map(|(lod, _)| Box::new(lod));
+        Some(Replacement { mesh, distant, palette: Some(pixels) })
     }
 
     pub(super) fn use_replacements(&self, enhanced: bool) -> bool {
@@ -265,25 +285,6 @@ impl Library {
             }
         }
         library
-    }
-    fn resolve(
-        &self,
-        source: &W3DMesh,
-        team: [f32; 4],
-        tree: Option<&crate::assets::models::W3dHierarchy>,
-    ) -> Option<(W3DMesh, Vec<u8>)> {
-        if source.vertex_influences.is_none() {
-            return missile::build(source);
-        }
-        let key = format!("{}.{}", source.container_name, source.name).to_ascii_uppercase();
-        if let Some(data) = self.skins.get(&key) {
-            return load(data, source, team);
-        }
-        if key == "AIRNGR_SKN.AIRNGR-SKN" {
-            return decode(RANGER, source, team, Binding::Ranger);
-        }
-        let rig = Rig::fit(source, tree?)?;
-        decode(RANGER, source, team, Binding::Adapted(&rig))
     }
 }
 
@@ -315,19 +316,24 @@ fn ranger_requires_compatible_palette_and_complete_binary() {
     assert!((300..=1300).contains(&(skin.indices.len() / 3)));
     assert!(colors.len() > 12);
     let mut library = Library::default();
-    assert!(library.resolve(&source, [1.; 4], None).is_none());
+    assert!(library.replacement(&source, [1.; 4], None).is_none());
     source.name = "AIRNGR-SKN".into();
     source.container_name = "AIRNGR_SKN".into();
-    let (bound, _) = library.resolve(&source, [1.; 4], None).unwrap();
-    let weights = bound.vertex_influences.as_ref().unwrap();
-    for thigh in [10, 12] {
-        let spans_ankle = bound.indices.chunks_exact(3).any(|tri| {
-            let touches = |joint| tri.iter().any(|&i| weights[i as usize].bone_idx == joint);
-            touches(thigh) && touches(thigh + 1)
-        });
-        assert!(spans_ankle, "missing knee-to-ankle triangles");
+    let replacement = library.replacement(&source, [1.; 4], None).unwrap();
+    let far = replacement.distant.as_ref().expect("matching distant palette");
+    assert!(far.indices.len() * 4 < replacement.mesh.indices.len() * 3);
+    for bound in [&replacement.mesh, far] {
+        assert!(bound.indices.iter().all(|&i| (i as usize) < bound.vertices.len()));
+        let weights = bound.vertex_influences.as_ref().unwrap();
+        for thigh in [10, 12] {
+            let spans_ankle = bound.indices.chunks_exact(3).any(|tri| {
+                let touches = |joint| tri.iter().any(|&i| weights[i as usize].bone_idx == joint);
+                touches(thigh) && touches(thigh + 1)
+            });
+            assert!(spans_ankle, "missing knee-to-ankle triangles");
+        }
     }
-    let (_, blue) = library.resolve(&source, [0., 0., 1., 1.], None).unwrap();
+    let blue = library.replacement(&source, [0., 0., 1., 1.], None).unwrap().palette.unwrap();
     assert_eq!(
         colors
             .chunks_exact(4)
@@ -337,5 +343,5 @@ fn ranger_requires_compatible_palette_and_complete_binary() {
         1
     );
     library.skins.insert("AIRNGR_SKN.AIRNGR-SKN".into(), vec![]);
-    assert!(library.resolve(&source, [1.; 4], None).is_none());
+    assert!(library.replacement(&source, [1.; 4], None).is_none());
 }

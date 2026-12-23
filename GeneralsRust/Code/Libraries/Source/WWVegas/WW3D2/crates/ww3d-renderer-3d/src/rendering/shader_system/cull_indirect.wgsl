@@ -4,7 +4,7 @@
 // header matrices (world, normal/anim) to the batch's dense output span in
 // `visible_instances` and atomically bump the batch's indirect instance
 // count. Culled instances leave no trace, so the render pass draws exactly
-// the visible set with one draw_indexed_indirect per batch.
+// the visible set with one draw_indexed_indirect per detail level.
 
 struct GpuInstanceInput {
     world: mat4x4<f32>,
@@ -76,10 +76,9 @@ fn in_frustum(inst: GpuInstanceInput) -> bool {
 // Sparse depth test on the current ground pass. A center sample only
 // rejects the *test*. Proving occlusion requires the entire footprint.
 // Never sample an old view or spend a full-screen reduction on open ground.
-fn hidden(inst: GpuInstanceInput) -> bool {
+fn hidden(inst: GpuInstanceInput, clip: mat4x4f) -> bool {
     let radius = inst.local_sphere.w;
     if !(radius > 0.) { return false; }
-    let clip = cull.view_projection * inst.world;
     let c = clip * vec4f(inst.local_sphere.xyz, 1.);
     let rows = transpose(clip);
     let w_min = c.w - radius * length(rows[3].xyz);
@@ -110,9 +109,23 @@ fn hidden(inst: GpuInstanceInput) -> bool {
     return true;
 }
 
-fn compact(inst: GpuInstanceInput) {
-    let batch_idx = inst.batch_meta.x;
-    let out_base = inst.batch_meta.y;
+// Project the bind-space root, independent of moving limbs and weapon poses.
+// At five pixels per model unit the field skin is about 70 pixels tall.
+// Near-plane crossings and missing viewport sizes keep full detail.
+fn use_distant(clip: mat4x4f) -> bool {
+    let root = clip[3];
+    if !(root.w > .001) || any(cull.viewport.zw <= vec2f(0.)) { return false; }
+    let rows = transpose(clip);
+    let n = root.xy / root.w;
+    let pixels = cull.viewport.zw * (.5 / root.w) * vec2f(
+        length(rows[0].xyz - n.x * rows[3].xyz),
+        length(rows[1].xyz - n.y * rows[3].xyz));
+    return all(pixels <= vec2f(5.));
+}
+
+fn compact(inst: GpuInstanceInput, distant: bool) {
+    let batch_idx = inst.batch_meta.x + u32(distant);
+    let out_base = inst.batch_meta.y + select(0u, 2u * inst.batch_meta.w, distant);
     let slot = atomicAdd(&indirect_args[batch_idx].instance_count, 1u);
     let dst = out_base + slot * 2u;
     visible_instances[dst] = inst.world;
@@ -123,12 +136,17 @@ fn compact(inst: GpuInstanceInput) {
 fn cs_cull(@builtin(global_invocation_id) gid: vec3u) {
     if gid.x >= cull.instance_count { return; }
     let inst = interpolated(gid.x);
-    if in_frustum(inst) { compact(inst); }
+    if !in_frustum(inst) { return; }
+    compact(inst, inst.batch_meta.w != 0u && use_distant(cull.view_projection * inst.world));
 }
 
 @compute @workgroup_size(64)
 fn cs_depth(@builtin(global_invocation_id) gid: vec3u) {
     if gid.x >= cull.instance_count { return; }
     let inst = interpolated(gid.x);
-    if in_frustum(inst) && !hidden(inst) { compact(inst); }
+    if !in_frustum(inst) { return; }
+    let clip = cull.view_projection * inst.world;
+    if !hidden(inst, clip) {
+        compact(inst, inst.batch_meta.w != 0u && use_distant(clip));
+    }
 }

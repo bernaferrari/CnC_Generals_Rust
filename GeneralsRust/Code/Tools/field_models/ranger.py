@@ -5,6 +5,10 @@ parts in a T pose. In game the actor's current joint palette replaces them.
 """
 import bpy
 import math
+import sys
+
+# Both levels share bind transforms, material order and joint assignments.
+distant = "--distant" in sys.argv
 from pathlib import Path
 from mathutils import Matrix
 
@@ -30,6 +34,8 @@ def part(joint, pos, x, y, z):
 
 def tube(color, rings, sides=7):
     # Rings run along each joint's local X, with independently offset centres.
+    if distant and sides > 4:
+        sides = max(4, sides - 2)
     start = len(verts)
     for i, (x, ry, rz, *offset) in enumerate(rings):
         cy, cz = offset or (0., 0.)
@@ -48,6 +54,12 @@ def tube(color, rings, sides=7):
 
 
 def box(color, x,y,z, w,h,d):
+    # Subpixel buckles, straps and sights disappear first. Keep at least
+    # one primitive of every material so both levels use one palette.
+    if distant and min(w,h,d) < .2 and color not in ("band", "trim"):
+        return
+    if distant and color == "trim" and h < .1:
+        return
     tube(color, [(u,h*.7071,d*.7071,y,z) for u in (x-w/2,x+w/2)],4)
 
 
@@ -126,6 +138,6 @@ box("dark",1.22,-.61,0,1.35,.44,.4)
 box("steel",4.88,-.27,0,.17,.58,.15)
 finish()
 
-out = Path(__file__).with_name("ranger.glb")
+out = Path(__file__).with_name("ranger-distant.glb" if distant else "ranger.glb")
 bpy.ops.export_scene.gltf(filepath=str(out), export_format='GLB', export_extras=True,
                           export_yup=True, export_materials='EXPORT', export_animations=False)

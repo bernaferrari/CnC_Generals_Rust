@@ -759,6 +759,12 @@ impl MeshRenderManager {
                     resources.retain_buffer(Arc::clone(&indirect_buf));
                     render_pass.draw_indexed_indirect(&indirect_buf, batch.indirect_byte_offset);
                     self.stats.draw_calls += 1;
+                    if batch.split_lod {
+                        let stride = std::mem::size_of::<super::super::indirect_draw::DrawIndexedIndirectArgs>();
+                        render_pass.draw_indexed_indirect(&indirect_buf, batch.indirect_byte_offset + stride as u64);
+                        self.stats.draw_calls += 1;
+                    }
+                    // Conservative upper bound without GPU readback.
                     self.stats.triangles_rendered +=
                         prepared.pass_index_ranges[0].1 / 3 * batch.input_count;
                 } else {

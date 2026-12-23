@@ -5,9 +5,9 @@
 //! frame into a grow-only storage buffer; a compute pass compacts the visible
 //! subset into dense per-batch spans read directly by the mesh vertex
 //! shaders, while atomically filling each batch's `DrawIndexedIndirectArgs`.
-//! The render pass then draws every batch with one `draw_indexed_indirect`.
-//! No `INDIRECT_FIRST_INSTANCE` feature is required: `first_instance` stays
-//! zero and each batch's output base rides in `uv_transform.mapper_meta.z`.
+//! Each run draws once per available level of detail. On adapters supporting
+//! INDIRECT_FIRST_INSTANCE the distant draw starts after the near span.
+//! Both address palettes relative to the same batch base.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -20,11 +20,11 @@ pub const CULL_SHADER: &str = include_str!("../shader_system/cull_indirect.wgsl"
 pub struct GpuInstanceInput {
     pub world: [[f32; 4]; 4],
     /// col0..3 xyz = normal matrix; col0.w = opacity;
-    /// for skinned GPU-lib: col1.w = bits(pose_a_base), col2.w = bits(pose_b_base), col3.w = blend_t
+    /// for skinned instances col3.w is the pose offset relative to the run base.
     pub normal_and_anim: [[f32; 4]; 4],
     /// Model-space bounding sphere: xyz = center, w = radius (<= 0.0 means always visible).
     pub local_sphere: [f32; 4],
-    /// [batch_index, out_base_mat4, flags, 0]
+    /// [batch_index, out_base_mat4, flags, distant_first_instance (zero disables LOD)]
     pub batch_meta: [u32; 4],
 }
 
@@ -93,12 +93,13 @@ pub fn extract_frustum_planes(view_proj: &glam::Mat4) -> [[f32; 4]; 6] {
 pub struct IndirectBatchDraw {
     /// Byte offset of this batch's args inside the indirect buffer.
     pub indirect_byte_offset: u64,
+    pub split_lod: bool,
     /// Base offset (in mat4 slots) of this batch's dense output span inside
     /// the visible-instances buffer.
     pub out_base_mat4: u32,
     /// Number of consecutive scene meshes this batch replaces.
     pub input_count: u32,
-    /// True for skinned GPU-animation-library batches (stride-2 headers).
+    /// True for skinned batches with a shared pose table.
     pub skinned: bool,
     /// Skinned palette length carried in `mapper_meta.y`.
     pub bone_count: u16,
@@ -110,6 +111,9 @@ pub struct IndirectBatchDraw {
 /// re-deriving the grouping.
 #[derive(Default)]
 pub struct IndirectFramePlan {
+    pub(crate) viewport: [f32; 4],
+    /// Start of the pose tail after reserving all visible spans.
+    pub(crate) header_matrices: usize,
     pub inputs: Vec<GpuInstanceInput>,
     // Exact W3D palettes, shared by equal poses in a run. The compacted
     // instance headers reference this read-only tail of visible_buffer.
@@ -271,7 +275,7 @@ impl GpuIndirectDrawSystem {
     /// most `instances * 2` output matrices and `batches` indirect args.
     /// Reallocation happens only on growth (power-of-two); once warm the
     /// frame performs zero buffer creations.
-    fn ensure_capacity(&mut self, gpu: &GpuDevice, instances: usize, batches: usize, poses: usize) {
+    fn ensure_capacity(&mut self, gpu: &GpuDevice, instances: usize, batches: usize, matrices: usize) {
         let device = gpu.wgpu_device();
         let mut input_dirty = false;
         if instances > self.input_capacity {
@@ -287,7 +291,7 @@ impl GpuIndirectDrawSystem {
             input_dirty = true;
         }
         let mut visible_dirty = false;
-        let needed_mat4 = (instances * 2 + poses).max(2);
+        let needed_mat4 = matrices.max(2);
         if needed_mat4 > self.visible_capacity_mat4 {
             let capacity = needed_mat4.max(2048).next_power_of_two();
             self.visible_buffer = Some(Arc::new(device.create_buffer(&wgpu::BufferDescriptor {
@@ -374,23 +378,23 @@ impl GpuIndirectDrawSystem {
         &mut self,
         gpu: &GpuDevice,
         encoder: &mut wgpu::CommandEncoder,
-        inputs: &[GpuInstanceInput],
-        palettes: &[glam::Mat4],
-        args: &[DrawIndexedIndirectArgs],
+        plan: &IndirectFramePlan,
         view_projection: &glam::Mat4,
         frame_lag: f32,
-        ground: Option<(&wgpu::Texture, [f32; 4])>,
+        ground: Option<&wgpu::Texture>,
     ) {
+        let IndirectFramePlan { inputs, args, palettes, .. } = plan;
+        let base = plan.header_matrices;
         if inputs.is_empty() || args.is_empty() {
             return;
         }
-        self.ensure_capacity(gpu, inputs.len(), args.len(), palettes.len());
+        self.ensure_capacity(gpu, inputs.len(), args.len(), base + palettes.len());
         let use_depth = ground.is_some();
         let variant = use_depth as usize;
         if self.groups[variant].is_none() {
             self.rebuild_bind_group(gpu, use_depth);
         }
-        if let Some((texture, _)) = ground
+        if let Some(texture) = ground
             && self.depth.as_ref().is_none_or(|(old, _)| old != texture)
         {
             let device = gpu.wgpu_device();
@@ -411,7 +415,6 @@ impl GpuIndirectDrawSystem {
         }
         // Compute can overwrite every header slot. If the boundary moves,
         // the old CPU mirror can no longer prove that any pose is resident.
-        let base = inputs.len() * 2;
         if base != self.palette_base {
             self.resident_poses.clear();
             self.palette_base = base;
@@ -442,7 +445,7 @@ impl GpuIndirectDrawSystem {
         let uniforms = CullUniforms {
             planes: extract_frustum_planes(view_projection),
             view_projection: view_projection.to_cols_array_2d(),
-            viewport: ground.map_or([0.; 4], |(_, viewport)| viewport),
+            viewport: plan.viewport,
             instance_count: inputs.len() as u32,
             frame_lag,
             _pad: [0; 2],
@@ -666,12 +669,13 @@ mod tests {
             system.record_cull_pass(
                 &gpu,
                 &mut encoder,
-                &[inst],
-                &[],
-                &[args],
+                &IndirectFramePlan {
+                    inputs: vec![inst], args: vec![args], header_matrices: 2,
+                    viewport, ..Default::default()
+                },
                 &glam::Mat4::IDENTITY,
                 0.,
-                Some((&depth, viewport)),
+                Some(&depth),
             );
             encoder.copy_buffer_to_buffer(system.indirect_buffer().unwrap(), 4, &readback, 0, 4);
             gpu.queue().submit([encoder.finish()]);
@@ -698,10 +702,8 @@ mod tests {
         assert_eq!(count(64, 0.6, 0., full), 1, "unbounded");
     }
 
-    /// GPU end-to-end culling: two batches, each with one in-frustum and one
-    /// far-outside instance. After the compute pass the args must read
-    /// instance_count == 1 per batch and the visible span must hold exactly
-    /// the surviving instance headers at each batch's output base.
+    /// A moving rigid batch followed by two detail levels of the same skin.
+    /// Check visibility, instance addressing and the shared pose tail together.
     #[test]
     #[ignore = "requires a native GPU adapter"]
     fn compute_cull_compacts_visible_instances_and_counts_args() {
@@ -732,17 +734,21 @@ mod tests {
         // The first pose moves a limb into view from far outside, and the
         // second moves the whole model out of view.
         let mut posed = input(100., 1, 4);
-        posed.batch_meta[2] = 2;
         // Posed center x=8.3. The unit sphere crosses the right plane
         // under shear, although no single basis column is long enough.
         posed.world[1] = [1., 0.05, 0., 0.];
         posed.world[2] = [1., 0., 0.05, 0.];
         posed.local_sphere[0] = -91.7;
-        posed.normal_and_anim[3][3] = 4.;
         let mut hidden = input(1., 1, 4);
-        hidden.batch_meta[2] = 2;
         hidden.local_sphere[0] = -100.;
-        let inputs = vec![moving, input(100.0, 0, 0), posed, hidden];
+        // One nearby, one far and one hidden skinned instance share one pose.
+        let mut far = input(0., 1, 4);
+        far.world[3][2] = -75.;
+        for skin in [&mut posed, &mut hidden, &mut far] {
+            skin.batch_meta[2..].copy_from_slice(&[2, 3]);
+            skin.normal_and_anim[3][3] = 12.;
+        }
+        let inputs = vec![moving, input(100.0, 0, 0), posed, hidden, far];
         let args = vec![
             DrawIndexedIndirectArgs {
                 index_count: 3,
@@ -758,24 +764,28 @@ mod tests {
                 base_vertex: 0,
                 first_instance: 0,
             },
+            DrawIndexedIndirectArgs {
+                index_count: 6, instance_count: 0, first_index: 3, base_vertex: 0, first_instance: 3,
+            },
         ];
         let mut system = GpuIndirectDrawSystem::new();
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         system.record_cull_pass(
             &gpu,
             &mut encoder,
-            &inputs,
-            &[glam::Mat4::IDENTITY],
-            &args,
+            &IndirectFramePlan {
+                inputs, args, palettes: vec![glam::Mat4::IDENTITY], header_matrices: 16,
+                viewport: [0., 0., 384., 384.], ..Default::default()
+            },
             &(proj * view),
             0.5,
             None,
         );
 
-        let arg_bytes = std::mem::size_of::<DrawIndexedIndirectArgs>() * 2;
+        let arg_bytes = std::mem::size_of::<DrawIndexedIndirectArgs>() * 3;
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("cull-test-readback"),
-            size: (arg_bytes + 9 * 64) as u64,
+            size: (arg_bytes + 17 * 64) as u64,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
@@ -791,7 +801,7 @@ mod tests {
             0,
             &readback,
             arg_bytes as u64,
-            (9 * 64) as u64,
+            (17 * 64) as u64,
         );
         gpu.queue().submit([encoder.finish()]);
         let slice = readback.slice(..);
@@ -818,7 +828,7 @@ mod tests {
 
         let mats: &[f32] = bytemuck::cast_slice(&data[arg_bytes..]);
         assert_eq!(
-            &mats[8 * 16..],
+            &mats[16 * 16..],
             &glam::Mat4::IDENTITY.to_cols_array(),
             "compacting headers must preserve the resident pose tail"
         );
@@ -836,6 +846,11 @@ mod tests {
             "batch1 survivor x at out_base: {}",
             mats[base1 + 12]
         );
-        assert_eq!(mats[base1 + 31], 4.);
+        assert_eq!(mats[base1 + 31], 12.);
+        assert_eq!(out_args[2].instance_count, 1);
+        assert_eq!(out_args[2].first_instance, 3);
+        let distant = base1 + 2 * 3 * 16;
+        assert_eq!(mats[distant + 14], -75.);
+        assert_eq!(mats[distant + 31], 12.);
     }
 }

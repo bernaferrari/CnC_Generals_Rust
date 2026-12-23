@@ -836,12 +836,18 @@ impl Renderer {
             node.reset();
             (prepared, non_mesh_static)
         };
+        let (w, h) = frame.size();
+        let vp = info.camera.get_viewport();
+        let size = glam::Vec2::new(w as f32, h as f32);
+        let origin = vp.min * size;
+        let extent = ((vp.max - vp.min) * size).max(glam::Vec2::ONE);
+        let rect = [origin.x, origin.y, extent.x, extent.y];
         {
-            let encoder = frame.encoder();
             self.mesh_render_manager.prepare_indirect_frame(
                 &prepared.opaque,
                 &view_proj,
-                encoder,
+                rect,
+                frame.encoder(),
                 has_ground,
             );
         }

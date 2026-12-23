@@ -261,6 +261,8 @@ pub struct MeshModelClass {
     pub vertices: Vec<W3dVectorStruct>,
     pub normals: Vec<W3dVectorStruct>,
     pub triangles: Vec<W3dTriangleStruct>,
+    /// Optional lower-detail geometry sharing the primary skin and material.
+    pub distant: Option<Arc<MeshModelClass>>,
     pub material_info: Option<W3dMaterialInfoStruct>,
     pub shaders: Vec<W3dShaderStruct>,
     pub vertex_materials: Vec<W3dVertexMaterialStruct>,

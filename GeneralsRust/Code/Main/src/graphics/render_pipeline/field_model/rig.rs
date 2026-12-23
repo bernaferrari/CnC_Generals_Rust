@@ -265,7 +265,9 @@ fn ranger_requires_a_complete_rig_and_preserves_launcher_geometry() {
             .collect(),
     );
     let kit = Library::default();
-    let (skin, _) = kit.resolve(&source, [1.; 4], Some(&tree)).unwrap();
+    let bound = kit.replacement(&source, [1.; 4], Some(&tree)).unwrap();
+    assert!(bound.distant.is_some());
+    let skin = bound.mesh;
     let weights = skin.vertex_influences.unwrap();
     assert_eq!(weights.len(), skin.vertices.len());
     assert_eq!(weights.iter().filter(|v| v.bone_idx == 14).count(), 3);
@@ -280,5 +282,5 @@ fn ranger_requires_a_complete_rig_and_preserves_launcher_geometry() {
     assert!(tree.infantry_contact_indices().is_none());
     tree.pivots[2].parent_idx = 1;
     tree.pivots[3].name.clear();
-    assert!(kit.resolve(&source, [1.; 4], Some(&tree)).is_none());
+    assert!(kit.replacement(&source, [1.; 4], Some(&tree)).is_none());
 }

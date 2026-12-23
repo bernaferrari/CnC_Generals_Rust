@@ -230,7 +230,8 @@ fn missile_retail_models_replace_one_body_and_preserve_attachments() {
             .unwrap();
         let mut replaced = 0;
         for mesh in &model.meshes {
-            if let Some((skin, _)) = library.resolve(mesh, [1.; 4], None) {
+            if let Some(replacement) = library.replacement(mesh, [1.; 4], None) {
+                let skin = replacement.mesh;
                 assert!(supported(mesh));
                 assert_eq!(skin.name, mesh.name);
                 replaced += 1;

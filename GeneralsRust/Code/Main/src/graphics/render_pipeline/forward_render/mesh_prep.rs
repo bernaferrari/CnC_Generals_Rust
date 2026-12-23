@@ -362,7 +362,7 @@ impl ForwardPass {
         };
 
         let cache_key = self.mesh_cache_key.clone();
-        if item.field_skin && let Some(Replacement { mesh: skin, palette }) =
+        if item.field_skin && let Some(Replacement { mesh: skin, distant, palette }) =
             self.field_models.replacement(mesh, item.house_color, w3d_model.hierarchy_for_sampled_hlod_or_legacy())
         {
             let Some(pixels) = palette else {
@@ -383,7 +383,10 @@ impl ForwardPass {
                 mat.emissive_color = Vec3::splat(0.07);
                 mat.texture_name = Some(label.clone());
                 mat.stage0_mapping.texture_name = Some(label.into());
-                if let Ok(model) = self.build_mesh_model(&cache_key, &skin, &mat) {
+                if let Ok(mut model) = self.build_mesh_model(&cache_key, &skin, &mat) {
+                    model.distant = distant
+                        .and_then(|lod| self.build_mesh_model(&cache_key, &lod, &mat).ok())
+                        .map(Arc::new);
                     let model = Arc::new(model);
                     self.mesh_cache.insert(cache_key, Arc::clone(&model));
                     log::info!("Loaded field skin for {}", mesh.name);

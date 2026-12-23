@@ -487,8 +487,7 @@ impl MeshRenderManager {
         while let Some(first) = meshes.first() {
             let mut count = 1;
             // GPU-culled rigid indirect batches planned before the scene pass
-            // opened take precedence: one draw_indexed_indirect replaces the
-            // whole run.
+            // opened take precedence, with one draw per detail level.
             if occlusion_mask.is_none()
                 && fading != Some(true)
                 && info.additional_material_passes.is_empty()

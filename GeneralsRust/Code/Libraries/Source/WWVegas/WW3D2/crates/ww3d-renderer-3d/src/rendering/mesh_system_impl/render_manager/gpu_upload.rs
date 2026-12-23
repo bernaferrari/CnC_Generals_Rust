@@ -30,6 +30,7 @@ pub struct PreparedMeshModel {
     pub(super) vertex_bytes: u64,
     pub(super) vertex_count: u32,
     pub(super) index_count: u32,
+    pub(super) distant_range: Option<(u32, u32)>,
     pub(super) material_passes: Vec<MaterialPassClass>,
     pub(super) is_skinned: bool,
     pub(super) source_revision: u64,
@@ -357,38 +358,48 @@ impl PreparedMeshModel {
             stride += 8; // 4 indices + 4 weights as floats
         }
 
-        let mut vertex_data: Vec<f32> = Vec::with_capacity(model.vertices.len() * stride);
-        let mut influences = Vec::with_capacity(if is_skinned { model.vertices.len() } else { 0 });
-        for index in 0..model.vertices.len() {
-            let vertex = &model.vertices[index];
-            vertex_data.push(vertex.x);
-            vertex_data.push(vertex.y);
-            vertex_data.push(vertex.z);
+        let distant = model.distant.as_deref().filter(|lod| {
+            is_skinned && lod.is_skinned() && !lod.triangles.is_empty()
+                && lod.triangles.len() < model.triangles.len()
+                && lod.triangles.iter().all(|tri| tri.vindex.iter().all(|&i| (i as usize) < lod.vertices.len()))
+        });
+        let count = model.vertices.len() + distant.map_or(0, |lod| lod.vertices.len());
+        let mut vertex_data: Vec<f32> = Vec::with_capacity(count * stride);
+        let mut influences = Vec::with_capacity(if is_skinned { count } else { 0 });
+        // Keep the original vertex prefix for direct, sorted and shadow draws.
+        // Bounds cover both levels, including all joints used by either skin.
+        for model in std::iter::once(model).chain(distant) {
+            for index in 0..model.vertices.len() {
+                let vertex = &model.vertices[index];
+                vertex_data.push(vertex.x);
+                vertex_data.push(vertex.y);
+                vertex_data.push(vertex.z);
 
-            if index < model.normals.len() {
-                let normal = &model.normals[index];
-                vertex_data.push(normal.x);
-                vertex_data.push(normal.y);
-                vertex_data.push(normal.z);
-            } else {
-                vertex_data.push(0.0);
-                vertex_data.push(1.0);
-                vertex_data.push(0.0);
-            }
-
-            for channel in 0..MAX_VERTEX_UV_SETS {
-                let [u, v] = model.uv_channel_coords(channel, index);
-                vertex_data.push(u);
-                vertex_data.push(v);
-            }
-
-            if is_skinned {
-                let (indices, weights) = model.vertex_influence_view(index);
-                influences.push((indices, weights));
-                for &idx in &indices {
-                    vertex_data.push(f32::from_bits(idx));
+                if index < model.normals.len() {
+                    let normal = &model.normals[index];
+                    vertex_data.push(normal.x);
+                    vertex_data.push(normal.y);
+                    vertex_data.push(normal.z);
+                } else {
+                    vertex_data.push(0.0);
+                    vertex_data.push(1.0);
+                    vertex_data.push(0.0);
                 }
-                vertex_data.extend_from_slice(&weights);
+
+                for channel in 0..MAX_VERTEX_UV_SETS {
+                    let [u, v] = model.uv_channel_coords(channel, index);
+                    vertex_data.push(u);
+                    vertex_data.push(v);
+                }
+
+                if is_skinned {
+                    let (indices, weights) = model.vertex_influence_view(index);
+                    influences.push((indices, weights));
+                    for &idx in &indices {
+                        vertex_data.push(f32::from_bits(idx));
+                    }
+                    vertex_data.extend_from_slice(&weights);
+                }
             }
         }
 
@@ -417,6 +428,13 @@ impl PreparedMeshModel {
                       material_passes: Vec<MaterialPassClass>,
                       pass_index_ranges: Vec<(u32, u32)>| {
             let vertices: &[u8] = bytemuck::cast_slice(vertex_data);
+            let index_count = index_data.len() as u32;
+            let mut index_data = index_data;
+            let distant_range = distant.map(|lod| {
+                let base = model.vertices.len() as u32;
+                index_data.extend(lod.triangles.iter().flat_map(|tri| tri.vindex.map(|i| base + i)));
+                (index_count, index_data.len() as u32 - index_count)
+            });
             let indices: &[u8] = bytemuck::cast_slice(&index_data);
             // f32 and u32 streams are naturally copy and index aligned.
             // Keep one word for empty vertex bindings, as on the old path.
@@ -433,6 +451,7 @@ impl PreparedMeshModel {
                 bytes.slice(vertex_bytes..).copy_from_slice(indices);
             }
             geometry.unmap();
+            index_data.truncate(index_count as usize);
             let positions: Arc<[Vec3]> = vertex_data
                 .chunks_exact(stride)
                 .map(Vec3::from_slice)
@@ -444,7 +463,8 @@ impl PreparedMeshModel {
                 geometry: Arc::new(geometry),
                 vertex_bytes: vertex_bytes as u64,
                 vertex_count: (vertex_data.len() / stride) as u32,
-                index_count: index_data.len() as u32,
+                index_count,
+                distant_range,
                 material_passes,
                 is_skinned,
                 source_revision: model.revision(),
