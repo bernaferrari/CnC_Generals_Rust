@@ -650,6 +650,7 @@ impl Renderer {
             current
         };
         let mesh_manager = &mut self.mesh_render_manager;
+        mesh_manager.finish_ground_cull(frame, &info.camera, clear_color.is_none());
         // C++ has no shadow map: W3D meshes are lit by ambient + lights only;
         // unit shadows are stencil volumes / projected decals drawn over the
         // frame (W3DShadowManager). The former live cascade (4 depth passes
@@ -728,6 +729,7 @@ impl Renderer {
         frame: &mut ww3d_engine::RenderFrame,
         meshes: impl IntoIterator<Item = &'mesh Arc<rendering::mesh_system::MeshClass>>,
         layer: rendering::wgpu_renderer::wgpu_pipeline_manager::OcclusionMaskLayer,
+        [x, y, w, h]: [u32; 4],
     ) -> RendererResult<()> {
         if !self.mesh_render_manager.stencil_available() {
             return Ok(());
@@ -738,7 +740,13 @@ impl Renderer {
         // this borrow through the draw so the mask matches scene depth.
         let size = frame.size();
         let pass = frame.scene_pass();
-        Self::apply_camera_viewport(Some(&info.camera), pass, size);
+        let [vx, vy, vw, vh] = Self::apply_camera_viewport(Some(&info.camera), pass, size);
+        let (left, top) = (x.max(vx), y.max(vy));
+        let (right, bottom) = ((x + w).min(vx + vw), (y + h).min(vy + vh));
+        if left >= right || top >= bottom {
+            return Ok(());
+        }
+        pass.set_scissor_rect(left, top, right - left, bottom - top);
         let arena = &mut self.frame_uniform_arenas[self.frame_uniform_index];
         let result = self.mesh_render_manager.record_occlusion_meshes(
             pass, meshes, &info, arena, layer,
@@ -804,16 +812,11 @@ impl Renderer {
         self.frame_uniform_arenas[index].flush(gpu.as_ref());
     }
 
-    /// Prepare the frame-graph queues early, plan GPU-indirect batches over
-    /// the ordered opaque list, and record the frustum-culling compute pass
-    /// into the frame encoder BEFORE any scene pass opens (Metal TBDR: the
-    /// scene pass must not split). The mesh flush reuses the stashed queues,
-    /// so instance ordering is exactly what the plan was built from. Called
-    /// once per frame before the frame schedule runs; direct render callers
-    /// that skip it simply draw through the direct path.
+    /// Plan the exact opaque ordering before opening the shared scene pass.
     pub fn prepare_indirect_frame(
         &mut self,
         frame: &mut ww3d_engine::RenderFrame,
+        has_ground: bool,
     ) -> RendererResult<()> {
         // A mesh flush abandoned on an error frame must never leak stale
         // queues into this frame's ordering or the next frame's flush.
@@ -839,6 +842,7 @@ impl Renderer {
                 &prepared.opaque,
                 &view_proj,
                 encoder,
+                has_ground,
             );
         }
         self.early_flush = Some((prepared, non_mesh_static));

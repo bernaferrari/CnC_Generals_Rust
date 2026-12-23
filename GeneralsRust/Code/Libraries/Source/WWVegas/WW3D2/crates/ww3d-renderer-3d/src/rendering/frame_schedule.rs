@@ -120,6 +120,11 @@ impl FrameSchedule {
         std::mem::take(&mut self.slots[phase.slot()])
     }
 
+    pub(crate) fn has_ground(&self) -> bool {
+        self.slots[FramePhase::Terrain.slot()].iter().any(|work|
+            matches!(work, FrameWork::ScopedNative(ScopedNativePass::TerrainGround)))
+    }
+
     pub(crate) fn queued(&self, phase: FramePhase) -> usize {
         self.slots[phase.slot()].len()
     }

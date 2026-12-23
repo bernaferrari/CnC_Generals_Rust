@@ -994,6 +994,79 @@ mod indirect_draw_and_shadow_cache_tests {
         Arc::new(model)
     }
 
+    #[test]
+    #[ignore = "requires a native GPU adapter"]
+    fn terrain_and_crowd_share_current_depth_without_lag_or_stale_instances() {
+        use crate::rendering::wgpu_main_renderer::{
+            FramePhase, ScopedNativePass, WgpuMainRenderer,
+        };
+
+        let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+            width: 64,
+            height: 64,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut renderer = WgpuMainRenderer::from_engine(engine, Default::default()).unwrap();
+        let handle = renderer.renderer_handle();
+        let mut camera = CameraClass::new();
+        camera.set_view_matrix(Mat4::IDENTITY);
+        camera.set_projection_matrix(Mat4::IDENTITY);
+        handle.lock().unwrap().set_camera(camera);
+
+        // Real opaque batches, above the threshold for reading scene depth.
+        let mut model = make_triangle_model(
+            "crowd",
+            [(-0.05, -0.05, 0.7), (0.05, -0.05, 0.7), (0.0, 0.05, 0.7)],
+        );
+        model.triangles.resize(1320, make_tri([0, 1, 2], 0., 1.));
+        model.index_count = 3960;
+        let model = Arc::new(model);
+        // Change the receiver in place, then remove the terrain pass entirely.
+        for (depth, expected) in [(Some(0.2), 0), (Some(1.), 256), (Some(0.3), 0), (None, 256)] {
+            renderer.begin_frame().unwrap();
+            {
+                let mut owner = handle.lock().unwrap();
+                for _ in 0..256 {
+                    let mut mesh = MeshClass::new();
+                    mesh.model = Some(Arc::clone(&model));
+                    owner.queue_mesh(Arc::new(mesh)).unwrap();
+                }
+            }
+            if depth.is_some() {
+                renderer.enqueue_scoped_native_pass(
+                    FramePhase::Terrain,
+                    ScopedNativePass::TerrainGround,
+                );
+            }
+            renderer
+                .end_frame_with_scoped_native_passes(
+                    false,
+                    None,
+                    Some(&mut |kind, frame| {
+                        assert_eq!(kind, ScopedNativePass::TerrainGround);
+                        frame.clear_scene_pass(ww3d_gpu::scene_pass::SceneClear {
+                            color: wgpu::Color::BLACK,
+                            depth: depth.unwrap(),
+                        });
+                        Ok(())
+                    }),
+                )
+                .unwrap();
+            let owner = handle.lock().unwrap();
+            let buffer = owner
+                .mesh_render_manager
+                .gpu_indirect
+                .as_ref()
+                .unwrap()
+                .indirect_buffer()
+                .expect("crowd reached the indirect path");
+            let args = readback_pod::<u32>(owner.gpu_device(), buffer, 5);
+            assert_eq!(args[0], 3960);
+            assert_eq!(args[1], expected, "receiver depth {depth:?}");
+        }
+    }
+
     fn readback_pod<T: bytemuck::Pod>(
         gpu: &GpuDevice,
         buffer: &wgpu::Buffer,

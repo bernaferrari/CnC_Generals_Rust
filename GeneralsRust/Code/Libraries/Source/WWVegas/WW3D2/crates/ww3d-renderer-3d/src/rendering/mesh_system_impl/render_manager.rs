@@ -370,15 +370,15 @@ impl MeshRenderManager {
         }
     }
 
-    /// Plan this frame's indirect batches over the ordered opaque mesh list,
-    /// upload inputs/args/frustum planes, and record the culling compute pass
-    /// into `encoder` (which runs before any scene pass opens). Rigid and skinned
-    /// single-pass opaque runs share one buffer. Other meshes draw directly.
+    /// Build batches in opaque draw order. Rigid and skinned meshes share
+    /// one buffer. When a dense batch needs terrain depth, defer only its
+    /// GPU dispatch until the ground has been recorded.
     pub fn prepare_indirect_frame(
         &mut self,
         opaque: &[Arc<MeshClass>],
         view_proj: &Mat4,
         encoder: &mut wgpu::CommandEncoder,
+        has_ground: bool,
     ) {
         self.indirect_plan = None;
         if std::env::var_os("GENERALS_NO_INDIRECT").is_some() {
@@ -507,20 +507,69 @@ impl MeshRenderManager {
                 }
             }
         }
-        let planes = super::indirect_draw::extract_frustum_planes(view_proj);
-        let gpu = self.gpu_device.clone();
-        if let Some(indirect) = self.gpu_indirect.as_mut() {
+        let Some(indirect) = self.gpu_indirect.as_mut() else { return };
+        let lag = frame_lag.unwrap_or(0.);
+        // Reading depth breaks the shared render pass on tile GPUs. Reserve
+        // that cost for large, geometry-heavy batches. Smaller
+        // skirmishes retain the in-pass hardware depth test.
+        let dense = has_ground
+            && plan.inputs.len() >= 256
+            && plan
+                .inputs
+                .iter()
+                .map(|input| u64::from(plan.args[input.batch_meta[0] as usize].index_count))
+                .sum::<u64>()
+                >= 1_000_000;
+        if dense {
+            plan.after_ground = Some(lag);
+        } else {
             indirect.record_cull_pass(
-                gpu.as_ref(),
+                &self.gpu_device,
                 encoder,
                 &plan.inputs,
                 &plan.palettes,
                 &plan.args,
-                &planes,
-                frame_lag.unwrap_or(0.),
+                view_proj,
+                lag,
+                None,
             );
-            self.indirect_plan = Some(plan);
         }
+        self.indirect_plan = Some(plan);
+    }
+
+    pub(crate) fn finish_ground_cull(
+        &mut self,
+        frame: &mut ww3d_engine::RenderFrame,
+        camera: &crate::rendering::camera_system::CameraClass,
+        load: bool,
+    ) {
+        let Some(plan) = self.indirect_plan.as_mut() else { return };
+        let Some(lag) = plan.after_ground.take() else { return };
+        let Some(indirect) = self.gpu_indirect.as_mut() else { return };
+        let depth = frame.depth_view_arc().filter(|view| {
+            let texture = view.texture();
+            load && texture.sample_count() == 1
+                && texture
+                    .usage()
+                    .contains(wgpu::TextureUsages::TEXTURE_BINDING)
+                && texture.format().has_depth_aspect()
+        });
+        let (w, h) = frame.size();
+        let vp = camera.get_viewport();
+        let size = glam::Vec2::new(w as f32, h as f32);
+        let origin = vp.min * size;
+        let extent = ((vp.max - vp.min) * size).max(glam::Vec2::ONE);
+        let rect = [origin.x, origin.y, extent.x, extent.y];
+        indirect.record_cull_pass(
+            &self.gpu_device,
+            frame.encoder(),
+            &plan.inputs,
+            &plan.palettes,
+            &plan.args,
+            &camera.get_cached_view_projection_matrix(),
+            lag,
+            depth.as_ref().map(|view| (view.texture(), rect)),
+        );
     }
 
     /// Access the planned batch starting at `mesh`, if any.

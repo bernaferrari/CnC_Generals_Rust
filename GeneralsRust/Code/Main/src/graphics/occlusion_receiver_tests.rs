@@ -108,7 +108,7 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
         ],
         &primitive,
     );
-    let mut paint = |markers: bool, outline: Option<Edge>, compact: bool| {
+    let mut paint = |markers: bool, outline: Option<Edge>, compact: bool, bounded: bool| {
         renderer.begin_frame().unwrap();
         let handle = renderer.renderer_handle();
         {
@@ -124,6 +124,7 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
                 renderer.queue_mesh(Arc::clone(mesh)).unwrap();
             }
         }
+        let viewport = (Vec2::ZERO, Vec2::new(1., if compact { 0.5 } else { 1. }));
         if markers {
             let mut overlay = OcclusionFrame {
                 roles: HashMap::from([
@@ -131,9 +132,8 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
                     (ObjectId(2), Role::Unit { marker: Some(0), edge: None }),
                 ]),
                 buildings: Vec::new(),
-                building_mask: BuildingMask([0; 64]),
-                hover: Vec::new(),
-                selection: Vec::new(),
+                hover: EdgeGroup::default(),
+                selection: EdgeGroup::default(),
                 selection_color: Edge::Selected.color(),
                 units: vec![Unit {
                     id: ObjectId(2),
@@ -153,9 +153,9 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
                     hi = hi.max(position);
                 }
                 overlay.push(ObjectId(id), Arc::clone(mesh), Mat4::IDENTITY,
-                    Some(((lo + hi) * 0.5, (hi - lo) * 0.5)));
+                    bounded.then_some(((lo + hi) * 0.5, (hi - lo) * 0.5)));
             }
-            overlay.enqueue(&mut renderer, &mut color_bindings);
+            overlay.enqueue(&mut renderer, &mut color_bindings, viewport);
         } else {
             // Accepted unit meshes without a building, then a building without
             // accepted unit meshes, must both fail before binding allocation.
@@ -171,7 +171,7 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
                     }],
                 ),
                 (
-                    vec![Arc::clone(&building)],
+                    vec![(Arc::clone(&building), Coverage::FULL)],
                     vec![Unit {
                         id: ObjectId(2),
                         distance: 1.0,
@@ -184,29 +184,41 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
                 OcclusionFrame {
                     roles: HashMap::new(),
                     buildings,
-                    building_mask: BuildingMask([u64::MAX; 64]),
-                    hover: Vec::new(),
-                    selection: Vec::new(),
+                    hover: EdgeGroup::default(),
+                    selection: EdgeGroup::default(),
                     selection_color: Edge::Selected.color(),
                     units,
                     gpu: Arc::clone(&gpu),
                 }
-                .enqueue(&mut renderer, &mut color_bindings);
+                .enqueue(&mut renderer, &mut color_bindings, viewport);
             }
         }
 
         if let Some(edge) = outline {
+            let mut edge_group = EdgeGroup::default();
+            edge_group.coverage = Coverage::project(
+                Mat4::IDENTITY,
+                (Vec3::new(0., 0.84375, 0.5), Vec3::new(0.5, 0.09375, 0.)),
+                &[],
+            );
+            if !bounded {
+                edge_group.coverage = Coverage::FULL;
+            }
+            edge_group.meshes.push(Arc::clone(&selected));
             OcclusionFrame {
                 roles: HashMap::new(),
                 buildings: Vec::new(),
-                building_mask: BuildingMask([0; 64]),
                 units: Vec::new(),
-                hover: if edge == Edge::Hover { vec![Arc::clone(&selected)] } else { vec![] },
-                selection: if edge == Edge::Selected { vec![Arc::clone(&selected)] } else { vec![] },
+                hover: if edge == Edge::Hover {
+                    std::mem::take(&mut edge_group)
+                } else {
+                    EdgeGroup::default()
+                },
+                selection: edge_group,
                 selection_color: Edge::Selected.color(),
                 gpu: Arc::clone(&gpu),
             }
-            .enqueue(&mut renderer, &mut color_bindings);
+            .enqueue(&mut renderer, &mut color_bindings, viewport);
         }
 
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
@@ -256,14 +268,14 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
         readback.unmap();
         (pixels, color_bindings.creation_count())
     };
-    let (baseline, creations_after_baseline) = paint(false, None, false);
+    let (baseline, creations_after_baseline) = paint(false, None, false, true);
     assert_eq!(
         creations_after_baseline, 0,
         "empty marker frames allocate no color bindings"
     );
-    let (marked, creations_after_first_marked_frame) = paint(true, None, false);
+    let (marked, creations_after_first_marked_frame) = paint(true, None, false, true);
     assert_eq!(creations_after_first_marked_frame, 1);
-    let (marked_again, creations_after_second_marked_frame) = paint(true, None, false);
+    let (marked_again, creations_after_second_marked_frame) = paint(true, None, false, true);
     assert_eq!(
         creations_after_second_marked_frame, 1,
         "same typed player color reuses its cached uniform binding"
@@ -272,14 +284,24 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
         marked, marked_again,
         "cached binding preserves exact pixels"
     );
-    let (outlined, _) = paint(true, Some(Edge::Selected), false);
-    let (hovered, _) = paint(true, Some(Edge::Hover), false);
-    let (deselected, _) = paint(true, None, false);
+    let (outlined, _) = paint(true, Some(Edge::Selected), false, true);
+    let (full, _) = paint(true, Some(Edge::Selected), false, false);
+    assert_eq!(
+        outlined, full,
+        "bounded stencil must match whole-attachment resolve"
+    );
+    let (hovered, _) = paint(true, Some(Edge::Hover), false, true);
+    let (deselected, _) = paint(true, None, false, true);
     assert_eq!(marked, deselected, "deselecting clears the stroke");
     // A HUD reduces the tactical viewport. At half height the top
     // rectangle occupies rows 1..4 and its left edge must follow it.
-    let (compact, _) = paint(false, None, true);
-    let (compact_edge, _) = paint(false, Some(Edge::Selected), true);
+    let (compact, _) = paint(false, None, true, true);
+    let (compact_edge, _) = paint(false, Some(Edge::Selected), true, true);
+    let (full, _) = paint(false, Some(Edge::Selected), true, false);
+    assert_eq!(
+        compact_edge, full,
+        "tactical viewport must retain all edge pixels"
+    );
     for index in 0..=MAX_CACHED_OCCLUSION_COLORS {
         color_bindings.get_or_create(
             &gpu.device,
@@ -327,4 +349,44 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
         at(&marked, 14, 20),
         "pixels on a building outside the actual unit silhouette stay unchanged"
     );
+}
+
+#[test]
+fn depth_tiles_reject_walls_behind_the_unit_but_keep_intersecting_poses() {
+    let projection = Mat4::perspective_rh(1., 1., 0.5, 1000.);
+    let at = |distance: f32, x: f32| Coverage::project(
+        projection * Mat4::from_translation(Vec3::new(x, 0., -distance)),
+        (Vec3::ZERO, Vec3::splat(1.)), &[],
+    );
+    let mut walls = DepthMask::default();
+    let far_wall = at(90., 0.);
+    walls.add(far_wall);
+    walls.add(at(10., 4.));
+    assert!(!walls.intersects(at(20., 0.)));
+    assert!(walls.intersects(at(89., 0.)));
+    assert!(walls.intersects(at(120., 0.)));
+    let mut targets = DepthMask::default();
+    targets.add(at(20., 0.).reversed_depth());
+    assert!(!targets.intersects(far_wall.reversed_depth()));
+    assert!(targets.intersects(at(10., 0.).reversed_depth()));
+    assert!(targets.intersects(Coverage::FULL));
+}
+
+#[test]
+fn scissor_accounts_for_offset_viewports_and_edge_padding() {
+    let viewport = (Vec2::new(0.25, 0.125), Vec2::new(0.75, 0.625));
+    let point = Vec3::new(0.25, 0.5, 0.5);
+    let area = Coverage {
+        min: point,
+        max: point,
+    };
+    assert_eq!(
+        area.scissor(viewport, (320, 240), 4.),
+        Some([176, 56, 8, 8])
+    );
+    assert_eq!(
+        Coverage::FULL.scissor(viewport, (320, 240), 1.),
+        Some([0, 0, 320, 240])
+    );
+    assert_eq!(Coverage::EMPTY.scissor(viewport, (320, 240), 4.), None);
 }

@@ -551,7 +551,11 @@ impl ForwardPass {
         }
 
         if let Some(occlusion) = occlusion {
-            occlusion.enqueue(&mut self.renderer, &mut self.occlusion_color_bindings);
+            occlusion.enqueue(
+                &mut self.renderer,
+                &mut self.occlusion_color_bindings,
+                self.tactical_viewport.normalized_bounds(),
+            );
         }
 
         #[cfg(feature = "game_client")]

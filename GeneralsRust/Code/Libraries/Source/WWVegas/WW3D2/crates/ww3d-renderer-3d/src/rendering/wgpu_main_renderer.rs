@@ -425,12 +425,12 @@ impl WgpuMainRenderer {
             let mut frame_work_result: RendererResult<_> = Ok(Default::default());
             let mut callback_result: RendererResult<()> = Ok(());
             if !skip_scene {
-                // GPU frustum culling runs before TerrainGround opens the
-                // first scene pass, so the compute pass never splits the
-                // scene pass on tile-based GPUs. All meshes are already
-                // queued at this point.
+                // Plan once. Small batches compact before terrain opens the
+                // scene pass. Dense batches can use this frame's ground depth.
                 if let Ok(mut renderer) = self.renderer.lock() {
-                    if let Err(err) = renderer.prepare_indirect_frame(&mut frame) {
+                    if let Err(err) =
+                        renderer.prepare_indirect_frame(&mut frame, schedule.has_ground())
+                    {
                         log::error!("indirect frame preparation failed: {err:?}");
                     }
                 }

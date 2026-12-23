@@ -89,25 +89,43 @@ enum Role {
 /// A near-plane crossing or missing pose must keep the original GPU test.
 #[derive(Clone, Copy)]
 struct Coverage {
-    min: Vec2,
-    max: Vec2,
+    min: Vec3,
+    max: Vec3,
 }
 
 impl Coverage {
-    const FULL: Self = Self { min: Vec2::NEG_INFINITY, max: Vec2::INFINITY };
-    const EMPTY: Self = Self { min: Vec2::INFINITY, max: Vec2::NEG_INFINITY };
+    const FULL: Self = Self {
+        min: Vec3::NEG_INFINITY,
+        max: Vec3::INFINITY,
+    };
+    const EMPTY: Self = Self {
+        min: Vec3::INFINITY,
+        max: Vec3::NEG_INFINITY,
+    };
 
     fn include(&mut self, other: Self) {
         self.min = self.min.min(other.min);
         self.max = self.max.max(other.max);
     }
 
-    // Round outward to inclusive tiles. Clamping retains offscreen edge
-    // cases, and no viewport dimensions or depth readback are needed.
-    fn tiles(self) -> (std::ops::RangeInclusive<usize>, u64) {
-        let tile = |v: f32| ((v + 1.) * 32.).clamp(0., 63.) as usize;
-        let columns = (u64::MAX << tile(self.min.x)) & (u64::MAX >> (63 - tile(self.max.x)));
-        (tile(self.min.y)..=tile(self.max.y), columns)
+    fn reversed_depth(self) -> Self {
+        Self {
+            min: self.min.with_z(-self.max.z),
+            max: self.max.with_z(-self.min.z),
+        }
+    }
+
+    // The scene pass resets its scissor to the whole attachment on each
+    // borrow. Map the same clip bounds into the actual tactical viewport.
+    fn scissor(self, viewport: (Vec2, Vec2), size: (u32, u32), padding: f32) -> Option<[u32; 4]> {
+        let screen = Vec2::new(size.0 as f32, size.1 as f32);
+        let origin = viewport.0 * screen;
+        let half = ((viewport.1 - viewport.0) * screen).max(Vec2::ONE) * 0.5;
+        let lo = origin + (Vec2::ONE + Vec2::new(self.min.x, -self.max.y)) * half;
+        let hi = origin + (Vec2::ONE + Vec2::new(self.max.x, -self.min.y)) * half;
+        let lo = (lo - padding).floor().clamp(Vec2::ZERO, screen).as_uvec2();
+        let hi = (hi + padding).ceil().clamp(Vec2::ZERO, screen).as_uvec2();
+        (hi.x > lo.x && hi.y > lo.y).then(|| [lo.x, lo.y, hi.x - lo.x, hi.y - lo.y])
     }
 
     fn project(clip: Mat4, (center, half): (Vec3, Vec3), bones: &[Mat4]) -> Self {
@@ -141,28 +159,82 @@ impl Coverage {
         let min = (c - r).truncate().truncate();
         let max = (c + r).truncate().truncate();
         let pad = Vec2::splat(0.002);
+        // Use the shared denominator of Z and W. Dividing independent
+        // intervals loses nearly all depth precision in perspective views.
+        // Bound |z/w - center_depth| over the entire box.
+        let z = c.z / c.w;
+        let dz = (clip.row(2) - z * clip.row(3)).truncate().abs().dot(extent) * near + 1e-5;
+        if !z.is_finite() || !dz.is_finite() {
+            return Self::FULL;
+        }
         Self {
-            min: (min * near).min(min * far) - pad,
-            max: (max * near).max(max * far) + pad,
+            min: ((min * near).min(min * far) - pad).extend(z - dz),
+            max: ((max * near).max(max * far) + pad).extend(z + dz),
         }
     }
 }
 
-/// Coarse screen occupancy avoids testing each unit against each building.
-/// A shared tile only admits work, the stencil still decides actual coverage.
-struct BuildingMask([u64; 64]);
+/// Fine occupancy and a conservative nearest depth per 8x8 block. A
+/// positive answer only submits the mesh for the exact GPU stencil test.
+struct DepthMask {
+    rows: [u64; 64],
+    nearest: [[f32; 8]; 8],
+}
 
-impl BuildingMask {
+impl Default for DepthMask {
+    fn default() -> Self {
+        Self {
+            rows: [0; 64],
+            nearest: [[f32::INFINITY; 8]; 8],
+        }
+    }
+}
+
+impl DepthMask {
+    fn tiles(rect: Coverage) -> (usize, usize, usize, usize, u64) {
+        let tile = |v: f32| ((v + 1.) * 32.).clamp(0., 63.) as usize;
+        let (l, r) = (tile(rect.min.x), tile(rect.max.x));
+        (
+            l,
+            r,
+            tile(rect.min.y),
+            tile(rect.max.y),
+            (u64::MAX << l) & (u64::MAX >> (63 - r)),
+        )
+    }
+
     fn add(&mut self, rect: Coverage) {
-        let (rows, columns) = rect.tiles();
-        for row in &mut self.0[rows] {
+        let (l, r, bottom, top, columns) = Self::tiles(rect);
+        for row in &mut self.rows[bottom..=top] {
             *row |= columns;
+        }
+        for row in &mut self.nearest[bottom / 8..=top / 8] {
+            for depth in &mut row[l / 8..=r / 8] {
+                *depth = depth.min(rect.min.z);
+            }
         }
     }
 
     fn intersects(&self, rect: Coverage) -> bool {
-        let (rows, columns) = rect.tiles();
-        self.0[rows].iter().any(|row| row & columns != 0)
+        let (l, r, bottom, top, columns) = Self::tiles(rect);
+        self.rows[bottom..=top].iter().any(|row| row & columns != 0)
+            && self.nearest[bottom / 8..=top / 8]
+                .iter()
+                .any(|row| row[l / 8..=r / 8].iter().any(|&depth| depth <= rect.max.z))
+    }
+}
+
+struct EdgeGroup {
+    coverage: Coverage,
+    meshes: Vec<Arc<MeshClass>>,
+}
+
+impl Default for EdgeGroup {
+    fn default() -> Self {
+        Self {
+            coverage: Coverage::EMPTY,
+            meshes: Vec::new(),
+        }
     }
 }
 
@@ -176,12 +248,11 @@ struct Unit {
 
 pub(in crate::graphics) struct OcclusionFrame {
     roles: HashMap<ObjectId, Role>,
-    buildings: Vec<Arc<MeshClass>>,
-    building_mask: BuildingMask,
+    buildings: Vec<(Arc<MeshClass>, Coverage)>,
     units: Vec<Unit>,
-    selection: Vec<Arc<MeshClass>>,
+    selection: EdgeGroup,
     selection_color: [f32; 4],
-    hover: Vec<Arc<MeshClass>>,
+    hover: EdgeGroup,
     gpu: Arc<OcclusionOverlayPipeline>,
 }
 
@@ -263,10 +334,9 @@ pub(crate) fn stage_occluded_player_color_pass(
     pipeline.forward_pass.pending_occlusion = Some(OcclusionFrame {
         roles,
         buildings: Vec::new(),
-        building_mask: BuildingMask([0; 64]),
-        selection: Vec::new(),
+        selection: EdgeGroup::default(),
         selection_color: Edge::Selected.selection_color(selected_count, frame.high_contrast),
-        hover: Vec::new(),
+        hover: EdgeGroup::default(),
         units,
         gpu,
     });
@@ -314,17 +384,21 @@ impl OcclusionFrame {
         };
         match self.roles.get(&id) {
             Some(Role::Building) => {
-                self.building_mask.add(coverage());
-                self.buildings.push(mesh);
+                let bounds = coverage();
+                self.buildings.push((mesh, bounds));
             }
             Some(Role::Unit { marker, edge }) => {
-                match edge {
-                    Some(Edge::Selected) => self.selection.push(Arc::clone(&mesh)),
-                    Some(Edge::Hover) => self.hover.push(Arc::clone(&mesh)),
-                    None => {}
+                let bounds = coverage();
+                if let Some(edge) = edge {
+                    let group = match edge {
+                        Edge::Selected => &mut self.selection,
+                        Edge::Hover => &mut self.hover,
+                    };
+                    group.coverage.include(bounds);
+                    group.meshes.push(Arc::clone(&mesh));
                 }
                 if let Some(index) = marker {
-                    self.units[*index].coverage.include(coverage());
+                    self.units[*index].coverage.include(bounds);
                     self.units[*index].meshes.push(mesh);
                 }
             }
@@ -336,6 +410,7 @@ impl OcclusionFrame {
         mut self,
         renderer: &mut WgpuMainRenderer,
         color_bindings: &mut OcclusionColorBindGroupCache,
+        viewport: (Vec2, Vec2),
     ) {
         let groups = [
             (Edge::Hover, std::mem::take(&mut self.hover)),
@@ -343,8 +418,8 @@ impl OcclusionFrame {
         ];
         let pipeline = Arc::clone(&self.gpu);
         let selection_color = self.selection_color;
-        self.enqueue_markers(renderer, color_bindings);
-        for (edge, meshes) in groups {
+        self.enqueue_markers(renderer, color_bindings, viewport);
+        for (edge, EdgeGroup { coverage, meshes }) in groups {
             if meshes.is_empty() {
                 continue;
             }
@@ -356,12 +431,16 @@ impl OcclusionFrame {
                 let mut renderer = handle.lock().map_err(|_| {
                     ww3d_renderer_3d::Error::InvalidOperation("mesh owner lock poisoned".into())
                 })?;
-                gpu.clear(frame.scene_pass());
+                // The exterior stroke is displaced by at most 2.5 pixels.
+                let Some(rect) = coverage.scissor(viewport, frame.size(), 4.) else {
+                    return Ok(());
+                };
+                gpu.clear(frame.scene_pass(), rect);
                 let result = renderer.render_selection_edge(frame, &meshes);
                 if result.is_ok() {
-                    gpu.fill(frame.scene_pass(), &tint.bind_group);
+                    gpu.fill(frame.scene_pass(), &tint.bind_group, rect);
                 }
-                gpu.clear(frame.scene_pass());
+                gpu.clear(frame.scene_pass(), rect);
                 result
             });
         }
@@ -371,16 +450,44 @@ impl OcclusionFrame {
         mut self,
         renderer: &mut WgpuMainRenderer,
         color_bindings: &mut OcclusionColorBindGroupCache,
+        viewport: (Vec2, Vec2),
     ) {
-        // Only units sharing screen space with a building can write the
-        // second stencil bit. Keep original distance and color order.
-        if self.buildings.is_empty() {
+        if self.buildings.is_empty() || self.units.is_empty() {
             return;
         }
+        let mut buildings = DepthMask::default();
+        for &(_, bounds) in &self.buildings {
+            buildings.add(bounds);
+        }
+        // W3DScene::flagOccludedObjects. Retain only meshes that can
+        // overlap in screen space with a unit behind the structure. Repeat
+        // in reverse Z to avoid replaying unrelated building geometry.
+        let mut units = DepthMask::default();
+        let mut targets = Coverage::EMPTY;
         self.units.retain(|unit| {
-            !unit.meshes.is_empty() && self.building_mask.intersects(unit.coverage)
+            if unit.meshes.is_empty() || !buildings.intersects(unit.coverage) {
+                return false;
+            }
+            units.add(unit.coverage.reversed_depth());
+            targets.include(unit.coverage);
+            true
         });
         if self.units.is_empty() {
+            return;
+        }
+        let mut walls = Coverage::EMPTY;
+        self.buildings.retain(|&(_, bounds)| {
+            if !units.intersects(bounds.reversed_depth()) {
+                return false;
+            }
+            walls.include(bounds);
+            true
+        });
+        let overlap = Coverage {
+            min: walls.min.max(targets.min),
+            max: walls.max.min(targets.max),
+        };
+        if overlap.min.x > overlap.max.x || overlap.min.y > overlap.max.y {
             return;
         }
         self.units
@@ -403,12 +510,16 @@ impl OcclusionFrame {
             })?;
             // The volume fill has already finished in the receiving scene
             // mesh flush. Reuse only these bits and keep the scene depth.
-            self.gpu.clear(frame.scene_pass());
+            let Some(rect) = overlap.scissor(viewport, frame.size(), 1.) else {
+                return Ok(());
+            };
+            self.gpu.clear(frame.scene_pass(), rect);
             let result = (|| {
                 renderer.render_occlusion_mask(
                     frame,
-                    &self.buildings,
+                    self.buildings.iter().map(|(mesh, _)| mesh),
                     OcclusionMaskLayer::Building,
+                    rect,
                 )?;
                 // Consecutive units with the same color may mark their union
                 // before a single fill. This avoids one full-screen draw and
@@ -418,13 +529,14 @@ impl OcclusionFrame {
                         frame,
                         units.iter().flat_map(|unit| &unit.meshes),
                         OcclusionMaskLayer::Unit,
+                        rect,
                     )?;
                     self.gpu
-                        .fill(frame.scene_pass(), &unit_color_bindings[index].bind_group);
+                        .fill(frame.scene_pass(), &unit_color_bindings[index].bind_group, rect);
                 }
                 Ok(())
             })();
-            self.gpu.clear(frame.scene_pass());
+            self.gpu.clear(frame.scene_pass(), rect);
             result
         });
     }
@@ -583,13 +695,20 @@ impl OcclusionOverlayPipeline {
         }
     }
 
-    fn clear(&self, pass: &mut wgpu::RenderPass<'_>) {
+    fn clear(&self, pass: &mut wgpu::RenderPass<'_>, [x, y, w, h]: [u32; 4]) {
+        pass.set_scissor_rect(x, y, w, h);
         pass.set_pipeline(&self.clear);
         pass.draw(0..3, 0..1);
         pass.set_stencil_reference(0);
     }
 
-    fn fill(&self, pass: &mut wgpu::RenderPass<'_>, group: &wgpu::BindGroup) {
+    fn fill(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        group: &wgpu::BindGroup,
+        [x, y, w, h]: [u32; 4],
+    ) {
+        pass.set_scissor_rect(x, y, w, h);
         pass.set_pipeline(&self.fill);
         pass.set_bind_group(0, group, &[]);
         pass.set_stencil_reference(OCCLUSION_MASK);
@@ -696,7 +815,7 @@ fn marker_bounds_cover_blended_mirrored_poses_and_reject_separate_units() {
         Mat4::from_rotation_z(0.5),
         Mat4::from_translation(Vec3::new(3., 2., 1.)),
     ];
-    let mut mask = BuildingMask([0; 64]);
+    let mut mask = DepthMask::default();
     assert!(!mask.intersects(Coverage::FULL));
     mask.add(Coverage::project(clip, bounds, &bones));
     for x in [-1., 1.] {
@@ -705,7 +824,7 @@ fn marker_bounds_cover_blended_mirrored_poses_and_reject_separate_units() {
                 let v = bounds.0 + bounds.1 * Vec3::new(x, y, z);
                 for blend in [0., 0.4, 1.] {
                     let p = bones[0].transform_point3(v).lerp(bones[1].transform_point3(v), blend);
-                    let ndc = clip.project_point3(p).truncate();
+                    let ndc = clip.project_point3(p);
                     assert!(mask.intersects(Coverage { min: ndc, max: ndc }));
                 }
             }
