@@ -560,6 +560,27 @@ pub struct SceneEffects {
     pub bloom: f32,
     /// Occlusion falloff in view units and sample stride; zero with no AO.
     pub occlusion_shape: OcclusionShape,
+    /// Cloud shadows, mist, sun shafts and the painted grade (Wild).
+    pub painted: bool,
+}
+
+/// The sky seen by the painted pass. Kept apart from [`SceneEffects`], whose
+/// equality decides whether temporal history survives: this moves every frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SceneAir {
+    /// Unit vector toward the sun, world Y up.
+    pub to_sun: Vec3,
+    /// Seconds on the terrain clock; frozen when motion is reduced.
+    pub time: f32,
+    /// Lowest ground on the map, where the mist settles.
+    pub floor: f32,
+    pub night: bool,
+}
+
+impl Default for SceneAir {
+    fn default() -> Self {
+        Self { to_sun: Vec3::Y, time: 0., floor: 0., night: false }
+    }
 }
 
 /// Where the ambient occlusion reaches: samples fade from `near` to `far`
@@ -579,10 +600,13 @@ impl OcclusionShape {
     pub const CONTACT: Self = Self { near: 1.0, far: 4.5, stride: 3.5 };
 }
 
-/// Surface detail choice (`SurfaceDetail` option): 0 Original, 1 Enhanced, 2 Ultra.
+/// Surface detail choice (`SurfaceDetail` option): 0 Original, 1 Enhanced,
+/// 2 Ultra, 3 Wild.
 pub const SURFACE_ORIGINAL: i32 = 0;
 pub const SURFACE_ENHANCED: i32 = 1;
 pub const SURFACE_ULTRA: i32 = 2;
+/// Ultra plus painted light: one sky lights terrain, units and buildings.
+pub const SURFACE_WILD: i32 = 3;
 
 /// Strength of the Enhanced contact preset (Low is 0.65).
 const CONTACT_OCCLUSION: f32 = 0.55;
@@ -593,7 +617,7 @@ impl SceneEffects {
     /// Original leaves every effect off. Enhanced adds only contact
     /// occlusion. Ultra uses temporal smoothing, medium occlusion and bloom.
     pub fn from_options(surface: i32, aa: i32, occlusion: i32, bloom: i32) -> Self {
-        let ultra = surface == SURFACE_ULTRA;
+        let ultra = surface >= SURFACE_ULTRA;
         let value = |v| {
             if v == -1 {
                 if ultra { 2 } else { 0 }
@@ -624,6 +648,7 @@ impl SceneEffects {
                 _ => 0.0,
             },
             occlusion_shape,
+            painted: surface == SURFACE_WILD,
         }
     }
     pub fn jitter(self, sample: u32, size: (f32, f32), projection: glam::Mat4) -> glam::Mat4 {
@@ -651,6 +676,7 @@ pub(crate) struct SceneRequest {
     pub settings: SceneEffects,
     pub projection: glam::Mat4,
     pub view_projection: glam::Mat4,
+    pub air: SceneAir,
     pub viewport: [f32; 4],
 }
 
@@ -664,7 +690,7 @@ pub(crate) struct SceneFinish {
     write: usize,
     sampler: wgpu::Sampler,
     params: wgpu::Buffer,
-    last_params: Option<[f32; 44]>,
+    last_params: Option<[f32; 68]>,
     finish_groups: Option<(Texture, Vec<wgpu::BindGroup>)>,
     previous: Option<(u64, SceneRequest)>,
 }
@@ -723,7 +749,7 @@ impl SceneFinish {
         });
         let params = device.create_buffer(&BufferDescriptor {
             label: Some("Scene reprojection"),
-            size: 176,
+            size: 272,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -846,7 +872,7 @@ impl SceneFinish {
         let transform = previous.map_or(glam::Mat4::IDENTITY, |(_, old)| {
             old.view_projection * request.view_projection.inverse()
         });
-        let mut data = [0f32; 44];
+        let mut data = [0f32; 68];
         data[..16].copy_from_slice(&request.projection.inverse().to_cols_array());
         data[16..32].copy_from_slice(&transform.to_cols_array());
         data[32..36].copy_from_slice(&request.viewport);
@@ -857,7 +883,18 @@ impl SceneFinish {
             if previous.is_some() { 1. } else { 0. },
         ]);
         let shape = settings.occlusion_shape;
-        data[40..].copy_from_slice(&[shape.near, shape.far, shape.stride, 0.]);
+        data[40..44].copy_from_slice(&[
+            shape.near,
+            shape.far,
+            shape.stride,
+            f32::from(u8::from(settings.painted)),
+        ]);
+        let world = request.view_projection.inverse() * request.projection;
+        data[44..60].copy_from_slice(&world.to_cols_array());
+        let air = request.air;
+        let sun = air.to_sun.normalize_or(Vec3::Y);
+        data[60..64].copy_from_slice(&[sun.x, sun.y, sun.z, air.time]);
+        data[64..].copy_from_slice(&[air.floor, f32::from(u8::from(air.night)), 0., 0.]);
         if state.last_params.as_ref() != Some(&data) {
             frame
                 .queue()
@@ -1017,6 +1054,17 @@ mod scene_preset_tests {
     }
 
     #[test]
+    fn wild_is_ultra_with_painted_light() {
+        let ultra = SceneEffects::from_options(SURFACE_ULTRA, PRESET, PRESET, PRESET);
+        let wild = SceneEffects::from_options(SURFACE_WILD, PRESET, PRESET, PRESET);
+        assert!(wild.painted && !ultra.painted);
+        assert_eq!(SceneEffects { painted: false, ..wild }, ultra);
+        // Every individual effect can be off and the painted pass still runs.
+        let bare = SceneEffects::from_options(SURFACE_WILD, 0, 0, 0);
+        assert_ne!(bare, SceneEffects::default());
+    }
+
+    #[test]
     fn scene_finish_shader_validates() {
         let module = naga::front::wgsl::parse_str(include_str!("shader_system/scene_finish.wgsl"))
             .expect("scene finish parses");
@@ -1026,13 +1074,13 @@ mod scene_preset_tests {
         )
         .validate(&module)
         .expect("scene finish validates");
-        // The params block grew by the occlusion shape vec4 (160 -> 176 bytes).
+        // Matches the host buffer: 176 bytes, then the view transform and sky.
         let params = module
             .global_variables
             .iter()
             .find(|(_, var)| var.space == naga::AddressSpace::Uniform)
             .map(|(_, var)| var.ty)
             .unwrap();
-        assert_eq!(module.types[params].inner.size(module.to_ctx()), 176);
+        assert_eq!(module.types[params].inner.size(module.to_ctx()), 272);
     }
 }

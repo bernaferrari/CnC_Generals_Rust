@@ -276,8 +276,13 @@ fn generate_geometry_bakes_do_the_dynamic_light_into_vertex_color() {
 
     let shader = include_str!("../../shaders/terrain.wgsl");
     assert!(
-        shader.contains("out.color = vertex.color"),
+        shader.contains("out.color = vec4f(painted_sun(vertex.color.rgb), vertex.color.a)"),
         "terrain VS must pass baked doTheDynamicLight color"
+    );
+    assert!(
+        include_str!("../shaders/terrain_camera.wgsl")
+            .contains("if (u32(camera.position.w + 0.5) & 144u) != 128u { return light; }"),
+        "only the painted preset, by day, may change the baked color"
     );
     assert!(
         shader.contains("final_color.rgb * in.color.rgb"),

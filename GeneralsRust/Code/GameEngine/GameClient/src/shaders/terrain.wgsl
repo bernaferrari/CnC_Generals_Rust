@@ -134,7 +134,7 @@ fn vs_extra_blend(vertex: TerrainVertex) -> VertexOutput {
         let diffuse = saturate(dot(delta / dist, vertex.normal) * fade);
         lit += (fade + diffuse) * camera.pulses.lights[i].rgb.rgb;
     }
-    out.color = vec4f(saturate(lit), vertex.color.a);
+    out.color = vec4f(painted_sun(saturate(lit)), vertex.color.a);
     return out;
 }
 
@@ -168,7 +168,7 @@ fn terrain_vertex(vertex: TerrainVertex) -> VertexOutput {
     out.surface_cover = vertex.surface_cover;
     out.blend_texture_slot = vertex.blend_texture_slot;
     // C++ HeightMap VB `diffuse` already includes doTheDynamicLight.
-    out.color = vertex.color;
+    out.color = vec4f(painted_sun(vertex.color.rgb), vertex.color.a);
     // DX8Wrapper sets FOGVERTEXMODE=LINEAR and enables range fog when supported.
     // Compute on vertices so raster interpolation follows that original phase.
     out.fog_factor = 0.0;
@@ -249,6 +249,44 @@ fn meadow_motion_cached(bend: f32, flow: vec3f, gust: f32) -> vec3f {
     let drift = wind.xy * breeze * (1. - press)
         + flow.xy * (0.92 / (1. + 0.55 * flow.z));
     return vec3f(drift, breeze);
+}
+
+// Long crests of wind crossing open grass, 0 in the lull and 1 on the crest.
+// Broken along their length so they never read as parallel stripes. The turf
+// and the raised blades share this phase, so light and motion arrive together.
+fn wind_crest(ground: vec2f) -> f32 {
+    let wind = camera.foliage_wind;
+    let axis = select(vec2f(0.86, 0.51), wind.xy, dot(wind.xy, wind.xy) > 0.25);
+    let along = dot(ground, axis);
+    let across = dot(ground, vec2f(-axis.y, axis.x));
+    let bend = surface_noise(ground * 0.0061) * 2.2;
+    let front = surface_noise(vec2f(along * 0.024 - camera.time * 0.62 + bend, across * 0.0085));
+    let ripple = surface_noise(vec2f(along * 0.083 - camera.time * 1.55, across * 0.031 + bend));
+    return smoothstep(0.02, 0.40, front + 0.30 * ripple);
+}
+
+// Several maps paint their meadows teal, which grass_cover rejects because
+// blue nearly matches green. Red staying well below green tells them apart
+// from grey rock and concrete.
+fn painted_cover(a: vec3f) -> f32 {
+    return smoothstep(0.015, 0.085, a.g - a.r) * smoothstep(-0.055, 0.015, a.g - a.b);
+}
+
+// Two clean greens in broad fields under the moving light. Fine texture is
+// only hinted at, since the raised blades carry the detail.
+fn painted_turf(base: vec3f, world: vec3f, footprint: f32, growth: f32, press: f32) -> vec3f {
+    let ground = world.xz;
+    let fresh = smoothstep(-0.30, 0.34, 0.75 * growth + 0.7 * surface_noise(ground * 0.0105));
+    let hue = mix(vec3f(0.31, 0.50, 0.17), vec3f(0.60, 0.72, 0.24), fresh);
+    // Keep a share of the map's own palette: straw stays straw.
+    var color = mix(hue, base * 1.12, 0.20);
+    let near = 1.0 - smoothstep(0.25, 0.90, footprint);
+    if near > 0.0 {
+        let tuft = surface_noise(mat2x2f(1.21, -0.10, 0.42, 0.38) * ground);
+        color *= 1.0 + near * 0.20 * tuft;
+    }
+    let crest = wind_crest(ground) * (1.0 - press);
+    return color + crest * vec3f(0.115, 0.125, 0.045);
 }
 
 // Two crossing, wind-bent fields of grass. The texture stays attached to
@@ -432,6 +470,7 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
         let hard = saturate(in.surface_cover.z + in.surface_cover.w);
         let earth = saturate(1. - sand - snow - hard);
         let green = smoothstep(0.01, 0.14, a.g - max(a.r, a.b)) * earth;
+        let painted = (mode & 128) != 0;
         let ground = in.world_position.xz;
         let fine = 1.0 - smoothstep(0.18, 0.68, footprint);
         let near = 1.0 - smoothstep(0.55, 2.2, footprint);
@@ -509,7 +548,8 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
         // Anchor both sides of a hard tile transition to the same vertex field.
         let roots = grass_cover(in.meadow_edge.rgb);
         let fringe = 4. * roots * (1. - roots);
-        let cover = mix(pigment, roots, max(edge, max(0.71 * roots, 0.90 * fringe)));
+        var cover = mix(pigment, roots, max(edge, max(0.71 * roots, 0.90 * fringe)));
+        if painted { cover = max(cover, max(painted_cover(a), painted_cover(in.meadow_edge.rgb) * edge)); }
         let breakup = (0.86 * pocket + 0.47 * mottle) * cover * (1.0 - cover);
         var memory = vec4f(0.);
         if local_effects && ground_memory_params.size.x > 0. { memory = ground_memory_at(ground); }
@@ -568,7 +608,11 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
         }
         if standing > 0.002 {
             let growth = 0.68 * swell + 0.63 * pocket + 0.18 * mottle;
-            stone = mix(stone, meadow(stone, in.world_position, footprint, growth, flow, standing, in.detail_env.z, in.detail_env.w), standing);
+            if painted {
+                stone = mix(stone, painted_turf(stone, in.world_position, footprint, growth, saturate(flow.z)), standing);
+            } else {
+                stone = mix(stone, meadow(stone, in.world_position, footprint, growth, flow, standing, in.detail_env.z, in.detail_env.w), standing);
+            }
             if flow.z > 0.002 {
                 stone = rotor_laid_turf(stone, in.world_position, standing, footprint, flow);
             }

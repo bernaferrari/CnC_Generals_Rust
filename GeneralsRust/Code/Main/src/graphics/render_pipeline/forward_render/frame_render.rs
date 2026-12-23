@@ -251,6 +251,9 @@ impl ForwardPass {
                 self.camera.set_surface_detail(
                     native_terrain.is_some_and(|terrain| terrain.surface_detail_enabled()),
                 );
+                self.camera.set_painted(
+                    native_terrain.is_some_and(|terrain| terrain.painted_surfaces()),
+                );
                 self.camera.set_reef_waterlines(
                     native_terrain.map_or([[0.; 4]; 8], |terrain| terrain.reef_waterlines()),
                 );
@@ -561,8 +564,15 @@ impl ForwardPass {
         }
 
         #[cfg(feature = "game_client")]
-        if !skip_scene && native_terrain.is_some() {
+        if !skip_scene && let Some(terrain) = native_terrain {
             let (min, max) = self.tactical_viewport.normalized_bounds();
+            let (to_sun, time, floor) = terrain.sky_state();
+            self.renderer.set_scene_air(ww3d_renderer_3d::rendering::post_process::SceneAir {
+                to_sun,
+                time,
+                floor,
+                night: terrain.night_surface_detail(),
+            });
             self.renderer.request_scene_effects(
                 self.scene_effects, *projection_matrix, *view_matrix, [min.x, min.y, max.x, max.y],
             );

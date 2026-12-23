@@ -4,6 +4,18 @@ fn enhanced_surface() -> bool {
     return camera.eye_position.w > 1.5 && (model.texture_stage_mask.w & (1u << 10u)) != 0u;
 }
 
+// The quarter on the detail lane marks the painted preset, day and night.
+fn painted_surface() -> bool {
+    return enhanced_surface() && fract(camera.eye_position.w) > 0.1;
+}
+
+// Same daylight as the painted ground: keep each light's strength, pull its
+// map-specific tint toward a warm sun or a clear sky. Night is left alone.
+fn painted_tint(light: vec3f, target_hue: vec3f) -> vec3f {
+    if camera.eye_position.w > 2.5 { return light; }
+    return mix(light, target_hue * dot(light, vec3f(0.30, 0.55, 0.15)), 0.65);
+}
+
 // Project a small albedo gradient onto the receiving tangent plane. No extra
 // texture reads. Limit steep gradients at painted markings and grazing angles.
 fn surface_normal(position: vec3f, normal: vec3f, albedo: vec3f) -> vec3f {
@@ -74,6 +86,7 @@ fn stone_finish(p: vec3f, n: vec3f, source: vec3f) -> vec3f {
 fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
                  layers: MaterialLayers, shadow: f32, emissive_scale: f32) -> vec3f {
     let enhanced = enhanced_surface();
+    let painted = painted_surface();
     let damage = select(0.0, f32((model.texture_stage_mask.w >> 11u) & 3u) / 3.0, enhanced);
     let specular_tint = model.material_specular.xyz * (1.0 - 0.72 * damage);
     let shininess = max(model.material_specular.w, 1.0);
@@ -157,8 +170,15 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
             continue;
         }
 
-        let light_color = light.color.xyz;
-        diffuse_sum = diffuse_sum + light_color * n_dot_l * attenuation;
+        var light_color = light.color.xyz;
+        var facing = n_dot_l;
+        if painted && light.direction.w == LIGHT_TYPE_DIRECTIONAL {
+            light_color = painted_tint(light_color, vec3f(1.04, 1.01, 0.93));
+            // Two readable planes, sun and shade, with a short soft edge. A
+            // little of the original slope stays so curved hulls keep volume.
+            facing = smoothstep(0.02, 0.34, n_dot_l) * (0.72 + 0.28 * n_dot_l);
+        }
+        diffuse_sum = diffuse_sum + light_color * facing * attenuation;
 
         let half_vec_input = light_dir + view_dir;
         let half_len_sq = dot(half_vec_input, half_vec_input);
@@ -208,6 +228,14 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         let sky = saturate(0.5 + 0.5*normal.y);
         let hemi = mix(vec3f(0.94,0.87,0.80), vec3f(1.05,1.11,1.18), sky);
         ambient *= hemi;
+        if painted {
+            // Open shade is filled by the sky, and silhouettes catch it.
+            ambient = painted_tint(ambient, vec3f(0.97, 1.01, 1.06));
+            ambient *= mix(vec3f(1.05, 1.03, 1.00), vec3f(1.14, 1.19, 1.24), sky);
+            let rim = smoothstep(0.46, 0.80, 1.0 - cos_theta) * smoothstep(-0.25, 0.55, normal.y);
+            reflected += rim * (0.16 + 0.42 * layers.diffuse) * lighting.ambient_color.xyz
+                * vec3f(0.92, 1.04, 1.12) * (1.0 - 0.6 * damage);
+        }
         if (model.texture_stage_mask.w & (1u << 13u)) != 0u {
             ambient *= 1. + 0.38 * (1. - sky);
         }

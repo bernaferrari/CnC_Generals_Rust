@@ -529,7 +529,10 @@ impl CnCGameEngine {
             use ww3d_renderer_3d::rendering::post_process::SceneEffects;
             #[cfg(gpui_menu_native)]
             let (detail, effects) = self.gpui_menu.as_ref().filter(|host| host.in_process_mode)
-                .map_or((0, SceneEffects::default()), |host| {
+                .map_or_else(|| {
+                    let detail = self.golden_capture.as_ref().map_or(0, |golden| golden.surface);
+                    (detail, SceneEffects::from_options(detail, -1, -1, -1))
+                }, |host| {
                     let detail = host.play_value("SurfaceDetail");
                     (detail, SceneEffects::from_options(
                         detail, host.play_value("SceneAA"),
@@ -550,7 +553,8 @@ impl CnCGameEngine {
                 }));
             if let Some(terrain) = self.render_pipeline.native_terrain_mut() {
                 terrain.set_surface_detail(detail != 0, reduced_surface_motion);
-                terrain.set_ultra_surfaces(detail == 2);
+                terrain.set_ultra_surfaces(detail >= 2);
+                terrain.set_painted_surfaces(detail == 3);
                 terrain.admit_coastal_rocks(surfaces.into_iter().flat_map(|f| f.visible_coastal_rocks(view_projection)));
                 if let Some(frame) = motion {
                     // Seed initial and restored views before the next completed tick.

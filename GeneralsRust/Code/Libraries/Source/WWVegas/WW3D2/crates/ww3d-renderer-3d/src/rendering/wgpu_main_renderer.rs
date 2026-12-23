@@ -121,6 +121,7 @@ pub struct WgpuMainRenderer {
     schedule: FrameSchedule,
     scene_finish: Option<crate::rendering::post_process::SceneFinish>,
     finish_requested: Option<super::post_process::SceneRequest>,
+    scene_air: super::post_process::SceneAir,
     shadow_caster_submissions: Vec<ShadowCasterSubmission>,
     shadow_caster_count_hint: u32,
 }
@@ -235,6 +236,7 @@ impl WgpuMainRenderer {
             last_window_frame_output: None,
             schedule: FrameSchedule::default(),
             scene_finish: None,
+            scene_air: Default::default(),
             finish_requested: None,
             shadow_caster_submissions: Vec::new(),
             shadow_caster_count_hint: 0,
@@ -354,10 +356,15 @@ impl WgpuMainRenderer {
             glam::Mat4::IDENTITY, glam::Mat4::IDENTITY, [0., 0., 1., 1.]);
     }
 
+    /// Sun, clock and mist floor for the painted pass, set before the request.
+    pub fn set_scene_air(&mut self, air: super::post_process::SceneAir) {
+        self.scene_air = air;
+    }
+
     pub fn request_scene_effects(&mut self, settings: super::post_process::SceneEffects,
         projection: glam::Mat4, view: glam::Mat4, viewport: [f32; 4]) {
         self.finish_requested = (settings != Default::default()).then_some(super::post_process::SceneRequest {
-            settings, projection, view_projection: projection * view, viewport,
+            settings, projection, view_projection: projection * view, air: self.scene_air, viewport,
         });
     }
 

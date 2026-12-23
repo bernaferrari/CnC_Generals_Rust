@@ -4,7 +4,10 @@ struct Params {
     previous_clip_from_current: mat4x4f,
     viewport: vec4f, // normalized min and max
     effects: vec4f,  // occlusion, bloom, AA mode, valid history
-    occlusion_shape: vec4f, // falloff near and far (view units), disk stride
+    occlusion_shape: vec4f, // falloff near and far (view units), disk stride, painted
+    view_to_world: mat4x4f,
+    sun: vec4f, // toward the sun, seconds
+    sky: vec4f, // mist floor, night
 };
 @group(0) @binding(0) var scene: texture_2d<f32>;
 @group(0) @binding(1) var linear_sampler: sampler;
@@ -155,6 +158,92 @@ fn accumulate(uv: vec2f, clip: vec4f, current: vec3f) -> vec3f {
     let resolved = mix(current,clipped,weight);
     return clamp(resolved + detail*(0.16*weight),low,high);
 }
+// ---- Painted light -------------------------------------------------------
+// One sky for every receiver. Terrain, units, buildings and water are lit by
+// different shaders, so the clouds, mist and grade are resolved once, here,
+// from scene depth instead of being repeated in each material.
+const CLOUD_HEIGHT: f32 = 420.0;
+
+fn hash21(p: vec2f) -> f32 {
+    var q = fract(p.xyx * vec3f(0.1031,0.1030,0.0973));
+    q += dot(q,q.yzx+33.33);
+    return fract((q.x+q.y)*q.z);
+}
+fn value_noise(p: vec2f) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let t = f*f*f*(f*(f*6.0-15.0)+10.0);
+    return mix(mix(hash21(i),hash21(i+vec2f(1,0)),t.x),
+               mix(hash21(i+vec2f(0,1)),hash21(i+vec2f(1,1)),t.x),t.y);
+}
+// Follow the sun ray up to the cloud layer, so a shadow slides over a roof
+// and the ground behind it at the offset the sun angle demands.
+fn cloud_at(world: vec3f) -> f32 {
+    let sun = params.sun.xyz;
+    let rise = (CLOUD_HEIGHT-world.y+params.sky.x)/max(sun.y,0.35);
+    let p = (world.xz+sun.xz*rise+params.sun.w*vec2f(9.0,5.5))*0.0031;
+    let n = value_noise(p)*0.62+value_noise(p*2.17+19.7)*0.27+value_noise(p*4.9+7.1)*0.11;
+    return smoothstep(0.55,0.70,n);
+}
+fn painted_grade(c: vec3f) -> vec3f {
+    // The 2003 palettes light shade with violet. Move only that small excess
+    // of red and blue over green; saturated purple paint exceeds the limit.
+    var rgb = c+vec3f(0,0.75,0)*clamp(min(c.r,c.b)-c.g,0.0,0.10);
+    // Multiplicative tints and a power curve keep unexplored ground black.
+    let y = luma(rgb);
+    rgb *= mix(vec3f(0.96,1.00,1.05),vec3f(1.02,1.00,0.97),smoothstep(0.12,0.72,y));
+    rgb = pow(max(rgb,vec3f(0)),vec3f(0.84));
+    // Vibrance: lift muted colour, leave team paint and fire where they are.
+    let grey = luma(rgb);
+    let chroma = max(rgb.r,max(rgb.g,rgb.b))-min(rgb.r,min(rgb.g,rgb.b));
+    rgb = mix(vec3f(grey),rgb,1.0+0.30*(1.0-smoothstep(0.12,0.62,chroma)));
+    // Soft shoulder in place of a hard clip on snow and concrete.
+    let over = max(rgb-0.80,vec3f(0));
+    return min(rgb,vec3f(0.80))+0.20*(1.0-exp(-over*5.0));
+}
+fn painted_light(color: vec3f, view_pos: vec3f) -> vec3f {
+    let world = (params.view_to_world*vec4f(view_pos,1)).xyz;
+    let eye = params.view_to_world[3].xyz;
+    let ray = world-eye;
+    let distance = max(length(ray),0.001);
+    let dir = ray/distance;
+    let night = params.sky.y;
+    let y = luma(color);
+    // Shroud is painted into the scene. Fade air with it, so mist never
+    // outlines terrain the player has not scouted.
+    let seen = smoothstep(0.015,0.16,y);
+
+    // Shade the receiver, sparing fire, beacons and other bright emitters.
+    let emitter = smoothstep(0.82,1.0,max(color.r,max(color.g,color.b)))
+        *smoothstep(0.25,0.60,max(color.r,max(color.g,color.b))-min(color.r,min(color.g,color.b)));
+    let cloud = cloud_at(world)*(1.0-emitter)*mix(1.0,0.35,night);
+    var lit = color*mix(vec3f(1.04,1.02,0.98),vec3f(0.66,0.71,0.79),cloud);
+
+    // Mist settles on low ground: exponential in height, integrated in closed
+    // form from the eye, plus a thin haze that grows with distance.
+    let scale = 42.0;
+    let low = max(world.y-params.sky.x,0.0);
+    let high = max(eye.y-params.sky.x,low+1.0);
+    let column = scale*(exp(-low/scale)-exp(-high/scale))/(high-low);
+    let depth = 0.0008*column*distance+0.00030*max(distance-420.0,0.0);
+    let air = (1.0-exp(-depth))*seen;
+    if air < 0.002 { return painted_grade(lit); }
+
+    // March the lit fraction of the last stretch of air. Gaps between clouds
+    // read as slanted shafts because each step samples along the sun ray.
+    var open = 0.0;
+    let reach = min(distance,150.0/max(-dir.y,0.18));
+    for (var i=0; i<6; i++) {
+        open += 1.0-cloud_at(world-dir*(reach*(f32(i)+0.5)/6.0));
+    }
+    open /= 6.0;
+    let toward = saturate(dot(dir,params.sun.xyz)*0.5+0.5);
+    let day_air = mix(vec3f(0.56,0.71,0.82),vec3f(1.0,0.90,0.70),toward*toward*0.8+0.16*open);
+    let sky = mix(day_air,vec3f(0.10,0.16,0.27),night);
+    lit = mix(lit,sky,air*mix(0.45,1.0,open));
+    return painted_grade(lit);
+}
+
 struct Result {
     @location(0) color: vec4f,
     @location(1) saved: vec4f,
@@ -171,6 +260,10 @@ fn resolve(pos: vec4f) -> Result {
     let shadow = 1.0-smoothstep(0.58,0.98,luma(color));
     if params.effects.x > 0.0 && clip.z < 1.0 && shadow > 0.0 {
         color *= 1.0-occlusion(uv,view_point(clip))*shadow;
+    }
+    if params.occlusion_shape.w > 0.0 {
+        if clip.z < 1.0 { color = painted_light(color,view_point(clip)); }
+        else { color = painted_grade(color); }
     }
     if params.effects.y > 0.0 {
         let glow = blur(horizontal,uv,vec2f(0,1),false);

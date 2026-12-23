@@ -1348,8 +1348,13 @@ mod tests {
         // texture by the packed vertex colour instead of discarding it.
         let shader = include_str!("shaders/water.wgsl");
         assert!(
-            shader.contains("out.color = vertex.color"),
+            shader.contains("out.color = painted_sun(vertex.color)"),
             "water VS must pass SeaPatchVertex.c"
+        );
+        assert!(
+            include_str!("shaders/terrain_camera.wgsl")
+                .contains("if (u32(camera.position.w + 0.5) & 144u) != 128u { return light; }"),
+            "only the painted preset, by day, may change the vertex color"
         );
         assert!(
             shader.contains("in.color * tex.rgb"),

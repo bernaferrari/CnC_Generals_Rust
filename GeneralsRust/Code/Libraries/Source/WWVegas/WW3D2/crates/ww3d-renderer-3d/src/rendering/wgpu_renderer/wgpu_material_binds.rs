@@ -211,7 +211,9 @@ impl WgpuMaterialBinds {
                 (false, _) => 1.0,
                 (true, false) => 2.0,
                 (true, true) => 3.0,
-            }],
+                // The quarter marks painted shading. Every existing test on
+                // this lane compares against a half and is unaffected.
+            } + if camera.surface_detail && camera.painted { 0.25 } else { 0.0 }],
         }
     }
 

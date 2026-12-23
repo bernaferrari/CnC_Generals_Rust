@@ -6,6 +6,8 @@
 //! that logic frame's time, and after `GENERALS_GOLDEN_SETTLE_FRAMES` frozen
 //! presents (default 4) the next present is captured to `<out.png>`. The last
 //! frame's counters go to `<out>.stats.txt`, then the engine exits.
+//! `GENERALS_GOLDEN_SURFACE=<0..3>` picks the surface preset, and
+//! `GENERALS_GOLDEN_VIEW=<x>,<z>[,<zoom>]` uncovers the map and looks there.
 //! `GENERALS_GOLDEN_STATE=menu` freezes the shell map instead of a match.
 //!
 //! Logic steps are capped so the freeze lands exactly on the requested frame;
@@ -37,8 +39,23 @@ pub(crate) struct GoldenCapture {
     in_shell: bool,
     freeze_logic_frame: u32,
     settle_presents: u32,
+    /// `SurfaceDetail` value to draw with; headless runs have no options menu.
+    pub(crate) surface: i32,
+    /// Ground position and zoom to look at, until it has been applied.
+    view: Option<[f32; 3]>,
     phase: Phase,
 }
+
+/// `x,z` or `x,z,zoom`.
+fn parse_view(text: &str) -> Option<[f32; 3]> {
+    let mut parts = text.split(',').map(|part| part.trim().parse::<f32>().ok());
+    let view = [parts.next()??, parts.next()??, parts.next().map_or(Some(1.), |zoom| zoom)?];
+    (parts.next().is_none() && view.iter().all(|v| v.is_finite())).then_some(view)
+}
+
+/// Ticks between moving the camera and the freeze, so the uncovered map and
+/// the streamed terrain are both on screen.
+const VIEW_LEAD: u32 = 12;
 
 impl GoldenCapture {
     /// Read the request from the process environment (`None` when disabled).
@@ -57,6 +74,8 @@ impl GoldenCapture {
             in_shell,
             freeze_logic_frame: number("GENERALS_GOLDEN_LOGIC_FRAME", 90),
             settle_presents: number("GENERALS_GOLDEN_SETTLE_FRAMES", 4),
+            surface: number("GENERALS_GOLDEN_SURFACE", 0).min(3) as i32,
+            view: std::env::var("GENERALS_GOLDEN_VIEW").ok().and_then(|text| parse_view(&text)),
             phase: Phase::Running,
         })
     }
@@ -152,6 +171,21 @@ impl super::CnCGameEngine {
     /// while frozen: the caller must skip every logic/client update.
     pub(super) fn golden_logic_frozen(&mut self) -> bool {
         let source_frame = self.golden_source_frame();
+        if let (Some(frame), Some(golden)) = (source_frame, self.golden_capture.as_mut())
+            && !golden.in_shell
+            && frame + VIEW_LEAD >= golden.freeze_logic_frame
+            && let Some([x, z, zoom]) = golden.view.take()
+        {
+            if let Some(player) = self.game_logic.local_player_id()
+                && let Ok(mut shroud) = self.game_logic.world_services.shroud().lock()
+            {
+                let _ = shroud.reveal_map_for_player_permanently(player);
+            }
+            self.game_logic.session_view.camera.invalidate_constraints();
+            self.game_logic.session_view.camera.camera_zoom = zoom.clamp(0.2, 4.);
+            self.host_player_look_at(glam::Vec3::new(x, 0., z));
+            self.apply_camera_orbit_transform();
+        }
         let Some(golden) = self.golden_capture.as_mut() else {
             return false;
         };
@@ -217,7 +251,18 @@ mod tests {
             in_shell: false,
             freeze_logic_frame: freeze,
             settle_presents: settle,
+            surface: 0,
+            view: None,
             phase: Phase::Running,
+        }
+    }
+
+    #[test]
+    fn views_need_two_finite_coordinates_and_allow_a_zoom() {
+        assert_eq!(parse_view("120, 80"), Some([120., 80., 1.]));
+        assert_eq!(parse_view("120,80,0.6"), Some([120., 80., 0.6]));
+        for bad in ["", "1", "1,x", "1,2,3,4", "nan,2"] {
+            assert_eq!(parse_view(bad), None, "{bad}");
         }
     }
 

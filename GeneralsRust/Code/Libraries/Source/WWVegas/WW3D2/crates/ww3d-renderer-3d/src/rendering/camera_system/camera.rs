@@ -61,6 +61,8 @@ pub struct CameraClass {
     name: StringClass,
     /// Local display choice. Does not affect the view or culling matrices.
     pub(crate) surface_detail: bool,
+    /// Two-tone shading and sky rim of the Wild preset.
+    pub(crate) painted: bool,
     pub(crate) night_lighting: bool,
     reef_waterlines: [[f32; 4]; 8],
     /// Transform matrix
@@ -133,11 +135,16 @@ impl CameraClass {
         self.surface_detail = enabled;
     }
 
+    pub fn set_painted(&mut self, painted: bool) {
+        self.painted = painted;
+    }
+
     /// Create new camera with default settings
     pub fn new() -> Self {
         let mut camera = Self {
             name: StringClass::empty(),
             surface_detail: false,
+            painted: false,
             night_lighting: false,
             reef_waterlines: [[0.; 4]; 8],
             transform: Mat4::IDENTITY,
@@ -797,6 +804,7 @@ impl Clone for CameraClass {
         let cloned = Self {
             name: self.name.clone(),
             surface_detail: self.surface_detail,
+            painted: self.painted,
             night_lighting: self.night_lighting,
             reef_waterlines: self.reef_waterlines,
             transform: self.transform,

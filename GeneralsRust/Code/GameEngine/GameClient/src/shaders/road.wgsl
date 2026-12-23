@@ -41,7 +41,7 @@ fn vs_main(vertex: RoadVertex) -> VertexOutput {
     var out: VertexOutput;
     out.clip_position = camera.view_proj * vec4<f32>(vertex.position, 1.0);
     out.world = vertex.position;
-    out.color = vertex.color;
+    out.color = painted_sun(vertex.color);
     out.tex_coords = vertex.tex_coords;
     out.road_width = vertex.road_width;
     return out;
