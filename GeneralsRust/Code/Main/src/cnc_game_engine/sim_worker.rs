@@ -1012,10 +1012,6 @@ impl super::CnCGameEngine {
         }
         self.host_attach_client_presentation_state(pres);
         self.clear_completed_builder_sites(pres);
-        #[cfg(feature = "game_client")]
-        if let Some(terrain) = self.render_pipeline.native_terrain_mut() {
-            pres.observe_surface_motion(terrain);
-        }
         #[cfg(gpui_menu_native)]
         self.observe_modern_damage(pres);
         self.dispatch_tick_audio(events);

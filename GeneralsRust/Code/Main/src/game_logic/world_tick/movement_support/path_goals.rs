@@ -347,7 +347,9 @@ impl GameLogic {
         if ids.is_empty() || !self.pathfinding_system.grid.has_hazards() {
             return;
         }
-        let first = (self.frame as usize / 9 * 17) % ids.len();
+        // Vary the starting offset even for convoy sizes divisible by 17.
+        let round = self.frame as usize / 9;
+        let first = (round * 17 + round / ids.len()) % ids.len();
         let mut searches = 0;
         for &id in ids[first..].iter().chain(&ids[..first]) {
             if id.0 % 9 != self.frame % 9 {
@@ -381,28 +383,41 @@ impl GameLogic {
             let Some(idx) = o.movement.path_cursor.current() else {
                 continue;
             };
-            let Some(node) = path.node(idx) else { continue };
-            if node
-                .layer
-                .is_some_and(|l| l != PathfindLayerEnum::Ground as u8)
-            {
-                continue;
-            }
-            let from = o.get_position();
-            let goal = node.position;
+            // Follow the installed turns for at most the same 120 world units.
+            // A short approach must not hide a hazard just around the corner.
+            // Bound work even for densely sampled steering curves.
             let foot = o.is_kind_of(KindOf::Infantry);
-            let delta = (goal - from).with_y(0.);
             let grid = &self.pathfinding_system.grid;
-            let ahead = from + delta.clamp_length_max(120.);
-            let near_risk = grid.segment_risk(from, ahead, foot);
-            if near_risk < 18 {
-                continue;
+            let mut from = o.get_position();
+            let mut remaining = 120.;
+            let mut threatened = None;
+            let mut turn = None;
+            for (end, node) in path.iter_from_raw(Some(idx)).take(4) {
+                if node.layer.is_some_and(|l| l != PathfindLayerEnum::Ground as u8) {
+                    break;
+                }
+                let delta = (node.position - from).with_y(0.);
+                let ahead = from + delta.clamp_length_max(remaining);
+                let near_risk = grid.segment_risk(from, ahead, foot);
+                let length = delta.length();
+                if near_risk >= 18 {
+                    let risk = if length <= remaining {
+                        near_risk
+                    } else {
+                        grid.segment_risk(from, node.position, foot)
+                    };
+                    threatened = Some((end, node, length, risk));
+                    break;
+                }
+                remaining -= length;
+                if remaining <= 0. {
+                    break;
+                }
+                turn = Some(end);
+                from = node.position;
             }
-            let old_risk = if delta.length_squared() <= 120. * 120. {
-                near_risk
-            } else {
-                grid.segment_risk(from, goal, foot)
-            };
+            let Some((end, node, length, old_risk)) = threatened else { continue };
+            let goal = node.position;
             let surfaces = if o.locomotor_surfaces == 0 {
                 SURFACE_GROUND
             } else {
@@ -446,7 +461,10 @@ impl GameLogic {
             {
                 continue;
             }
-            route.set_node_position(route.nodes().len()-1,goal);
+            route.set_node_position(route.nodes().len() - 1, goal);
+            if turn.is_some() {
+                route.set_node_position(0, from);
+            }
             let mut risk = 0;
             let mut distance = 0.;
             let mut prev = from;
@@ -455,26 +473,39 @@ impl GameLogic {
                 risk += self.pathfinding_system.grid.segment_risk(prev, *p, foot);
                 prev = *p;
             }
-            if risk + 12 >= old_risk || distance > delta.length() * 1.55 + 12. {
+            if risk + 12 >= old_risk || distance > length * 1.55 + 12. {
                 continue;
             }
             // Replace just the threatened leg. Keep subsequent waypoints,
             // destination reservations and the existing movement/audio state.
             if node.next_optimized.is_some() {
-                let mut tail = path.nodes()[idx..].to_vec();
+                let mut tail = path.nodes()[end..].to_vec();
                 for n in &mut tail {
-                    n.next_optimized = n.next_optimized.map(|i| i - idx);
+                    n.next_optimized = n.next_optimized.map(|i| i - end);
                 }
                 let Some(tail) = PathRoute::from_nodes(tail, path.blocked_by_ally) else {
                     continue;
                 };
                 route.append_route(tail);
             }
+            if let Some(turn) = turn {
+                // Retain the approaching turn and its raw steering samples.
+                // The current cursor stays valid and no order is restarted.
+                let mut prefix = path.nodes()[..=turn].to_vec();
+                prefix[turn].next_optimized = None;
+                let Some(mut approach) = PathRoute::from_nodes(prefix, path.blocked_by_ally) else {
+                    continue;
+                };
+                approach.append_route(route);
+                route = approach;
+            }
             let Some(unit) = self.objects.get_mut(&id) else {
                 continue;
             };
-            unit.movement.path_cursor = route.cursor_at_ordinal(1);
-            unit.movement.target_position = Some(route[1]);
+            if turn.is_none() {
+                unit.movement.path_cursor = route.cursor_at_ordinal(1);
+                unit.movement.target_position = Some(route[1]);
+            }
             unit.movement.path = route;
             unit.path_timestamp = self.frame;
             unit.refresh_follow_path_extra_distance();

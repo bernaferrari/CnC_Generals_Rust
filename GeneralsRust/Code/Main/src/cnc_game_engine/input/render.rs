@@ -543,7 +543,7 @@ impl CnCGameEngine {
             let surfaces = scene.filter(|_| detail != 0);
             let view = game_client::terrain::terrain_visual::SurfaceView::new(view_projection);
             let motion = surfaces.filter(|_| !reduced_surface_motion);
-            let wakes = view.select(motion.into_iter().flat_map(|frame| frame.surface_sources())
+            let wakes = view.select(motion.into_iter().flat_map(|frame| frame.surface_motion.live.iter().copied())
                 .map(|(id, [x, y, z, radius])| {
                     let p = self.render_pipeline.interpolate_object_point(id, glam::Vec3::new(x, y, z));
                     [p.x, p.y, p.z, radius]
@@ -553,22 +553,18 @@ impl CnCGameEngine {
                 terrain.set_ultra_surfaces(detail == 2);
                 terrain.admit_coastal_rocks(surfaces.into_iter().flat_map(|f| f.visible_coastal_rocks(view_projection)));
                 if let Some(frame) = motion {
-                    // Seed initial and restored views before the next completed tick.
-                    frame.observe_surface_motion(terrain);
-                    terrain.present_surface_wakes(view, wakes, interpolation_alpha);
-                    if !self.sim_worker_owns_scene {
-                        terrain.set_surface_cover(
-                            view,
-                            self.world_environment.surfaces.wings.iter().copied(),
-                            self.world_environment.surfaces.shelters.obstacles(),
-                        );
-                        if terrain.needs_wind_shelter() {
-                            terrain.set_wind_shelter(
-                                self.world_environment.surfaces.decks.iter().copied(),
-                            );
-                        } else {
-                            terrain.set_wind_shelter([]);
-                        }
+                    let flow = &frame.surface_motion;
+                    terrain.present_surface_wakes(view, wakes, interpolation_alpha, &flow.deposits);
+                    let wings = flow.wings.iter().copied();
+                    if self.sim_worker_owns_scene {
+                        terrain.project_surface_cover(view, wings);
+                    } else {
+                        terrain.set_surface_cover(view, wings, self.world_environment.surfaces.shelters.obstacles());
+                    }
+                    if terrain.needs_wind_shelter() {
+                        terrain.set_wind_shelter(self.world_environment.surfaces.decks.iter().copied());
+                    } else {
+                        terrain.set_wind_shelter([]);
                     }
                 } else {
                     terrain.clear_surface_motion();
@@ -718,7 +714,7 @@ impl CnCGameEngine {
                         };
                         let air = map
                             .surface_airflow(wind)
-                            .with_wings(surfaces.wings.iter().copied());
+                            .with_wings(scene.surface_motion.wings.iter().copied());
                         let thermal = |pos: glam::Vec3| {
                             use glam::Vec3Swizzles;
                             let mut sample = self.world_environment.ground().thermal_in_column(pos.xzy(), || {

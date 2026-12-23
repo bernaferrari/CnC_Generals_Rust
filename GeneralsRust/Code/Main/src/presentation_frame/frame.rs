@@ -261,6 +261,9 @@ pub struct PresentationFrame {
     pub direct_host_drawables: Vec<PresentationDirectHostDrawable>,
     #[cfg(feature = "game_client")]
     #[serde(skip)]
+    pub(crate) surface_motion: super::terrain_motion::SurfaceMotion,
+    #[cfg(feature = "game_client")]
+    #[serde(skip)]
     pub(crate) host_physics_visuals: physics_visual_host::FrozenHostPhysicsVisuals,
     /// Full native Draw science membership; transient immutable receiving facts.
     #[serde(skip)]

@@ -825,6 +825,43 @@ fn field_detour_replaces_only_the_threatened_leg_and_respects_exact_orders() {
 }
 
 #[test]
+fn field_detour_sees_around_a_turn_without_cutting_the_waypoint() {
+    use generals_sim::environment::landscape::Deposit;
+    let mut world = GameLogic::new();
+    let id = ObjectId(90);
+    let mut template = ThingTemplate::new("Ranger");
+    template.add_kind_of(KindOf::Infantry).set_health(100.);
+    let mut unit = Object::new(template, id, Team::USA);
+    let start = Vec3::new(15., 0., 55.);
+    let corner = Vec3::new(15., 0., 75.);
+    let via = Vec3::new(125., 0., 75.);
+    let goal = Vec3::new(125., 0., 145.);
+    unit.set_position(start);
+    unit.movement.max_speed = 20.;
+    unit.set_ai_state(AIState::Moving, 0, &mut ObjectAudio::record(&mut Vec::new()));
+    unit.movement.set_path_coords(vec![start, corner, via, goal]);
+    let cursor = unit.movement.path.cursor_at_ordinal(1);
+    unit.movement.path_cursor = cursor;
+    unit.movement.target_position = Some(corner);
+    unit.requested_destination = Some(goal);
+    world.objects.insert(id, unit);
+    world.frame = 18;
+    world.pathfinding_system.set_pathfind_cells_per_frame(10000);
+    world.landscape.ground.deposit(glam::Vec2::splat(72.), Deposit::Heat, 4.);
+    world.pathfinding_system.grid.observe_landscape(&world.landscape.ground);
+    world.reconsider_exposed_moves(&[id]);
+    let unit = &world.objects[&id];
+    let route = &unit.movement.path;
+    assert_eq!(unit.movement.path_cursor, cursor);
+    assert_eq!(unit.movement.target_position, Some(corner));
+    assert_eq!(route[1], corner);
+    assert!(route.len() > 4);
+    assert_eq!(route[route.len() - 2], via);
+    assert_eq!(route.last(), Some(&goal));
+    assert_eq!(unit.requested_destination, Some(goal));
+}
+
+#[test]
 fn move_state_repaths_after_ten_frames_when_the_goal_moves() {
     let mut logic = GameLogic::new();
     let id = ObjectId(9725);

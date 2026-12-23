@@ -515,10 +515,6 @@ impl CnCGameEngine {
         }
         self.host_attach_client_presentation_state(&mut pres);
         self.clear_completed_builder_sites(&pres);
-        #[cfg(feature = "game_client")]
-        if let Some(terrain) = self.render_pipeline.native_terrain_mut() {
-            pres.observe_surface_motion(terrain);
-        }
         #[cfg(gpui_menu_native)]
         self.observe_modern_damage(&pres);
         // Presentation → audio subsystem directly (no GameLogic borrow or dual-write).

@@ -28,7 +28,6 @@ use generals_sim::environment::atmosphere::BREEZE_SPEED;
 #[derive(Default)]
 pub(crate) struct SurfaceDrawInputs {
     pub(crate) shelters: crate::game_logic::game_logic::VisibleShelterHulls,
-    pub(crate) wings: Vec<generals_sim::airflow::WingWake>,
     pub(crate) decks: Vec<[glam::Vec3; 4]>,
     pub(crate) spray: Vec<game_client::effects::particle_renderer::SlideSpray>,
     pub(crate) rain: Option<f32>,
@@ -59,8 +58,6 @@ impl SurfaceDrawInputs {
     ) {
         self.observe_clouds(frame.frame.0, &frame.nuclear_bursts);
         self.shelters = world.collect_visible_shelter_hulls(frame.visible_shelters());
-        self.wings.clear();
-        self.wings.extend(frame.wing_wakes());
         self.decks.clear();
         if let Ok(terrain) = world.world_services.terrain().read() {
             self.decks

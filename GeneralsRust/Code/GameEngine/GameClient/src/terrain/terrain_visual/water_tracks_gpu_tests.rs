@@ -819,6 +819,10 @@ fn water_pulses_and_downwash_are_local_and_clear_with_the_source() {
         };
         visual.set_surface_cover(view, std::iter::empty(), std::iter::once(roof));
         assert_eq!(draw(&mut visual, true), still, "a round roof shelters the water");
+        // The next draw is interpolated while the worker owns the scene.
+        visual.admit_surface_wakes([[[40., 30., 40., 24.]; 2]], 0);
+        visual.project_surface_cover(view, std::iter::empty());
+        assert_eq!(draw(&mut visual, true), still, "cover survives the interpolated draw");
         visual.set_surface_cover(view, std::iter::empty(), std::iter::empty());
         assert_eq!(draw(&mut visual, true), wash);
         let deck = |width, z| [

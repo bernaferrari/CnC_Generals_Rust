@@ -3322,6 +3322,8 @@ impl PresentationFrame {
             object_poses,
             direct_host_drawables,
             #[cfg(feature = "game_client")]
+            surface_motion: Default::default(),
+            #[cfg(feature = "game_client")]
             host_physics_visuals,
             local_player_id,
             #[cfg(feature = "game_client")]
@@ -3600,6 +3602,10 @@ impl PresentationFrame {
         if let Some(content) = &logic.receiving_module_content {
             frame.selected_portraits = frame.freeze_selected_portraits(content);
             frame.selected_production_images = frame.freeze_selected_production_images(content);
+        }
+        #[cfg(feature = "game_client")]
+        {
+            frame.surface_motion = frame.freeze_surface_motion(previous);
         }
         frame.stamp_restrict_a(logic);
         // Wave 500: named damage/death/bone FX residual → particle observe list.

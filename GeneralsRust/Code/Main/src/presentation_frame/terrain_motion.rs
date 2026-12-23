@@ -149,7 +149,7 @@ mod tests {
             for &id in &transports {
                 let hull = frame.objects.iter().find(|o| o.id == id).unwrap();
                 assert!(hull.cell_is_underwater);
-                let (_, [x, y, z, radius]) = frame.wake_sources().find(|s| s.0 == id)
+                let [x, y, z, radius] = frame.interaction(hull).and_then(|i| pressure(i, Phase::Residual))
                     .unwrap_or_else(|| panic!("missing wake at tick {tick}, position {:?}, contact {:?}",
                         hull.position, hull.surface_contact));
                 let behind = hull.position - glam::Vec3::new(x, y, z);
@@ -179,12 +179,14 @@ mod tests {
         rock.position = Vec3::ZERO;
         rock.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
         rock.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
+        frame.surface_motion = frame.freeze_surface_motion(None);
         let first = |f: &PresentationFrame| f.visible_coastal_rocks(glam::Mat4::IDENTITY).next();
         for mode in [GameMode::Shell, GameMode::Skirmish, GameMode::SinglePlayer] {
             frame.game_mode = mode;
             assert_eq!(first(&frame), Some([0., 0., 0., 43.]));
         }
         frame.objects[0].drawable_shroud.raw_status = PresentationObjectShroudStatus::Fogged;
+        frame.surface_motion = frame.freeze_surface_motion(None);
         assert_eq!(first(&frame), None);
     }
 
@@ -231,25 +233,43 @@ mod tests {
         hull.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
         hull.selection_radius = 24.;
         hull.velocity = Vec3::Y * 30.;
-        assert!(frame.surface_sources().next().is_none());
+        assert!(frame.freeze_surface_motion(None).live.is_empty());
         frame.objects[0].velocity = Vec3::Z * 8.;
-        let slow = frame.surface_sources().next().unwrap().1[3];
+        let slow = frame.freeze_surface_motion(None).live[0].1[3];
         frame.objects[0].velocity = Vec3::X * 60.;
-        let fast = frame.surface_sources().next().unwrap().1[3];
+        let fast = frame.freeze_surface_motion(None).live[0].1[3];
         assert!(fast < slow && slow < 0.);
+        let trail = |f: &PresentationFrame| pressure(f.interaction(&f.objects[0])?, Phase::Residual);
         // A dry hull still moves air. A wet one sheds a wake behind it,
         // even when reversing or drifting sideways.
-        assert!(frame.wake_sources().next().is_none());
+        assert!(trail(&frame).is_none());
         frame.objects[0].cell_is_underwater = true;
         let center = frame.objects[0].position;
-        let forward = frame.wake_sources().next().unwrap().1;
+        let forward = trail(&frame).unwrap();
         assert!(forward[0] < center.x);
         assert_eq!(forward[2], center.z);
         frame.objects[0].velocity *= -1.;
-        assert!(frame.wake_sources().next().unwrap().1[0] > center.x);
+        assert!(trail(&frame).unwrap()[0] > center.x);
+        frame.world_env.terrain_motion.frame = 6;
+        frame.surface_motion = frame.freeze_surface_motion(None);
+        // Tick 6 is never drawn. The hidden tick 7 carries only the old
+        // visible wake and cannot mutate or expose the previous snapshot.
+        let mut next = frame.clone();
+        next.world_env.terrain_motion.frame = 7;
+        next.objects[0].effectively_stealthed = true;
+        let hidden = next.freeze_surface_motion(Some(&frame));
+        assert!(hidden.live.is_empty());
+        assert_eq!(frame.surface_motion.live.len(), 1);
+        let fresh = next.freeze_surface_motion(None);
+        assert_ne!(hidden.deposits, fresh.deposits);
+        next.local_player_id += 1;
+        assert_eq!(next.freeze_surface_motion(Some(&frame)).deposits, fresh.deposits);
+        next.local_player_id = frame.local_player_id;
+        next.host_physics_visuals.world_epoch += 1;
+        assert_eq!(next.freeze_surface_motion(Some(&frame)).deposits, fresh.deposits);
         frame.objects[0].effectively_stealthed = true;
-        assert!(frame.wake_sources().next().is_none());
-        assert!(frame.surface_sources().next().is_none());
+        assert!(trail(&frame).is_none());
+        assert!(frame.freeze_surface_motion(None).live.is_empty());
     }
 
     #[test]
@@ -282,11 +302,62 @@ fn in_surface_view(matrix: glam::Mat4, point: glam::Vec3, margin: f32) -> bool {
 }
 
 #[cfg(feature = "game_client")]
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct SurfaceMotion {
+    pub(crate) live: Vec<(ObjectId, [f32; 4])>,
+    pub(crate) wings: Vec<generals_sim::airflow::WingWake>,
+    pub(crate) deposits: game_client::terrain::terrain_visual::SurfaceDeposits,
+    rocks: Vec<[f32; 4]>,
+}
+
+#[cfg(feature = "game_client")]
+fn pressure(interaction: Interaction, phase: Phase) -> Option<[f32; 4]> {
+    use generals_sim::surface_motion::Pressure;
+    let (patch, sign) = match interaction.pressure(phase)? {
+        Pressure::Rotor(disc) => (disc, 1.),
+        Pressure::Hull(hull) => (hull, -1.),
+    };
+    Some(patch.center.extend(sign * patch.radius).to_array())
+}
+
+#[cfg(feature = "game_client")]
 impl PresentationFrame {
-    /// Fog and stealth apply before recording history. Camera visibility
-    /// applies only when projecting the local field for a draw.
-    pub(crate) fn surface_sources(&self) -> impl Iterator<Item = (ObjectId, [f32; 4])> + '_ {
-        self.moving_sources(Phase::Live)
+    /// One visibility decision per source, independent of camera and draw rate.
+    pub(super) fn freeze_surface_motion(&self, previous: Option<&Self>) -> SurfaceMotion {
+        let mut motion = SurfaceMotion::default();
+        if let Some(prev) = previous.filter(|prev| {
+            prev.local_player_id == self.local_player_id
+                && prev.host_physics_visuals.world_epoch == self.host_physics_visuals.world_epoch
+        }) {
+            motion.deposits.clone_from(&prev.surface_motion.deposits);
+        }
+        let mut sample = motion.deposits.advance(self.world_env.terrain_motion.frame);
+        for o in self.objects.iter() {
+            // Decorative reef props can have zero health.
+            if o.template_name.starts_with("RocksG") && surface_visible(o) {
+                let radius = match o.template_name.as_str() {
+                    "RocksG05" | "RocksG07" | "RocksG14" => 76.,
+                    "RocksG02" | "RocksG17" => 43.,
+                    _ => 57.,
+                };
+                motion.rocks.push(o.position.extend(radius).to_array());
+            }
+            if !o.kind_of.iter().any(|k| matches!(k, KindOf::Aircraft | KindOf::Boat | KindOf::Vehicle)) {
+                continue;
+            }
+            let Some(source) = self.interaction(o) else { continue };
+            if let Interaction::Wake(wing) = source {
+                motion.wings.push(wing);
+            } else if let Some(live) = pressure(source, Phase::Live) {
+                motion.live.push((o.id, live));
+                if let Some(batch) = sample.as_deref_mut()
+                    && let Some(trail) = pressure(source, Phase::Residual)
+                {
+                    batch.push(trail);
+                }
+            }
+        }
+        motion
     }
 
     pub(crate) fn visible_shelters(&self) -> impl Iterator<Item = ObjectId> + '_ {
@@ -325,64 +396,12 @@ impl PresentationFrame {
         }.resolve(coupling)
     }
 
-    pub(crate) fn wing_wakes(&self) -> impl Iterator<Item = generals_sim::airflow::WingWake> + '_ {
-        self.objects.iter().filter_map(|o| {
-            if !o.kind_of.contains(&KindOf::Aircraft) { return None; }
-            match self.interaction(o)? {
-                Interaction::Wake(wing) => Some(wing),
-                _ => None,
-            }
-        })
-    }
-
-    fn moving_sources(&self, phase: Phase) -> impl Iterator<Item = (ObjectId, [f32; 4])> + '_ {
-        use generals_sim::surface_motion::Pressure;
-        self.objects.iter().filter_map(move |o| {
-            // Only the legacy terrain shader uses signed radii.
-            let (patch, sign) = match self.interaction(o)?.pressure(phase)? {
-                Pressure::Rotor(disc) => (disc, 1.),
-                Pressure::Hull(hull) => (hull, -1.),
-            };
-            let p = patch.center;
-            Some((o.id, [p.x, p.y, p.z, sign * patch.radius]))
-        })
-    }
-
-    fn wake_sources(&self) -> impl Iterator<Item = (ObjectId, [f32; 4])> + '_ {
-        self.moving_sources(Phase::Residual)
-    }
-
-    pub(crate) fn observe_surface_motion(
-        &self,
-        terrain: &mut game_client::terrain::terrain_visual::TerrainVisualImpl,
-    ) {
-        terrain.observe_surface_motion(
-            self.world_env.terrain_motion.frame,
-            self.wake_sources().map(|(_, source)| source),
-        );
-    }
-
     pub(crate) fn visible_coastal_rocks(
         &self,
         view_projection: glam::Mat4,
     ) -> impl Iterator<Item = [f32; 4]> + '_ {
-        self.objects.iter()
-            .filter_map(move |o| {
-                // Decorative props can have zero hit points while visible.
-                if !o.template_name.starts_with("RocksG") || !surface_visible(o) {
-                    return None;
-                }
-                let p = o.position;
-                if !in_surface_view(view_projection, p, 1.4) {
-                    return None;
-                }
-                // World-space footprints of the stock PRG clusters.
-                let radius = match o.template_name.as_str() {
-                    "RocksG05" | "RocksG07" | "RocksG14" => 76.,
-                    "RocksG02" | "RocksG17" => 43.,
-                    _ => 57.,
-                };
-                Some([p.x, p.y, p.z, radius])
-            })
+        self.surface_motion.rocks.iter().copied().filter(move |&[x, y, z, _]| {
+            in_surface_view(view_projection, glam::Vec3::new(x, y, z), 1.4)
+        })
     }
 }
