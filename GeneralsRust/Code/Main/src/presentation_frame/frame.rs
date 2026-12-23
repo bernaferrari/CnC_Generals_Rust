@@ -283,6 +283,13 @@ pub struct PresentationFrame {
     /// Full player roster frozen at snapshot time (defeat/alliance UI residual).
     pub players: Vec<PresentationPlayerInfo>,
     pub local_supplies: u32,
+    /// Player facts read by GPUI while the worker owns the next world.
+    #[cfg(gpui_menu_native)]
+    #[serde(default)]
+    pub(crate) local_earned: u32,
+    #[cfg(gpui_menu_native)]
+    #[serde(default)]
+    pub(crate) local_groups: [Vec<crate::game_logic::ObjectId>; 10],
     pub local_power: i32,
     /// Host Player::power_produced residual (energy bar numerator side).
     pub local_power_produced: i32,

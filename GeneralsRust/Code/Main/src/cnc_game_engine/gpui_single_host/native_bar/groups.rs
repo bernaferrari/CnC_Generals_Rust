@@ -125,14 +125,11 @@ impl CnCGameEngine {
         else {
             return 0;
         };
-        let Some(player) = self.game_logic.get_player(self.current_player_id) else {
-            return 0;
-        };
         let mut count = 0;
         visit_nearby(
             frame,
             anchor,
-            |id| (0..10).any(|i| player.hotkey_squad(i).is_some_and(|ids| ids.contains(&id))),
+            |id| frame.local_groups.iter().any(|ids| ids.contains(&id)),
             |distance, id| {
                 count += 1;
                 visit(distance, id);
@@ -154,9 +151,6 @@ pub(super) fn render_control_groups(
     mut strip: gpui::Div,
     cx: &mut Context<GeneralsGpuiHostView>,
 ) -> gpui::Div {
-    let Some(player) = engine.game_logic.get_player(engine.current_player_id) else {
-        return strip;
-    };
     let BarLayout {
         width,
         compact,
@@ -206,9 +200,7 @@ pub(super) fn render_control_groups(
     let mut occupied = 0u16;
     let mut exact_match = false;
     for slot in (1..=9).chain([0]) {
-        let Some(ids) = player.hotkey_squad(slot) else {
-            continue;
-        };
+        let ids = &frame.local_groups[slot as usize];
         let Some(status) = group_status(frame, ids) else {
             continue;
         };
@@ -478,6 +470,9 @@ pub(super) fn render_control_groups(
             );
         }
     }
+    log::trace!(target: "presentation_clock",
+        "groups tick={} worker={} slots={} actions={}",
+        frame.frame.0, engine.sim_worker_owns_scene, occupied, extra_count);
     if extra_count > 0 && !bottom {
         groups = groups.child(extras);
         strip = strip.child(groups);

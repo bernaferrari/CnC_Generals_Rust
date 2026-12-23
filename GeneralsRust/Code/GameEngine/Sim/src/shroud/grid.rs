@@ -266,8 +266,8 @@ impl PartitionCell {
     }
 }
 
-/// A rounded sight ray advances by at most one cell on each axis. A tile
-/// with no uphill edge above eye level cannot block any such ray.
+/// A tile whose highest point is below the observer cannot hide a crest.
+/// Flat areas and high viewpoints can stamp entire scanlines at once.
 #[derive(Debug)]
 pub(super) struct SightTerrain {
     pub(super) samples: Vec<(f32, bool)>,
@@ -283,22 +283,14 @@ impl SightTerrain {
         rise > size * 0.55 || ((prev.1 || next.1) && rise > 1.)
     }
 
-    pub(super) fn new(samples: Vec<(f32, bool)>, w: usize, h: usize, size: f32) -> Self {
+    pub(super) fn new(samples: Vec<(f32, bool)>, w: usize, h: usize) -> Self {
         let tiles_wide = w.div_ceil(Self::TILE);
         let mut heights = vec![f32::NEG_INFINITY; tiles_wide * h.div_ceil(Self::TILE)];
-        for y in 0..h {
-            for x in 0..w {
-                let next = samples[y * w + x];
-                let tile = &mut heights[y / Self::TILE * tiles_wide + x / Self::TILE];
-                if next.0 <= *tile {
-                    continue;
-                }
-                for row in y.saturating_sub(1)..=(y + 1).min(h - 1) {
-                    let line = &samples[row * w..][x.saturating_sub(1)..=(x + 1).min(w - 1)];
-                    if line.iter().any(|&prev| Self::blocks(prev, next, size)) {
-                        *tile = next.0;
-                        break;
-                    }
+        for (y, row) in samples.chunks_exact(w).enumerate() {
+            for (x, chunk) in row.chunks(Self::TILE).enumerate() {
+                let peak = &mut heights[y / Self::TILE * tiles_wide + x];
+                for &(height, _) in chunk {
+                    *peak = peak.max(height);
                 }
             }
         }

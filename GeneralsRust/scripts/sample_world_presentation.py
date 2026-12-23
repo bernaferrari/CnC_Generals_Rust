@@ -415,6 +415,48 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     return result
 
 
+def check_presentation(lines, start_tick, follow=False):
+    """Check consecutive draws, including repeats while the worker owns the next tick."""
+    previous = None
+    draws = repeats = wraps = busy = 0
+    dock_keys, actions, shortcuts = set(), set(), set()
+    for line in lines:
+        _, marker, record = line.partition("presentation_clock] ")
+        if not marker:
+            continue
+        component, *fields = record.split()
+        row = dict(field.split("=", 1) for field in fields)
+        tick = int(row["tick"])
+        if tick < start_tick:
+            continue
+        if component == "dock":
+            dock_keys.add(int(row["keys"]))
+        elif component == "groups":
+            actions.add(int(row["actions"]))
+        elif component == "hud":
+            shortcuts.add(int(row["shortcuts"]))
+        elif component == "scene":
+            draws += 1
+            busy += row["worker"] == "true"
+            pose = tick + float(row["blend"])
+            deadline = tick + float(row["scheduled"])
+            if previous and previous[0] == row["epoch"]:
+                _, old_tick, old_pose, old_deadline = previous
+                if tick < old_tick or pose < old_pose:
+                    raise RuntimeError(f"Displayed pose moved backward on draw {row['draw']}: {old_pose} -> {pose}")
+                repeats += tick == old_tick
+                wraps += deadline < old_deadline
+            previous = row["epoch"], tick, pose, deadline
+    if draws < 2:
+        raise RuntimeError("Missing consecutive presentation_clock scene records")
+    # The Lone Eagle follow fixture keeps a single friendly unit selected,
+    # without changing the dock, assigning a group or using its satellite.
+    if follow and (len(dock_keys) != 1 or not actions or 0 in actions or not shortcuts or 0 in shortcuts):
+        raise RuntimeError(f"Unstable follow HUD: keys={dock_keys}, actions={actions}, shortcuts={shortcuts}")
+    return dict(draws=draws, worker_draws=busy, repeated_ticks=repeats, deadline_rewinds=wraps,
+                dock_keys=sorted(dock_keys), group_actions=sorted(actions), shortcuts=sorted(shortcuts))
+
+
 def gpu_pass_summary(lines):
     """Times overlap on tile GPUs. Each row is duration@start relative to the earliest query."""
     samples = {}
@@ -738,6 +780,8 @@ def run_once(args):
         if args.hud_backend:
             command.append(f"-hud_backend={args.hud_backend}")
         env = dict(os.environ, GENERALS_RUNTIME_HOST_WND="0", RUST_LOG="error")
+        if args.check_presentation:
+            env["RUST_LOG"] = "error,presentation_clock=trace"
         for key, enabled in [("GENERALS_MEADOW_PROBE", args.meadow),
                              ("GENERALS_SHORE_PROBE", args.shore_strike),
                              ("GENERALS_TOWN_PROBE", args.town_strike),
@@ -764,7 +808,7 @@ def run_once(args):
         timing_log = directory / "gpu.log"
         if args.gpu_timings:
             env["GENERALS_GPU_TIMINGS"] = "1"
-        with (timing_log.open("wb") if args.gpu_timings or args.require_worker else nullcontext()) as log, subprocess.Popen(
+        with (timing_log.open("wb") if args.gpu_timings or args.require_worker or args.check_presentation else nullcontext()) as log, subprocess.Popen(
             command, stdout=subprocess.DEVNULL, stderr=log, env=env
         ) as process:
             try:
@@ -797,6 +841,9 @@ def run_once(args):
                     failure = next((line for line in lines if "Engine render failed:" in line), None)
                     if failure:
                         raise RuntimeError(f"Invalid frame timing after a render failure: {failure}")
+                    if args.check_presentation:
+                        report["presentation"] = check_presentation(
+                            lines, args.warmup + args.settle_ticks, args.drive)
                     if args.gpu_timings:
                         report["gpu_pass_intervals"] = gpu_pass_summary(lines)
                     if args.gpu_timings and not report["gpu_pass_intervals"]:
@@ -984,6 +1031,8 @@ def main():
                         help="in Lone Eagle, follow the starting mobile unit toward the map center")
     parser.add_argument("--memory", action="store_true",
                         help="sample game process RSS via ps every five seconds (macOS/Linux)")
+    parser.add_argument("--check-presentation", action="store_true",
+                        help="Check draw order. With --drive, also verify the modern dock, groups and shortcuts.")
     parser.add_argument("--require-worker", action="store_true",
                         help="require the simulation worker to complete every measured tick")
     parser.add_argument("--capture", type=Path, help="save a new PNG after the timed interval")

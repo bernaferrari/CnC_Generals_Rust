@@ -3,7 +3,7 @@
 use super::*;
 use crate::cnc_game_engine::gpui_menu_host::GRID_KEYS;
 use game_client::gui::control_bar::{
-    CommandAvailability, ControlBarStage, NativeCommand, NativeCommandSlot,
+    CommandAvailability, NativeCommand, NativeCommandSlot,
 };
 use gpui::{FontWeight, ObjectFit, img, linear_color_stop, linear_gradient, relative};
 
@@ -531,11 +531,7 @@ impl GeneralsGpuiHostView {
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         let engine = self.engine.as_mut()?;
-        if !engine.control_bar.native_hud()
-            || engine.current_state != super::super::GameState::InGame
-            || engine.control_bar.get_control_bar_stage() == ControlBarStage::Hidden
-            || engine.game_logic.cinematic_letterbox()
-            || engine.presentation_or_boot_in_replay_game()
+        if !engine.native_bar_visible() || engine.presentation_or_boot_in_replay_game()
         {
             return None;
         }
@@ -568,6 +564,11 @@ impl GeneralsGpuiHostView {
         // as its source, readiness, or selection changes.
         let commands: Vec<_> = engine.control_bar.native_commands().collect();
         let (occupied, shortcuts) = command_slots(commands.iter().map(|c| c.slot));
+        log::trace!(target: "presentation_clock",
+            "hud epoch={} tick={} worker={} grid={} shortcuts={}",
+            engine.host_direct_visual_world_epoch,
+            engine.last_presentation_frame.as_ref().map_or(0, |frame| frame.frame.0),
+            engine.sim_worker_owns_scene, commands.len() - shortcuts, shortcuts);
         if let Some(side) = side
             && commands.len() > shortcuts
         {

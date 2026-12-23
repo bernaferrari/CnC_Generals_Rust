@@ -16,6 +16,27 @@ fn tinted_shroud_texel(
     return select(level * tint, vec3<f32>(1.0), level == 1.0);
 }
 
+// Cubic B-spline reconstruction. Pair adjacent weights so the GPU performs
+// a 4x4 positive filter with four bilinear samples, shared by every surface.
+// Unlike bilinear interpolation the slope is continuous across cell seams.
+fn fog_visibility(mask: texture_2d<f32>, s: sampler, uv: vec2f, size: vec2f) -> f32 {
+    let p = uv * size - 0.5;
+    let f = fract(p);
+    let g = 1.0 - f;
+    let a = g * g * g * (1.0 / 6.0);
+    let d = f * f * f * (1.0 / 6.0);
+    let low = a + (4.0 - 6.0 * f * f + 3.0 * f * f * f) * (1.0 / 6.0);
+    let high = 1.0 - low;
+    let base = floor(p) + 0.5;
+    let lo = (base - a / low) / size;
+    let hi = (base + 1.0 + d / high) / size;
+    let top = mix(textureSampleLevel(mask, s, lo, 0.).r,
+                  textureSampleLevel(mask, s, vec2f(hi.x, lo.y), 0.).r, high.x);
+    let bottom = mix(textureSampleLevel(mask, s, vec2f(lo.x, hi.y), 0.).r,
+                     textureSampleLevel(mask, s, hi, 0.).r, high.x);
+    return mix(top, bottom, high.y);
+}
+
 fn sample_projected_shroud(
     mask: texture_2d<f32>, mask_sampler: sampler, shroud: ShroudParams, world_xz: vec2<f32>,
 ) -> vec3<f32> {
@@ -24,13 +45,16 @@ fn sample_projected_shroud(
     }
     let uv = (world_xz - shroud.origin) / (shroud.cell_size * shroud.tex_size);
     let tint = shroud.tint.rgb;
+    if shroud.enhanced > 0.5 {
+        let level = fog_visibility(mask, mask_sampler, uv, shroud.tex_size);
+        // A tinted map must not snap from fully tinted to white on the
+        // last byte of a reveal. Keep the authored color in deep shadow.
+        let color = mix(tint, vec3f(1.), smoothstep(0.55, 1., level));
+        let lift = select(0., 0.84, shroud.tint.w > 0.5 && all(tint == vec3f(1.)));
+        return color * (level + lift * level * (1. - level));
+    }
     if all(tint == vec3<f32>(1.0)) {
-        // The filterable R8Unorm mask already returns values in [0, 1].
-        // Apply the same open-map response to ground, trees, water and
-        // wakes. Preserve authored tints and the fully dark/clear endpoints.
-        let level = textureSample(mask, mask_sampler, uv).r;
-        let lift = select(0.0, 0.84, shroud.enhanced > 0.5 && shroud.tint.w > 0.5);
-        return vec3<f32>(level + lift * level * (1.0 - level));
+        return vec3f(textureSample(mask, mask_sampler, uv).r);
     }
 
     let texel = uv * shroud.tex_size - vec2<f32>(0.5);

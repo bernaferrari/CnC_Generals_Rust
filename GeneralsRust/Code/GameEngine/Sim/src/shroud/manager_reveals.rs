@@ -25,8 +25,26 @@ impl ShroudManager {
                     ));
                 }
             }
-            Arc::new(SightTerrain::new(data, grid.width, grid.height, grid.cell_size))
+            Arc::new(SightTerrain::new(data, grid.width, grid.height))
         });
+    }
+
+    /// Two positions in the same partition cell cast identical rounded rays
+    /// unless the observer's altitude changes. Keep the current receipt in
+    /// that case, without stacking a second looker and a delayed removal.
+    pub fn same_sight_origin(&self, a: &Coord3D, b: &Coord3D) -> bool {
+        let Some(grid) = &self.shroud_grid else { return false };
+        let (x, y) = grid.world_to_signed_cell(a);
+        if (x, y) != grid.world_to_signed_cell(b) {
+            return false;
+        }
+        if a.z == b.z || x < 0 || y < 0 || x as usize >= grid.width || y as usize >= grid.height {
+            return true;
+        }
+        grid.sight_terrain.as_ref().is_none_or(|terrain| {
+            let ground = terrain.samples[y as usize * grid.width + x as usize].0;
+            a.z.max(ground) == b.z.max(ground)
+        })
     }
 
     pub fn object_look(&mut self, center: &Coord3D, radius: f32, mask: PlayerMask) {
@@ -57,7 +75,8 @@ impl ShroudManager {
         let terrain = data;
         let data = &terrain.samples;
         let origin = data[y as usize * w + x as usize];
-        let eye = center.z.max(origin.0) + 4.;
+        const EYE_HEIGHT: f32 = 4.;
+        let eye = center.z.max(origin.0) + EYE_HEIGHT;
         let clear = terrain.unobstructed(x as usize, y as usize, range as usize, eye);
         DiscreteCircle::draw_circle_at(x, y, range, |left, right, row| {
             let left = left.max(0);
@@ -84,17 +103,38 @@ impl ShroudManager {
                 let dx = col - x;
                 let dy = row - y;
                 let steps = dx.abs().max(dy.abs());
+                // Trace the rounded grid line with integer increments. Ties
+                // round away from the origin in every octant. No divisions
+                // or terrain queries inside the walk.
+                let end = offset + col as usize;
+                let rise = (data[end].0 + EYE_HEIGHT - eye).max(0.);
                 let mut prev = origin;
+                let (mut u, mut v) = (x, y);
+                let (mut ex, mut ey) = (steps / 2, steps / 2);
                 for i in 1..=steps {
-                    let u = x + (dx * i + dx.signum() * (steps / 2)) / steps;
-                    let v = y + (dy * i + dy.signum() * (steps / 2)) / steps;
+                    ex += dx.abs();
+                    ey += dy.abs();
+                    if ex >= steps {
+                        u += dx.signum();
+                        ex -= steps;
+                    }
+                    if ey >= steps {
+                        v += dy.signum();
+                        ey -= steps;
+                    }
                     let next = data[v as usize * w + u as usize];
-                    if next.0 > eye && SightTerrain::blocks(prev, next, cell_size) {
+                    // A continuous ramp is visible up its slope, but its
+                    // crest can hide the far valley even without a cliff tag.
+                    // Keep downhill sight open from the lip of a plateau.
+                    if next.0 > eye
+                        && (SightTerrain::blocks(prev, next, cell_size)
+                            || (next.0 - eye) * steps as f32 > rise * i as f32)
+                    {
                         continue 'columns;
                     }
                     prev = next;
                 }
-                let cell = grid.cells.edit(row as usize * w + col as usize);
+                let cell = grid.cells.edit(end);
                 let mut players = mask;
                 while players != 0 {
                     let p = players.trailing_zeros() as usize;

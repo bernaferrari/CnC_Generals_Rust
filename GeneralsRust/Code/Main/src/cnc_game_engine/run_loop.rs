@@ -1404,7 +1404,9 @@ impl CnCGameEngine {
         let cadence = visible.then(|| self.window_tick_period()).flatten()
             .map(|period| (self.host_direct_visual_world_epoch, period));
         let tick = self.render_limit.begin(now, cadence);
-        if tick && !self.sim_worker_owns_scene {
+        // Async tracking captures its eye in finish_worker_frame, when the
+        // new pose arrives. A scheduling wake alone has no new camera pose.
+        if tick && !self.sim_worker_owns_scene && !self.async_full_tick_eligible() {
             self.render_limit.begin_camera_tick(self.game_logic.session_view.camera.camera_position);
         }
         tick

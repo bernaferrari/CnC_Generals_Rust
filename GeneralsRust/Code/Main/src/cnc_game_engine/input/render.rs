@@ -130,7 +130,13 @@ impl CnCGameEngine {
             );
         }
 
-        if !matches!(self.current_state, GameState::Loading | GameState::Menu) {
+        // During a worker tick GameLogic is an inert placeholder. Rebinding
+        // the control bar here would replace its action catalogue with None
+        // and drop the shortcut tray on every intervening draw. Keep the
+        // completed HUD and leave queued UI events for the real owner.
+        if !self.sim_worker_owns_scene
+            && !matches!(self.current_state, GameState::Loading | GameState::Menu)
+        {
             // Production presentation consumer: when a post-logic snapshot exists,
             // GameUIState is built from PresentationFrame only (no live object walks).
             // Wave 591: render UI presentation consumer via host helper.
@@ -262,7 +268,14 @@ impl CnCGameEngine {
         self.render_pipeline.begin_presentation_draw(self.last_presentation_frame.as_ref());
         // Use the presentation deadline between fixed ticks. Legacy hosts
         // retain the explicit -interpolate accumulator path.
-        let phase = self.render_limit.alpha();
+        let phase = if let Some(frame) = &self.last_presentation_frame {
+            let completed = decoupled_meta.as_ref()
+                .filter(|meta| meta.frame == frame.frame.0)
+                .map(|meta| meta.completed_at);
+            self.render_limit.published_alpha(frame.frame.0, completed)
+        } else {
+            self.render_limit.alpha()
+        };
         self.render_pipeline.set_render_interpolation_enabled(
             phase.is_some() || self.render_interpolation,
         );
@@ -345,7 +358,7 @@ impl CnCGameEngine {
             let radar_frame = if let Some(meta) = decoupled_meta.as_deref() {
                 let camera = crate::graphics::radar_view::RadarCamera::capture_from_parts(
                     camera_viewport,
-                    raw_view_matrix,
+                    view_matrix,
                     projection_matrix,
                     camera_target_y,
                     meta.radar_terrain_average_z,
@@ -958,6 +971,13 @@ impl CnCGameEngine {
         if !self.sim_worker_owns_scene {
             self.needs_scene_recollect = false;
         }
+        log::trace!(target: "presentation_clock",
+            "scene draw={} epoch={} tick={} worker={} scheduled={:.5} blend={:.5} eye={:.4},{:.4},{:.4} items={}",
+            render_call, self.host_direct_visual_world_epoch,
+            self.last_presentation_frame.as_ref().map_or(0, |frame| frame.frame.0),
+            self.sim_worker_owns_scene, self.render_limit.alpha().unwrap_or(1.),
+            interpolation_alpha.unwrap_or(1.), camera_position.x, camera_position.y, camera_position.z,
+            self.render_pipeline.debug_render_item_count());
         let render_pipeline_elapsed = render_pipeline_started.elapsed();
 
         let attachments_started = Instant::now();

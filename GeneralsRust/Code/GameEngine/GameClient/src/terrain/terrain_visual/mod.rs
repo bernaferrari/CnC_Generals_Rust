@@ -88,6 +88,7 @@ include!("tank_tracks_gpu.rs");
 include!("river_gpu.rs");
 include!("shroud_gpu.rs");
 mod shroud_fade;
+pub use shroud_fade::FogField;
 include!("environment_gpu.rs");
 include!("traits.rs");
 include!("tests.rs");

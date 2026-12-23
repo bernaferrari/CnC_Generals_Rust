@@ -78,7 +78,7 @@ impl SubsystemInterface for TerrainVisualImpl {
         self.shroud_gpu.dest_view = None;
         self.shroud_gpu.fade_texture = None;
         self.shroud_gpu.fade_view = None;
-        self.shroud_gpu.fade = Default::default();
+        self.shroud_gpu.field = Default::default();
 
         self.terrain_props.clear();
         self.construction_removals.clear();
@@ -279,9 +279,6 @@ impl TerrainVisualImpl {
             self.sync_water_plane(device.as_ref())?;
             self.ensure_water_materials(device.as_ref());
         }
-        // Enhanced only: ease the ground's copy of the shroud by real frame time.
-        self.advance_shroud_fade();
-
         if tree_cpu_completed {
             self.update_tree_meshes_after_cpu(motion, None);
         } else {
@@ -335,6 +332,9 @@ impl TerrainVisualImpl {
         snow: Option<&crate::snow::SnowRenderState>,
         motion: Option<TerrainVisualMotion>,
     ) -> Result<(), TerrainError> {
+        // The visibility target belongs to the tick, but its transition
+        // runs on every draw, including retained views between ticks.
+        self.advance_shroud_fade();
         let view_proj = *projection_matrix * *view_matrix;
         let camera_inverse = view_matrix.inverse();
         let camera_position = camera_inverse.transform_point3(Vec3::ZERO);

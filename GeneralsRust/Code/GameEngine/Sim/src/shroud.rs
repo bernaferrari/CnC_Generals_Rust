@@ -2,8 +2,9 @@
 //!
 //! The grid counters and pending reveal queue follow C++ PartitionManager.cpp.
 //! Object.cpp::look supplies shroud-clearing ranges and allied/spied player masks.
-//! Visibility is a pure radius test with no line-of-sight gate, matching C++
-//! Object::look (Object.cpp:4909-5005) plus PartitionManager.cpp:1604-1614.
+//! Object.cpp:4909-5005 and PartitionManager.cpp:1604-1614 supply the radius.
+//! Ground sight also respects the map horizon. Scripted reveals and radar
+//! scans retain their explicit footprints.
 //!
 //! Object visibility caching is a Rust integration layer with its own update and
 //! recalculation intervals, measured in logic frames.

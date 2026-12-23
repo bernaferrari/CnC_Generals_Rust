@@ -412,11 +412,11 @@ impl TerrainVisualImpl {
         if !shroud_fade::wanted(enabled, self.surface_detail_flags) {
             gpu.fade_texture = None;
             gpu.fade_view = None;
-            gpu.fade = Default::default();
+            gpu.field = Default::default();
             return false;
         }
         let fresh = gpu.fade_texture.as_ref().is_none_or(|t| t.width() != w || t.height() != h)
-            || !gpu.fade.matches(w, h);
+            || !gpu.field.fade.matches(w, h);
         if fresh {
             let texture = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("W3DShroud faded ground"),
@@ -428,13 +428,13 @@ impl TerrainVisualImpl {
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             });
-            gpu.fade.snap(w, h, pixels);
-            upload_shroud_fade(queue, &texture, &gpu.fade, [0, 0, w, h]);
+            gpu.field.reset(w, h, pixels);
+            upload_shroud_fade(queue, &texture, &gpu.field, [0, 0, w, h]);
             gpu.fade_view = Some(texture.create_view(&Default::default()));
             gpu.fade_texture = Some(texture);
             gpu.bind_group = None;
         } else if let Some(ShroudRect { min: [x, y], end: [end_x, end_y] }) = changed {
-            gpu.fade.retarget([x, y, end_x, end_y]);
+            gpu.field.retarget(pixels, [x, y, end_x, end_y]);
         }
         true
     }
@@ -442,7 +442,7 @@ impl TerrainVisualImpl {
     /// Per presented frame, by real elapsed time. The exact mask, the
     /// particles' lookup and the dirty state are untouched.
     pub(crate) fn advance_shroud_fade(&mut self) {
-        let dt = self.shroud_gpu.fade.frame_seconds();
+        let dt = self.shroud_gpu.field.frame_seconds();
         self.advance_shroud_fade_by(dt);
     }
 
@@ -451,11 +451,11 @@ impl TerrainVisualImpl {
         let (Some(queue), Some(texture)) = (self.queue.as_ref(), gpu.fade_texture.as_ref()) else {
             return;
         };
-        if gpu.fade.settled() {
+        if gpu.field.settled() {
             return;
         }
-        if let Some(rect) = gpu.fade.advance(&self.overlay.shroud_cells, dt) {
-            upload_shroud_fade(queue, texture, &gpu.fade, rect);
+        if let Some(rect) = gpu.field.advance(dt) {
+            upload_shroud_fade(queue, texture, &gpu.field, rect);
         }
     }
 
@@ -565,10 +565,10 @@ fn changed_shroud_rectangle(previous: &[u8], next: &[u8], width: usize) -> Shrou
 fn upload_shroud_fade(
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
-    fade: &shroud_fade::ShroudFade,
+    fade: &FogField,
     [x, y, end_x, end_y]: shroud_fade::FadeRect,
 ) {
-    let w = fade.width();
+    let w = fade.fade.width();
     let (width, height) = (end_x.saturating_sub(x), end_y.saturating_sub(y));
     if width == 0 || height == 0 {
         return;

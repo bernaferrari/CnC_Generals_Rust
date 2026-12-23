@@ -2597,6 +2597,10 @@ impl PresentationFrame {
             logic.host_physics_visuals.freeze(capture)
         };
         let local = logic.get_player(local_player_id);
+        #[cfg(gpui_menu_native)]
+        let local_groups = local.map(|p| p.hotkey_squads.clone()).unwrap_or_default();
+        #[cfg(gpui_menu_native)]
+        let local_earned = local.map_or(0, |p| p.statistics.money_earned());
         let receiving_science_player = logic.freeze_receiving_science_player(local_player_id);
         // local_team already resolved above for FOW residual (may fall back to
         // the first is_local non-Neutral team when the slot is Neutral/missing).
@@ -3332,6 +3336,10 @@ impl PresentationFrame {
             local_team_base_position,
             players,
             local_supplies,
+            #[cfg(gpui_menu_native)]
+            local_earned,
+            #[cfg(gpui_menu_native)]
+            local_groups,
             local_power,
             local_power_produced,
             local_power_consumed,

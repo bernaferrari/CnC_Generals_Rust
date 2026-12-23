@@ -69,10 +69,20 @@ fn chart_color(pixel: &[u8]) -> [u8; 4] {
     }
 }
 
-fn paint_chart(mask: &mut [u8], chart: &[[u8; 4]]) {
-    for (cell, color) in mask.chunks_exact_mut(4).zip(chart) {
-        if cell[3] == 255 {
-            cell.copy_from_slice(color);
+// The displayed light may lag a retreat. Cover any non-clear cell with
+// the frozen terrain itself so the fade can never uncover a stale blip.
+fn paint_chart(mask: &mut [u8], chart: &[[u8; 4]], light: &[u8]) {
+    for ((cell, terrain), &level) in mask.chunks_exact_mut(4).zip(chart).zip(light) {
+        let dark = chart_color(terrain);
+        if cell[3] == 0 {
+            cell.copy_from_slice(&dark);
+            cell[3] = 255 - level;
+        } else {
+            let t = u16::from(level);
+            for c in 0..3 {
+                cell[c] = ((u16::from(terrain[c]) * t + u16::from(dark[c]) * (255 - t) + 127) / 255) as u8;
+            }
+            cell[3] = 255;
         }
     }
 }
@@ -91,6 +101,8 @@ pub(crate) struct Radar {
     terrain_generation: u64,
     shroud_revision: u64,
     chart: Vec<[u8; 4]>,
+    fog: game_client::terrain::terrain_visual::FogField,
+    sight: Vec<u8>,
     overlay_frame: u32,
     overlay_rgba: Vec<u8>,
     heroes: Vec<u32>,
@@ -244,20 +256,34 @@ impl Radar {
             if use_chart {
                 // Freeze the background for this radar owner. Later terrain
                 // repaints (e.g. a destroyed bridge) cannot update unseen cells.
-                self.chart.extend(radar.get_terrain_texture().chunks_exact(4).map(chart_color));
+                self.chart.extend(radar.get_terrain_texture().chunks_exact(4).map(|p| [p[0], p[1], p[2], p[3]]));
             }
         }
-        if changed || self.shroud_revision != radar.shroud_revision() {
-            let mask = radar.build_shroud_texture_rgba();
-            if use_chart {
+        let revised = changed || self.shroud_revision != radar.shroud_revision();
+        let mask = radar.build_shroud_texture_rgba();
+        if use_chart {
+            if revised {
+                self.sight.clear();
+                self.sight.extend(mask.chunks_exact(4).map(|p| 255 - p[3]));
+                if self.sight.len() != (RADAR_CELL_WIDTH * RADAR_CELL_HEIGHT) as usize {
+                    return None;
+                }
+                if changed {
+                    self.fog.reset(RADAR_CELL_WIDTH, RADAR_CELL_HEIGHT, &self.sight);
+                } else {
+                    self.fog.retarget(&self.sight, [0, 0, RADAR_CELL_WIDTH, RADAR_CELL_HEIGHT]);
+                }
+            }
+            let dt = self.fog.frame_seconds();
+            if self.fog.advance(dt).is_some() || revised {
                 let mut painted = mask.to_vec();
-                paint_chart(&mut painted, &self.chart);
+                paint_chart(&mut painted, &self.chart, self.fog.texels());
                 self.replace_owned(2, painted)?;
-            } else {
-                self.replace(2, mask)?;
             }
-            self.shroud_revision = radar.shroud_revision();
+        } else if revised {
+            self.replace(2, mask)?;
         }
+        self.shroud_revision = radar.shroud_revision();
         self.extent = extent;
         self.owner = Some(radar.identity().clone());
 
@@ -347,6 +373,9 @@ impl Radar {
             let camera = RadarCamera::capture(
                 &engine.game_logic.session_view,
                 engine.game_logic.radar().terrain_average_z(),
+            ).with_matrices(
+                engine.displayed_view_matrix(),
+                engine.game_logic.session_view.camera.projection_matrix,
             );
             let frame = NativeRadarFrame::capture(
                 camera,
@@ -515,10 +544,15 @@ mod tests {
         assert!(hill[0] > water[0] && hill[2] < 80);
         assert!(water[2] > water[0]);
         let mut mask = [0, 0, 0, 0, 0, 0, 0, 127, 0, 0, 0, 255];
-        paint_chart(&mut mask, &[hill, hill, water]);
-        assert_eq!(mask[..8], [0, 0, 0, 0, 0, 0, 0, 127]);
+        let terrain = [[190, 180, 140, 255], [190, 180, 140, 255], [40, 70, 105, 255]];
+        paint_chart(&mut mask, &terrain, &[255, 128, 0]);
+        assert_eq!(mask[3], 0);
+        assert_eq!(mask[7], 255);
+        assert!(mask[4] > hill[0] && mask[4] < terrain[1][0]);
         assert_eq!(mask[8..], water);
         assert_eq!(mask[11], 255, "unseen contacts must stay fully covered");
+        paint_chart(&mut mask, &terrain, &[255; 3]);
+        assert_eq!(mask[8..], terrain[2], "a retreat hides contacts even before the fade begins");
     }
 
     #[test]

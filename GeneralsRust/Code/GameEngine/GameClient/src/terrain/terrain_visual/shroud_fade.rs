@@ -193,9 +193,116 @@ impl ShroudFade {
     }
 }
 
+/// A spatially filtered visibility target with a sparse, time-based transition.
+/// The exact grid still decides what is visible. Both radar and terrain can
+/// display a soft boundary without changing the resolution of that grid.
+#[derive(Default)]
+pub struct FogField {
+    pub(super) fade: ShroudFade,
+    target: Vec<u8>,
+    horizontal: Vec<u16>,
+}
+
+impl FogField {
+    pub fn reset(&mut self, w: u32, h: u32, pixels: &[u8]) {
+        assert!(w > 0 && h > 0 && pixels.len() == w as usize * h as usize);
+        self.target.resize(pixels.len(), 0);
+        self.horizontal.resize(pixels.len(), 0);
+        self.filter(w, h, pixels, [0, 0, w, h]);
+        self.fade.snap(w, h, &self.target);
+    }
+
+    pub fn retarget(&mut self, pixels: &[u8], rect: [u32; 4]) {
+        let (w, h) = (self.fade.width, self.fade.height);
+        assert_eq!(pixels.len(), self.target.len());
+        let dirty = self.filter(w, h, pixels, rect);
+        self.fade.retarget(dirty);
+    }
+
+    // Separable binomial kernel. Recompute only the changed strip and its
+    // two-cell halo on each axis. Keep the intermediate at full precision
+    // so a diagonal edge is symmetric and a constant field stays exact.
+    fn filter(&mut self, w: u32, h: u32, pixels: &[u8], rect: FadeRect) -> FadeRect {
+        let [x0, y0, x1, y1] = rect;
+        let left = x0.saturating_sub(2);
+        let right = x1.saturating_add(2).min(w);
+        let top = y0.saturating_sub(2);
+        let bottom = y1.saturating_add(2).min(h);
+        let width = w as usize;
+        for y in y0..y1.min(h) {
+            let row = y as usize * width;
+            let src = &pixels[row..row + width];
+            let dst = &mut self.horizontal[row..row + width];
+            for x in left as usize..right as usize {
+                let at = |i: usize| u16::from(src[i.min(width - 1)]);
+                dst[x] = at(x.saturating_sub(2)) + at(x + 2)
+                    + 4 * (at(x.saturating_sub(1)) + at(x + 1)) + 6 * at(x);
+            }
+        }
+        for y in top as usize..bottom as usize {
+            let line = |i: usize| {
+                let base = i.min(h as usize - 1) * width;
+                &self.horizontal[base + left as usize..base + right as usize]
+            };
+            let (a, b, c, d, e) = (line(y.saturating_sub(2)), line(y.saturating_sub(1)),
+                                   line(y), line(y + 1), line(y + 2));
+            let out = &mut self.target[y * width + left as usize..y * width + right as usize];
+            for x in 0..out.len() {
+                out[x] = ((a[x] + e[x] + 4 * (b[x] + d[x]) + 6 * c[x] + 128) >> 8) as u8;
+            }
+        }
+        [left, top, right, bottom]
+    }
+
+    pub fn advance(&mut self, dt: f32) -> Option<[u32; 4]> {
+        self.fade.advance(&self.target, dt)
+    }
+
+    pub fn texels(&self) -> &[u8] {
+        self.fade.texels()
+    }
+
+    pub fn frame_seconds(&mut self) -> f32 {
+        self.fade.frame_seconds()
+    }
+
+    pub(super) fn settled(&self) -> bool {
+        self.fade.settled()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn isolated_changes_have_a_round_halo_and_match_a_full_filter_at_edges() {
+        let mut field = FogField::default();
+        let mut pixels = [0; 9 * 9];
+        field.reset(9, 9, &pixels);
+        for (x, y) in [(4, 4), (0, 1), (8, 8), (7, 8), (4, 4)] {
+            let i = (y * 9 + x) as usize;
+            pixels[i] ^= 255;
+            field.retarget(&pixels, [x, y, x + 1, y + 1]);
+            let mut full = FogField::default();
+            full.reset(9, 9, &pixels);
+            assert_eq!(field.target, full.texels());
+            if i == 40 && pixels[i] != 0 {
+                let v = full.texels();
+                assert!(v[i] > v[i + 1] && v[i + 1] > v[i + 10] && v[i + 10] > v[i + 2]);
+                assert_eq!(v[i - 1], v[i + 9]);
+                assert_eq!(v[i + 3], 0);
+                assert_eq!(field.texels()[i], 0, "the target is never an instant reveal");
+            }
+            for _ in 0..60 {
+                field.advance(1. / 60.);
+            }
+            assert_eq!(field.texels(), full.texels());
+            assert!(field.settled());
+        }
+        field.reset(1, 1, &[255]);
+        assert_eq!(field.texels(), &[255]);
+    }
 
     fn transition(from: u8, to: u8) -> Transition {
         Transition { index: 0, elapsed: 0., from, to }

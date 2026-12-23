@@ -78,7 +78,9 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn native_bar_visible(&self) -> bool {
         self.control_bar.native_hud()
             && self.current_state == super::super::GameState::InGame
-            && !self.game_logic.cinematic_letterbox()
+            && !self.last_presentation_frame.as_ref().map_or_else(
+                || self.game_logic.cinematic_letterbox(), |frame| frame.cinematic_letterbox,
+            )
             && self.control_bar.get_control_bar_stage() != ControlBarStage::Hidden
     }
 }
@@ -178,15 +180,11 @@ impl GeneralsGpuiHostView {
         let replay = engine.presentation_or_boot_in_replay_game();
         let modern = !replay && frame.local_is_alive && engine.modern_production_enabled();
         let rate = if modern {
-            let earned = engine
-                .game_logic
-                .get_player(frame.local_player_id)
-                .map_or(0, |player| player.statistics.money_earned());
             self.economy.observe(
                 engine.host_direct_visual_world_epoch,
                 frame.local_player_id,
                 frame.frame.0,
-                earned,
+                frame.local_earned,
             )
         } else {
             self.economy = Default::default();

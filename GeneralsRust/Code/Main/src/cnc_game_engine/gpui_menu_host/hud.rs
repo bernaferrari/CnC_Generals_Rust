@@ -716,6 +716,11 @@ impl CnCGameEngine {
         let active = visible
             && matches!(self.current_state, GameState::InGame | GameState::Victory | GameState::Defeat)
             && self.gpui_menu.as_ref().is_some_and(|host| host.hud_enabled);
+        if active && self.sim_worker_owns_scene {
+            // Repaint the current overlay. Camera, power, and artwork
+            // bindings cannot be re-sampled from the worker placeholder.
+            return false;
+        }
         let modern_production = active && self.modern_production_enabled();
         let rows = active && self.pending_structure_placement.is_some() && self.row_gesture_available();
         let grid_keys = modern_production && self.modern_setting("ModernKeys", 0) == 1;

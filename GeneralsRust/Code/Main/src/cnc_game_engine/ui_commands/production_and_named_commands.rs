@@ -388,10 +388,12 @@ impl CnCGameEngine {
     }
 
     pub(super) fn modern_production_enabled(&self) -> bool {
+        // The worker leaves an empty GameLogic between publications. Reading
+        // its mode here removes the density key and group actions mid-draw.
         self.modern_camera_enabled()
             && self.live_multiplayer.is_none()
             && matches!(
-                self.game_logic.game_mode(),
+                self.presentation_or_live_game_mode(),
                 crate::game_logic::GameMode::SinglePlayer | crate::game_logic::GameMode::Skirmish
             )
     }

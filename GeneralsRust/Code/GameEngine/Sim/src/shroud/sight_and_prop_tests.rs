@@ -206,3 +206,31 @@ fn sight_tiles_match_individual_rays_at_cliffs_edges_and_altitude() {
         }
     }
 }
+
+#[test]
+fn climbing_a_smooth_crest_opens_the_valley_but_not_the_next_ridge() {
+    let mut m = ShroudManager::new();
+    m.init_shroud_grid_at_origin_with_cell_size([0., 0.], 240., 70., 10.).unwrap();
+    // All slopes rise less than the cliff threshold. No authored cliff flags.
+    m.sample_sight_terrain(|x, _| {
+        let rise = (20. - (x - 65.).abs() * 0.4).max(32. - (x - 175.).abs() * 0.5);
+        (rise.max(0.), false)
+    });
+    let at = |x| Coord3D::new(x, 35., 0.);
+    let (foot, crest, valley, beyond) = (at(15.), at(65.), at(115.), at(225.));
+    m.object_look(&foot, 180., 1);
+    assert!(m.is_position_visible(0, &crest));
+    assert!(!m.is_position_visible(0, &valley));
+    m.object_look(&crest, 180., 3);
+    assert!(m.is_position_visible(0, &valley));
+    assert!(!m.is_position_visible(0, &beyond));
+    assert!(m.is_position_visible(1, &valley));
+    m.queue_object_unlook(&crest, 180., 3, 1, 0);
+    m.process_pending_undo_shroud_reveals(2);
+    assert!(!m.is_position_visible(0, &valley));
+    assert!(m.is_position_visible(0, &crest));
+    m.object_look(&Coord3D::new(65., 35., 48.), 180., 4);
+    assert!(m.is_position_visible(2, &beyond));
+    m.do_shroud_reveal(&valley, 10., 2);
+    assert!(m.is_position_visible(1, &valley));
+}

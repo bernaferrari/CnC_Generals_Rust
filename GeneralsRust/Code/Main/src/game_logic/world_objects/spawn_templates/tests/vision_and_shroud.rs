@@ -1,6 +1,36 @@
 use super::*;
 
 #[test]
+fn motion_within_a_sight_cell_reuses_rays_but_climbing_and_changing_allies_restamp() {
+    use generals_sim::shroud::{ShroudManager, SightingLayer};
+    use glam::Vec3;
+
+    let mut map = ShroudManager::new();
+    map.init_shroud_grid_at_origin_with_cell_size([0., 0.], 100., 60., 10.).unwrap();
+    map.sample_sight_terrain(|x, _| (if x < 40. { 0. } else { 24. }, false));
+    let mut layer = SightingLayer::default();
+    let id = ObjectId(1);
+    let beyond = Vec3::new(55., 15., 24.);
+    for x in 11..20 {
+        restamp_host_partition_look(&mut layer, &mut map, id, Vec3::new(x as f32, 15., 0.), 70., 1, 1, 0);
+    }
+    assert_eq!(layer.get(&id).unwrap().center.x, 19.);
+    assert!(map.snapshot_state().pending_undo_shroud_reveals.is_empty());
+    assert!(!map.is_position_visible(0, &beyond));
+    let high = Vec3::new(19., 15., 25.);
+    restamp_host_partition_look(&mut layer, &mut map, id, high, 70., 1, 1, 0);
+    assert!(map.is_position_visible(0, &beyond));
+    restamp_host_partition_look(&mut layer, &mut map, id, high, 70., 2, 1, 0);
+    assert!(map.is_position_visible(1, &beyond));
+    map.process_pending_undo_shroud_reveals(2);
+    assert!(!map.is_position_visible(0, &beyond));
+    assert!(!map.is_position_visible(0, &high), "no duplicate lookers remain");
+    restamp_host_partition_look(&mut layer, &mut map, id, high, 10., 2, 1, 2);
+    map.process_pending_undo_shroud_reveals(4);
+    assert!(!map.is_position_visible(1, &beyond));
+}
+
+#[test]
 fn crate_vision_uses_shroud_clearing_range_and_unlooks_on_move() {
     use glam::Vec3;
 

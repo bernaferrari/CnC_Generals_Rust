@@ -229,6 +229,9 @@ fn restamp_host_partition_look(
 ) {
     layer.visit(id, generals_sim::shroud::Sighting { center, range, mask }, |previous| {
         if let Some(old) = previous {
+            if old.mask == mask && old.range == range && shroud.same_sight_origin(&old.center, &center) {
+                return;
+            }
             shroud.queue_object_unlook(&old.center, old.range, old.mask, persist, frame);
         }
         shroud.object_look(&center, range, mask);

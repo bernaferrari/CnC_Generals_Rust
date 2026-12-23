@@ -16,6 +16,9 @@ pub(super) struct RenderLimit {
     last_draw: Option<Instant>,
     draw_delta: Option<Duration>,
     alpha: Option<f32>,
+    // A window deadline can pass while the worker is still computing. The
+    // displayed pair changes only when another simulation frame is installed.
+    displayed_phase: Option<(u32, f32)>,
     tick_eye: Option<glam::Vec3>,
     // Authoritative eye at draw time and its presentation-only counterpart.
     displayed: Option<(glam::Vec3, glam::Vec3)>,
@@ -74,6 +77,7 @@ impl RenderLimit {
             last_draw: None,
             draw_delta: None,
             alpha: None,
+            displayed_phase: None,
             tick_eye: None,
             displayed: None,
         }
@@ -155,6 +159,7 @@ impl RenderLimit {
             self.last_draw = None;
             self.draw_delta = None;
             self.alpha = None;
+            self.displayed_phase = None;
             self.tick_eye = None;
             self.displayed = None;
         }
@@ -191,6 +196,27 @@ impl RenderLimit {
     pub(super) fn alpha(&self) -> Option<f32> {
         self.alpha
     }
+    /// Resolve the draw clock against the publication we are actually
+    /// painting. Starting the next tick does not rewind this one. A worker
+    /// can finish early, late, or take several display intervals to publish.
+    pub(super) fn published_alpha(&mut self, frame: u32, completed: Option<Instant>) -> Option<f32> {
+        let scheduled = self.alpha()?;
+        let (_, tick) = self.cadence?;
+        let mut phase = match (completed, self.last_draw) {
+            (Some(done), Some(draw)) if self.period().is_none_or(|p| p < tick) => {
+                (draw.saturating_duration_since(done).as_secs_f32() / tick.as_secs_f32()).min(1.)
+            }
+            _ => scheduled,
+        };
+        if let Some((shown, previous)) = self.displayed_phase
+            && shown == frame
+        {
+            phase = phase.max(previous);
+        }
+        self.displayed_phase = Some((frame, phase));
+        Some(phase)
+    }
+
     pub(super) fn draw_delta(&self) -> Option<Duration> {
         self.draw_delta
     }
@@ -352,6 +378,58 @@ mod tests {
                 assert!(limit.begin(now, None));
                 assert!(limit.wake().is_none() && limit.alpha().is_none());
             }
+        }
+    }
+
+    #[test]
+    fn a_late_worker_never_replays_the_previous_pose() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        limit.rate = 120;
+        let start = Instant::now();
+        let tick = Duration::from_secs_f64(1. / 30.);
+        let cadence = Some((7, tick));
+        let mut now = start;
+        let mut last = 0.;
+        let mut raw_rewinds = 0;
+        let mut raw = 0.;
+        for n in 0..12 {
+            limit.begin(now, cadence);
+            assert!(limit.due(now));
+            // The worker misses two deadlines before publishing frame 18.
+            let id = if n < 10 { 17 } else { 18 };
+            let completed = if id == 17 { start } else { start + tick * 2 + tick / 2 };
+            let scheduled = limit.alpha().unwrap();
+            if scheduled < raw { raw_rewinds += 1; }
+            raw = scheduled;
+            let blend = limit.published_alpha(id, Some(completed)).unwrap();
+            let pose = (id - 17) as f32 + blend;
+            assert!(pose >= last, "draw {n}: {last} -> {pose}");
+            if n < 10 {
+                assert!((pose - (n as f32 * 0.25).min(1.)).abs() < 0.001);
+            }
+            last = pose;
+            now += tick / 4;
+        }
+        assert_eq!(raw_rewinds, 2);
+        assert!((last - 1.25).abs() < 0.001);
+        // World changes may reuse an ID but never the previous phase.
+        assert!(limit.begin(now, Some((8, tick))));
+        assert!(limit.due(now));
+        assert_eq!(limit.published_alpha(18, Some(now)), Some(0.));
+    }
+
+    #[test]
+    fn same_publication_holds_its_pose_without_worker_metadata() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        limit.rate = 60;
+        let tick = Duration::from_secs_f64(1. / 30.);
+        let start = Instant::now();
+        for (n, id, expected) in [(0, 9, 0.), (1, 9, 0.5), (2, 9, 0.5), (3, 9, 0.5), (4, 10, 0.)] {
+            let now = start + tick * n / 2;
+            limit.begin(now, Some((3, tick)));
+            assert!(limit.due(now));
+            let phase = limit.published_alpha(id, None).unwrap();
+            assert!((phase - expected).abs() < 0.001, "draw {n}: {phase}");
         }
     }
 

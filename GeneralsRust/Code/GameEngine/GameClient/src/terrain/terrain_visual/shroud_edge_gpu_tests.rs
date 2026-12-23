@@ -187,7 +187,7 @@ fn enhanced_ground_fades_in_while_the_exact_mask_switches_at_once() {
     for _ in 0..60 {
         enhanced.advance_shroud_fade_by(1. / 60.);
     }
-    assert!(enhanced.shroud_gpu.fade.settled());
+    assert!(enhanced.shroud_gpu.field.settled());
     assert!(draw_shroud_row(&enhanced, &device, &queue).iter().all(|&v| v == 255));
 
     // Restore the original half-covered map, then let the fog spread right.

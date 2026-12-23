@@ -775,6 +775,9 @@ pub(super) fn render_bar_chrome(
             })
     } else {
         let n = column.len().max(1);
+        log::trace!(target: "presentation_clock",
+            "dock tick={} worker={} modern={} keys={} selected={}",
+            frame.frame.0, engine.sim_worker_owns_scene, modern, n, frame.selected.len());
         let keys = div()
             .absolute()
             .left(px(utility[0]))

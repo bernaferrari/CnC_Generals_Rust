@@ -22,6 +22,32 @@ class ShoreStrikeTest(unittest.TestCase):
             self.assertFalse(args.shore_strike or args.nuclear_crowd)
 
 
+class PresentationClockTest(unittest.TestCase):
+    def test_deadline_wrap_is_allowed_but_reversing_the_same_pose_fails(self):
+        from sample_world_presentation import check_presentation
+        rows = [
+            f"[TRACE presentation_clock] scene draw={i} epoch=3 tick=8 worker=true scheduled={s} blend={b}"
+            for i, (s, b) in enumerate([(0.75, 0.5), (0.0, 0.75), (0.25, 1.0)])
+        ]
+        report = check_presentation(rows, 8)
+        self.assertEqual((report["repeated_ticks"], report["deadline_rewinds"]), (2, 1))
+        with self.assertRaisesRegex(RuntimeError, "backward"):
+            check_presentation(rows + [rows[0]], 8)
+        check_presentation(rows + [rows[0].replace("epoch=3", "epoch=4")], 8)
+
+    def test_follow_detects_group_button_or_radar_column_flashing(self):
+        from sample_world_presentation import check_presentation
+        rows = ["scene draw=0 epoch=3 tick=9 worker=false scheduled=0 blend=0",
+                "scene draw=1 epoch=3 tick=9 worker=true scheduled=0.5 blend=0.5",
+                "dock tick=9 keys=4", "groups tick=9 actions=1", "hud tick=9 shortcuts=1"]
+        def verify(extra):
+            check_presentation(["[TRACE presentation_clock] " + row for row in rows + extra], 9, True)
+        verify([])
+        for row in ["dock tick=9 keys=3", "groups tick=9 actions=0", "hud tick=9 shortcuts=0"]:
+            with self.assertRaisesRegex(RuntimeError, "Unstable"):
+                verify([row])
+
+
 class GpuTimingTest(unittest.TestCase):
     def test_overlaps_do_not_count_as_separate_frame_budgets(self):
         runs = []
