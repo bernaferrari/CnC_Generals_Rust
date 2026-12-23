@@ -2895,6 +2895,20 @@ fn retained_scene_keeps_drawing_the_ground_between_ticks() {
     };
     let mut graphics =
         GraphicsSystem::new(device.clone(), queue.clone(), color_format, depth_format).unwrap();
+    // The worker may replace an HTree while we still present the previous
+    // generation. Retained skinning must resolve both model keys unchanged.
+    graphics.cache_model_aliases("Ranger", "RangerAlias", &model("Ranger", 3.));
+    let retained = graphics.retained_view();
+    let source = retained.get_model("RangerAlias").unwrap();
+    assert!(Arc::ptr_eq(source, graphics.get_model("Ranger").unwrap()));
+    graphics.cache_model("Ranger".into(), model("Ranger", 9.));
+    assert!(Arc::ptr_eq(source, retained.get_model("Ranger").unwrap()));
+    let pivot = |g: &GraphicsSystem| {
+        g.get_model("Ranger").unwrap().hierarchy.as_ref().unwrap().pivots[1].translation[0]
+    };
+    assert_eq!(pivot(&retained), 3.);
+    assert_eq!(pivot(&graphics.retained_view()), 9.);
+    drop(retained);
     let mut pipeline = RenderPipeline::initialize(engine.clone(), &graphics).unwrap();
     let map = game_client::terrain::height_map::HeightMap::new(8, 8, 159.375, 10.);
     let mut terrain = game_client::terrain::terrain_visual::TerrainVisualImpl::new();

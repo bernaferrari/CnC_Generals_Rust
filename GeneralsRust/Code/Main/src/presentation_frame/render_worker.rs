@@ -112,6 +112,22 @@ pub(crate) struct SnapshotStorage {
 }
 
 impl SnapshotStorage {
+    fn from_retired(previous: Arc<PresentationFrame>) -> Option<Self> {
+        let previous = Arc::into_inner(previous)?;
+        Some(Self {
+            objects: previous.objects.into_unique_rows().unwrap_or_default(),
+            drawables: previous.direct_host_drawables,
+        })
+    }
+
+    /// A superseded interpolation source is already on its last reader.
+    /// If a capture still holds it, leave that reader's storage alone.
+    pub(crate) fn reclaim(previous: Arc<PresentationFrame>) -> Self {
+        let mut storage = Self::from_retired(previous).unwrap_or_default();
+        storage.clear();
+        storage
+    }
+
     fn clear(&mut self) {
         self.drawables.clear();
         self.objects.clear();
@@ -244,12 +260,8 @@ impl UnitPreparation {
         if previous.objects.len() < 128 {
             return;
         }
-        let Some(previous) = Arc::into_inner(previous) else {
+        let Some(storage) = SnapshotStorage::from_retired(previous) else {
             return;
-        };
-        let storage = SnapshotStorage {
-            objects: previous.objects.into_unique_rows().unwrap_or_default(),
-            drawables: previous.direct_host_drawables,
         };
         let _ = sender.try_send(Work::Retire(storage));
     }
@@ -289,6 +301,22 @@ impl PresentationFrame {
             index: Some(ready.index),
         };
         Some(ready.rows)
+    }
+
+    /// A skipped tick never reaches the collector. Project only its roots
+    /// and keep the caller's table allocation across catch-up frames.
+    pub(crate) fn project_interpolation_roots(&self, roots: &mut Roots) {
+        roots.clear();
+        roots.reserve(self.objects.len() + self.projectiles.len());
+        self.visit_unit_sources(|| false, |object, direct| {
+            let pose = self.object_poses.get(&object.id).copied();
+            let root = super::unit_render::MeshPose::root(object, pose, direct);
+            roots.insert(InterpKey::Object(object.id), root);
+        })
+        .expect("inline root projection cannot be cancelled");
+        for flight in self.projectiles.iter().filter_map(ProjectileRenderInput::from_presentation) {
+            roots.insert(InterpKey::Projectile(flight.id), flight.world_matrix());
+        }
     }
 
     pub(crate) fn take_render_roots(&self, rows: &[UnitRenderInput]) -> Roots {
@@ -379,6 +407,9 @@ mod tests {
             );
         }
         let expected = frame.unit_render_inputs();
+        let mut skipped = Roots::default();
+        frame.project_interpolation_roots(&mut skipped);
+        assert_eq!(skipped, render_roots(&expected, &frame.projectile_render_inputs()));
         let mut worker = UnitPreparation::default();
         worker.schedule(&frame);
         assert!(frame.render_memo.pending.lock().is_some());
@@ -402,6 +433,52 @@ mod tests {
         assert_eq!(index.projectiles[0].id, ObjectId(810));
         assert!(frame.render_memo.pending.lock().is_none());
         frame.disarm_render_memo();
+    }
+
+    #[test]
+    fn skipped_tick_projects_the_same_poses_as_full_draws() {
+        use crate::presentation_frame::FrozenObjectPose;
+        let mut frame = crowd();
+        let frame = Arc::make_mut(&mut frame);
+        frame.objects[0].local_lean = [0.3, -0.2];
+        frame.objects[1].topple_lean_radians = 0.4;
+        frame.objects[1].topple_dir_y = 1.;
+        frame.objects[2].mesh_scale = 0.;
+        frame.objects[3].mesh_scale = f32::NAN;
+        frame.object_poses.insert(ObjectId(2), FrozenObjectPose::Tumble(Mat4::from_rotation_x(0.2)));
+        let direct = &mut frame.direct_host_drawables[0];
+        direct.resident = true;
+        direct.visual_mesh_scale = 1.75;
+        let mut rubble = direct.clone();
+        rubble.object.id = ObjectId(200);
+        rubble.object.destroyed = true;
+        rubble.visual_mesh_scale = 0.5;
+        frame.direct_host_drawables.push(rubble);
+        let mut roots = Roots::default();
+        roots.insert(InterpKey::Object(ObjectId(999)), Mat4::IDENTITY);
+        frame.project_interpolation_roots(&mut roots);
+        assert_eq!(roots, render_roots(&frame.unit_render_inputs(), &[]));
+        assert!(roots.contains_key(&InterpKey::Object(ObjectId(200))));
+        assert!((roots[&InterpKey::Object(ObjectId(1))].x_axis.length() - 1.75).abs() < 1e-5);
+    }
+
+    #[test]
+    fn catch_up_reuses_only_released_snapshot_buffers() {
+        let held = crowd();
+        let busy = SnapshotStorage::reclaim(held.clone());
+        assert_eq!(busy.objects.capacity(), 0);
+        assert_eq!(held.objects.len(), 140);
+        let rows = held.objects.as_ptr();
+        let direct = held.direct_host_drawables.as_ptr();
+        let spare = SnapshotStorage::reclaim(held);
+        assert!(spare.objects.is_empty() && spare.drawables.is_empty());
+        assert_eq!(spare.objects.as_ptr(), rows);
+        assert_eq!(spare.drawables.as_ptr(), direct);
+        let frame = crowd();
+        let reader = frame.objects.clone();
+        let spare = SnapshotStorage::reclaim(frame);
+        assert_eq!(spare.objects.capacity(), 0);
+        assert_eq!(reader.by_id(ObjectId(7)).unwrap().position.x, 7.);
     }
 
     #[test]

@@ -162,7 +162,9 @@ pub(in crate::cnc_game_engine) struct SimTickAndPublishJob {
     pub audio_observer: Option<i32>,
     pub runtime_heightmap: Option<Arc<crate::presentation_frame::PresentationRuntimeHeightmap>>,
     pub cached_particle_grid: Option<Arc<crate::game_logic::pathfinding::PathfindingGrid>>,
-    pub storage: SnapshotStorage,
+    // Alongside the displayed snapshot, at most two writable buffers rotate:
+    // the renderer's retired frame and a previous interpolation source.
+    storage: [SnapshotStorage; 2],
     pub previous_frame: Option<Arc<PresentationFrame>>,
     pub pending_feedback: Vec<SimFeedback>,
 }
@@ -209,6 +211,8 @@ pub(in crate::cnc_game_engine) struct SimWorker {
     scene_placeholder: Option<SimScenePayload>,
     #[cfg(feature = "game_client")]
     pub(super) borrowed_view: Option<super::native_frame_receiver::DrawViewSnapshot>,
+    #[cfg(feature = "game_client")]
+    catch_up_storage: SnapshotStorage,
     in_flight: bool,
     pub(super) completed_ticks: u64,
     handle: Option<JoinHandle<()>>,
@@ -256,7 +260,7 @@ fn execute_tick_and_publish_job(
         audio_observer,
         runtime_heightmap,
         cached_particle_grid,
-        storage,
+        storage: [storage, spare],
         previous_frame,
         pending_feedback,
     } = job;
@@ -461,7 +465,7 @@ fn execute_tick_and_publish_job(
             audio_observer,
             runtime_heightmap,
             cached_particle_grid,
-            storage: SnapshotStorage::default(),
+            storage: [spare, SnapshotStorage::default()],
             previous_frame: None,
             pending_feedback: Vec::new(),
         },
@@ -505,6 +509,11 @@ impl SimTickAndPublishOutcome {
             unreachable!("only completed ticks have a deadline")
         };
         let job = &mut self.job;
+        // The first autonomous step uses the spare. On the second, the
+        // immediately preceding tick replaces the prior interpolation source.
+        if let Some(retired) = published.predecessor {
+            job.storage[0] = SnapshotStorage::reclaim(retired);
+        }
         job.previous_frame = Some(published.presentation);
         job.cached_particle_grid = published.meta.particle_grid.clone();
         job.drawable_policy = super::native_view_effects::receiving_native_drawable_policy_for(
@@ -604,6 +613,8 @@ impl SimWorker {
             scene_placeholder: None,
             #[cfg(feature = "game_client")]
             borrowed_view: None,
+            #[cfg(feature = "game_client")]
+            catch_up_storage: SnapshotStorage::default(),
             in_flight: false,
             completed_ticks: 0,
             handle: Some(handle),
@@ -633,15 +644,19 @@ impl SimWorker {
         &mut self,
         graphics_template: &GraphicsSystem,
     ) -> SimScenePayload {
-        self.scene_placeholder
-            .take()
-            .unwrap_or_else(|| SimScenePayload {
+        // Recycle scratch storage, never the previous tick's asset view.
+        let graphics_system = graphics_template.retained_view();
+        if let Some(scene) = self.scene_placeholder.take() {
+            SimScenePayload { graphics_system, ..scene }
+        } else {
+            SimScenePayload {
                 trees: None,
                 drawables: game_client::core::game_client::NativeDrawableWorld::new(),
                 native_draw_world: NativeDrawWorld::default(),
-                graphics_system: graphics_template.inert_like(),
+                graphics_system,
                 failed_model_resolutions: FailedModelResolutions::default(),
-            })
+            }
+        }
     }
 
     #[cfg(feature = "game_client")]
@@ -751,6 +766,8 @@ impl super::CnCGameEngine {
                         .swap_failed_model_resolutions(job.scene.failed_model_resolutions),
                 };
                 if let Some(worker) = self.sim_worker.as_mut() {
+                    let [unused, _] = job.storage;
+                    worker.catch_up_storage = unused;
                     worker.store_placeholder(placeholder);
                     worker.borrowed_view = None;
                     worker.store_scene_placeholder(scene_placeholder);
@@ -905,6 +922,9 @@ impl super::CnCGameEngine {
         if let Some(previous) = predecessor {
             self.render_pipeline
                 .install_interpolation_predecessor(&previous, pres);
+            if let Some(worker) = &mut self.sim_worker {
+                worker.catch_up_storage = SnapshotStorage::reclaim(previous);
+            }
         }
         self.last_presentation_frame = Some(presentation);
         self.last_tick_meta = Some(meta);
@@ -1075,6 +1095,7 @@ impl super::CnCGameEngine {
         worker.borrowed_view = Some(super::native_frame_receiver::DrawViewSnapshot::from_session_view(
             &self.game_logic.session_view,
         ));
+        let storage = [storage, std::mem::take(&mut worker.catch_up_storage)];
         let mut payload = worker.take_placeholder();
         let scene_placeholder = worker.take_scene_placeholder(&self.graphics_system);
         std::mem::swap(&mut self.game_logic, &mut payload.game_logic);

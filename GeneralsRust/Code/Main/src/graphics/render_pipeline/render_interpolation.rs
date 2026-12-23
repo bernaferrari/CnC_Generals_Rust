@@ -116,7 +116,7 @@ impl RenderInterpolation {
         }
         // prepare() will rotate this directly into prev_roots. No intermediate
         // correction map, draw index or retained scene is needed.
-        self.curr_roots = previous.take_render_roots(&previous.unit_render_inputs_shared());
+        previous.project_interpolation_roots(&mut self.curr_roots);
         self.curr_frame = Some(previous.frame.0);
     }
 

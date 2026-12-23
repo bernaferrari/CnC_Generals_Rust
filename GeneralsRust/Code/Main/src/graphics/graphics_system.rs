@@ -15,8 +15,9 @@ pub struct GraphicsSystem {
     color_format: wgpu::TextureFormat,
     depth_format: Option<wgpu::TextureFormat>,
 
-    // Model cache for pre-loaded W3D models - matches C++ ModelCache
-    loaded_models: HashMap<String, Arc<W3DModel>>,
+    // Retained frames still resolve HTree palettes and uncached meshes while
+    // the worker admits new assets. Share the table until a writer changes it.
+    loaded_models: Arc<HashMap<String, Arc<W3DModel>>>,
     model_revision: u64,
 
     // Global lighting defaults (CPU state only; no GPU buffer consumes it)
@@ -90,7 +91,7 @@ impl GraphicsSystem {
             device,
             queue,
             color_format,
-            loaded_models,
+            loaded_models: Arc::new(loaded_models),
             model_revision: 0,
             global_uniforms,
             frame_count: 0,
@@ -100,16 +101,16 @@ impl GraphicsSystem {
         })
     }
 
-    /// Inert placeholder swapped onto `CnCGameEngine` while the live
-    /// `GraphicsSystem` executes a tick inside `SimWorker`.
-    pub(crate) fn inert_like(&self) -> Self {
+    /// Freeze the exact model generation used to collect the current items.
+    /// A new model or alias admitted by the worker belongs to its next scene.
+    pub(crate) fn retained_view(&self) -> Self {
         Self {
             device: Arc::clone(&self.device),
             queue: Arc::clone(&self.queue),
             color_format: self.color_format,
             depth_format: self.depth_format,
-            loaded_models: HashMap::new(),
-            model_revision: 0,
+            loaded_models: Arc::clone(&self.loaded_models),
+            model_revision: self.model_revision,
             global_uniforms: self.global_uniforms,
             frame_count: 0,
             triangles_rendered: 0,
@@ -170,14 +171,15 @@ impl GraphicsSystem {
             self.cache_model(resolved.to_owned(), model.clone());
         }
         if alias != resolved && !self.loaded_models.contains_key(alias) {
-            self.loaded_models.insert(alias.to_owned(), self.loaded_models[resolved].clone());
+            let model = Arc::clone(&self.loaded_models[resolved]);
+            Arc::make_mut(&mut self.loaded_models).insert(alias.to_owned(), model);
         }
     }
 
     pub fn cache_model(&mut self, model_name: String, model: W3DModel) {
         // Match the legacy cache behavior more closely: cache the model structure now and let
         // the active render path materialize GPU bindings lazily when a mesh is actually drawn.
-        self.loaded_models.insert(model_name, Arc::new(model));
+        Arc::make_mut(&mut self.loaded_models).insert(model_name, Arc::new(model));
         self.model_revision += 1;
         // Note: Mesh buffer creation is handled by MeshRenderer when needed
     }

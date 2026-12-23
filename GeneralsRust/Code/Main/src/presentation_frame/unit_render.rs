@@ -374,6 +374,112 @@ pub struct UnitRenderInput {
     pub sub_object_visibility: crate::game_logic::host_sub_objects_upgrade::HostSubObjectVisibility,
 }
 
+/// Frozen transform before per-draw instance and physics adjustments.
+pub(super) struct MeshPose {
+    position: glam::Vec3,
+    orientation: f32,
+    topple_lean_radians: f32,
+    topple_dir_x: f32,
+    topple_dir_y: f32,
+    local_lean: [f32; 2],
+    object_pose: Option<FrozenObjectPose>,
+}
+
+impl MeshPose {
+    pub(super) fn root(
+        object: &RenderableObject,
+        object_pose: Option<FrozenObjectPose>,
+        direct: Option<&PresentationDirectHostDrawable>,
+    ) -> glam::Mat4 {
+        let scale = direct
+            .map(|row| row.visual_mesh_scale)
+            .filter(|value| value.is_finite())
+            .unwrap_or(object.mesh_scale);
+        Self {
+            position: object.position,
+            orientation: object.orientation,
+            topple_lean_radians: object.topple_lean_radians,
+            topple_dir_x: object.topple_dir_x,
+            topple_dir_y: object.topple_dir_y,
+            local_lean: object.local_lean,
+            object_pose,
+        }
+        .matrix(scale, None, None)
+    }
+
+    fn matrix(
+        &self,
+        mesh_scale: f32,
+        instance: Option<glam::Mat4>,
+        physics_visual_local: Option<glam::Mat4>,
+    ) -> glam::Mat4 {
+        let scale = if mesh_scale.is_finite() {
+            mesh_scale
+        } else {
+            1.0
+        };
+        let lean = if self.topple_lean_radians.is_finite() {
+            self.topple_lean_radians
+        } else {
+            0.0
+        };
+        // C++ applies turret yaw/pitch through ModelConditionInfo's exact
+        // HTree bones after it has positioned the Drawable. Do not fold those
+        // gameplay residuals into this hull matrix: a missing/unsupported
+        // HLOD binding must keep the chassis orientation intact.
+        // C++ ToppleUpdate::update In_Place_Pre_Rotate_X(-vel * dir.y) +
+        // In_Place_Pre_Rotate_Y(vel * dir.x). Host Y-up: C++ Y → host Z.
+        let mut dx = if self.topple_dir_x.is_finite() {
+            self.topple_dir_x
+        } else {
+            0.0
+        };
+        let mut dy = if self.topple_dir_y.is_finite() {
+            self.topple_dir_y
+        } else {
+            0.0
+        };
+        let dir_len = (dx * dx + dy * dy).sqrt();
+        if dir_len > 1e-6 {
+            dx /= dir_len;
+            dy /= dir_len;
+        } else {
+            dx = 1.0;
+            dy = 0.0;
+        }
+        let [cx, cz] = self.local_lean;
+        let fall = if lean.abs() > 1e-8 {
+            glam::Mat4::from_rotation_x(-lean * dy) * glam::Mat4::from_rotation_z(lean * dx)
+        } else if cx.is_finite() && cz.is_finite() && cx * cx + cz * cz > 1e-12 {
+            // Local tilt keeps the feet or foundation anchored under the model.
+            glam::Mat4::from_rotation_x(-cz) * glam::Mat4::from_rotation_z(cx)
+        } else {
+            glam::Mat4::IDENTITY
+        };
+        // Source local Float/Parachute matrices come from the receiving Drawable;
+        // frozen diagnostic sine fields never reconstruct another writable instance.
+        let mut base = glam::Mat4::from_translation(self.position)
+            * glam::Mat4::from_rotation_y(self.orientation)
+            * fall;
+        if let Some(pose) = self.object_pose {
+            // The authoritative original incremental transform already carries
+            // the fall. Do not rotate the aggregate lean a second time.
+            base = pose.matrix();
+            base.w_axis = self.position.extend(1.0);
+        }
+        // Drawable.cpp2639-2647 and1380: Object * instance * Physics.
+        // W3DModelDraw.cpp2022 scales afterward; asset drawScale is already baked.
+        if let Some(instance) = instance {
+            base *= instance;
+        }
+        if let Some(physics) = physics_visual_local {
+            base *= physics;
+        }
+        base *= glam::Mat4::from_scale(glam::Vec3::splat(scale));
+        base
+    }
+}
+
 impl UnitRenderInput {
     /// C++ DebrisDrawInterface selects an instance mesh after the receiving
     /// template's Draw modules and condition state have been admitted.
@@ -853,70 +959,16 @@ impl UnitRenderInput {
         mesh_scale: f32,
         instance: Option<glam::Mat4>,
     ) -> glam::Mat4 {
-        let scale = if mesh_scale.is_finite() {
-            mesh_scale
-        } else {
-            1.0
-        };
-        let lean = if self.topple_lean_radians.is_finite() {
-            self.topple_lean_radians
-        } else {
-            0.0
-        };
-        // C++ applies turret yaw/pitch through ModelConditionInfo's exact
-        // HTree bones after it has positioned the Drawable. Do not fold those
-        // gameplay residuals into this hull matrix: a missing/unsupported
-        // HLOD binding must keep the chassis orientation intact.
-        // C++ ToppleUpdate::update In_Place_Pre_Rotate_X(-vel * dir.y) +
-        // In_Place_Pre_Rotate_Y(vel * dir.x). Host Y-up: C++ Y → host Z.
-        let mut dx = if self.topple_dir_x.is_finite() {
-            self.topple_dir_x
-        } else {
-            0.0
-        };
-        let mut dy = if self.topple_dir_y.is_finite() {
-            self.topple_dir_y
-        } else {
-            0.0
-        };
-        let dir_len = (dx * dx + dy * dy).sqrt();
-        if dir_len > 1e-6 {
-            dx /= dir_len;
-            dy /= dir_len;
-        } else {
-            dx = 1.0;
-            dy = 0.0;
+        MeshPose {
+            position: self.position,
+            orientation: self.orientation,
+            topple_lean_radians: self.topple_lean_radians,
+            topple_dir_x: self.topple_dir_x,
+            topple_dir_y: self.topple_dir_y,
+            local_lean: self.local_lean,
+            object_pose: self.object_pose,
         }
-        let [cx, cz] = self.local_lean;
-        let fall = if lean.abs() > 1e-8 {
-            glam::Mat4::from_rotation_x(-lean * dy) * glam::Mat4::from_rotation_z(lean * dx)
-        } else if cx.is_finite() && cz.is_finite() && cx * cx + cz * cz > 1e-12 {
-            // Local tilt keeps the feet or foundation anchored under the model.
-            glam::Mat4::from_rotation_x(-cz) * glam::Mat4::from_rotation_z(cx)
-        } else {
-            glam::Mat4::IDENTITY
-        };
-        // Source local Float/Parachute matrices come from the receiving Drawable;
-        // frozen diagnostic sine fields never reconstruct another writable instance.
-        let mut base = glam::Mat4::from_translation(self.position)
-            * glam::Mat4::from_rotation_y(self.orientation)
-            * fall;
-        if let Some(pose) = self.object_pose {
-            // The authoritative original incremental transform already carries
-            // the fall. Do not rotate the aggregate lean a second time.
-            base = pose.matrix();
-            base.w_axis = self.position.extend(1.0);
-        }
-        // Drawable.cpp2639-2647 and1380: Object * instance * Physics.
-        // W3DModelDraw.cpp2022 scales afterward; asset drawScale is already baked.
-        if let Some(instance) = instance {
-            base *= instance;
-        }
-        if let Some(physics) = self.physics_visual_local {
-            base *= physics;
-        }
-        base *= glam::Mat4::from_scale(glam::Vec3::splat(scale));
-        base
+        .matrix(mesh_scale, instance, self.physics_visual_local)
     }
 
     /// Wave 495: ensure combat motion flags are present in model-condition bits.

@@ -300,25 +300,6 @@ impl PresentationFrame {
         cancelled: impl Fn() -> bool,
     ) -> Option<Vec<UnitRenderInput>> {
         debug_assert!(inputs.is_empty());
-        // Wave 502: stealth mesh residual from frozen presentation only.
-        // Skip passengers enclosed by their containers.
-        // C++ StealthUpdate computes a viewer-relative look. Invisible
-        // stealthed units are omitted; a visible-friendly/inactive-viewer look
-        // remains in the mesh pass with a separate frozen presentation
-        // opacity. FOW alpha must remain untouched for this path.
-        let mesh_allowed = |object: &RenderableObject, allow_destroyed: bool| {
-            (allow_destroyed || !object.destroyed)
-                && !object.drawable_hidden
-                && !object.engine_bridged
-                // Wave 504: contained units are not drawn as free world meshes
-                // unless they are the C++ OverlordContain friend_getRider()
-                // (W3DOverlordTankDraw.cpp:45-78 draws the rider after the hull)
-                // or the container leaves its riders visible.
-                && (object.contained_by.is_none()
-                    || self.overlord_rider_should_draw(object)
-                    || self.non_enclosing_occupant_should_draw(object))
-                && !self.local_viewer_hides_stealthed(object)
-        };
         let make_input =
             |object: &RenderableObject| {
                 let mut input = UnitRenderInput::from_renderable_with_environment(
@@ -426,6 +407,48 @@ impl PresentationFrame {
             input.apply_debris_model_override(direct.debris_model_override.as_deref());
         };
 
+        let mut shadows = super::shadow::ShadowCatalog::default();
+        let mut assemble = |object: &RenderableObject, direct| {
+            let mut input = make_input(object);
+            if let Some(row) = direct {
+                apply_direct(&mut input, row);
+            }
+            input.shadow = shadows.resolve(object, direct, input.presentation_opacity);
+            input
+        };
+        inputs.reserve(self.objects.len().max(self.direct_host_drawables.len()));
+        self.visit_unit_sources(cancelled, |object, direct| {
+            inputs.push(assemble(object, direct));
+        })?;
+        Some(inputs)
+    }
+
+    /// Interpolation and full draws must choose identical visible objects,
+    /// including resident overrides, without projecting unused material data.
+    pub(super) fn visit_unit_sources<'a>(
+        &'a self,
+        cancelled: impl Fn() -> bool,
+        mut visit: impl FnMut(&'a RenderableObject, Option<&'a PresentationDirectHostDrawable>),
+    ) -> Option<()> {
+        // Wave 502: stealth mesh residual from frozen presentation only.
+        // Skip passengers enclosed by their containers.
+        // C++ StealthUpdate computes a viewer-relative look. Invisible
+        // stealthed units are omitted; a visible-friendly/inactive-viewer look
+        // remains in the mesh pass with a separate frozen presentation
+        // opacity. FOW alpha must remain untouched for this path.
+        let mesh_allowed = |object: &RenderableObject, allow_destroyed: bool| {
+            (allow_destroyed || !object.destroyed)
+                && !object.drawable_hidden
+                && !object.engine_bridged
+                // Wave 504: contained units are not drawn as free world meshes
+                // unless they are the C++ OverlordContain friend_getRider()
+                // (W3DOverlordTankDraw.cpp:45-78 draws the rider after the hull)
+                // or the container leaves its riders visible.
+                && (object.contained_by.is_none()
+                    || self.overlord_rider_should_draw(object)
+                    || self.non_enclosing_occupant_should_draw(object))
+                && !self.local_viewer_hides_stealthed(object)
+        };
         // C++ StealthUpdate::changeVisualDisguise destroys/recreates the
         // Drawable with `m_disguiseAsTemplate` before it decides only the
         // viewer-relative indicator color. A GameWorld-primary row may still
@@ -444,16 +467,6 @@ impl PresentationFrame {
             }
         }
 
-        let mut shadows = super::shadow::ShadowCatalog::default();
-        let mut assemble = |object: &RenderableObject, direct| {
-            let mut input = make_input(object);
-            if let Some(row) = direct {
-                apply_direct(&mut input, row);
-            }
-            input.shadow = shadows.resolve(object, direct, input.presentation_opacity);
-            input
-        };
-        inputs.reserve(self.objects.len().max(residents.len()));
         for (index, object) in self.drawable_objects().enumerate() {
             if index % 64 == 0 && cancelled() {
                 return None;
@@ -472,7 +485,7 @@ impl PresentationFrame {
                 *owned = true;
                 *visual
             });
-            inputs.push(assemble(object, direct));
+            visit(object, direct);
         }
 
         for (index, direct) in self.direct_host_drawables.iter().enumerate() {
@@ -488,9 +501,9 @@ impl PresentationFrame {
             }
             *owned = true;
 
-            inputs.push(assemble(&direct.object, Some(direct)));
+            visit(&direct.object, Some(direct));
         }
-        Some(inputs)
+        Some(())
     }
 
     /// ControlBar::showRallyPoint creates a client-only drawable.
