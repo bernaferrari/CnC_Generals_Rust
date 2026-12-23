@@ -40,7 +40,7 @@ impl GameLogic {
         loop {
             // Each delivery can destroy, create, or move objects through its
             // callbacks. Plan the next one against the resulting world.
-            let Some(plan) = self.special_power_strikes.plan_next_due_impact(self.frame, || {
+            let Some(mut plan) = self.special_power_strikes.plan_next_due_impact(self.frame, || {
                 self.objects
                     .registered()
                     .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
@@ -55,6 +55,15 @@ impl GameLogic {
                 self.special_power_strikes.commit_plan_deliveries(&plan),
                 "a freshly planned strike delivery must remain uncommitted"
             );
+            let (damage_type, death_type) =
+                plan.kind.blast_damage_types(self.weapon_definitions.as_ref());
+            if plan.owns_payload {
+                self.prepare_radial_impact(
+                    plan.target_position, plan.kind.damage_radius(), damage_type,
+                    plan.kind.max_damage(), plan.source_object,
+                    plan.hits.iter_mut().map(|hit| (hit.target_id, &mut hit.damage)), effects,
+                );
+            }
             let mut total_damage = 0.0_f32;
             let mut objects_hit = 0_u32;
             let mut objects_destroyed = 0_u32;
@@ -69,8 +78,6 @@ impl GameLogic {
                     // DamageType through Armor.ini. Not DAMAGE_UNRESISTABLE.
                     let destroyed = {
                         let owned_victim_id = target.id;
-                        let (damage_type, death_type) =
-                            plan.kind.blast_damage_types(self.weapon_definitions.as_ref());
                         self.apply_residual_damage_owned_with_effects(
                             owned_victim_id,
                             hit.damage,

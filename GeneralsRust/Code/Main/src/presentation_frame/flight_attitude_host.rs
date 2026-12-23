@@ -51,8 +51,6 @@ struct Track {
 #[derive(Debug, Default)]
 pub(crate) struct FlightAttitudeOwner {
     tracks: HashMap<ObjectId, Track>,
-    /// Rotor discs of the latest tick: `(epoch, tick, sources)`.
-    wash: Option<(u64, u32, Vec<(ObjectId, [f32; 4])>)>,
 }
 
 impl FlightAttitudeOwner {
@@ -144,7 +142,7 @@ impl FlightAttitudeOwner {
         // Body vectors are per logic frame (Z-up).
         let velocity = Vec3::new(b.vel_x, b.vel_y, b.vel_z) / LOGIC_FRAME_TIMESTEP;
         let (wash, wash_push) = if body == FlightBody::Rotor {
-            self.wash_at(frame, id, Vec3::new(b.pos_x, b.pos_z, b.pos_y))
+            wash_from_sources(&frame.surface_motion.live, id, Vec3::new(b.pos_x, b.pos_z, b.pos_y))
         } else {
             (0.0, Vec2::ZERO)
         };
@@ -157,16 +155,6 @@ impl FlightAttitudeOwner {
         }
     }
 
-    /// Downwash from every other visible rotor disc above `host` (Y-up),
-    /// using the same disc profile the terrain and particle receivers read.
-    fn wash_at(&mut self, frame: &PresentationFrame, id: ObjectId, host: Vec3) -> (f32, Vec2) {
-        let key = (frame.host_physics_visuals.world_epoch, frame.frame.0);
-        if self.wash.as_ref().map(|w| (w.0, w.1)) != Some(key) {
-            self.wash = Some((key.0, key.1, frame.surface_sources().collect()));
-        }
-        let sources = &self.wash.as_ref().expect("wash sources cached").2;
-        wash_from_sources(sources, id, host)
-    }
 }
 
 pub(super) fn wash_from_sources(

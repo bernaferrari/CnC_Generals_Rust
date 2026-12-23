@@ -317,7 +317,17 @@ impl PathfindingGrid {
             }
         };
         if geometry.height_map.has_height_map() {
+            // Reject remote spans before constructing a plane. Expand by a
+            // rounding margin so grazing lerps still get the exact quad test.
+            let lo = from.min(to) - Vec3::splat(0.01);
+            let hi = from.max(to) + Vec3::splat(0.01);
             for bridge in geometry.bridges.iter() {
+                let bounds = bridge.get_bounds();
+                if hi.x < bounds.lo.x || hi.y < bounds.lo.y
+                    || lo.x > bounds.hi.x || lo.y > bounds.hi.y
+                {
+                    continue;
+                }
                 let info = bridge.get_bridge_info();
                 if info.cur_damage_state != generals_sim::object::BodyDamageType::Rubble {
                     visit(info.from_left, info.from_right, info.to_left, &|p| bridge.is_point_on_bridge(&p));

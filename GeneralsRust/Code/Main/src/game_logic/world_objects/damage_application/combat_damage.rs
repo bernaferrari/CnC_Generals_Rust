@@ -168,7 +168,9 @@ impl GameLogic {
                 .as_deref_mut()
                 .and_then(|t| t.simulation_trees())
         {
-            self.apply_terrain_tree_pressure(&area, reach, terrain);
+            self.apply_terrain_tree_pressure(area.origin(), reach, terrain, |world, root, body, distance| {
+                area.tree_load(world, root, None, body, distance, reach)
+            });
         }
         let mut applied = AppliedCombatDamage::default();
         for (victim_id, distance_squared, contact_pos, exposure) in contacts.hits {

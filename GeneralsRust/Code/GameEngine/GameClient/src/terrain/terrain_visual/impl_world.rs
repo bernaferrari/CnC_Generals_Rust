@@ -767,12 +767,12 @@ impl TerrainVisualImpl {
         geometry_is_box: bool,
         angle: f32,
     ) {
-        Self::clear_construction_trees(&mut self.tree_buffer, position, major_radius, minor_radius, geometry_is_box, angle);
+        Self::clear_construction_trees(&mut self.tree_buffer.stand, position, major_radius, minor_radius, geometry_is_box, angle);
         self.clear_construction_props(position, major_radius, minor_radius, geometry_is_box, angle);
     }
 
     pub fn clear_construction_trees(
-        trees: &mut crate::terrain::W3DTreeBuffer,
+        trees: &mut crate::terrain::TreeStand,
         position: [f32; 3],
         major_radius: f32,
         minor_radius: f32,
@@ -791,7 +791,6 @@ impl TerrainVisualImpl {
                 },
                 angle,
             });
-        trees.force_vertex_rebuild();
     }
 
     pub fn clear_construction_props(

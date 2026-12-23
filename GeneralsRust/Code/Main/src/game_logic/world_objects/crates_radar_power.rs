@@ -49,50 +49,32 @@ impl GameLogic {
         // history here, so later loss of the egressing transport cannot revoke
         // an already-delivered payload. DeliverPayloadAIUpdate.cpp:671-814 and
         // CleanUpState destruction semantics.
-        let dead_transport_missions: Vec<u32> = self
-            .host_deliver_payloads
-            .missions_snapshot()
-            .into_iter()
-            .filter(|mission| {
-                matches!(
-                    mission.phase,
-                    crate::game_logic::host_deliver_payload::HostDeliverPayloadPhase::Queued
-                        | crate::game_logic::host_deliver_payload::HostDeliverPayloadPhase::Dropping
-                )
-            })
-            .filter_map(|mission| {
-                let transport_id = mission.transport_object_id?;
-                let transport_dead = self
-                    .objects
-                    .get(&transport_id)
-                    .map(|object| !object.is_alive() || object.status.destroyed)
-                    .unwrap_or(true);
-                transport_dead.then_some(mission.id)
-            })
-            .collect();
-        for mission_id in dead_transport_missions {
-            self.host_deliver_payloads.cancel_mission(mission_id);
+        let transports = self.host_deliver_payloads.active_transports();
+        for &(id, plane) in &transports {
+            if !self.objects.get(&plane).is_some_and(Object::is_alive) {
+                // Hand motion to the normal crash sequence immediately.
+                self.host_deliver_payloads.lose_transport(id);
+            }
         }
-        // CreateAtEdge cargo-plane flight residual presentation (approach band /
-        // door open). Fail-closed: not full aircraft Object / locomotor.
-        self.host_deliver_payloads.tick_cargo_flights();
-        // Sync OCLSpecialPower transport objects to cargo-flight residual positions.
-        let flight_sync: Vec<(ObjectId, Vec3, f32)> = self
-            .host_deliver_payloads
-            .missions_snapshot()
-            .into_iter()
-            .filter_map(|m| {
-                let tid = m.transport_object_id?;
-                let flight = self.host_deliver_payloads.cargo_flight(m.id)?;
-                let yaw = flight.dir_z.atan2(flight.dir_x);
-                Some((tid, flight.current_pos, yaw))
-            })
-            .collect();
-        for (tid, pos, yaw) in flight_sync {
+        self.host_deliver_payloads.advance_cargo_flights(Some(self.world_bounds()));
+        for (id, tid) in transports {
+            let Some(flight) = self.host_deliver_payloads.cargo_flight(id) else { continue };
+            if !self.objects.get(&tid).is_some_and(Object::is_alive) {
+                self.host_deliver_payloads.lose_transport(id);
+                continue;
+            }
+            if flight.phase == crate::game_logic::host_deliver_payload::HostCargoPlaneFlightPhase::Complete {
+                self.host_deliver_payloads.lose_transport(id);
+                let _ = self.destroy_object_with_effects(tid, effects);
+                continue;
+            }
+            let pos = flight.current_pos;
+            let yaw = flight.dir_z.atan2(flight.dir_x);
             if !self.set_owned_object_position_with_effects(tid, pos, self.frame, effects) {
                 continue;
             }
             if let Some(o) = self.objects.get_mut(&tid) {
+                o.status.airborne_target = true;
                 o.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
             }
         }

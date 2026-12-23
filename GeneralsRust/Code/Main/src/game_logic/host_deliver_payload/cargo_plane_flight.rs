@@ -335,12 +335,26 @@ impl HostCargoPlaneFlight {
     fn face_toward_target(&mut self) {
         let dx = self.target_pos.x - self.current_pos.x;
         let dz = self.target_pos.z - self.current_pos.z;
-        let dlen = (dx * dx + dz * dz).sqrt().max(0.001);
-        self.dir_x = dx / dlen;
-        self.dir_z = dz / dlen;
+        let dlen = (dx * dx + dz * dz).sqrt();
+        if dlen > 0.001 {
+            self.dir_x = dx / dlen;
+            self.dir_z = dz / dlen;
+        }
     }
 
+    #[cfg(test)]
     pub fn tick(&mut self, items_dropped: u32, payload_count: u32, mission_complete: bool) {
+        self.tick_on_map(items_dropped, payload_count, mission_complete, None);
+    }
+
+    pub(super) fn tick_on_map(
+        &mut self, items_dropped: u32, payload_count: u32, mission_complete: bool,
+        map: Option<(Vec3, Vec3)>,
+    ) {
+        let outside = |pos| match map {
+            Some((lo, hi)) => is_off_map_residual(pos, lo.x, lo.z, hi.x, hi.z),
+            None => is_off_map_default_residual(pos),
+        };
         if self.phase == HostCargoPlaneFlightPhase::Complete {
             return;
         }
@@ -360,7 +374,7 @@ impl HostCargoPlaneFlight {
             if self.door_condition.is_empty() {
                 self.door_condition = CARGO_PLANE_DOOR_CLOSING_CONDITION.to_string();
             }
-            if is_off_map_default_residual(self.current_pos) || mission_complete {
+            if outside(self.current_pos) {
                 self.phase = HostCargoPlaneFlightPhase::Complete;
             }
             return;
@@ -372,7 +386,9 @@ impl HostCargoPlaneFlight {
                 self.recover_frames_left -= 1;
             }
             if self.recover_frames_left == 0 {
-                let edge = create_at_edge_spawn_residual(self.target_pos);
+                let edge = map.map_or_else(|| create_at_edge_spawn_residual(self.target_pos), |(lo, hi)| {
+                    find_closest_edge_point_residual(self.target_pos, lo.x, lo.z, hi.x, hi.z, self.preferred_height)
+                });
                 self.current_pos = edge;
                 self.hidden = false;
                 self.face_toward_target();
@@ -399,7 +415,7 @@ impl HostCargoPlaneFlight {
                 self.dir_z = dz / dlen;
             }
             self.current_pos = next;
-            if is_off_map_default_residual(self.current_pos) {
+            if outside(self.current_pos) {
                 self.begin_recover_from_off_map();
                 return;
             }
@@ -476,10 +492,8 @@ impl HostCargoPlaneFlight {
         {
             self.begin_head_off_map();
             if mission_complete {
-                // Allow immediate Complete when mission bookkeeping finishes
-                // (HeadOffMap still flies until off-map on subsequent ticks
-                // when mission_complete stays true — first tick sets Departing).
-                if is_off_map_default_residual(self.current_pos) {
+                // A finished drop still leaves a live aircraft until it crosses the rim.
+                if outside(self.current_pos) {
                     self.phase = HostCargoPlaneFlightPhase::Complete;
                 }
             }

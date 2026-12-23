@@ -324,13 +324,7 @@ impl GameLogic {
         edge.y = 160.0;
         let dx = target.x - edge.x;
         let dz = target.z - edge.z;
-        if !self.templates.contains_key(PARADROP_TRANSPORT) {
-            let mut t = ThingTemplate::new(PARADROP_TRANSPORT);
-            t.set_health(800.0)
-                .add_kind_of(KindOf::Aircraft)
-                .add_kind_of(KindOf::Vehicle);
-            self.templates.insert(PARADROP_TRANSPORT.to_string(), t);
-        }
+        self.ensure_cargo_plane_template();
         if !self.templates.contains_key(PARADROP_PARACHUTE_CONTAINER) {
             let mut t = ThingTemplate::new(PARADROP_PARACHUTE_CONTAINER);
             t.set_health(50.0).add_kind_of(KindOf::Projectile);
@@ -347,6 +341,7 @@ impl GameLogic {
         )?;
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
+            o.status.airborne_target = true;
             o.paradrop_transport_target = Some(target);
             o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
         }
@@ -707,6 +702,7 @@ impl GameLogic {
         )?;
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
+            o.status.airborne_target = true;
             o.cargo_delivery = Some(CargoDelivery::start(
                 edge, target, self.world_min, self.world_max, CargoPayload::DaisyCutter(tier),
             ));
@@ -1042,6 +1038,7 @@ impl GameLogic {
         )?;
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
+            o.status.airborne_target = true;
             o.cargo_delivery = Some(CargoDelivery::start(
                 edge, target, self.world_min, self.world_max, CargoPayload::Anthrax(tier),
             ));

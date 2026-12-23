@@ -187,10 +187,10 @@ impl GameLogic {
         };
         use crate::game_logic::{KindOf, ThingTemplate};
 
-        let pending: Vec<(u32, ObjectId, Team, Vec3, u32, String)> = self
-            .special_power_strikes
-            .toxin_spawned_this_frame()
-            .iter()
+        // Consume arrivals once, even on maps where the field actor is
+        // unavailable. Leave any new arrivals from creation callbacks queued.
+        let arrivals = std::mem::take(&mut self.special_power_strikes.toxin_spawned_this_frame);
+        let pending: Vec<_> = arrivals.iter()
             .filter_map(|tid| {
                 self.special_power_strikes
                     .toxin_fields()
@@ -204,6 +204,8 @@ impl GameLogic {
                             f.position,
                             f.expires_frame.saturating_sub(f.spawn_frame),
                             f.object_template.clone(),
+                            f.damage_per_tick,
+                            f.radius,
                         )
                     })
             })
@@ -211,7 +213,8 @@ impl GameLogic {
         if pending.is_empty() {
             return;
         }
-        for (tid, source, team, pos, lifetime, template) in pending {
+        for (tid, source, team, pos, lifetime, template, dose, radius) in pending {
+            self.surface_impact(pos, radius, crate::game_logic::combat::DamageType::Toxin, dose, false);
             let max_hp = if template == SCUD_POISON_UPGRADED_OBJECT_NAME
                 || template == "PoisonFieldUpgradedLarge"
             {

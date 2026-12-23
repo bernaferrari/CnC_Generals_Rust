@@ -206,12 +206,12 @@ impl HostSpecialPowerStrikeRegistry {
     ) -> HostStrikeImpactPlan {
         let DueStrikeDelivery { strike, index, position: point, is_final_wave, .. } = delivery;
         let mut hits = Vec::new();
-        if !matches!(strike.kind, HostSuperweaponKind::NuclearMissile | HostSuperweaponKind::A10Strike)
+        let owns_payload = !matches!(strike.kind, HostSuperweaponKind::NuclearMissile | HostSuperweaponKind::A10Strike)
             && !(strike.kind.is_scud_multi_strike() && strike.live_scud_delivery)
             && !(strike.kind.is_line_multi_strike() && strike.live_carpet_delivery)
             && !(strike.kind == HostSuperweaponKind::AnthraxBomb
-                && strike.live_anthrax_delivery)
-        {
+                && strike.live_anthrax_delivery);
+        if owns_payload {
             for &(id, pos, team, alive) in targets().as_ref() {
                 if !alive || id == strike.source_object {
                     continue;
@@ -254,6 +254,7 @@ impl HostSpecialPowerStrikeRegistry {
             source_object: strike.source_object,
             source_team: strike.source_team,
             hits,
+            owns_payload,
             epicenters: vec![point],
             delivery_indices: index.into_iter().collect(),
             wave_shell_count: 1,

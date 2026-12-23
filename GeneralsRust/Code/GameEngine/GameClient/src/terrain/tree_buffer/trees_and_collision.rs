@@ -20,44 +20,46 @@ impl CrownLoad {
 
 impl W3DTreeBuffer {
     pub fn clear_all_trees(&mut self) {
-        self.casters.changed();
+        self.stand.casters.changed();
         self.native_view = None;
         self.cpu_draw_generation = self.cpu_draw_generation.wrapping_add(1);
-        self.last_motion_frame = None;
-        self.simulation_frame = None;
-        self.active_falls.clear();
-        self.heated_trees.clear();
-        self.max_crown = 0.;
-        self.pending_landings.clear();
-        self.motion_trees.clear();
+        self.stand.last_motion_frame = None;
+        self.stand.simulation_frame = None;
+        self.stand.active_falls.clear();
+        self.stand.heated_trees.clear();
+        self.stand.max_crown = 0.;
+        self.stand.pending_poses.clear();
+        self.stand.motion_trees.clear();
         self.visible_trees.get_or_insert_with(Vec::new).clear();
-        self.trees.clear();
-        self.bounds = TreeRegion2D::default();
+        self.stand.trees.clear();
+        self.stand.bounds = TreeRegion2D::default();
         self.cur_num_tree_indices[0] = 0;
         self.cpu_vertices.clear();
         self.cpu_indices.clear();
-        self.anything_changed = true;
-        self.area_partition.fill(END_OF_PARTITION);
-        self.tree_types.clear();
+        self.stand.anything_changed = true;
+        self.stand.area_partition.fill(END_OF_PARTITION);
+        self.stand.tree_types.clear();
+        self.geometry.clear();
         self.pending_vertex_update_trees.clear();
-        self.any_push_changed = false;
+        self.stand.any_push_changed = false;
         self.num_tiles = 0;
         self.tile_locations.clear();
         self.source_tiles.clear();
         self.atlas_mips.clear();
         self.atlas_lod = 0;
         self.need_to_update_texture = false;
-        self.pending_fx_events.clear();
+        self.stand.pending_fx_events.clear();
     }
 
     pub fn add_tree_type(&mut self, data: TreeModuleData, bounds: TreeSphere) -> Option<usize> {
-        if self.tree_types.len() >= MAX_TYPES {
+        if self.stand.tree_types.len() >= MAX_TYPES {
             return Some(0);
         }
         self.need_to_update_texture = true;
-        self.tree_types
+        self.geometry.push(TreeGeometry::default());
+        self.stand.tree_types
             .push(TreeTypeInfo::from_module(data, bounds));
-        Some(self.tree_types.len() - 1)
+        Some(self.stand.tree_types.len() - 1)
     }
 
     pub fn add_tree(
@@ -94,7 +96,7 @@ impl W3DTreeBuffer {
         base_bounds: TreeSphere,
         rng: &mut impl TreeRandom,
     ) -> Option<usize> {
-        if self.trees.len() >= MAX_TREES || !self.initialized {
+        if self.stand.trees.len() >= MAX_TREES || !self.initialized {
             return None;
         }
 
@@ -124,12 +126,12 @@ impl W3DTreeBuffer {
         load_model: impl FnOnce(&str) -> Option<(TreeTypeMesh, Vec3, Option<f32>)>,
         rng: &mut impl TreeRandom,
     ) -> Option<usize> {
-        if self.trees.len() >= MAX_TREES || !self.initialized {
+        if self.stand.trees.len() >= MAX_TREES || !self.initialized {
             return None;
         }
         let tree_type = if let Some(index) = self.tree_type_for(&data) {
             index
-        } else if self.tree_types.len() >= MAX_TYPES {
+        } else if self.stand.tree_types.len() >= MAX_TYPES {
             0
         } else if let Some((mesh, offset, shadow_size)) = load_model(&data.model_name) {
             let sphere = ww3d_core::BoundingSphere::from_ordered_points(
@@ -140,8 +142,8 @@ impl W3DTreeBuffer {
                 radius: sphere.radius,
             };
             let index = self.add_tree_type(data, bounds)?;
-            let tree_type = &mut self.tree_types[index];
-            tree_type.install_mesh(mesh);
+            let tree_type = &mut self.stand.tree_types[index];
+            self.geometry[index].install_mesh(mesh);
             tree_type.offset = offset;
             if let Some(shadow_size) = shadow_size {
                 tree_type.shadow_size = shadow_size;
@@ -149,15 +151,14 @@ impl W3DTreeBuffer {
             index
         } else {
             log::warn!("Unable to resolve tree model '{}'", data.model_name);
-            let first = self.tree_types.first()?;
-            first.mesh.as_ref()?;
+            self.tree_type_mesh(0)?;
             0
         };
         self.add_tree_instance(drawable_id, location, scale, angle, 0.0, tree_type, rng)
     }
 
     fn tree_type_for(&self, data: &TreeModuleData) -> Option<usize> {
-        self
+        self.stand
             .tree_types
             .iter()
             .position(|existing| {
@@ -209,46 +210,46 @@ impl W3DTreeBuffer {
             ..TreeEntry::default()
         };
         entry.bounds = self.scaled_bounds(tree_type, location, entry.scale);
-        self.max_crown = self.max_crown.max(entry.bounds.radius);
+        self.stand.max_crown = self.stand.max_crown.max(entry.bounds.radius);
 
         // Rooted brush also receives wind. Keep the original unit-collision
         // filter at the point where a moving vehicle visits this bucket.
-        let bucket = self.get_partition_bucket(location) as usize;
-        entry.next_in_partition = self.area_partition[bucket];
-        self.area_partition[bucket] = self.trees.len() as i16;
-        self.trees.push(entry);
-        self.anything_changed = true;
-        Some(self.trees.len() - 1)
+        let bucket = self.stand.get_partition_bucket(location) as usize;
+        entry.next_in_partition = self.stand.area_partition[bucket];
+        self.stand.area_partition[bucket] = self.stand.trees.len() as i16;
+        self.stand.trees.push(entry);
+        self.stand.anything_changed = true;
+        Some(self.stand.trees.len() - 1)
     }
 
     pub fn update_tree_position(&mut self, drawable_id: u32, location: Vec3, angle: f32) -> bool {
-        for i in 0..self.trees.len() {
-            if self.trees[i].drawable_id == drawable_id {
-                if self.trees[i].tree_type < 0 {
+        for i in 0..self.stand.trees.len() {
+            if self.stand.trees[i].drawable_id == drawable_id {
+                if self.stand.trees[i].tree_type < 0 {
                     // A retired entry must never index the tree type array.
                     continue;
                 }
                 // Registration may repeat after a camera or scene refresh.
                 // Once a fall starts the physics pose owns the root, including
                 // its saved sink depth. Never replant it at the map height.
-                if self.last_motion_frame.is_some()
-                    && self.trees[i].topple_state != W3DToppleState::Upright
+                if (self.stand.simulation_frame.is_some() || self.stand.last_motion_frame.is_some())
+                    && self.stand.trees[i].topple_state != W3DToppleState::Upright
                 {
                     return true;
                 }
-                if self.trees[i].location == location
-                    && self.trees[i].sin == angle.sin() && self.trees[i].cos == angle.cos()
+                if self.stand.trees[i].location == location
+                    && self.stand.trees[i].sin == angle.sin() && self.stand.trees[i].cos == angle.cos()
                 {
                     return true;
                 }
-                self.casters.changed();
+                self.stand.casters.changed();
                 self.sampled_relief = None;
-                self.trees[i].location = location;
-                self.trees[i].sin = angle.sin();
-                self.trees[i].cos = angle.cos();
-                let tree_type = self.trees[i].tree_type as usize;
-                self.trees[i].bounds = self.scaled_bounds(tree_type, location, self.trees[i].scale);
-                self.anything_changed = true;
+                self.stand.trees[i].location = location;
+                self.stand.trees[i].sin = angle.sin();
+                self.stand.trees[i].cos = angle.cos();
+                let tree_type = self.stand.trees[i].tree_type as usize;
+                self.stand.trees[i].bounds = self.scaled_bounds(tree_type, location, self.stand.trees[i].scale);
+                self.stand.anything_changed = true;
                 return true;
             }
         }
@@ -256,17 +257,19 @@ impl W3DTreeBuffer {
     }
 
     pub fn remove_tree(&mut self, drawable_id: u32) {
-        for tree in &mut self.trees {
+        for tree in &mut self.stand.trees {
             if tree.drawable_id == drawable_id {
                 tree.location = Vec3::ZERO;
-                self.casters.changed();
+                self.stand.casters.changed();
                 tree.tree_type = DELETED_TREE_TYPE;
                 tree.bounds = TreeSphere::default();
-                self.anything_changed = true;
+                self.stand.anything_changed = true;
             }
         }
     }
+}
 
+impl TreeStand {
     pub fn remove_trees_for_construction(&mut self, geom: TreeConstructionGeometry) {
         for tree in &mut self.trees {
             if tree.tree_type < 0 {
@@ -558,7 +561,7 @@ impl W3DTreeBuffer {
                 let tree = &mut this.trees[index];
                 tree.foliage.stripped = -away * severity;
                 if tree.visible && tree.buffer_ndx >= 0 {
-                    this.pending_landings.push(index);
+                    tree.mark_pose(index, &mut this.pending_poses);
                     this.any_push_changed = true;
                 }
                 if branches.len() < 32 && tree.foliage.charred < 1. {
@@ -626,7 +629,7 @@ impl W3DTreeBuffer {
     }
 }
 
-impl W3DTreeBuffer {
+impl TreeStand {
     /// All patches that could reach a crown share the motion partition.
     /// Include the horizontal reach of a downed trunk. Overlap never heats
     /// a receiver twice, and only warm trees need visits between sources.
@@ -662,14 +665,15 @@ impl W3DTreeBuffer {
             };
             let previous = tree.foliage;
             exchange(index, tree.location, crown, radius, &mut tree.foliage);
+            let hot = tree.foliage.heat > 0.;
             // Rain can extinguish a crown without changing its scorch.
             if (previous.charred != tree.foliage.charred || previous.burning != tree.foliage.burning)
                 && tree.visible && tree.buffer_ndx >= 0
             {
-                self.pending_landings.push(index);
+                tree.mark_pose(index, &mut self.pending_poses);
                 self.any_push_changed = true;
             }
-            tree.foliage.heat > 0.
+            hot
         });
         self.heated_trees = active;
     }

@@ -34,12 +34,42 @@ impl WashSamples {
 #[derive(Default, Debug, Clone)]
 pub(super) struct SurfaceHistory {
     pub(super) samples: WashSamples,
-    // A render between ticks may still need the retiring cohort. Only
-    // three cohorts are ever projected or uploaded to the GPU.
-    deposits: [Vec<[f32; 4]>; 4],
-    consecutive: bool,
     displayed_epoch: u32,
+    tick: u32,
+    #[cfg(test)]
+    fixture: SurfaceDeposits,
+}
+
+/// World-space wakes shared by consecutive immutable snapshots. The fourth
+/// cohort survives until interpolation crosses the 5 Hz sample boundary.
+#[derive(Default, Debug, Clone, PartialEq)]
+pub struct SurfaceDeposits {
+    cohorts: [Option<std::sync::Arc<Vec<[f32; 4]>>>; 4],
+    consecutive: bool,
     tick: Option<u32>,
+}
+
+impl SurfaceDeposits {
+    /// Return storage only when entering a new sample interval. Even when
+    /// no draw observes this tick, the next snapshot inherits its deposits.
+    pub fn advance(&mut self, tick: u32) -> Option<&mut Vec<[f32; 4]>> {
+        let previous = self.tick.replace(tick);
+        if previous == Some(tick) {
+            return None;
+        }
+        self.consecutive = previous.is_some_and(|prev| prev.checked_add(1) == Some(tick));
+        let capacity = self.cohorts.len();
+        let steps = previous
+            .filter(|&prev| tick > prev)
+            .map(|prev| tick / SAMPLE_TICKS - prev / SAMPLE_TICKS)
+            .map_or(capacity, |n| (n as usize).min(capacity));
+        if steps == 0 {
+            return None;
+        }
+        self.cohorts.rotate_right(steps);
+        self.cohorts[..steps].fill(None);
+        Some(std::sync::Arc::make_mut(self.cohorts[0].insert(Default::default())))
+    }
 }
 
 impl TerrainVisualImpl {
@@ -48,44 +78,14 @@ impl TerrainVisualImpl {
         self.surface_history = SurfaceHistory::default();
     }
 
-    /// Observe only authorized world sources, before camera culling. No
-    /// iteration on duplicate frames or between 5 Hz deposit boundaries.
-    pub fn observe_surface_motion(
-        &mut self,
-        tick: u32,
-        sources: impl IntoIterator<Item = [f32; 4]>,
+    pub fn present_surface_wakes(
+        &mut self, view: SurfaceView, live: Sources, alpha: Option<f32>, deposits: &SurfaceDeposits,
     ) {
-        if self.surface_detail_flags & 8 == 0 {
-            self.clear_surface_motion();
-            return;
-        }
         let history = &mut self.surface_history;
-        let previous = history.tick.replace(tick);
-        if previous == Some(tick) {
-            return;
-        }
-        history.consecutive = previous.is_some_and(|prev| prev.checked_add(1) == Some(tick));
-        let capacity = history.deposits.len();
-        let steps = previous
-            .filter(|&prev| tick > prev)
-            .map(|prev| tick / SAMPLE_TICKS - prev / SAMPLE_TICKS)
-            .map_or(capacity, |n| (n as usize).min(capacity));
-        if steps != 0 {
-            history.deposits.rotate_right(steps);
-            for cohort in &mut history.deposits[..steps] {
-                cohort.clear();
-            }
-            // Preserve the sign. Hull displacement shares the wake clock
-            // but only positive sources may produce airborne soil.
-            history.deposits[0].extend(sources.into_iter().filter(|s| s[3] != 0.));
-        }
-    }
-
-    pub fn present_surface_wakes(&mut self, view: SurfaceView, live: Sources, alpha: Option<f32>) {
-        let history = &mut self.surface_history;
-        let tick = history.tick.unwrap_or_default();
+        let tick = deposits.tick.unwrap_or_default();
+        history.tick = tick;
         let lag = alpha
-            .filter(|a| history.consecutive && a.is_finite())
+            .filter(|a| deposits.consecutive && a.is_finite())
             .map_or(0., |a| 1. - a.clamp(0., 1.));
         // Keep absolute clocks integral. Conversion to float at large
         // simulation ticks would otherwise lose the sub-frame fraction.
@@ -95,8 +95,8 @@ impl TerrainVisualImpl {
         let t = (phase + skip as f32 * SAMPLE_TICKS as f32) / SAMPLE_TICKS as f32;
         let samples = &mut history.samples;
         self.surface_wakes = live;
-        for (out, deposits) in samples.sources.iter_mut().zip(&history.deposits[skip..]) {
-            *out = view.select(deposits.iter().copied());
+        for (out, cohort) in samples.sources.iter_mut().zip(&deposits.cohorts[skip..]) {
+            *out = view.select(cohort.iter().flat_map(|v| v.iter().copied()));
         }
         samples.weights = if samples.sources.iter().all(|s| s[0][3] == 0.) {
             [0.; 4]
@@ -109,6 +109,17 @@ impl TerrainVisualImpl {
 
 #[cfg(test)]
 impl TerrainVisualImpl {
+    fn observe_surface_motion(&mut self, tick: u32, sources: impl IntoIterator<Item = [f32; 4]>) {
+        if let Some(sample) = self.surface_history.fixture.advance(tick) {
+            sample.extend(sources.into_iter().filter(|s| s[3] != 0.));
+        }
+    }
+
+    fn project_fixture(&mut self, view: SurfaceView, live: Sources, alpha: Option<f32>) {
+        let deposits = self.surface_history.fixture.clone();
+        self.present_surface_wakes(view, live, alpha, &deposits);
+    }
+
     pub(crate) fn admit_surface_wakes<const N: usize>(
         &mut self,
         sources: [[[f32; 4]; 2]; N],
@@ -116,7 +127,7 @@ impl TerrainVisualImpl {
     ) {
         let view = SurfaceView::new(glam::Mat4::from_scale(glam::Vec3::splat(0.0001)));
         self.observe_surface_motion(tick, sources.map(|s| s[0]));
-        self.present_surface_wakes(view, view.select(sources.map(|s| s[1])), None);
+        self.project_fixture(view, view.select(sources.map(|s| s[1])), None);
     }
 }
 
@@ -146,8 +157,14 @@ impl TerrainVisualImpl {
         wings: impl Iterator<Item = WingWake>,
         buildings: impl Iterator<Item = airflow::AirObstacle>,
     ) {
-        let tick = self.surface_history.tick.unwrap_or_default();
+        let tick = self.surface_history.tick;
         self.set_foundations(tick, buildings);
+        self.project_surface_cover(view, wings);
+    }
+
+    /// Between publications the tree buffer is on loan to the worker. Keep
+    /// projecting the last admitted walls onto the interpolated wake grid.
+    pub fn project_surface_cover(&mut self, view: SurfaceView, wings: impl Iterator<Item = WingWake>) {
         let samples = &mut self.surface_history.samples;
         samples.cover = super::flow_grid::SurfaceCover::collect(
             view, &self.surface_wakes, &samples.sources, wings, self.ground_memory_gpu.walls.iter().copied(),
@@ -402,26 +419,26 @@ mod tests {
         let distant = [1000., 34., 0., 30.];
         let crowd = (0..40).map(|x| [x as f32, 34., 0., 30.]);
         map.observe_surface_motion(6, crowd.chain([distant]));
-        map.present_surface_wakes(local, Sources::default(), None);
+        map.project_fixture(local, Sources::default(), None);
         assert_eq!(map.surface_airflow(Vec2::ZERO).dust_sources().count(), 32);
         // No draw for the next six ticks. The aircraft has left by tick 12.
         map.observe_surface_motion(12, []);
-        map.present_surface_wakes(remote, Sources::default(), None);
+        map.project_fixture(remote, Sources::default(), None);
         let flow = map.surface_airflow(Vec2::ZERO);
         assert_eq!(flow.dust_sources().count(), 1);
         assert_eq!(flow.dust_sources().next().unwrap().0, distant);
         let p = Vec2::new(1010., 0.);
         assert!(flow.velocity(p, 0.).x > 0.);
-        map.present_surface_wakes(local, Sources::default(), None);
+        map.project_fixture(local, Sources::default(), None);
         assert_eq!(map.surface_airflow(Vec2::ZERO).velocity(p, 0.), Vec2::ZERO);
         map.observe_surface_motion(12, [distant]);
-        map.present_surface_wakes(remote, Sources::default(), None);
+        map.project_fixture(remote, Sources::default(), None);
         assert_eq!(
             map.surface_airflow(Vec2::ZERO).velocity(p, 0.),
             flow.velocity(p, 0.)
         );
         map.observe_surface_motion(24, []);
-        map.present_surface_wakes(remote, Sources::default(), None);
+        map.project_fixture(remote, Sources::default(), None);
         assert!(!map.has_rotor_wash());
     }
 
@@ -498,7 +515,7 @@ mod tests {
         for tick in start + 1..=start + 18 {
             map.observe_surface_motion(tick, []);
             for alpha in [0., 0.25, 0.5, 0.75] {
-                map.present_surface_wakes(view, Sources::default(), Some(alpha));
+                map.project_fixture(view, Sources::default(), Some(alpha));
                 let air = map.surface_airflow(Vec2::ZERO);
                 let (source, age, birth) = air.dust_sources().next().unwrap();
                 assert_eq!(birth, start / SAMPLE_TICKS);
@@ -507,11 +524,11 @@ mod tests {
                 assert!((age - expected).abs() < 1e-6);
             }
         }
-        map.present_surface_wakes(view, Sources::default(), None);
+        map.project_fixture(view, Sources::default(), None);
         assert!(!map.has_rotor_wash());
         // Seeking back cannot interpolate across timelines.
         map.observe_surface_motion(start, [rotor]);
-        map.present_surface_wakes(view, Sources::default(), Some(0.25));
+        map.project_fixture(view, Sources::default(), Some(0.25));
         assert_eq!(
             map.surface_airflow(Vec2::ZERO)
                 .dust_sources()

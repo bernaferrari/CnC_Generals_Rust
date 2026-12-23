@@ -364,7 +364,7 @@ impl GameLogic {
                 .collect::<Vec<_>>()
         });
 
-        for plan in plans {
+        for mut plan in plans {
             // FuelAir: CreateObjectDie gas SpecialObject carries SlowDeath detonation.
             if plan.kind.is_fuel_air() {
                 let gas_id = self.spawn_aurora_fuel_air_gas_object_with_effects(
@@ -399,6 +399,13 @@ impl GameLogic {
                 continue;
             }
 
+            // The residual uses its original armor policy, but the physical
+            // payload is a bomb. Fuel-air missions detonate later on the gas.
+            self.prepare_radial_impact(
+                plan.target_position, plan.kind.radius(), crate::game_logic::combat::DamageType::AuroraBomb,
+                plan.kind.damage(), plan.source_object,
+                plan.hits.iter_mut().map(|hit| (hit.target_id, &mut hit.damage)), effects,
+            );
             let mut total_damage = 0.0_f32;
             let mut objects_hit = 0_u32;
             let mut objects_destroyed = 0_u32;

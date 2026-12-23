@@ -77,7 +77,7 @@ pub(crate) use flow_grid::{ScatterLight, SurfacePulses};
 pub use flow_grid::SurfaceView;
 mod airflow;
 mod foundations;
-pub use airflow::SurfaceAirflow;
+pub use airflow::{SurfaceAirflow, SurfaceDeposits};
 use airflow::{SurfaceHistory, WashSamples};
 include!("impl_gpu.rs");
 include!("impl_pipelines.rs");

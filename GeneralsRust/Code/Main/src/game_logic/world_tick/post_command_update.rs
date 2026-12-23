@@ -975,6 +975,11 @@ impl GameLogic {
         if has_active!(BIT_ANTHRAX_BOMB) {
             self.update_anthrax_bomb_flights_with_effects(ui)?;
         }
+        // Live payloads land after the registry's field pass. Drain them
+        // before the next strike update clears its per-frame events.
+        if !self.special_power_strikes.toxin_spawned_this_frame().is_empty() {
+            self.spawn_anthrax_toxin_field_objects_for_new_fields_with_effects(ui);
+        }
         if has_active!(BIT_CLUSTER_MINES_FLIGHT) {
             self.update_cluster_mines_flights_with_effects(ui)?;
         }
@@ -1528,9 +1533,8 @@ impl GameLogic {
         }
         // America Supply Drop Zone residual: OCL schedules cargo DeliverPayload
         // residual; cash credits after approach delay + crate spawn.
-        // Fail-closed: not full CreateAtEdge cargo plane / parachute fall path.
         if has_supply_drop_zone {
-            self.update_supply_drop_zone_drops();
+            self.update_supply_drop_zone_drops_with_effects(ui);
         }
         // USA Battle Drone residual master repair: 12-unit weld SM, not instant 48-range.
         // Fail-closed: not full arm pack/unpack weld FX / RepairMinAltitude matrix.

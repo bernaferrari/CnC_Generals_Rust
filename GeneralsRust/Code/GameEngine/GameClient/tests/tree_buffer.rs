@@ -81,9 +81,9 @@ fn partition_bucket_preserves_cpp_formula() {
         Vec2::new(110.0, 220.0),
     ));
 
-    assert_eq!(buffer.get_partition_bucket(Vec3::new(-5.0, -5.0, 0.0)), 909);
+    assert_eq!(buffer.stand.get_partition_bucket(Vec3::new(-5.0, -5.0, 0.0)), 909);
     assert_eq!(
-        buffer.get_partition_bucket(Vec3::new(110.0, 220.0, 0.0)),
+        buffer.stand.get_partition_bucket(Vec3::new(110.0, 220.0, 0.0)),
         11_009
     );
 }
@@ -116,7 +116,7 @@ fn add_tree_dedupes_type_and_partitions_pushable_or_topple_trees() {
     approx_eq(buffer.trees()[first].cos, 0.5f32.cos());
     approx_eq(buffer.trees()[first].bounds.center.x, 12.0);
     approx_eq(buffer.trees()[first].bounds.radius, 10.0);
-    let bucket = buffer.get_partition_bucket(Vec3::new(10.0, 20.0, 3.0)) as usize;
+    let bucket = buffer.stand.get_partition_bucket(Vec3::new(10.0, 20.0, 3.0)) as usize;
     assert_eq!(buffer.area_partition()[bucket], first as i16);
 }
 
@@ -198,14 +198,14 @@ fn push_aside_uses_cpp_side_direction_and_three_frame_suppression() {
         )
         .unwrap();
 
-    buffer.push_aside_tree(10, Vec3::new(10.0, 0.0, 0.0), Vec2::X, 99, 10);
+    buffer.stand.push_aside_tree(10, Vec3::new(10.0, 0.0, 0.0), Vec2::X, 99, 10);
     assert!(buffer.any_push_changed());
     approx_eq(buffer.trees()[id].push_aside_cos, 0.0);
     approx_eq(buffer.trees()[id].push_aside_sin, 1.0);
     approx_eq(buffer.trees()[id].push_aside_delta, 0.25);
 
     buffer.tree_mut(id).unwrap().push_aside_delta = 0.0;
-    buffer.push_aside_tree(10, Vec3::new(10.0, 0.0, 0.0), Vec2::X, 99, 12);
+    buffer.stand.push_aside_tree(10, Vec3::new(10.0, 0.0, 0.0), Vec2::X, 99, 12);
     assert_eq!(buffer.trees()[id].last_frame_updated, 12);
     approx_eq(buffer.trees()[id].push_aside_delta, 0.0);
 }
@@ -239,7 +239,7 @@ fn unit_moved_topples_or_pushes_partitioned_trees() {
         )
         .unwrap();
 
-    buffer.unit_moved(
+    buffer.stand.unit_moved(
         TreeCollisionUnit {
             object_id: 100,
             position: Vec3::new(10.0, 10.0, 0.0),
@@ -257,7 +257,7 @@ fn unit_moved_topples_or_pushes_partitioned_trees() {
         W3DToppleState::Falling
     );
 
-    buffer.unit_moved(
+    buffer.stand.unit_moved(
         TreeCollisionUnit {
             object_id: 101,
             position: Vec3::new(20.0, 10.0, 0.0),
@@ -288,13 +288,13 @@ fn toppling_force_clamps_speed_and_no_bounce_sets_down() {
         )
         .unwrap();
 
-    assert!(buffer.apply_toppling_force(5, Vec3::X, 0.0, W3D_TOPPLE_OPTIONS_NO_BOUNCE));
+    assert!(buffer.stand.apply_toppling_force(5, Vec3::X, 0.0, W3D_TOPPLE_OPTIONS_NO_BOUNCE));
     approx_eq(buffer.trees()[id].angular_velocity, 0.1);
     approx_eq(buffer.trees()[id].angular_acceleration, 0.005);
     assert_eq!(buffer.trees()[id].topple_state, W3DToppleState::Falling);
 
     buffer.tree_mut(id).unwrap().angular_accumulation = ANGULAR_LIMIT - 0.01;
-    buffer.update_toppling_tree(id, TreeShroudStatus::Clear);
+    buffer.stand.update_toppling_tree(id, TreeShroudStatus::Clear);
     assert_eq!(buffer.trees()[id].topple_state, W3DToppleState::Down);
     assert_eq!(buffer.trees()[id].sink_frames_left, 300);
 }
@@ -308,7 +308,7 @@ fn toppling_force_emits_topple_fx_even_when_no_fx_option_is_set() {
         .add_tree(5, Vec3::new(2.0, 3.0, 4.0), 1.0, 0.0, 1.0, data, bounds())
         .unwrap();
 
-    assert!(buffer.apply_toppling_force(5, Vec3::X, 1.0, W3D_TOPPLE_OPTIONS_NO_FX));
+    assert!(buffer.stand.apply_toppling_force(5, Vec3::X, 1.0, W3D_TOPPLE_OPTIONS_NO_FX));
 
     let events = buffer.take_pending_fx_events();
     assert_eq!(events.len(), 1);
@@ -325,11 +325,11 @@ fn toppling_update_emits_bounce_fx_unless_no_fx_option_is_set() {
     let id = buffer
         .add_tree(5, Vec3::ZERO, 1.0, 0.0, 1.0, data, bounds())
         .unwrap();
-    buffer.apply_toppling_force(5, Vec3::X, 1.0, 0);
+    buffer.stand.apply_toppling_force(5, Vec3::X, 1.0, 0);
     buffer.take_pending_fx_events();
     buffer.tree_mut(id).unwrap().angular_accumulation = ANGULAR_LIMIT - 0.01;
 
-    buffer.update_toppling_tree(id, TreeShroudStatus::Clear);
+    buffer.stand.update_toppling_tree(id, TreeShroudStatus::Clear);
 
     let events = buffer.take_pending_fx_events();
     assert_eq!(events.len(), 1);
@@ -342,11 +342,11 @@ fn toppling_update_emits_bounce_fx_unless_no_fx_option_is_set() {
     let id = suppressed
         .add_tree(6, Vec3::ZERO, 1.0, 0.0, 1.0, data, bounds())
         .unwrap();
-    suppressed.apply_toppling_force(6, Vec3::X, 1.0, W3D_TOPPLE_OPTIONS_NO_FX);
+    suppressed.stand.apply_toppling_force(6, Vec3::X, 1.0, W3D_TOPPLE_OPTIONS_NO_FX);
     suppressed.take_pending_fx_events();
     suppressed.tree_mut(id).unwrap().angular_accumulation = ANGULAR_LIMIT - 0.01;
 
-    suppressed.update_toppling_tree(id, TreeShroudStatus::Clear);
+    suppressed.stand.update_toppling_tree(id, TreeShroudStatus::Clear);
 
     assert!(suppressed.take_pending_fx_events().is_empty());
 }
@@ -359,8 +359,8 @@ fn toppling_update_pre_rotates_matrix_like_cpp() {
         .add_tree(5, location, 1.0, 0.0, 1.0, module("Oak", "T"), bounds())
         .unwrap();
 
-    buffer.apply_toppling_force(5, Vec3::X, 0.0, 0);
-    buffer.update_toppling_tree(id, TreeShroudStatus::Clear);
+    buffer.stand.apply_toppling_force(5, Vec3::X, 0.0, 0);
+    buffer.stand.update_toppling_tree(id, TreeShroudStatus::Clear);
 
     // WWMath Matrix3D::In_Place_Pre_Rotate_X/Y only rotates columns 0..=2 and leaves translation intact.
     let expected = Mat4::from_translation(location) * Mat4::from_rotation_y(0.1);
@@ -373,12 +373,12 @@ fn fogged_topple_freezes_then_resolves_to_down() {
     let id = buffer
         .add_tree(5, Vec3::ZERO, 1.0, 0.0, 1.0, module("Oak", "T"), bounds())
         .unwrap();
-    buffer.apply_toppling_force(5, Vec3::X, 1.0, 0);
+    buffer.stand.apply_toppling_force(5, Vec3::X, 1.0, 0);
 
-    buffer.update_toppling_tree(id, TreeShroudStatus::Fogged);
+    buffer.stand.update_toppling_tree(id, TreeShroudStatus::Fogged);
     assert_eq!(buffer.trees()[id].topple_state, W3DToppleState::Fogged);
 
-    buffer.update_toppling_tree(id, TreeShroudStatus::Clear);
+    buffer.stand.update_toppling_tree(id, TreeShroudStatus::Clear);
     assert_eq!(buffer.trees()[id].topple_state, W3DToppleState::Down);
     assert_eq!(buffer.trees()[id].sink_frames_left, 0);
     approx_mat4_eq(
@@ -443,7 +443,7 @@ fn save_records_follow_cpp_xfer_order_for_existing_and_deleted_trees() {
             bounds(),
         )
         .unwrap();
-    buffer.apply_toppling_force(9, Vec3::Y, 2.0, W3D_TOPPLE_OPTIONS_NO_BOUNCE);
+    buffer.stand.apply_toppling_force(9, Vec3::Y, 2.0, W3D_TOPPLE_OPTIONS_NO_BOUNCE);
     buffer.remove_tree(9);
 
     let records = buffer.save_records();
@@ -836,7 +836,7 @@ fn remove_trees_for_construction_uses_cpp_tree_cylinder_radius() {
         )
         .unwrap();
 
-    buffer.remove_trees_for_construction(TreeConstructionGeometry {
+    buffer.stand.remove_trees_for_construction(TreeConstructionGeometry {
         position: Vec3::ZERO,
         major_radius: 1.0,
         minor_radius: 1.0,
@@ -870,7 +870,7 @@ fn remove_trees_for_construction_skips_already_deleted_trees() {
     buffer.remove_tree(41);
     buffer.tree_mut(deleted).unwrap().location = Vec3::new(12.0, 0.0, 0.0);
 
-    buffer.remove_trees_for_construction(TreeConstructionGeometry {
+    buffer.stand.remove_trees_for_construction(TreeConstructionGeometry {
         position: Vec3::ZERO,
         major_radius: 1.0,
         minor_radius: 1.0,
@@ -908,7 +908,7 @@ fn remove_trees_for_construction_uses_angle_aware_box_footprint() {
         )
         .unwrap();
 
-    buffer.remove_trees_for_construction(TreeConstructionGeometry {
+    buffer.stand.remove_trees_for_construction(TreeConstructionGeometry {
         position: Vec3::ZERO,
         major_radius: 40.0,
         minor_radius: 2.0,
@@ -946,7 +946,7 @@ fn remove_trees_for_construction_rotates_box_footprint_like_cpp_angle() {
         )
         .unwrap();
 
-    buffer.remove_trees_for_construction(TreeConstructionGeometry {
+    buffer.stand.remove_trees_for_construction(TreeConstructionGeometry {
         position: Vec3::ZERO,
         major_radius: 40.0,
         minor_radius: 2.0,
@@ -1008,9 +1008,9 @@ fn bounded_tree_fx_receipt_does_not_consume_an_older_source_operation() {
     buffer
         .add_tree(6, Vec3::new(6.0, 7.0, 8.0), 1.0, 0.0, 1.0, data, bounds())
         .unwrap();
-    assert!(buffer.apply_toppling_force(5, Vec3::X, 1.0, 0));
+    assert!(buffer.stand.apply_toppling_force(5, Vec3::X, 1.0, 0));
     let marker = buffer.pending_fx_events().len();
-    assert!(buffer.apply_toppling_force(6, Vec3::X, 1.0, 0));
+    assert!(buffer.stand.apply_toppling_force(6, Vec3::X, 1.0, 0));
     let current = buffer.take_pending_fx_events_since(marker);
     assert_eq!(current.len(), 1);
     assert_eq!(current[0].position, Vec3::new(6.0, 7.0, 8.0));
@@ -1050,8 +1050,8 @@ fn per_tree_fx_precedes_matrix_tail_and_rereads_current_unit_for_next_candidate(
         crusher_level: 3,
         immobile: false,
     };
-    let mut cursor = buffer.begin_unit_move(unit, 80).unwrap();
-    let first = buffer.advance_unit_move(&mut cursor, unit).unwrap();
+    let mut cursor = buffer.stand.begin_unit_move(unit, 80).unwrap();
+    let first = buffer.stand.advance_unit_move(&mut cursor, unit).unwrap();
     let first_index = buffer
         .trees()
         .iter()
@@ -1077,7 +1077,7 @@ fn per_tree_fx_precedes_matrix_tail_and_rereads_current_unit_for_next_candidate(
     // Authored callback moved the actor: collision radius/pos stay entry locals,
     // but the next candidate's force vector must read its current position.
     unit.position = Vec3::new(80.0, 20.0, 0.0);
-    let second = buffer.advance_unit_move(&mut cursor, unit).unwrap();
+    let second = buffer.stand.advance_unit_move(&mut cursor, unit).unwrap();
     assert_ne!(first.position, second.position);
     assert_eq!(
         buffer.trees()[first_index].matrix,
@@ -1090,7 +1090,7 @@ fn per_tree_fx_precedes_matrix_tail_and_rereads_current_unit_for_next_candidate(
         .unwrap();
     assert_eq!(buffer.trees()[second_index].topple_direction, -Vec3::X);
     assert_eq!(buffer.trees()[second_index].matrix, original[second_index]);
-    assert!(buffer.advance_unit_move(&mut cursor, unit).is_none());
+    assert!(buffer.stand.advance_unit_move(&mut cursor, unit).is_none());
     assert_eq!(
         buffer.trees()[second_index].matrix,
         Mat4::from_translation(second.position)
@@ -1130,11 +1130,11 @@ fn per_tree_resume_observes_changed_crusher_level_and_direction_without_toppling
         crusher_level: 3,
         immobile: false,
     };
-    let mut cursor = buffer.begin_unit_move(unit, 81).unwrap();
-    let first = buffer.advance_unit_move(&mut cursor, unit).unwrap();
+    let mut cursor = buffer.stand.begin_unit_move(unit, 81).unwrap();
+    let first = buffer.stand.advance_unit_move(&mut cursor, unit).unwrap();
     unit.crusher_level = 0;
     unit.direction_2d = Vec2::Y;
-    assert!(buffer.advance_unit_move(&mut cursor, unit).is_none());
+    assert!(buffer.stand.advance_unit_move(&mut cursor, unit).is_none());
     let next = buffer
         .trees()
         .iter()
@@ -1164,7 +1164,7 @@ fn tree_cpu_draw_yields_each_bounce_before_next_tree_observation() {
                 bounds(),
             )
             .unwrap();
-        buffer.apply_toppling_force(id, Vec3::X, 1.0, 0);
+        buffer.stand.apply_toppling_force(id, Vec3::X, 1.0, 0);
         buffer.tree_mut(index).unwrap().angular_accumulation = ANGULAR_LIMIT - 0.01;
     }
     buffer.take_pending_fx_events();
@@ -1196,7 +1196,7 @@ fn tree_cpu_draw_pause_does_not_advance_or_query_shroud() {
     let index = buffer
         .add_tree(44, Vec3::ZERO, 1.0, 0.0, 1.0, data, bounds())
         .unwrap();
-    buffer.apply_toppling_force(44, Vec3::X, 1.0, 0);
+    buffer.stand.apply_toppling_force(44, Vec3::X, 1.0, 0);
     let before = buffer.trees()[index].angular_accumulation;
     let mut cursor = buffer.begin_cpu_draw(true);
     assert!(

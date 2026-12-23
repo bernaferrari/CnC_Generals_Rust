@@ -7,10 +7,10 @@ impl W3DTreeBuffer {
         if !self.initialized {
             return;
         }
-        if !self.anything_changed {
+        if !self.stand.anything_changed {
             return;
         }
-        self.anything_changed = false;
+        self.stand.anything_changed = false;
 
         self.cpu_vertices.clear();
         self.cpu_indices.clear();
@@ -20,19 +20,19 @@ impl W3DTreeBuffer {
         let tex_w = self.texture_width.max(1) as f32;
         let tex_h = self.texture_height.max(1) as f32;
         let visible = self.visible_trees.as_deref();
-        let num_trees = visible.map_or(self.trees.len(), <[usize]>::len);
+        let num_trees = visible.map_or(self.stand.trees.len(), <[usize]>::len);
         let mut slot = 0usize;
-        let enhanced = self.last_motion_frame.is_some();
+        let enhanced = self.stand.last_motion_frame.is_some();
         // Reserve all authored meshes first. In a dense stand, detail may
         // consume spare capacity but can never evict a later tree.
         let mut spare_vertices = MAX_TREE_VERTEX - 3;
         let mut spare_indices = MAX_TREE_INDEX - 7;
         if enhanced {
             for i in 0..num_trees {
-                let tree = &mut self.trees[visible.map_or(i, |indices| indices[i])];
+                let tree = &mut self.stand.trees[visible.map_or(i, |indices| indices[i])];
                 tree.buffer_ndx = -1;
                 if tree.visible
-                    && let Some(src) = self.tree_types.get(tree.tree_type as usize)
+                    && let Some(src) = self.geometry.get(tree.tree_type as usize)
                         .and_then(|info| info.mesh.as_ref())
                 {
                     spare_vertices = spare_vertices.saturating_sub(src.positions.len());
@@ -50,22 +50,23 @@ impl W3DTreeBuffer {
 
             while slot < num_trees {
                 let cur_tree = visible.map_or(slot, |indices| indices[slot]);
-                let type_idx = self.trees[cur_tree].tree_type;
+                let type_idx = self.stand.trees[cur_tree].tree_type;
                 if type_idx < 0 {
                     slot += 1;
                     continue;
                 }
-                if !self.trees[cur_tree].visible {
+                if !self.stand.trees[cur_tree].visible {
                     slot += 1;
                     continue;
                 }
                 let type_idx = type_idx as usize;
-                let Some(tree_type) = self.tree_types.get(type_idx) else {
+                let Some(tree_type) = self.stand.tree_types.get(type_idx) else {
                     slot += 1;
                     continue;
                 };
-                let detailed = enhanced && tree_type.crown.as_ref().is_some_and(|crown| {
-                    let Some(base) = &tree_type.mesh else { return false };
+                let geometry = &self.geometry[type_idx];
+                let detailed = enhanced && geometry.crown.as_ref().is_some_and(|crown| {
+                    let Some(base) = &geometry.mesh else { return false };
                     let extra_v = crown.mesh.positions.len() - base.positions.len();
                     let extra_i = 3 * (crown.mesh.polygons.len() - base.polygons.len());
                     if extra_v > spare_vertices || extra_i > spare_indices { return false; }
@@ -73,14 +74,14 @@ impl W3DTreeBuffer {
                     spare_indices -= extra_i;
                     true
                 });
-                self.trees[cur_tree].detailed = detailed;
-                let Some((mesh, tips)) = tree_type.draw_mesh(detailed) else {
+                self.stand.trees[cur_tree].detailed = detailed;
+                let Some((mesh, tips)) = geometry.draw_mesh(detailed) else {
                     slot += 1;
                     continue;
                 };
 
-                let the_sin = self.trees[cur_tree].sin;
-                let the_cos = self.trees[cur_tree].cos;
+                let the_sin = self.stand.trees[cur_tree].sin;
+                let the_cos = self.stand.trees[cur_tree].cos;
                 let tile_width = tree_type.tile_width;
                 let half_tile = tree_type.half_tile;
                 let texture_origin = tree_type.texture_origin;
@@ -98,7 +99,7 @@ impl W3DTreeBuffer {
 
                 let mut do_vertex_lighting = true;
                 let mut shared_diffuse = 0u32;
-                let root = self.trees[cur_tree].location;
+                let root = self.stand.trees[cur_tree].location;
                 let tint = if enhanced {
                     // Stable per stand and per tree. Never consume simulation RNG.
                     (root.x * 0.071 + root.y * 0.053).sin() * 0.045
@@ -111,8 +112,8 @@ impl W3DTreeBuffer {
                 }
 
                 let start_vertex = self.cur_num_tree_vertices[b_ndx];
-                self.trees[cur_tree].first_index = start_vertex;
-                self.trees[cur_tree].buffer_ndx = b_ndx as i32;
+                self.stand.trees[cur_tree].first_index = start_vertex;
+                self.stand.trees[cur_tree].buffer_ndx = b_ndx as i32;
 
                 let mut u_scale = tile_width as f32 * TILE_PIXEL_EXTENT as f32 / tex_w;
                 let mut v_scale = tile_width as f32 * TILE_PIXEL_EXTENT as f32 / tex_h;
@@ -124,9 +125,9 @@ impl W3DTreeBuffer {
                     v_offset += (TILE_PIXEL_EXTENT as f32 / 2.0) / tex_h;
                 }
 
-                let shape = crown_shape(&self.trees[cur_tree]);
-                let push_aside = self.trees[cur_tree].push_aside;
-                let sway_type = self.trees[cur_tree].sway_type as f32;
+                let shape = crown_shape(&self.stand.trees[cur_tree]);
+                let push_aside = self.stand.trees[cur_tree].push_aside;
+                let sway_type = self.stand.trees[cur_tree].sway_type as f32;
 
                 for i in 0..num_vertex {
                     if self.cur_num_tree_vertices[b_ndx] as usize >= MAX_TREE_VERTEX {
@@ -150,7 +151,7 @@ impl W3DTreeBuffer {
 
                     let p = mesh.positions[i];
                     let (v_loc, fall, scorch) = posed_branch(
-                        &self.trees[cur_tree], tree_type, p, tips.get(i).copied().unwrap_or(0.), shape, enhanced,
+                        &self.stand.trees[cur_tree], tree_type, p, tips.get(i).copied().unwrap_or(0.), shape, enhanced,
                     );
 
                     let diffuse = if do_vertex_lighting {
@@ -204,7 +205,7 @@ impl W3DTreeBuffer {
                         z: v_loc.z,
                         nx: sway_type,
                         ny: 1.0 - darkening * push_aside,
-                        nz: self.trees[cur_tree].location.z,
+                        nz: self.stand.trees[cur_tree].location.z,
                         diffuse,
                         u1: u * u_scale + u_offset,
                         v1: v * v_scale + v_offset,
@@ -233,7 +234,7 @@ impl W3DTreeBuffer {
     ) {
         let mut textures = HashMap::new();
         let mut images = Vec::new();
-        for tree in &self.tree_types {
+        for tree in &self.stand.tree_types {
             let name = tree.data.texture_name.as_str();
             if name.is_empty() {
                 continue;
@@ -256,7 +257,7 @@ impl W3DTreeBuffer {
             }
         }
         self.update_texture(&images);
-        for tree in &self.tree_types {
+        for tree in &self.stand.tree_types {
             if tree.num_tiles == 0 {
                 continue;
             }
@@ -274,8 +275,10 @@ impl W3DTreeBuffer {
 
     /// Update the admitted mover ranges using C++ `updateVertexBuffer`.
     pub(super) fn update_moving_tree_vertex_ranges(&mut self) -> Vec<TreeVertexRangeUpdate> {
-        // Relief, landing and bending may touch the same tree this tick.
+        // Draw preparation may run repeatedly or be abandoned. Only consume
+        // the stand's dirty poses when building the actual GPU update.
         let pending = &mut self.pending_vertex_update_trees;
+        pending.extend_from_slice(&self.stand.pending_poses);
         if !pending.is_sorted() {
             pending.sort_unstable();
         }
@@ -283,16 +286,16 @@ impl W3DTreeBuffer {
         let mut updates = Vec::with_capacity(pending.len());
         for pending_index in 0..self.pending_vertex_update_trees.len() {
             let tree_index = self.pending_vertex_update_trees[pending_index];
-            let Some(tree) = self.trees.get(tree_index) else {
+            let Some(tree) = self.stand.trees.get(tree_index) else {
                 continue;
             };
             if tree.tree_type < 0 || !tree.visible || tree.buffer_ndx < 0 {
                 continue;
             }
-            let Some(tree_type) = self.tree_types.get(tree.tree_type as usize) else {
+            let Some(tree_type) = self.stand.tree_types.get(tree.tree_type as usize) else {
                 continue;
             };
-            let Some((mesh, tips)) = tree_type.draw_mesh(tree.detailed) else {
+            let Some((mesh, tips)) = self.geometry[tree.tree_type as usize].draw_mesh(tree.detailed) else {
                 continue;
             };
             let first_vertex = tree.first_index as usize;
@@ -304,7 +307,7 @@ impl W3DTreeBuffer {
             }
             // A queued branch can reach rest during the last pass. Enhanced
             // must upload that last pose or it snaps back on the next recull.
-            if self.last_motion_frame.is_none()
+            if self.stand.last_motion_frame.is_none()
                 && tree.topple_state == W3DToppleState::Upright && tree.push_aside_delta == 0.0
             {
                 continue;
@@ -319,7 +322,7 @@ impl W3DTreeBuffer {
                 .map(|(i, (vertex, &position))| {
                     let (position, fall, scorch) = posed_branch(
                         tree, tree_type, position, tips.get(i).copied().unwrap_or(0.), shape,
-                        self.last_motion_frame.is_some(),
+                        self.stand.last_motion_frame.is_some(),
                     );
                     vertex.fall = fall;
                     vertex.scorch = scorch;
@@ -337,7 +340,7 @@ impl W3DTreeBuffer {
                 .collect();
             updates.push(TreeVertexRangeUpdate { first_vertex, dynamic_vertices });
         }
-        self.pending_vertex_update_trees.clear();
+        self.discard_pending_vertex_updates();
         updates
     }
 
@@ -350,21 +353,23 @@ impl W3DTreeBuffer {
         is_visible: impl FnMut(&TreeSphere) -> bool,
     ) -> (&[TreeVertexXyznduv1], &[u16]) {
         self.cull_trees(camera_look_at, is_visible);
-        if self.cpu_vertices.is_empty() && self.trees.iter().any(|tree| tree.tree_type >= 0) {
-            self.anything_changed = true;
+        if self.cpu_vertices.is_empty() && self.stand.trees.iter().any(|tree| tree.tree_type >= 0) {
+            self.stand.anything_changed = true;
         }
         self.load_trees_in_vertex_and_index_buffers(object_lighting);
         (&self.cpu_vertices, &self.cpu_indices)
     }
 
     fn scaled_bounds(&self, tree_type: usize, location: Vec3, scale: f32) -> TreeSphere {
-        let base = self.tree_types[tree_type].bounds;
+        let base = self.stand.tree_types[tree_type].bounds;
         TreeSphere {
             center: base.center * scale + location,
             radius: base.radius * scale,
         }
     }
+}
 
+impl TreeStand {
     fn apply_toppling_force_by_index(
         &mut self,
         index: usize,

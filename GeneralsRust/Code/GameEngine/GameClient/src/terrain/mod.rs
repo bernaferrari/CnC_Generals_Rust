@@ -112,7 +112,7 @@ pub use tree_buffer::{
     TreeGeometryType, TreeGpuVertex, TreeModuleData, TreeMoveCursor, TreeObjectLight, TreeRandom,
     TreeRegion2D, TreeSaveRecord, TreeShroudStatus, TreeSphere, TreeTgaHeader, TreeTileImageSpec,
     TreeTypeMesh, TreeVertexXyznduv1, W3D_TOPPLE_OPTIONS_NO_BOUNCE, W3D_TOPPLE_OPTIONS_NO_FX,
-    W3D_TOPPLE_OPTIONS_NONE, W3DToppleState, W3DTreeBuffer, blit_tree_tile_into_atlas,
+    W3D_TOPPLE_OPTIONS_NONE, W3DToppleState, W3DTreeBuffer, TreeStand, blit_tree_tile_into_atlas,
     count_tree_tiles, do_lighting, do_tree_atlas_mip, fill_tree_gpu_upload_vertices,
     generate_box_mip_chain, square_width_from_tile_count, tree_atlas_pixel_size,
 };

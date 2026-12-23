@@ -200,7 +200,7 @@ mod tests {
             assert_eq!(source.data.texture_name, texture);
             assert_eq!(source.data.model_name, model);
             assert_eq!(
-                source.mesh.as_ref().unwrap().positions.len(),
+                trees.tree_type_mesh(0).unwrap().positions.len(),
                 expected_vertices
             );
             trees.sync_tree_atlas_for_draw(0);

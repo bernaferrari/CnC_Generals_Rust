@@ -30,7 +30,7 @@ pub fn rotor(offset: Vec2, gap: f32, radius: f32) -> (Vec2, f32) {
     (offset * (2.4 * strength), strength)
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WingWake {
     pub origin: Vec3,
     direction: Vec2,

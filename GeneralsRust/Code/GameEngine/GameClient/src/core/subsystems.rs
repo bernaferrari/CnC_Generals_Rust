@@ -1763,7 +1763,7 @@ mod tests {
         assert!(
             terrain
                 .tree_buffer_mut()
-                .apply_toppling_force(88, Vec3::X, 1.0, 0)
+                .stand.apply_toppling_force(88, Vec3::X, 1.0, 0)
         );
 
         let mut dispatched = Vec::new();

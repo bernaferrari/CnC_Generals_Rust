@@ -1,3 +1,31 @@
+impl Default for TreeStand {
+    fn default() -> Self {
+        Self {
+            area_partition: vec![END_OF_PARTITION; PARTITION_WIDTH_HEIGHT * PARTITION_WIDTH_HEIGHT],
+            bounds: TreeRegion2D::default(),
+            trees: Vec::new(),
+            tree_types: Vec::new(),
+            anything_changed: false,
+            any_push_changed: false,
+            last_motion_frame: None,
+            simulation_frame: None,
+            casters: Default::default(),
+            motion_trees: Default::default(),
+            active_falls: Vec::new(),
+            heated_trees: Default::default(),
+            max_crown: 0.,
+            pending_poses: Vec::new(),
+            pending_fx_events: Vec::new(),
+        }
+    }
+}
+
+impl TreeStand {
+    pub fn trees(&self) -> &[TreeEntry] {
+        &self.trees
+    }
+}
+
 impl Default for W3DTreeBuffer {
     fn default() -> Self {
         Self::new()
@@ -7,12 +35,8 @@ impl Default for W3DTreeBuffer {
 impl W3DTreeBuffer {
     pub fn new() -> Self {
         let mut buffer = Self {
-            area_partition: vec![END_OF_PARTITION; PARTITION_WIDTH_HEIGHT * PARTITION_WIDTH_HEIGHT],
-            bounds: TreeRegion2D::default(),
-            trees: Vec::new(),
-            tree_types: Vec::new(),
-            anything_changed: false,
-            any_push_changed: false,
+            stand: TreeStand::default(),
+            geometry: Vec::new(),
             pending_vertex_update_trees: Vec::new(),
             update_all_keys: false,
             initialized: false,
@@ -24,16 +48,8 @@ impl W3DTreeBuffer {
             sway_offsets: [Vec3::ZERO; NUM_SWAY_ENTRIES],
             cur_sway_version: -1,
             last_sway_frame: None,
-            last_motion_frame: None,
-            simulation_frame: None,
             visible_trees: Some(Vec::new()),
             sampled_relief: None,
-            casters: Default::default(),
-            motion_trees: Default::default(),
-            active_falls: Vec::new(),
-            heated_trees: Default::default(),
-            max_crown: 0.,
-            pending_landings: Vec::new(),
             cur_sway_offset: [0.0; MAX_SWAY_TYPES],
             cur_sway_step: [0.0; MAX_SWAY_TYPES],
             cur_sway_factor: [0.0; MAX_SWAY_TYPES],
@@ -47,7 +63,6 @@ impl W3DTreeBuffer {
             source_tiles: Vec::new(),
             atlas_mips: Vec::new(),
             atlas_lod: 0,
-            pending_fx_events: Vec::new(),
             cpu_draw_generation: 0,
             birth: TreeBufferBirth::default(),
         };
@@ -62,26 +77,26 @@ impl W3DTreeBuffer {
     }
 
     pub fn trees(&self) -> &[TreeEntry] {
-        &self.trees
+        &self.stand.trees
     }
 
     pub fn tree_mut(&mut self, index: usize) -> Option<&mut TreeEntry> {
-        let tree = self.trees.get_mut(index)?;
+        let tree = self.stand.trees.get_mut(index)?;
         // A raw edit may change either visibility or motion. Reclassify on
         // the next walk, including externally restored poses.
-        self.casters.changed();
+        self.stand.casters.changed();
         self.visible_trees = None;
         self.sampled_relief = None;
-        self.motion_trees.insert(index);
+        self.stand.motion_trees.insert(index);
         Some(tree)
     }
 
     pub fn tree_types(&self) -> &[TreeTypeInfo] {
-        &self.tree_types
+        &self.stand.tree_types
     }
 
     pub(super) fn caster_stamp(&self) -> (&std::sync::Arc<()>, u64) {
-        (&self.birth.0, self.casters.0)
+        (&self.birth.0, self.stand.casters.0)
     }
 
     /// The authored casters in admission order, after view cull and before
@@ -97,13 +112,13 @@ impl W3DTreeBuffer {
         enhanced: bool,
     ) -> impl Iterator<Item = (TreeDecalCaster, Vec3)> + '_ {
         let visible = self.visible_trees.as_deref();
-        let count = visible.map_or(self.trees.len(), <[usize]>::len);
+        let count = visible.map_or(self.stand.trees.len(), <[usize]>::len);
         (0..count).filter_map(move |i| {
-            let tree = &self.trees[visible.map_or(i, |indices| indices[i])];
+            let tree = &self.stand.trees[visible.map_or(i, |indices| indices[i])];
             if !tree.visible {
                 return None;
             }
-            let tree_type = self.tree_types.get(usize::try_from(tree.tree_type).ok()?)?;
+            let tree_type = self.stand.tree_types.get(usize::try_from(tree.tree_type).ok()?)?;
             // Many map trees opt out of the old circular blob. Enhanced
             // projects the actual stem, including the resting pose.
             if !tree_type.do_shadow && !(enhanced && tree_type.data.do_topple) {
@@ -139,30 +154,30 @@ impl W3DTreeBuffer {
     }
 
     pub fn area_partition(&self) -> &[i16] {
-        &self.area_partition
+        &self.stand.area_partition
     }
 
     pub fn bounds(&self) -> TreeRegion2D {
-        self.bounds
+        self.stand.bounds
     }
 
     pub fn anything_changed(&self) -> bool {
-        self.anything_changed
+        self.stand.anything_changed
     }
 
     /// Force `loadTreesInVertexAndIndexBuffers` to run. Used when the GPU
     /// mesh cache is empty after a prior empty fill consumed `anything_changed`.
     pub fn force_vertex_rebuild(&mut self) {
-        self.anything_changed = true;
+        self.stand.anything_changed = true;
     }
 
     pub fn any_push_changed(&self) -> bool {
-        self.any_push_changed
+        self.stand.any_push_changed
     }
 
     pub fn take_any_push_changed(&mut self) -> bool {
-        let changed = self.any_push_changed;
-        self.any_push_changed = false;
+        let changed = self.stand.any_push_changed;
+        self.stand.any_push_changed = false;
         changed
     }
 
@@ -187,19 +202,23 @@ impl W3DTreeBuffer {
             }
         }
         let visible = self.visible_trees.as_deref();
-        let count = visible.map_or(self.trees.len(), <[usize]>::len);
+        let count = visible.map_or(self.stand.trees.len(), <[usize]>::len);
         for i in 0..count {
             let index = visible.map_or(i, |list| list[i]);
-            let tree = &mut self.trees[index];
+            let tree = &mut self.stand.trees[index];
             if tree.visible && tree.tree_type >= 0 {
                 let sink = field.map_or(0., |g| g.relief().sink_at(tree.location.truncate()));
                 if Self::settle_root(tree, sink) {
-                    self.casters.changed();
-                    if self.last_motion_frame.is_some() && tree.buffer_ndx >= 0 {
-                        self.pending_vertex_update_trees.push(index);
-                        self.any_push_changed = true;
+                    self.stand.casters.changed();
+                    if self.stand.last_motion_frame.is_some() && tree.buffer_ndx >= 0 {
+                        if self.stand.simulation_frame.is_some() {
+                            tree.mark_pose(index, &mut self.stand.pending_poses);
+                        } else {
+                            self.pending_vertex_update_trees.push(index);
+                        }
+                        self.stand.any_push_changed = true;
                     } else {
-                        self.anything_changed = true;
+                        self.stand.anything_changed = true;
                     }
                 }
             }
@@ -221,11 +240,11 @@ impl W3DTreeBuffer {
     /// Rebuilds the vertices only when some tree visibly moved.
     pub fn settle_on_relief(&mut self, sink: Option<&dyn Fn(Vec2) -> f32>) {
         self.sampled_relief = None;
-        for tree in self.trees.iter_mut().filter(|t| t.tree_type >= 0) {
+        for tree in self.stand.trees.iter_mut().filter(|t| t.tree_type >= 0) {
             let next = sink.map_or(0., |sink| sink(tree.location.truncate()));
             if Self::settle_root(tree, next) {
-                self.casters.changed();
-                self.anything_changed = true;
+                self.stand.casters.changed();
+                self.stand.anything_changed = true;
             }
         }
     }
@@ -233,7 +252,7 @@ impl W3DTreeBuffer {
     pub(super) fn fit_crowns(&mut self, walls: &[generals_sim::airflow::AirObstacle]) {
         use glam::Vec3Swizzles;
         let mut changed = false;
-        for tree in &mut self.trees {
+        for tree in &mut self.stand.trees {
             if tree.tree_type < 0 || tree.topple_state != W3DToppleState::Upright { continue; }
             let mut limits = [Vec4::ZERO; 2];
             let reach = tree.bounds.radius + 1.;
@@ -278,6 +297,9 @@ impl W3DTreeBuffer {
 
     pub(super) fn discard_pending_vertex_updates(&mut self) {
         self.pending_vertex_update_trees.clear();
+        for index in self.stand.pending_poses.drain(..) {
+            self.stand.trees[index].pose_pending = false;
+        }
     }
 
     pub fn update_all_keys(&self) -> bool {
@@ -293,27 +315,27 @@ impl W3DTreeBuffer {
     }
 
     pub fn pending_fx_events(&self) -> &[TreeFxEvent] {
-        &self.pending_fx_events
+        &self.stand.pending_fx_events
     }
 
     pub fn take_pending_fx_events(&mut self) -> Vec<TreeFxEvent> {
-        std::mem::take(&mut self.pending_fx_events)
+        std::mem::take(&mut self.stand.pending_fx_events)
     }
 
     /// Only events appended by the current bounded terrain operation cross
     /// its callback boundary. Older Draw/Bounce work is never stolen here.
     pub fn take_pending_fx_events_since(&mut self, start: usize) -> Vec<TreeFxEvent> {
         assert!(
-            start <= self.pending_fx_events.len(),
+            start <= self.stand.pending_fx_events.len(),
             "tree FX receipt belongs to current buffer operation"
         );
-        self.pending_fx_events.split_off(start)
+        self.stand.pending_fx_events.split_off(start)
     }
 
     pub fn set_texture_atlas_size(&mut self, width: i32, height: i32) {
         self.texture_width = width.max(1);
         self.texture_height = height.max(1);
-        self.anything_changed = true;
+        self.stand.anything_changed = true;
     }
 
     pub fn texture_size(&self) -> (i32, i32) {
@@ -337,17 +359,17 @@ impl W3DTreeBuffer {
         self.atlas_mips.clear();
         self.num_tiles = 0;
 
-        for i in 0..self.tree_types.len() {
-            self.tree_types[i].num_tiles = 0;
-            let texture_name = self.tree_types[i].data.texture_name.clone();
+        for i in 0..self.stand.tree_types.len() {
+            self.stand.tree_types[i].num_tiles = 0;
+            let texture_name = self.stand.tree_types[i].data.texture_name.clone();
             let Some(spec) = images
                 .iter()
                 .find(|image| image.texture_name.eq_ignore_ascii_case(&texture_name))
             else {
-                self.tree_types[i].first_tile = 0;
-                self.tree_types[i].tile_width = 0;
-                self.tree_types[i].num_tiles = 0;
-                self.tree_types[i].half_tile = false;
+                self.stand.tree_types[i].first_tile = 0;
+                self.stand.tree_types[i].tile_width = 0;
+                self.stand.tree_types[i].num_tiles = 0;
+                self.stand.tree_types[i].half_tile = false;
                 continue;
             };
 
@@ -359,15 +381,15 @@ impl W3DTreeBuffer {
 
             let mut tex_found = false;
             for j in 0..i {
-                if self.tree_types[j]
+                if self.stand.tree_types[j]
                     .data
                     .texture_name
                     .eq_ignore_ascii_case(&texture_name)
                 {
-                    self.tree_types[i].first_tile = 0;
-                    self.tree_types[i].tile_width = width;
-                    self.tree_types[i].num_tiles = 0;
-                    self.tree_types[i].half_tile = half_tile;
+                    self.stand.tree_types[i].first_tile = 0;
+                    self.stand.tree_types[i].tile_width = width;
+                    self.stand.tree_types[i].num_tiles = 0;
+                    self.stand.tree_types[i].half_tile = half_tile;
                     tex_found = true;
                     break;
                 }
@@ -377,15 +399,15 @@ impl W3DTreeBuffer {
             }
 
             if self.num_tiles + num_tiles <= MAX_TILES as i32 {
-                self.tree_types[i].first_tile = self.num_tiles;
-                self.tree_types[i].tile_width = width;
-                self.tree_types[i].num_tiles = num_tiles;
-                self.tree_types[i].half_tile = half_tile;
+                self.stand.tree_types[i].first_tile = self.num_tiles;
+                self.stand.tree_types[i].tile_width = width;
+                self.stand.tree_types[i].num_tiles = num_tiles;
+                self.stand.tree_types[i].half_tile = half_tile;
                 self.num_tiles += num_tiles;
             } else {
-                self.tree_types[i].first_tile = 0;
-                self.tree_types[i].tile_width = 0;
-                self.tree_types[i].num_tiles = 0;
+                self.stand.tree_types[i].first_tile = 0;
+                self.stand.tree_types[i].tile_width = 0;
+                self.stand.tree_types[i].num_tiles = 0;
             }
         }
 
@@ -395,7 +417,7 @@ impl W3DTreeBuffer {
         if overflow {
             self.source_tiles = previous_tiles;
             self.need_to_update_texture = false;
-            self.anything_changed = true;
+            self.stand.anything_changed = true;
             return;
         }
 
@@ -407,12 +429,12 @@ impl W3DTreeBuffer {
             }
         }
         pack_tree_atlas(
-            &mut self.tree_types,
+            &mut self.stand.tree_types,
             &mut self.tile_locations,
             self.num_tiles,
         );
         self.need_to_update_texture = false;
-        self.anything_changed = true;
+        self.stand.anything_changed = true;
     }
 
     pub fn set_source_tile_bgra(&mut self, ndx: usize, bgra: &[u8]) -> bool {
@@ -506,17 +528,21 @@ impl W3DTreeBuffer {
         &self.atlas_mips[start..]
     }
 
+    pub fn tree_type_mesh(&self, index: usize) -> Option<&TreeTypeMesh> {
+        self.geometry.get(index)?.mesh.as_ref()
+    }
+
     pub fn set_tree_type_mesh(&mut self, type_index: usize, mesh: TreeTypeMesh) -> bool {
-        let Some(tree_type) = self.tree_types.get_mut(type_index) else {
+        let Some(geometry) = self.geometry.get_mut(type_index) else {
             return false;
         };
-        tree_type.install_mesh(mesh);
-        self.anything_changed = true;
+        geometry.install_mesh(mesh);
+        self.stand.anything_changed = true;
         true
     }
 
     pub fn tree_type_mut(&mut self, type_index: usize) -> Option<&mut TreeTypeInfo> {
-        self.tree_types.get_mut(type_index)
+        self.stand.tree_types.get_mut(type_index)
     }
 
     pub fn cpu_vertices(&self) -> &[TreeVertexXyznduv1] {
@@ -536,7 +562,7 @@ impl W3DTreeBuffer {
     }
 
     pub fn set_bounds(&mut self, bounds: TreeRegion2D) {
-        self.bounds = bounds;
+        self.stand.bounds = bounds;
     }
 
     pub fn set_is_terrain(&mut self) {
@@ -555,7 +581,7 @@ impl W3DTreeBuffer {
         if self.native_view.is_none_or(|old| {
             old.enhanced != enhanced || (enhanced && (old.view != view || old.projection != projection))
         })
-            || (enhanced && self.anything_changed)
+            || (enhanced && self.stand.anything_changed)
         {
             self.do_full_update();
         }
@@ -598,16 +624,16 @@ impl W3DTreeBuffer {
         self.camera_look_at_vector = camera_look_at_vector;
         let admitted = self.visible_trees.get_or_insert_with(Vec::new);
         admitted.clear();
-        for (index, tree) in self.trees.iter_mut().enumerate() {
+        for (index, tree) in self.stand.trees.iter_mut().enumerate() {
             let mut update_key = false;
             let visible = is_visible(&tree.bounds);
             if visible && tree.tree_type >= 0 {
                 admitted.push(index);
             }
             if visible != tree.visible {
-                self.casters.changed();
+                self.stand.casters.changed();
                 tree.visible = visible;
-                self.anything_changed = true;
+                self.stand.anything_changed = true;
                 if visible {
                     self.sampled_relief = None;
                     update_key = true;

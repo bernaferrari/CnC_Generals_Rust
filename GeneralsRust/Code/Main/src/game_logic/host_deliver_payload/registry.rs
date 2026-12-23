@@ -692,6 +692,12 @@ impl HostDeliverPayloadRegistry {
         self.cargo_flights.get_mut(&mission_id)
     }
 
+    pub(crate) fn cargo_delivery_mut(
+        &mut self, id: u32,
+    ) -> Option<(&mut HostDeliverPayloadMission, &mut HostCargoPlaneFlight)> {
+        Some((self.missions.get_mut(&id)?, self.cargo_flights.get_mut(&id)?))
+    }
+
     /// Snapshot of residual cargo flights (sorted by mission id).
     pub fn cargo_flights_snapshot(&self) -> Vec<HostCargoPlaneFlight> {
         let mut v: Vec<_> = self.cargo_flights.values().cloned().collect();
@@ -699,25 +705,32 @@ impl HostDeliverPayloadRegistry {
         v
     }
 
-    /// Tick residual CreateAtEdge cargo-plane flights (presentation / approach).
+    /// Keep history in the mission book. Only live transports are synchronized
+    /// with world objects, in mission order, without cloning payloads or names.
+    pub(crate) fn active_transports(&self) -> Vec<(u32, ObjectId)> {
+        let mut ids: Vec<_> = self.cargo_flights.iter().filter_map(|(&id, flight)| {
+            if flight.phase == HostCargoPlaneFlightPhase::Complete { return None; }
+            Some((id, self.missions.get(&id)?.transport_object_id?))
+        }).collect();
+        ids.sort_unstable_by_key(|&(id, _)| id);
+        ids
+    }
+
+    pub(crate) fn lose_transport(&mut self, id: u32) {
+        self.cancel_mission(id);
+        self.cargo_flights.remove(&id);
+    }
+
+    #[cfg(test)]
     pub fn tick_cargo_flights(&mut self) {
-        let mission_states: Vec<(u32, u32, u32, bool)> = self
-            .missions
-            .values()
-            .map(|m| {
-                (
-                    m.id,
-                    m.items_dropped,
-                    m.payload_count,
-                    m.phase == HostDeliverPayloadPhase::Completed
-                        || m.phase == HostDeliverPayloadPhase::Cancelled,
-                )
-            })
-            .collect();
-        for (id, items_dropped, payload_count, complete) in mission_states {
-            let Some(flight) = self.cargo_flights.get_mut(&id) else {
-                continue;
-            };
+        self.advance_cargo_flights(None);
+    }
+
+    pub(crate) fn advance_cargo_flights(&mut self, map: Option<(Vec3, Vec3)>) {
+        for (id, flight) in &mut self.cargo_flights {
+            let Some(m) = self.missions.get(id) else { continue };
+            if flight.phase == HostCargoPlaneFlightPhase::Complete { continue; }
+            let complete = matches!(m.phase, HostDeliverPayloadPhase::Completed | HostDeliverPayloadPhase::Cancelled);
             let was_band = matches!(
                 flight.phase,
                 HostCargoPlaneFlightPhase::InDeliveryBand
@@ -728,7 +741,7 @@ impl HostDeliverPayloadRegistry {
             let was_reapproach = flight.phase == HostCargoPlaneFlightPhase::ConsideringNewApproach;
             let was_recover = flight.phase == HostCargoPlaneFlightPhase::RecoveringFromOffMap;
             let was_depart = flight.phase == HostCargoPlaneFlightPhase::Departing;
-            flight.tick(items_dropped, payload_count, complete);
+            flight.tick_on_map(m.items_dropped, m.payload_count, complete, map);
             let now_band = matches!(
                 flight.phase,
                 HostCargoPlaneFlightPhase::InDeliveryBand

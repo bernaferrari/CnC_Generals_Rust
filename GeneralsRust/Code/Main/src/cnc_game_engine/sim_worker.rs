@@ -129,7 +129,7 @@ pub(in crate::cnc_game_engine) struct TickEventBatch {
 /// verbatim without faking drawable/pose/particle callbacks.
 #[cfg(feature = "game_client")]
 pub(in crate::cnc_game_engine) struct SimScenePayload {
-    trees: Option<game_client::terrain::W3DTreeBuffer>,
+    trees: Option<game_client::terrain::TreeStand>,
     pub drawables: game_client::core::game_client::NativeDrawableWorld,
     pub native_draw_world: NativeDrawWorld,
     pub graphics_system: GraphicsSystem,
@@ -1012,10 +1012,6 @@ impl super::CnCGameEngine {
         }
         self.host_attach_client_presentation_state(pres);
         self.clear_completed_builder_sites(pres);
-        #[cfg(feature = "game_client")]
-        if let Some(terrain) = self.render_pipeline.native_terrain_mut() {
-            pres.observe_surface_motion(terrain);
-        }
         #[cfg(gpui_menu_native)]
         self.observe_modern_damage(pres);
         self.dispatch_tick_audio(events);
@@ -1120,14 +1116,14 @@ impl super::CnCGameEngine {
         self.apply_pending_sim_worker_tick()
     }
 
-    // Swap the CPU buffer with an inert spare. The render thread keeps its
-    // previous GPU mesh until this tick's tree changes have been received.
+    // Move only the stand. Camera, mesh, atlas, upload storage and draw
+    // identity stay on the renderer across every autonomous tick.
     #[cfg(feature = "game_client")]
     fn swap_sim_trees(
         &mut self,
-        spare: Option<game_client::terrain::W3DTreeBuffer>,
-    ) -> Option<game_client::terrain::W3DTreeBuffer> {
-        let trees = self.render_pipeline.native_terrain_mut()?.tree_buffer_mut();
+        spare: Option<game_client::terrain::TreeStand>,
+    ) -> Option<game_client::terrain::TreeStand> {
+        let trees = &mut self.render_pipeline.native_terrain_mut()?.tree_buffer_mut().stand;
         Some(std::mem::replace(trees, spare.unwrap_or_default()))
     }
 

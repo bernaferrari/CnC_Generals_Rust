@@ -141,9 +141,45 @@ class BattleWindowTest(unittest.TestCase):
         self.assertEqual(result["fps"], 0.5)
         self.assertEqual(result["gpu_output_fps"], 1)
         self.assertEqual(result["occlusion_fps"], 0.5)
+        window, = result["median_by_logic_second"]
+        self.assertEqual(window["surface_fps"], 0.5)
+        self.assertEqual(window["gpu_output_fps"], 1)
+        summary = summarize_runs([result])
+        budgets = build_budget_table(summary)
+        self.assertFalse(any(row["unit"] == "fps" for row in budgets))
+        self.assertIn("GPU output including offscreen frames", format_summary(1, summary, budgets, {}))
 
 
 class MatchedBuildTest(unittest.TestCase):
+    def test_offscreen_comparison_keeps_gpu_output_out_of_surface_budget(self):
+        import argparse
+        import tempfile
+        from sample_world_presentation import compare_builds
+
+        def trial(launch):
+            self.assertFalse(launch.require_visible)
+            rate = 82 if launch.binary.read_text() == "B" else 77
+            return {"ticks": [30, 60], "render_size": "3840x2160", "fps": 0,
+                    "gpu_output_fps": rate, "occlusion_fps": rate,
+                    "camera_targets": ["1,2,3"] * 2,
+                    "crowd_digests": {"30": "first", "60": "second"}}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp) / "a", Path(tmp) / "b"
+            a.write_text("A")
+            b.write_text("B")
+            args = argparse.Namespace(baseline=a, binary=b, repeats=2, end_tick=60, pan=False,
+                                      require_worker=True, offscreen_comparison=True)
+            with patch("sample_world_presentation.run_once", side_effect=trial):
+                result = compare_builds(args)
+            self.assertEqual(result["paired_gpu_output_fps_delta"], [5, 5])
+            self.assertNotIn("paired_fps_delta", result)
+            self.assertEqual(result["budget_120fps"]["candidate"], [])
+            for bad in ({"fps": 1}, {"occlusion_fps": 12}, {"occlusion_fps": 0, "gpu_output_fps": 0}):
+                with patch("sample_world_presentation.run_once", side_effect=lambda x: dict(trial(x), **bad)):
+                    with self.assertRaisesRegex(RuntimeError, "exclusively offscreen"):
+                        compare_builds(args)
+
     def test_late_status_suffix_can_only_supply_the_exact_final_tick(self):
         from sample_world_presentation import collect_final_checkpoint
 
@@ -200,7 +236,8 @@ class MatchedBuildTest(unittest.TestCase):
             a, b = Path(tmp) / "a", Path(tmp) / "b"
             a.write_text("A")
             b.write_text("B")
-            args = argparse.Namespace(baseline=a, binary=b, repeats=2, end_tick=60, pan=False, require_worker=True)
+            args = argparse.Namespace(baseline=a, binary=b, repeats=2, end_tick=60, pan=False,
+                                      require_worker=True, offscreen_comparison=False)
             with patch("sample_world_presentation.run_once", side_effect=trial):
                 result = compare_builds(args)
             self.assertEqual(result["digest_verification"]["matched_ticks"], [30, 60])

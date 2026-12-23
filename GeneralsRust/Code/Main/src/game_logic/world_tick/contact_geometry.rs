@@ -236,6 +236,36 @@ impl Hull {
     }
 }
 
+/// The simulation and frozen scene both cast the same narrow probe. A
+/// segment starting *inside* a group of buildings still needs to test them.
+struct ShelterRay {
+    probe: Hull,
+    travel: Vec3,
+    lo: Vec3,
+    hi: Vec3,
+}
+
+impl ShelterRay {
+    fn new(from: Vec3, to: Vec3) -> Self {
+        let pad = Vec3::splat(0.005);
+        Self {
+            probe: Hull { center: from, axes: [Vec3::X, Vec3::Z], half: pad, round: true },
+            travel: to - from,
+            // Conservative padding for the probe and coordinate rounding.
+            lo: from.min(to) - pad * 4.,
+            hi: from.max(to) + pad * 4.,
+        }
+    }
+
+    fn overlaps(&self, min: Vec3, max: Vec3) -> bool {
+        !(max.cmplt(self.lo) | min.cmpgt(self.hi)).any()
+    }
+
+    fn hits(&self, min: Vec3, max: Vec3, hull: Hull) -> bool {
+        self.overlaps(min, max) && self.probe.hit(hull, self.travel).is_some()
+    }
+}
+
 impl VisibleShelterHulls {
     /// Foundation rendering and smoke probes use the very same resolved
     /// hulls, including the reduced height of a collapsing building.
@@ -267,29 +297,12 @@ impl VisibleShelterHulls {
         if self.entries.is_empty() {
             return 0;
         }
-        let pad = Vec3::splat(0.005);
-        let probe = Hull { center: from, axes: [Vec3::X, Vec3::Z], half: pad, round: true };
-        let travel = to - from;
-        // Conservative combined-AABB reject: the ray cannot hit any entry
-        // when it misses the union box inflated by the probe padding.
-        let mid = (self.combined_min + self.combined_max) * 0.5;
-        let combined = Hull {
-            center: mid,
-            axes: [Vec3::X, Vec3::Z],
-            half: (self.combined_max - self.combined_min) * 0.5 + pad,
-            round: false,
-        };
-        if probe.hit(combined, travel).is_none() {
+        let ray = ShelterRay::new(from, to);
+        if !ray.overlaps(self.combined_min, self.combined_max) {
             return 0;
         }
         self.entries.iter().filter(|(min, max, hull)| {
-            let entry_box = Hull {
-                center: (*min + *max) * 0.5,
-                axes: [Vec3::X, Vec3::Z],
-                half: (*max - *min) * 0.5,
-                round: false,
-            };
-            probe.hit(entry_box, travel).is_some() && probe.hit(*hull, travel).is_some()
+            ray.hits(*min, *max, *hull)
                 && (!pressure || (!hull.contains(from) && !hull.contains(to)))
         }).take(limit).count()
     }
@@ -303,16 +316,12 @@ impl super::super::GameLogic {
         &self,
         ids: impl IntoIterator<Item = super::super::ObjectId>,
     ) -> VisibleShelterHulls {
-        let pad = Vec3::splat(0.005);
         let mut entries = Vec::new();
         let mut combined_min = Vec3::splat(f32::INFINITY);
         let mut combined_max = Vec3::splat(f32::NEG_INFINITY);
         for id in ids {
             let Some(hull) = self.structure_hull(id) else { continue };
-            let extent = hull.axes[0].abs() * hull.half.x
-                + hull.axes[1].abs() * hull.half.z
-                + Vec3::Y * hull.half.y
-                + pad;
+            let extent = hull.world_span();
             let min = hull.center - extent;
             let max = hull.center + extent;
             combined_min = combined_min.min(min);
@@ -500,6 +509,10 @@ impl Hull {
             ),
             round: !g.is_box,
         }
+    }
+
+    fn world_span(self) -> Vec3 {
+        Vec3::new(self.span(Vec3::X), self.half.y, self.span(Vec3::Z))
     }
 
     pub(super) fn span(self, axis: Vec3) -> f32 {
@@ -937,7 +950,8 @@ impl crate::game_logic::GameLogic {
             let Some(hull) = self.structure_hull(id) else {
                 continue;
             };
-            entries.push(StructureAirEntry { id, bounds, hull });
+            let span = hull.world_span();
+            entries.push(StructureAirEntry { id, bounds, hull, span });
         }
         StructureAirCache {
             entries,
@@ -951,6 +965,7 @@ struct StructureAirEntry {
     id: super::super::ObjectId,
     bounds: [i32; 4],
     hull: Hull,
+    span: Vec3,
 }
 
 /// Operation-local cache of solid `KindOf::Structure` hulls avoiding repeated
@@ -975,40 +990,35 @@ impl StructureAirCache {
         if from == to {
             return true;
         }
-        let pad = Vec3::splat(0.005);
-        let probe = Hull { center: from, axes: [Vec3::X, Vec3::Z], half: pad, round: true };
-        let search = if self.enhanced {
-            pad + Vec3::splat(self.sweep_cell_margin)
-        } else {
-            pad
-        };
+        let margin = if self.enhanced { self.sweep_cell_margin } else { 0. };
+        self.crossings(pm, from, to, margin).all(|entry| !visible(entry.id))
+    }
+
+    /// Airflow and blast shielding use the same finite, oriented solids.
+    /// Partition cells are coarse. Reject misses in world space (including
+    /// shots over rooftops) before sweeping the thin probe against the hull.
+    fn crossings<'a>(
+        &'a self,
+        pm: &'a crate::game_logic::PartitionManager,
+        from: Vec3,
+        to: Vec3,
+        margin: f32,
+    ) -> impl Iterator<Item = &'a StructureAirEntry> {
+        let ray = ShelterRay::new(from, to);
+        let search = ray.probe.half + Vec3::splat(margin);
         let cell_box = pm.cell_box_for_xz(from.min(to) - search, from.max(to) + search);
         let [x0, z0, x1, z1] = cell_box;
-        let delta = to - from;
-        for entry in &self.entries {
-            if entry.bounds[0] > x1
-                || entry.bounds[2] < x0
-                || entry.bounds[1] > z1
-                || entry.bounds[3] < z0
+        self.entries.iter().filter(move |entry| {
+            if entry.bounds[0] > x1 || entry.bounds[2] < x0
+                || entry.bounds[1] > z1 || entry.bounds[3] < z0
+                || !ray.hits(entry.hull.center - entry.span, entry.hull.center + entry.span, entry.hull)
             {
-                continue;
-            }
-            if probe.hit(entry.hull, delta).is_none() {
-                continue;
-            }
-            if (entry.bounds[0] < x0
-                || entry.bounds[2] > x1
-                || entry.bounds[1] < z0
-                || entry.bounds[3] > z1)
-                && !pm.object_touches_cell_box(entry.id.0, cell_box)
-            {
-                continue;
-            }
-            if visible(entry.id) {
                 return false;
             }
-        }
-        true
+            (entry.bounds[0] >= x0 && entry.bounds[2] <= x1
+                && entry.bounds[1] >= z0 && entry.bounds[3] <= z1)
+                || pm.object_touches_cell_box(entry.id.0, cell_box)
+        })
     }
 
     pub(in crate::game_logic) fn blast_barriers(
@@ -1018,44 +1028,12 @@ impl StructureAirCache {
         to: Vec3,
         include: impl Fn(super::super::ObjectId) -> bool,
     ) -> usize {
-        let pad = Vec3::splat(0.005);
-        let probe = Hull { center: from, axes: [Vec3::X, Vec3::Z], half: pad, round: true };
-        let search = pad + Vec3::splat(self.sweep_cell_margin);
-        let cell_box = pm.cell_box_for_xz(from.min(to) - search, from.max(to) + search);
-        let [x0, z0, x1, z1] = cell_box;
-        let delta = to - from;
-        let mut count = 0usize;
-        for entry in &self.entries {
-            if entry.bounds[0] > x1
-                || entry.bounds[2] < x0
-                || entry.bounds[1] > z1
-                || entry.bounds[3] < z0
-            {
-                continue;
-            }
-            if !include(entry.id) {
-                continue;
-            }
-            if probe.hit(entry.hull, delta).is_none()
-                || entry.hull.contains(from)
-                || entry.hull.contains(to)
-            {
-                continue;
-            }
-            if (entry.bounds[0] < x0
-                || entry.bounds[2] > x1
-                || entry.bounds[1] < z0
-                || entry.bounds[3] > z1)
-                && !pm.object_touches_cell_box(entry.id.0, cell_box)
-            {
-                continue;
-            }
-            count += 1;
-            if count >= 4 {
-                break;
-            }
-        }
-        count
+        self.crossings(pm, from, to, self.sweep_cell_margin)
+            .filter(|entry| include(entry.id)
+                && !entry.hull.contains(from)
+                && !entry.hull.contains(to))
+            .take(4)
+            .count()
     }
 }
 
@@ -1160,6 +1138,27 @@ mod tests {
             assert!(push.abs_diff_eq(n * 0.1, 0.0001));
             assert_eq!(wall.separation(disc, delta + n * 0.1), Vec3::ZERO);
         }
+    }
+
+    #[test]
+    fn street_inside_the_city_bounds_still_has_directional_cover() {
+        let left = probe(-Vec3::X * 5., false);
+        let right = probe(Vec3::X * 5., true);
+        let hulls = VisibleShelterHulls {
+            combined_min: left.center - left.world_span(),
+            combined_max: right.center + right.world_span(),
+            entries: [left, right].map(|h|
+                (h.center - h.world_span(), h.center + h.world_span(), h)
+            ).to_vec(),
+        };
+        for direction in [Vec3::X, -Vec3::X] {
+            let end = direction * 12.;
+            assert_eq!(hulls.pressure_barriers(Vec3::ZERO, end), 1);
+            assert!(!hulls.airflow_clear(Vec3::ZERO, end));
+            assert_eq!(hulls.pressure_barriers(Vec3::Y * 3., end + Vec3::Y * 3.), 0);
+        }
+        assert!(hulls.airflow_clear(Vec3::ZERO, Vec3::Z * 12.));
+        assert_eq!(hulls.pressure_barriers(left.center, Vec3::X * 12.), 1);
     }
 
     #[test]

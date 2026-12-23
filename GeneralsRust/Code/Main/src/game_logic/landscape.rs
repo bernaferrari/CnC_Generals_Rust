@@ -88,7 +88,7 @@ impl GameLogic {
             // contaminants all follow the ordinary edge laws.
             let span = generals_sim::environment::landscape::SPAN;
             let extent = (r / span).floor().min(6.) as i32;
-            self.landscape.ground.deposit(at.xz(), load, strength);
+            self.landscape.ground.deposit_at_surface(at.xz(), here, load, strength);
             for z in -extent..=extent {
                 for x in -extent..=extent {
                     if x == 0 && z == 0 {
@@ -99,13 +99,15 @@ impl GameLogic {
                         continue;
                     }
                     let p = at.xz() + offset;
-                    let to = Vec3::new(p.x, bed(&terrain, p).height + 1., p.y);
+                    let site = bed(&terrain, p);
+                    let to = Vec3::new(p.x, site.height + 1., p.y);
                     let from = at.with_y(at.y.max(here.height) + 1.);
                     if air_cache.airflow_clear(&self.partition_manager, from, to, |_| true)
                         && self.transmission_over_ground(terrain.geometry(), from, to, 0.) > 0.45
                     {
-                        self.landscape.ground.deposit(
+                        self.landscape.ground.deposit_at_surface(
                             p,
+                            site,
                             load,
                             strength * (1. - offset.length() / r).max(0.05),
                         );
@@ -558,7 +560,8 @@ impl GameLogic {
                 && o.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
                 && !o.status.airborne_target
             {
-                sources.push((o.id, p, source, 0.24));
+                let site = matches!(source, Deposit::Gas).then(|| bed(&terrain, p));
+                sources.push((o.id, p, source, 0.24, site));
             }
             if o.is_kind_of(KindOf::Projectile)
                 || !(hulk
@@ -656,7 +659,7 @@ impl GameLogic {
                 && speed.length_squared() > 4.
                 && !o.status.airborne_target
             {
-                sources.push((o.id, p, Deposit::Water, rain * 0.025));
+                sources.push((o.id, p, Deposit::Water, rain * 0.025, None));
             }
             if charged
                 && !o.status.airborne_target
@@ -789,8 +792,12 @@ impl GameLogic {
             self.landscape.ground.conductor(p);
         }
         sources.sort_by_key(|s| s.0.0);
-        for (_, p, source, amount) in sources {
-            self.landscape.ground.deposit(p, source, amount);
+        for (_, p, source, amount, site) in sources {
+            if let Some(site) = site {
+                self.landscape.ground.deposit_at_surface(p, site, source, amount);
+            } else {
+                self.landscape.ground.deposit(p, source, amount);
+            }
         }
         // Only an already damaged span can yield under a concentrated load.
         for (layer, raw, dead, _) in self.pathfinding_system.grid.admitted_bridge_states_iter() {

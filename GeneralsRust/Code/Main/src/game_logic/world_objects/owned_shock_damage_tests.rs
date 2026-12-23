@@ -610,3 +610,77 @@ fn optimized_tree_blast_uses_world_cover_and_vertical_distance() {
             .all(|t| t.topple_state == W3DToppleState::Upright)
     );
 }
+
+#[test]
+fn aurora_dive_and_delayed_fuel_air_use_the_same_cover_and_pressure() {
+    use crate::game_logic::host_aurora_bomb::HostAuroraBombKind;
+    for dive in [true, false] {
+        let mut world = consequence_world(MotionRules::Enhanced);
+        let launcher = spawn(&mut world, "Copter", Vec3::Y * 100. + Vec3::Z * 50.);
+        let open = spawn(&mut world, "Shelter", Vec3::X * 14.);
+        let wall = spawn(&mut world, "Shelter", -Vec3::X * 7.);
+        let hidden = spawn(&mut world, "Shelter", -Vec3::X * 14.);
+        world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        let bomb = HostAuroraBombKind::Standard;
+        if dive {
+            world.aurora_bombs.queue(bomb, launcher, Team::USA, CENTER, 0);
+            world.frame = bomb.impact_delay_frames() - 1;
+            world.update_aurora_bombs().unwrap();
+            assert!(world.atmosphere.fronts().is_empty());
+            world.frame += 1;
+            world.update_aurora_bombs().unwrap();
+        } else {
+            world.apply_fuel_air_radius_damage(
+                launcher, None, Team::USA, CENTER, bomb.damage(), bomb.radius(), DamageType::Explosive,
+            ).unwrap();
+        }
+        let exposed = 1000. - health(&world, open);
+        let sheltered = 1000. - health(&world, hidden);
+        assert!(exposed > 0. && (health(&world, open) - health(&world, wall)).abs() < 0.01);
+        assert!((sheltered - exposed * GameLogic::wall_transmission(bomb.radius(), 1)).abs() < 0.01,
+            "dive={dive}, exposed={exposed}, sheltered={sheltered}");
+        assert_eq!(world.atmosphere.fronts().len(), 1);
+    }
+}
+
+#[test]
+fn empty_river_accepts_missile_toxin_and_transports_it_beyond_the_blast() {
+    use glam::Vec3Swizzles;
+    use generals_sim::environment::landscape::SPAN;
+    let mut world = consequence_world(MotionRules::Enhanced);
+    crate::game_logic::atmosphere::river(&mut world);
+    let at = CENTER.with_y(20.);
+    let (_, hits, _) = world.apply_fuel_air_radius_damage(
+        SOURCE, None, Team::GLA, at, 80., 8., DamageType::Toxin,
+    ).unwrap();
+    assert_eq!(hits, 0);
+    let cell = world.landscape.ground.sample(at.xz());
+    assert_eq!((cell.gas, cell.dissolved), (0., 1.));
+    assert!(world.atmosphere.fronts().is_empty());
+    let next = at + Vec3::X * SPAN;
+    assert_eq!(world.landscape.ground.sample(next.xz()).dissolved, 0.);
+    world.advance_landscape(3, 0.);
+    assert!(world.landscape.ground.sample(next.xz()).dissolved > 0.);
+    world.surface_impact(next, 4., DamageType::HazardCleanup, 0., false);
+    assert_eq!(world.landscape.ground.sample(next.xz()).dissolved, 0.);
+    assert!(world.landscape.ground.sample(at.xz()).dissolved > 0.);
+}
+
+#[test]
+fn scud_field_seeds_river_once_without_a_target_or_field_template() {
+    use glam::Vec3Swizzles;
+    let mut world = consequence_world(MotionRules::Enhanced);
+    crate::game_logic::atmosphere::river(&mut world);
+    let at = CENTER.with_y(20.);
+    let field = world.special_power_strikes.spawn_scud_poison_field(
+        SOURCE, Team::GLA, at, 0, 0,
+    );
+    world.spawn_anthrax_toxin_field_objects_for_new_fields();
+    assert!(world.special_power_strikes.toxin_fields().iter()
+        .any(|f| f.id == field && f.object_id.is_none()));
+    assert!(world.special_power_strikes.toxin_spawned_this_frame().is_empty());
+    let first = world.landscape.ground.sample(at.xz());
+    assert!(first.dissolved > 0. && first.gas == 0.);
+    world.spawn_anthrax_toxin_field_objects_for_new_fields();
+    assert_eq!(world.landscape.ground.sample(at.xz()).dissolved, first.dissolved);
+}
