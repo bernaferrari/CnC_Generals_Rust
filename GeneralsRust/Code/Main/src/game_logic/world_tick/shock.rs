@@ -102,15 +102,6 @@ impl GameLogic {
         let mut aircraft = Vec::new();
         let mut any_stun_or_bounce = false;
         let mut loose = Vec::new();
-        if self.motion_rules.enhanced() {
-            self.objects.for_each_registered_entry_mut(|id, object| {
-                if (object.loose.is_some() || object.debris_draw.is_some())
-                    && Self::admit_loose_body(object) == Some(true)
-                {
-                    loose.push(id);
-                }
-            });
-        }
         // Per-frame blocked bookkeeping residual (before new collide pairs).
         // Snapshot ground heights before mut pass (terrain borrow).
         // Only mobile / physics-active bodies need terrain samples + motion step —
@@ -135,7 +126,15 @@ impl GameLogic {
                 self.physics_ground_cache_terrain_gen = terrain_gen;
             }
             let mut ground_cache = std::mem::take(&mut self.physics_ground_cache);
+            let enhanced = self.motion_rules.enhanced();
             for (id, o) in self.objects.awake() {
+                // A mutable walk of the registered roster wakes every sleeping
+                // soldier. Only loose bodies need a force transfer, in the
+                // same registration order as the rest of this pass.
+                if enhanced && o.uses_loose_motion() {
+                    loose.push(*id);
+                    continue;
+                }
                 // Collect even stationary and scripted containers before
                 // motion filtering, in the original registration order.
                 if !o.contained_unit_ids().is_empty() {
@@ -234,6 +233,9 @@ impl GameLogic {
             }
             self.physics_ground_cache = ground_cache;
         }
+        loose.retain(|id| {
+            self.objects.get_mut(id).is_some_and(Object::admit_loose_body)
+        });
         // Spend the shared reservoir in registration order after releasing
         // the terrain read guard. Dry travel stores no temporary contacts.
         for spray in sprays {

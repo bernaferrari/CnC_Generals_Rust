@@ -9,6 +9,15 @@ pub(super) fn object_pose(
     is_infantry: bool,
 ) -> Option<super::FrozenObjectPose> {
     // These facts also belong to registered Objects with hidden meshes.
+    if enhanced && obj.loose.is_some() {
+        // Keep the complete rolling transform on both full and retained draws.
+        let pose = obj.get_transform_matrix();
+        return Some(if obj.is_kind_of(KindOf::Hulk) {
+            super::FrozenObjectPose::Wreck(pose)
+        } else {
+            super::FrozenObjectPose::Tumble(pose)
+        });
+    }
     if obj.structure_topple_data.is_some() {
         return Some(super::FrozenObjectPose::Topple(obj.get_transform_matrix()));
     } else if enhanced

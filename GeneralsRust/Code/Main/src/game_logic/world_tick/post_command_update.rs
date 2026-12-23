@@ -218,6 +218,8 @@ impl GameLogic {
                 || !o.pending_radar_disabled_edges.is_empty()
                 || o.status.effectively_dead
                 || o.status.sold
+                || o.loose.is_some()
+                || o.debris_draw.is_some()
                 || o.topple_data.is_some()
                 || o.structure_topple_data.is_some()
                 || o.attack_priority_set.is_some()

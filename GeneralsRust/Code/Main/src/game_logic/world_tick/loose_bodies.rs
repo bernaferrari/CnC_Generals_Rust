@@ -38,24 +38,23 @@ impl Object {
         }
         !loose.asleep()
     }
+
+    pub(super) fn uses_loose_motion(&self) -> bool {
+        self.loose.is_some()
+            || (self.debris_draw.is_some() && self.physics_accel.length_squared() >= 1e-6)
+    }
+
+    /// Pieces join the shared physics on the first force they receive.
+    pub(super) fn admit_loose_body(&mut self) -> bool {
+        if self.loose.is_none() {
+            let size = (self.physics_get_mass() / 5.).cbrt().clamp(0.5, 3.);
+            self.set_loose(Vec3::new(2.3, 0.7, 1.5) * size);
+        }
+        self.absorb_forces()
+    }
 }
 
 impl GameLogic {
-    /// True when the shared physics owns this object's motion. Pieces enter
-    /// with the first force they are given.
-    pub(super) fn admit_loose_body(object: &mut Object) -> Option<bool> {
-        if object.loose.is_none() {
-            object.debris_draw.as_ref()?;
-            if object.physics_accel.length_squared() < 1e-6 {
-                return None;
-            }
-            // Thrown plate is about this size for its authored mass.
-            let size = (object.physics_get_mass() / 5.).cbrt().clamp(0.5, 3.);
-            object.set_loose(Vec3::new(2.3, 0.7, 1.5) * size);
-        }
-        Some(object.absorb_forces())
-    }
-
     pub(super) fn step_loose_body(
         &mut self,
         id: ObjectId,
@@ -114,7 +113,7 @@ impl GameLogic {
         let pose = glam::Mat4::from_scale_rotation_translation(scale, turn, foot);
         self.set_owned_object_transform_with_effects(id, pose, self.frame, effects);
         let Some(object) = self.objects.get_mut(&id) else { return Ok(()) };
-        object.loose = Some(Box::new(body));
+        *object.set_loose(body.half) = body;
         object.movement.velocity = body.velocity / HZ;
         object.invalidate_velocity_magnitude();
         object.physics_motion.allow_to_fall = false;
@@ -158,7 +157,7 @@ impl GameLogic {
     pub(in crate::game_logic) fn push_loose_bodies(&mut self, at: Vec3, radius: f32, damage: f32) {
         let frame = self.frame;
         let mut reached = Vec::new();
-        for object in self.objects.registered_values() {
+        for (_, object) in self.objects.awake() {
             if object.loose.is_none() || object.drawable_hidden
                 || object.slow_death.as_ref().is_some_and(|d| d.begin_frame == frame)
             {

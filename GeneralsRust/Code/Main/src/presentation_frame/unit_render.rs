@@ -100,13 +100,14 @@ fn authored_projectile_clip_subobject_visibility(
 pub(crate) enum FrozenObjectPose {
     Topple(glam::Mat4),
     Tumble(glam::Mat4),
+    Wreck(glam::Mat4),
     Projectile(glam::Mat4),
 }
 
 impl FrozenObjectPose {
     pub(crate) fn matrix(self) -> glam::Mat4 {
         match self {
-            Self::Topple(matrix) | Self::Tumble(matrix) | Self::Projectile(matrix) => matrix,
+            Self::Topple(matrix) | Self::Tumble(matrix) | Self::Wreck(matrix) | Self::Projectile(matrix) => matrix,
         }
     }
 }
@@ -1147,12 +1148,6 @@ impl PresentationFrame {
         let owner = &mut logic.drawable_tint_envelopes;
         owner.retain(|id| id & 0x8000_0000 == 0 && objects.lookup(&ObjectId(id)).is_some());
         self.freeze_drawable_status_tints(owner);
-        // Fire leaves a hull black. Paint and markings are gone.
-        for ro in &mut self.objects {
-            if logic.objects.lookup(&ro.id).is_some_and(|o| o.loose.is_some() && o.is_kind_of(KindOf::Hulk)) {
-                for (tint, soot) in ro.status_tint.iter_mut().zip([0.20, 0.215, 0.225]) { *tint -= soot; }
-            }
-        }
     }
 
     /// Sample client tint once after all object/authority overlays are complete.
@@ -1175,6 +1170,13 @@ impl PresentationFrame {
                 ro.weapon_bonus_frenzy,
                 matches!(ro.object_type, PresentationObjectType::Infantry),
             );
+            if !self.object_poses.is_empty()
+                && matches!(self.object_poses.get(&ro.id), Some(FrozenObjectPose::Wreck(_)))
+            {
+                for (tint, soot) in ro.status_tint.iter_mut().zip([0.20, 0.215, 0.225]) {
+                    *tint -= soot;
+                }
+            }
         }
     }
 }

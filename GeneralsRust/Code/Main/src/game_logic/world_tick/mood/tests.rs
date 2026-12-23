@@ -372,6 +372,9 @@ mod common_target_parity {
         world.objects.schedule_mood_scan(id, 31);
         world.settle_ground_units();
         assert!(world.objects.is_resting(&id));
+        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.integrate_owned_physics_motion_with_effects(&mut Default::default()).unwrap();
+        assert!(world.objects.is_resting(&id), "checking for loose debris woke a sentry");
         world.frame = 30;
         world.tick_mood_auto_acquire_for_test(&[id]);
         assert_eq!(world.objects[&id].next_mood_check_time, 31);
