@@ -43,6 +43,15 @@ struct MovingRoot {
 }
 
 impl MovingRoot {
+    fn between(key: InterpKey, prev: Mat4, curr: Mat4, anchor: Mat4) -> Option<Self> {
+        (prev != curr && roots_blendable(&prev, &curr)).then(|| Self {
+            key,
+            previous: prev.to_scale_rotation_translation(),
+            current: curr.to_scale_rotation_translation(),
+            current_inverse: anchor.inverse(),
+        })
+    }
+
     fn correction(&self, alpha: f32) -> Mat4 {
         let (prev_scale, prev_rotation, prev_position) = self.previous;
         let (curr_scale, curr_rotation, curr_position) = self.current;
@@ -73,11 +82,11 @@ pub(super) struct RenderInterpolation {
     /// Per-render corrections for `moving`, keyed non-identity only.
     /// Recomputed each prepare since alpha changes per render.
     corrections: FxHashMap<InterpKey, Mat4>,
-    // The retained scene stays at its collection pose while fresh fixed
-    // steps rotate through prev_roots and curr_roots.
+    // During a retained draw curr_roots stays at the collection pose.
+    // Rotate only deviations from it, including returns to the anchor.
     held: Option<(u32, std::time::Instant)>,
     moved_items: usize,
-    anchors: FxHashMap<InterpKey, Mat4>,
+    previous_displacements: FxHashMap<InterpKey, Mat4>,
     displacements: FxHashMap<InterpKey, Mat4>,
     // Only moving items need an extra matrix. Sorting can permute or drop items.
     sources: Vec<(InterpKey, Mat4)>,
@@ -122,33 +131,67 @@ impl RenderInterpolation {
         }
         // prepare() will rotate this directly into prev_roots. No intermediate
         // correction map, draw index or retained scene is needed.
+        self.held = None;
+        self.previous_displacements.clear();
+        self.displacements.clear();
         previous.project_interpolation_roots(&mut self.curr_roots);
         self.curr_frame = Some(previous.frame.0);
     }
 
     #[cfg(feature = "game_client")]
     fn advance_retained(&mut self, step: &crate::presentation_frame::render_worker::WorldStep) {
+        let Some(last) = self.curr_frame else { return };
         if !self.enabled
             || self.world_epoch != step.epoch
-            || self.curr_frame.is_none_or(|last| last >= step.frame)
+            || last >= step.frame
             || self.held.map(|(base, _)| base).or(self.curr_frame) != Some(step.base)
         {
             return;
         }
-        if self.held.is_none() {
-            self.anchors.clone_from(&self.curr_roots);
-        }
+        let gap = step.frame - last;
         self.held = Some((step.base, step.completed));
-        self.begin_snapshot(step.frame, step.epoch);
-        self.curr_roots.clone_from(&self.anchors);
+        self.curr_frame = Some(step.frame);
+        // Zero means that there is no usable predecessor across this gap.
+        self.span_ticks = if gap <= 3 { gap } else { 0 };
+        std::mem::swap(&mut self.previous_displacements, &mut self.displacements);
         self.displacements.clear();
+        self.moving.clear();
         for &(key, delta) in &step.changes {
-            if let Some(root) = self.curr_roots.get_mut(&key) {
-                *root = delta * *root;
-                self.displacements.insert(key, delta);
+            let Some(&anchor) = self.curr_roots.get(&key) else { continue };
+            self.displacements.insert(key, delta);
+            if self.span_ticks != 0 {
+                let prev = self.previous_displacements.get(&key).map_or(anchor, |d| *d * anchor);
+                self.moving.extend(MovingRoot::between(key, prev, delta * anchor, anchor));
             }
         }
-        self.rebuild_moving();
+        if self.span_ticks != 0 {
+            for (&key, &delta) in &self.previous_displacements {
+                if !self.displacements.contains_key(&key) {
+                    let anchor = self.curr_roots[&key];
+                    self.moving.extend(MovingRoot::between(key, delta * anchor, anchor, anchor));
+                }
+            }
+        }
+    }
+
+    /// Only the predecessor of the next full collection needs absolute roots.
+    /// When the full frame matches the last step, preserve its in-flight blend.
+    fn finish_retained(&mut self, same_tick: bool) {
+        let deltas = if same_tick { &self.previous_displacements } else { &self.displacements };
+        for (key, delta) in deltas {
+            if let Some(root) = self.curr_roots.get_mut(key) {
+                *root = *delta * *root;
+            }
+        }
+        if same_tick {
+            if self.span_ticks == 0 {
+                self.prev_roots.clear();
+            } else {
+                std::mem::swap(&mut self.prev_roots, &mut self.curr_roots);
+            }
+        }
+        self.previous_displacements.clear();
+        self.displacements.clear();
     }
 
     /// Refresh corrections for this render against the installed presentation
@@ -175,12 +218,12 @@ impl RenderInterpolation {
         // The full scene catches up to a pose that may already have been
         // displayed. Re-anchor it without moving the display clock backward.
         let replaced = self.held.take().is_some();
+        let same_tick = self.curr_frame == Some(id) && self.world_epoch == epoch;
         if replaced {
-            self.anchors.clear();
-            self.displacements.clear();
+            self.finish_retained(same_tick);
         }
-        if self.curr_frame != Some(id) || self.world_epoch != epoch || replaced {
-            if self.curr_frame != Some(id) || self.world_epoch != epoch {
+        if !same_tick || replaced {
+            if !same_tick {
                 self.begin_snapshot(id, epoch);
             }
             // Projection and root capture share one snapshot. The collector
@@ -223,14 +266,7 @@ impl RenderInterpolation {
             let Some(&prev) = self.prev_roots.get(&key) else {
                 continue;
             };
-            if prev != curr && roots_blendable(&prev, &curr) {
-                self.moving.push(MovingRoot {
-                    key,
-                    previous: prev.to_scale_rotation_translation(),
-                    current: curr.to_scale_rotation_translation(),
-                    current_inverse: self.anchors.get(&key).copied().unwrap_or(curr).inverse(),
-                });
-            }
+            self.moving.extend(MovingRoot::between(key, prev, curr, curr));
         }
     }
 
@@ -493,6 +529,35 @@ mod tests {
         interp.refresh_corrections();
         interp.refresh_retained(&mut items);
         assert_eq!(items[0].world_matrix, child);
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn sparse_steps_preserve_idle_roots_and_interpolate_back_to_rest() {
+        use crate::presentation_frame::render_worker::WorldStep;
+        let roots: Vec<_> = (1..=10_000).map(|id| (id, Mat4::IDENTITY)).collect();
+        let mut interp = interp_with_roots(&roots, &roots, Some(0.5));
+        let key = InterpKey::Object(ObjectId(42));
+        let delta = Mat4::from_translation(Vec3::X * 4.);
+        let mut step = WorldStep {
+            base: 2, epoch: 0, frame: 3, completed: std::time::Instant::now(), changes: Vec::new(),
+        };
+        interp.advance_retained(&step);
+        assert_eq!(interp.displacements.capacity(), 0);
+        assert_eq!(interp.previous_displacements.capacity(), 0);
+        step.frame += 1;
+        step.changes.push((key, delta));
+        interp.advance_retained(&step);
+        assert_eq!(interp.curr_roots[&key], Mat4::IDENTITY);
+        assert_eq!(interp.displacements.len(), 1);
+        step.frame += 1;
+        step.changes.clear();
+        interp.advance_retained(&step);
+        interp.refresh_corrections();
+        assert_eq!(interp.corrections[&key].w_axis.x, 2.);
+        interp.finish_retained(true);
+        assert_eq!(interp.prev_roots[&key], delta);
+        assert_eq!(interp.prev_roots.len(), roots.len());
     }
 
     #[test]
@@ -793,6 +858,48 @@ mod tests {
         interp.enabled = false;
         interp.corrections.clear();
         assert!(interp.object_correction(ObjectId(1)).is_none());
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn full_collection_preserves_the_displayed_segment_or_advances_one_step() {
+        use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
+        use crate::presentation_frame::render_worker::WorldStep;
+
+        let mut logic = GameLogic::new();
+        let mut template = ThingTemplate::new("Moving");
+        template.set_health(50.);
+        template.add_kind_of(KindOf::Infantry);
+        logic.templates.insert("Moving".into(), template);
+        let id = logic.create_object("Moving", Team::USA, Vec3::ZERO).unwrap();
+        let key = InterpKey::Object(id);
+        for (frame, expected) in [(4, 6.), (5, 10.)] {
+            let mut interp = RenderInterpolation {
+                enabled: true,
+                alpha: Some(0.5),
+                ..Default::default()
+            };
+            logic.frame = 2;
+            logic.set_fixture_object_position(id, Vec3::ZERO);
+            let base = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+            interp.prepare(Some(&base));
+            for tick in [3, 4] {
+                interp.advance_retained(&WorldStep {
+                    base: 2,
+                    epoch: interp.world_epoch,
+                    frame: tick,
+                    completed: std::time::Instant::now(),
+                    changes: vec![(key, Mat4::from_translation(Vec3::X * (tick - 2) as f32 * 4.))],
+                });
+            }
+            logic.frame = frame;
+            let pos = Vec3::X * (frame - 2) as f32 * 4.;
+            logic.set_fixture_object_position(id, pos);
+            let next = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+            interp.prepare(Some(&next));
+            let shown = interp.object_correction(id).unwrap().transform_point3(pos);
+            assert!((shown.x - expected).abs() < 0.01, "{shown:?}");
+        }
     }
 
     #[test]

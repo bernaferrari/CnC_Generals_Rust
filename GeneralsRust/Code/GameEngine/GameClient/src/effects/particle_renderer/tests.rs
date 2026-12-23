@@ -1014,76 +1014,77 @@ fn volumetric_bilateral_composite_prevents_bleed_over_foreground_occluder() {
         wgpu::TextureFormat::Depth32Float,
     )
     .unwrap();
-    let (w, h) = (64_u32, 32_u32);
-    let (color, depth) = make_test_targets(&device, w, h);
-    let color_view = color.create_view(&Default::default());
-    let depth_view = depth.create_view(&Default::default());
+    // Put a foreground silhouette across a volume texel in both grids.
+    for (w, h, split, stride) in [(64u32, 32u32, 33, 2), (3840, 2160, 1921, 3)] {
+        let (color, depth) = make_test_targets(&device, w, h);
+        let color_view = color.create_view(&Default::default());
+        let depth_view = depth.create_view(&Default::default());
 
-    // Odd occluder boundary (x = 33) forces a half-res texel (hx = 16) to
-    // straddle the foreground (z = 0.2) and background (z = 0.9) edge.
-    let split_x_ndc = (33.0 / w as f32) * 2.0 - 1.0;
-    let mut frame = make_volumetric_test_frame(&[(
-        FieldShader::Plume {
-            motion: 1.0,
-            density: 1.0,
-        },
-        ParticleShaderType::Alpha,
-        [0.0, 0.0, 0.6],
-        1.9,
-        [0.95, 0.85, 0.7],
-        0.95,
-        2,
-    )]);
+        let split_x_ndc = (split as f32 / w as f32) * 2.0 - 1.0;
+        let mut frame = make_volumetric_test_frame(&[(
+            FieldShader::Plume {
+                motion: 1.0,
+                density: 1.0,
+            },
+            ParticleShaderType::Alpha,
+            [0.0, 0.0, 0.6],
+            1.9,
+            [0.95, 0.85, 0.7],
+            0.95,
+            2,
+        )]);
 
-    // Keep the midpoint at z=0.6 but fit the entire 3D lobe between
-    // the occluder and the background. In an identity projection the near
-    // face now physically protrudes through the wall.
-    frame.uniforms.projection_matrix[2][2] = 0.25;
-    frame.uniforms.projection_matrix[3][2] = 0.45;
+        // Keep the midpoint at z=0.6 but fit the entire 3D lobe between
+        // the occluder and the background. In an identity projection the near
+        // face now physically protrudes through the wall.
+        frame.uniforms.projection_matrix[2][2] = 0.25;
+        frame.uniforms.projection_matrix[3][2] = 0.45;
 
-    let mut enc = device.create_command_encoder(&Default::default());
-    clear_color_and_split_depth(
-        &device,
-        &mut enc,
-        &color_view,
-        &depth_view,
-        wgpu::Color::BLACK,
-        Some(split_x_ndc),
-        0.2,
-        0.9,
-    );
-    renderer.render_soft_particles_clipped(
-        &mut enc,
-        &color_view,
-        &depth_view,
-        &frame,
-        [0, 0, w, h],
-        None,
-    );
-    let (_, _, pixels) = read_rgba8_texture(&device, &queue, enc, &color);
+        let mut enc = device.create_command_encoder(&Default::default());
+        clear_color_and_split_depth(
+            &device,
+            &mut enc,
+            &color_view,
+            &depth_view,
+            wgpu::Color::BLACK,
+            Some(split_x_ndc),
+            0.2,
+            0.9,
+        );
+        renderer.render_soft_particles_clipped(
+            &mut enc,
+            &color_view,
+            &depth_view,
+            &frame,
+            [0, 0, w, h],
+            None,
+        );
+        assert_eq!(renderer.stats.volumetric_size, (w.div_ceil(stride), h.div_ceil(stride)));
+        let (_, _, pixels) = read_rgba8_texture(&device, &queue, enc, &color);
 
-    // Foreground occluder (x < 33) must stay strictly free of smoke bleed.
-    for y in 0..h {
-        for x in 0..33 {
-            let idx = ((y * w + x) * 4) as usize;
-            assert_eq!(
-                &pixels[idx..idx + 3],
-                &[0, 0, 0],
-                "smoke bled onto foreground occluder at ({x}, {y}): {:?}",
-                &pixels[idx..idx + 4]
-            );
+        // Foreground occluder must stay strictly free of smoke bleed.
+        for y in 0..h {
+            for x in 0..split {
+                let idx = ((y * w + x) * 4) as usize;
+                assert_eq!(
+                    &pixels[idx..idx + 3],
+                    &[0, 0, 0],
+                    "smoke bled onto foreground occluder at ({x}, {y}): {:?}",
+                    &pixels[idx..idx + 4]
+                );
+            }
         }
+        // Background just past the edge must receive smoke clearly.
+        let mid_y = h / 2;
+        let bg_near = ((mid_y * w + split + stride - 1) * 4) as usize;
+        let bg_open = ((mid_y * w + split + 3 * stride - 1) * 4) as usize;
+        assert!(
+            pixels[bg_open] > 20 && pixels[bg_near] > 0,
+            "expected smoke on background beside edge (near {:?}, open {:?})",
+            &pixels[bg_near..bg_near + 4],
+            &pixels[bg_open..bg_open + 4]
+        );
     }
-    // Background just past the edge must receive smoke clearly.
-    let mid_y = h / 2;
-    let bg_near = ((mid_y * w + 34) * 4) as usize;
-    let bg_open = ((mid_y * w + 38) * 4) as usize;
-    assert!(
-        pixels[bg_open] > 20 && pixels[bg_near] > 0,
-        "expected smoke on background beside edge (x=34: {:?}, x=38: {:?})",
-        &pixels[bg_near..bg_near + 4],
-        &pixels[bg_open..bg_open + 4]
-    );
 }
 
 #[cfg(not(target_arch = "wasm32"))]

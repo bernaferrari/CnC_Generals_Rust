@@ -514,11 +514,11 @@ pub struct ParticleRenderStats {
     pub draw_calls: usize,
     pub gpu_memory_used: usize,
     pub render_time_ms: f64,
-    /// Whether the half-resolution volumetric pass ran this frame.
+    /// Whether the reduced-resolution volumetric pass ran this frame.
     pub volumetric_active: bool,
-    /// Dimensions of the half-res volumetric target when active, else `(0, 0)`.
+    /// Dimensions of the reduced-resolution volumetric target when active, else `(0, 0)`.
     pub volumetric_size: (u32, u32),
-    /// Particle draw calls routed into the half-res volumetric pass.
+    /// Particle draw calls routed into the reduced-resolution volumetric pass.
     pub volumetric_draws: usize,
     /// Particle draw calls rendered at full resolution.
     pub full_res_draws: usize,
@@ -646,20 +646,20 @@ impl ParticleRenderer {
         })
     }
 
-    /// Enable or disable the half-resolution volumetric pass for Enhanced
+    /// Enable or disable the reduced-resolution volumetric pass for Enhanced
     /// atmospheric particles. Defaults to `true` when `opaque_depth` is
     /// available; Classic batches always render directly at full resolution.
     pub fn set_volumetric_half_res(&mut self, enabled: bool) {
         self.volumetric.set_enabled(enabled);
     }
 
-    /// Whether the half-resolution volumetric pass is enabled.
+    /// Whether the reduced-resolution volumetric pass is enabled.
     #[must_use]
     pub fn volumetric_half_res(&self) -> bool {
         self.volumetric.is_enabled()
     }
 
-    /// Allocated half-resolution volumetric target dimensions, or `None` if no
+    /// Allocated reduced-resolution volumetric target dimensions, or `None` if no
     /// volumetric frame has been rendered yet.
     #[must_use]
     pub fn volumetric_target_size(&self) -> Option<(u32, u32)> {

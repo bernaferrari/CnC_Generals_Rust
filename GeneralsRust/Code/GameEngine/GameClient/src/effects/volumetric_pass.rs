@@ -1,11 +1,11 @@
-//! Half-resolution volumetric rendering pass for Enhanced atmospheric particles.
+//! Reduced-resolution volumetric rendering pass for Enhanced atmospheric particles.
 //!
 //! Classic frames and non-volumetric enhanced layers (sparks, grit, solid
 //! debris, tracers, point bursts, crisp impact cores) continue to render at
 //! full resolution. Expensive soft volumetric layers (`Plume`, `Column`,
 //! `Crown`, `DustFront`, `Fireball`, and `VolumeGlow`) render into a reusable
-//! `ceil(w/2) x ceil(h/2)` `Rgba16Float` premultiplied accumulation target
-//! depth-tested against a closest-depth half-res `Depth32Float` proxy, then
+//! viewport-scaled `Rgba16Float` premultiplied accumulation target
+//! depth-tested against a closest-depth reduced-res `Depth32Float` proxy, then
 //! composite back into the full-res scene via a depth-aware bilateral upsample
 //! and Beer-Lambert optical-thickness tone map (`shaders/volumetric_composite.wgsl`).
 //!
@@ -29,12 +29,19 @@ pub(super) const VOLUMETRIC_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFor
 const DEFAULT_DEPTH_EDGE_MIN: f32 = 0.015;
 const DEFAULT_DEPTH_EDGE_MAX: f32 = 0.05;
 
-/// Half-resolution ceiling dimensions `(ceil(w/2), ceil(h/2))`, clamped >= 1.
-pub(super) fn half_resolution(size: (u32, u32)) -> (u32, u32) {
-    (size.0.div_ceil(2).max(1), size.1.div_ceil(2).max(1))
+/// Soft media only. At 4K a 3x3 footprint still gives a 1280x720 light
+/// field. Keep the scale tied to the viewport, never to transient particle
+/// counts or frame time, so an explosion cannot trigger a resize or shimmer.
+fn volume_stride((w, h): (u32, u32)) -> u32 {
+    if w.min(h) >= 2160 { 3 } else { 2 }
 }
 
-/// Whether a resolved enhanced particle batch routes through the half-res
+pub(super) fn volume_resolution(size: (u32, u32)) -> (u32, u32) {
+    let stride = volume_stride(size);
+    (size.0.div_ceil(stride).max(1), size.1.div_ceil(stride).max(1))
+}
+
+/// Whether a resolved enhanced particle batch routes through the reduced-res
 /// volumetric pass. Classic batches and sharp/solid effects always stay full-res.
 pub(super) fn is_volumetric_field(shader_type: ParticleShaderType, field: FieldShader) -> bool {
     match (shader_type, field) {
@@ -50,12 +57,12 @@ pub(super) fn is_volumetric_field(shader_type: ParticleShaderType, field: FieldS
     }
 }
 
-/// Compute half-res scissor rect covering `clip` and an optional 1-texel margin
+/// Compute reduced-res scissor rect covering `clip` and an optional 1-texel margin
 /// for bilateral depth/color taps at clip boundaries.
-pub(super) fn half_res_clip(
+pub(super) fn volume_clip(
     clip: [u32; 4],
     full_size: (u32, u32),
-    half_size: (u32, u32),
+    volume_size: (u32, u32),
     margin: u32,
 ) -> Option<[u32; 4]> {
     let x0 = clip[0].min(full_size.0);
@@ -65,10 +72,11 @@ pub(super) fn half_res_clip(
     if x1 <= x0 || y1 <= y0 {
         return None;
     }
-    let hx0 = (x0 / 2).saturating_sub(margin).min(half_size.0);
-    let hy0 = (y0 / 2).saturating_sub(margin).min(half_size.1);
-    let hx1 = x1.div_ceil(2).saturating_add(margin).min(half_size.0);
-    let hy1 = y1.div_ceil(2).saturating_add(margin).min(half_size.1);
+    let stride = volume_stride(full_size);
+    let hx0 = (x0 / stride).saturating_sub(margin).min(volume_size.0);
+    let hy0 = (y0 / stride).saturating_sub(margin).min(volume_size.1);
+    let hx1 = x1.div_ceil(stride).saturating_add(margin).min(volume_size.0);
+    let hy1 = y1.div_ceil(stride).saturating_add(margin).min(volume_size.1);
     if hx1 <= hx0 || hy1 <= hy0 {
         return None;
     }
@@ -112,7 +120,7 @@ impl VolumeCoverage {
             vertical_squared: height * height,
             right: (clip * basis.x_axis.with_w(0.)).abs(),
             up: (clip * basis.y_axis.with_w(0.)).abs(),
-            // Two half-resolution texels cover the bilateral footprint,
+            // Two reduced-resolution texels cover the bilateral footprint,
             // including the depth taps beyond the final occupied texel.
             pad: 2. * SIDE as f32 / Vec2::new(half.0 as f32, half.1 as f32),
             rows: [0; 32],
@@ -243,17 +251,17 @@ pub(super) struct VolumetricParams {
 impl VolumetricParams {
     pub(super) fn new(
         full_size: (u32, u32),
-        half_size: (u32, u32),
+        volume_size: (u32, u32),
         coverage: VolumeCoverage,
     ) -> Self {
         let inverse = if coverage.shadow_count == 0 { Mat4::IDENTITY } else { coverage.clip.inverse() };
         Self {
-            sizes: [full_size.0, full_size.1, half_size.0, half_size.1],
+            sizes: [full_size.0, full_size.1, volume_size.0, volume_size.1],
             rows: coverage.rows,
             inverse_clip: inverse.to_cols_array_2d(),
             sun: coverage.sun.to_array(),
             shadows: coverage.shadows,
-            depth_edge: [DEFAULT_DEPTH_EDGE_MIN, DEFAULT_DEPTH_EDGE_MAX, 0.0, 0.0],
+            depth_edge: [DEFAULT_DEPTH_EDGE_MIN, DEFAULT_DEPTH_EDGE_MAX, volume_stride(full_size) as f32, 0.0],
         }
     }
 }
@@ -270,7 +278,7 @@ pub(super) struct VolumetricPipelines {
 
 pub(super) struct VolumetricTargets {
     pub full_size: (u32, u32),
-    pub half_size: (u32, u32),
+    pub volume_size: (u32, u32),
     pub opaque_depth_format: wgpu::TextureFormat,
     pub opaque_depth: wgpu::Texture,
     pub uniform_buffer: wgpu::Buffer,
@@ -679,7 +687,7 @@ impl VolumetricPass {
     }
 
     pub(super) fn target_size(&self) -> Option<(u32, u32)> {
-        self.targets.as_ref().map(|t| t.half_size)
+        self.targets.as_ref().map(|t| t.volume_size)
     }
 
     #[cfg(test)]
@@ -816,7 +824,7 @@ impl VolumetricPass {
         })
     }
 
-    /// Ensure half-res color/depth targets and bind groups match `opaque_depth`.
+    /// Ensure reduced-res color/depth targets and bind groups match `opaque_depth`.
     /// Steady-state same-size frames perform zero texture allocations and zero
     /// bind-group rebuilds.
     pub(super) fn ensure_targets(
@@ -886,10 +894,10 @@ impl VolumetricPass {
             return self.targets.as_ref().expect("volumetric targets present");
         }
 
-        let half_size = half_resolution(full_size);
+        let volume_size = volume_resolution(full_size);
         let extent = wgpu::Extent3d {
-            width: half_size.0,
-            height: half_size.1,
+            width: volume_size.0,
+            height: volume_size.1,
             depth_or_array_layers: 1,
         };
         let half_color = device.create_texture(&wgpu::TextureDescriptor {
@@ -932,7 +940,7 @@ impl VolumetricPass {
         }
         self.targets = Some(VolumetricTargets {
             full_size,
-            half_size,
+            volume_size,
             opaque_depth_format,
             opaque_depth: opaque_depth.clone(),
             uniform_buffer: uniform_buffer.clone(),
@@ -1064,25 +1072,35 @@ mod tests {
     }
 
     #[test]
-    fn half_resolution_uses_ceil_and_minimum_one() {
-        assert_eq!(half_resolution((3840, 2160)), (1920, 1080));
-        assert_eq!(half_resolution((1921, 1081)), (961, 541));
-        assert_eq!(half_resolution((1, 1)), (1, 1));
-        assert_eq!(half_resolution((0, 0)), (1, 1));
+    fn volume_resolution_uses_ceil_and_minimum_one() {
+        assert_eq!(volume_resolution((3840, 2160)), (1280, 720));
+        assert_eq!(volume_resolution((2161, 3842)), (721, 1281));
+        assert_eq!(volume_resolution((3840, 1600)), (1920, 800));
+        assert_eq!(volume_resolution((1921, 1081)), (961, 541));
+        assert_eq!(volume_resolution((1, 1)), (1, 1));
+        assert_eq!(volume_resolution((0, 0)), (1, 1));
     }
 
     #[test]
-    fn half_res_clip_clamps_and_pads_margin() {
+    fn volume_clip_covers_partial_footprints_and_depth_halo() {
+        let size = (3841, 2161);
+        let target = volume_resolution(size);
+        assert_eq!(volume_clip([2, 4, 2, 2], size, target, 0), Some([0, 1, 2, 1]));
+        assert_eq!(volume_clip([3840, 2160, 1, 1], size, target, 1), Some([1279, 719, 2, 2]));
+    }
+
+    #[test]
+    fn volume_clip_clamps_and_pads_margin() {
         assert_eq!(
-            half_res_clip([10, 12, 100, 80], (256, 256), (128, 128), 0),
+            volume_clip([10, 12, 100, 80], (256, 256), (128, 128), 0),
             Some([5, 6, 50, 40])
         );
         assert_eq!(
-            half_res_clip([1, 1, 10, 10], (65, 33), (33, 17), 1),
+            volume_clip([1, 1, 10, 10], (65, 33), (33, 17), 1),
             Some([0, 0, 7, 7])
         );
-        assert_eq!(half_res_clip([300, 0, 10, 10], (256, 256), (128, 128), 0), None);
-        assert_eq!(half_res_clip([0, 0, 0, 10], (256, 256), (128, 128), 0), None);
+        assert_eq!(volume_clip([300, 0, 10, 10], (256, 256), (128, 128), 0), None);
+        assert_eq!(volume_clip([0, 0, 0, 10], (256, 256), (128, 128), 0), None);
     }
 
     #[test]

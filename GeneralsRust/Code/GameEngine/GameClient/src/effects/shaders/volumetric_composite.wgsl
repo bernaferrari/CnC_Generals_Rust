@@ -1,4 +1,4 @@
-// Half-resolution volumetric depth downsample and depth-aware bilateral
+// Reduced-resolution volumetric depth downsample and depth-aware bilateral
 // upsample + Beer-Lambert optical thickness composite.
 //
 // Entry points share non-overlapping bindings so a single shader module backs
@@ -16,9 +16,9 @@ struct CloudShadow {
 }
 
 struct VolumetricParams {
-    // xy = full-res dimensions, zw = half-res dimensions (ceil(full / 2)).
+    // xy = full-res dimensions, zw = volume grid dimensions.
     sizes: vec4u,
-    // x = relative inverse-depth smoothstep min, y = max
+    // x = relative inverse-depth smoothstep min, y = max, z = pixel stride
     depth_edge: vec4f,
     rows: array<vec4u, 8>,
     inverse_clip: mat4x4f,
@@ -53,19 +53,29 @@ fn vs_covered(@builtin(vertex_index) index: u32, @builtin(instance_index) tile: 
     return vec4f(vec2f(p) * (2. / 32.) - 1., 0., 1.);
 }
 
-// Downsample the 2x2 full-res depth footprint to its closest depth (standard Z:
-// near = 0, far = 1). Using min depth lets the half-res volumetric pass reject
+// Downsample the full-res depth footprint to its closest depth (standard Z:
+// near = 0, far = 1). Using min depth lets the reduced-res volumetric pass reject
 // smoke occluded by foreground geometry and guarantees no mixed edge texel ever
 // stores background smoke behind a foreground silhouette.
 @fragment
 fn fs_downsample_depth(@builtin(position) pos: vec4f) -> @builtin(frag_depth) f32 {
     let max_coord = vec2i(params.sizes.xy) - vec2i(1);
-    let base = vec2i(pos.xy) * 2;
+    let stride = i32(params.depth_edge.z);
+    let base = vec2i(pos.xy) * stride;
     let d00 = textureLoad(opaque_depth, clamp(base, vec2i(0), max_coord), 0);
     let d10 = textureLoad(opaque_depth, clamp(base + vec2i(1, 0), vec2i(0), max_coord), 0);
     let d01 = textureLoad(opaque_depth, clamp(base + vec2i(0, 1), vec2i(0), max_coord), 0);
     let d11 = textureLoad(opaque_depth, clamp(base + vec2i(1, 1), vec2i(0), max_coord), 0);
-    return min(min(d00, d10), min(d01, d11));
+    let closest = min(min(d00, d10), min(d01, d11));
+    if stride == 2 { return closest; }
+    // Include the entire third row and column. A thin foreground unit
+    // anywhere in the footprint must block light from behind it.
+    let d20 = textureLoad(opaque_depth, min(base + vec2i(2, 0), max_coord), 0);
+    let d21 = textureLoad(opaque_depth, min(base + vec2i(2, 1), max_coord), 0);
+    let d02 = textureLoad(opaque_depth, min(base + vec2i(0, 2), max_coord), 0);
+    let d12 = textureLoad(opaque_depth, min(base + vec2i(1, 2), max_coord), 0);
+    let d22 = textureLoad(opaque_depth, min(base + vec2i(2, 2), max_coord), 0);
+    return min(min(closest, d22), min(min(d20, d21), min(d02, d12)));
 }
 
 struct ShadowSample {
@@ -82,7 +92,7 @@ fn vs_shadow(@builtin(vertex_index) index: u32, @builtin(instance_index) instanc
     return ShadowSample(vec4f(xy, 0., 1.), cloud.center_strength, cloud.inverse_reach);
 }
 
-// Reuse the closest opaque surface in the existing half-resolution pass.
+// Reuse the closest opaque surface in the existing reduced-resolution pass.
 // Trace from that actual receiver toward the sun. A roof above a plume
 // cannot be darkened by it, even if both occupy the same screen pixels.
 @fragment

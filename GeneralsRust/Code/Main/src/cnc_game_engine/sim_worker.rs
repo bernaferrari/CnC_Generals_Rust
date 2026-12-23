@@ -209,6 +209,8 @@ enum WorkerMsg {
 #[cfg(feature = "game_client")]
 #[derive(Default)]
 struct StepExchange {
+    deferred_draws: u32,
+    awaiting_draw: bool,
     pending: std::collections::VecDeque<crate::presentation_frame::render_worker::WorldStep>,
     spare: Vec<
         Vec<(
@@ -221,13 +223,32 @@ struct StepExchange {
 #[cfg(feature = "game_client")]
 impl StepExchange {
     fn publish(&mut self, step: crate::presentation_frame::render_worker::WorldStep) {
-        if self.pending.len() == 2 {
+        if self.pending.len() == MAX_BATCH as usize {
             self.spare.push(self.pending.pop_front().unwrap().changes);
         }
         self.pending.push_back(step);
     }
 
+    /// A full handoff replaces the anchor and shows the newest step. Let
+    /// older steps from one catch-up batch reach the renderer first. Require
+    /// progress on every poll and bound the delay even if production continues.
+    fn draw_before_handoff(&mut self) -> bool {
+        if self.awaiting_draw || self.pending.len() < 2 || self.deferred_draws >= MAX_BATCH - 1 {
+            return false;
+        }
+        self.deferred_draws += 1;
+        self.awaiting_draw = true;
+        true
+    }
+
+    fn next_draw(&mut self) -> Option<crate::presentation_frame::render_worker::WorldStep> {
+        self.awaiting_draw = false;
+        self.pending.pop_front()
+    }
+
     fn reset(&mut self) {
+        self.deferred_draws = 0;
+        self.awaiting_draw = false;
         self.spare
             .extend(self.pending.drain(..).map(|step| step.changes));
     }
@@ -859,7 +880,7 @@ impl SimWorker {
     pub(super) fn next_world_step(
         &self,
     ) -> Option<crate::presentation_frame::render_worker::WorldStep> {
-        self.steps.lock().pending.pop_front()
+        self.steps.lock().next_draw()
     }
 
     #[cfg(feature = "game_client")]
@@ -890,6 +911,12 @@ impl SimWorker {
         &mut self,
     ) -> Result<Option<SimWorkerOutcome>, String> {
         if !self.in_flight {
+            return Ok(None);
+        }
+        // Leave the wake queued and the simulation free to advance. Blocking
+        // command, save and shutdown barriers bypass this presentation policy.
+        #[cfg(feature = "game_client")]
+        if self.steps.lock().draw_before_handoff() {
             return Ok(None);
         }
         loop {
@@ -1505,7 +1532,9 @@ mod tests {
             local_player_id: 0,
             drawable_policy: policy,
             dt: generals_sim::time::LOGIC_FRAME_TIMESTEP,
-            budget: None,
+            // This fixture checks each deferred publication individually.
+            // A late OS wake may otherwise combine several ticks into one.
+            budget: Some(1),
             client_frame: start,
             gather_eligible: false,
             pending_gather_attempts: Vec::new(),
@@ -1640,21 +1669,34 @@ mod tests {
     #[test]
     fn fresh_steps_bound_backlog_and_never_count_interpolated_draws() {
         let mut worker = SimWorker::spawn().unwrap();
-        for frame in 1..=6 {
-            worker
-                .steps
-                .lock()
-                .publish(crate::presentation_frame::render_worker::WorldStep {
-                    frame,
-                    epoch: 1,
-                    base: 0,
-                    completed: Instant::now(),
-                    changes: Vec::new(),
-                });
+        let step = |frame| crate::presentation_frame::render_worker::WorldStep {
+            frame,
+            epoch: 1,
+            base: 0,
+            completed: Instant::now(),
+            changes: Vec::new(),
+        };
+        for frame in 1..=MAX_BATCH + 2 {
+            worker.steps.lock().publish(step(frame));
         }
-        assert_eq!(worker.next_world_step().unwrap().frame, 5);
-        assert_eq!(worker.next_world_step().unwrap().frame, 6);
+        // Keep the newest whole batch. A second poll without an intervening
+        // draw never delays the host again.
+        for frame in 3..MAX_BATCH + 2 {
+            assert!(worker.steps.lock().draw_before_handoff());
+            assert!(!worker.steps.lock().draw_before_handoff());
+            assert_eq!(worker.next_world_step().unwrap().frame, frame);
+        }
+        assert!(!worker.steps.lock().draw_before_handoff());
+        worker.steps.lock().publish(step(MAX_BATCH + 3));
+        assert!(!worker.steps.lock().draw_before_handoff());
+        worker.steps.lock().reset();
         assert!(worker.next_world_step().is_none());
+        worker.steps.lock().publish(step(5));
+        worker.steps.lock().publish(step(6));
+        assert!(worker.steps.lock().draw_before_handoff());
+        assert_eq!(worker.next_world_step().unwrap().frame, 5);
+        assert!(!worker.steps.lock().draw_before_handoff());
+        assert_eq!(worker.next_world_step().unwrap().frame, 6);
         for tick in [5, 5, 6, 6, 3, 6] {
             worker.record_rendered_step(1, tick);
         }
