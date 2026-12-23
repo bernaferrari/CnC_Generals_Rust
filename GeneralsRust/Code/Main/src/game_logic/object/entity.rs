@@ -48,7 +48,7 @@ pub struct Object {
     /// This state belongs to the spawned Object; it never mutates the shared
     /// GenericDebris template.
     #[serde(default)]
-    pub(crate) debris_draw: Option<visual::DebrisDrawState>,
+    pub(crate) debris_draw: Option<visual::DebrisChunk>,
 
     /// Object status
     pub status: ObjectStatus,

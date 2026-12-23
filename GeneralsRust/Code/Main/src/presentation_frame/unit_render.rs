@@ -1746,7 +1746,7 @@ End
                 fx_final: None,
                 allow_model_color_change: false,
                 shadow_type: 0,
-            });
+            }.into());
 
         let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0)
             .unwrap();

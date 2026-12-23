@@ -418,7 +418,7 @@ mod tests {
             fx_final: None,
             allow_model_color_change: false,
             shadow_type: SHADOW_DECAL,
-        });
+        }.into());
         assert!(obj.presentation_shadows_enabled());
         world.objects.insert(ObjectId(77), obj);
 

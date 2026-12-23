@@ -29,29 +29,36 @@ impl GameLogic {
         }
         let position = object.get_position();
         let goal_y = goal_y.or_else(|| object.movement.target_position.map(|position| position.y));
-        let terrain = super::super::flight_terrain::FlightTerrainView {
-            logical: Some(self.world_services.terrain().as_ref()),
-            grid: &self.pathfinding_system.grid,
-            terrain: self.terrain.as_ref(),
-        };
-        let raw = terrain.raw_ground(position, object.ground_height);
-        let highest = terrain.highest_surface(object);
-        let surface = match object.loco_behavior_z {
+        // Locomotor.cpp:2196 switches on the active controller before
+        // querying terrain. Sample at this pose, after any steering callback.
+        let terrain = super::super::movement_support::movement_terrain(
+            &self.world_services,
+            &self.pathfinding_system.grid,
+            self.terrain.as_ref(),
+        );
+        let raw = || terrain.raw_ground(position, object.ground_height);
+        let (surface, highest) = match object.loco_behavior_z {
+            LocomotorBehaviorZ::NoZMotiveForce => return Ok(true),
+            LocomotorBehaviorZ::FixedAbsoluteHeight | LocomotorBehaviorZ::AbsoluteHeight => (0., 0.),
+            LocomotorBehaviorZ::SmoothRelativeToHighestLayer => (0., terrain.highest_surface(object)),
             LocomotorBehaviorZ::RelativeToGroundAndBuildings => {
-                self.ground_or_structure_height_at(position, raw)
+                (self.ground_or_structure_height_at(position, raw()), 0.)
             }
             LocomotorBehaviorZ::SeaLevel => {
-                if self.is_underwater_at(position) {
-                    self.water_surface_at(position).unwrap_or(raw)
+                let level = if self.is_underwater_at(position) {
+                    self.water_surface_at(position).unwrap_or_else(raw)
                 } else {
                     self.pathfinding_system.grid.layer_height_clipped(
                         position,
                         object.pathfind_layer,
-                        raw,
+                        raw(),
                     )
-                }
+                };
+                (level, 0.)
             }
-            _ => self.surface_ht_at(position).unwrap_or(raw),
+            LocomotorBehaviorZ::FixedSurfaceRelativeHeight | LocomotorBehaviorZ::SurfaceRelativeHeight => {
+                (self.surface_ht_at(position).unwrap_or_else(raw), 0.)
+            }
         };
         let trigger_position = lock_or_recover(&self.host_trigger_world)
             .object_integer_position(id.0);
@@ -129,7 +136,6 @@ impl GameLogic {
         id: ObjectId,
         dt: f32,
         frame: u32,
-        surface_y: f32,
         travel_pass: &mut super::super::motion_sweep::TravelPass,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
@@ -177,10 +183,11 @@ impl GameLogic {
             return true;
         }
         if object.loco_appearance != LocomotorAppearance::Thrust {
+            // Only Thrust consumes a surface during appearance maintenance.
             object.loco_maintain_appearance_with_effects(
                 dt,
                 frame,
-                surface_y,
+                0.,
                 &mut effects.reborrow_for_world(
                     &mut self.partition_manager,
                     &self.host_trigger_world,
@@ -193,6 +200,12 @@ impl GameLogic {
         let Some(goal) = object.maintain_pos else {
             return true;
         };
+        let surface_y = super::super::movement_support::movement_terrain(
+            &self.world_services,
+            &self.pathfinding_system.grid,
+            self.terrain.as_ref(),
+        )
+        .surface_at(object.get_position(), object.ground_height);
         let speed = object.min_speed;
         let braking = object.is_braking;
         self.move_owned_thrust_with_effects(id, goal, 0., speed, frame, braking, surface_y, effects)

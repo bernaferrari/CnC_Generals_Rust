@@ -374,9 +374,21 @@ Object ParticleProbe
     End
   End
 End
+Object OtherParticleProbe
+  Draw = W3DModelDraw ParticleDraw
+    DefaultConditionState
+      Model = DefaultProbe
+    End
+    ConditionState = MOVING
+      Model = OtherProbe
+      ParticleSysBone = turret OtherParticles
+    End
+  End
+End
 "#, "particle_probe.ini").unwrap();
     let definition = parser.get_definition("ParticleProbe").unwrap();
     let draws = definition.compile_particle_draws();
+    let mut selections = super::ParticleSelections::default();
     assert_eq!(draws.len(), 1);
 
     let ignored = model_condition_bit("DAMAGED");
@@ -392,13 +404,27 @@ End
         (attacking, "AttackParticles"),
         (attacking | moving, "MovingParticles"),
     ] {
-        let selected = definition.particle_sys_bones_for_compiled_draws(&draws, bits, |_, _| false);
+        let selected = definition.particle_sys_bones_for_compiled_draws(&draws, &mut selections, bits, |_, _| false);
         assert!(selected.iter().any(|(_, system)| system == expected));
         assert_eq!(selected, definition.particle_sys_bones_for_conditions(bits));
         assert_eq!(
-            definition.particle_sys_bones_for_compiled_draws(&draws, bits, |tag, transition| transition && tag == "ParticleDraw"),
+            definition.particle_sys_bones_for_compiled_draws(&draws, &mut selections, bits, |tag, transition| transition && tag == "ParticleDraw"),
             definition.particle_sys_bones_for_unowned_draws(bits, |tag, transition| transition && tag == "ParticleDraw"),
         );
+    }
+
+    // Same module number and flags, different state indices. Exercise eviction
+    // in both directions and make sure a hit still consults the current owner.
+    let other = parser.get_definition("OtherParticleProbe").unwrap();
+    let other_draws = other.compile_particle_draws();
+    for (object, compiled) in [(definition, &draws), (other, &other_draws), (definition, &draws)] {
+        assert_eq!(
+            object.particle_sys_bones_for_compiled_draws(compiled, &mut selections, moving, |_, _| false),
+            object.particle_sys_bones_for_conditions(moving),
+        );
+        assert!(object.particle_sys_bones_for_compiled_draws(
+            compiled, &mut selections, moving, |_, _| true,
+        ).is_empty());
     }
 }
 

@@ -773,8 +773,7 @@ impl GameLogic {
             // A thrown chunk answers with its own material: metal clangs back
             // up, masonry keeps the authored bounce.
             if let Some(chunk) = o.debris_draw.as_ref()
-                && let Some(material) =
-                    generals_sim::material::Material::classify_debris(&chunk.model_name)
+                && let Some(material) = chunk.material
             {
                 rebound *= material.body_rebound();
             }

@@ -156,18 +156,11 @@ impl GameLogic {
             return true;
         }
         // Idle aircraft maintain their pose once, after releasing the mutable object.
-        let surface_y = movement_terrain(
-            &self.world_services,
-            &self.pathfinding_system.grid,
-            self.terrain.as_ref(),
-        )
-        .surface_at(obj.get_position(), obj.ground_height);
 
         self.maintain_owned_locomotor_appearance_with_effects(
             id,
             goal.dt,
             goal.pose_frame,
-            surface_y,
             travel_pass,
             effects,
         ) && self.objects.contains_key(&id)

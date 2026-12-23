@@ -33,7 +33,7 @@ fn chunk_rebound(rules: MotionRules, material: Material, model: Option<&str>) ->
         fx_final: None,
         allow_model_color_change: false,
         shadow_type: 0,
-    });
+    }.into());
     world.add_object(body);
     world.tick_shock_stun_all();
     let body = &world.objects[&BODY];
@@ -87,7 +87,7 @@ fn skid(rules: MotionRules, material: Material, model: &str) -> f32 {
         fx_final: None,
         allow_model_color_change: false,
         shadow_type: 0,
-    });
+    }.into());
     world.add_object(body);
     for _ in 0..15 {
         world.tick_physics_collisions_all();
@@ -137,4 +137,27 @@ fn enhanced_soft_ground_swallows_the_bounce_sound() {
     assert!(clangs(MotionRules::Enhanced, Material::Stone));
     assert!(!clangs(MotionRules::Enhanced, Material::Mud));
     assert!(!clangs(MotionRules::Enhanced, Material::Snow));
+}
+
+
+#[test]
+fn debris_material_is_derived_once_and_never_written_to_the_save() {
+    use crate::game_logic::object::visual::{DebrisChunk, DebrisDrawState};
+    assert!(std::mem::size_of::<Option<DebrisChunk>>() < std::mem::size_of::<DebrisDrawState>());
+    for (name, material) in [("AVTank", Some(Material::Metal)), ("ABBrick", Some(Material::Concrete)), ("X01", None)] {
+        let state = DebrisDrawState {
+            model_name: name.into(),
+            anim_initial: "Start".into(),
+            anim_flying: String::new(),
+            anim_final: String::new(),
+            fx_final: None,
+            allow_model_color_change: false,
+            shadow_type: 0,
+        };
+        let bytes = serde_json::to_vec(&state).unwrap();
+        let chunk: DebrisChunk = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(chunk.material, material);
+        assert_eq!(*chunk, state);
+        assert_eq!(serde_json::to_vec(&chunk).unwrap(), bytes);
+    }
 }

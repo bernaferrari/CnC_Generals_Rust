@@ -523,7 +523,7 @@ impl SnapshotBuilder {
             object.partition_threat_value = threat;
         }
         object.native_lifecycle = snapshot.lifecycle.native_lifecycle.clone();
-        object.debris_draw = snapshot.debris_draw.clone();
+        object.debris_draw = snapshot.debris_draw.clone().map(Into::into);
         object.initial_transport_payload_created = snapshot.lifecycle.initial_transport_payload_created;
         object.bind_physics_rules(
             game_logic.physics_definitions.effective,

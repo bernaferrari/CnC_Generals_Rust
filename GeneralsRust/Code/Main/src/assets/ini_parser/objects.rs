@@ -10,6 +10,36 @@ pub(crate) struct CompiledParticleDraw {
     has_transition: bool,
 }
 
+/// Soldiers with the same Draw definition frequently query the same few
+/// states. Cache only the immutable INI decision for this pass. A hit still
+/// asks the individual drawable who owns its emitters.
+#[derive(Default)]
+pub(crate) struct ParticleSelections<'a> {
+    entries: [Option<(&'a CompiledParticleDraw, u128, Option<usize>)>; 32],
+}
+
+impl<'a> ParticleSelections<'a> {
+    fn select(&mut self, draw: &'a CompiledParticleDraw, bits: u128) -> Option<usize> {
+        let query = bits & draw.relevant_conditions;
+        if query == 0 {
+            return draw.default_state;
+        }
+        // Mix high and low flags. Hash collisions only evict a previous
+        // answer. Both the borrowed definition and all flags must match.
+        let flags = query as u64 ^ (query >> 64) as u64;
+        let hash = flags.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 59;
+        let slot = &mut self.entries[(hash as usize ^ draw.module_index) & 31];
+        if let Some((previous, key, state)) = *slot
+            && std::ptr::eq(previous, draw) && key == query
+        {
+            return state;
+        }
+        let state = draw.select(query);
+        *slot = Some((draw, query, state));
+        state
+    }
+}
+
 /// Higher is better. Never replace an equal score, preserving authored ties.
 #[inline]
 fn condition_score(query: u128, mask: u128) -> (u32, std::cmp::Reverse<u32>) {
@@ -17,11 +47,7 @@ fn condition_score(query: u128, mask: u128) -> (u32, std::cmp::Reverse<u32>) {
 }
 
 impl CompiledParticleDraw {
-    fn select(&self, conditions: u128) -> Option<usize> {
-        let query = conditions & self.relevant_conditions;
-        if query == 0 {
-            return self.default_state;
-        }
+    fn select(&self, query: u128) -> Option<usize> {
         // Compilation has already validated every token, so an exact
         // match can finish immediately, even in a module with aliases.
         let mut best = None;
@@ -735,9 +761,10 @@ impl ObjectDefinition {
             .collect()
     }
 
-    pub(crate) fn particle_sys_bones_for_compiled_draws(
+    pub(crate) fn particle_sys_bones_for_compiled_draws<'a>(
         &self,
-        draws: &[CompiledParticleDraw],
+        draws: &'a [CompiledParticleDraw],
+        selections: &mut ParticleSelections<'a>,
         condition_bits: u128,
         mut skip_module: impl FnMut(&str, bool) -> bool,
     ) -> std::borrow::Cow<'_, [(String, String)]> {
@@ -746,7 +773,7 @@ impl ObjectDefinition {
         // directly. Preserve module order and multiplicity for composites.
         let mut bones: Cow<'_, [(String, String)]> = Cow::Borrowed(&[]);
         for draw in draws {
-            let Some(index) = draw.select(condition_bits) else { continue };
+            let Some(index) = selections.select(draw, condition_bits) else { continue };
             let state = &self.draw_modules[draw.module_index].condition_states[index];
             let rows = &state.particle_sys_bones;
             if rows.is_empty() || draw.module_tag.as_deref()
@@ -1373,7 +1400,7 @@ mod native_render_roster_tests {
         assert_eq!(installed, [("last".to_owned(), "LastFx".to_owned())]);
         let draws = object.compile_particle_draws();
         assert_eq!(
-            object.particle_sys_bones_for_compiled_draws(&draws, 0, |tag, _| tag == "Tag").as_ref(),
+            object.particle_sys_bones_for_compiled_draws(&draws, &mut Default::default(), 0, |tag, _| tag == "Tag").as_ref(),
             [("first".to_owned(), "FirstFx".to_owned())],
             "an omitted Draw can have particles without a transition"
         );

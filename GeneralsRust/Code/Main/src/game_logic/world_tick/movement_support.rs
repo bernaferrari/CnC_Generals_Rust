@@ -10,7 +10,7 @@ use generals_sim::pathfinding::PathfindLayerEnum;
 
 // Borrow only the terrain inputs for the duration of each sample.
 // Movement callbacks can replace the actor or change the terrain.
-fn movement_terrain<'a>(
+pub(super) fn movement_terrain<'a>(
     services: &'a gamelogic::system::engine_stores::WorldServices,
     grid: &'a crate::game_logic::PathfindingGrid,
     terrain: Option<&'a crate::game_logic::terrain::TerrainData>,
@@ -118,7 +118,7 @@ impl GameLogic {
         id: ObjectId,
         obj: &Object,
         enhanced: bool,
-    ) -> Option<(f32, f32, f32, generals_sim::pathfinding::PathfindCellType, bool, f32, bool)> {
+    ) -> Option<(f32, f32, generals_sim::pathfinding::PathfindCellType, bool, f32, bool)> {
         if obj.is_kind_of(KindOf::Immobile)
             || obj
                 .artillery_barrage_transport
@@ -133,33 +133,17 @@ impl GameLogic {
             obj.loco_behavior_z,
             LocomotorBehaviorZ::SmoothRelativeToHighestLayer
         );
-        let (gy, sy, underwater) = if smooth {
+        let (gy, underwater) = if smooth {
             let ground = movement_terrain(
                 &self.world_services,
                 &self.pathfinding_system.grid,
                 self.terrain.as_ref(),
             )
             .raw_ground(pos, obj.ground_height);
-            (ground, ground, self.is_underwater_at(pos))
+            (ground, self.is_underwater_at(pos))
         } else {
-            let (land, surface, underwater) = self.terrain_surface_and_underwater_at(pos);
-            let ground = land.unwrap_or(obj.ground_height);
-            (ground, surface.unwrap_or(ground), underwater)
-        };
-        let sy = if matches!(
-            obj.loco_behavior_z,
-            LocomotorBehaviorZ::RelativeToGroundAndBuildings
-        ) {
-            self.ground_or_structure_height_at(pos, gy)
-        } else if smooth {
-            movement_terrain(
-                &self.world_services,
-                &self.pathfinding_system.grid,
-                self.terrain.as_ref(),
-            )
-            .highest_surface(obj)
-        } else {
-            sy
+            let (land, _, underwater) = self.terrain_surface_and_underwater_at(pos);
+            (land.unwrap_or(obj.ground_height), underwater)
         };
         let ahead_y = if matches!(obj.loco_appearance, LocomotorAppearance::Climber) {
             if let Some(tgt) = obj.movement.target_position {
@@ -222,7 +206,7 @@ impl GameLogic {
                     .is_some_and(|victim| victim.is_alive())
                     && !self.out_of_weapon_range_object(id, target)
             });
-        Some((gy, sy, ahead_y, cell_type, underwater, deck_drop, planted))
+        Some((gy, ahead_y, cell_type, underwater, deck_drop, planted))
     }
 
     #[cfg(test)]
@@ -253,7 +237,7 @@ impl GameLogic {
         let order = super::motion_sweep::TravelPass::traffic_order(self, object_ids, |id| *id);
         for &id in order {
             let mut outcome = MarchOutcome::default();
-            let Some((ground_y, surface_y, climber_ahead_y, cell_type, underwater, deck_drop, planted)) =
+            let Some((ground_y, climber_ahead_y, cell_type, underwater, deck_drop, planted)) =
                 (if let Some(obj) = self.objects.get(&id) {
                     if obj.transport_movement().state.is_some() {
                         self.prepare_transport_return_path(id);
@@ -355,21 +339,6 @@ impl GameLogic {
                                 None => break 'unit,
                             };
                             obj.set_face_loco_frame(self.frame);
-                            // Leftover unused `handle_behavior_z_for` via leftover
-                            // `get_surface_ht_at_pt`. Single Z — never pose-Y then double.
-                            let sy = if matches!(
-                                obj.loco_behavior_z,
-                                LocomotorBehaviorZ::SmoothRelativeToHighestLayer
-                            ) {
-                                movement_terrain(
-                                    &self.world_services,
-                                    &self.pathfinding_system.grid,
-                                    self.terrain.as_ref(),
-                                )
-                                .highest_surface(obj)
-                            } else {
-                                surface_y
-                            };
                             let face_goal_y = obj.get_position().y;
                             let z_goal = Some(face_goal_y);
                             let _ = obj;
@@ -739,15 +708,9 @@ impl GameLogic {
                                         ),
                                     );
                                     if obj.holds_air_position_when_idle() {
-                                        let surface_y = movement_terrain(
-                                            &self.world_services,
-                                            &self.pathfinding_system.grid,
-                                            self.terrain.as_ref(),
-                                        )
-                                        .surface_at(obj.get_position(), obj.ground_height);
                                         let _ = obj;
                                         if !self.maintain_owned_locomotor_appearance_with_effects(
-                                            id, dt, pose_frame, surface_y, &mut travel_pass, effects,
+                                            id, dt, pose_frame, &mut travel_pass, effects,
                                         ) {
                                             break 'unit;
                                         }
@@ -768,15 +731,9 @@ impl GameLogic {
                                     if adjusts_destination_now(obj) {
                                         obj.set_locomotor_goal_none();
                                     }
-                                    let surface_y = movement_terrain(
-                                        &self.world_services,
-                                        &self.pathfinding_system.grid,
-                                        self.terrain.as_ref(),
-                                    )
-                                    .surface_at(obj.get_position(), obj.ground_height);
                                     let _ = obj;
                                     if !self.maintain_owned_locomotor_appearance_with_effects(
-                                        id, dt, pose_frame, surface_y, &mut travel_pass, effects,
+                                        id, dt, pose_frame, &mut travel_pass, effects,
                                     ) {
                                         break 'unit;
                                     }
@@ -914,38 +871,15 @@ impl GameLogic {
                             };
                         }
                         // C++ maintainCurrentPosition: appearance, then one Z update.
-                        let surface_y = movement_terrain(
-                            &self.world_services,
-                            &self.pathfinding_system.grid,
-                            self.terrain.as_ref(),
-                        )
-                        .surface_at(obj.get_position(), obj.ground_height);
                         let _ = obj;
                         if !self.maintain_owned_locomotor_appearance_with_effects(
-                            id, dt, pose_frame, surface_y, &mut travel_pass, effects,
+                            id, dt, pose_frame, &mut travel_pass, effects,
                         ) {
                             break 'unit;
                         }
                         obj = match self.objects.get_mut(&id) {
                             Some(object) => object,
                             None => break 'unit,
-                        };
-                        let sy = if matches!(obj.loco_appearance, LocomotorAppearance::Wings) {
-                            if matches!(
-                                obj.loco_behavior_z,
-                                LocomotorBehaviorZ::SmoothRelativeToHighestLayer
-                            ) {
-                                movement_terrain(
-                                    &self.world_services,
-                                    &self.pathfinding_system.grid,
-                                    self.terrain.as_ref(),
-                                )
-                                .highest_surface(obj)
-                            } else {
-                                surface_y
-                            }
-                        } else {
-                            surface_y
                         };
                         let z_goal = obj.maintain_pos.map(|p| p.y);
                         let _ = obj;

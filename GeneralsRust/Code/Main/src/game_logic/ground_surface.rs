@@ -319,7 +319,7 @@ impl super::Object {
     ) -> f32 {
         if rules.enhanced()
             && let Some(chunk) = self.debris_draw.as_ref()
-            && let Some(body) = Material::classify_debris(&chunk.model_name)
+            && let Some(body) = chunk.material
         {
             return self.slide_drag_on(surface, body);
         }

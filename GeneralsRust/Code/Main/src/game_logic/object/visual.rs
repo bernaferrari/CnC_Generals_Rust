@@ -14,6 +14,40 @@ pub struct DebrisDrawState {
     pub shadow_type: u32,
 }
 
+/// Only debris needs the model override. Keep the cold animation strings
+/// out of every Object and the contact material next to the pointer.
+/// The model and its classification cannot change independently.
+#[derive(Debug, Clone, Serialize)]
+#[serde(transparent)]
+pub(crate) struct DebrisChunk {
+    draw: Box<DebrisDrawState>,
+    #[serde(skip)]
+    pub(crate) material: Option<generals_sim::material::Material>,
+}
+
+impl From<DebrisDrawState> for DebrisChunk {
+    fn from(state: DebrisDrawState) -> Self {
+        Self {
+            material: generals_sim::material::Material::classify_debris(&state.model_name),
+            draw: Box::new(state),
+        }
+    }
+}
+
+impl std::ops::Deref for DebrisChunk {
+    type Target = DebrisDrawState;
+
+    fn deref(&self) -> &Self::Target {
+        &self.draw
+    }
+}
+
+impl<'de> Deserialize<'de> for DebrisChunk {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        DebrisDrawState::deserialize(deserializer).map(Self::from)
+    }
+}
+
 /// Visual information structure for rendering
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ObjectVisualInfo {

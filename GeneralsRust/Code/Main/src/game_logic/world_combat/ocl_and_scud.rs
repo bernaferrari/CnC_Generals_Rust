@@ -1423,7 +1423,7 @@ impl GameLogic {
                         fx_final: generic.fx_final.clone(),
                         allow_model_color_change: generic.ok_to_change_model_color,
                         shadow_type: generic.shadow_type,
-                    });
+                    }.into());
                 }
 
                 // C++ calls setInitialHealth before processing dispositions.

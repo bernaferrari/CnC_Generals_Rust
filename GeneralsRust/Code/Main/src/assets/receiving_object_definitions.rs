@@ -168,12 +168,13 @@ impl ReceivingObjectDefinitions {
         self.current.get(name).map(|row| &row.definition)
     }
 
-    pub(crate) fn particle_sys_bones(
-        &self,
+    pub(crate) fn particle_sys_bones<'a>(
+        &'a self,
+        selections: &mut super::ParticleSelections<'a>,
         name: &str,
         condition_bits: u128,
         skip_module: impl FnMut(&str, bool) -> bool,
-    ) -> std::borrow::Cow<'_, [(String, String)]> {
+    ) -> std::borrow::Cow<'a, [(String, String)]> {
         let Some(row) = self.current.get(name) else {
             return Default::default();
         };
@@ -182,6 +183,7 @@ impl ReceivingObjectDefinitions {
         };
         row.definition.particle_sys_bones_for_compiled_draws(
             draws,
+            selections,
             condition_bits,
             skip_module,
         )

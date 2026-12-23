@@ -1442,7 +1442,6 @@ fn owned_maintain_uses_receiving_frame_before_the_single_altitude_phase() {
         id,
         1.0 / 30.0,
         frame,
-        0.0,
         &mut Default::default(),
         &mut Default::default(),
     ));

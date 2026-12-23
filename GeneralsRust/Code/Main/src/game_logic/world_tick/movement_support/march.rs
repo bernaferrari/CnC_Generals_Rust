@@ -296,38 +296,15 @@ impl GameLogic {
         if position_goal {
             obj.maintain_pos_valid = false;
         }
-        let surface_y = movement_terrain(
-            &self.world_services,
-            &self.pathfinding_system.grid,
-            self.terrain.as_ref(),
-        )
-        .surface_at(obj.get_position(), obj.ground_height);
         let _ = obj;
         if !self.maintain_owned_locomotor_appearance_with_effects(
-            id, dt, pose_frame, surface_y, travel_pass, effects,
+            id, dt, pose_frame, travel_pass, effects,
         ) {
             return Ok(false);
         }
         obj = match self.objects.get_mut(&id) {
             Some(object) => object,
             None => return Ok(false),
-        };
-        let sy = if matches!(obj.loco_appearance, LocomotorAppearance::Wings) {
-            if matches!(
-                obj.loco_behavior_z,
-                LocomotorBehaviorZ::SmoothRelativeToHighestLayer
-            ) {
-                movement_terrain(
-                    &self.world_services,
-                    &self.pathfinding_system.grid,
-                    self.terrain.as_ref(),
-                )
-                .highest_surface(obj)
-            } else {
-                surface_y
-            }
-        } else {
-            surface_y
         };
         let goal_y = if position_goal {
             Some(target_pos.y)
