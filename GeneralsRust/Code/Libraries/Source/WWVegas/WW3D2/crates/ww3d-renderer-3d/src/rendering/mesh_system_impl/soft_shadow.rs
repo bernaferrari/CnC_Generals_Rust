@@ -1,24 +1,10 @@
 //! Enhanced soft edges for the stencil shadow volumes.
 //!
-//! Classic keeps the C++ resolve exactly: one screen triangle multiplies the
-//! colour by the shadow tint wherever the stencil count is non-zero
-//! (`shadow_volume.rs`, `fs_fill`). The shading passes cannot read the
-//! stencil, so with Enhanced surface detail the counts are resolved into a
-//! full-resolution coverage mask instead, blurred at half resolution by two
-//! separable depth-aware passes and multiplied in with the same blend. Fully
-//! covered pixels away from an edge receive exactly the authored tint; only
-//! the edges change.
-//!
-//! Work per frame at W x H: the mask pass writes one R8 texel per covered
-//! pixel; the horizontal blur reads five bilinear coverage taps and five
-//! depth texels per half-resolution pixel; the vertical blur five RG16F taps;
-//! the composite one bilinear tap per pixel (discarding outside the shadow).
-//! At 1920x1080 that is ~2.1M + 5.2M + 2.6M + 2.1M = ~12M texel reads, plus
-//! one extra load/store of the scene attachments for the split pass. Measured
-//! about 0.2 ms per frame on an Apple M2 Max (`soft_resolve_cost_at_1080p`).
+//! Sample the scene's depth and stencil aspects together in the first
+//! half-resolution pass. A nonzero stencil count has the same coverage as
+//! the classic hard fill. Two depth-aware passes soften the edges before
+//! applying the authored tint. The original scene attachments are untouched.
 
-/// Full-resolution stencil coverage.
-const COVERAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 /// Half-resolution blur texel: coverage plus inverse depth for the edge stop.
 // The vertical pass consumes horizontal depth. Composite only needs R,
 // so keep all 16 coverage bits and drop the unused depth channel there.
@@ -43,7 +29,6 @@ pub(crate) fn blur_spacing(height: u32) -> f32 {
 
 struct Targets {
     size: (u32, u32),
-    coverage: wgpu::TextureView,
     horizontal: wgpu::TextureView,
     blurred: wgpu::TextureView,
     depth: wgpu::Texture,
@@ -53,7 +38,6 @@ struct Targets {
 }
 
 pub(super) struct SoftShadowResolve {
-    coverage: wgpu::RenderPipeline,
     blur_x: wgpu::RenderPipeline,
     blur_y: wgpu::RenderPipeline,
     composite: wgpu::RenderPipeline,
@@ -61,7 +45,7 @@ pub(super) struct SoftShadowResolve {
     source_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     params: wgpu::Buffer,
-    last_params: Option<[f32; 8]>,
+    last_params: Option<[f32; 12]>,
     composite_rect: [u32; 4],
     viewport: [u32; 4],
     targets: Option<Targets>,
@@ -81,6 +65,14 @@ impl SoftShadowResolve {
             ty,
             count: None,
         };
+        let params_entry = entry(
+            3,
+            wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+        );
         let source_entries = [
             entry(
                 1,
@@ -94,24 +86,23 @@ impl SoftShadowResolve {
                 2,
                 wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             ),
-            entry(
-                3,
-                wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-            ),
+            params_entry,
         ];
-        let mut depth_entries = vec![entry(
-            0,
-            wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Depth,
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-        )];
-        depth_entries.extend(source_entries);
+        let sampled = |binding, sample_type| {
+            entry(
+                binding,
+                wgpu::BindingType::Texture {
+                    sample_type,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+            )
+        };
+        let depth_entries = [
+            sampled(0, wgpu::TextureSampleType::Depth),
+            sampled(4, wgpu::TextureSampleType::Uint),
+            params_entry,
+        ];
         let depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("soft_shadow_depth_and_source"),
             entries: &depth_entries,
@@ -127,7 +118,6 @@ impl SoftShadowResolve {
                 immediate_size: 0,
             })
         };
-        let empty_layout = layout(&[]);
         let depth_pipeline_layout = layout(&[Some(&depth_layout)]);
         let source_pipeline_layout = layout(&[Some(&source_layout)]);
         let pipeline = |entry: &str,
@@ -161,37 +151,20 @@ impl SoftShadowResolve {
                 cache: None,
             })
         };
-        // Never writes depth or stencil, so the mask pass can load both read-only.
-        let stencil = |compare| {
-            let face = wgpu::StencilFaceState {
-                compare,
-                fail_op: wgpu::StencilOperation::Keep,
-                depth_fail_op: wgpu::StencilOperation::Keep,
-                pass_op: wgpu::StencilOperation::Keep,
-            };
-            Some(wgpu::DepthStencilState {
-                format: depth_format,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: wgpu::StencilState {
-                    front: face,
-                    back: face,
-                    read_mask: 0xff,
-                    write_mask: 0,
-                },
-                bias: Default::default(),
-            })
-        };
-        // Same stencil test as the hard fill (`count != 0`).
-        let coverage = pipeline(
-            "shadowed",
-            &empty_layout,
-            COVERAGE_FORMAT,
+        let blur_x = pipeline(
+            "blur_x",
+            &depth_pipeline_layout,
+            HORIZONTAL_FORMAT,
             None,
-            stencil(wgpu::CompareFunction::NotEqual),
+            None,
         );
-        let blur_x = pipeline("blur_x", &depth_pipeline_layout, HORIZONTAL_FORMAT, None, None);
-        let blur_y = pipeline("blur_y", &source_pipeline_layout, COVERAGE_RESULT, None, None);
+        let blur_y = pipeline(
+            "blur_y",
+            &source_pipeline_layout,
+            COVERAGE_RESULT,
+            None,
+            None,
+        );
         // The hard fill's blend; the scene pass's depth/stencil is ignored.
         let multiply = wgpu::BlendState {
             color: wgpu::BlendComponent {
@@ -206,7 +179,13 @@ impl SoftShadowResolve {
             &source_pipeline_layout,
             color_format,
             Some(multiply),
-            stencil(wgpu::CompareFunction::Always),
+            Some(wgpu::DepthStencilState {
+                format: depth_format,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: wgpu::StencilState::default(),
+                bias: Default::default(),
+            }),
         );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("soft_shadow_sampler"),
@@ -216,12 +195,11 @@ impl SoftShadowResolve {
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("soft_shadow_params"),
-            size: 32,
+            size: 48,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         Self {
-            coverage,
             blur_x,
             blur_y,
             composite,
@@ -236,18 +214,17 @@ impl SoftShadowResolve {
         }
     }
 
-    fn depth_group(
-        &self,
-        device: &wgpu::Device,
-        texture: &wgpu::Texture,
-        coverage: &wgpu::TextureView,
-    ) -> wgpu::BindGroup {
+    fn depth_group(&self, device: &wgpu::Device, texture: &wgpu::Texture) -> wgpu::BindGroup {
         let depth_only = texture.create_view(&wgpu::TextureViewDescriptor {
             aspect: wgpu::TextureAspect::DepthOnly,
             ..Default::default()
         });
+        let stencil = texture.create_view(&wgpu::TextureViewDescriptor {
+            aspect: wgpu::TextureAspect::StencilOnly,
+            ..Default::default()
+        });
         device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("soft_shadow_depth_and_coverage"),
+            label: Some("soft_shadow_depth_and_stencil"),
             layout: &self.depth_layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -255,12 +232,8 @@ impl SoftShadowResolve {
                     resource: wgpu::BindingResource::TextureView(&depth_only),
                 },
                 wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(coverage),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&stencil),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
@@ -275,7 +248,7 @@ impl SoftShadowResolve {
         if let Some(t) = self.targets.as_ref().filter(|t| t.size == size) {
             // A same-size swapchain rebuild can replace depth independently.
             if &t.depth != depth {
-                let group = self.depth_group(device, depth, &t.coverage);
+                let group = self.depth_group(device, depth);
                 if let Some(targets) = self.targets.as_mut() {
                     targets.depth = depth.clone();
                     targets.blur_x = group;
@@ -303,16 +276,14 @@ impl SoftShadowResolve {
                 .create_view(&Default::default())
         };
         let half = (size.0.div_ceil(2), size.1.div_ceil(2));
-        let coverage = make("soft_shadow_coverage", size, COVERAGE_FORMAT);
         let horizontal = make("soft_shadow_blur_x", half, HORIZONTAL_FORMAT);
         let blurred = make("soft_shadow_blur_y", half, COVERAGE_RESULT);
         self.targets = Some(Targets {
             size,
             depth: depth.clone(),
-            blur_x: self.depth_group(device, depth, &coverage),
+            blur_x: self.depth_group(device, depth),
             blur_y: self.source_group(device, &horizontal),
             composite: self.source_group(device, &blurred),
-            coverage,
             horizontal,
             blurred,
         });
@@ -339,9 +310,7 @@ impl SoftShadowResolve {
         })
     }
 
-    /// Resolve the stencil counts into the blurred mask. Records three passes
-    /// on `encoder`; the scene pass must be closed. `depth` is the scene
-    /// depth/stencil attachment (loaded read-only by the coverage pass).
+    /// Read both aspects of the closed scene pass, then filter at half size.
     pub(super) fn record_mask(
         &mut self,
         device: &wgpu::Device,
@@ -356,7 +325,11 @@ impl SoftShadowResolve {
         let texture = depth.texture();
         let size = (texture.width(), texture.height());
         self.ensure_targets(device, texture);
-        let mut data = [0f32; 8];
+        let mut data = [0f32; 12];
+        // Preserve the zero border of the tactical viewport and any scissor
+        // around the caster set, even when the stencil outside it is nonzero.
+        let [x, y, w, h] = resolve_rect(coverage, viewport, size, 1, 2);
+        data[8..].copy_from_slice(&[x, y, x + w, y + h].map(|v| v as f32));
         data[..4].copy_from_slice(&shadow_color);
         data[4] = blur_spacing(size.1);
         if self.last_params != Some(data) {
@@ -383,25 +356,6 @@ impl SoftShadowResolve {
                 },
             })
         };
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("soft_shadow_coverage"),
-                color_attachments: &[attach(&targets.coverage)],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: None,
-                    stencil_ops: None,
-                }),
-                timestamp_writes: timing.timestamps("coverage"),
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_stencil_reference(0);
-            let [x, y, w, h] = scissor(1, 2);
-            pass.set_scissor_rect(x, y, w, h);
-            pass.set_pipeline(&self.coverage);
-            pass.draw(0..3, 0..1);
-        }
         for (label, pipeline, group, target, pad) in [
             (
                 "soft_shadow_blur_x",
@@ -460,7 +414,11 @@ fn resolve_rect(
     pad: u32,
 ) -> [u32; 4] {
     let axis = |start: u32, length: u32, full: u32, a: f32, b: f32| {
-        let (begin, end) = if scale == 1 { (start, start + length) } else { (0, full) };
+        let (begin, end) = if scale == 1 {
+            (start, start + length)
+        } else {
+            (0, full)
+        };
         // Viewport origin and width were independently rounded down. Add
         // two full pixels before conversion to cover both fractional parts.
         let lo = start + (a * length as f32) as u32;
@@ -481,9 +439,18 @@ mod tests {
     #[test]
     fn resolve_rect_respects_tactical_view_and_odd_target_sizes() {
         let view = [101, 33, 701, 403];
-        assert_eq!(resolve_rect([0., 0., 1., 1.], view, (901, 505), 1, 12), view);
-        assert_eq!(resolve_rect([0., 0., 1., 1.], view, (901, 505), 2, 6), [44, 10, 364, 215]);
-        assert_eq!(resolve_rect([0.5, 0.5, 1., 1.], view, (901, 505), 1, 2), [449, 232, 353, 204]);
+        assert_eq!(
+            resolve_rect([0., 0., 1., 1.], view, (901, 505), 1, 12),
+            view
+        );
+        assert_eq!(
+            resolve_rect([0., 0., 1., 1.], view, (901, 505), 2, 6),
+            [44, 10, 364, 215]
+        );
+        assert_eq!(
+            resolve_rect([0.5, 0.5, 1., 1.], view, (901, 505), 1, 2),
+            [449, 232, 353, 204]
+        );
     }
 
     #[test]
@@ -497,7 +464,7 @@ mod tests {
         )
         .validate(&module)
         .expect("soft shadow shader validates");
-        for entry in ["triangle", "shadowed", "blur_x", "blur_y", "composite"] {
+        for entry in ["triangle", "blur_x", "blur_y", "composite"] {
             assert!(
                 module.entry_points.iter().any(|e| e.name == entry),
                 "{entry}"
@@ -738,7 +705,7 @@ fn fs() -> @location(0) vec4f { return vec4f(0.0); }
             }
         }
 
-        /// Scene pass (stencil quad), mask + blurs, reopened scene pass
+        /// Scene pass (stencil quad), two blurs, reopened scene pass
         /// (composite), the same order `record_mesh_flush` uses.
         fn record(&mut self, encoder: &mut wgpu::CommandEncoder, lit_depth: f32, first: bool) {
             let (color_view, depth_view) = (&self.color_view, &self.depth_view);
@@ -854,9 +821,27 @@ fn fs() -> @location(0) vec4f { return vec4f(0.0); }
         assert_eq!(t.blur_y, y);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    #[ignore = "requires a native GPU adapter"]
+    fn odd_sized_resolve_excludes_stencil_outside_the_current_bounds() {
+        let mut gpu = Harness::new((127, 31));
+        let shade = (SHADOW_TINT * 255.0).round() as u8;
+        let full = gpu.middle_row(0.5);
+        assert_eq!(full[8], shade);
+        gpu.rect = [0.25, 0., 0.38, 1.];
+        let clipped = gpu.middle_row(0.5);
+        assert_eq!(clipped[8], 255);
+        assert_eq!(clipped[39], shade);
+        assert_eq!(clipped[61], 255);
+        assert!(clipped[28] > shade && clipped[28] < 255, "{clipped:?}");
+        gpu.rect = [0., 0., 1., 1.];
+        assert_eq!(gpu.middle_row(0.5), full);
+    }
+
     const SHADOW_TINT: f32 = 160.0 / 255.0;
 
-    /// Cost of the soft resolve at 1920x1080: coverage, two half-res blurs
+    /// Cost of the soft resolve at 1920x1080: two half-res blurs
     /// and the reopened scene pass with the composite. Wall clock of one
     /// large submission, minus an empty submission (pass timestamps bracketing
     /// the batch were unreliable on Metal).

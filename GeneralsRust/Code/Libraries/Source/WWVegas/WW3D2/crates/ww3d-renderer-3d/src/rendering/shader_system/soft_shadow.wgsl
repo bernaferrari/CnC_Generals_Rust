@@ -1,15 +1,13 @@
 // Enhanced soft edges for the stencil shadow volumes.
 //
-// Classic multiplies the colour by the shadow tint wherever the stencil count
-// is non-zero. Shading cannot read the stencil, so Enhanced resolves it into
-// a full-resolution coverage mask, blurs it at half resolution with two
-// separable depth-aware passes (R = coverage, G = inverse depth) and applies
-// the same multiply with mix(1, tint, mask). Fully covered pixels away from
-// an edge get exactly the tint.
+// Sample the two aspects of the scene attachment directly. The horizontal
+// filter averages the same nonzero stencil samples as a bilinear mask.
 struct Params {
     color: vec4f, // shadow tint
     blur: vec4f,  // x = tap spacing in half-resolution pixels
+    rect: vec4f, // inclusive minimum, exclusive maximum in full pixels
 };
+@group(0) @binding(4) var stencil: texture_2d<u32>;
 @group(0) @binding(0) var depth: texture_depth_2d;
 @group(0) @binding(1) var source: texture_2d<f32>;
 @group(0) @binding(2) var linear_sampler: sampler;
@@ -21,10 +19,17 @@ fn triangle(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
     return vec4f(xy[i],0,1);
 }
 
-// Drawn with the stencil test "count != 0" over a cleared target.
-@fragment
-fn shadowed() -> @location(0) vec4f {
-    return vec4f(1.0);
+// Each tap straddles two rows. Clamp to the attachment first, then
+// treat samples outside the caster rectangle as unshadowed.
+fn column(x: i32, y: vec2i, width: i32) -> f32 {
+    let col = clamp(x, 0, width - 1);
+    let rect = vec4i(params.rect);
+    if col < rect.x || col >= rect.z { return 0.; }
+    let visible = (y >= vec2i(rect.y)) & (y < vec2i(rect.w));
+    let counts = vec2u(textureLoad(stencil, vec2i(col, y.x), 0).r,
+                       textureLoad(stencil, vec2i(col, y.y), 0).r);
+    let coverage = select(vec2f(0.), vec2f(0.5), visible & (counts != vec2u(0)));
+    return coverage.x + coverage.y;
 }
 
 // Relative inverse-depth difference equals the relative view-depth
@@ -45,18 +50,16 @@ fn inverse_depth(full: vec2f) -> f32 {
 // pixel covers a 2x2 block; bilinear reads at the block corner average it.
 @fragment
 fn blur_x(@builtin(position) p: vec4f) -> @location(0) vec4f {
-    let full = vec2f(textureDimensions(source));
+    let full = vec2i(textureDimensions(stencil));
     let at = 2.0 * p.xy;
     let center_depth = inverse_depth(at - 0.5);
     let d = 2.0 * params.blur.x;
-    // Uniform coverage stays uniform under every depth weighting. Read the
-    // cheap R8 taps first so empty tiles need just one full-resolution depth
-    // lookup. Keep the original sample coordinates and edge accumulation order.
-    let center = textureSampleLevel(source, linear_sampler, at / full, 0.0).r;
+    let rows = min(vec2i(i32(at.y) - 1, i32(at.y)), vec2i(full.y - 1));
+    let center = 0.5 * (column(i32(at.x) - 1, rows, full.x) + column(i32(at.x), rows, full.x));
     let x = floor(vec4f(at.x) + vec4f(-OFFSETS[0], OFFSETS[0], -OFFSETS[1], OFFSETS[1]) * d) + 0.5;
     var taps: vec4f;
     for (var i = 0; i < 4; i++) {
-        taps[i] = textureSampleLevel(source, linear_sampler, vec2f(x[i], at.y) / full, 0.0).r;
+        taps[i] = column(i32(x[i]), rows, full.x);
     }
     if all(taps == vec4f(center)) { return vec4f(center, center_depth, 0., 0.); }
     var sum = center * CENTER;
