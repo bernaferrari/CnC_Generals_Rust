@@ -126,7 +126,7 @@ impl W3DTreeBuffer {
                 }
 
                 let shape = crown_shape(&self.stand.trees[cur_tree]);
-                let push_aside = self.stand.trees[cur_tree].push_aside;
+                let push_aside = self.stand.trees[cur_tree].parted();
                 let sway_type = self.stand.trees[cur_tree].sway_type as f32;
 
                 for i in 0..num_vertex {
@@ -313,7 +313,7 @@ impl W3DTreeBuffer {
                 continue;
             }
             // Uploading an observed pose does not dirty the following draw.
-            let darkening = 1.0 - tree_type.data.darkening * tree.push_aside;
+            let darkening = 1.0 - tree_type.data.darkening * tree.parted();
             let shape = crown_shape(tree);
             let dynamic_vertices = self.cpu_vertices[first_vertex..end_vertex]
                 .iter_mut()
@@ -403,11 +403,21 @@ impl TreeStand {
         if topple_speed < data.minimum_topple_speed {
             topple_speed = data.minimum_topple_speed;
         }
-        let direction = topple_direction.normalize_or_zero();
+        let mut direction = topple_direction.normalize_or_zero();
+        let enhanced = self.simulation_frame.is_some();
+        if enhanced {
+            // No two root plates are alike. Neighbours never fall in step.
+            let at = self.trees[index].location;
+            let lean = (at.x * 0.731 + at.y * 1.913).sin();
+            direction = Vec2::from_angle(0.21 * lean).rotate(direction.truncate()).extend(direction.z);
+        }
         self.trees[index].topple_direction = direction;
         self.trees[index].angular_accumulation = 0.0;
         self.trees[index].angular_velocity = topple_speed * data.initial_velocity_percent;
         self.trees[index].angular_acceleration = topple_speed * data.initial_accel_percent;
+        if enhanced && data.do_topple {
+            self.trees[index].angular_velocity = generals_sim::body::column::sever(topple_speed);
+        }
         self.casters.pose_changed(self.trees[index].visible);
         self.trees[index].topple_state = W3DToppleState::Falling;
         self.motion_trees.insert(index);

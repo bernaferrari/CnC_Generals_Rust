@@ -307,6 +307,15 @@ impl TreeStand {
         y_index * PARTITION_WIDTH_HEIGHT as i32 + x_index
     }
 
+    /// Every force on a standing tree arrives here.
+    fn load_column(&mut self, index: usize, strain: Vec2) {
+        let tree = &mut self.trees[index];
+        let height = tree.height();
+        generals_sim::body::column::load(tree.bend, &mut tree.bend_rate, strain, height);
+        self.motion_trees.insert(index);
+        self.any_push_changed = true;
+    }
+
     pub fn push_aside_tree(
         &mut self,
         drawable_id: u32,
@@ -337,6 +346,12 @@ impl TreeStand {
                 tree.push_aside_sin = -pusher_direction.x;
             }
             self.any_push_changed = true;
+            if self.simulation_frame.is_some() {
+                // The hull parts the branches. They swing back behind it.
+                let aside = Vec2::new(tree.push_aside_cos, tree.push_aside_sin);
+                self.load_column(index, aside * 0.95);
+                return;
+            }
             let tree_type = tree.tree_type as usize;
             let outward = self.tree_types[tree_type]
                 .data
@@ -587,17 +602,7 @@ impl TreeStand {
                 }
                 CrownLoad::Bend(bend) => bend,
             };
-            if tree.push_aside_delta == 0. {
-                let tree = &mut this.trees[index];
-                // Wind bends the tip at most a fifth of the trunk height.
-                let bend = bend.clamp_length_max(1.) * 0.2;
-                tree.push_aside_source = u32::MAX;
-                tree.push_aside_cos = bend.x;
-                tree.push_aside_sin = bend.y;
-                tree.push_aside_delta = 1. / data.frames_to_move_outward.max(3) as f32;
-                this.motion_trees.insert(index);
-                this.any_push_changed = true;
-            }
+            this.load_column(index, bend);
         });
         branches
     }

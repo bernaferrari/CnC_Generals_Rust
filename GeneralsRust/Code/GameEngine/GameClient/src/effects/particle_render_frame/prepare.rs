@@ -186,6 +186,7 @@ impl ParticleRenderFrame {
             scatter: Default::default(),
             heat_smudges: Vec::new(),
             gas: None,
+            bursts: Vec::new(),
         };
         for system in systems {
             let info = system.info();
@@ -261,6 +262,7 @@ impl ParticleRenderFrame {
             scatter: Default::default(),
             heat_smudges: Vec::new(),
             gas: None,
+            bursts: Vec::new(),
         };
         for system in systems {
             frame.collect_system_particles_with_smudge_manager(
@@ -755,6 +757,7 @@ impl ParticleRenderFrame {
             self.batches.push(PreparedParticleBatch {
                 heat: HeatSource::from_system(system),
                 plume_base: matches!(field, FieldShader::Plume { .. }).then(|| system.position().z),
+                burst: burst::replaces(system),
                 emits_heat: matches!(template.artwork_shader, FieldShader::Combustion { .. }),
                 impact,
                 shader_type: info.shader_type,

@@ -1,0 +1,401 @@
+//! How anything gives way when it is pushed. One gravity, one push, two
+//! kinds of body: a *column* is held at its foot (trees, poles, masts) and a
+//! *loose* body is held by nothing (soldiers, hulls, turrets, wreckage).
+//! Size and material decide the response, so a shrub whips and an oak creaks
+//! without either having its own code. Pure functions on the 30 Hz clock.
+use glam::{Quat, Vec2, Vec3};
+
+const HZ: f32 = crate::time::LOGIC_HZ as f32;
+const TICK: f32 = 1. / HZ;
+
+/// World gravity in units per second squared, the retail GameData value.
+pub const GRAVITY: f32 = 64.;
+
+/// A column that has come to rest lies just clear of the ground plane.
+pub const LAID: f32 = std::f32::consts::FRAC_PI_2 - std::f32::consts::PI / 64.;
+
+/// Speed a blast gives a body, in units per second. `damage` is what the
+/// blast did there after distance and cover. A soldier hit by one shell flies
+/// a man's height or two, a tank barely hops, a bomb throws either.
+pub fn blast_speed(damage: f32, mass: f32) -> f32 {
+    let light = (5. / mass.max(1.)).powf(0.15);
+    (8. * damage.max(0.).powf(0.31) * light).min(loose::FASTEST)
+}
+
+pub mod column {
+    use super::*;
+
+    /// Height of a mature tree. Everything else scales from it.
+    const MATURE: f32 = 20.;
+    /// Fraction of critical damping. Living wood swings three or four times.
+    const DAMPING: f32 = 0.17;
+    /// Tip travel as a fraction of height just before the root gives way.
+    const REACH: f32 = 0.34;
+    /// Below this lean the torn fibres still carry part of the weight.
+    const FIBRES: f32 = 0.38;
+    /// The slowest a severed column can lean over, in radians per second.
+    const CREAK: f32 = 0.16;
+
+    /// Swing frequency in radians per second. Tall columns swing slowly.
+    fn frequency(height: f32) -> f32 {
+        5.4 * (MATURE / height.max(1.)).sqrt().clamp(0.6, 2.2)
+    }
+
+    /// Load the crown of a standing column. `strain` is the push with length
+    /// one at the point of failure. A steady push holds it over, a short one
+    /// leaves it swinging: both only ever raise the speed to what the push
+    /// itself could give, so a repeated load cannot pump the column.
+    pub fn load(bend: Vec2, rate: &mut Vec2, strain: Vec2, height: f32) {
+        let strain = strain.clamp_length_max(1.);
+        let Some(along) = strain.try_normalize() else { return };
+        let peak = strain.length() * REACH;
+        let left = (1. - bend.dot(along) / peak).clamp(0., 1.);
+        let wanted = peak * frequency(height) * TICK * left;
+        *rate += along * (wanted - rate.dot(along)).max(0.);
+    }
+
+    /// Swing one tick. Returns false once the column stands still again.
+    pub fn swing(bend: &mut Vec2, rate: &mut Vec2, height: f32) -> bool {
+        let w = frequency(height) * TICK;
+        // Damping is implicit so even a stiff shrub stays stable.
+        *rate = (*rate - *bend * (w * w)) / (1. + 2. * DAMPING * w);
+        *bend = (*bend + *rate).clamp_length_max(1.25 * REACH);
+        if bend.length_squared() < 4e-6 && rate.length_squared() < 4e-7 {
+            *bend = Vec2::ZERO;
+            *rate = Vec2::ZERO;
+            return false;
+        }
+        true
+    }
+
+    /// Angular speed (radians per tick) of a column whose foot just failed.
+    /// `force` is the hinge impulse, about 0.3 at failure and 1 for a warhead.
+    pub fn sever(force: f32) -> f32 {
+        (0.30 + 1.25 * force.clamp(0., 1.2)) * TICK
+    }
+
+    /// Fall one tick as a rod pivoting on its foot: 3g/2L of torque, less
+    /// what the fibres still hold, against the drag of the crown.
+    pub fn fall(angle: f32, rate: f32, height: f32) -> f32 {
+        let height = height.max(4.);
+        let speed = rate * HZ;
+        let held = 0.72 * (1. - angle / FIBRES).max(0.);
+        let torque = 1.5 * GRAVITY / height * angle.max(0.06).sin() * (1. - held);
+        let drag = 0.55 * speed * speed.abs();
+        let next = speed + (torque - drag) * TICK;
+        // Only the way down is guaranteed. A rebound is free to stall.
+        if speed >= 0. { next.max(CREAK) * TICK } else { next * TICK }
+    }
+
+    /// The crown cushions the landing. `None` once it has settled.
+    pub fn land(rate: f32) -> Option<f32> {
+        let rebound = 0.2 * rate;
+        (rebound > 0.16 * TICK).then_some(-rebound)
+    }
+
+    /// The top trails behind the foot while a falling column speeds up and
+    /// whips on past it when the trunk stops. `change` is in radians/tick.
+    pub fn whip(rate: &mut Vec2, along: Vec2, change: f32) {
+        *rate -= along * (0.55 * change);
+    }
+}
+
+/// A body held by nothing. It carries a box, so it lands on a track, a side
+/// or its roof, slides on ice, rolls down a slope and lies along the ground
+/// it stops on. Y is up. Speeds are per second.
+pub mod loose {
+    use super::*;
+    use serde::{Deserialize, Serialize};
+
+    /// Quiet ticks before a body falls asleep. Asleep it costs nothing.
+    const REST: u8 = 8;
+    /// Impacts slower than this do not bounce, so a stack of tiny hops
+    /// cannot keep a wreck awake.
+    const DEAD_FALL: f32 = 9.;
+    /// Fastest speed a push can give, below the reach of one wall sweep.
+    pub const FASTEST: f32 = 150.;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+    pub struct Loose {
+        pub velocity: Vec3,
+        /// World axis times radians per second.
+        pub spin: Vec3,
+        /// Half length, half height and half width.
+        pub half: Vec3,
+        /// Share of its fuel still burning inside.
+        #[serde(default)]
+        pub fuel: f32,
+        quiet: u8,
+    }
+
+    /// What lies under one corner of the box.
+    #[derive(Clone, Copy, Debug)]
+    pub struct Ground {
+        pub height: f32,
+        /// Sliding friction, about 0.2 on ice and 0.8 on grass.
+        pub grip: f32,
+        /// Speed kept by a bounce. Mud keeps none, concrete a third.
+        pub spring: f32,
+        /// Water surface, if any covers this point.
+        pub water: Option<f32>,
+    }
+
+    /// The hardest touch of a tick, for dust, sound and damage.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct Landing {
+        pub speed: f32,
+        pub at: Vec3,
+        pub splash: bool,
+    }
+
+    impl Loose {
+        pub fn new(half: Vec3) -> Self {
+            Self { velocity: Vec3::ZERO, spin: Vec3::ZERO, half: half.max(Vec3::splat(0.4)), fuel: 0., quiet: 0 }
+        }
+
+        pub fn asleep(&self) -> bool {
+            self.quiet >= REST
+        }
+
+        /// Take a push at `arm` from the middle of the body. The arm turns
+        /// part of it into spin, so a blast under one track flips the hull.
+        pub fn push(&mut self, velocity: Vec3, arm: Vec3) {
+            self.velocity = (self.velocity + velocity).clamp_length_max(FASTEST);
+            let reach = self.half.length_squared().max(0.1);
+            self.spin = (self.spin + arm.cross(velocity) * (1.6 / reach)).clamp_length_max(11.);
+            self.quiet = 0;
+        }
+
+        fn turn_from(&self, turn: Quat, torque: Vec3) -> Vec3 {
+            // Principal axes of a solid box, per unit of mass.
+            let h = self.half * self.half;
+            let inertia = Vec3::new(h.y + h.z, h.x + h.z, h.x + h.y) / 3.;
+            turn * ((turn.conjugate() * torque) / inertia)
+        }
+
+        /// Advance one tick. `foot` is the model origin, on the underside.
+        pub fn step(
+            &mut self, foot: &mut Vec3, turn: &mut Quat, gravity: f32, ground: impl Fn(Vec2) -> Ground,
+        ) -> Landing {
+            let mut landing = Landing::default();
+            if self.asleep() {
+                return landing;
+            }
+            let least = self.half.min_element().max(0.5);
+            let parts = (self.velocity.length() * TICK / least).ceil().clamp(1., 4.) as u32;
+            let dt = TICK / parts as f32;
+            let mut touched = 0;
+            for _ in 0..parts {
+                let mut middle = *foot + *turn * (Vec3::Y * self.half.y);
+                let under = ground(Vec2::new(middle.x, middle.z));
+                // A hull sinks through water, slowly and without tumbling.
+                let depth = under.water.map_or(0., |w| ((w - middle.y) / self.half.y + 1.).clamp(0., 1.));
+                if depth > 0.4 && self.velocity.y < -14. {
+                    landing.splash = true;
+                    landing.speed = landing.speed.max(-self.velocity.y);
+                    landing.at = middle.with_y(under.water.unwrap_or(middle.y));
+                }
+                self.velocity.y -= gravity * (1. - 0.72 * depth) * dt;
+                let drag = 0.05 + 3.2 * depth;
+                self.velocity /= 1. + drag * dt;
+                self.spin /= 1. + (0.12 + drag) * dt;
+                middle += self.velocity * dt;
+                *turn = (Quat::from_scaled_axis(self.spin * dt) * *turn).normalize();
+
+                let mut lift = 0f32;
+                let mut contacts = [(Vec3::ZERO, Vec3::Y, Ground { height: 0., grip: 0., spring: 0., water: None }, 0f32); 8];
+                let mut count = 0;
+                let floor = self.half.length() + 6.;
+                if middle.y - under.height < floor + self.velocity.y.abs() * dt {
+                    for i in 0..8 {
+                        let sign = Vec3::new(
+                            if i & 1 == 0 { 1. } else { -1. },
+                            if i & 2 == 0 { 1. } else { -1. },
+                            if i & 4 == 0 { 1. } else { -1. },
+                        );
+                        let arm = *turn * (self.half * sign);
+                        let p = middle + arm;
+                        let soil = ground(Vec2::new(p.x, p.z));
+                        let deep = soil.height - p.y;
+                        if deep <= 0. {
+                            continue;
+                        }
+                        let rise = |d: Vec2| ground(Vec2::new(p.x, p.z) + d).height - soil.height;
+                        let normal = Vec3::new(-rise(Vec2::X), 1., -rise(Vec2::Y));
+                        // A cliff face is a wall, not a ramp to be shot up.
+                        let normal = if normal.length_squared() > 26. { Vec3::Y } else { normal.normalize() };
+                        contacts[count] = (arm, normal, soil, deep);
+                        count += 1;
+                        lift = lift.max(deep * normal.y);
+                    }
+                }
+                touched = touched.max(count);
+                for pass in 0..4 {
+                    for &(arm, normal, soil, _) in &contacts[..count] {
+                        let slip = self.velocity + self.spin.cross(arm);
+                        let closing = -slip.dot(normal);
+                        if closing <= 0. {
+                            continue;
+                        }
+                        if pass == 0 && closing > landing.speed {
+                            landing.speed = closing;
+                            landing.at = middle + arm;
+                        }
+                        let give = |along: Vec3| {
+                            1. + self.turn_from(*turn, arm.cross(along)).cross(arm).dot(along)
+                        };
+                        let spring = if pass == 0 && closing > DEAD_FALL { soil.spring } else { 0. };
+                        let press = closing * (1. + spring) / give(normal);
+                        let across = slip + normal * closing;
+                        let speed = across.length();
+                        let mut kick = normal * press;
+                        if speed > 1e-4 {
+                            let along = across / speed;
+                            kick -= along * (speed / give(along)).min(press * soil.grip);
+                        }
+                        self.velocity += kick;
+                        let turned = self.turn_from(*turn, arm.cross(kick));
+                        self.spin = (self.spin + turned).clamp_length_max(14.);
+                    }
+                }
+                // Raise it out of the ground, all but a skin that keeps the
+                // corners in touch and the contact steady.
+                middle.y += (lift - 0.03).max(0.) * 0.8;
+                if count >= 3 {
+                    // Bent metal and soft ground swallow rocking.
+                    self.spin /= 1. + 5. * dt;
+                    let slow = 1. + 0.7 * dt;
+                    self.velocity.x /= slow;
+                    self.velocity.z /= slow;
+                }
+                *foot = middle - *turn * (Vec3::Y * self.half.y);
+            }
+            let still = touched >= 3 && self.velocity.length_squared() < 7. && self.spin.length_squared() < 0.09;
+            self.quiet = if still { self.quiet + 1 } else { 0 };
+            if self.asleep() {
+                self.velocity = Vec3::ZERO;
+                self.spin = Vec3::ZERO;
+            }
+            landing
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::loose::{Ground, Loose};
+    use super::*;
+
+    fn time_to_fall(force: f32, height: f32) -> f32 {
+        let (mut angle, mut rate, mut ticks) = (0., column::sever(force), 0);
+        while angle < LAID {
+            angle += rate;
+            rate = column::fall(angle, rate, height);
+            ticks += 1;
+            assert!(ticks < 300, "every severed column reaches the ground");
+        }
+        ticks as f32 / HZ
+    }
+
+    #[test]
+    fn tall_trees_fall_slowly_and_force_only_hurries_them() {
+        let oak = time_to_fall(0.3, 24.);
+        assert!((1.1..2.6).contains(&oak), "{oak}");
+        assert!(time_to_fall(0.3, 6.) < 0.8 * oak);
+        let hurled = time_to_fall(1., 24.);
+        assert!((0.6..0.85 * oak).contains(&hurled), "{hurled} {oak}");
+    }
+
+    #[test]
+    fn a_gust_leaves_a_tree_swinging_through_upright_before_it_rests() {
+        let (mut bend, mut rate) = (Vec2::ZERO, Vec2::ZERO);
+        column::load(bend, &mut rate, Vec2::X, 20.);
+        let (mut most, mut least, mut ticks) = (0f32, 0f32, 0);
+        while column::swing(&mut bend, &mut rate, 20.) {
+            most = most.max(bend.x);
+            least = least.min(bend.x);
+            ticks += 1;
+            assert!(ticks < 400);
+        }
+        assert!(most > 0.2 && least < -0.08, "{least}..{most}");
+        assert_eq!(bend, Vec2::ZERO);
+    }
+
+    #[test]
+    fn a_steady_push_holds_a_tree_over_without_pumping_it() {
+        let (mut bend, mut rate) = (Vec2::ZERO, Vec2::ZERO);
+        for _ in 0..600 {
+            column::load(bend, &mut rate, Vec2::X, 12.);
+            column::swing(&mut bend, &mut rate, 12.);
+            assert!(bend.x < 0.36);
+        }
+        assert!(bend.x > 0.1, "{bend}");
+    }
+
+    #[test]
+    fn a_landing_bounces_less_each_time() {
+        let first = column::land(2. * TICK).unwrap();
+        assert!(first < 0. && first.abs() < 0.5 * TICK);
+        assert!(column::land(0.5 * TICK).is_none());
+    }
+
+    fn soil(height: f32) -> Ground {
+        Ground { height, grip: 0.7, spring: 0.2, water: None }
+    }
+
+    fn settle(body: &mut Loose, foot: &mut Vec3, turn: &mut Quat, ground: impl Fn(Vec2) -> Ground) -> (u32, f32) {
+        let mut hardest = 0f32;
+        for tick in 0..900 {
+            hardest = hardest.max(body.step(foot, turn, GRAVITY, &ground).speed);
+            assert!(foot.is_finite() && turn.is_finite());
+            if body.asleep() {
+                return (tick, hardest);
+            }
+        }
+        panic!("still moving: {body:?} at {foot}");
+    }
+
+    const HULL: Vec3 = Vec3::new(10., 4., 6.);
+
+    #[test]
+    fn a_thrown_hull_tumbles_lands_on_a_face_and_sleeps() {
+        for (i, lift) in [18., 30., 45., 60.].into_iter().enumerate() {
+            let mut body = Loose::new(HULL);
+            body.push(Vec3::new(14., lift, 3.), Vec3::new(-4., -3., 5. - i as f32));
+            let (mut foot, mut turn) = (Vec3::Y * 0.1, Quat::IDENTITY);
+            let (ticks, hardest) = settle(&mut body, &mut foot, &mut turn, |_| soil(0.));
+            assert!(ticks < 420, "{ticks}");
+            assert!(hardest > 0.6 * lift);
+            // One face lies flat: some box axis is vertical.
+            let up = turn.conjugate() * Vec3::Y;
+            assert!(up.abs().max_element() > 0.98, "{up}");
+            assert!(foot.x > 1.);
+        }
+    }
+
+    #[test]
+    fn a_wreck_lies_along_the_slope_it_stops_on() {
+        let hill = |p: Vec2| soil(0.25 * p.x);
+        let mut body = Loose::new(HULL);
+        body.push(Vec3::Y * 12., Vec3::ZERO);
+        let (mut foot, mut turn) = (Vec3::Y * 3., Quat::IDENTITY);
+        settle(&mut body, &mut foot, &mut turn, hill);
+        let up = turn * Vec3::Y;
+        assert!((up - Vec3::new(-0.25, 1., 0.).normalize()).length() < 0.08, "{up}");
+    }
+
+    #[test]
+    fn ice_carries_a_wreck_farther_and_a_sleeper_never_drifts() {
+        let run = |grip| {
+            let mut body = Loose::new(HULL);
+            body.push(Vec3::X * 30., Vec3::ZERO);
+            let (mut foot, mut turn) = (Vec3::ZERO, Quat::IDENTITY);
+            settle(&mut body, &mut foot, &mut turn, |_| Ground { grip, ..soil(0.) });
+            let rest = foot;
+            body.step(&mut foot, &mut turn, GRAVITY, |_| soil(0.));
+            assert_eq!(rest, foot);
+            foot.x
+        };
+        assert!(run(0.15) > 1.6 * run(0.8));
+    }
+}

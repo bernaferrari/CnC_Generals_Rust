@@ -716,6 +716,12 @@ impl GameLogic {
             );
             #[cfg(not(feature = "game_client"))]
             let kill_now = prop.apply_topple(away.x, away.z, speed, options);
+            if self.motion_rules.enhanced() {
+                let height = prop.physical_profile(None, self.frame).height;
+                if let Some(fall) = prop.topple_data.as_mut() {
+                    fall.fall_as_column(height, speed);
+                }
+            }
             let handled = prop
                 .topple_data
                 .as_ref()

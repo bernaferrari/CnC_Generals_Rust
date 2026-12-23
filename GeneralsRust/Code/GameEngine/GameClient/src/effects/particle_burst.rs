@@ -1,0 +1,482 @@
+//! Every explosion, gun blast and hit in the game, as one kind of event.
+//!
+//! The authored effects describe a tank shell, a car bomb and a burning jet
+//! with dozens of unrelated sprites. All of them are fuel or propellant that
+//! burns, expands, cools, rises and thins out. So the manager notes each one
+//! once, as a place, a direction and a size, and a single set of rules draws
+//! it into the shared air. Everything is a function of age: nothing is
+//! simulated, no random stream is touched and skipped frames agree.
+use super::super::gas_volume::{GasBody, GasFrame, smooth};
+use super::*;
+use generals_particles::{EmissionVelocity, EmissionVolume, ParticleSystemInfo};
+use glam::Vec2;
+use std::f32::consts::TAU;
+
+const TICKS_PER_SECOND: f32 = 30.;
+/// Ticks until the last soot of the largest burst is gone.
+const LONGEST: u32 = 240;
+/// Bursts kept at once. The newest win.
+const MOST: usize = 48;
+/// More than this many at once are drawn with fewer bodies each.
+const CROWD: usize = 10;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BurstKind {
+    /// Fuel and explosive burning in the open.
+    Blast,
+    /// Poison thrown out by a small charge.
+    Toxic { strong: bool },
+    /// Propellant leaving a barrel or a launch tube.
+    Muzzle,
+    /// A round striking armour or flesh.
+    Hit,
+}
+
+/// One event, Z up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Burst {
+    pub kind: BurstKind,
+    pub at: Vec3,
+    /// Where the barrel points. Unused by round bursts.
+    pub along: Vec3,
+    pub size: f32,
+    pub tick: u32,
+}
+
+impl BurstKind {
+    /// What an authored emitter depicts. Mods and factions rename theirs but
+    /// keep these words.
+    pub(crate) fn of(name: &str) -> Option<Self> {
+        let name = name.to_ascii_lowercase();
+        let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
+        if has(&["muzzle", "backblast"]) || (name.contains("gattling") && name.contains("lenz")) {
+            return Some(Self::Muzzle);
+        }
+        // These are fields, solids and long events with their own rules.
+        if has(&[
+            "nuke", "neutron", "emp", "laser", "particle", "moab", "daisy", "aurora", "debris", "spray",
+            "field", "puddle", "firestorm", "napalm", "ignition", "structurecollapse", "topple", "seismic",
+            "splash", "sonic", "bonus", "mushroom", "exhaust", "avalanche", "jetlenz",
+        ]) {
+            return None;
+        }
+        if name.contains("struck") {
+            return Some(Self::Hit);
+        }
+        if !has(&["explosion", "lenzflare", "shockwave", "pillararm", "carpetbombwave"]) {
+            return None;
+        }
+        Some(if has(&["toxi", "anthrax", "bio", "chem"]) {
+            Self::Toxic { strong: has(&["gamma", "upgraded"]) }
+        } else {
+            Self::Blast
+        })
+    }
+
+    fn life(self, size: f32) -> f32 {
+        // Large clouds take longer to mix with clean air.
+        let slow = (size / 15.).sqrt().clamp(0.5, 1.8);
+        match self {
+            Self::Blast => 3.4 * slow,
+            Self::Toxic { .. } => 4.2 * slow,
+            Self::Muzzle if size < SMALL_ARMS => 0.14,
+            Self::Muzzle => 1.5 * slow,
+            Self::Hit => 1.1 * slow,
+        }
+    }
+}
+
+/// True for sprites that only exist to show a burst, including the smoke its
+/// flying sparks used to drag along.
+pub(super) fn replaces(system: &ParticleSystem) -> bool {
+    let name = system.template().name();
+    if system.is_system_forever() { return false; }
+    // Hulls burn as long as their fuel lasts, wherever they come to rest.
+    if name.eq_ignore_ascii_case("TankFire") || name.eq_ignore_ascii_case("BuggyFire") { return true; }
+    BurstKind::of(name).is_some() || system.is_burst_part() && {
+        let name = name.to_ascii_lowercase();
+        ["bombtruck", "scudmissle", "napalmexplosion"].iter().any(|w| name.contains(w))
+    }
+}
+
+/// Below this a muzzle flash is a rifle or machine gun: a flash and no cloud.
+const SMALL_ARMS: f32 = 5.;
+
+/// Radius an authored emitter covers while it is still burning.
+fn authored_size(name: &str, info: &ParticleSystemInfo) -> f32 {
+    let ticks = info.lifetime.max.clamp(1., 12.);
+    let (rate, keep) = (info.size_rate.max, info.size_rate_damping.max);
+    let grown = if keep < 0.999 { rate * (1. - keep.powf(ticks)) / (1. - keep) } else { rate * ticks };
+    let reach = info.start_size.max + grown.max(0.);
+    let name = name.to_ascii_lowercase();
+    if name.contains("wave") || name.contains("ring") {
+        0.
+    } else if name.contains("lenz") || name.contains("flare") {
+        // A glare is drawn far larger than what glares.
+        0.19 * reach
+    } else {
+        let spread = match info.emission_volume {
+            EmissionVolume::Cylinder { radius, .. } | EmissionVolume::Sphere { radius } => radius,
+            _ => 0.,
+        };
+        0.5 * (reach + spread)
+    }
+}
+
+impl Burst {
+    /// What one starting emitter adds, if it is part of a burst at all.
+    pub(crate) fn from_system(system: &ParticleSystem, tick: u32) -> Option<Self> {
+        let name = system.template().name();
+        let kind = BurstKind::of(name)?;
+        if system.is_system_forever() || system.is_burst_part() {
+            return None;
+        }
+        let frame = system.world_rotation();
+        let forward = match system.info().emission_velocity {
+            EmissionVelocity::Ortho { ref x, .. } if x.min + x.max < 0. => -1.,
+            _ => 1.,
+        };
+        let burst = Self {
+            kind,
+            at: system.position(),
+            along: (frame.x_axis * forward).try_normalize().unwrap_or(Vec3::X),
+            size: authored_size(name, system.info()).min(56.),
+            tick,
+        };
+        (burst.at.is_finite() && burst.along.is_finite()).then_some(burst)
+    }
+
+    /// One effect starts several emitters at once. They are one event.
+    pub(crate) fn remember(self, bursts: &mut Vec<Self>) {
+        bursts.retain(|b| self.tick.saturating_sub(b.tick) < LONGEST && b.tick <= self.tick + 30);
+        let near = 4. + 0.5 * self.size;
+        if let Some(same) = bursts.iter_mut().rev().find(|b| {
+            b.kind == self.kind && self.tick.abs_diff(b.tick) <= 2 && b.at.distance_squared(self.at) < near * near
+        }) {
+            if self.size > same.size {
+                same.size = self.size;
+                same.along = self.along;
+            }
+            return;
+        }
+        if bursts.len() >= MOST {
+            // Rifle flashes go first, then whatever is oldest.
+            let old = bursts.iter().position(|b| b.kind == BurstKind::Muzzle && b.size < SMALL_ARMS).unwrap_or(0);
+            bursts.remove(old);
+        }
+        bursts.push(self);
+    }
+
+    fn age(&self, tick: u32, lag: f32) -> f32 {
+        (tick as f32 - self.tick as f32 - lag) / TICKS_PER_SECOND
+    }
+
+    /// Fixed scatter in 0..1 for one part of this burst.
+    fn chance(&self, part: usize, lane: u32) -> f32 {
+        let mut h = self.at.x.to_bits() ^ self.at.y.to_bits().rotate_left(13)
+            ^ (part as u32).wrapping_mul(0x9e37_79b9) ^ lane.wrapping_mul(0x85eb_ca6b) ^ self.tick;
+        h = (h ^ (h >> 15)).wrapping_mul(0x2c1b_3c6d);
+        h = (h ^ (h >> 12)).wrapping_mul(0x297a_2d39);
+        (h ^ (h >> 15)) as f32 / u32::MAX as f32
+    }
+}
+
+/// How much of the distance has been covered when drag stops something.
+fn settle(t: f32, time: f32) -> f32 {
+    1. - (-t / time).exp()
+}
+
+struct Puffs<'a>(&'a mut GasFrame);
+
+impl Puffs<'_> {
+    #[allow(clippy::too_many_arguments)]
+    fn ball(&mut self, at: Vec3, radius: f32, height: f32, tau: f32, tint: Vec3, torn: f32, heat: f32) {
+        if tau > 0.03 {
+            self.0.bodies.push(GasBody {
+                density: tau / (radius + height),
+                tint: tint.to_array(),
+                torn: torn.min(0.92),
+                carry: 0.45,
+                heat: heat.clamp(0., 1.),
+                ..GasBody::ball(at, radius, height)
+            });
+        }
+    }
+
+    fn ring(&mut self, at: Vec3, reach: f32, radius: f32, height: f32, tau: f32, tint: Vec3) {
+        let first = self.0.bodies.len();
+        self.ball(at, radius, height, tau, tint, 0.62, 0.);
+        if let Some(body) = self.0.bodies.get_mut(first) { body.ring = reach; }
+    }
+}
+
+pub(super) fn add(
+    gas: &mut GasFrame,
+    bursts: &[Burst],
+    tick: u32,
+    lag: f32,
+    wind: Vec2,
+    pickup: &impl Fn(Vec3) -> (f32, PickupSurface),
+    transmission: &impl Fn(Vec3, Vec3) -> f32,
+) {
+    let live = bursts.iter().filter(|b| b.size >= SMALL_ARMS && b.age(tick, lag) < 1.).count();
+    let crowded = live > CROWD;
+    let wind = wind.clamp_length_max(12.).extend(0.);
+    for burst in bursts {
+        let t = burst.age(tick, lag);
+        let life = burst.kind.life(burst.size);
+        if !(0. ..life).contains(&t) || burst.size < 0.8 { continue; }
+        let mut put = Puffs(gas);
+        match burst.kind {
+            BurstKind::Muzzle => muzzle(burst, t, life, wind, pickup, &mut put),
+            BurstKind::Hit => {
+                let size = (0.42 * burst.size).max(2.);
+                let grown = size * (0.55 + 0.9 * settle(t, 0.22));
+                put.ball(
+                    burst.at + wind * (0.6 * t) + Vec3::Z * (size * (0.3 + 1.5 * settle(t, 0.8))),
+                    grown, grown, 2.3 * (1. - t / life).powi(2), Vec3::splat(0.36), 0.35 + 0.5 * t / life,
+                    1.1 * (-t / 0.07).exp(),
+                );
+            }
+            BurstKind::Blast | BurstKind::Toxic { .. } => {
+                fireball(burst, t, life, wind, crowded, pickup, transmission, &mut put)
+            }
+        }
+    }
+}
+
+/// A gun fires a jet ahead of the barrel. The gas slows at once, turns to
+/// pale smoke and drifts off. Large calibres vent to both sides, and the
+/// shock under the barrel lifts whatever is lying on the ground.
+fn muzzle(
+    burst: &Burst, t: f32, life: f32, wind: Vec3,
+    pickup: &impl Fn(Vec3) -> (f32, PickupSurface),
+    put: &mut Puffs<'_>,
+) {
+    let size = burst.size;
+    let flash = |time: f32| 1.25 * (-t / time).exp() - 0.13;
+    if size < SMALL_ARMS {
+        let long = size * 0.62;
+        put.ball(burst.at + burst.along * long, long, long * 0.8, 5. * (1. - t / life), Vec3::splat(0.4), 0.2, 1.);
+        return;
+    }
+    let reach = 1.7 * size;
+    let fade = (1. - t / life).powi(2);
+    let smoke = Vec3::new(0.62, 0.60, 0.57);
+    let drift = wind * (0.8 * t) + Vec3::Z * (0.25 * size * settle(t, 0.9));
+    // A chain of overlapping puffs makes the cone. It is already half way
+    // out on the first frame: propellant leaves faster than any picture.
+    for i in 0..7 {
+        let far = i as f32 / 6.;
+        let out = reach * far * settle(t + 0.03, 0.045) - 0.32 * size;
+        let cone = 0.13 + 0.20 * far * (1.7 - far);
+        let grown = size * (cone + (0.22 + 0.24 * far) * settle(t, 0.38));
+        put.ball(
+            burst.at + burst.along * out + drift, grown, grown * 0.92,
+            (2.0 + 4.5 * (-t / 0.10).exp()) * (1. - 0.35 * far) * fade, smoke,
+            0.18 + 0.7 * t / life, flash(0.065 - 0.02 * far),
+        );
+    }
+    let side = burst.along.cross(Vec3::Z).normalize_or_zero();
+    if size >= 9. {
+        for way in [-1., 1.] {
+            let out = (side * way * 0.8 - burst.along * 0.18) * (0.62 * size * settle(t, 0.05));
+            let grown = size * (0.12 + 0.20 * settle(t, 0.4));
+            put.ball(burst.at + out + drift, grown, grown, 1.9 * fade, smoke, 0.4 + 0.5 * t / life, flash(0.05));
+        }
+    }
+    let under = burst.at + burst.along * (0.5 * reach);
+    let (floor, surface) = pickup(under);
+    let height = under.z - floor;
+    let near = 1. - smooth(0.9 * size, 2.2 * size, height);
+    if near > 0.05 {
+        let ground = super::nuclear::Ground::of(surface);
+        // One flat rolling ring, pushed out by the shock.
+        let grown = size * (0.24 + 0.30 * settle(t, 0.5));
+        put.ring(
+            under.with_z(floor + grown * 0.25) + wind * (0.5 * t), size * (0.25 + 0.95 * settle(t, 0.20)),
+            grown, grown * 0.45, 1.7 * near * ground.ring.min(1.4) * fade * smooth(0., 0.08, t), ground.tint,
+        );
+    }
+}
+
+/// Burning fuel swells fast, breaks into rolling lobes, cools from the
+/// outside in and rises as soot until it is too thin to see.
+#[allow(clippy::too_many_arguments)]
+fn fireball(
+    burst: &Burst, t: f32, life: f32, wind: Vec3, crowded: bool,
+    pickup: &impl Fn(Vec3) -> (f32, PickupSurface),
+    transmission: &impl Fn(Vec3, Vec3) -> f32,
+    put: &mut Puffs<'_>,
+) {
+    let size = burst.size.max(4.);
+    let slow = (size / 15.).sqrt().clamp(0.6, 1.8);
+    let (floor, _) = pickup(burst.at);
+    let origin = burst.at.with_z(burst.at.z.max(floor + 0.32 * size));
+    let (soot, burn) = match burst.kind {
+        BurstKind::Toxic { strong: false } => (Vec3::new(0.33, 0.52, 0.12), 0.45),
+        BurstKind::Toxic { strong: true } => (Vec3::new(0.42, 0.22, 0.55), 0.45),
+        _ => (Vec3::splat(0.12), 1.),
+    };
+    let age = t / life;
+    let swell = 0.42 + 0.58 * settle(t, 0.09 * slow);
+    let rise = Vec3::Z * (size * 1.5 * settle(t, 1.3 * slow)) + wind * (0.9 * t * age.sqrt());
+    // Soot greys as clean air mixes in.
+    let tint = soot.lerp(soot + Vec3::splat(0.22), smooth(0.2, 0.9, age));
+    let fade = (1. - smooth(0.35, 1., age)) * (1. - 0.35 * age);
+    let hot = |cool: f32| burn * (1.12 * (-t / (0.30 * slow * cool)).exp() + 0.10 * (-t / (0.9 * slow)).exp());
+    let heart = size * 0.60 * swell * (1. + 0.55 * settle(t, 1.2 * slow));
+    put.ball(origin + rise, heart, heart, 5.6 * fade, tint, 0.2 + 0.6 * settle(t, 1.1 * slow), hot(1.));
+    let lobes = if crowded { 3 } else { (4. + size / 14.) as usize };
+    for i in 0..lobes {
+        let turn = (i as f32 + 0.7 * burst.chance(i, 1)) / lobes as f32 * TAU;
+        let up = burst.chance(i, 2);
+        let way = Vec2::from_angle(turn).extend(0.15 + 0.9 * up).normalize();
+        let mut out = way * (size * (0.36 + 0.26 * burst.chance(i, 3)) * swell * swell);
+        // A wall next to the charge holds the fire on this side of it.
+        if size > 14. { out *= transmission(origin, origin + out * 1.7).clamp(0.25, 1.); }
+        let grown = size * (0.27 + 0.13 * burst.chance(i, 4)) * swell * (1. + 1.25 * settle(t, 1.2 * slow));
+        put.ball(
+            origin + out + rise * (0.62 + 0.55 * up), grown, grown, 4.4 * fade * (1. - 0.4 * age),
+            tint, 0.3 + 0.6 * settle(t, 0.8 * slow), hot(0.55 + 0.5 * up),
+        );
+    }
+    // Burning scraps leave on arcs and draw their smoke behind them.
+    let scraps = if crowded || size < 12. { 0 } else { (size / 9.) as usize };
+    for i in 0..scraps.min(5) {
+        let turn = (i as f32 + burst.chance(i, 5)) / scraps as f32 * TAU;
+        let speed = size.sqrt() * (6.5 + 4. * burst.chance(i, 6));
+        let launch = Vec2::from_angle(turn).extend(0.) * (0.75 * speed) + Vec3::Z * speed * (0.8 + 0.5 * burst.chance(i, 7));
+        for tail in 0..3 {
+            let back = 0.075 * tail as f32;
+            let when = t - back;
+            if when <= 0. { continue; }
+            let place = origin + launch * when - Vec3::Z * (32. * when * when);
+            if place.z < floor { continue; }
+            let width = size * (0.055 + 0.030 * tail as f32) + 1.2 * when;
+            put.ball(
+                place, width, width, 3.4 * (1. - smooth(0.5, 1.5, t)), Vec3::splat(0.15), 0.4,
+                burn * (1. - 0.28 * tail as f32) * (1. - smooth(0.25, 1.0, when)),
+            );
+        }
+    }
+}
+
+/// Grains of hot metal: a fan off struck armour, embers out of a fireball.
+/// A muzzle only sheds a few unburnt grains.
+pub(super) fn sparks(bursts: &[Burst], tick: u32, lag: f32, view: Mat4) -> Vec<ParticleVertex> {
+    let (right, up) = (view.row(0).truncate(), view.row(1).truncate());
+    let mut out = Vec::new();
+    for burst in bursts {
+        let t = burst.age(tick, lag);
+        let (count, speed, longest) = match burst.kind {
+            BurstKind::Hit => (9, 62., 0.42),
+            BurstKind::Blast if burst.size >= 7. => ((5. + 0.5 * burst.size) as usize, 15. * burst.size.sqrt() + 40., 0.75),
+            BurstKind::Muzzle if burst.size >= 9. => (5, 110., 0.16),
+            _ => continue,
+        };
+        // They show once they have left the flash.
+        if !(0.04..longest).contains(&t) { continue; }
+        for i in 0..count {
+            let life = longest * (0.45 + 0.55 * burst.chance(i, 11));
+            if t >= life { continue; }
+            let turn = (i as f32 + burst.chance(i, 12)) / count as f32 * TAU;
+            let away = Vec2::from_angle(turn).extend(0.25 + 1.3 * burst.chance(i, 13));
+            let way = if burst.kind == BurstKind::Muzzle { burst.along + away * 0.22 } else { away }.normalize();
+            let v = way * (speed * (0.45 + 0.75 * burst.chance(i, 14)));
+            let at = burst.at + v * t - Vec3::Z * (32. * t * t);
+            let now = v - Vec3::Z * (64. * t);
+            let cool = t / life;
+            let screen = Vec2::new(right.dot(now), -up.dot(now));
+            let trail = screen.normalize_or_zero() * (screen.length() / 70.).min(0.9);
+            out.push(ParticleVertex {
+                position: at.into(),
+                size: [1.7, 1.7],
+                color: Vec3::new(1., 0.93, 0.78).lerp(Vec3::new(1., 0.40, 0.09), cool).extend(1.).to_array(),
+                uv_rect: [trail.x, trail.y, t * 9. + 6. * burst.chance(i, 15), 1.7 * (1. - cool).powf(0.7)],
+                alpha: 1. - cool * cool,
+                billboard: 1.,
+                ..Default::default()
+            });
+        }
+    }
+    out
+}
+
+impl ParticleRenderFrame {
+    pub(super) fn push_sparks(&mut self, vertices: Vec<ParticleVertex>) {
+        if vertices.is_empty() { return; }
+        self.particles_rendered += vertices.len();
+        self.batches.push(PreparedParticleBatch {
+            heat: None,
+            impact: None,
+            plume_base: None,
+            burst: false,
+            emits_heat: false,
+            shader_type: ParticleShaderType::Additive,
+            field: FieldShader::Spark { motion: 1., density: 1. },
+            verify_artwork: false,
+            texture_name: "EXSpark01.tga".into(),
+            vertices,
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::super::gas_volume::GasLight;
+    use crate::terrain::scorch_mesh::ImpactSurface;
+
+    fn burst(kind: BurstKind, size: f32, tick: u32) -> Burst {
+        Burst { kind, at: Vec3::Z * 12., along: Vec3::X, size, tick }
+    }
+
+    fn draw(bursts: &[Burst], tick: u32) -> Vec<GasBody> {
+        let mut gas = GasFrame { light: GasLight { to_sun: Vec3::Z, time: 0., night: false }, bodies: Vec::new() };
+        add(&mut gas, bursts, tick, 0., Vec2::ZERO, &|_| (0., PickupSurface::Ground(ImpactSurface::Sand)), &|_, _| 1.);
+        gas.bodies
+    }
+
+    #[test]
+    fn authored_names_become_one_family() {
+        assert_eq!(BurstKind::of("TankMuzzleFlashFlame"), Some(BurstKind::Muzzle));
+        assert_eq!(BurstKind::of("GattlingCannonLenzflare"), Some(BurstKind::Muzzle));
+        assert_eq!(BurstKind::of("MammothTankExplosionSmoke"), Some(BurstKind::Blast));
+        assert_eq!(BurstKind::of("AnthraxGammaBombExplosion"), Some(BurstKind::Toxic { strong: true }));
+        assert_eq!(BurstKind::of("TankStruckSparks"), Some(BurstKind::Hit));
+        for own_rules in ["NukeMushroomExplosion", "TankFire", "BuggyNewExplosionDebris2", "DaisyExplosionScatter"] {
+            assert_eq!(BurstKind::of(own_rules), None, "{own_rules}");
+        }
+    }
+
+    #[test]
+    fn emitters_of_one_effect_are_one_event() {
+        let mut kept = Vec::new();
+        burst(BurstKind::Blast, 10., 5).remember(&mut kept);
+        burst(BurstKind::Blast, 20., 6).remember(&mut kept);
+        assert_eq!((kept.len(), kept[0].size, kept[0].tick), (1, 20., 5));
+        burst(BurstKind::Blast, 10., 40).remember(&mut kept);
+        assert_eq!(kept.len(), 2, "a later cook-off is its own");
+        for tick in 0..200 { burst(BurstKind::Blast, 10., 300 + 3 * tick).remember(&mut kept); }
+        assert!(kept.len() <= MOST);
+    }
+
+    #[test]
+    fn fire_cools_rises_and_clears() {
+        let one = [burst(BurstKind::Blast, 20., 0)];
+        let hottest = |tick| draw(&one, tick).iter().map(|b| b.heat).fold(0., f32::max);
+        let top = |tick| draw(&one, tick).iter().map(|b| b.center[2]).fold(0., f32::max);
+        assert!(hottest(1) > 0.9 && hottest(30) < 0.35);
+        assert!(top(60) > top(4));
+        assert!(draw(&one, 200).is_empty());
+    }
+
+    #[test]
+    fn a_gun_fires_forward_and_a_rifle_leaves_no_cloud() {
+        let gun = draw(&[burst(BurstKind::Muzzle, 14., 0)], 3);
+        assert!(gun.iter().any(|b| b.center[0] > 14.) && gun.iter().all(|b| b.center[0] > -14.));
+        assert!(gun.iter().any(|b| b.heat == 0. && b.center[2] < 6.), "dust under the barrel");
+        assert!(draw(&[burst(BurstKind::Muzzle, 3., 0)], 6).is_empty());
+    }
+}

@@ -203,6 +203,7 @@ impl ParticleRenderFrame {
             heat: None,
             impact: None,
             plume_base: None,
+            burst: false,
             emits_heat: false,
             shader_type: ParticleShaderType::Alpha,
             field: FieldShader::Plume { motion: 1., density: 1. },
@@ -234,6 +235,7 @@ mod tests {
             scatter: Default::default(),
             heat_smudges: Vec::new(),
             gas: None,
+            bursts: Vec::new(),
         }
     }
 

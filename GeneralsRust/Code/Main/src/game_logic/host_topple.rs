@@ -57,6 +57,10 @@ pub struct HostToppleData {
     pub options: u32,
     pub kill_when_toppled: bool,
     pub kill_when_start_toppled: bool,
+    /// Column height when the shared body rules move this fall. Zero keeps
+    /// the original constant acceleration.
+    #[serde(default)]
+    pub column_height: f32,
     /// Presentation residual: accumulated lean radians about fall axis.
     pub lean_radians: f32,
     /// C++ `ToppleUpdateModuleData::m_stumpName`.
@@ -95,6 +99,7 @@ impl Default for HostToppleData {
             kill_when_toppled: true,
             kill_when_start_toppled: false,
             lean_radians: 0.0,
+            column_height: 0.0,
             stump_name: String::new(),
             topple_fx: String::new(),
             bounce_fx: String::new(),
@@ -159,6 +164,14 @@ impl HostToppleData {
         false
     }
 
+    /// Hand a fall that has just begun to the shared body rules.
+    pub fn fall_as_column(&mut self, height: f32, force: f32) {
+        if self.state == HostToppleState::Falling && self.angular_accumulation == 0. {
+            self.column_height = height.max(1.);
+            self.angular_velocity = generals_sim::body::column::sever(force);
+        }
+    }
+
     /// Bind NatureProp ToppleUpdate peel when the object first gains the module.
     pub fn bind_authored_for_template(&mut self, template_name: &str) {
         let authored = authored_topple_for_template(template_name);
@@ -212,9 +225,18 @@ impl HostToppleData {
 
         if self.angular_accumulation >= TOPPLE_ANGULAR_LIMIT - 1e-6 && self.angular_velocity > 0.0 {
             // Hit ground: bounce or stop.
+            let landing = self.angular_velocity;
             self.angular_velocity *= -TOPPLE_BOUNCE_VELOCITY_PERCENT;
-            let no_bounce = (self.options & TOPPLE_OPTIONS_NO_BOUNCE) != 0;
-            if no_bounce || self.angular_velocity.abs() < TOPPLE_VELOCITY_BOUNCE_LIMIT {
+            let sound = self.angular_velocity.abs();
+            let mut no_bounce = (self.options & TOPPLE_OPTIONS_NO_BOUNCE) != 0;
+            if self.column_height > 0. {
+                let rebound = generals_sim::body::column::land(landing);
+                no_bounce |= rebound.is_none();
+                self.angular_velocity = rebound.unwrap_or(0.);
+            } else {
+                no_bounce |= sound < TOPPLE_VELOCITY_BOUNCE_LIMIT;
+            }
+            if no_bounce {
                 self.angular_velocity = 0.0;
                 self.state = HostToppleState::Down;
                 self.shadows_enabled = false;
@@ -222,11 +244,16 @@ impl HostToppleData {
             }
             let no_fx = (self.options & TOPPLE_OPTIONS_NO_FX) != 0;
             if !no_fx
-                && self.angular_velocity.abs() >= TOPPLE_VELOCITY_BOUNCE_SOUND_LIMIT
+                && sound >= TOPPLE_VELOCITY_BOUNCE_SOUND_LIMIT
+                    * if self.column_height > 0. { 0.4 } else { 1. }
                 && !self.bounce_fx.is_empty()
             {
                 self.pending_bounce_fx = self.bounce_fx.clone();
             }
+        } else if self.column_height > 0. {
+            self.angular_velocity = generals_sim::body::column::fall(
+                self.angular_accumulation, self.angular_velocity, self.column_height,
+            );
         } else {
             self.angular_velocity += self.angular_acceleration;
         }

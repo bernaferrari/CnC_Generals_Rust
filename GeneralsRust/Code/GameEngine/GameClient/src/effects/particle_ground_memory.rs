@@ -513,6 +513,7 @@ impl ParticleRenderFrame {
                 heat: None,
                 impact: None,
                 plume_base: None,
+                burst: false,
                 emits_heat: matches!(field, FieldShader::Flame { .. }),
                 shader_type: if matches!(field, FieldShader::Flame { .. }) {
                     ParticleShaderType::Additive
@@ -601,6 +602,7 @@ impl ParticleRenderFrame {
             heat: None,
             impact: None,
             plume_base: None,
+            burst: false,
             emits_heat: false,
             shader_type: ParticleShaderType::Alpha,
             field: FieldShader::Plume { motion: 1., density: 1. },
@@ -633,6 +635,7 @@ mod tests {
             scatter: Default::default(),
             heat_smudges: Vec::new(),
             gas: None,
+            bursts: Vec::new(),
         }
     }
 
@@ -641,6 +644,7 @@ mod tests {
             heat: None,
             impact,
             plume_base: None,
+            burst: false,
             emits_heat: false,
             shader_type: ParticleShaderType::Alpha,
             field: FieldShader::Plume { motion: 1., density: 1. },

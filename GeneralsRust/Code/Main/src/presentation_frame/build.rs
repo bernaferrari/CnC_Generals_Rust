@@ -170,7 +170,7 @@ pub(super) fn freeze_direct_object_shroud_facts_with_frame(
 ) -> PresentationDrawableShroudFacts {
     let status =
         if direct_object_uses_shroud_status(obj, local_player_id, local_team, fow_shell_bypass) {
-            frame.status(obj.id)
+            frame.object_status(obj)
         } else {
             ObjectShroudStatus::Clear
         };
@@ -208,7 +208,7 @@ pub(super) fn object_visibility(
         fow_shell_bypass,
     );
     let status = if apply_visibility || apply_drawable {
-        facts.status(obj.id)
+        facts.object_status(obj)
     } else {
         ObjectShroudStatus::Clear
     };
@@ -673,7 +673,7 @@ impl PresentationFrame {
                     fow_shell_bypass,
                 );
                 let shroud_status = if apply_visibility || apply_drawable {
-                    facts.status(obj.id)
+                    facts.object_status(obj)
                 } else {
                     ObjectShroudStatus::Clear
                 };

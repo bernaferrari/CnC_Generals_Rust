@@ -161,6 +161,10 @@ pub struct Object {
     /// tuning continuation.
     #[serde(default)]
     pub shock: generals_sim::shock::ShockPhysicsState,
+    /// Present once the shared rigid physics owns this body: a wreck, a hull
+    /// in its last seconds, or a piece of either.
+    #[serde(default)]
+    pub loose: Option<Box<generals_sim::body::loose::Loose>>,
     /// C++ LocomotorSurfaceTypeMask residual (default by KindOf).
     #[serde(default)]
     pub locomotor_surfaces: u32,

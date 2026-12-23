@@ -13,6 +13,7 @@ mod mushroom;
 #[path = "particle_ground_blast.rs"]
 mod ground_blast;
 pub use ground_blast::{BLAST_TICKS, GroundBlast};
+pub(super) use ground_blast::Ground;
 
 /// Ticks a strategic cloud stays in the air after detonation.
 pub const CLOUD_TICKS: u32 = 750;
@@ -606,10 +607,14 @@ impl ParticleRenderFrame {
         if let Some(gas) = &mut self.gas {
             mushroom::add(gas, bursts, replaced, tick, air, lag, wind, &undisturbed, &transmission);
             ground_blast::add(gas, blasts, replaced, tick, lag, wind, &undisturbed, &transmission);
+            super::burst::add(gas, &self.bursts, tick, lag, wind, &undisturbed, &transmission);
             if let Some(other) = mirror.filter(|m| m.uniforms.source_z_up != 0) {
                 other.replace_authored_clouds(bursts, replaced);
+                other.drop_burst_sprites();
                 other.reflect_gas(&gas.bodies);
             }
+            let view = Mat4::from_cols_array_2d(&self.uniforms.view_matrix);
+            self.push_sparks(super::burst::sparks(&self.bursts, tick, lag, view));
             return;
         }
         if let Some(other) = mirror.as_deref_mut() {
@@ -638,6 +643,7 @@ impl ParticleRenderFrame {
                 heat: None,
                 impact: None,
                 plume_base: None,
+                burst: false,
                 emits_heat: false,
                 // These lobes carry physical opacity, including dilution at
                 // a junction. Retail additive sprites encode that in RGB.
@@ -692,6 +698,7 @@ impl ParticleRenderFrame {
                 heat: None,
                 impact: None,
                 plume_base: None,
+                burst: false,
                 emits_heat: false,
                 verify_artwork: false,
                 shader_type,

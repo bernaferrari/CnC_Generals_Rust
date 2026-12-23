@@ -50,7 +50,7 @@ impl GroundBlast {
 }
 
 /// How one kind of ground answers a blast.
-pub(super) struct Ground {
+pub(in super::super) struct Ground {
     pub tint: Vec3,
     /// Colour of the middle, where the ground meets the fire.
     core: Vec3,
@@ -68,7 +68,7 @@ pub(super) struct Ground {
 }
 
 impl Ground {
-    pub(super) fn of(surface: PickupSurface) -> Self {
+    pub(in super::super) fn of(surface: PickupSurface) -> Self {
         let g = |tint: [f32; 3], core: [f32; 3], launch, fan, heavy, load, ring, linger, torn| Self {
             tint: tint.into(), core: core.into(), launch, fan, heavy, load, ring, linger, torn,
         };
@@ -132,7 +132,7 @@ pub(super) fn add(
             1. - smooth(0.4, 1.6, b.center.distance(blast.center) / (b.size() + size))
         }).sum();
         let share = 1. / (1. + 0.55 * shared);
-        let thin = share * (1. - t / ground.linger).powi(2) * smooth(0., 0.07, t);
+        let thin = share * (1. - t / ground.linger).powi(2) * (0.4 + 0.6 * smooth(0., 0.07, t));
         let drift = wind.clamp_length_max(12.).extend(0.) * (0.5 * t);
         let mut put = |at: Vec3, radius: f32, height: f32, tau: f32, tint: Vec3, torn: f32, heat: f32| {
             if tau > 0.03 {

@@ -239,10 +239,15 @@ impl WorldEnvironment {
             {
                 continue;
             }
+            // A hull burns along its length, whichever way up it lies.
+            let (lift, axis) = o.loose.as_deref().map_or((glam::Vec3::Y * 1.5, glam::Vec3::ZERO), |body| {
+                let turn = glam::Quat::from_mat4(&o.get_transform_matrix());
+                (turn * glam::Vec3::Y * body.half.y + glam::Vec3::Y, turn * glam::Vec3::X * (0.45 * body.half.x))
+            });
             self.attached_fires.push(AttachedFire {
-                at: o.get_position() + glam::Vec3::Y * 1.5,
-                axis: glam::Vec3::ZERO,
-                radius: o.selection_radius.clamp(2., 6.),
+                at: o.get_position() + lift,
+                axis,
+                radius: o.loose.as_deref().map_or(o.selection_radius.clamp(2., 6.), |b| (1.35 * b.half.z).clamp(4., 13.)),
                 intensity: skin.fuel.max(0.06),
             });
         }

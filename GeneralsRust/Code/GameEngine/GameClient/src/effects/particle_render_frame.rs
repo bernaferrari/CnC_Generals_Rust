@@ -20,12 +20,17 @@ pub use nuclear::{CLOUD_TICKS, GroundBlast, NuclearBurst};
 mod slide_spray;
 pub use slide_spray::{SlideSpray, SprayKind, slide_spray_puffs};
 use impact::Impact;
+#[path = "particle_burst.rs"]
+mod burst;
+pub use burst::{Burst, BurstKind};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct PreparedParticleBatch {
     heat: Option<HeatSource>,
     impact: Option<Impact>,
     plume_base: Option<f32>,
+    /// Part of an explosion, gun blast or hit the shared air can draw itself.
+    burst: bool,
     emits_heat: bool,
     pub(super) shader_type: ParticleShaderType,
     pub(super) field: FieldShader,
@@ -47,12 +52,28 @@ pub struct ParticleRenderFrame {
     heat_smudges: Vec<crate::effects::heat_haze::HeatHazeSmudge>,
     /// Soft effects draw as one lit medium instead of separate sprites.
     pub(super) gas: Option<super::gas_volume::GasFrame>,
+    bursts: Vec<Burst>,
 }
 
 impl ParticleRenderFrame {
     /// Draw this frame's smoke, dust and fire as one shared volume.
     pub fn use_gas(&mut self, light: super::gas_volume::GasLight) {
         self.gas = Some(super::gas_volume::GasFrame { light, bodies: Vec::new() });
+        self.drop_burst_sprites();
+    }
+
+    /// The shared air draws these events itself.
+    pub fn drop_burst_sprites(&mut self) {
+        self.batches.retain(|batch| !batch.burst);
+    }
+
+    pub fn has_bursts(&self) -> bool {
+        self.gas.is_some() && !self.bursts.is_empty()
+    }
+
+    pub(crate) fn with_bursts(mut self, bursts: &[Burst]) -> Self {
+        self.bursts.extend_from_slice(bursts);
+        self
     }
 
     /// Move large smoke, dust and fire sprites into the shared medium. Call

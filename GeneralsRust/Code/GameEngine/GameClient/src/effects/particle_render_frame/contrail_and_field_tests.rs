@@ -106,6 +106,7 @@ fn owned_particle_info_load_drives_emission_and_prepared_vertices() {
         scatter: Default::default(),
         heat_smudges: Vec::new(),
         gas: None,
+        bursts: Vec::new(),
     };
     // Exercise the actual CPU collector without unrelated global SMUD
     // reset/collection: this is an ordinary sprite system.

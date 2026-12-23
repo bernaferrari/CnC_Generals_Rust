@@ -695,7 +695,7 @@ impl CnCGameEngine {
                     let barriers = self.world_environment.surfaces.shelters.pressure_barriers(from, to);
                     ridge * crate::game_logic::GameLogic::wall_transmission(reach, barriers)
                 };
-                if let Some(scene) = self.last_presentation_frame.as_deref().filter(|s| s.has_airborne_effects() || !replaced.is_empty() || !blasts.is_empty()) {
+                if let Some(scene) = self.last_presentation_frame.as_deref().filter(|s| s.has_airborne_effects() || !replaced.is_empty() || !blasts.is_empty() || frame.has_bursts()) {
                     let reach = crate::game_logic::GameLogic::neutron_reach();
                     frame.add_airborne_effects(
                         scene, replaced, blasts, interpolation_alpha.map_or(0., |a| 1. - a), style == 1 || reduced_surface_motion,

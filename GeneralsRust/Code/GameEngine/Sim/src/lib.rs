@@ -18,6 +18,7 @@ pub mod angry_mob;
 pub mod armor;
 pub mod battle_plan;
 pub mod beacon;
+pub mod body;
 pub mod bridge_behavior;
 pub mod build_list;
 pub mod cave;

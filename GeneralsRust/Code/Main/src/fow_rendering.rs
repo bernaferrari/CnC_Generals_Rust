@@ -81,6 +81,23 @@ impl<'a> ObjectShroudFrame<'a> {
         }
     }
 
+    /// A wreck belongs to the ground it lies on. Once that has been seen it
+    /// stays in view under the fog, like a tree or a wall.
+    pub(crate) fn object_status(&self, object: &crate::game_logic::Object) -> ObjectShroudStatus {
+        match self.status(object.id) {
+            ObjectShroudStatus::Fogged | ObjectShroudStatus::Shrouded
+                if object.loose.is_some() && object.is_kind_of(crate::game_logic::KindOf::Hulk)
+                    && self.shroud.is_some_and(|s| {
+                        let p = object.get_position();
+                        s.is_position_explored(self.player_id, &glam::Vec3::new(p.x, p.z, 0.))
+                    }) =>
+            {
+                ObjectShroudStatus::PartialClear
+            }
+            status => status,
+        }
+    }
+
     pub(crate) fn visibility(&self, object_id: ObjectID) -> ObjectVisibility {
         if self.visibility_active() {
             ObjectVisibility::from_shroud_status(self.status(object_id))

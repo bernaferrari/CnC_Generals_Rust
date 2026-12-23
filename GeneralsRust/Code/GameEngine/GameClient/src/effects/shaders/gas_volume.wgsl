@@ -83,18 +83,28 @@ struct Sample {
     next: f32,
 };
 
-fn lobes(at: vec3f, grain: f32) -> vec2f {
+// How far a puff is too small for the common grain. A gun's breath or a
+// spark's smoke needs folds of its own size or it shows as a plain ball.
+fn tiny(size: f32) -> f32 { return 1. - smoothstep(3.5, 9., size); }
+
+fn lobes(at: vec3f, grain: f32, size: f32) -> vec2f {
     let broad = textureSampleLevel(noise_map, noise_sampler, at / 104., 0.);
     let fine = textureSampleLevel(noise_map, noise_sampler, at / 33. + broad.g * 0.10, 1.);
-    let small = fine.r * 0.66 + fine.g * 0.34;
+    var small = fine.r * 0.66 + fine.g * 0.34;
+    let less = tiny(size);
+    if less > 0. {
+        let own = textureSampleLevel(noise_map, noise_sampler, at / 12.5 + fine.g * 0.08, 0.);
+        small = mix(small, own.r * 0.72 + fine.r * 0.28, less);
+    }
     let large = broad.r * 0.58 + broad.g * 0.24 + fine.r * 0.18;
     return vec2f(smoothstep(0.20, 0.80, mix(small, large, grain)), fine.b);
 }
 
 // The same lobes from the scale that matters most, for shading only.
-fn main_lobe(at: vec3f, grain: f32) -> f32 {
+fn main_lobe(at: vec3f, grain: f32, size: f32) -> f32 {
     let big = grain > 0.5;
-    let n = textureSampleLevel(noise_map, noise_sampler, at / select(33., 104., big), 1.);
+    let own = size < 5.;
+    let n = textureSampleLevel(noise_map, noise_sampler, at / select(select(33., 12.5, own), 104., big), 1.);
     return smoothstep(0.20, 0.80, n.r * 0.64 + n.g * 0.36);
 }
 
@@ -148,7 +158,7 @@ fn sample_gas(p: vec3f, t: f32) -> Sample {
     s.sigma *= inv; s.heat *= inv; s.tint *= inv; torn *= inv; s.size *= inv; s.rise *= inv;
     let grain = smoothstep(9., 30., s.size);
     let at = p + carry / max(lead, 1e-12) - vec3f(0., 0., gas.eye.w * 4.);
-    let shape = lobes(at, grain);
+    let shape = lobes(at, grain, s.size);
     s.lobe = shape.x;
     // Bite the creases out of the smooth body. Its middle stays solid.
     let bite = (1. - s.lobe) * mix(0.70, 0.94, torn) + shape.y * torn * 0.16;
@@ -156,7 +166,7 @@ fn sample_gas(p: vec3f, t: f32) -> Sample {
     // Thin out toward the rim, so a lone lobe never pops in at full weight.
     s.density = smoothstep(0., mix(0.10, 0.40, torn), core - bite) * smoothstep(0., 0.38, core);
     if s.density > 0.003 {
-        let toward = main_lobe(at + gas.sun.xyz * mix(2.6, 7.5, grain), grain);
+        let toward = main_lobe(at + gas.sun.xyz * mix(min(2.6, 0.5 * s.size), 7.5, grain), grain, s.size);
         s.facing = smoothstep(-0.6, 0.6, s.lobe - toward);
     }
     return s;
@@ -274,7 +284,7 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
                 let mid = 0.5 * (t0 + t1);
                 let q = o + d * mid;
                 let open = max(0., 1. - dot(q, q));
-                let n = main_lobe(eye + ray * mid - vec3f(0., 0., gas.eye.w * 2.), 0.);
+                let n = main_lobe(eye + ray * mid - vec3f(0., 0., gas.eye.w * 2.), 0., min(b.shape.x, b.shape.y));
                 let tau = (1. - solid) * b.shape.z * open * (t1 - t0) * 0.67 * smoothstep(0.10, 0.85, n + 0.35 * open);
                 veil += tau;
                 veil_tint += tau * b.tint.rgb;

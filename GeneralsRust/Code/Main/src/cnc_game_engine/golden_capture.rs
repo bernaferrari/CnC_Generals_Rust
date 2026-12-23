@@ -9,7 +9,8 @@
 //! `GENERALS_GOLDEN_SURFACE=<0..3>` picks the surface preset, and
 //! `GENERALS_GOLDEN_VIEW=<x>,<z>[,<zoom>]` uncovers the map and looks there.
 //! `GENERALS_GOLDEN_STRIKES=<weapon>@<x>,<z>@<frame>[;...]` fires real weapons
-//! (`nuke` is the strategic warhead, `...FX_...` an effect list) so a capture can show a blast at any age.
+//! (`+Unit` and `-Unit` place one for the local player or an opponent first,
+//! `nuke` is the strategic warhead, `...FX_...` an effect list) so a capture can show a blast at any age.
 //! `GENERALS_GOLDEN_STATE=menu` freezes the shell map instead of a match.
 //!
 //! Logic steps are capped so the freeze lands exactly on the requested frame;
@@ -215,6 +216,20 @@ impl super::CnCGameEngine {
         for strike in due {
             let result = self.with_native_camera_effects(|world, effects| {
                 let player = world.local_player_id();
+                let staged = strike.weapon.strip_prefix('+').map(|name| (name, true))
+                    .or_else(|| strike.weapon.strip_prefix('-').map(|name| (name, false)));
+                if let Some((name, ours)) = staged {
+                    let mut at = glam::Vec3::new(strike.at[0], 0., strike.at[1]);
+                    at.y = world.terrain_ground_height_at(at).unwrap_or_default();
+                    let owner = world.get_objects().registered_values()
+                        .filter(|o| o.is_kind_of(crate::game_logic::KindOf::Structure))
+                        .filter_map(|o| o.owner_player_id)
+                        .filter(|&id| (Some(id) == player) == ours && world.get_player(id)
+                            .is_some_and(|p| p.team != crate::game_logic::Team::Neutral))
+                        .min().ok_or("no such player to own it")?;
+                    return world.create_object_for_player_with_effects(name, owner, at, None, effects)
+                        .map(|_| ()).ok_or_else(|| "the unit was not created".into());
+                }
                 let source = world
                     .get_objects()
                     .registered_values()

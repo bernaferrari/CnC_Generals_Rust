@@ -14,6 +14,7 @@ fn frame() -> ParticleRenderFrame {
         scatter: Default::default(),
         heat_smudges: Vec::new(),
         gas: None,
+        bursts: Vec::new(),
     }
 }
 

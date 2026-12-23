@@ -36,7 +36,9 @@ impl BlastContact {
         shock: Option<Vec3>,
         incoming: impl FnOnce() -> Vec3,
     ) -> Option<BlastLoad> {
-        if !crate::game_logic::atmosphere::explosive(kind) {
+        // A shell that strikes a hull also moves it, without a blast wave.
+        let shell = matches!(self, Self::Direct) && kind == DamageType::ArmorPiercing;
+        if !shell && !crate::game_logic::atmosphere::explosive(kind) {
             return None;
         }
         let (radial, weight) = match self {
@@ -97,12 +99,21 @@ impl BlastLoad {
         if !self.has_heat() || body.is_alive() || self.consume_shell(body) {
             return;
         }
-        if body.is_kind_of(KindOf::Infantry) && body.blast_response_threshold().is_some() {
-            let compression = (self.pressure - self.lateral.length()).max(0.);
-            body.throw_death_shell(
-                self.lateral.clamp_length_max(3.),
-                (self.pressure + 0.5 * compression).min(4.),
-            );
+        if body.blast_response_threshold().is_none() {
+            return;
+        }
+        let damage = self.heat * NEUTRON_PEAK_DAMAGE;
+        let speed = generals_sim::body::blast_speed(damage, body.physics_get_mass());
+        // Opposing blasts cancel sideways and leave only the way up.
+        let away = self.lateral / self.pressure.max(1e-3);
+        if body.is_kind_of(KindOf::Infantry) {
+            body.throw_death_shell(away, speed / 30.);
+        } else if body.is_kind_of(KindOf::Vehicle) && body.slow_death.is_some() {
+            let half = body.hull_box();
+            let motion = body.movement.velocity;
+            body.set_loose(half).velocity = motion.clamp_length_max(2.) * 30.;
+            body.throw_loose(away, speed);
+            body.shorten_death(damage);
         }
     }
 }
@@ -135,6 +146,20 @@ impl Object {
             && self.blast_response_threshold().is_some()
     }
 
+    /// A hull hit far harder than it can stand does not wait to burn: ammo
+    /// and fuel go with the blow. Weaker kills keep their authored fire.
+    fn shorten_death(&mut self, damage: f32) {
+        if damage < 0.55 * self.health.maximum {
+            return;
+        }
+        let Some(timer) = self.slow_death.as_mut() else { return };
+        let now = timer.begin_frame;
+        timer.destroy_at_frame = timer.destroy_at_frame.min(now + 4);
+        if let Some(native) = self.native_die_runtime.slow_death.as_mut() {
+            native.midpoint_frame = native.midpoint_frame.min(now + 2);
+        }
+    }
+
     /// Redirect the authored death fling once. SlowDeath has already converted
     /// marching speeds to distances per tick and consumed its random draws.
     /// The ordinary gravity, sweep and landing code takes over here.
@@ -142,10 +167,9 @@ impl Object {
         if self.slow_death.is_none() || self.drawable_hidden || pressure <= 0. {
             return;
         }
-        let speed = self.shock.resisted_force(lateral.with_y(pressure));
-        let lift = (2. * self.physics_gravity().abs() * speed.y * 7.).sqrt();
-        if lift > 0. {
-            self.movement.velocity = (speed * 0.72).with_y(lift);
+        let speed = self.shock.resisted_force(lateral.with_y(1.) * pressure);
+        if speed.y > 0. {
+            self.movement.velocity = (speed * 0.55).with_y(speed.y * 0.85);
             self.invalidate_velocity_magnitude();
             self.physics_motion.allow_to_fall = true;
             // A soft landing absorbs the impact. Do not inherit the generic

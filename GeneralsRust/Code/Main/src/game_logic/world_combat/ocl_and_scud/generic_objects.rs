@@ -113,6 +113,14 @@ impl GameLogic {
         if !source_matches(self) {
             return Ok(());
         }
+        // Size and motion of the hull a wreck will take over from.
+        let source_body = match actor {
+            OclActor::Object { id, .. } => self
+                .objects
+                .get(&id)
+                .map(|o| (o.hull_box(), o.loose.as_deref().copied())),
+            _ => None,
+        };
         let (source_layer, source_has_physics, source_above_terrain) = match actor {
             OclActor::Object { id, .. } => self
                 .objects
@@ -596,10 +604,26 @@ impl GameLogic {
                     } else {
                         effective_orientation
                     };
-                    object.set_orientation_with_partition_owner(
-                        orientation,
-                        &mut self.partition_manager,
-                    );
+                    if self.motion_rules.enhanced() && object.is_kind_of(crate::game_logic::KindOf::Hulk) {
+                        // The wreck is the same body as the hull it replaces.
+                        let (half, moving) = source_body.unwrap_or((Vec3::new(10., 4., 6.), None));
+                        let body = object.set_loose(half);
+                        if let Some(moving) = moving {
+                            *body = moving;
+                        }
+                        body.fuel = body.fuel.max(0.8);
+                        // Two hulls in one place would fight and flicker.
+                        if let OclActor::Object { id, .. } = actor
+                            && let Some(shell) = self.objects.get_mut(&id).filter(|o| o.slow_death.is_some())
+                        {
+                            shell.retire_death_shell();
+                        }
+                    } else {
+                        object.set_orientation_with_partition_owner(
+                            orientation,
+                            &mut self.partition_manager,
+                        );
+                    }
                 }
             } else if !send_it_out {
                 if let Some(object) = self.objects.get_mut(&created_id) {

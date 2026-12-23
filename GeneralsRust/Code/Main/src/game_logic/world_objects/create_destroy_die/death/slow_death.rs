@@ -133,6 +133,33 @@ impl GameLogic {
             timer.destroy_at_frame = timer.destroy_at_frame.max(timer.sink_at_frame.saturating_add(90));
             timer.sink_rate_per_frame = timer.sink_rate_per_frame.min(0.045 * timer.accelerated_time_scale);
         }
+        let hulk = object.is_kind_of(KindOf::Hulk);
+        // A machine that dies on the move rolls to a stop and burns.
+        if self.motion_rules.enhanced() && !hulk && object.is_kind_of(KindOf::Vehicle)
+            && !object.is_kind_of(KindOf::Aircraft) && !object.is_kind_of(KindOf::Boat)
+            && !object.status.airborne_target && object.contained_by.is_none()
+        {
+            let (half, motion) = (object.hull_box(), object.movement.velocity);
+            let body = object.set_loose(half);
+            body.velocity = motion.clamp_length_max(2.) * 30.;
+            body.fuel = 1.;
+        }
+        // Wrecks and pieces stay on the field as cover and as things to throw
+        // about, then settle away slowly. Small scrap leaves first.
+        if self.motion_rules.enhanced() && object.loose.is_some() && !scripted_hulk && !deletion_queued
+            && (hulk || object.debris_draw.is_some())
+            && let Some(timer) = object.slow_death.as_mut()
+        {
+            let spread = id.0.wrapping_mul(2654435761) % 300;
+            let rest = match object.physics_mass {
+                _ if hulk => 1500 + 2 * spread,
+                m if m >= 15. => 900 + spread,
+                _ => 150 + spread,
+            };
+            timer.sink_at_frame = self.frame.saturating_add(rest);
+            timer.destroy_at_frame = timer.sink_at_frame.saturating_add(150);
+            timer.sink_rate_per_frame = 0.035;
+        }
         object.native_die_runtime.slow_death = Some(NativeSlowDeath {
             source_index,
             midpoint_frame: deadlines.midpoint,

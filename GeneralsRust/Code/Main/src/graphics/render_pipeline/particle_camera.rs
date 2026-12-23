@@ -31,6 +31,10 @@ impl NativeParticleFrame {
         self.scene.use_gas(light);
     }
 
+    pub(crate) fn has_bursts(&self) -> bool {
+        self.scene.has_bursts()
+    }
+
     pub(crate) fn settle_gas(&mut self) {
         self.scene.settle_gas();
     }

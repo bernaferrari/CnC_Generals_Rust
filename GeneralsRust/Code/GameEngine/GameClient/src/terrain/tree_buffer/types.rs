@@ -256,6 +256,10 @@ pub struct TreeEntry {
     pub topple_direction: Vec3,
     pub topple_state: W3DToppleState,
     pub angular_accumulation: f32,
+    /// Tip travel of the living wood as a fraction of height, and its speed
+    /// per tick. Brief, so it is never saved.
+    pub bend: Vec2,
+    pub bend_rate: Vec2,
     pub options: u32,
     pub matrix: Mat4,
     pub sink_frames_left: u32,
@@ -297,6 +301,8 @@ impl Default for TreeEntry {
             topple_direction: Vec3::ZERO,
             topple_state: W3DToppleState::Upright,
             angular_accumulation: 0.0,
+            bend: Vec2::ZERO,
+            bend_rate: Vec2::ZERO,
             options: W3D_TOPPLE_OPTIONS_NONE,
             matrix: Mat4::IDENTITY,
             sink_frames_left: 0,

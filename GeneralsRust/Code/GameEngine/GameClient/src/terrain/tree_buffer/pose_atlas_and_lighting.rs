@@ -78,6 +78,13 @@ fn tree_vertex_pose(
         (location.z / height).clamp(0., 1.)
     } else { 0. };
     let mut fall = [0., along];
+    if tree.bend != Vec2::ZERO {
+        // A curve that starts at the foot. The tip dips as it travels out,
+        // so the wood bends without growing longer.
+        let height = location.z.max(0.);
+        let shift = tree.bend * (along * (0.35 + 0.65 * along) * height);
+        location += shift.extend(-shift.length_squared() / (2. * height).max(0.1));
+    }
     if tree.topple_state != W3DToppleState::Upright {
         let across = -location.dot(tree.topple_direction);
         location = tree.matrix.transform_point3(location);
