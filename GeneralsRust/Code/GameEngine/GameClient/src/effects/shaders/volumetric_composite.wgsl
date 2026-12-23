@@ -149,30 +149,31 @@ fn bilateral_sample(pos: vec2f) -> vec4f {
     return tap_colors[best_idx];
 }
 
-// Smooth 3x3 upsample for marched gas. It averages the per-pixel ray offsets
-// away and hides the texel grid. Returns w_sum = 0 when no tap shares the surface.
+// Upsample for marched gas: a 3x3 box, blended linearly between texels. The ray
+// offsets average out exactly over 3x3 texels, so no dots are left.
 fn gas_sample(pos: vec2f) -> vec4f {
     let half_max = vec2i(params.sizes.zw) - vec2i(1);
-    let coord = pos / params.depth_edge.z;
+    let coord = pos / params.depth_edge.z - vec2f(0.5);
     let mid = floor(coord);
     let f = coord - mid;
-    let wx = vec3f(0.5 * (1.0 - f.x) * (1.0 - f.x), 0.5 + f.x * (1.0 - f.x), 0.5 * f.x * f.x);
-    let wy = vec3f(0.5 * (1.0 - f.y) * (1.0 - f.y), 0.5 + f.y * (1.0 - f.y), 0.5 * f.y * f.y);
+    let wx = vec4f(1.0 - f.x, 1.0, 1.0, f.x) / 3.0;
+    let wy = vec4f(1.0 - f.y, 1.0, 1.0, f.y) / 3.0;
     let inv_full = 1.0 - textureLoad(opaque_depth, vec2i(pos), 0);
     var sum = vec4f(0.0);
     var total = 0.0;
-    for (var y = 0; y < 3; y++) {
-        for (var x = 0; x < 3; x++) {
+    for (var y = 0; y < 4; y++) {
+        for (var x = 0; x < 4; x++) {
             let p = clamp(vec2i(mid) + vec2i(x, y) - vec2i(1), vec2i(0), half_max);
             let inv = 1.0 - textureLoad(half_depth, p, 0);
             let rel = abs(inv_full - inv) / max(max(inv_full, inv), 1e-6);
-            let w = wx[x] * wy[y] * (1.0 - smoothstep(params.depth_edge.x, params.depth_edge.y, rel));
+            // The floor matters only where no texel shares this surface. There a
+            // plain average keeps edges from showing through thick gas.
+            let w = wx[x] * wy[y] * (1.004 - smoothstep(params.depth_edge.x, params.depth_edge.y, rel));
             sum += textureLoad(half_color, p, 0) * w;
             total += w;
         }
     }
-    if total > 0.02 { return sum / total; }
-    return bilateral_sample(pos);
+    return sum / total;
 }
 
 // Composite premultiplied half-res volumetric accumulation into the full-res

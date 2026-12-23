@@ -15,7 +15,7 @@ mod crash_breakup;
 pub use crash_breakup::{CrashBreakup, CRASH_BREAKUP_SECONDS};
 #[path = "particle_nuclear.rs"]
 mod nuclear;
-pub use nuclear::{CLOUD_TICKS, NuclearBurst};
+pub use nuclear::{CLOUD_TICKS, GroundBlast, NuclearBurst};
 #[path = "particle_slide_spray.rs"]
 mod slide_spray;
 pub use slide_spray::{SlideSpray, SprayKind, slide_spray_puffs};

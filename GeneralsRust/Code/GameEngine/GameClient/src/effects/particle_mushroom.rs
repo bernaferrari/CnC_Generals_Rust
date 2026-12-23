@@ -2,12 +2,22 @@
 //! into a cap, pulls up a stem and pushes a skirt of dust along the ground.
 //! Every shape is a function of the strike's age, so a skipped or repeated
 //! frame shows the same cloud. Nearby strikes lean together and share gas.
-use super::super::super::gas_volume::{GasBody, GasFrame, smooth};
+use super::super::super::gas_volume::{GasBody, GasFrame, join_cells, smooth};
 use super::*;
 
-/// Soot at first, then vapour condensing as the cap cools.
-const CAP_TINT: [Vec3; 2] = [Vec3::new(0.60, 0.50, 0.42), Vec3::new(0.86, 0.81, 0.74)];
-const STEM_TINT: Vec3 = Vec3::new(0.62, 0.49, 0.36);
+/// Smoke of the blast itself, before it takes on the ground it lifts.
+const ASH: Vec3 = Vec3::new(0.70, 0.67, 0.64);
+/// Water condensing in the cap as it climbs and cools.
+const VAPOR: Vec3 = Vec3::new(0.95, 0.95, 0.96);
+
+/// One cloud, one colour. The foot is mostly lifted ground, the cap the same
+/// dust thinned with ash and paled by vapour, and `up` runs between the two.
+fn column_tint(ground: Vec3, up: f32, t: f32) -> Vec3 {
+    let mixed = ground.lerp(ASH, 0.20 + 0.28 * up);
+    let paled = mixed.lerp(VAPOR, (0.10 + 0.08 * up) * smooth(1.5, 8., t));
+    // Fresh from the fire it is still dark with soot.
+    paled * (0.72 + 0.28 * smooth(0.8, 5., t))
+}
 
 struct Strike {
     center: Vec3,
@@ -68,28 +78,43 @@ pub(super) fn add(
             },
         });
     }
+    let mut heads = Vec::with_capacity(strikes.len());
     for (i, strike) in strikes.iter().enumerate() {
         let (lean, mass) = strike.column.entrain(
             strikes[..i].iter().chain(&strikes[i + 1..]).map(|s| s.column),
             |a, b| transmission(a.xzy(), b.xzy()),
         );
-        cloud(gas, strike, lean.xzy(), mass, wind, pickup);
+        heads.extend(cloud(gas, strike, lean.xzy(), mass, wind, pickup, transmission));
         skirt(gas, strike, &strikes, pickup, transmission);
     }
     // Steam and soot that the simulation is carrying through the air.
+    let mut parcels = Vec::new();
+    let count = air.iter().flat_map(|a| a.parcels()).filter(|p| p.visible_cloud()).count();
+    // A boiling lake fills with parcels, so each carries less of the cloud.
+    let share = 1. / (1. + count as f32 / 30.);
     for p in air.iter().flat_map(|a| a.parcels()).filter(|p| p.visible_cloud()) {
         let center = (p.center - p.velocity * (lag / NEUTRON_LOGIC_FPS)).xzy();
         let soot = p.smoke / (p.smoke + p.vapor);
         let height = p.ceiling.map_or(p.radius, |roof| p.radius.min((roof - center.z).max(1.)));
-        gas.bodies.push(GasBody {
-            density: 2.6 * p.opacity() / p.radius.max(1.),
+        // The rising head shoves the air aside, so it keeps its own surface.
+        let room = heads.iter().fold(1_f32, |room, (foot, head, reach)| {
+            let u = ((center.z - foot.z) / (head.z - foot.z).max(1.)).clamp(0., 1.);
+            let axis = foot.lerp(*head, u);
+            let reach = reach * (0.35 + 0.65 * u * u);
+            room.min(smooth(reach * 0.85, reach + p.radius * 1.15, center.distance(axis)))
+        });
+        if room <= 0.02 { continue; }
+        parcels.push(GasBody {
+            density: 2.6 * share * room * p.opacity() / p.radius.max(1.),
             heat: (p.heat * soot * 0.25).min(0.35),
             tint: Vec3::new(0.95, 1.0, 1.05).lerp(Vec3::splat(0.14), soot).to_array(),
             torn: 0.75,
-            carry: 0.4,
+            // Slow air. Its detail stays put, so clouds it meets do not smear.
+            carry: 0.,
             ..GasBody::ball(center, p.radius * 1.15, height * 1.15)
         });
     }
+    gas.bodies.extend(join_cells(&parcels, 20., |_| true));
 }
 
 fn cloud(
@@ -99,20 +124,23 @@ fn cloud(
     mass: f32,
     wind: Vec2,
     pickup: &impl Fn(Vec3) -> (f32, PickupSurface),
-) {
+    transmission: &impl Fn(Vec3, Vec3) -> f32,
+) -> Option<(Vec3, Vec3, f32)> {
     let t = strike.age;
     let life = CLOUD_TICKS as f32 / NEUTRON_LOGIC_FPS;
     // Gas thins and tears apart instead of fading like a picture.
     let thin = 1. - smooth(life * 0.50, life, t);
     let torn = 0.10 + 0.85 * smooth(life * 0.22, life * 0.92, t);
-    if thin <= 0.01 { return; }
+    if thin <= 0.01 { return None; }
     let size = mass.min(4.).cbrt();
     let share = (strike.column.mass / mass).sqrt();
     let drift = wind.clamp_length_max(12.).extend(0.) * (0.55 * t);
     let foot = strike.center;
     let head = foot + lean + drift + Vec3::Z * (rise(t) * (0.6 + 0.4 * size));
-    let heat = (1.12 * (-t / 1.25).exp() + 0.30 * (-t / 3.6).exp()).min(1.);
-    let cap_tint = CAP_TINT[0].lerp(CAP_TINT[1], smooth(1.5, 7., t)).to_array();
+    let heat = (1.12 * (-t / 1.25).exp() + 0.34 * (-t / 4.8).exp()).min(1.);
+    let (ground, material) = pickup(foot);
+    let soil = super::ground_blast::Ground::of(material);
+    let tint = |up: f32| column_tint(soil.tint, up, t).to_array();
     let open = grow(t, 0.16);
     let ring = 35. * grow(t, 2.2) * size;
     let tube = (21. * open + 9. * grow(t, 3.)) * size;
@@ -128,7 +156,7 @@ fn cloud(
             // A small turn reads as rolling. More would smear the billows.
             roll: 0.9 * grow(t, 3.) + 0.03 * t,
             heat: heat * 0.92,
-            tint: cap_tint,
+            tint: tint(0.85),
             ..GasBody::ball(head, tube, tube * 0.84)
         }, 15.));
     }
@@ -136,12 +164,10 @@ fn cloud(
     let dome = (25. * open + 14. * grow(t, 2.4)) * size;
     gas.bodies.push(depth(GasBody {
         heat,
-        tint: cap_tint,
+        tint: tint(1.),
         ..GasBody::ball(head + Vec3::Z * (13. * grow(t, 1.5)), dome, dome * 0.94)
     }, 13.));
     // The stem stays rooted where it was born and bends toward the cap.
-    let (_, material) = pickup(foot);
-    let stem_tint = if material == PickupSurface::Water { Vec3::new(0.88, 0.95, 1.0) } else { STEM_TINT };
     let up = smooth(0.15, 1.3, t);
     let length = head.z - foot.z;
     for i in 0..5 {
@@ -151,21 +177,44 @@ fn cloud(
         let girth = (8.5 + 5. * grow(t, 4.)) * flare * size;
         gas.bodies.push(depth(GasBody {
             heat: heat * (0.55 + 0.42 * u) * (1. - smooth(0.9, 3.4, t) * (1. - u)),
-            tint: stem_tint.to_array(),
+            tint: tint(0.15 + 0.7 * u),
             carry: 0.,
             ..GasBody::ball(at, girth, (length * 0.17).max(girth * 0.7))
         }, 10. * up));
     }
-    // Dust drawn inward around the foot.
-    let base = 22. + 44. * grow(t, 2.8);
-    let (ground, _) = pickup(foot);
+    // Dust rolling out from the foot in uneven billows. They hug the ground
+    // and pile up against whatever stands in their way.
+    let base = 20. + 46. * grow(t, 2.8);
+    let settle = 1. - 0.6 * smooth(3., 11., t);
+    let phase = foot.x * 0.13 + foot.y * 0.07;
+    const BILLOWS: usize = 13;
+    for i in 0..BILLOWS {
+        let k = i as f32;
+        // Three free numbers per billow, fixed for the life of the strike.
+        let [a, b, c] = [12.9898, 78.233, 37.719].map(|f: f32| ((k + 1.) * f + phase).sin() * 0.5 + 0.5);
+        let angle = (k + 0.8 * (a - 0.5)) * std::f32::consts::TAU / BILLOWS as f32;
+        let mut at = foot + (Vec2::from_angle(angle) * base * (0.80 + 0.34 * b)).extend(0.);
+        let open = transmission(foot, at);
+        at = foot.lerp(at, 0.45 + 0.55 * open);
+        at.z = pickup(at).0.max(ground - 30.);
+        let wide = (13. + 14. * grow(t, 3.)) * (0.86 + 0.46 * c) * size;
+        let high = wide * (0.50 + 0.22 * a + 0.35 * (1. - open));
+        gas.bodies.push(depth(GasBody {
+            heat: heat * heat * 0.45 * (1. - b),
+            tint: tint(0.05 + 0.25 * a),
+            torn: 0.38 + 0.25 * b,
+            // Billows overlap, so their detail must share one frame.
+            carry: 0.,
+            ..GasBody::ball(at + Vec3::Z * high * 0.45, wide, high)
+        }, (3.4 + 2.2 * soil.ring) * (0.6 + 0.6 * c) * up * settle));
+    }
+    // A low sheet of dust joins them.
     gas.bodies.push(depth(GasBody {
-        ring: base,
-        heat: heat * heat * 0.45,
-        tint: stem_tint.lerp(Vec3::splat(0.7), 0.25).to_array(),
-        torn: 0.35,
-        ..GasBody::ball(foot.with_z(ground + 7.), 13. + 11. * grow(t, 3.), 8. + 7. * grow(t, 3.))
-    }, 5.5 * up * (1. - 0.55 * smooth(3., 11., t))));
+        tint: tint(0.1),
+        torn: 0.8,
+        carry: 0.,
+        ..GasBody::ball(foot.with_z(ground + 3.), base * 1.35, 11.)
+    }, 2.6 * soil.ring.min(1.) * up * settle));
     // First light: a sphere brighter than its smoke, gone within a second.
     let flash = 1. - smooth(0.25, 1.15, t);
     if flash > 0. {
@@ -176,6 +225,8 @@ fn cloud(
             ..GasBody::ball(foot + Vec3::Z * (12. + 24. * t), r, r * 0.8)
         }, 16. * flash));
     }
+    // Foot, head and reach of the column, for the air it pushes aside.
+    Some((foot, head, (ring + tube).max(dome)))
 }
 
 /// The pressure wave lifts what it crosses. Walls and hills cast a gap in it,
@@ -212,13 +263,8 @@ fn skirt(
             // Dust already carried off by the other wave cannot rise twice.
             swept = swept.max(open * smooth(4., 26., -gap));
         }
-        let (tint, amount) = match material {
-            PickupSurface::Water => (Vec3::new(0.86, 0.95, 1.0), 1.1),
-            PickupSurface::Ground(kind) => {
-                let soil = impact::Soil::at(kind);
-                (Vec3::from(soil.tint) * 0.72 + Vec3::splat(0.20), 0.65 + soil.pickup)
-            }
-        };
+        let soil = super::ground_blast::Ground::of(material);
+        let (tint, amount) = (soil.tint * 0.80 + Vec3::splat(0.13), 0.45 + 0.60 * soil.ring);
         let spacing = std::f32::consts::TAU * radius / count as f32;
         let height = 9. + 3. * gust + 24. * lift.min(1.6);
         let width = (spacing * 0.72).clamp(9., 30.);
@@ -226,7 +272,7 @@ fn skirt(
             density: 4.2 * strength * amount * reach * (1. - swept) / (width + height),
             tint: tint.to_array(),
             torn: 0.45,
-            carry: 0.5,
+            carry: 0.15,
             ..GasBody::ball(at + Vec3::Z * height * 0.55, width, height)
         });
     }

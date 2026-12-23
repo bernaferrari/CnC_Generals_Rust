@@ -452,6 +452,21 @@ impl ParticleRenderFrame {
                 }
             }
         }
+        if let Some(gas) = &mut self.gas {
+            // Crests and pressure edges roll as low foam or dust. As flat
+            // cards they would pile up into scales where they start.
+            gas.bodies.extend(foam.drain(..).filter(|v| v.alpha > 0.03).map(|v| {
+                let long = v.size[0].max(v.size[1]) * 0.5;
+                let height = if v.billboard > 0.5 { v.size[1] * 0.5 } else { long * 0.20 };
+                super::super::gas_volume::GasBody {
+                    density: 1.5 * v.alpha / (long + height),
+                    tint: [v.color[0], v.color[1], v.color[2]],
+                    torn: 0.62,
+                    carry: 0.5,
+                    ..super::super::gas_volume::GasBody::ball(Vec3::from(v.position), long, height.max(1.2))
+                }
+            }));
+        }
         for (vertices, field) in [
             // These instances carry phase, age and gain in uv_rect. A
             // classic sprite would sample a slice of the atlas instead.

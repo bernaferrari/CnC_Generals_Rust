@@ -10,6 +10,9 @@ use generals_sim::environment::atmosphere::Parcel;
 use glam::{Vec2, Vec3Swizzles};
 #[path = "particle_mushroom.rs"]
 mod mushroom;
+#[path = "particle_ground_blast.rs"]
+mod ground_blast;
+pub use ground_blast::{BLAST_TICKS, GroundBlast};
 
 /// Ticks a strategic cloud stays in the air after detonation.
 pub const CLOUD_TICKS: u32 = 750;
@@ -587,11 +590,13 @@ impl ParticleRenderFrame {
         bursts: &[NuclearBurst],
         air: Option<&Atmosphere>,
         replaced: &[(Vec3, u32)],
+        blasts: &[GroundBlast],
         tick: u32,
         lag: f32,
         wind: Vec2,
         gentle: bool,
         pickup: impl Fn(Vec3) -> (f32, PickupSurface),
+        undisturbed: impl Fn(Vec3) -> (f32, PickupSurface),
         transmission: impl Fn(Vec3, Vec3) -> f32,
     ) {
         if self.uniforms.source_z_up == 0 {
@@ -599,7 +604,8 @@ impl ParticleRenderFrame {
         }
         self.replace_authored_clouds(bursts, replaced);
         if let Some(gas) = &mut self.gas {
-            mushroom::add(gas, bursts, replaced, tick, air, lag, wind, &pickup, &transmission);
+            mushroom::add(gas, bursts, replaced, tick, air, lag, wind, &undisturbed, &transmission);
+            ground_blast::add(gas, blasts, replaced, tick, lag, wind, &undisturbed, &transmission);
             if let Some(other) = mirror.filter(|m| m.uniforms.source_z_up != 0) {
                 other.replace_authored_clouds(bursts, replaced);
                 other.reflect_gas(&gas.bodies);

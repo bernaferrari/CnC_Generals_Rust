@@ -79,6 +79,9 @@ pub(crate) struct WorldEnvironment {
     #[cfg(feature = "game_client")]
     pub(crate) surfaces: SurfaceDrawInputs,
     field: EnvironmentField,
+    /// Visible explosions whose thrown ground is still in the air.
+    #[cfg(feature = "game_client")]
+    pub(crate) blasts: Vec<game_client::effects::particle_renderer::GroundBlast>,
     #[cfg(feature = "game_client")]
     pub(crate) patches: Vec<generals_sim::environment::transport::Patch>,
     pub(crate) attached_fires: Vec<generals_sim::environment::landscape::AttachedFire>,
@@ -510,9 +513,16 @@ impl WorldEnvironment {
             let age = now.saturating_sub(batch[0].tick).min(remaining);
             self.field.advance_on_ground((remaining - age) as f32 * FRAME_SECONDS, rain);
             self.field.apply_impacts(batch, &mut self.overlap);
+            for hit in batch {
+                use glam::Vec3Swizzles;
+                game_client::effects::particle_renderer::GroundBlast {
+                    center: hit.position.xzy(), radius: hit.radius(), energy: hit.energy, tick: hit.tick,
+                }.remember(&mut self.blasts);
+            }
             remaining = age;
         }
         self.impacts.clear();
+        game_client::effects::particle_renderer::GroundBlast::forget_old(&mut self.blasts, now);
         self.field.advance_on_ground(remaining as f32 * FRAME_SECONDS, rain);
     }
 

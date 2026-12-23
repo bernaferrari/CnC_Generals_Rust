@@ -211,6 +211,7 @@ impl super::CnCGameEngine {
         let (due, later): (Vec<_>, Vec<_>) =
             std::mem::take(&mut golden.strikes).into_iter().partition(|strike| strike.frame <= frame);
         golden.strikes = later;
+        let fired = !due.is_empty();
         for strike in due {
             let result = self.with_native_camera_effects(|world, effects| {
                 let player = world.local_player_id();
@@ -243,6 +244,15 @@ impl super::CnCGameEngine {
                 Ok(()) => log::info!("golden capture: fired {strike:?} at frame {frame}"),
                 Err(error) => log::error!("golden capture: {strike:?} failed: {error}"),
             }
+        }
+        if fired {
+            // Weapons in play land inside a tick. These land between two, so
+            // hand their ground contacts over before the next tick clears them.
+            let mut contacts = Vec::new();
+            crate::presentation_frame::WorldEnvironment::collect_impacts(
+                &self.game_logic, self.game_logic.local_player_id().unwrap_or_default(), &mut contacts,
+            );
+            self.world_environment.enqueue_impacts(contacts);
         }
     }
 
