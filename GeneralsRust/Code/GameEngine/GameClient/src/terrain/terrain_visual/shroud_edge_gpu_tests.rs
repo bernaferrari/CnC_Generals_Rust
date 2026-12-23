@@ -189,4 +189,28 @@ fn enhanced_ground_fades_in_while_the_exact_mask_switches_at_once() {
     }
     assert!(enhanced.shroud_gpu.fade.settled());
     assert!(draw_shroud_row(&enhanced, &device, &queue).iter().all(|&v| v == 255));
+
+    // Restore the original half-covered map, then let the fog spread right.
+    let half: Arc<[u8]> = (0..CELLS * CELLS)
+        .map(|i| if i % CELLS < CELLS / 2 { 0 } else { 255 }).collect();
+    enhanced.set_projected_shroud_overlay_r8(CELLS as i32, CELLS as i32, 10., [0.; 2], [255; 3], &half);
+    enhanced.sync_shroud_dest_texture();
+    for _ in 0..48 {
+        enhanced.advance_shroud_fade_by(1. / 60.);
+    }
+    assert_eq!(draw_shroud_row(&enhanced, &device, &queue), before);
+    let dark: Arc<[u8]> = vec![0; (CELLS * CELLS) as usize].into();
+    enhanced.set_projected_shroud_overlay_r8(CELLS as i32, CELLS as i32, 10., [0.; 2], [255; 3], &dark);
+    enhanced.sync_shroud_dest_texture();
+    enhanced.advance_shroud_fade_by(3.);
+    let resumed = draw_shroud_row(&enhanced, &device, &queue);
+    assert!(resumed.iter().zip(&before).all(|(a,b)| a.abs_diff(*b) <= 4));
+    for _ in 0..10 {
+        enhanced.advance_shroud_fade_by(1. / 60.);
+    }
+    let front = draw_shroud_row(&enhanced, &device, &queue);
+    let mid = (WIDTH / 2 + PIXELS_PER_CELL) as usize;
+    let end = WIDTH as usize - 1;
+    assert!(front[end] < before[end]);
+    assert!(before[mid] - front[mid] > before[end] - front[end], "{front:?}");
 }

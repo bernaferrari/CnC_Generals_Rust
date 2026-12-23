@@ -143,6 +143,11 @@ impl ControlBar {
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
         effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) {
+        // Replaying a completed tick must not invalidate every command
+        // or restart the tray while the camera is rendering between ticks.
+        if self.receiving_shortcuts.as_ref() == Some(&snapshot) {
+            return;
+        }
         let layout_changed = self.receiving_shortcuts.as_ref().is_none_or(|old| {
             old.layout != snapshot.layout
                 || old.button_count != snapshot.button_count
@@ -880,6 +885,7 @@ impl ControlBar {
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
         if self.native_hud { return; }
+        self.shortcut_animation.reset();
         leftover_hide_window(
             &self.leftover_shortcut_bar_parent_name(),
             true,
@@ -999,7 +1005,9 @@ impl ControlBar {
         // A receiving snapshot can clear the rows before the exit transition.
         // In that case the registered parent still needs to slide out.
         if enabled {
-            if !self.has_populated_shortcut() {
+            if !self.has_populated_shortcut()
+                || (!self.shortcut_animation.is_empty() && !self.shortcut_animation.is_reversed())
+            {
                 return;
             }
             let (width, height) = manager.screen_size();

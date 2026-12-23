@@ -1233,6 +1233,73 @@ if let Ok(mut list) = __arc_bind.write() {
     }
 
     #[test]
+    fn satellite_shortcut_survives_repaints_selection_and_recharge() {
+        use game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions;
+        crate::test_support::ensure_ambient_host();
+        let mut actions = ReceivingActionDefinitions::default();
+        let command = actions.buttons.new_command_button("Scan".into());
+        command.command = "SPECIAL_POWER_FROM_SHORTCUT".into();
+        command.special_power_template = Some("SpecialPowerSpySatellite".into());
+        let mut bar = ControlBar::new();
+        bar.set_native_hud(true);
+        bar.receiving_upgrade_actions = Some(Arc::new(actions));
+        let mut manager = WindowManager::new();
+        let mut snapshot = ReceivingShortcutSnapshot {
+            player_active: true,
+            has_any_power: true,
+            button_count: 1,
+            entries: vec![ReceivingShortcutEntry {
+                command_name: "Scan".into(),
+                availability: CommandAvailability::Available,
+                ready_count: 1,
+                ranked_purchase_command: None,
+                selects_objects: false,
+                source_object_id: Some(12),
+                inverse_clock_percent: None,
+            }],
+            ..Default::default()
+        };
+        let mut state = ButtonState::default();
+        state.visible = true;
+        state.enabled = true;
+        state.availability = CommandAvailability::Available;
+        bar.button_states.insert("CenterScan".into(), state);
+        bar.context.available_commands = vec![CommandButton {
+            command_name: "CenterScan".into(),
+            special_power: "SpecialPowerSpySatellite".into(),
+            button_hidden: false,
+            ..Default::default()
+        }];
+        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
+            for (selected, clock) in [(false, None), (true, None), (true, Some(4)), (false, Some(51)), (false, None)] {
+                bar.context.selected_objects = if selected { vec![12] } else { vec![] };
+                snapshot.entries[0].inverse_clock_percent = clock;
+                snapshot.entries[0].availability = if clock.is_some() {
+                    CommandAvailability::NotReady
+                } else {
+                    CommandAvailability::Available
+                };
+                bar.apply_receiving_shortcuts(snapshot.clone(), &mut manager, effects);
+                bar.ui_dirty = false;
+                for _ in 0..3 {
+                    bar.apply_receiving_shortcuts(snapshot.clone(), &mut manager, effects);
+                    assert!(!bar.ui_dirty);
+                    let buttons = bar.native_commands().collect::<Vec<_>>();
+                    assert_eq!(buttons.len(), 1 + usize::from(selected));
+                    let tray = buttons.last().unwrap();
+                    assert_eq!(tray.slot, NativeCommandSlot::Shortcut(0));
+                    assert_eq!(tray.button.special_power, "SpecialPowerSpySatellite");
+                    assert_eq!(tray.ready_percent, clock);
+                    assert_eq!(tray.enabled, clock.is_none());
+                }
+            }
+            snapshot.entries.clear();
+            bar.apply_receiving_shortcuts(snapshot, &mut manager, effects);
+            assert!(bar.native_commands().next().is_none());
+        });
+    }
+
+    #[test]
     fn shortcut_slide_uses_receiving_width_and_hides_only_after_reverse() {
         crate::test_support::ensure_ambient_host();
         let mut manager = WindowManager::new();
@@ -1254,12 +1321,17 @@ if let Ok(mut list) = __arc_bind.write() {
         assert_eq!(tray.borrow().get_position(), (2000, 37));
         bar.update_shortcut_animation(&mut manager);
         assert_eq!(tray.borrow().get_position(), (1960, 37));
+        bar.animate_special_power_shortcut(true, &mut manager);
+        assert_eq!(tray.borrow().get_position(), (1960, 37), "repeated reveal restarted the slide");
         for _ in 0..100 {
             bar.update_shortcut_animation(&mut manager);
         }
         assert!(bar.shortcut_animation.is_finished());
         assert!(!tray.borrow().is_hidden());
         let rest = tray.borrow().get_position().0;
+
+        bar.animate_special_power_shortcut(true, &mut manager);
+        assert_eq!(tray.borrow().get_position().0, rest, "a visible tray jumped offscreen");
 
         // The new snapshot can remove the final button before reversing.
         bar.receiving_shortcuts = Some(ReceivingShortcutSnapshot {

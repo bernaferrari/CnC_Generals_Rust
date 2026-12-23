@@ -446,18 +446,6 @@ fn command_glass(enabled: bool, active: bool) -> gpui::Div {
         })
 }
 
-// Retail defines separate grid and player shortcuts for one power. Keep
-// the authored grid position, but never hide a usable alternate source.
-fn duplicates_grid_power(
-    power: &str,
-    enabled: bool,
-    count: i32,
-    other: &str,
-    usable: bool,
-) -> bool {
-    !power.is_empty() && count <= 1 && (!enabled || usable) && other.eq_ignore_ascii_case(power)
-}
-
 // Intersect the clock hand with the icon edge. A rectangle needs only
 // its remaining corners and the two rays to shade the unfinished sector.
 fn sweep_edge(progress: f32, half: glam::Vec2) -> glam::Vec2 {
@@ -575,25 +563,10 @@ impl GeneralsGpuiHostView {
             .w(px(panel_w))
             .h(px(panel_h))
             .occlude();
-        let mut commands: Vec<_> = engine.control_bar.native_commands().collect();
-        // native_commands yields the 14 authored slots first. Preserve each
-        // remaining shortcut's original ID for dispatch and keyboard input.
-        let start = commands.partition_point(|c| matches!(c.slot, NativeCommandSlot::Grid(_)));
-        if start > 0 && start < commands.len() {
-            let mut tray = commands.split_off(start);
-            tray.retain(|c| {
-                !commands.iter().any(|g| {
-                    duplicates_grid_power(
-                        &c.button.special_power,
-                        c.enabled,
-                        c.count,
-                        &g.button.special_power,
-                        g.enabled,
-                    )
-                })
-            });
-            commands.append(&mut tray);
-        }
+        // The grid belongs to the selection, the tray to the player. A grid
+        // command with the same power must never remove or move a tray key
+        // as its source, readiness, or selection changes.
+        let commands: Vec<_> = engine.control_bar.native_commands().collect();
         let (occupied, shortcuts) = command_slots(commands.iter().map(|c| c.slot));
         if let Some(side) = side
             && commands.len() > shortcuts
@@ -1039,17 +1012,14 @@ fn all_command_slots_stay_in_bounds_in_authored_column_order() {
 }
 
 #[test]
-fn native_grid_power_shortcut_only_collapses_equivalent_actions() {
-    let power = "SpecialPowerSpySatellite";
-    assert!(duplicates_grid_power(
-        power,
-        true,
-        1,
-        "specialpowerspysatellite",
-        true
-    ));
-    assert!(!duplicates_grid_power(power, true, 1, power, false));
-    assert!(!duplicates_grid_power(power, true, 2, power, true));
-    assert!(!duplicates_grid_power(power, true, 1, "AnotherPower", true));
-    assert!(!duplicates_grid_power("", true, 1, "", true));
+fn player_tray_stays_put_while_the_command_center_grid_changes() {
+    use NativeCommandSlot::{Grid, Shortcut};
+    // The selected USA Command Center can also supply Spy Satellite
+    // in the grid. The tray's key and its neighbors keep their own slots.
+    for grid in [None, Some(Grid(3)), Some(Grid(12)), None] {
+        let (occupied, shortcuts) =
+            command_slots(grid.into_iter().chain([Shortcut(0), Shortcut(1)]));
+        assert_eq!(shortcuts, 2);
+        assert_eq!(occupied.iter().filter(|&&v| v).count(), usize::from(grid.is_some()));
+    }
 }
