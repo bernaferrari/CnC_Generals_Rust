@@ -29,6 +29,32 @@ impl TerrainVisualImpl {
         }
     }
 
+    /// Painted ground, grass and water. Shares the camera mode with the map's
+    /// cloud (1), light (2), night (16) and rain (64) bits.
+    pub fn set_painted_surfaces(&mut self, painted: bool) {
+        if painted && self.surface_detail_enabled() {
+            self.surface_detail_flags |= 128;
+        } else {
+            self.surface_detail_flags &= !128;
+        }
+    }
+
+    pub fn painted_surfaces(&self) -> bool {
+        self.surface_detail_flags & 128 != 0
+    }
+
+    /// Direction toward the sun, animation seconds and the lowest ground.
+    /// Reduced motion holds the clock still.
+    pub fn sky_state(&self) -> (Vec3, f32, f32) {
+        let time = if self.surface_detail_flags & 8 != 0 {
+            self.time
+        } else {
+            0.
+        };
+        let floor = self.height_map.as_ref().map_or(0., |map| map.min_height);
+        (-self.sun_direction, time, floor)
+    }
+
     pub fn ultra_surfaces(&self) -> bool {
         self.surface_detail_flags & 32 != 0
     }

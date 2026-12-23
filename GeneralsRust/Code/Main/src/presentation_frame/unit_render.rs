@@ -1147,6 +1147,12 @@ impl PresentationFrame {
         let owner = &mut logic.drawable_tint_envelopes;
         owner.retain(|id| id & 0x8000_0000 == 0 && objects.lookup(&ObjectId(id)).is_some());
         self.freeze_drawable_status_tints(owner);
+        // Fire leaves a hull black. Paint and markings are gone.
+        for ro in &mut self.objects {
+            if logic.objects.lookup(&ro.id).is_some_and(|o| o.loose.is_some() && o.is_kind_of(KindOf::Hulk)) {
+                for (tint, soot) in ro.status_tint.iter_mut().zip([0.20, 0.215, 0.225]) { *tint -= soot; }
+            }
+        }
     }
 
     /// Sample client tint once after all object/authority overlays are complete.

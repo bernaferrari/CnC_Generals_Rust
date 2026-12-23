@@ -436,6 +436,8 @@ pub struct ParticleSystemManager {
     max_particle_count: usize,
     max_field_particle_count: usize,
     preloaded_texture_assets: Arc<[String]>,
+    /// Explosions, gun blasts and hits still in the air. Presentation only.
+    bursts: Vec<crate::effects::particle_renderer::Burst>,
 }
 
 impl ParticleSystemManager {
@@ -454,6 +456,7 @@ impl ParticleSystemManager {
         self.particle_count = 0;
         self.field_particle_count = 0;
         self.system_count = 0;
+        self.bursts.clear();
         // C++ reset differs from construction: frame zero must run once.
         self.last_logic_frame_update = u32::MAX;
     }
@@ -486,7 +489,7 @@ impl ParticleSystemManager {
         random: &mut game_engine::common::random_value::RandomState,
     ) -> Option<crate::effects::particle_renderer::ParticleRenderFrame> {
         let systems = self.draw_particle_systems();
-        if systems.is_empty() && self.preloaded_texture_assets.is_empty() {
+        if systems.is_empty() && self.bursts.is_empty() && self.preloaded_texture_assets.is_empty() {
             return None;
         }
         let mut uniforms = *uniforms;
@@ -501,7 +504,7 @@ impl ParticleSystemManager {
             use_heat,
             &mut |lo, hi| random.next_real(lo, hi),
         );
-        Some(frame.with_preloaded_texture_assets(Arc::clone(&self.preloaded_texture_assets)))
+        Some(frame.with_bursts(&self.bursts).with_preloaded_texture_assets(Arc::clone(&self.preloaded_texture_assets)))
     }
     pub fn seed_presentation_random(&mut self, seed: u32) {
         self.random_state.seed_random(seed);
@@ -540,6 +543,7 @@ impl ParticleSystemManager {
             max_particle_count: 2500,
             max_field_particle_count: 30,
             preloaded_texture_assets: Arc::default(),
+            bursts: Vec::new(),
         }
     }
 
@@ -1186,6 +1190,12 @@ impl ParticleSystemManager {
                 )
             };
             if let Some(mut cursor) = cursor {
+                let system = &self.active_systems[&id];
+                if system.personality_counter() == 0 && !system.is_shrouded()
+                    && let Some(burst) = crate::effects::particle_renderer::Burst::from_system(system, logic_frame)
+                {
+                    burst.remember(&mut self.bursts);
+                }
                 loop {
                     let info = self
                         .active_systems

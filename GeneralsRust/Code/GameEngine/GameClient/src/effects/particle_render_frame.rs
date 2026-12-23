@@ -15,11 +15,14 @@ mod crash_breakup;
 pub use crash_breakup::{CrashBreakup, CRASH_BREAKUP_SECONDS};
 #[path = "particle_nuclear.rs"]
 mod nuclear;
-pub use nuclear::NuclearBurst;
+pub use nuclear::{CLOUD_TICKS, GroundBlast, NuclearBurst};
 #[path = "particle_slide_spray.rs"]
 mod slide_spray;
 pub use slide_spray::{SlideSpray, SprayKind, slide_spray_puffs};
 use impact::Impact;
+#[path = "particle_burst.rs"]
+mod burst;
+pub use burst::{Burst, BurstKind};
 
 // Authored systems have one source. Transport batches span independent
 // floors and bridge decks. These elevations stay on the CPU.
@@ -34,6 +37,8 @@ pub(super) struct PreparedParticleBatch {
     heat: Option<HeatSource>,
     impact: Option<Impact>,
     plume_base: Option<PlumeBase>,
+    /// Part of an explosion, gun blast or hit the shared air can draw itself.
+    burst: bool,
     emits_heat: bool,
     pub(super) shader_type: ParticleShaderType,
     pub(super) field: FieldShader,
@@ -53,9 +58,77 @@ pub struct ParticleRenderFrame {
     pub(super) preparation_time: std::time::Duration,
     pub(super) scatter: SurfacePulses,
     heat_smudges: Vec<crate::effects::heat_haze::HeatHazeSmudge>,
+    /// Soft effects draw as one lit medium instead of separate sprites.
+    pub(super) gas: Option<super::gas_volume::GasFrame>,
+    bursts: Vec<Burst>,
 }
 
 impl ParticleRenderFrame {
+    /// Draw this frame's smoke, dust and fire as one shared volume.
+    pub fn use_gas(&mut self, light: super::gas_volume::GasLight) {
+        self.gas = Some(super::gas_volume::GasFrame { light, bodies: Vec::new() });
+        self.drop_burst_sprites();
+    }
+
+    /// The shared air draws these events itself.
+    pub fn drop_burst_sprites(&mut self) {
+        // Leftover mushroom art outlives the cloud that stands in for it.
+        self.batches.retain(|batch| !batch.burst && !matches!(batch.impact, Some(Impact::AuthoredNuclear(_))));
+    }
+
+    pub fn has_bursts(&self) -> bool {
+        self.gas.is_some() && !self.bursts.is_empty()
+    }
+
+    pub(crate) fn with_bursts(mut self, bursts: &[Burst]) -> Self {
+        self.bursts.extend_from_slice(bursts);
+        self
+    }
+
+    /// Move large smoke, dust and fire sprites into the shared medium. Call
+    /// once wind, heat and terrain have finished moving them.
+    pub fn settle_gas(&mut self) {
+        use super::gas_volume::{GasBody, GasKind, join_cells};
+        let Some(gas) = self.gas.as_mut().filter(|_| self.uniforms.source_z_up != 0) else { return };
+        for batch in &mut self.batches {
+            let Some(kind) = GasKind::of(
+                batch.shader_type,
+                batch.field,
+                &batch.texture_name,
+                batch.vertices.first().is_some_and(|v| v.billboard < 0.5),
+            ) else { continue };
+            let additive = batch.shader_type == ParticleShaderType::Additive;
+            let impact = &batch.impact;
+            let first = gas.bodies.len();
+            batch.vertices.retain(|vertex| {
+                let mut placed = *vertex;
+                if let Some(impact) = impact { impact.compose_vertex(&mut placed); }
+                let Some(body) = GasBody::from_particle(&placed, kind, additive) else {
+                    return kind != GasKind::Fallout;
+                };
+                gas.bodies.push(body);
+                false
+            });
+            // A contaminated field stacks dozens of layers on one spot.
+            if kind == GasKind::Haze {
+                let haze = join_cells(&gas.bodies[first..], 34., |_| true);
+                gas.bodies.truncate(first);
+                gas.bodies.extend(haze);
+            }
+        }
+        let thick: Vec<_> = gas.bodies.iter().filter(|b| b.density * b.radius.min(b.height) > 0.25).copied().collect();
+        if !thick.is_empty() {
+            let eye = Mat4::from_cols_array_2d(&self.uniforms.view_matrix).inverse().w_axis.truncate();
+            for batch in &mut self.batches {
+                // Sprites placed by their own shader have no position here yet.
+                if batch.impact.is_some() { continue; }
+                let additive = batch.shader_type == ParticleShaderType::Additive;
+                super::gas_volume::hide_behind(&thick, eye, &mut batch.vertices, additive);
+            }
+        }
+        self.batches.retain(|batch| !batch.vertices.is_empty());
+    }
+
     pub fn set_uniforms(&mut self, uniforms: ParticleUniforms) {
         self.uniforms = uniforms;
     }

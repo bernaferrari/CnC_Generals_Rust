@@ -1162,3 +1162,73 @@ fn fading_opaque_actor_does_not_cut_a_hole_in_a_later_smoke_pass() {
         assert!((i16::from(pixel[1]) - expected).abs() <= 3, "opacity {opacity}, pixel {pixel:?}");
     }
 }
+
+/// Wall time per frame of each surface preset over screen-filling ground.
+/// Run with `--ignored --nocapture surface_preset_cost` on an idle machine.
+#[test]
+#[ignore = "benchmark; requires a native GPU adapter"]
+fn surface_preset_cost() {
+    use crate::rendering::post_process::{SceneAir, SceneEffects};
+    const FRAMES: u32 = 240;
+    for (width, height) in [(1920, 1080), (3840, 2160)] {
+        let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+            width,
+            height,
+            color_format: Some(wgpu::TextureFormat::Rgba8Unorm),
+            ..Default::default()
+        })
+        .unwrap();
+        let mut renderer = WgpuMainRenderer::from_engine(engine, Default::default()).unwrap();
+        let mut panel = frame_sort_mesh("wall", false);
+        Arc::get_mut(&mut panel).unwrap().transform =
+            glam::Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2)
+                * glam::Mat4::from_scale(glam::Vec3::new(4000., 4000., 1.));
+        let projection = glam::Mat4::perspective_rh(1., width as f32 / height as f32, 1., 4000.);
+        // A tactical view: far enough that mist and shafts are marched.
+        let view = glam::Mat4::look_at_rh(
+            glam::Vec3::new(0., 320., 260.),
+            glam::Vec3::ZERO,
+            glam::Vec3::Y,
+        );
+        let mut camera = CameraClass::new();
+        camera.set_clip_planes(1., 4000.);
+        camera.set_view_matrix(view);
+        camera.set_projection_matrix(projection);
+        renderer.renderer.lock().unwrap().set_camera(camera);
+        let mut best = [f64::INFINITY; 4];
+        let mut pixels = [[0; 4]; 4];
+        // Interleaved rounds, so a clock change cannot favour one preset.
+        for _ in 0..5 {
+            for (surface, best) in best.iter_mut().enumerate() {
+                let effects = SceneEffects::from_options(surface as i32, -1, -1, -1);
+                let mut readback = None;
+                let start = std::time::Instant::now();
+                for frame in 0..FRAMES {
+                    renderer.begin_frame().unwrap();
+                    renderer.renderer.lock().unwrap().queue_mesh(panel.clone()).unwrap();
+                    renderer.set_scene_air(SceneAir {
+                        to_sun: glam::Vec3::new(0.5, 0.7, 0.5),
+                        time: frame as f32 / 60.,
+                        ..Default::default()
+                    });
+                    renderer.request_scene_effects(
+                        effects,
+                        projection,
+                        view,
+                        [0., 0., 1., 1.],
+                    );
+                    if frame + 1 == FRAMES {
+                        readback = Some(static_sort_pixel_readback(&mut renderer));
+                    }
+                    renderer.end_frame().unwrap();
+                }
+                renderer.device().poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                *best = best.min(start.elapsed().as_secs_f64() * 1000. / f64::from(FRAMES));
+                pixels[surface] = mapped_static_sort_pixel(&renderer, &readback.unwrap());
+            }
+        }
+        println!("{width}x{height} ms/frame, Original/Enhanced/Ultra/Wild: {best:.3?} {pixels:?}");
+        // Guards the measurement: the panel is on screen and painted.
+        assert_ne!(pixels[3], pixels[2]);
+    }
+}

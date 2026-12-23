@@ -219,6 +219,7 @@ impl ParticleRenderFrame {
             heat: None,
             impact: None,
             plume_base: None,
+            burst: false,
             emits_heat: false,
             shader_type,
             field,
@@ -273,6 +274,8 @@ mod tests {
             preparation_time: std::time::Duration::ZERO,
             scatter: Default::default(),
             heat_smudges: Vec::new(),
+            gas: None,
+            bursts: Vec::new(),
         }
     }
 

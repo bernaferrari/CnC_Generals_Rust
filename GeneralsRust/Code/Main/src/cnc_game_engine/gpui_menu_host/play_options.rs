@@ -139,8 +139,8 @@ const SETTINGS: &[Choice] = &[
     Choice {
         key: "SurfaceDetail",
         title: "Surface detail",
-        values: &[1, 0, 2],
-        labels: &["Enhanced", "Original", "Ultra"],
+        values: &[1, 0, 2, 3],
+        labels: &["Enhanced", "Original", "Ultra", "Wild"],
     },
     Choice {
         key: "SceneAA",
@@ -486,11 +486,12 @@ impl PlayOptions {
                     let hint = match (s.key, self.value(s.key)) {
                         ("SurfaceDetail", 0) => "Keep the original surfaces and lighting.",
                         ("SurfaceDetail", 2) => "Enable footprints, temporal anti-aliasing, ambient occlusion and bloom. Individual settings override this preset.",
-                        ("SceneAA", -1) => "Ultra uses temporal smoothing. Other presets leave edges unfiltered.",
+                        ("SurfaceDetail", 3) => "Everything in Ultra, plus smoke and fire as one 3D cloud that merges, casts shadows and lights the ground, drifting cloud shadows, sun shafts, valley mist, wind-swept grass and soft two-tone shading.",
+                        ("SceneAA", -1) => "Ultra and Wild use temporal smoothing. Other presets leave edges unfiltered.",
                         ("SceneAA", _) => "FXAA smooths one frame. Temporal combines frames to reduce shimmer in motion.",
-                        ("SceneOcclusion", -1) => "Enhanced adds light contact shading and Ultra medium shading where surfaces meet. Original leaves it off.",
+                        ("SceneOcclusion", -1) => "Enhanced adds light contact shading and Ultra and Wild medium shading where surfaces meet. Original leaves it off.",
                         ("SceneOcclusion", _) => "Darken corners and contact points using scene depth.",
-                        ("SceneBloom", -1) => "Ultra adds medium bloom. Other presets leave it off.",
+                        ("SceneBloom", -1) => "Ultra and Wild add medium bloom. Other presets leave it off.",
                         ("SceneBloom", _) => "Spread light from bright highlights at the full display resolution.",
                         ("SurfaceDetail", _) => "Enhance vehicle and building lighting, terrain, foliage, water, contact shadows and shadow edges.",
                         ("HudPosition", _) => "Dock the radar and commands along the bottom or either side of the battlefield.",

@@ -1,4 +1,14 @@
 impl TreeEntry {
+    /// Root to tip. The bounds are centred on the middle of the crown.
+    pub fn height(&self) -> f32 {
+        2. * self.bounds.radius
+    }
+
+    /// How far the branches are held open, for shading the gap.
+    fn parted(&self) -> f32 {
+        self.push_aside.max((self.bend.length() * 3.).min(1.))
+    }
+
     /// One dirty index per tree until the renderer consumes the latest pose.
     fn mark_pose(&mut self, index: usize, pending: &mut Vec<usize>) {
         if !self.pose_pending {
@@ -82,6 +92,9 @@ impl TreeStand {
             }
             self.any_push_changed = true;
             self.update_toppling_tree(index, TreeShroudStatus::Clear);
+            let tree = &mut self.trees[index];
+            let height = tree.height();
+            generals_sim::body::column::swing(&mut tree.bend, &mut tree.bend_rate, height);
             if self.trees[index].topple_state == W3DToppleState::Down || self.trees[index].visible {
                 self.trees[index].mark_pose(index, &mut self.pending_poses);
             }
@@ -116,6 +129,12 @@ impl TreeStand {
             W3DToppleState::Falling | W3DToppleState::Fogged => return false,
             W3DToppleState::Down => {
                 let enhanced = self.simulation_frame.is_some() || self.last_motion_frame.is_some();
+                // The boughs go on shaking after the trunk has come to rest.
+                if enhanced && (tree.bend != Vec2::ZERO || tree.bend_rate != Vec2::ZERO) {
+                    let height = tree.height();
+                    generals_sim::body::column::swing(&mut tree.bend, &mut tree.bend_rate, height);
+                    return true;
+                }
                 if !data.kill_when_toppled
                     || (enhanced && tree.foliage.charred > generals_sim::environment::landscape::MAX_SINGE)
                 {
@@ -140,6 +159,17 @@ impl TreeStand {
                 set_matrix_translation(tree);
             }
             W3DToppleState::Upright | W3DToppleState::Shrouded => {
+                if self.simulation_frame.is_some() {
+                    let height = tree.height();
+                    let moving = generals_sim::body::column::swing(
+                        &mut tree.bend, &mut tree.bend_rate, height,
+                    );
+                    if !moving {
+                        self.motion_trees.remove(&index);
+                    }
+                    self.casters.pose_changed(tree.visible);
+                    return true;
+                }
                 if tree.push_aside_delta == 0. {
                     self.motion_trees.remove(&index);
                     return false;
@@ -213,22 +243,19 @@ impl TreeStand {
         }
         pre_rotate_topple_matrix(&mut self.trees[index], cur_vel_to_use, enhanced);
         self.trees[index].angular_accumulation += cur_vel_to_use;
-        if self.trees[index].angular_accumulation >= ANGULAR_LIMIT
-            && self.trees[index].angular_velocity > 0.0
-        {
-            self.trees[index].angular_velocity *= -data.bounce_velocity_percent;
+        let landing = self.trees[index].angular_velocity;
+        if self.trees[index].angular_accumulation >= ANGULAR_LIMIT && landing > 0.0 {
             if enhanced {
-                // Limit spring-back to roughly six degrees, including the
-                // first discrete tick. Without acceleration there is no return.
                 let tree = &mut self.trees[index];
-                let a = tree.angular_acceleration.max(0.);
-                let rebound = ((2. * a * 0.10).sqrt() - 0.5 * a).clamp(0., 0.045);
-                // Discrete integration can gain up to two velocity
-                // increments crossing the contact plane on a round trip.
-                tree.angular_velocity = (tree.angular_velocity + 2. * a).clamp(-rebound, 0.);
+                tree.angular_velocity = generals_sim::body::column::land(landing).unwrap_or(0.);
+                let along = tree.topple_direction.truncate();
+                generals_sim::body::column::whip(&mut tree.bend_rate, along, tree.angular_velocity - landing);
+            } else {
+                self.trees[index].angular_velocity *= -data.bounce_velocity_percent;
             }
             if self.trees[index].options & W3D_TOPPLE_OPTIONS_NO_BOUNCE != 0
-                || self.trees[index].angular_velocity.abs() < VELOCITY_BOUNCE_LIMIT
+                || self.trees[index].angular_velocity == 0.
+                || (!enhanced && self.trees[index].angular_velocity.abs() < VELOCITY_BOUNCE_LIMIT)
             {
                 self.trees[index].angular_velocity = 0.0;
                 self.trees[index].topple_state = W3DToppleState::Down;
@@ -238,7 +265,7 @@ impl TreeStand {
                     let rest = if enhanced { FALLEN_REST_TICKS } else { 0 };
                     self.trees[index].sink_frames_left = data.sink_frames.saturating_add(rest);
                 }
-            } else if self.trees[index].angular_velocity.abs() >= VELOCITY_BOUNCE_SOUND_LIMIT
+            } else if landing * data.bounce_velocity_percent >= VELOCITY_BOUNCE_SOUND_LIMIT * if enhanced { 0.4 } else { 1. }
                 && self.trees[index].options & W3D_TOPPLE_OPTIONS_NO_FX == 0
             {
                 if let Some(fx_name) = data.bounce_fx.clone() {
@@ -254,6 +281,12 @@ impl TreeStand {
                     });
                 }
             }
+        } else if enhanced {
+            let tree = &mut self.trees[index];
+            let next = generals_sim::body::column::fall(tree.angular_accumulation, landing, tree.height());
+            let along = tree.topple_direction.truncate();
+            generals_sim::body::column::whip(&mut tree.bend_rate, along, next - landing);
+            tree.angular_velocity = next;
         } else {
             self.trees[index].angular_velocity += self.trees[index].angular_acceleration;
         }

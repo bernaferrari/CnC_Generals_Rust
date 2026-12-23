@@ -769,11 +769,8 @@ mod tests {
             }
             // No draws occur here. The sheltered pine bends away from the
             // front and starts to recover while the exposed one keeps falling.
-            if trees[1].push_aside_delta > 0. {
-                assert!(trees[1].push_aside_cos < 0.);
-                saw_outward_motion = true;
-            }
-            peak_bend = peak_bend.max(trees[1].push_aside);
+            saw_outward_motion |= trees[1].bend.x < 0.;
+            peak_bend = peak_bend.max(trees[1].bend.length());
             assert_eq!(trees[1].topple_state, W3DToppleState::Upright);
             assert_eq!(trees[2].topple_state, W3DToppleState::Upright);
         }
@@ -781,8 +778,8 @@ mod tests {
         assert_eq!(trees[0].topple_state, W3DToppleState::Falling);
         assert!(trees[0].topple_direction.x > 0.99);
         assert!(saw_outward_motion && peak_bend > 0.);
-        assert!(trees[1].push_aside_delta < 0. && trees[1].push_aside < peak_bend);
-        assert_eq!(trees[2].push_aside_delta, 0.);
+        assert!(trees[1].bend_rate.x > 0. || trees[1].bend.length() < 0.36, "it stays rooted");
+        assert_eq!(trees[2].bend, glam::Vec2::ZERO);
         assert!(
             w.objects[&open]
                 .topple_data
@@ -820,13 +817,13 @@ mod tests {
             .unwrap();
         w.atmosphere.release_pressure(CENTER, 0, 28., 12., false);
         let mut bent = false;
-        for tick in 1..=60 {
+        for tick in 1..=200 {
             w.frame = tick;
-            if tick == 24 {
+            if tick == 140 {
                 let brush = &visual.tree_buffer_mut().trees()[0];
                 assert!(bent);
                 assert_eq!(brush.topple_state, W3DToppleState::Upright);
-                assert_eq!(brush.push_aside, 0.);
+                assert_eq!(brush.bend, glam::Vec2::ZERO);
                 w.atmosphere.release_pressure(CENTER, 0, 210., 55., true);
             }
             w.advance_atmosphere(tick, 0.);
@@ -838,7 +835,7 @@ mod tests {
                 },
             )
             .unwrap();
-            bent |= visual.tree_buffer_mut().trees()[0].push_aside > 0.;
+            bent |= visual.tree_buffer_mut().trees()[0].bend != glam::Vec2::ZERO;
         }
         let brush = &visual.tree_buffer_mut().trees()[0];
         assert_eq!(brush.topple_state, W3DToppleState::Down);

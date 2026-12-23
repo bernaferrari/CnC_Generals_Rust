@@ -9,7 +9,7 @@
 
 use super::super::*;
 use crate::assets::pristine_bones::PristineBoneAssets;
-use generals_sim::weapon::WeaponSlotType;
+use generals_sim::weapon::{TurretType, WeaponSlotType};
 
 impl GameLogic {
     /// Apply cache-resident C++ `Drawable::getBarrelCount` answers to one
@@ -157,7 +157,33 @@ impl GameLogic {
                 break;
             }
         }
-        let bone_local = pose.or_else(|| pristine_pose(&fx_base))?;
+        let mut bone_local = pose.or_else(|| pristine_pose(&fx_base))?;
+        // The pristine pose points along the hull. C++ reads the live bone,
+        // which has already turned and pitched with its turret.
+        let info = &fx_draw.primary_turret;
+        let aim = match object.which_turret_for_weapon_slot(weapon_slot as u8) {
+            TurretType::Primary if info.primary_fields_valid => Some((
+                info.yaw_bone.as_deref(),
+                info.pitch_bone.as_deref(),
+                object.turret_ai.turret_angle_deg.to_radians() + info.yaw_art_angle_radians(),
+                object.turret_ai.turret_pitch_deg.to_radians() + info.pitch_art_angle_radians(),
+            )),
+            TurretType::Secondary if info.alternate_fields_valid => object.alt_turret_ai.as_ref().map(|ai| (
+                info.alternate_yaw_bone.as_deref(),
+                info.alternate_pitch_bone.as_deref(),
+                ai.turret_angle_deg.to_radians() + info.alternate_yaw_art_angle_radians(),
+                ai.turret_pitch_deg.to_radians() + info.alternate_pitch_art_angle_radians(),
+            )),
+            _ => None,
+        };
+        if let Some((yaw_bone, pitch_bone, yaw, pitch)) = aim {
+            let about = |name: Option<&str>, turn: glam::Mat4| {
+                name.and_then(&pristine_pose).map_or(glam::Mat4::IDENTITY, |pivot| pivot * turn * pivot.inverse())
+            };
+            bone_local = about(yaw_bone, glam::Mat4::from_rotation_z(yaw))
+                * about(pitch_bone, glam::Mat4::from_rotation_y(-pitch))
+                * bone_local;
+        }
         drop(manager);
 
         // Convert W3D local coordinates to host Y-up once. Use the same

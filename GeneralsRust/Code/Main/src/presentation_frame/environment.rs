@@ -42,7 +42,7 @@ impl SurfaceDrawInputs {
         // finished 105-tick damage field must never uncover those sprites.
         self.replaced_clouds.retain(|&(_, end)| tick <= end);
         for b in bursts {
-            let end = tick.saturating_sub(b.elapsed_ticks).saturating_add(750);
+            let end = tick.saturating_sub(b.elapsed_ticks).saturating_add(game_client::effects::particle_renderer::CLOUD_TICKS);
             if let Some((_, until)) = self.replaced_clouds.iter_mut().find(|(p, _)| *p == b.center) {
                 *until = end;
             } else {
@@ -79,6 +79,9 @@ pub(crate) struct WorldEnvironment {
     #[cfg(feature = "game_client")]
     pub(crate) surfaces: SurfaceDrawInputs,
     field: EnvironmentField,
+    /// Visible explosions whose thrown ground is still in the air.
+    #[cfg(feature = "game_client")]
+    pub(crate) blasts: Vec<game_client::effects::particle_renderer::GroundBlast>,
     #[cfg(feature = "game_client")]
     pub(crate) patches: Vec<generals_sim::environment::transport::Patch>,
     pub(crate) attached_fires: Vec<generals_sim::environment::landscape::AttachedFire>,
@@ -236,17 +239,22 @@ impl WorldEnvironment {
             {
                 continue;
             }
+            // A hull burns along its length, whichever way up it lies.
+            let (lift, axis) = o.loose.as_deref().map_or((glam::Vec3::Y * 1.5, glam::Vec3::ZERO), |body| {
+                let turn = glam::Quat::from_mat4(&o.get_transform_matrix());
+                (turn * glam::Vec3::Y * body.half.y + glam::Vec3::Y, turn * glam::Vec3::X * (0.45 * body.half.x))
+            });
             self.attached_fires.push(AttachedFire {
-                at: o.get_position() + glam::Vec3::Y * 1.5,
-                axis: glam::Vec3::ZERO,
-                radius: o.selection_radius.clamp(2., 6.),
+                at: o.get_position() + lift,
+                axis,
+                radius: o.loose.as_deref().map_or(o.selection_radius.clamp(2., 6.), |b| (1.35 * b.half.z).clamp(4., 13.)),
                 intensity: skin.fuel.max(0.06),
             });
         }
         self.ground_effects.clear();
         self.ground_effects.extend(world.landscape.ground.iter().filter(|(p, c)| {
             if refresh && (c.spent + c.rubble + c.relief.abs() + c.compaction + c.water + c.damp
-                + c.pressure + c.sediment > 0.02 || c.current.length_squared() > 0.01)
+                + c.pressure + c.sediment + c.fallout + c.dissolved > 0.02 || c.current.length_squared() > 0.01)
                 && (world.isInShellGame() || world.receiving_audio_cell_shroud_clear(
                     player as i32, glam::Vec3::new(p.x, c.height, p.y)))
             {
@@ -510,9 +518,16 @@ impl WorldEnvironment {
             let age = now.saturating_sub(batch[0].tick).min(remaining);
             self.field.advance_on_ground((remaining - age) as f32 * FRAME_SECONDS, rain);
             self.field.apply_impacts(batch, &mut self.overlap);
+            for hit in batch {
+                use glam::Vec3Swizzles;
+                game_client::effects::particle_renderer::GroundBlast {
+                    center: hit.position.xzy(), radius: hit.radius(), energy: hit.energy, tick: hit.tick,
+                }.remember(&mut self.blasts);
+            }
             remaining = age;
         }
         self.impacts.clear();
+        game_client::effects::particle_renderer::GroundBlast::forget_old(&mut self.blasts, now);
         self.field.advance_on_ground(remaining as f32 * FRAME_SECONDS, rain);
     }
 

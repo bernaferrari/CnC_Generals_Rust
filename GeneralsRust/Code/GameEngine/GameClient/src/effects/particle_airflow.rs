@@ -433,6 +433,7 @@ impl ParticleRenderFrame {
             heat: None,
             impact: None,
             plume_base: None,
+            burst: false,
             emits_heat: false,
             shader_type: ParticleShaderType::Alpha,
             field: FieldShader::Plume {

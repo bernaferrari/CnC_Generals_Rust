@@ -196,7 +196,11 @@ impl Material {
         let lower = name.to_ascii_lowercase();
         if lower.contains("dirt") || lower.contains("gravel") {
             Self::Soil
-        } else if lower.contains("asphalt") || lower.contains("pavement") || lower.contains("road") {
+        } else if lower.contains("sand") {
+            Self::Sand
+        } else if ["asphalt", "pavement", "road", "lane", "sidewalk", "parking", "parkspace", "helipad", "cobble"]
+            .iter().any(|paved| lower.contains(paved))
+        {
             Self::Concrete
         } else {
             Self::classify_lower(&lower)
@@ -539,6 +543,15 @@ pub fn scenery_mass(material: Material, size: SizeClass) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paved_tiles_and_roads_are_concrete_whatever_they_are_called() {
+        for name in ["FourLane", "FourLaneDark", "Sidewalk", "ParkingLotType1a", "AsphaltType1", "Cobble01"] {
+            assert_eq!(Material::from_tile(name), Material::Concrete, "{name}");
+        }
+        assert_eq!(Material::from_tile("DirtRoad2"), Material::Soil);
+        assert_eq!(Material::from_tile("SandRoad1"), Material::Sand);
+    }
 
     #[test]
     fn names_become_materials_once() {

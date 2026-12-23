@@ -41,7 +41,7 @@ fn vs_main(vertex: RoadVertex) -> VertexOutput {
     var out: VertexOutput;
     out.clip_position = camera.view_proj * vec4<f32>(vertex.position, 1.0);
     out.world = vertex.position;
-    out.color = vertex.color;
+    out.color = painted_sun(vertex.color);
     out.tex_coords = vertex.tex_coords;
     out.road_width = vertex.road_width;
     return out;
@@ -103,6 +103,7 @@ fn road_detail(color: vec4f, world: vec3f) -> vec4f {
     }
     var base = color.rgb * tint;
     var sheen = 0.0;
+    var glow = vec3f(0.);
     if (ground_memory_params.size.x > 0.0) {
         let surface = ground_memory_at(p);
         let coverage = clamp(1.0 + 0.48 * wear + 0.22 * grit, 0.45, 1.55);
@@ -112,10 +113,17 @@ fn road_detail(color: vec4f, world: vec3f) -> vec4f {
         let soil = vec3f(0.50, 0.35, 0.21) * (0.18 + dot(base, vec3f(0.33)));
         base = mix(base, soil, dirt) * (1.0 - 0.33 * damp) * (1.0 - 0.72 * charred);
         let view = normalize(camera.position.xyz - world);
+        var taint = vec2f(0.);
+        if ground_memory_params.light.w > 0. { taint = ground_taint_at(taint_drift(p)); }
+        if max(taint.x, taint.y) > 0.004 {
+            let stained = contaminate(base, p, taint, scale);
+            base = stained.albedo;
+            glow = stained.glow;
+        }
         sheen = damp * damp * (1.0 - abs(view.y)) * (0.11 - 0.06 * dirt);
     }
     let lit = base * (1.0 + 0.17 * grit + 0.085 * wear) + vec3f(0.74, 0.85, 1.0) * sheen;
-    return vec4f(overlay_light(world, base, lit), color.a);
+    return vec4f(overlay_light(world, base, lit) + glow, color.a);
 }
 
 struct ScorchOutput {
@@ -201,7 +209,7 @@ fn impact_material(in: ScorchOutput) -> vec4f {
         (0.19 * lobe + 0.07 * fracture + 0.045 * ash + 0.065 * flank);
     let r = radial + erosion + 0.016 * ash;
     let uv = (in.cell_gain.xy + clamp(p + warp, vec2f(-0.49), vec2f(0.49))) * 0.25;
-    let soot = textureSample(road_texture, road_sampler, uv);
+    var soot = textureSample(road_texture, road_sampler, uv);
     // An oblique strike throws more soil to one side. Use the per-mark
     // spin for the ejecta, but light every lip from the same world side.
     let seed = in.cell_gain.z;
@@ -224,6 +232,12 @@ fn impact_material(in: ScorchOutput) -> vec4f {
     let dy = dpdy(in.world.xz);
     let area = abs(dx.x * dy.y - dx.y * dy.x);
     let radius = 0.5 * sqrt(area / max(1e-10, abs(du.x * dv.y - du.y * dv.x)));
+    // A tile of the atlas stretched over a wide crater shows its texels. The
+    // terrain below remembers the burn itself, so wide marks only add soot.
+    let wide = smoothstep(20., 48., radius);
+    let drift = surface_noise(vec2f(dot(in.world.xz, vec2f(0.083, 0.061)), dot(in.world.xz, vec2f(-0.061, 0.083))));
+    let clouds = 1. - smoothstep(0.16, 0.50, radial + 0.20 * drift + 0.10 * fracture + 0.05 * ash);
+    soot = mix(soot, vec4f(vec3f(0.115, 0.108, 0.100) * (1. + 0.6 * fracture + 0.5 * ash), clouds), wide);
     var concrete_crack = 0.0;
     if in.material == 5u {
         let angle = atan2(p.y, p.x);
@@ -353,6 +367,7 @@ fn impact_material(in: ScorchOutput) -> vec4f {
         result = mix(result, snow_earth * 0.66, cut);
         opacity += (1. - opacity) * max(0.45 * snow_exposure, cut);
     }
+    opacity *= 1. - 0.58 * wide;
     if concrete_crack > 0.001 {
         let crack_core = smoothstep(0.55, 0.95, concrete_crack);
         let crack_halo = smoothstep(0.16, 0.48, concrete_crack) * (1.0 - crack_core);

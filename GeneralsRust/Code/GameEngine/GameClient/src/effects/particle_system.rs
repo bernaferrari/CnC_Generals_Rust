@@ -868,6 +868,16 @@ impl ParticleSystem {
         Vec3::from(self.transform_translation)
     }
 
+    /// World axes of the emitter, X forward.
+    pub(crate) fn world_rotation(&self) -> Mat3 {
+        self.transform
+    }
+
+    /// Started by another emitter instead of by an effect of its own.
+    pub(crate) fn is_burst_part(&self) -> bool {
+        self.master_system.is_some() || self.control_particle_pos.is_some()
+    }
+
     /// Get emission volume type (uses overrides if present).
     pub fn get_emission_volume_type(&self) -> EmissionVolumeType {
         if let Some(kind) = self.emission_volume_type_override {

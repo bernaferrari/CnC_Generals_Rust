@@ -35,7 +35,7 @@ fn vs_main(vertex: WaterVertex) -> VertexOutput {
     var out: VertexOutput;
     out.world_position = vertex.position;
     out.clip_position = camera.view_proj * vec4<f32>(vertex.position, 1.0);
-    out.color = vertex.color;
+    out.color = painted_sun(vertex.color);
     out.tex_coords = vertex.tex_coords;
     out.alpha = vertex.alpha;
     out.depth = vertex.depth;

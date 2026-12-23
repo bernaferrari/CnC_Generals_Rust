@@ -101,6 +101,16 @@ impl GameLogic {
             && (lift_water || !self.atmosphere.fronts().is_empty() || !self.atmosphere.parcels().is_empty());
         let mut aircraft = Vec::new();
         let mut any_stun_or_bounce = false;
+        let mut loose = Vec::new();
+        if self.motion_rules.enhanced() {
+            self.objects.for_each_registered_entry_mut(|id, object| {
+                if (object.loose.is_some() || object.debris_draw.is_some())
+                    && Self::admit_loose_body(object) == Some(true)
+                {
+                    loose.push(id);
+                }
+            });
+        }
         // Per-frame blocked bookkeeping residual (before new collide pairs).
         // Snapshot ground heights before mut pass (terrain borrow).
         // Only mobile / physics-active bodies need terrain samples + motion step —
@@ -140,7 +150,7 @@ impl GameLogic {
                 if has_strike_flights && self.objects.neutron_missile_flight(*id).is_some() && o.is_alive() {
                     continue;
                 }
-                if o.retired_blast_shell() {
+                if o.retired_blast_shell() || o.loose.is_some() {
                     continue;
                 }
                 // The projectile phase advances the actor's owned flight.
@@ -343,6 +353,9 @@ impl GameLogic {
         }
         ground_heights.clear();
         self.physics_ground_heights_scratch = ground_heights;
+        for id in loose {
+            self.step_loose_body(id, effects)?;
+        }
         result.map(|()| any_stun_or_bounce)
     }
 

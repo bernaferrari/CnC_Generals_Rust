@@ -39,6 +39,9 @@ impl GameLogic {
         {
             return;
         }
+        if blast && super::atmosphere::explosive(kind) {
+            self.push_loose_bodies(at, radius, amount);
+        }
         use DamageType::*;
         let load = match kind {
             Toxin | Anthrax => Some(Deposit::Gas),
@@ -536,7 +539,7 @@ impl GameLogic {
         let ground = &self.landscape.ground;
         for o in self.objects.registered_values() {
             let hulk = o.is_kind_of(KindOf::Hulk) && !o.status.no_collisions && !o.status.destroyed;
-            if (!o.is_alive() && !hulk) || o.contained_by.is_some() || o.status.disabled_held {
+            if (!o.is_alive() && !hulk && o.loose.is_none()) || o.contained_by.is_some() || o.status.disabled_held {
                 continue;
             }
             let at = o.get_position();
@@ -544,7 +547,8 @@ impl GameLogic {
                 continue;
             }
             let p = at.xz();
-            let hot = o.inferno_fire_field || o.fire_spread.as_ref().is_some_and(|f| f.is_aflame());
+            let hot = o.inferno_fire_field || o.fire_spread.as_ref().is_some_and(|f| f.is_aflame())
+                || o.loose.as_ref().is_some_and(|body| body.fuel > 0.);
             let source = if hot {
                 Some(Deposit::Heat)
             } else if o.anthrax_toxin_field {
@@ -746,6 +750,15 @@ impl GameLogic {
         for (id, hit, (height, ice, velocity)) in contacts {
             let wet = hit.river || self.landscape.ground.sample(hit.at).water > 0.12;
             let steam = self.landscape.contact(id.0, hit);
+            // A wreck feeds its own fire until the tanks are empty. Water
+            // and rain still put it out by the same rule as any other.
+            if let Some(body) = self.objects.get_mut(&id).and_then(|o| o.loose.as_mut())
+                && body.fuel > 0. && !hit.river
+                && let Some(skin) = self.landscape.carried.get_mut(&id.0)
+            {
+                skin.fuel = skin.fuel.max(0.12 * body.fuel.sqrt());
+                body.fuel = (body.fuel - 0.011 * (1. + rain)).max(0.);
+            }
             if wet
                 && !hit.fixed
                 && hit.speed > 2.

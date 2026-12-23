@@ -553,7 +553,10 @@ impl CnCGameEngine {
             use ww3d_renderer_3d::rendering::post_process::SceneEffects;
             #[cfg(gpui_menu_native)]
             let (detail, effects) = self.gpui_menu.as_ref().filter(|host| host.in_process_mode)
-                .map_or((0, SceneEffects::default()), |host| {
+                .map_or_else(|| {
+                    let detail = self.golden_capture.as_ref().map_or(0, |golden| golden.surface);
+                    (detail, SceneEffects::from_options(detail, -1, -1, -1))
+                }, |host| {
                     let detail = host.play_value("SurfaceDetail");
                     (detail, SceneEffects::from_options(
                         detail, host.play_value("SceneAA"),
@@ -574,7 +577,8 @@ impl CnCGameEngine {
                 }));
             if let Some(terrain) = self.render_pipeline.native_terrain_mut() {
                 terrain.set_surface_detail(detail != 0, reduced_surface_motion);
-                terrain.set_ultra_surfaces(detail == 2);
+                terrain.set_ultra_surfaces(detail >= 2);
+                terrain.set_painted_surfaces(detail == 3);
                 terrain.admit_coastal_rocks(surfaces.into_iter().flat_map(|f| f.visible_coastal_rocks(view_projection)));
                 if let Some(frame) = motion {
                     let flow = &frame.surface_motion;
@@ -643,6 +647,8 @@ impl CnCGameEngine {
                 || !self.world_environment.patches.is_empty()
                 || !self.world_environment.attached_fires.is_empty()
                 || !self.world_environment.ground_effects.is_empty()
+                || !self.world_environment.surfaces.replaced_clouds.is_empty()
+                || !self.world_environment.blasts.is_empty()
                 || self.last_presentation_frame.as_ref().is_some_and(|s| s.has_airborne_effects()))
         {
             let min_height = self.last_presentation_frame.as_ref()
@@ -690,6 +696,13 @@ impl CnCGameEngine {
             #[cfg(not(gpui_menu_native))]
             let style = 2;
             frame.apply_sprite_preferences(style == 0, style == 1 || reduced_surface_motion);
+            if style != 0 && let Some(map) = self.render_pipeline.native_terrain().filter(|map| map.painted_surfaces()) {
+                use glam::Vec3Swizzles;
+                let (to_sun, time, _) = map.sky_state();
+                frame.use_gas(game_client::effects::particle_renderer::GasLight {
+                    to_sun: to_sun.xzy(), time, night: map.night_surface_detail(),
+                });
+            }
             if style != 0 && let Ok(terrain) = terrain_ref.read() {
                 let grid = grid_ref;
                 let contact = |pos| grid.particle_contact(&terrain, pos);
@@ -698,6 +711,7 @@ impl CnCGameEngine {
                     pos.truncate(), map.map_or_else(Default::default, |m| m.impact_surface_at(pos.x, pos.y)),
                 );
                 let replaced = &self.world_environment.surfaces.replaced_clouds;
+                let blasts = &self.world_environment.blasts;
                 let transmission = |from, to, reach| {
                     let ridge = crate::game_logic::GameLogic::pressure_over_ground_with_grid(
                         grid, terrain.geometry(), from, to,
@@ -705,11 +719,13 @@ impl CnCGameEngine {
                     let barriers = self.world_environment.surfaces.shelters.pressure_barriers(from, to);
                     ridge * crate::game_logic::GameLogic::wall_transmission(reach, barriers)
                 };
-                if let Some(scene) = self.last_presentation_frame.as_deref().filter(|s| s.has_airborne_effects() || !replaced.is_empty()) {
+                if let Some(scene) = self.last_presentation_frame.as_deref().filter(|s| s.has_airborne_effects() || !replaced.is_empty() || !blasts.is_empty() || frame.has_bursts()) {
                     let reach = crate::game_logic::GameLogic::neutron_reach();
                     frame.add_airborne_effects(
-                        scene, replaced, interpolation_alpha.map_or(0., |a| 1. - a), style == 1 || reduced_surface_motion,
+                        scene, replaced, blasts, interpolation_alpha.map_or(0., |a| 1. - a), style == 1 || reduced_surface_motion,
                         |pos| contact(pos).pickup(|| surface(pos)),
+                        // A blast throws up what was there before it, not its own crater.
+                        |pos| contact(pos).pickup(|| map.map_or_else(Default::default, |m| m.impact_surface_at(pos.x, pos.y))),
                         |origin, pos| {
                             use glam::Vec3Swizzles;
                             transmission(origin.xzy() + glam::Vec3::Y, pos.xzy() + glam::Vec3::Y, reach)
@@ -792,6 +808,7 @@ impl CnCGameEngine {
                     |pos| contact(pos).plane,
                     |from, to| grid.particle_deck_crossing(&terrain, from, to),
                 );
+                frame.settle_gas();
             }
         }
         #[cfg(feature = "game_client")]

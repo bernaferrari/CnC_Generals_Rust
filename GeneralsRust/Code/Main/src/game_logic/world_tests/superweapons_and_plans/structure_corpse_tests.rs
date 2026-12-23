@@ -870,8 +870,8 @@ fn enhanced_heavy_fragments_remain_as_irregular_persistent_wreckage() {
         "every survivor is a heavy authored fragment"
     );
     assert!(
-        settled.iter().all(|(p, _)| p.y > -0.5 && p.y < 3.0),
-        "wreckage rests at grade rather than sinking below it"
+        settled.iter().all(|(p, _)| p.y > -0.5 && p.y < 3.5),
+        "wreckage lies flat, on its side or its back, never sunk or on end"
     );
     // The wreckage field is irregular: fragments rest scattered across and
     // beyond the footprint at distinct sites, never in a uniform pattern.
@@ -961,7 +961,8 @@ fn enhanced_fine_collapse_material_still_disperses() {
         .expect("create admitted retail civilian highrise");
     assert!(world.try_begin_structure_topple_instead_of_destroy(id));
     let mut most_mass = 0.0f32;
-    for _ in 0..420 {
+    // Scrap lies where it fell for a while, then sinks away.
+    for _ in 0..1100 {
         world.update();
         most_mass = most_mass.max(
             world

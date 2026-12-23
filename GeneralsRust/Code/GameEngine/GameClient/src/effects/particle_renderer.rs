@@ -25,13 +25,16 @@ mod pipelines;
 #[cfg(test)]
 mod tests;
 mod textures;
+#[path = "gas_volume.rs"]
+mod gas_volume;
+pub use gas_volume::GasLight;
 #[path = "volumetric_pass.rs"]
 mod volumetric_pass;
 
 pub use decal_mesh::{DecalVertex, ParticleGroundHeight};
 pub use particle_quad::{expand_particle_world_corners, particle_ground_quad_axes};
 pub use prepared_frame::{
-    COLLAPSE_DUST_SECONDS, CRASH_BREAKUP_SECONDS, CollapseDust, CrashBreakup, NuclearBurst,
+    COLLAPSE_DUST_SECONDS, CRASH_BREAKUP_SECONDS, CollapseDust, CLOUD_TICKS, CrashBreakup, Burst, BurstKind, GroundBlast, NuclearBurst,
     ParticleRenderFrame, SlideSpray, SprayKind, collapse_jets, slide_spray_puffs,
 };
 
@@ -580,6 +583,7 @@ pub struct ParticleRenderer {
 
     /// Half-resolution offscreen pass for Enhanced volumetric particles.
     volumetric: volumetric_pass::VolumetricPass,
+    gas: gas_volume::GasVolume,
 
     /// Performance stats
     pub stats: ParticleRenderStats,
@@ -642,6 +646,7 @@ impl ParticleRenderer {
             scene_copy_bind_group: None,
             billboard_buffer: resources.billboard_buffer,
             volumetric: resources.volumetric,
+            gas: Default::default(),
             stats: ParticleRenderStats::default(),
         })
     }

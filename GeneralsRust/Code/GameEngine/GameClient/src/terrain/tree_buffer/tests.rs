@@ -368,16 +368,18 @@ mod tests {
         let tree = buffer.tree_mut(0).unwrap();
         tree.topple_state = W3DToppleState::Falling;
         tree.topple_direction = Vec3::ONE.normalize();
-        tree.angular_velocity = 2.;
-        tree.angular_acceleration = 0.008;
+        tree.angular_velocity = 0.08;
+        tree.angular_acceleration = 0.;
         tree.matrix = Mat4::from_translation(root);
+        let mut landed = false;
         for frame in 1..=60 {
             let mut cursor = buffer.begin_timed_cpu_draw(frame, false);
             while buffer.advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Clear).is_some() {}
             buffer.finish_cpu_draw(cursor).unwrap();
             let tree = &buffer.stand.trees[0];
             assert_eq!(tree.matrix.transform_point3(Vec3::ZERO), root);
-            assert!(tree.matrix.z_axis.z.abs() < 0.16);
+            landed |= tree.matrix.z_axis.z.abs() < 0.06;
+            assert!(!landed || tree.matrix.z_axis.z.abs() < 0.2);
         }
         assert_eq!(buffer.stand.trees[0].topple_state, W3DToppleState::Down);
         assert!(buffer.update_tree_position(7, root + Vec3::Z * 5., 1.));
@@ -412,7 +414,7 @@ mod tests {
                 assert_eq!(buffer.stand.trees[0].matrix.transform_point3(Vec3::ZERO), root);
             }
             let tree = &buffer.stand.trees[0];
-            assert!((tree.angular_accumulation - 0.4).abs() < 1e-5);
+            assert!((0.3..1.).contains(&tree.angular_accumulation), "{}", tree.angular_accumulation);
             let tip = tree.matrix.transform_point3(Vec3::Z * 16.);
             assert!(tip.x > root.x && tip.z < root.z + 16.);
             assert!((tip.distance(root) - 16.).abs() < 0.001);
@@ -432,13 +434,14 @@ mod tests {
         let mut stand = access.borrow();
         assert_eq!(buffer.cpu_vertices.as_ptr(), vertices);
         assert_eq!(buffer.tree_type_mesh(0).unwrap().positions.as_ptr(), mesh);
-        stand.trees[0].push_aside_delta = 0.25;
+        stand.trees[0].bend_rate = Vec2::X * 0.02;
         stand.motion_trees.insert(0);
         for frame in 1..=3 {
             stand.step_motion(frame, |_| unreachable!());
             stand.step_motion(frame, |_| unreachable!());
         }
-        assert_eq!(stand.trees[0].push_aside, 0.75);
+        let bend = stand.trees[0].bend;
+        assert!(bend.x > 0.01);
         assert_eq!(stand.pending_poses, [0]);
         drop(stand);
         buffer.stand.finish_tick(access);
@@ -451,14 +454,14 @@ mod tests {
             assert!(buffer.advance_cpu_draw(&mut cursor, |_| unreachable!()).is_none());
             buffer.finish_cpu_draw(cursor).unwrap();
             assert_eq!(buffer.stand.pending_poses, [0]);
-            assert_eq!(buffer.stand.trees[0].push_aside, 0.75);
+            assert_eq!(buffer.stand.trees[0].bend, bend);
         }
         assert_eq!(buffer.update_moving_tree_vertex_ranges().len(), 1);
         assert!(buffer.update_moving_tree_vertex_ranges().is_empty());
-        for frame in 4..=30 {
+        for frame in 4..=400 {
             buffer.stand.step_motion(frame, |_| unreachable!());
         }
-        assert_eq!(buffer.stand.trees[0].push_aside, 0.);
+        assert_eq!(buffer.stand.trees[0].bend, Vec2::ZERO);
         assert_eq!(buffer.stand.pending_poses, [0]);
         assert!(buffer.stand.motion_trees.is_empty());
     }
@@ -519,7 +522,18 @@ mod tests {
         }
         assert_eq!(buffer.stand.trees[0].matrix, pose);
         buffer.stand.step_motion(2, |_| { contacts += 1; None });
-        assert_eq!(contacts, 2);
+        // It bounces and settles without striking anything again.
+        let mut frame = 3;
+        while buffer.stand.trees[0].angular_velocity > 0. {
+            buffer.stand.step_motion(frame, |_| { contacts += 1; None });
+            frame += 1;
+        }
+        let struck = contacts;
+        assert!(struck < 6);
+        for frame in frame..=60 {
+            buffer.stand.step_motion(frame, |_| { contacts += 1; None });
+        }
+        assert_eq!(contacts, struck);
         assert_eq!(buffer.stand.trees[0].topple_state, W3DToppleState::Down);
         assert_eq!(buffer.stand.pending_poses, [0]);
     }
@@ -565,9 +579,11 @@ mod tests {
         tree.topple_state = W3DToppleState::Falling;
         tree.topple_direction = Vec3::Y;
         tree.visible = true;
-        tree.angular_velocity = ANGULAR_LIMIT;
-        tree.matrix = Mat4::from_translation(root);
-        let landed = 1 + FALLEN_REST_TICKS;
+        // The last hair of a fall: too slow to bounce or shake the boughs.
+        tree.angular_accumulation = ANGULAR_LIMIT;
+        tree.angular_velocity = 0.0002;
+        tree.matrix = Mat4::from_translation(root) * Mat4::from_rotation_x(-ANGULAR_LIMIT);
+        let landed = 2 + FALLEN_REST_TICKS;
         assert!(FALLEN_REST_TICKS >= 900);
         for frame in 1..=landed + 11 {
             for _ in 0..4 {
@@ -582,7 +598,7 @@ mod tests {
                 assert!(axis.y > 0.99 && axis.z.abs() < 0.06);
             }
             let updated = buffer.take_any_push_changed();
-            if frame > 1 && frame <= landed {
+            if frame > 2 && frame <= landed {
                 assert!(!updated, "resting trunk uploaded at frame {frame}");
             }
             let tree = &buffer.stand.trees[0];

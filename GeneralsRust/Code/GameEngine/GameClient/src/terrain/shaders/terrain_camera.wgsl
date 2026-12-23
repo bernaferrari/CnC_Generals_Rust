@@ -30,6 +30,18 @@ struct Camera {
     foliage_wind: vec4f,
 }
 
+fn painted_ground() -> bool { return (u32(camera.position.w + 0.5) & 128u) != 0u; }
+
+// Every map bakes its own tint into the ground light, from cyan to violet.
+// The painted preset keeps its shape and brightness but pulls daylight toward
+// one warm sun. Night, and any other preset, passes through unchanged.
+fn painted_sun(light: vec3f) -> vec3f {
+    if (u32(camera.position.w + 0.5) & 144u) != 128u { return light; }
+    let level = dot(light, vec3f(0.30, 0.55, 0.15));
+    if level <= 0.0001 { return light; }
+    return mix(light, vec3f(1.04, 1.01, 0.95) * pow(level, 0.62), 0.70);
+}
+
 fn surface_mask(p: vec3f) -> u32 {
     let cell = pulse_cell(p.xz);
     return camera.pulses.cells[cell / 4u][cell % 4u];

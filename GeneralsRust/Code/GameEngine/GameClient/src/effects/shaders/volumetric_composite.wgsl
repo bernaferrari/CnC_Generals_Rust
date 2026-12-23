@@ -18,7 +18,7 @@ struct CloudShadow {
 struct VolumetricParams {
     // xy = full-res dimensions, zw = volume grid dimensions.
     sizes: vec4u,
-    // x = relative inverse-depth smoothstep min, y = max, z = pixel stride
+    // x = relative inverse-depth smoothstep min, y = max, z = pixel stride, w = marched medium
     depth_edge: vec4f,
     rows: array<vec4u, 8>,
     inverse_clip: mat4x4f,
@@ -184,12 +184,44 @@ fn bilateral_sample(pos: vec2f) -> vec4f {
     return tap_colors[best_idx];
 }
 
+// Upsample for marched gas: a 3x3 box, blended linearly between texels. The ray
+// offsets average out exactly over 3x3 texels, so no dots are left.
+fn gas_sample(pos: vec2f) -> vec4f {
+    let half_max = vec2i(params.sizes.zw) - vec2i(1);
+    let coord = pos / params.depth_edge.z - vec2f(0.5);
+    let mid = floor(coord);
+    let f = coord - mid;
+    let wx = vec4f(1.0 - f.x, 1.0, 1.0, f.x) / 3.0;
+    let wy = vec4f(1.0 - f.y, 1.0, 1.0, f.y) / 3.0;
+    let inv_full = 1.0 - textureLoad(opaque_depth, vec2i(pos), 0);
+    var sum = vec4f(0.0);
+    var total = 0.0;
+    for (var y = 0; y < 4; y++) {
+        for (var x = 0; x < 4; x++) {
+            let p = clamp(vec2i(mid) + vec2i(x, y) - vec2i(1), vec2i(0), half_max);
+            let inv = 1.0 - textureLoad(half_depth, p, 0);
+            let rel = abs(inv_full - inv) / max(max(inv_full, inv), 1e-6);
+            // The floor matters only where no texel shares this surface. There a
+            // plain average keeps edges from showing through thick gas.
+            let w = wx[x] * wy[y] * (1.004 - smoothstep(params.depth_edge.x, params.depth_edge.y, rel));
+            sum += textureLoad(half_color, p, 0) * w;
+            total += w;
+        }
+    }
+    return sum / total;
+}
+
 // Premultiplied blending already integrates transmittance across the
 // column. Light was evaluated at the material, including local pulses.
 // A flash outside the cloud must never tint this entire attachment.
 @fragment
 fn fs_composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-    let raw = bilateral_sample(pos.xy);
+    var raw: vec4f;
+    if params.depth_edge.w > 0.5 {
+        raw = gas_sample(pos.xy);
+    } else {
+        raw = bilateral_sample(pos.xy);
+    }
     var rgb = max(raw.rgb, vec3f(0.));
     let coverage = saturate(raw.a);
     if coverage <= 1e-4 && max(rgb.r, max(rgb.g, rgb.b)) <= 1e-4 { discard; }

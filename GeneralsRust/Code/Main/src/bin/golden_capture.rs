@@ -3,7 +3,9 @@
 //!
 //! ```text
 //! golden_capture <out.png> [--scene shell|lone-eagle] [--frame N]
-//!                [--compare ref.png] [--timeout SECS]
+//!                [--compare ref.png] [--timeout SECS] [--surface 0..3]
+//!                [--strikes "nuke@x,z@frame;Weapon@x,z@frame"]
+//!                [--map "Name"] [--view x,z[,zoom]] [--size WxH]
 //! ```
 //! The child `generals` runs headless (`-runtime_host=headless`, 800x600) with
 //! `GENERALS_GOLDEN_CAPTURE`; see `cnc_game_engine::golden_capture` for the
@@ -31,6 +33,13 @@ struct Args {
     frame: u32,
     compare: Option<PathBuf>,
     timeout: Duration,
+    /// `SurfaceDetail`: 0 Original, 1 Enhanced, 2 Ultra, 3 Wild.
+    surface: u32,
+    /// Installed skirmish map used by the lone-eagle scene.
+    map: String,
+    view: Option<String>,
+    strikes: Option<String>,
+    size: (u32, u32),
 }
 
 fn parse_args() -> Option<Args> {
@@ -42,6 +51,11 @@ fn parse_args() -> Option<Args> {
         frame: 60,
         compare: None,
         timeout: Duration::from_secs(900),
+        surface: 0,
+        map: "Lone Eagle".into(),
+        view: None,
+        strikes: None,
+        size: (800, 600),
     };
     while let Some(flag) = it.next() {
         let value = it.next()?;
@@ -56,6 +70,15 @@ fn parse_args() -> Option<Args> {
             "--frame" => args.frame = value.parse().ok()?,
             "--compare" => args.compare = Some(PathBuf::from(value)),
             "--timeout" => args.timeout = Duration::from_secs(value.parse().ok()?),
+            "--surface" => args.surface = value.parse().ok().filter(|v| *v <= 3)?,
+            // The name lands in a control line whose fields are split on `|`.
+            "--map" => args.map = Some(value).filter(|v| !v.contains(['|', '\n', '/']))?,
+            "--strikes" => args.strikes = Some(value),
+            "--view" => args.view = Some(value),
+            "--size" => {
+                let (w, h) = value.split_once('x')?;
+                args.size = (w.parse().ok()?, h.parse().ok()?);
+            }
             _ => return None,
         }
     }
@@ -191,17 +214,23 @@ fn main() {
         });
         command.env("GENERALS_ASSETS_DIR", root);
     }
+    if let Some(view) = &args.view {
+        command.env("GENERALS_GOLDEN_VIEW", view);
+    }
+    if let Some(strikes) = &args.strikes {
+        command.env("GENERALS_GOLDEN_STRIKES", strikes);
+    }
     let mut child = match command
         .current_dir(workspace_root())
         .args([
             "-runtime_host=headless",
             "-runtime_host_private_profile=1",
             "-windowed",
-            "-width=800",
-            "-height=600",
             "-nologo",
             "-nointro",
         ])
+        .arg(format!("-width={}", args.size.0))
+        .arg(format!("-height={}", args.size.1))
         .arg(format!("-userdata={}", profile.display()))
         .arg(format!("-gpui_control={}", control.display()))
         .arg(format!("-gpui_status={}", status.display()))
@@ -217,6 +246,7 @@ fn main() {
             },
         )
         .env("GENERALS_GOLDEN_LOGIC_FRAME", args.frame.to_string())
+        .env("GENERALS_GOLDEN_SURFACE", args.surface.to_string())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(stderr.map_or_else(Stdio::null, Stdio::from))
@@ -252,7 +282,7 @@ fn main() {
         {
             start_sent = std::fs::write(
                 &control,
-                "start_game|mode=skirmish|map=Maps/Lone Eagle/Lone Eagle.map\n",
+                format!("start_game|mode=skirmish|map=Maps/{0}/{0}.map\n", args.map),
             )
             .is_ok();
         }

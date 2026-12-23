@@ -308,6 +308,7 @@ impl Object {
             team_instance_id: None,
             name: String::new(),
             debris_draw: None,
+            loose: None,
             status: initial_status,
 
             eject_pilot_die_applied: false,

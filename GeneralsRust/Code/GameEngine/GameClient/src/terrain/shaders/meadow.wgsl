@@ -69,6 +69,23 @@ fn meadow_blade(a: vec3f, la: vec4f, b: vec3f, lb: vec4f,
     let motion = meadow_motion(ground, pocket, flow);
     let lean = across * (0.10 + 0.15 * variation) + axis * (0.24 * blade);
     let offset = height * (lean * upright + motion.xy * 0.76);
+    if painted_ground() {
+        // Taller, wider leaves that start in the turf's own colour, so a
+        // field reads as one soft mass and only the lit tips stand out.
+        let crest = wind_crest(ground);
+        let axis = select(vec2f(0.86, 0.51), camera.foliage_wind.xy,
+            dot(camera.foliage_wind.xy, camera.foliage_wind.xy) > 0.25);
+        let tall = height * 1.05;
+        let sway = tall * (lean * upright + motion.xy * 0.76 + axis * (0.10 + 0.38 * crest) * upright);
+        let growth_tone = 0.63 * pocket + 0.18 * variation - 0.09;
+        // Corner tint is the ground light, not its colour.
+        let sun = painted_sun(tint.rgb);
+        let turf = painted_turf(vec3f(0.36, 0.45, 0.20), root, 0.9, growth_tone, saturate(flow.z)) * sun;
+        let tip = turf * (1.07 + 0.13 * variation) + crest * sun * vec3f(0.055, 0.060, 0.015);
+        return Blade(vec4f(root, tall * upright), vec4f(base * 1.25, sway),
+            vec4f(turf * 0.90, lod * density * 0.38),
+            vec4f(tip, lod * density * upright * 0.80));
+    }
     let light = saturate(0.42 + pocket * 0.72 + variation * 0.36 + motion.z * 0.18);
     let color = mix(vec3f(0.30, 0.73, 0.39), vec3f(0.92, 1.21, 0.55), light);
     return Blade(vec4f(root, height * upright), vec4f(base, offset),

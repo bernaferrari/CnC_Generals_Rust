@@ -176,6 +176,10 @@ pub struct PressureFront {
 }
 
 const MAX_FRONTS: usize = 64;
+/// Extra push where two equal fronts travel together: half of this.
+const JOINT_SHOCK: f32 = 0.7;
+/// Share of a head-on collision that turns into lift.
+const JOINT_LIFT: f32 = 0.45;
 impl PressureFront {
     pub fn reach(self) -> f32 {
         // Only the disturbance travels beyond the core. Keep its maximum
@@ -381,12 +385,24 @@ impl Atmosphere {
         Self::pressure(&self.fronts, at, cover)
     }
     fn pressure(fronts: &[PressureFront], at: Vec3, cover: impl Fn(&PressureFront) -> f32) -> Vec3 {
-        let mut sum = Vec3::ZERO;
+        let (mut sum, mut total, mut peak) = (Vec3::ZERO, 0_f32, 0_f32);
         for f in fronts {
             let kick = f.sample(at);
             if kick != Vec3::ZERO {
-                sum += kick * cover(f).clamp(0., 1.);
+                let kick = kick * cover(f).clamp(0., 1.);
+                sum += kick;
+                total += kick.length();
+                peak = peak.max(kick.length());
             }
+        }
+        // Shocks do not just add. Where fronts meet they fuse into a taller,
+        // faster stem, and what cancels head-on is squeezed upward. A lone
+        // front has nothing to share and is left exactly as it was.
+        let shared = total - peak;
+        if shared > 0. {
+            let along = sum.length();
+            sum *= 1. + JOINT_SHOCK * shared / total;
+            sum.y += JOINT_LIFT * (total - along).max(0.);
         }
         sum.clamp_length_max(65.)
     }
@@ -684,6 +700,37 @@ impl Atmosphere {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn meeting_shocks_fuse_and_throw_the_air_upward() {
+        let front = |x: f32| {
+            let mut air = Atmosphere::default();
+            air.release_pressure(Vec3::new(x, 0., 0.), 1, 90., 30., false);
+            air
+        };
+        let run = |sources: &[f32], at: Vec3| {
+            let mut air = Atmosphere::default();
+            for &x in sources {
+                air.fronts.extend(front(x).fronts);
+            }
+            let mut best = Vec3::ZERO;
+            for _ in 0..40 {
+                air.advance_pressure(|_, _| 1.);
+                let kick = air.pressure_at(at, |_| 1.);
+                if kick.length() > best.length() { best = kick; }
+            }
+            best
+        };
+        // Beside the midpoint both waves arrive together at an angle.
+        let side = Vec3::new(0., 0., 80.);
+        let (one, two) = (run(&[-40.], side), run(&[-40., 40.], side));
+        assert!(two.z > one.z * 2.2, "{one} {two}");
+        // Between them the horizontal push cancels and the air leaps up.
+        let between = run(&[-40., 40.], Vec3::ZERO);
+        assert!(between.x.abs() < 0.01 && between.y > run(&[-40.], Vec3::ZERO).y * 3., "{between}");
+        // Order never matters, and a single wave is untouched.
+        assert!((run(&[40., -40.], side) - two).length() < 1e-3);
+    }
+
     #[test]
     fn heat_spends_available_water_once_and_the_surface_recovers() {
         let mut air = Atmosphere::default();

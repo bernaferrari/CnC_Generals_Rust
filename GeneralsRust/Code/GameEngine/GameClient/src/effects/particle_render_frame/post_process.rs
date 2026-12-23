@@ -223,7 +223,8 @@ impl ParticleRenderFrame {
     }
 
     pub fn needs_soft_depth(&self) -> bool {
-        self.batches.iter().any(|b| b.field != FieldShader::Classic
+        self.gas.as_ref().is_some_and(|gas| !gas.bodies.is_empty())
+            || self.batches.iter().any(|b| b.field != FieldShader::Classic
             && matches!(b.shader_type, ParticleShaderType::Alpha | ParticleShaderType::Additive)
             && (matches!(b.field, FieldShader::Puff { .. } | FieldShader::Radiance { .. })
                 || b.vertices.iter().any(|v| v.billboard > 0.5)))

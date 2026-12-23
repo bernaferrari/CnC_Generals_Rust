@@ -27,6 +27,17 @@ fn plume_phase(age: u32) -> f32 {
     age as f32 / 45.
 }
 
+impl Impact {
+    pub(super) fn compose_vertex(&self, v: &mut ParticleVertex) {
+        if let Self::Composed { scale, lift } = *self {
+            let rise = lift * v.size[1];
+            v.position[2] += rise;
+            v.contact_plane[3] += rise * v.contact_plane[2];
+            v.size = [v.size[0] * scale, v.size[1] * (scale + lift)];
+        }
+    }
+}
+
 impl PreparedParticleBatch {
     pub(in crate::effects::particle_renderer) fn solid_grains(&self) -> bool {
         self.impact == Some(Impact::Solid)
@@ -37,11 +48,8 @@ impl PreparedParticleBatch {
     }
 
     pub(in crate::effects::particle_renderer) fn compose_vertex(&self, v: &mut ParticleVertex) {
-        if let Some(Impact::Composed { scale, lift }) = self.impact {
-            let rise = lift * v.size[1];
-            v.position[2] += rise;
-            v.contact_plane[3] += rise * v.contact_plane[2];
-            v.size = [v.size[0] * scale, v.size[1] * (scale + lift)];
+        if let Some(composed) = &self.impact {
+            composed.compose_vertex(v);
         }
     }
 
@@ -290,6 +298,7 @@ impl Soil {
         (!vertices.is_empty()).then(|| PreparedParticleBatch {
             impact: Some(Impact::Suspended),
             plume_base: Some(PlumeBase::Emitter(origin.z)),
+            burst: false,
             heat: None,
             emits_heat: false,
             shader_type: ParticleShaderType::Alpha,
@@ -507,6 +516,7 @@ impl ImpactDust {
         (!foam.is_empty()).then(|| PreparedParticleBatch {
             impact: None,
             plume_base: None,
+            burst: false,
             heat: None,
             emits_heat: false,
             shader_type: ParticleShaderType::Alpha,
@@ -553,6 +563,7 @@ impl ImpactDust {
         (!mist.is_empty()).then(|| PreparedParticleBatch {
             impact: None,
             plume_base: None,
+            burst: false,
             heat: None,
             emits_heat: false,
             shader_type: ParticleShaderType::Alpha,
@@ -625,6 +636,7 @@ impl ImpactDust {
         (!vertices.is_empty()).then(|| PreparedParticleBatch {
             impact: None,
             plume_base: None,
+            burst: false,
             heat: None,
             emits_heat: false,
             shader_type: ParticleShaderType::Additive,
@@ -788,6 +800,7 @@ mod tests {
         let shower = |origin: Vec3, burst_age| PreparedParticleBatch {
             impact: Some(Impact::Fragment { max_size: 4., material: Material::Concrete, origin, burst_age, energy: 1. }),
             plume_base: None,
+            burst: false,
             heat: None,
             emits_heat: false,
             shader_type: ParticleShaderType::Alpha,

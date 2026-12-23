@@ -524,6 +524,18 @@ impl ParticleRenderer {
             }
         }
 
+        // One lit medium carries smoke, dust and fire. Other sprites remain.
+        let gas_plan = prepared.gas.as_ref().filter(|_| {
+            self.volumetric.is_enabled() && depth_usable && volume_clip.is_some()
+        }).and_then(|gas| super::gas_volume::GasPlan::new(gas, &prepared.uniforms, volume_size));
+        if let Some(plan) = &gas_plan {
+            has_volumetric = true;
+            for (row, add) in coverage.rows.iter_mut().zip(plan.rows) { *row |= add; }
+            if !has_instances {
+                self.scene_view.write_upload(&self.queue, prepared, true);
+            }
+        }
+
         if !has_volumetric || coverage.rows == [0; 32] {
             // Classic frames, disabled reduced-res mode, and quiet frames with
             // zero volumetric particles bypass the offscreen pass completely.
@@ -547,10 +559,15 @@ impl ParticleRenderer {
         let volume_clip = volume_clip.expect("checked volume_clip");
         let depth_clip = depth_clip.expect("checked depth_clip");
         let shadow_count = coverage.shadow_count;
-        let params = volumetric_pass::VolumetricParams::new(full_size, volume_size, coverage);
+        let mut params = volumetric_pass::VolumetricParams::new(full_size, volume_size, coverage);
+        params.depth_edge[3] = u8::from(gas_plan.is_some()) as f32;
         self.volumetric.write_params(&self.queue, params);
         self.volumetric
             .ensure_targets(&self.device, depth_tex, &self.scene_view.uniform_buffer);
+
+        if let (Some(plan), Some((_, depth, _))) = (&gas_plan, self.volumetric.pass_attachments()) {
+            self.gas.prepare(&self.device, &self.queue, plan, depth);
+        }
 
         // Pass 1: closest-depth reduced-res proxy from full-res opaque_depth.
         let stamps = timing.as_deref_mut().and_then(|t| t.timestamps("volume_depth"));
@@ -583,8 +600,12 @@ impl ParticleRenderer {
             });
             pass.set_scissor_rect(volume_clip[0], volume_clip[1], volume_clip[2], volume_clip[3]);
             self.volumetric.shade_receivers(&mut pass, shadow_count);
+            if gas_plan.is_some() {
+                self.gas.draw(&mut pass);
+            }
             pass.set_bind_group(0, view_bg, &[]);
-            self.draw_volumetric_batches(&mut pass, prepared)
+            let (batches, draws) = self.draw_volumetric_batches(&mut pass, prepared);
+            (batches, draws + usize::from(gas_plan.is_some()))
         };
 
         // Pass 3: depth-aware bilateral composite + crisp full-res particles.

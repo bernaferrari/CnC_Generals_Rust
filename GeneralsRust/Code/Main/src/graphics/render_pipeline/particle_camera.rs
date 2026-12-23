@@ -27,18 +27,32 @@ impl NativeParticleFrame {
         }
     }
 
+    pub(crate) fn use_gas(&mut self, light: game_client::effects::particle_renderer::GasLight) {
+        self.scene.use_gas(light);
+    }
+
+    pub(crate) fn has_bursts(&self) -> bool {
+        self.scene.has_bursts()
+    }
+
+    pub(crate) fn settle_gas(&mut self) {
+        self.scene.settle_gas();
+    }
+
     pub(crate) fn add_airborne_effects(
         &mut self,
         scene: &crate::presentation_frame::PresentationFrame,
         replaced: &[(Vec3, u32)],
+        blasts: &[game_client::effects::particle_renderer::GroundBlast],
         lag: f32,
         gentle: bool,
         pickup: impl Fn(Vec3) -> (f32, game_client::effects::particle_renderer::PickupSurface),
+        undisturbed: impl Fn(Vec3) -> (f32, game_client::effects::particle_renderer::PickupSurface),
         transmission: impl Fn(Vec3, Vec3) -> f32,
     ) {
         self.scene.add_airborne_effects(
-            self.mirror.as_mut(), &scene.nuclear_bursts, scene.airborne.as_ref(), replaced, lag,
-            scene.world_env.terrain_motion.wind(), gentle, pickup, transmission,
+            self.mirror.as_mut(), &scene.nuclear_bursts, scene.airborne.as_ref(), replaced, blasts, scene.frame.0, lag,
+            scene.world_env.terrain_motion.wind(), gentle, pickup, undisturbed, transmission,
         );
     }
 
