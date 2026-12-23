@@ -972,14 +972,15 @@ impl CnCGameEngine {
             // Consume exactly once, even if a later GPU pass failed after the draw advanced.
             self.apply_native_frame_feedback(feedback);
             render_result?;
-            // Count distinct scene steps that reached a successful window
-            // draw. Interpolation-only draws and repeated poses count once.
-            if !skip_world_scene && self.render_pipeline.last_window_frame_output().is_some()
+            // An occluded Metal window can produce GPU color without a
+            // surface present. Track the two independently, once per step.
+            if !skip_world_scene && let Some(output) = self.render_pipeline.last_window_frame_output()
                 && let Some(worker) = self.sim_worker.as_mut()
                 && let Some(frame) = self.last_presentation_frame.as_ref()
             {
                 let epoch = frame.host_physics_visuals.world_epoch;
-                worker.record_rendered_step(epoch, draw_tick);
+                let visible = output == ww3d_renderer_3d::rendering::wgpu_main_renderer::WindowFrameOutput::Surface;
+                worker.record_rendered_step(epoch, draw_tick, visible);
                 if draw_tick != frame.frame.0 {
                     worker.record_motion_draw(epoch, draw_tick, self.render_pipeline.moved_retained_items());
                 }

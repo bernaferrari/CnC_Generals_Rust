@@ -3,7 +3,7 @@
 Run from GeneralsRust after building the play profile. Each JSON line is a
 complete result, so a later failure leaves earlier measurements intact.
 
-    python3 scripts/benchmark_world.py > world.jsonl
+    python3 scripts/benchmark_world.py --min-fresh-hz 30 > world.jsonl
     python3 scripts/benchmark_world.py --scene battle --scene march --baseline /tmp/old-generals --max-loss 5
 
 Both builds must support the selected fixtures. The two Lone Eagle scenes
@@ -53,6 +53,19 @@ def losses(summary, offscreen, tolerance):
             yield f"{metric} fell by {100 * (1 - after / before):.1f}%"
 
 
+def fresh_failures(report, minimum):
+    """Gate each visible run, including a candidate paired with an older build."""
+    runs = report.get("runs", [report])
+    if isinstance(runs, dict):
+        runs = runs["candidate"]
+    for index, run in enumerate(runs, 1):
+        hz = run.get("fresh_surface_hz")
+        if run.get("occlusion_fps") != 0 or hz is None:
+            yield f"run {index} lacks continuous surface measurements"
+        elif hz < minimum:
+            yield f"run {index} delivered {hz:.3f} fresh Hz on the surface, below {minimum:g}"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=Path("target/play/generals"))
@@ -63,7 +76,11 @@ def main():
     parser.add_argument("--check-scene-clock", action="store_true",
                         help="Verify scene order only, omitting the visible camera HUD check")
     parser.add_argument("--max-loss", type=float, help="Maximum percent drop in either median rate")
+    parser.add_argument("--min-fresh-hz", type=float,
+                        help="Require this many distinct world steps per second on the visible surface in every run")
     options = parser.parse_args()
+    if options.min_fresh_hz is not None and (options.offscreen_comparison or not options.min_fresh_hz > 0):
+        parser.error("--min-fresh-hz requires visible measurements and a positive rate")
     scenes = options.scene or SCENES
     if options.baseline and not any(name in CROWDS for name in scenes):
         parser.error("select a crowd scene for a paired comparison")
@@ -77,6 +94,8 @@ def main():
         args = scene_args(name, options)
         report = measure(args)
         print(json.dumps({"scene": name, "report": report}), flush=True)
+        if options.min_fresh_hz is not None:
+            failures.extend(f"{name} {failure}" for failure in fresh_failures(report, options.min_fresh_hz))
         if args.baseline and options.max_loss is not None:
             failures.extend(f"{name} {loss}" for loss in losses(
                 report["summary"], args.offscreen_comparison, options.max_loss))

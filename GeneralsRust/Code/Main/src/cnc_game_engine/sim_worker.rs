@@ -209,8 +209,7 @@ enum WorkerMsg {
 #[cfg(feature = "game_client")]
 #[derive(Default)]
 struct StepExchange {
-    deferred_draws: u32,
-    awaiting_draw: bool,
+    drain_until: Option<Instant>,
     pending: std::collections::VecDeque<crate::presentation_frame::render_worker::WorldStep>,
     spare: Vec<
         Vec<(
@@ -229,26 +228,20 @@ impl StepExchange {
         self.pending.push_back(step);
     }
 
-    /// A full handoff replaces the anchor and shows the newest step. Let
-    /// older steps from one catch-up batch reach the renderer first. Require
-    /// progress on every poll and bound the delay even if production continues.
-    fn draw_before_handoff(&mut self) -> bool {
-        if self.awaiting_draw || self.pending.len() < 2 || self.deferred_draws >= MAX_BATCH - 1 {
+    /// Polling can happen several times between draws. A wake is not a
+    /// consumed pose. Keep the current anchor until the renderer drains its
+    /// predecessors, with one catch-up batch as the hard latency bound.
+    fn draw_before_handoff(&mut self, now: Instant) -> bool {
+        if self.pending.len() < 2 {
+            self.drain_until = None;
             return false;
         }
-        self.deferred_draws += 1;
-        self.awaiting_draw = true;
-        true
-    }
-
-    fn next_draw(&mut self) -> Option<crate::presentation_frame::render_worker::WorldStep> {
-        self.awaiting_draw = false;
-        self.pending.pop_front()
+        let deadline = self.drain_until.get_or_insert_with(|| now + STEP * (MAX_BATCH - 1));
+        now < *deadline
     }
 
     fn reset(&mut self) {
-        self.deferred_draws = 0;
-        self.awaiting_draw = false;
+        self.drain_until = None;
         self.spare
             .extend(self.pending.drain(..).map(|step| step.changes));
     }
@@ -271,6 +264,8 @@ pub(in crate::cnc_game_engine) struct SimWorker {
     #[cfg(feature = "game_client")]
     steps: Arc<parking_lot::Mutex<StepExchange>>,
     pub(super) rendered_steps: u64,
+    pub(super) surface_steps: u64,
+    last_surface_step: Option<(u64, u32)>,
     pub(super) retained_motion_steps: u64,
     pub(super) retained_mesh_updates: u64,
     last_motion_step: Option<(u64, u32)>,
@@ -756,6 +751,8 @@ impl SimWorker {
             .name("cnc-simulation".to_string())
             .stack_size(8 * 1024 * 1024)
             .spawn(move || {
+                #[cfg(all(target_os = "macos", feature = "game_client"))]
+                crate::platform::macos::configure_simulation_thread();
                 let _common_scope = worker_common
                     .map(game_engine::common::common_services::CommonServicesScope::from_services);
                 let run = || {
@@ -831,6 +828,8 @@ impl SimWorker {
             #[cfg(feature = "game_client")]
             steps,
             rendered_steps: 0,
+            surface_steps: 0,
+            last_surface_step: None,
             retained_motion_steps: 0,
             retained_mesh_updates: 0,
             last_motion_step: None,
@@ -880,7 +879,7 @@ impl SimWorker {
     pub(super) fn next_world_step(
         &self,
     ) -> Option<crate::presentation_frame::render_worker::WorldStep> {
-        self.steps.lock().next_draw()
+        self.steps.lock().pending.pop_front()
     }
 
     #[cfg(feature = "game_client")]
@@ -888,7 +887,11 @@ impl SimWorker {
         self.steps.lock().spare.push(step.changes);
     }
 
-    pub(super) fn record_rendered_step(&mut self, epoch: u64, tick: u32) {
+    pub(super) fn record_rendered_step(&mut self, epoch: u64, tick: u32, surface: bool) {
+        if surface && self.last_surface_step.is_none_or(|(world, last)| world != epoch || tick > last) {
+            self.last_surface_step = Some((epoch, tick));
+            self.surface_steps += 1;
+        }
         if self
             .last_rendered_step
             .is_none_or(|(world, last)| world != epoch || tick > last)
@@ -913,16 +916,18 @@ impl SimWorker {
         if !self.in_flight {
             return Ok(None);
         }
-        // Leave the wake queued and the simulation free to advance. Blocking
-        // command, save and shutdown barriers bypass this presentation policy.
+        // Atomically decide whether to take this publication. Polls while
+        // the worker is still building it must not spend the drain budget.
+        // The producer releases the step lock before publishing a result.
+        let mut ready = self.ready.lock();
         #[cfg(feature = "game_client")]
-        if self.steps.lock().draw_before_handoff() {
+        if ready.completed.is_some() && self.steps.lock().draw_before_handoff(Instant::now()) {
             return Ok(None);
         }
         loop {
             match self.rx.try_recv() {
                 Ok(()) => {
-                    if let Some(done) = self.ready.lock().take_for_host() {
+                    if let Some(done) = ready.take_for_host() {
                         self.in_flight = false;
                         return Ok(Some(*done));
                     }
@@ -1679,29 +1684,36 @@ mod tests {
         for frame in 1..=MAX_BATCH + 2 {
             worker.steps.lock().publish(step(frame));
         }
-        // Keep the newest whole batch. A second poll without an intervening
-        // draw never delays the host again.
+        // Extra polls between display deadlines cannot consume poses.
+        let now = Instant::now();
         for frame in 3..MAX_BATCH + 2 {
-            assert!(worker.steps.lock().draw_before_handoff());
-            assert!(!worker.steps.lock().draw_before_handoff());
+            assert!(worker.steps.lock().draw_before_handoff(now));
+            assert!(worker.steps.lock().draw_before_handoff(now + STEP / 2));
             assert_eq!(worker.next_world_step().unwrap().frame, frame);
         }
-        assert!(!worker.steps.lock().draw_before_handoff());
+        assert!(!worker.steps.lock().draw_before_handoff(now + STEP));
         worker.steps.lock().publish(step(MAX_BATCH + 3));
-        assert!(!worker.steps.lock().draw_before_handoff());
+        assert!(worker.steps.lock().draw_before_handoff(now + STEP));
+        // Even without any draws the host can always recover the world.
+        assert!(!worker.steps.lock().draw_before_handoff(now + STEP * MAX_BATCH));
         worker.steps.lock().reset();
         assert!(worker.next_world_step().is_none());
         worker.steps.lock().publish(step(5));
         worker.steps.lock().publish(step(6));
-        assert!(worker.steps.lock().draw_before_handoff());
+        assert!(worker.steps.lock().draw_before_handoff(now + STEP * MAX_BATCH));
         assert_eq!(worker.next_world_step().unwrap().frame, 5);
-        assert!(!worker.steps.lock().draw_before_handoff());
+        assert!(!worker.steps.lock().draw_before_handoff(now + STEP * MAX_BATCH));
         assert_eq!(worker.next_world_step().unwrap().frame, 6);
         for tick in [5, 5, 6, 6, 3, 6] {
-            worker.record_rendered_step(1, tick);
+            worker.record_rendered_step(1, tick, false);
         }
         assert_eq!(worker.rendered_steps, 2);
-        worker.record_rendered_step(2, 1);
+        assert_eq!(worker.surface_steps, 0);
+        worker.record_rendered_step(1, 6, true);
+        worker.record_rendered_step(1, 6, true);
+        assert_eq!(worker.surface_steps, 1);
+        worker.record_rendered_step(2, 1, true);
+        assert_eq!(worker.surface_steps, 2);
         assert_eq!(worker.rendered_steps, 3);
     }
 

@@ -120,6 +120,7 @@ pub(super) struct RuntimeHostSnapshot {
     pub(super) host_update_ms: f32,
     pub(super) worker_ticks: u64,
     pub(super) rendered_world_steps: u64,
+    pub(super) surface_world_steps: u64,
     pub(super) retained_motion_steps: u64,
     pub(super) retained_mesh_updates: u64,
     pub(super) host_update_timings: Option<RuntimeUpdateTimings>,
@@ -478,6 +479,7 @@ impl RuntimeHostBridge {
             host_update_ms: 0.0,
             worker_ticks: 0,
             rendered_world_steps: 0,
+            surface_world_steps: 0,
             retained_motion_steps: 0,
             retained_mesh_updates: 0,
             host_update_timings: None,
@@ -718,6 +720,7 @@ impl RuntimeHostBridge {
             "rendered_world_steps={}\n",
             snapshot.rendered_world_steps
         ));
+        payload.push_str(&format!("surface_world_steps={}\n", snapshot.surface_world_steps));
         payload.push_str(&format!(
             "retained_motion_steps={}\n",
             snapshot.retained_motion_steps

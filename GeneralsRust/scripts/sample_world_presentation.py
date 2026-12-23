@@ -390,6 +390,8 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         "logic_hz": rate("logic_frame"),
         "fresh_world_hz": rate("rendered_world_steps") if "rendered_world_steps" in first and "rendered_world_steps" in last else None,
         "fresh_world_steps": delta("rendered_world_steps"),
+        "fresh_surface_hz": rate("surface_world_steps") if delta("surface_world_steps") is not None else None,
+        "fresh_surface_steps": delta("surface_world_steps"),
         "retained_motion_steps": delta("retained_motion_steps"),
         "retained_mesh_updates": delta("retained_mesh_updates"),
         "status_samples": len(timings),
@@ -603,6 +605,7 @@ def summarize_runs(runs):
         # much longer to simulate the same battle. Report both clocks.
         "logic_hz": metric_stats(collect("logic_hz")),
         "fresh_world_hz": metric_stats(collect("fresh_world_hz")),
+        "fresh_surface_hz": metric_stats(collect("fresh_surface_hz")),
     }
     host_update = {
         stat: metric_stats(collect(f"sampled_host_update_ms_{stat}"))
@@ -750,6 +753,11 @@ def format_summary(repeats, summary, budget_table, digest_verification):
     if hz := summary.get("fresh_world_hz"):
         lines.append(
             f"Distinct world snapshots drawn   median {hz['median']:.2f} Hz, "
+            f"range {hz['min']:.2f} to {hz['max']:.2f} Hz"
+        )
+    if hz := summary.get("fresh_surface_hz"):
+        lines.append(
+            f"Distinct snapshots on surface    median {hz['median']:.2f} Hz, "
             f"range {hz['min']:.2f} to {hz['max']:.2f} Hz"
         )
     if stages := summary.get("cpu_stages_ms"):
@@ -1040,7 +1048,7 @@ def parse_args(argv=None):
     parser.add_argument("--warmup", type=int, help="first eligible game tick (24 for extreme, 300 otherwise)")
     parser.add_argument("--settle-ticks", type=int, default=0,
                         help="wait this many ticks after fixture admission before timing")
-    parser.add_argument("--surface", type=int, choices=[0, 1, 2], default=2)
+    parser.add_argument("--surface", type=int, choices=[0, 1, 2, 3], default=2)
     parser.add_argument("--particles", type=int, choices=[0, 1, 2], default=2)
     maps = parser.add_mutually_exclusive_group()
     maps.add_argument("--lone-eagle", dest="scene", action="store_const", const="Lone Eagle")

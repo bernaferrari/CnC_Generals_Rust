@@ -154,6 +154,16 @@ class CameraDragTest(unittest.TestCase):
 
 
 class BattleWindowTest(unittest.TestCase):
+    def test_fresh_gate_requires_every_visible_run_and_ignores_paired_baseline(self):
+        from benchmark_world import fresh_failures
+        good = dict(fps=120, logic_hz=30, fresh_world_hz=30, fresh_surface_hz=30, occlusion_fps=0)
+        self.assertEqual(list(fresh_failures(good, 30)), [])
+        slow = dict(good, fresh_surface_hz=23)
+        self.assertEqual(len(list(fresh_failures({"runs": [good, slow]}, 30))), 1)
+        self.assertEqual(list(fresh_failures({"runs": {"baseline": [slow], "candidate": [good]}}, 30)), [])
+        self.assertTrue(list(fresh_failures(dict(good, occlusion_fps=1), 30)))
+        self.assertTrue(list(fresh_failures(dict(good, fresh_surface_hz=None), 30)))
+
     def test_fresh_snapshot_rate_is_independent_of_tick_and_display_rates(self):
         summary = summarize_runs([{"fps": 90, "logic_hz": 30, "fresh_world_hz": 4}])
         self.assertEqual(summary["fresh_world_hz"]["median"], 4)
@@ -172,6 +182,7 @@ class BattleWindowTest(unittest.TestCase):
     def measure(self, seconds, ticks=(24, 25, 26), hidden_at=None, require_visible=False):
         frames = [dict(state="battle", logic_frame=t, windowed_presented_frames=i,
                        rendered_world_steps=100 + (i + 1) // 2,
+                       surface_world_steps=90 + (i + 1) // 2 - int(t == hidden_at),
                        retained_motion_steps=10 + i // 2, retained_mesh_updates=111 + 20 * (i // 2),
                        camera_target="1,2,3" if t == 25 else "0,2,3",
                        host_update_ms=t - 15, host_render_ms=12 if t == 25 else 2,
@@ -195,6 +206,12 @@ class BattleWindowTest(unittest.TestCase):
         self.assertEqual(result["retained_motion_steps"], 1)
         self.assertEqual(result["retained_mesh_updates"], 20)
         self.assertEqual(result["logic_hz"], 1.)
+
+    def test_offscreen_draws_do_not_count_as_visible_snapshots(self):
+        result = self.measure(15, hidden_at=26)
+        self.assertEqual(result["fresh_world_steps"], 1)
+        self.assertEqual(result["fresh_surface_steps"], 0)
+        self.assertEqual(result["fresh_surface_hz"], 0.)
 
     def test_stop_at_same_battle_phase(self):
         result = self.measure(15)
