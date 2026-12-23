@@ -2404,7 +2404,7 @@ fn supply_drop_zone_residual_credits_cash_on_interval() {
         .get_player_mut_by_team(Team::USA)
         .map(|p| p.resources.supplies)
         .unwrap_or(0);
-    let objects_before = game_logic.host_objects().registered_len();
+    let objects_with_plane = game_logic.host_objects().registered_len() + 1;
 
     // First observation schedules without flight (C++ m_nextCreationFrame == 0).
     game_logic.frame = 0;
@@ -2458,7 +2458,7 @@ fn supply_drop_zone_residual_credits_cash_on_interval() {
     assert_eq!(game_logic.supply_drop_zone_residual_cash_total(), 0);
     assert_eq!(
         game_logic.host_objects().registered_len(),
-        objects_before,
+        objects_with_plane,
         "no crates before approach delay"
     );
     let after_queue = game_logic
@@ -2484,7 +2484,7 @@ fn supply_drop_zone_residual_credits_cash_on_interval() {
     game_logic.update_deliver_payloads();
     assert_eq!(
         game_logic.host_objects().registered_len(),
-        objects_before,
+        objects_with_plane,
         "still no crates one frame before first DropDelay item"
     );
 
@@ -2493,7 +2493,7 @@ fn supply_drop_zone_residual_credits_cash_on_interval() {
     game_logic.update_deliver_payloads();
     assert_eq!(
         game_logic.host_objects().registered_len(),
-        objects_before + 1,
+        objects_with_plane + 1,
         "first DropDelay item must spawn one crate"
     );
     let mid_stagger_cash = game_logic
@@ -2558,7 +2558,7 @@ fn supply_drop_zone_residual_credits_cash_on_interval() {
     assert_eq!(game_logic.supply_drop_zones().drops, 1);
     assert_eq!(
         game_logic.host_objects().registered_len(),
-        objects_before + SUPPLY_DROP_PAYLOAD_COUNT as usize,
+        objects_with_plane + SUPPLY_DROP_PAYLOAD_COUNT as usize,
         "must spawn residual SupplyDropZoneCrate count"
     );
 

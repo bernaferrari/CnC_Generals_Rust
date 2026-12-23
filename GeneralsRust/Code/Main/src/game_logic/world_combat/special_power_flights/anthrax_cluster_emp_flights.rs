@@ -337,6 +337,7 @@ impl GameLogic {
         )?;
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
+            o.status.airborne_target = true;
             o.cargo_delivery = Some(CargoDelivery::start(
                 edge, target, self.world_min, self.world_max, CargoPayload::ClusterMines,
             ));
@@ -802,6 +803,7 @@ impl GameLogic {
         )?;
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
+            o.status.airborne_target = true;
             o.cargo_delivery = Some(CargoDelivery::start(
                 edge, target, self.world_min, self.world_max, CargoPayload::EmpPulse { player_id, caster_id: source_id.0 },
             ));

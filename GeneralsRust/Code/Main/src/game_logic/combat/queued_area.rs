@@ -98,12 +98,7 @@ impl<'a> AreaDamage<'a> {
         // Shock already includes its authored taper. Don't count the same
         // explosion twice when it supplies both damage and impulse.
         let energy = (band * (1. - distance / reach)).max(shock);
-        let load = energy / (2. * body.resistance());
-        if load < 0.01 { return None; }
-        let exposed = load * world.blast_exposure_at(
-            self.position, *radius, root, body.height, id, *shooter_id,
-        );
-        Some(exposed)
+        world.tree_pressure_load(self.position, *radius, *shooter_id, root, id, body, energy)
     }
 
     /// Freeze hits and the non-damaging fringe together, before excavation or

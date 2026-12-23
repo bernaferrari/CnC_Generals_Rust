@@ -438,6 +438,27 @@ impl Cell {
     }
 }
 impl Ground {
+    /// A liquid impact mixes directly into exposed water. Only the dry
+    /// fraction starts airborne and can drift before settling. Flood films
+    /// and static rivers share the same dissolved mass and current.
+    pub fn deposit_at_surface(&mut self, p: Vec2, bed: Bed, what: Deposit, amount: f32) {
+        if !matches!(what, Deposit::Gas) {
+            return self.deposit(p, what, amount);
+        }
+        if !amount.is_finite() || amount <= 0. {
+            return;
+        }
+        let Some(c) = self.touch(p) else { return };
+        let wet = if bed.water { 1. } else { c.saturation() };
+        let dissolved = amount * wet;
+        c.dissolved = (c.dissolved + dissolved).min(64.);
+        c.gas = (c.gas + (amount - dissolved)).min(4.);
+        c.height = c.level(bed).height;
+        if bed.water {
+            c.material = Material::Water;
+        }
+    }
+
     pub fn deposit(&mut self, p: Vec2, what: Deposit, amount: f32) {
         if !amount.is_finite() || amount <= 0. {
             return;
@@ -988,6 +1009,32 @@ mod tests {
             |_, _, _, _| {},
         );
     }
+    #[test]
+    fn wet_impact_mixes_once_and_current_carries_it_only_through_open_water() {
+        let river = Bed { height: 0., water: true };
+        let dry = Bed { height: 0., water: false };
+        let mut film = Ground::default();
+        film.deposit(A, Deposit::Water, 0.25);
+        film.deposit_at_surface(A, dry, Deposit::Gas, 2.);
+        assert_eq!(film.sample(A).dissolved, 0.5);
+        assert_eq!(film.sample(A).gas, 1.5);
+        for wall in [false, true] {
+            let mut ground = Ground::default();
+            ground.deposit_at_surface(A, river, Deposit::Gas, 1.);
+            ground.wave(A, Vec2::X * 20.);
+            step(&mut ground, Material::Water, wall);
+            let downstream = ground.sample(B).dissolved;
+            let upstream = ground.sample(A - Vec2::X * SPAN).dissolved;
+            if wall {
+                assert_eq!(downstream, 0.);
+            } else {
+                assert!(downstream > 5. * upstream && upstream > 0.);
+            }
+            let total: f32 = ground.iter().map(|(_, c)| c.dissolved + c.gas).sum();
+            assert!((total - 0.994).abs() < 0.0001, "one decay step: {total}");
+        }
+    }
+
     #[test]
     fn wind_carries_a_finite_ember_across_a_road_but_not_through_a_wall() {
         let ignite = |wall: bool, rain: f32, material: Material, wet: bool| {

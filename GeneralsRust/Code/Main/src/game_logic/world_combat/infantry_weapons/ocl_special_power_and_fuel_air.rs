@@ -459,7 +459,7 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<(f32, u32, u32)> {
         let r2 = radius * radius;
-        let victims: Vec<ObjectId> = self
+        let mut victims: Vec<_> = self
             .objects
             .registered()
             .filter(|(oid, o)| {
@@ -476,12 +476,16 @@ impl GameLogic {
                     dx * dx + dz * dz <= r2
                 }
             })
-            .map(|(id, _)| *id)
+            .map(|(id, _)| (*id, damage))
             .collect();
+        self.prepare_radial_impact(
+            epicenter, radius, damage_type, damage, source_id,
+            victims.iter_mut().map(|(id, amount)| (*id, amount)), presentation_effects,
+        );
         let mut total_damage = 0.0_f32;
         let mut objects_hit = 0_u32;
         let mut destroyed = 0_u32;
-        for vid in victims {
+        for (vid, damage) in victims {
             // Weapon.cpp:1470 completes this victim's callbacks and onDie
             // before visiting the next frozen candidate. Keep objects installed.
             let offset = self.objects.get(&vid).map_or(Vec3::ZERO, |o| o.get_position() - epicenter);

@@ -271,25 +271,74 @@ impl GameLogic {
         }
     }
 
+    /// Flight and strike registries already decide who is eligible and how
+    /// much the weapon delivers. Freeze cover for that exact list before any
+    /// excavation, structural failure or death callback can change the rays.
+    /// Empty lists still transfer the payload to the landscape and air.
+    pub(super) fn prepare_radial_impact<'a>(
+        &mut self,
+        origin: Vec3,
+        radius: f32,
+        medium: super::combat::DamageType,
+        energy: f32,
+        owner: ObjectId,
+        hits: impl Iterator<Item = (ObjectId, &'a mut f32)>,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) {
+        if !self.motion_rules.enhanced() || radius <= 0. || energy <= 0. {
+            return;
+        }
+        let mut cache = None;
+        for (id, damage) in hits {
+            if let Some(obj) = self.objects.get(&id) {
+                let air = cache.get_or_insert_with(|| self.build_structure_air_cache());
+                *damage *= self.blast_exposure_with_cache(
+                    origin, radius, obj, obj.get_position(), owner, Some(air),
+                );
+            }
+        }
+        let pressure = self.deliver_air_impact(origin, radius, medium, energy, 0., 0., owner);
+        #[cfg(feature = "game_client")]
+        if let Some(reach) = pressure
+            && let Some(trees) = effects.terrain.as_deref_mut().and_then(|t| t.simulation_trees())
+        {
+            self.apply_terrain_tree_pressure(origin, reach, trees, |world, root, body, distance| {
+                world.tree_pressure_load(origin, radius, owner, root, None, body,
+                    energy * (1. - distance / reach))
+            });
+        }
+        #[cfg(not(feature = "game_client"))]
+        let _ = (pressure, effects);
+    }
+
+    pub(super) fn tree_pressure_load(
+        &self, origin: Vec3, radius: f32, owner: ObjectId, root: Vec3, id: Option<ObjectId>,
+        body: &generals_sim::material::PhysicalProfile, energy: f32,
+    ) -> Option<f32> {
+        let load = energy / (2. * body.resistance());
+        if load < 0.01 { return None; }
+        Some(load * self.blast_exposure_at(origin, radius, root, body.height, id, owner))
+    }
+
     /// Optimized map trees have no Object or health pool. Their crown
     /// bounds supply size and their root is in native Z-up coordinates.
     #[cfg(feature = "game_client")]
     pub(in crate::game_logic) fn apply_terrain_tree_pressure(
         &mut self,
-        area: &super::combat::AreaDamage<'_>,
+        center: Vec3,
         reach: f32,
         trees: &mut game_client::terrain::W3DTreeBuffer,
+        load_at: impl Fn(&Self, Vec3, &generals_sim::material::PhysicalProfile, f32) -> Option<f32>,
     ) {
         let swap = |p: Vec3| Vec3::new(p.x, p.z, p.y);
-        let origin = swap(area.origin());
+        let origin = swap(center);
         let branches = trees.apply_crown_load(origin, reach, |location, crown, rigid| {
             if !rigid {
                 return None;
             }
             let root = swap(location);
             let body = super::falling_tree::terrain_profile(crown);
-            let load =
-                area.tree_load(self, root, None, &body, root.distance(area.origin()), reach)?;
+            let load = load_at(self, root, &body, root.distance(center))?;
             let away = (location - origin)
                 .with_z(0.)
                 .try_normalize()

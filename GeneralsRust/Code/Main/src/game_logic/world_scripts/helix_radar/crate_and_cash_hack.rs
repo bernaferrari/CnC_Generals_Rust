@@ -101,7 +101,7 @@ impl GameLogic {
     ) -> u32 {
         use crate::game_logic::host_deliver_payload::{
             CARGO_PLANE_PREFERRED_HEIGHT, HostDeliverPayloadKind, SUPPLY_DROP_CARGO_APPROACH_AUDIO,
-            SUPPLY_DROP_CARGO_TRANSPORT, create_at_edge_spawn_residual,
+            SUPPLY_DROP_CARGO_TRANSPORT,
         };
         use crate::game_logic::host_money_crate::{
             SUPERWEAPON_CRATE_DROP_COUNT, SUPERWEAPON_CRATE_DROP_SPECIAL_POWER,
@@ -140,6 +140,8 @@ impl GameLogic {
             self.templates.insert(tpl_name.to_string(), t);
         }
 
+        // Use the same airframe for a special crate mission and a supply zone.
+        self.ensure_cargo_plane_template();
         // C++ EDGE_NEAR_SOURCE cargo plane. Prefer the live OCL transport spawn.
         let transport_id =
             if let Some(caster) = caster_id.filter(|id| self.objects.contains_key(id)) {
@@ -150,15 +152,7 @@ impl GameLogic {
                     effects,
                 )
             } else {
-                if !self.templates.contains_key(SUPPLY_DROP_CARGO_TRANSPORT) {
-                    let mut t = ThingTemplate::new(SUPPLY_DROP_CARGO_TRANSPORT);
-                    t.add_kind_of(KindOf::Aircraft)
-                        .add_kind_of(KindOf::Vehicle)
-                        .set_health(800.0);
-                    self.templates
-                        .insert(SUPPLY_DROP_CARGO_TRANSPORT.to_string(), t);
-                }
-                let mut edge = create_at_edge_spawn_residual(location);
+                let mut edge = self.closest_map_edge_point(location);
                 edge.y = CARGO_PLANE_PREFERRED_HEIGHT;
                 self.create_object_for_owner_or_team_with_effects(
                     SUPPLY_DROP_CARGO_TRANSPORT,
@@ -170,6 +164,7 @@ impl GameLogic {
                 )
             };
 
+        let Some(tid) = transport_id else { return 0 };
         let source_id = caster_id.unwrap_or(ObjectId(0));
         let mission_id = self.host_deliver_payloads.queue_for_owner(
             HostDeliverPayloadKind::SuperweaponCrateDrop,
@@ -181,40 +176,13 @@ impl GameLogic {
             tpl_name,
         );
 
-        if let Some(tid) = transport_id {
-            if let Some(t) = self.objects.get_mut(&tid) {
-                if let Some(caster) = caster_id {
-                    t.producer_id = Some(caster);
-                    t.bind_special_power_completion_creator(caster.0);
-                }
-            }
-            let plane_pos = self.objects.get(&tid).map(|o| o.get_position());
-            if let Some(m) = self.host_deliver_payloads.get_mut(mission_id) {
-                m.transport_object_id = Some(tid);
-                m.transport_template = SUPPLY_DROP_CARGO_TRANSPORT.to_string();
-            }
-            if let (Some(pos), Some(flight)) = (
-                plane_pos,
-                self.host_deliver_payloads.cargo_flight_mut(mission_id),
-            ) {
-                flight.transport_template = SUPPLY_DROP_CARGO_TRANSPORT.to_string();
-                flight.edge_spawn_pos = pos;
-                flight.current_pos = pos;
-                flight.delivery_distance =
-                    HostDeliverPayloadKind::SuperweaponCrateDrop.delivery_distance();
-                let dx = location.x - pos.x;
-                let dz = location.z - pos.z;
-                let dlen = (dx * dx + dz * dz).sqrt().max(0.001);
-                flight.dir_x = dx / dlen;
-                flight.dir_z = dz / dlen;
-                if let Some(t) = self.objects.get_mut(&tid) {
-                    t.set_orientation_with_partition_owner(
-                        flight.dir_z.atan2(flight.dir_x),
-                        &mut self.partition_manager,
-                    );
-                }
-            }
+        if let Some(caster) = caster_id
+            && let Some(t) = self.objects.get_mut(&tid)
+        {
+            t.producer_id = Some(caster);
+            t.bind_special_power_completion_creator(caster.0);
         }
+        self.bind_crate_transport(mission_id, tid);
 
         self.queue_audio_event(
             AudioEventRequest::new(SUPPLY_DROP_CARGO_APPROACH_AUDIO)

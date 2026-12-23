@@ -363,6 +363,8 @@ pub struct HostStrikeImpactPlan {
     pub source_object: ObjectId,
     pub source_team: Team,
     pub hits: Vec<HostStrikeDamageHit>,
+    /// False when a live projectile or a scheduled blast owns the actual impact.
+    pub owns_payload: bool,
     /// Shell/bomb epicenters applied in this wave (presentation residual).
     pub epicenters: Vec<Vec3>,
     /// Formation indices corresponding to `epicenters`, in formation order.

@@ -1213,7 +1213,64 @@ impl GameLogic {
     /// Host residual: when OCL is due, queue a cargo flight (approach delay), then
     /// [`Self::update_deliver_payloads`] spawns crates and credits BuildingPickup cash.
     /// Fail-closed: not full CreateAtEdge aircraft Object / parachute fall physics.
+    #[cfg(test)]
     pub(in super::super) fn update_supply_drop_zone_drops(&mut self) {
+        self.update_supply_drop_zone_drops_with_effects(&mut Default::default());
+    }
+
+    pub(in crate::game_logic) fn ensure_cargo_plane_template(&mut self) {
+        use crate::game_logic::host_deliver_payload::SUPPLY_DROP_CARGO_TRANSPORT;
+        if !self.templates.contains_key(SUPPLY_DROP_CARGO_TRANSPORT) {
+            // Same body and air target class as AmericaJetCargoPlane when
+            // running a minimal map without the retail aircraft definitions.
+            let mut plane = ThingTemplate::new(SUPPLY_DROP_CARGO_TRANSPORT);
+            plane.set_health(1000.)
+                .add_kind_of(KindOf::Aircraft)
+                .add_kind_of(KindOf::Vehicle)
+                .add_kind_of(KindOf::Transport)
+                .add_kind_of(KindOf::ForceAttackable);
+            plane.geometry_info = HostGeometryInfo {
+                geom_type: HostGeometryType::Box, is_small: false, height: 10.,
+                major_radius: 40., minor_radius: 10., authored: true,
+            };
+            self.templates.insert(SUPPLY_DROP_CARGO_TRANSPORT.to_string(), plane);
+        }
+    }
+
+    pub(in crate::game_logic) fn bind_crate_transport(&mut self, mission: u32, plane: ObjectId) {
+        let Some(object) = self.objects.get_mut(&plane) else { return };
+        let pos = object.get_position();
+        let Some((m, flight)) = self.host_deliver_payloads.cargo_delivery_mut(mission) else { return };
+        m.transport_object_id = Some(plane);
+        let mid_drop = (m.drop_frame - m.activate_frame) as f32
+            + 0.5 * (m.complete_frame - m.drop_frame) as f32;
+        object.status.airborne_target = true;
+        flight.edge_spawn_pos = pos;
+        flight.current_pos = pos;
+        flight.preferred_height = pos.y;
+        flight.previous_distance = crate::game_logic::host_deliver_payload::horizontal_distance_xz(
+            pos, flight.target_pos,
+        );
+        // Center the moving line of crates over the destination. On a
+        // large map, allow the approach to finish before opening the doors.
+        if mid_drop > 0. && flight.previous_distance > 0. {
+            let travel = (flight.previous_distance / flight.speed_per_frame).ceil();
+            let delay = (travel - mid_drop).max(0.).ceil();
+            flight.speed_per_frame = flight.previous_distance / (mid_drop + delay);
+            if delay > 0. {
+                m.approach_delay_override = Some(m.effective_approach_delay().saturating_add(delay as u32));
+                m.recompute_schedule();
+            }
+        }
+        let heading = (flight.target_pos - pos).with_y(0.).try_normalize().unwrap_or(Vec3::Z);
+        flight.dir_x = heading.x;
+        flight.dir_z = heading.z;
+        object.set_orientation_with_partition_owner(heading.z.atan2(heading.x), &mut self.partition_manager);
+    }
+
+    pub(in super::super) fn update_supply_drop_zone_drops_with_effects(
+        &mut self, effects: &mut ScriptPresentationEffects<'_>,
+    ) {
         use crate::game_logic::host_deliver_payload::{
             HostDeliverPayloadKind, SUPPLY_DROP_CARGO_APPROACH_AUDIO,
             SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE, SUPPLY_DROP_PAYLOAD_TEMPLATE,
@@ -1284,30 +1341,46 @@ impl GameLogic {
                 SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE.to_string()
             };
 
+            use crate::game_logic::host_deliver_payload::{
+                CARGO_PLANE_PREFERRED_HEIGHT, SUPPLY_DROP_CARGO_TRANSPORT,
+            };
+            let owner = self.player_owner_for_event(object_owner, team);
+            self.ensure_cargo_plane_template();
+            let mut edge = self.closest_map_edge_point(pos);
+            // A zone at the map rim needs an actual inbound run. Approach
+            // across the map when the near side is too short for a pass.
+            let (lo, hi) = self.world_bounds();
+            if (edge - pos).with_y(0.).length() < 0.25 * (hi.x - lo.x).min(hi.z - lo.z) {
+                if edge.x == lo.x || edge.x == hi.x {
+                    edge.x = lo.x + hi.x - edge.x;
+                } else {
+                    edge.z = lo.z + hi.z - edge.z;
+                }
+            }
+            let altitude = self.raw_terrain_ground_height_at(edge).max(pos.y) + CARGO_PLANE_PREFERRED_HEIGHT;
+            let Some(plane) = self.create_object_for_owner_or_team_with_effects(
+                SUPPLY_DROP_CARGO_TRANSPORT, team, owner, edge.with_y(altitude), None, effects,
+            ) else { continue };
+            if let Some(o) = self.objects.get_mut(&plane) {
+                o.note_producer(zone_id);
+            }
             let mission_id = self.host_deliver_payloads.queue_for_owner(
                 HostDeliverPayloadKind::SupplyDropZoneCrate,
                 zone_id,
                 team,
-                self.player_owner_for_event(object_owner, team),
+                owner,
                 pos,
                 frame,
                 payload_template,
             );
 
+            self.bind_crate_transport(mission_id, plane);
             self.queue_audio_event(
                 AudioEventRequest::new(SUPPLY_DROP_CARGO_APPROACH_AUDIO)
-                    .with_object(zone_id)
-                    .with_position(pos)
+                    .with_object(plane)
+                    .with_position(edge.with_y(altitude))
                     .with_priority(120),
             );
-            let _ = self.combat_particles.spawn(
-                CombatParticleKind::WeaponMuzzleFlash,
-                pos,
-                frame,
-                Some(zone_id),
-                None,
-            );
-
             log::info!(
                 "Host SupplyDropZone cargo DeliverPayload mission {} queued at {:?} (frame={})",
                 mission_id,

@@ -530,3 +530,102 @@ fn deliver_payload_crates_exit_at_moving_transport_position() {
         "DropDelay items must trace the moving flight path, got {drop_positions:?}"
     );
 }
+
+#[test]
+fn scheduled_supply_transport_takes_sustained_fire_and_loses_only_unreleased_cargo() {
+    use crate::game_logic::combat::DamageType;
+    use crate::game_logic::host_deliver_payload::{
+        HostDeliverPayloadPhase, SUPPLY_DROP_CARGO_TRANSPORT,
+    };
+    use crate::game_logic::host_usa_pilot::HostDeathType;
+
+    for released in [0, 1, 6] {
+        let mut world = GameLogic::new();
+        let mut template = ThingTemplate::new("TestSupplyDropZone");
+        template.add_kind_of(KindOf::Structure).set_health(1000.);
+        world.templates.insert("TestSupplyDropZone".to_string(), template);
+        let zone = world.create_object("TestSupplyDropZone", Team::USA, CRATE_POINT).unwrap();
+        world.objects.get_mut(&zone).unwrap().set_status_under_construction(false);
+        world.frame = 10;
+        world.supply_drop_zones.set_next_drop(zone, 10);
+        world.update_supply_drop_zone_drops();
+        let mission = world.host_deliver_payloads.missions_snapshot().pop().unwrap();
+        let plane = mission.transport_object_id.expect("a real interceptable transport");
+        let body = &world.objects[&plane];
+        assert_eq!(body.template_name, SUPPLY_DROP_CARGO_TRANSPORT);
+        assert!(body.is_kind_of(KindOf::Aircraft) && body.status.airborne_target);
+        assert!(body.is_targetable_by_enemy_of(Team::China));
+        let gun = Object::new(ThingTemplate::new("TestAA"), ObjectId(900), Team::China);
+        for air in [true, false] {
+            let weapon = generals_sim::weapon::Weapon {
+                range: 1000., can_target_air: air, can_target_ground: !air, ..Default::default()
+            };
+            assert_eq!(gun.can_target_with_slot(body, &weapon, None), air);
+        }
+        assert_eq!(body.health.current, 1000.);
+        let initial = body.get_position();
+        let stop = if released == 0 { mission.drop_frame - 1 }
+            else { mission.item_drop_frame_for(released - 1) };
+        for frame in 11..=stop {
+            world.frame = frame;
+            world.update_deliver_payloads();
+        }
+        assert_ne!(initial, world.objects[&plane].get_position());
+        let mut hits = 0;
+        while world.objects.get(&plane).is_some_and(Object::is_alive) && hits < 32 {
+            world.apply_owned_damage(
+                plane, 100., None, DamageType::InfantryMissile, HostDeathType::Exploded,
+                None, &Default::default(),
+            ).unwrap();
+            hits += 1;
+        }
+        assert_eq!(hits, 9, "1000 HP with 120% infantry missile damage");
+        for frame in stop + 1..=mission.complete_frame + 2 {
+            world.frame = frame;
+            world.update_deliver_payloads();
+        }
+        let result = world.host_deliver_payloads.get(mission.id).unwrap();
+        assert_eq!(result.items_dropped, released);
+        assert_eq!(result.spawned_payload_ids.len(), released as usize);
+        assert!(result.spawned_payload_ids.iter().all(|id| world.objects[id].is_alive()));
+        if released == mission.payload_count {
+            assert_eq!(result.phase, HostDeliverPayloadPhase::Completed);
+        } else {
+            assert_eq!(result.phase, HostDeliverPayloadPhase::Cancelled);
+            assert_eq!(result.cash_credited, 0);
+        }
+        assert!(world.host_deliver_payloads.cargo_flight(mission.id).is_none());
+    }
+}
+
+#[test]
+fn scheduled_supply_plane_flies_out_after_the_last_crate() {
+    let mut world = GameLogic::new();
+    let mut zone = ThingTemplate::new("TestSupplyDropZone");
+    zone.add_kind_of(KindOf::Structure).set_health(1000.);
+    world.templates.insert("TestSupplyDropZone".to_string(), zone);
+    let zone = world.create_object("TestSupplyDropZone", Team::USA, Vec3::ZERO).unwrap();
+    world.objects.get_mut(&zone).unwrap().set_status_under_construction(false);
+    world.frame = 10;
+    world.supply_drop_zones.set_next_drop(zone, 10);
+    world.update_supply_drop_zone_drops();
+    let mission = world.host_deliver_payloads.missions_snapshot().pop().unwrap();
+    let plane = mission.transport_object_id.unwrap();
+    for frame in 11..=mission.complete_frame {
+        world.frame = frame;
+        world.update_deliver_payloads();
+    }
+    let after_drop = world.objects[&plane].get_position();
+    for _ in 0..10 {
+        world.frame += 1;
+        world.update_deliver_payloads();
+    }
+    assert!(world.objects[&plane].get_position().distance(after_drop) > 1.);
+    for _ in 0..300 {
+        world.frame += 1;
+        world.update_deliver_payloads();
+    }
+    assert!(world.host_deliver_payloads.cargo_flight(mission.id).is_none());
+    assert!(world.objects.get(&plane).is_none_or(|plane| !plane.is_alive()));
+    assert_eq!(world.host_deliver_payloads.get(mission.id).unwrap().items_dropped, 6);
+}
