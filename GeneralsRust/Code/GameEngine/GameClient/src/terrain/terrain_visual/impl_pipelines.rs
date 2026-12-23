@@ -90,7 +90,7 @@ impl TerrainVisualImpl {
             immediate_size: 0,
         });
 
-        let ground_pipeline = |entry, single_top: bool| device.create_render_pipeline(
+        let ground_pipeline = |entry, single_top: bool, wakes: bool| device.create_render_pipeline(
             &wgpu::RenderPipelineDescriptor {
                 label: Some("Terrain Pipeline"),
                 layout: Some(&pipeline_layout),
@@ -104,7 +104,12 @@ impl TerrainVisualImpl {
                     module: &shader,
                     entry_point: Some(entry),
                     compilation_options: wgpu::PipelineCompilationOptions {
-                        constants: &[("single_top", f64::from(single_top))],
+                        constants: &[
+                            ("single_top", f64::from(single_top)),
+                            ("trace_wakes", f64::from(wakes)),
+                            // The full wake shader is already memory bound at 4K.
+                            ("cached_surface", f64::from(!wakes)),
+                        ],
                         ..Default::default()
                     },
                     targets: &[Some(wgpu::ColorTargetState {
@@ -138,12 +143,13 @@ impl TerrainVisualImpl {
                 cache: None,
             },
         );
-        self.terrain_pipeline = Some(ground_pipeline("fs_main", false));
-        self.undisturbed_pipeline = Some(ground_pipeline("fs_undisturbed", false));
-        self.single_top_pipelines = Some([
-            ground_pipeline("fs_main", true),
-            ground_pipeline("fs_undisturbed", true),
-        ]);
+        let variants = |single_top| GroundPipelines {
+            undisturbed: ground_pipeline("fs_undisturbed", single_top, false),
+            marked: ground_pipeline("fs_main", single_top, false),
+            wake: ground_pipeline("fs_main", single_top, true),
+        };
+        self.terrain_pipeline = Some(variants(false));
+        self.single_top_pipelines = Some(variants(true));
 
         self.create_extra_blend_pipeline(device, &shader, &pipeline_layout);
 

@@ -5,16 +5,29 @@ use super::*;
 #[test]
 #[ignore = "requires GPU timestamps, run alone with --ignored --nocapture"]
 fn meadow_4k_gpu_cost() {
-    measure_meadow(false);
+    measure_meadow(Comparison::Blades);
 }
 
 #[test]
 #[ignore = "requires GPU timestamps, run alone with --ignored --nocapture"]
 fn meadow_4k_single_top_cost() {
-    measure_meadow(true);
+    measure_meadow(Comparison::SingleTop);
 }
 
-fn measure_meadow(compare_materials: bool) {
+#[test]
+#[ignore = "requires GPU timestamps, run alone with --ignored --nocapture"]
+fn meadow_4k_marked_cost() {
+    measure_meadow(Comparison::Marked);
+}
+
+enum Comparison {
+    Blades,
+    SingleTop,
+    Marked,
+}
+
+fn measure_meadow(comparison: Comparison) {
+    use flow_grid::GroundActivity;
     crate::test_support::ensure_ambient_host();
     let instance = wgpu::Instance::default();
     let adapter =
@@ -72,7 +85,7 @@ fn measure_meadow(compare_materials: bool) {
     assert!(visual.chunk_meshes.values().any(|m|
         m.meadow.as_ref().is_some_and(|patch| patch.work.get().is_some())));
     assert!(visual.visible_ground().visible.iter()
-        .all(|id| visual.undisturbed_ground(visual.chunk_meshes[id].light_bounds.as_ref())));
+        .all(|id| visual.ground_activity(visual.chunk_meshes[id].light_bounds.as_ref()) == GroundActivity::Undisturbed));
     assert!(visual.visible_ground().visible.iter().any(|id|
         visual.chunk_meshes[id].batches.iter().any(|batch| batch.single_top)));
     // Force the uncached shader across the entire image with a neutral binding.
@@ -84,9 +97,12 @@ fn measure_meadow(compare_materials: bool) {
         assert!(lattice.size() > 16, "the measured pass must use a resident lattice");
         visual.bind_foundations(&device, &layout);
         let single = visual.single_top_pipelines.take().unwrap();
-        let quiet = visual.undisturbed_pipeline.take().unwrap();
+        let general = visual.terrain_pipeline.clone().unwrap();
+        let forced = visual.terrain_pipeline.as_mut().unwrap();
+        forced.undisturbed = general.wake.clone();
+        forced.marked = general.wake.clone();
         let image = render_terrain_in_wind(&device, &queue, visual, camera, 256, 256, wind);
-        visual.undisturbed_pipeline = Some(quiet);
+        visual.terrain_pipeline = Some(general);
         visual.single_top_pipelines = Some(single);
         visual.ground_memory_gpu.lattice = Some(lattice);
         visual.bind_foundations(&device, &layout);
@@ -95,7 +111,7 @@ fn measure_meadow(compare_materials: bool) {
     let full = reference(&mut visual);
     let changed = computed.iter().zip(&full).filter(|(a, b)| a != b).count();
     assert_eq!(changed, 0, "undisturbed shading changed meadow pixels");
-    // A local impact must restore the full path immediately on the affected
+    // A local impact must restore live marks immediately on the affected
     // chunks while the rest of the same draw can still use the fast path.
     let mut field = generals_sim::environment::EnvironmentField::new(Vec2::ZERO, 640., 640.);
     field.blast(Vec2::new(205., 205.), 38., 1.);
@@ -104,7 +120,7 @@ fn measure_meadow(compare_materials: bool) {
     let mixed = render_terrain_in_wind(&device, &queue, &mut visual, camera, 256, 256, wind);
     let ground = visual.visible_ground();
     let active = ground.visible.iter().filter(|id|
-        !visual.undisturbed_ground(visual.chunk_meshes[*id].light_bounds.as_ref())).count();
+        visual.ground_activity(visual.chunk_meshes[*id].light_bounds.as_ref()) == GroundActivity::Marked).count();
     assert!(active > 0 && active < ground.visible.len(), "active {active}/{}", ground.visible.len());
     assert!(mixed != computed, "impact has no visible effect");
     assert!(mixed == reference(&mut visual), "mixed shading disagrees with the full terrain pipeline");
@@ -114,6 +130,20 @@ fn measure_meadow(compare_materials: bool) {
     let differing = computed.iter().zip(&inline).filter(|(a,b)| a.abs_diff(**b) > 1).count();
     assert!(differing < computed.len() / 1000, "meadow poses changed {differing} color channels");
     visual.meadow_compute = Some(compute);
+    if matches!(comparison, Comparison::Marked) {
+        for x in (20..620).step_by(90) {
+            for z in (20..620).step_by(90) {
+                let at = Vec2::new(x as f32, z as f32);
+                field.blast(at, 42., 0.85);
+                field.crater(at, 24., 1.);
+            }
+        }
+        visual.sync_ground_memory(Some(&field));
+        let marked = render_terrain_in_wind(&device, &queue, &mut visual, camera, 256, 256, wind);
+        assert!(visual.visible_ground().visible.iter().all(|id|
+            visual.ground_activity(visual.chunk_meshes[id].light_bounds.as_ref()) == GroundActivity::Marked));
+        assert!(marked == reference(&mut visual), "marked ground differs from full shading");
+    }
     let target = |format| {
         device
             .create_texture(&wgpu::TextureDescriptor {
@@ -155,13 +185,22 @@ fn measure_meadow(compare_materials: bool) {
     let mut encoder = device.create_command_encoder(&Default::default());
     let blades = visual.meadow_pipeline.take().unwrap();
     let single = visual.single_top_pipelines.take().unwrap();
+    let general = visual.terrain_pipeline.clone().unwrap();
     let enabled = |i: u32| matches!(i % 4, 1 | 2);
     for i in 0..COUNT {
         // Vary one factor at a time. Comparing material paths keeps every
         // blade and its compute work in both sides of the pair.
-        let draw_blades = compare_materials || enabled(i);
+        let draw_blades = !matches!(comparison, Comparison::Blades) || enabled(i);
         visual.meadow_pipeline = draw_blades.then(|| blades.clone());
-        visual.single_top_pipelines = (!compare_materials || enabled(i)).then(|| single.clone());
+        let mut top = single.clone();
+        let mut mixed = general.clone();
+        if matches!(comparison, Comparison::Marked) && !enabled(i) {
+            mixed.marked = mixed.wake.clone();
+            top.marked = top.wake.clone();
+        }
+        visual.terrain_pipeline = Some(mixed);
+        visual.single_top_pipelines = (!matches!(comparison, Comparison::SingleTop) || enabled(i))
+            .then_some(top);
         // Include the pose dispatch in the same interval as the native
         // terrain draw. The no-grass variant opens only a render pass.
         let ground = visual.prepare_ground(
@@ -236,7 +275,11 @@ fn measure_meadow(compare_materials: bool) {
         assert!(n >= 10, "only {n} valid 4K timestamp pairs");
         eprintln!(
             "3840x2160 {}={} pairs={n}/20 median={:.3}ms p95={:.3}ms",
-            if compare_materials { "single_top" } else { "blades" },
+            match comparison {
+                Comparison::Blades => "blades",
+                Comparison::SingleTop => "single_top",
+                Comparison::Marked => "marked",
+            },
             on == 1,
             (times[(n - 1) / 2] + times[n / 2]) / 2.,
             times[(95 * n).div_ceil(100) - 1]

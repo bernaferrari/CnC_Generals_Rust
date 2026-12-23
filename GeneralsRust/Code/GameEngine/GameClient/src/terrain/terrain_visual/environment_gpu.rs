@@ -99,20 +99,29 @@ fn toward_sun(sun_direction: Vec3) -> [f32; 4] {
 }
 
 impl TerrainVisualImpl {
-    fn undisturbed_ground(&self, bounds: Option<&ChunkLightBounds>) -> bool {
+    fn ground_activity(&self, bounds: Option<&ChunkLightBounds>) -> flow_grid::GroundActivity {
+        use flow_grid::GroundActivity::*;
         use generals_sim::environment::{CELL, relief::RELIEF_CELL};
         let (Some(bounds), Some(camera)) = (bounds, &self.terrain_uniforms_uploaded) else {
-            return false;
+            return Wake;
         };
         let (lo, hi) = bounds.ground_extent();
-        if camera.grid_center_step[2] > 0. || camera.pulses.affects_ground(&camera.wash, lo, hi) {
-            return false;
+        let activity = camera.pulses.ground_activity(&camera.wash, lo, hi);
+        if activity != Undisturbed {
+            return activity;
+        }
+        if camera.grid_center_step[2] > 0. {
+            return Marked;
         }
         let state = &self.ground_memory_gpu;
-        state.bind_group.is_none() || state.last_params.is_some_and(|p| {
+        if state.bind_group.is_none() || state.last_params.is_some_and(|p| {
             !state.surface_marks.intersects(p.origin, CELL, lo, hi)
                 && !state.relief_marks.intersects(p.relief_origin, RELIEF_CELL, lo, hi)
-        })
+        }) {
+            Undisturbed
+        } else {
+            Marked
+        }
     }
 
     /// Populate the immutable lookup once per device. Only world-space noise
@@ -529,7 +538,7 @@ mod ground_memory_gpu_tests {
                 }),
                 timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
             });
-            pass.set_pipeline(visual.terrain_pipeline.as_ref().unwrap());
+            pass.set_pipeline(&visual.terrain_pipeline.as_ref().unwrap().wake);
             pass.set_bind_group(0, &camera, &[]);
             pass.set_bind_group(1, &materials, &[]);
             pass.set_bind_group(2, visual.ground_memory_binding().unwrap(), &[]);

@@ -1600,8 +1600,7 @@ impl TerrainVisualImpl {
 
         self.record_skybox_background_draw(pass);
 
-        if let Some(pipeline) = &self.terrain_pipeline {
-            pass.set_pipeline(pipeline);
+        if let Some(pipelines) = &self.terrain_pipeline {
             if let Some(camera_bg) = &self.terrain_camera_bind_group {
                 pass.set_bind_group(0, camera_bg, &[]);
             }
@@ -1611,14 +1610,13 @@ impl TerrainVisualImpl {
 
             let draw_ids = ground.visible;
             let mut bound = None;
-            let mut current = pipeline;
+            let mut current = None;
             for chunk_id in &draw_ids {
                 let mesh = &self.chunk_meshes[chunk_id];
-                let quiet = self.undisturbed_pipeline.as_ref()
-                    .filter(|_| self.undisturbed_ground(mesh.light_bounds.as_ref()));
-                let general = quiet.unwrap_or(pipeline);
+                let activity = self.ground_activity(mesh.light_bounds.as_ref());
+                let general = pipelines.for_activity(activity);
                 let single = self.single_top_pipelines.as_ref()
-                    .map_or(general, |pair| &pair[usize::from(quiet.is_some())]);
+                    .map_or(general, |set| set.for_activity(activity));
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 for batch in &mesh.batches {
@@ -1627,9 +1625,9 @@ impl TerrainVisualImpl {
                         bound = Some(&batch.bind_group);
                     }
                     let next = if batch.single_top { single } else { general };
-                    if next != current {
+                    if Some(next) != current {
                         pass.set_pipeline(next);
-                        current = next;
+                        current = Some(next);
                     }
                     pass.draw_indexed(batch.indices.clone(), 0, 0..1);
                 }

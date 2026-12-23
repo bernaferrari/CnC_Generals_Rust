@@ -12,6 +12,24 @@
 /// incompatible with render pass"). Keep the formats identical.
 pub(super) const TERRAIN_PIPELINES_DEPTH_FORMAT: wgpu::TextureFormat = ww3d_gpu::SCENE_DEPTH_FORMAT;
 
+#[derive(Clone)]
+struct GroundPipelines {
+    undisturbed: wgpu::RenderPipeline,
+    marked: wgpu::RenderPipeline,
+    wake: wgpu::RenderPipeline,
+}
+
+impl GroundPipelines {
+    fn for_activity(&self, activity: flow_grid::GroundActivity) -> &wgpu::RenderPipeline {
+        use flow_grid::GroundActivity::*;
+        match activity {
+            Undisturbed => &self.undisturbed,
+            Marked => &self.marked,
+            Wake => &self.wake,
+        }
+    }
+}
+
 /// Main terrain visual implementation matching C++ TerrainVisual
 enum TerrainDefinitionOwner {
     Standalone(Arc<ini_terrain::TerrainTypes>),
@@ -215,9 +233,8 @@ pub struct TerrainVisualImpl {
     /// Terrain shaders
     meadow_pipeline: Option<wgpu::RenderPipeline>,
     meadow_compute: Option<MeadowCompute>,
-    terrain_pipeline: Option<wgpu::RenderPipeline>,
-    undisturbed_pipeline: Option<wgpu::RenderPipeline>,
-    single_top_pipelines: Option<[wgpu::RenderPipeline; 2]>,
+    terrain_pipeline: Option<GroundPipelines>,
+    single_top_pipelines: Option<GroundPipelines>,
     terrain_depth_pipeline: Option<wgpu::RenderPipeline>,
     water_pipeline: Option<wgpu::RenderPipeline>,
     wake_pipeline: Option<wgpu::RenderPipeline>,

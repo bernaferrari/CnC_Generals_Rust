@@ -1557,7 +1557,7 @@ impl TerrainVisualImpl {
         let Some(pipeline) = self
             .extra_blend_pipeline
             .as_ref()
-            .or(self.terrain_pipeline.as_ref())
+            .or_else(|| self.terrain_pipeline.as_ref().map(|ground| &ground.wake))
         else {
             return;
         };

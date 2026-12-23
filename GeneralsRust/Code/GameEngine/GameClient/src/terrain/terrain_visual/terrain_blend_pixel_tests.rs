@@ -147,7 +147,7 @@ fn three_way_blend_setting_changes_actual_terrain_pixels() {
                     stencil_ops: None,
                 }), timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
             });
-            pass.set_pipeline(visual.terrain_pipeline.as_ref().unwrap());
+            pass.set_pipeline(&visual.terrain_pipeline.as_ref().unwrap().wake);
             pass.set_bind_group(0, visual.terrain_camera_bind_group.as_ref().unwrap(), &[]);
             pass.set_bind_group(1, &base_materials, &[]);
             pass.set_bind_group(2, visual.ground_memory_binding().unwrap(), &[]);

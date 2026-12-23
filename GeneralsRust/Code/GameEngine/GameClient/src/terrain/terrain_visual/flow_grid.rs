@@ -217,18 +217,34 @@ pub(crate) struct SurfacePulses {
     cells: [[u32; SIDE]; SIDE],
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum GroundActivity {
+    Undisturbed,
+    Marked,
+    Wake,
+}
+
 impl SurfacePulses {
     /// Query exactly the candidate masks read by ground_light and surface_flow.
     /// The enclosing square includes the edge cells of neighbouring chunks.
-    pub(super) fn affects_ground(&self, wash: &super::airflow::WashSamples, lo: [f32; 2], hi: [f32; 2]) -> bool {
+    pub(super) fn ground_activity(
+        &self,
+        wash: &super::airflow::WashSamples,
+        lo: [f32; 2],
+        hi: [f32; 2],
+    ) -> GroundActivity {
         let center = (Vec2::from(lo) + Vec2::from(hi)) * 0.5;
         let radius = (Vec2::from(hi) - Vec2::from(lo)).max_element() * 0.5 + 0.1;
-        let mut active = false;
+        let mut activity = GroundActivity::Undisturbed;
         visit_cells(center.x, center.y, radius, |r, c| {
             let wings = wash.cover.cells[r][c / 2] >> (WINGS * (c % 2));
-            active |= self.cells[r][c] != 0 || wash.grid.cells[r][c] != [0; 4] || wings & 0xffff != 0;
+            if wash.grid.cells[r][c] != [0; 4] || wings & 0xffff != 0 {
+                activity = GroundActivity::Wake;
+            } else if self.cells[r][c] != 0 && activity == GroundActivity::Undisturbed {
+                activity = GroundActivity::Marked;
+            }
         });
-        active
+        activity
     }
 
     pub(crate) fn collect<'a>(
@@ -370,19 +386,26 @@ mod tests {
     fn ground_variants_consider_wrapped_lights_history_and_both_wing_cells() {
         let mut pulses = SurfacePulses::default();
         let mut wash = super::super::airflow::WashSamples::default();
-        let hit = |p: &SurfacePulses, w: &super::super::airflow::WashSamples| p.affects_ground(w, [-80., -90.], [-65., -75.]);
-        assert!(!hit(&pulses, &wash));
+        use GroundActivity::*;
+        let hit = |p: &SurfacePulses, w: &super::super::airflow::WashSamples| {
+            p.ground_activity(w, [-80., -90.], [-65., -75.])
+        };
+        assert_eq!(hit(&pulses, &wash), Undisturbed);
         pulses.cells[6][6] = 1;
-        assert!(hit(&pulses, &wash));
-        pulses.cells[6][6] = 0;
+        assert_eq!(hit(&pulses, &wash), Marked);
         wash.grid.cells[6][6][3] = 1 << 31;
-        assert!(hit(&pulses, &wash));
+        assert_eq!(hit(&pulses, &wash), Wake);
         wash.grid.cells[6][6][3] = 0;
+        pulses.cells[6][6] = 0;
         wash.cover.cells[6][3] = 1 << 31;
-        assert!(!hit(&pulses, &wash));
-        assert!(pulses.affects_ground(&wash, [-64., -90.], [-55., -75.]));
+        assert_eq!(hit(&pulses, &wash), Undisturbed);
+        assert_eq!(pulses.ground_activity(&wash, [-64., -90.], [-55., -75.]), Wake);
         wash.cover.cells[6][3] = 1;
-        assert!(hit(&pulses, &wash));
+        assert_eq!(hit(&pulses, &wash), Wake);
+        pulses.cells[6][7] = 1;
+        wash.cover.cells[6][3] = 0;
+        wash.grid.cells[6][6][0] = 1;
+        assert_eq!(pulses.ground_activity(&wash, [-80., -90.], [-55., -75.]), Wake);
     }
 
     #[test]

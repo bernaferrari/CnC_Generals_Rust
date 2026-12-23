@@ -75,11 +75,15 @@ var terrain_sampler: sampler;
 
 const LATTICE_BIAS = 32768;
 
+override cached_surface: bool = true;
+override trace_wakes: bool = true;
+
 // The four corners for x + 113*y fit in one aligned fetch. Keep the
 // procedural result outside the cached strip, including negative map edges.
 // Index zero is reserved so even a neutral one-element binding is valid.
 fn surface_corners(i: vec2f) -> vec4f {
     let key = dot(i, vec2f(1.0, 113.0));
+    if !cached_surface { return procedural_corners(key); }
     let index = u32(i32(key) + LATTICE_BIAS);
     if index != 0u && index < arrayLength(&surface_lattice) {
         return surface_lattice[index];
@@ -555,7 +559,7 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
             * (1. - saturate(compression + memory.g + memory.a + memory.r));
         var flow = vec3f(0.);
         if ((mode & 8) != 0 && standing + powder > 0.002) {
-            if local_effects {
+            if local_effects && trace_wakes {
                 flow = surface_flow(in.world_position, in.world_position, 0.6);
             }
             if powder > 0.002 {
