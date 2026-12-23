@@ -559,8 +559,7 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
             // Read a burnt area again through a warp that grows with the burn.
             let burnt = max(memory.a, memory.r);
             if burnt > 0.01 {
-                let push = vec2f(pocket + 0.6 * surface_noise(ground * 0.11 + 3.),
-                                 surface_noise(ground * 0.052 + 61.) + 0.6 * surface_noise(ground * 0.11 + 37.));
+                let push = vec2f(pocket, surface_noise(ground * 0.052 + 61.)) + 0.55 * surface_noise(ground * 0.11 + 3.);
                 memory = mix(memory, ground_memory_at(ground + 46. * push), smoothstep(0.01, 0.12, burnt));
             }
         }

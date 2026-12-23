@@ -44,7 +44,7 @@ pub(super) enum GasKind {
     Dust,
     /// Toxins and mist that cling to the ground.
     Haze,
-    /// Dust charged by a nuclear blast. The ground beneath it glows.
+    /// Charged dust. The ground itself shows it, so its puddle art never draws.
     Fallout,
     /// A flat ring sprite: the shock lifting dust, or a ring of fire.
     Ring { burning: bool },
@@ -144,6 +144,7 @@ impl GasBody {
         // Additive art fades through colour, not alpha.
         let amount = if standing { v.alpha } else if additive { rgb.max_element() } else { v.alpha * v.color[3] }.clamp(0., 1.6);
         let (thickness, heat, tint, torn, swell) = match kind {
+            GasKind::Fallout => return None,
             GasKind::Fire => {
                 let left = 1. - smooth(0.60, 1., age);
                 (5.4 * amount * left, cooling(age), Vec3::splat(0.21), 0.15, 1.18)
@@ -175,14 +176,13 @@ impl GasBody {
                 (4.2 * amount.min(1.) * (1. - smooth(0.55, 1., age)), heat, Vec3::splat(0.13), 0.55, 0.92)
             }
             GasKind::Haze => (0.6 * amount.min(1.), 0., (rgb / rgb.max_element().max(0.05) * 0.62).max(Vec3::splat(0.16)), 0.92, 1.05),
-            GasKind::Fallout => (0.44 * amount.min(1.), 0., Vec3::new(0.58, 0.64, 0.36), 1., 1.1),
             GasKind::Dust => (2.5 * amount, 0., rgb.max(Vec3::splat(0.12)), 0.45 + 0.40 * age, 1.15),
         };
         let radius = size.x * swell;
         // A broad fuel cloud burns up its air: soot wraps it while the folds glow.
         let heat = heat * (1. - 0.50 * smooth(12., 34., radius) * smooth(0.06, 0.32, age));
         // A flat ground sprite still describes a low layer of dust.
-        let height = if matches!(kind, GasKind::Haze | GasKind::Fallout) {
+        let height = if kind == GasKind::Haze {
             size.min_element() * 0.42
         } else if v.billboard > 0.5 { size.y * swell } else { size.min_element() * 0.35 };
         let smallest = match kind {

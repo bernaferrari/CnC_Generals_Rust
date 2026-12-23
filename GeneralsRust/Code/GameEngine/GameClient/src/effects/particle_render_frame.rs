@@ -96,14 +96,13 @@ impl ParticleRenderFrame {
                 let mut placed = *vertex;
                 if let Some(impact) = impact { impact.compose_vertex(&mut placed); }
                 let Some(body) = GasBody::from_particle(&placed, kind, additive) else {
-                    // The ground shows contamination. Its puddle art never does.
                     return kind != GasKind::Fallout;
                 };
                 gas.bodies.push(body);
                 false
             });
             // A contaminated field stacks dozens of layers on one spot.
-            if matches!(kind, GasKind::Haze | GasKind::Fallout) {
+            if kind == GasKind::Haze {
                 let haze = join_cells(&gas.bodies[first..], 34., |_| true);
                 gas.bodies.truncate(first);
                 gas.bodies.extend(haze);

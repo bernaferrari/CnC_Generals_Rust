@@ -16,37 +16,25 @@ fn taint_hash(i: vec2f) -> vec2f {
 // Contamination spreads in tongues. Read the coarse grid through a slow warp
 // so none of its straight edges survive.
 fn taint_drift(p: vec2f) -> vec2f {
-    return p + 26. * vec2f(surface_noise(p * 0.031 + 5.1), surface_noise(p * 0.031 + 71.7))
-             + 7. * vec2f(surface_noise(p * 0.13 + 23.), surface_noise(p * 0.13 + 41.));
+    return p + 30. * vec2f(surface_noise(p * 0.035 + 5.1), surface_noise(p * 0.035 + 71.7));
 }
 
-// Distance to the nearest crack of a random tiling (x) and a per-tile seed (y).
+// How far the nearest crack of a random tiling lies (x), and a seed that is
+// constant over each tile (y).
 fn taint_cracks(p: vec2f) -> vec2f {
     let i = floor(p);
     let f = p - i;
-    var near = vec2f(0.);
-    var best = 8.;
+    var near = vec2f(8.);
     var seed = 0.;
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
-            let o = vec2f(f32(x), f32(y));
-            let h = taint_hash(i + o);
-            let r = o + h - f;
-            let d = dot(r, r);
-            if d < best { best = d; near = r; seed = h.x; }
-        }
+    for (var k = 0; k < 9; k++) {
+        let o = vec2f(f32(k % 3), f32(k / 3)) - 1.;
+        let h = taint_hash(i + o);
+        let r = o + 0.12 + 0.76 * h - f;
+        let d = dot(r, r);
+        if d < near.x { near = vec2f(d, near.x); seed = h.x; } else { near.y = min(near.y, d); }
     }
-    var edge = 8.;
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
-            let o = vec2f(f32(x), f32(y));
-            let r = o + taint_hash(i + o) - f;
-            let apart = r - near;
-            let gap = dot(apart, apart);
-            if gap > 1e-4 { edge = min(edge, dot(0.5 * (near + r), apart * inverseSqrt(gap))); }
-        }
-    }
-    return vec2f(edge, seed);
+    let d = sqrt(near);
+    return vec2f(0.5 * (d.y - d.x), seed);
 }
 
 // `taint.x` is fallout, `taint.y` toxin, both 0..1.
@@ -62,18 +50,20 @@ fn contaminate(base: vec3f, p: vec2f, taint: vec2f, footprint: f32) -> Contamina
         // Heat fused the grains into a dull, pale glass.
         let glass = vec3f(0.50, 0.52, 0.41) * (0.30 + 0.78 * value) * (1. + 0.34 * fine + 0.22 * mid);
         out.albedo = mix(base, glass, mix(0.55, 0.88, smoothstep(0.35, 0.9, load)) * crust);
-        let warp = vec2f(mid, surface_noise(p * 0.16 + 47.)) * 0.42;
-        let crack = taint_cracks(p * 0.095 + warp + 0.05 * fine);
-        let width = 0.012 + 0.030 * smoothstep(0.4, 0.95, load) * (0.75 + mid);
-        let soft = 0.075 * footprint;
-        let line = (1. - smoothstep(width, width + 0.022 + soft, crack.x)) * width / (width + 0.4 * soft);
-        let halo = exp(-11. * crack.x);
-        out.albedo *= 1. - 0.45 * line * crust;
-        // Slow waves of light wander through the cracks.
-        let wave = sin(camera.time * 0.8 + 11. * broad + 6.3 * crack.y);
-        let breath = 0.60 + 0.28 * wave + 0.12 * sin(camera.time * 2.1 + 9. * mid);
-        let live = smoothstep(0.32, 0.88, load) * smoothstep(-0.20, 0.26, broad + 0.6 * mid);
-        out.glow = (vec3f(0.50, 0.66, 0.20) * line + vec3f(0.17, 0.26, 0.05) * halo) * live * breath;
+        if crust > 0.02 {
+            let warp = vec2f(mid, broad) * 0.42;
+            let crack = taint_cracks(p * 0.095 + warp + 0.05 * fine);
+            let width = 0.012 + 0.030 * smoothstep(0.4, 0.95, load) * (0.75 + mid);
+            let soft = 0.075 * footprint;
+            let line = (1. - smoothstep(width, width + 0.022 + soft, crack.x)) * width / (width + 0.4 * soft);
+            let halo = exp(-11. * crack.x);
+            out.albedo *= 1. - 0.45 * line * crust;
+            // Slow waves of light wander through the cracks.
+            let wave = sin(camera.time * 0.8 + 11. * broad + 6.3 * crack.y);
+            let breath = 0.60 + 0.28 * wave + 0.12 * sin(camera.time * 2.1 + 9. * mid);
+            let live = smoothstep(0.32, 0.88, load) * smoothstep(-0.20, 0.26, broad + 0.6 * mid);
+            out.glow = (vec3f(0.50, 0.66, 0.20) * line + vec3f(0.17, 0.26, 0.05) * halo) * live * breath;
+        }
     }
     if taint.y > 0.004 {
         // Liquid pools in the hollows of the noise and beads at its rim.
