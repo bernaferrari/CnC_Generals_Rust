@@ -522,7 +522,9 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
     let exposed = draw(80, burst, "AnthraxFieldLarge");
     assert!(lit_count(&exposed) > 0 && lit_count(&exposed) < lit_count(&uncovered));
     assert_eq!(lit_count(&draw(80, FieldShader::Classic, "AnthraxFieldLarge")), 0);
-    occluder.set(1.0);
+    // Hold both samples upright. Exactly 1.0 selects horizontal
+    // ground-film art in this fixture and would change the view axis.
+    occluder.set(0.99);
     // Face a sloped bank with the center at ground level. The hot center
     // must survive, with a smooth falloff below it before depth rejection.
     for style in [
@@ -537,9 +539,11 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         let blue = |pixels: &[u8], y: usize| pixels[y * 1024 + 4 * 128 + 2];
         assert_eq!(blue(&contact, 64), blue(&free, 64));
         assert!(blue(&contact, 128) > 0);
-        assert!(blue(&contact, 144) < blue(&free, 144));
+        assert!(blue(&contact, 144) < blue(&free, 144),
+            "{style:?} bank {} vs open {}", blue(&contact, 144), blue(&free, 144));
         assert_eq!(blue(&contact, 175), 0);
     }
+    occluder.set(1.);
     let mut render = |remaining, style| draw(remaining, style, "AnthraxFieldLarge");
     // Same filename, different pixels. Auto must preserve the authored UVs.
     let classic = render(80, FieldShader::Classic);

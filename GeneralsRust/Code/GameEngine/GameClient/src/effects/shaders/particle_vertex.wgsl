@@ -31,6 +31,7 @@ struct VertexOutput {
     @location(8) overhead: f32,
     @location(9) local_radius: vec4f,
     @location(10) eye_center: vec4f,
+    @location(11) planes_axes: vec4f,
 };
 
 fn expand_particle(
@@ -150,6 +151,10 @@ fn vs_hot_trail(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOu
 }
 
 fn field_sprite(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+    return field_geometry(vertex, particle, false);
+}
+
+fn field_geometry(vertex: BillboardVertex, particle: ParticleInstance, volume: bool) -> VertexOutput {
     // Impact billboards centered on the surface otherwise lose their hottest
     // half to the depth test. Raise only the drawn core within the fade band.
     // Unaffected fields carry the neutral plane (0, 0, 0, 1).
@@ -157,17 +162,13 @@ fn field_sprite(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOu
     let lift = min(7.0, 0.20 * particle.size.y) * (1.0 - saturate(particle.contact_plane.w));
     sprite.position.z += lift;
     sprite.contact_plane.w += lift * particle.contact_plane.z;
+    sprite.ceiling_plane.w += lift * sprite.ceiling_plane.z;
     var output = expand_particle(vertex, sprite);
-    // A standing burst is a shallow ellipsoid. Carry the clip-space
-    // displacement of its nearest point so the fragment can depth-test
-    // the curved front against walls. Ground decals keep their flat depth.
-    let camera_z = uniforms.projection_matrix[2].zw;
-    let radius = select(0.0, 0.31 * min(sprite.size.x, sprite.size.y), sprite.billboard > 0.5);
-    output.cap_zw = camera_z * (-sign(camera_z.x) * radius);
     output.tex_coord = vertex.tex_coord;
     // The field fragment uses this varying for phase and age instead of XYZ.
     output.world_position = particle.uv_rect.xyz;
     output.color = vec4<f32>(particle.color.rgb * particle.uv_rect.w, particle.color.a);
+    if volume { return volume_bounds(output, vertex, sprite); }
     return output;
 }
 
@@ -198,14 +199,13 @@ fn vs_burst(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput
     if particle.billboard > 0.5 && uniforms.source_z_up != 0u {
         sprite.size *= 1.0 + 0.78 * small;
     }
-    var output = field_sprite(vertex, sprite);
+    var output = field_geometry(vertex, sprite, true);
+    output.cap_zw.x = 0.62 * particle.size.y / max(0.001, sprite.size.y);
     // Fully cooled lobes still belong to the particle simulation. Cull
     // their quads here instead of shading invisible, ever-growing sprites.
     if particle.uv_rect.z >= 1.0 {
         output.position = vec4f(2.0, 2.0, 2.0, 1.0);
     }
-    // Keep the original depth extent so streaks cannot reach through walls.
-    output.cap_zw *= particle.size.y / max(0.001, sprite.size.y);
     return output;
 }
 
@@ -221,16 +221,17 @@ fn expand_soft(base: VertexOutput, vertex: BillboardVertex, particle: ParticleIn
     return output;
 }
 
-// Fire sprites start at arbitrary angles. Rotate the flow into sprite space
-// once per corner so the tips always rise, even as the artwork turns.
+// Fire follows the emitter's upward axis even when seen almost from above.
 @vertex
 fn vs_flame(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
-    var output = expand_particle(vertex, particle);
-    output.tex_coord = vertex.tex_coord;
-    output.world_position = vec3f(cos(particle.rotation), sin(particle.rotation),
-        particle.uv_rect.x * 6.283185 + particle.uv_rect.z * 5.0);
-    output.color = vec4f(particle.color.rgb * particle.uv_rect.w, particle.color.a);
-    return output;
+    var out = field_geometry(vertex, particle, true);
+    if uniforms.source_z_up == 0u {
+        out.local_radius = out.local_radius.xzyw;
+        out.eye_center = out.eye_center.xzyw;
+    }
+    out.world_position = vec3f(particle.uv_rect.x, particle.rotation,
+        particle.uv_rect.x * 6.283185 + particle.uv_rect.z * 5.);
+    return out;
 }
 
 @vertex
@@ -274,7 +275,7 @@ fn vs_radiance(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOut
     return deposit_contact(field_sprite(vertex, particle), particle);
 }
 
-fn scatter_sprite(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+fn scatter_sprite(vertex: BillboardVertex, particle: ParticleInstance, volume: bool) -> VertexOutput {
     // Keep part of the dense middle above the fade band on large
     // ground-hugging puffs. Neutral planes and airborne smoke stay put.
     var puff = particle;
@@ -289,37 +290,74 @@ fn scatter_sprite(vertex: BillboardVertex, particle: ParticleInstance) -> Vertex
     // billboard must not rotate its own light source.
     let cs = cos(particle.rotation);
     let sn = sin(particle.rotation);
+    if volume { return volume_bounds(output, vertex, puff); }
     output.cap_zw = vec2f(-0.52 * cs + 0.85 * sn, -0.52 * sn - 0.85 * cs);
     return output;
 }
 
 @vertex
 fn vs_scatter(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
-    return scatter_sprite(vertex, particle);
+    return scatter_sprite(vertex, particle, false);
 }
 
-// Allow an opaque surface to cut through a volume before its midpoint.
-// The fragment integrates only the segment in front of that surface.
-fn volume_bounds(base: VertexOutput) -> VertexOutput {
+// Factor the projected ellipse into a 2D basis for the existing
+// circumscribed octagon. The off-diagonal term keeps a rolled camera
+// from cutting the tips off an elongated cloud. No angle or eigenvectors.
+fn tangent_offset(right: vec3f, up: vec3f, n: vec3f, center: vec2f, corner: vec2f) -> vec2f {
+    let inv = 1. / max(0.001, 1. - dot(n, n));
+    let x = right - center.x * n;
+    let y = up - center.y * n;
+    let shift = -vec2f(dot(x, n), dot(y, n)) * inv;
+    let xx = sqrt(max(1e-12, dot(x, x) * inv + shift.x * shift.x));
+    let xy = (dot(x, y) * inv + shift.x * shift.y) / xx;
+    let yy = sqrt(max(0., dot(y, y) * inv + shift.y * shift.y - xy * xy));
+    return shift + vec2f(xx * corner.x, xy * corner.x + yy * corner.y);
+}
+
+// Geometry only bounds the tangent rays. Width is the diameter on
+// both ground axes, height follows world up, independent of camera pitch.
+fn volume_bounds(base: VertexOutput, vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+    if particle.billboard < 0.5 || base.position.w <= 0. { return base; }
     var out = base;
-    if base.local_radius.w > 0. && base.position.w > 0. && textureDimensions(scene_depth).x > 1u {
-        let rate = abs(base.soft_depth.x - base.position.z / base.position.w * base.soft_depth.y);
-        out.position.z = max(0., base.position.z - rate * base.local_radius.w);
+    let half = max(abs(particle.size) * 0.5, vec2f(0.001));
+    let axes = select(half.xyx, half.xxy, uniforms.source_z_up != 0u);
+    let view = transpose(uniforms.view_matrix);
+    let center = (uniforms.view_matrix * vec4f(particle.position, 1.)).xyz;
+    let depth_axis = view[2].xyz * axes;
+    let n = depth_axis * (base.soft_depth.y / base.position.w);
+    let xy = tangent_offset(view[0].xyz * axes, view[1].xyz * axes, n, center.xy, 2. * vertex.corner);
+    let offset = view[0].xyz * xy.x + view[1].xyz * xy.y;
+    let pos = center + vec3f(xy, 0.);
+    let clip = uniforms.projection_matrix * vec4f(pos, 1.);
+    out.position = clip;
+    // Parameterize each ray by signed view depth. All interpolants are
+    // affine on the proxy, including for asymmetric tactical viewports.
+    let dir = -sign(base.soft_depth.x) *
+        (view[2].xyz + (view[0].xyz * pos.x + view[1].xyz * pos.y) * (base.soft_depth.y / clip.w));
+    let extent = length(depth_axis);
+    out.local_radius = vec4f(offset / axes, extent);
+    out.eye_center = vec4f(dir / axes, clip.z);
+    out.scatter_pos = particle.position;
+    out.clearance = dot(particle.contact_plane, vec4f(offset, 1.));
+    out.overhead = dot(particle.ceiling_plane, vec4f(offset, 1.));
+    out.planes_axes = vec4f(dot(particle.contact_plane.xyz, dir),
+                           dot(particle.ceiling_plane.xyz, dir), half);
+    if textureDimensions(scene_depth).x > 1u {
+        let rate = abs(base.soft_depth.x - clip.z / clip.w * base.soft_depth.y);
+        let near_w = max(0.001, clip.w - extent * abs(base.soft_depth.y));
+        out.position.z = max(0., clip.z - rate * extent * clip.w / near_w);
     }
     return out;
 }
 
 @vertex
 fn vs_cloud(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
-    return volume_bounds(scatter_sprite(vertex, particle));
+    return scatter_sprite(vertex, particle, true);
 }
 
 @vertex
 fn vs_fireball(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
-    var base = field_sprite(vertex, particle);
-    // The fragment depth and the optical path share the same front face.
-    base.cap_zw = base.soft_depth.xy * (-sign(base.soft_depth.x) * base.local_radius.w);
-    return volume_bounds(base);
+    return field_geometry(vertex, particle, true);
 }
 
 @vertex
@@ -334,5 +372,5 @@ fn vs_plume(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput
     // Authored alpha and spreading already thin the cloud. Only feather
     // the final frames here to avoid fading the same smoke three times.
     puff.alpha *= (1. - smoothstep(0.70, 0.98, age)) / (spread * spread);
-    return volume_bounds(scatter_sprite(vertex, puff));
+    return scatter_sprite(vertex, puff, true);
 }

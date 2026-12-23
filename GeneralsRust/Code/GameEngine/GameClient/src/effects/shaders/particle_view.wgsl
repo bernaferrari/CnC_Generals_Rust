@@ -7,6 +7,7 @@ struct ParticleUniforms {
     particle_count: u32,
     source_z_up: u32,
     pulses: SurfacePulses,
+    sunlight: vec4f,
 };
 
 @group(0) @binding(0)

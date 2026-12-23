@@ -9,12 +9,21 @@
 //   @binding(3) params       (fs_downsample_depth, fs_composite)
 //   @binding(4) linear       (fs_composite)
 
+struct CloudShadow {
+    center_strength: vec4f,
+    inverse_reach: vec4f,
+    rect: vec4f,
+}
+
 struct VolumetricParams {
     // xy = full-res dimensions, zw = half-res dimensions (ceil(full / 2)).
     sizes: vec4u,
     // x = relative inverse-depth smoothstep min, y = max
     depth_edge: vec4f,
     rows: array<vec4u, 8>,
+    inverse_clip: mat4x4f,
+    sun: vec4f,
+    shadows: array<CloudShadow, 24>,
 };
 
 @group(0) @binding(0) var half_color: texture_2d<f32>;
@@ -57,6 +66,41 @@ fn fs_downsample_depth(@builtin(position) pos: vec4f) -> @builtin(frag_depth) f3
     let d01 = textureLoad(opaque_depth, clamp(base + vec2i(0, 1), vec2i(0), max_coord), 0);
     let d11 = textureLoad(opaque_depth, clamp(base + vec2i(1, 1), vec2i(0), max_coord), 0);
     return min(min(d00, d10), min(d01, d11));
+}
+
+struct ShadowSample {
+    @builtin(position) position: vec4f,
+    @location(0) @interpolate(flat) center: vec4f,
+    @location(1) @interpolate(flat) inverse_reach: vec4f,
+}
+
+@vertex
+fn vs_shadow(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> ShadowSample {
+    let cloud = params.shadows[instance];
+    let uv = array<vec2f, 6>(vec2f(0,0),vec2f(1,0),vec2f(0,1),vec2f(0,1),vec2f(1,0),vec2f(1,1));
+    let xy = mix(cloud.rect.xy, cloud.rect.zw, uv[index]);
+    return ShadowSample(vec4f(xy, 0., 1.), cloud.center_strength, cloud.inverse_reach);
+}
+
+// Reuse the closest opaque surface in the existing half-resolution pass.
+// Trace from that actual receiver toward the sun. A roof above a plume
+// cannot be darkened by it, even if both occupy the same screen pixels.
+@fragment
+fn fs_shadow(input: ShadowSample) -> @location(0) vec4f {
+    let z = textureLoad(opaque_depth, vec2i(input.position.xy), 0);
+    if z >= 1. { discard; }
+    let ndc = (input.position.xy / vec2f(params.sizes.zw) - 0.5) * vec2f(2., -2.);
+    let world = params.inverse_clip * vec4f(ndc, z, 1.);
+    if world.w <= 0. { discard; }
+    let q = (world.xyz / world.w - input.center.xyz) * input.inverse_reach.xyz;
+    let axis = params.sun.xyz * input.inverse_reach.xyz;
+    let t = -dot(q, axis) / max(1e-12, dot(axis, axis));
+    let closest = q + t * axis;
+    let r2 = dot(closest, closest);
+    let fade = 1. - smoothstep(0.42, 1., t * input.inverse_reach.w);
+    let cover = (1. - smoothstep(0., 1., r2)) * smoothstep(0., 0.6, t * length(axis));
+    let opacity = cover * fade * input.center.w;
+    return vec4f(vec3f(0.09, 0.105, 0.13) * opacity, opacity);
 }
 
 fn bilateral_sample(pos: vec2f) -> vec4f {

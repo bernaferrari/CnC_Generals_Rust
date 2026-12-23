@@ -10,6 +10,7 @@ struct VertexOutput {
     @location(8) overhead: f32,
     @location(9) local_radius: vec4f,
     @location(10) eye_center: vec4f,
+    @location(11) planes_axes: vec4f,
     @location(4) clearance: f32,
     @location(5) sky_dir: vec2f,
     @location(6) soft_depth: vec3f,
@@ -41,10 +42,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     return final_color;
 }
 
-// Scattered fire light by sprite position. `sky_dir` points to the sky in
-// sprite space; the lower half gains what the upper half loses (mean ~1).
-fn underside_light(p: vec2f, sky_dir: vec2f) -> f32 {
-    return 0.72 + 0.62 * saturate(0.5 - 1.6 * dot(p, sky_dir));
+// Fire illuminates the bottom of a column more strongly. For surface
+// grit, measure height along the projected sky direction.
+fn underside_light(height: f32) -> f32 {
+    return 0.72 + 0.62 * saturate(0.5 - 0.8 * height);
 }
 
 // Smooth value noise in moving sprite coordinates. A cell smaller than
@@ -73,29 +74,32 @@ struct Suspended {
     mass: f32,
     light: f32,
     tint: vec3f,
+    point: vec3f,
+    radius: f32,
+    underside: f32,
 }
 
 fn suspended(input: VertexOutput, crown: bool, front: bool) -> Suspended {
     let p = input.tex_coord - 0.5;
     let dx = dpdx(input.tex_coord);
     let dy = dpdy(input.tex_coord);
-    let r2 = 4. * dot(p, p);
     let amount = input.color.a * input.alpha;
     let phase = input.world_position;
-    if r2 >= 0.98 || amount <= 0. || (front && phase.z >= 0.94) { discard; }
-    let ray = air_ray(input, r2);
+    if amount <= 0. || (front && phase.z >= 0.94) { discard; }
+    let ray = air_ray(input);
+    let r2 = dot(ray.closest, ray.closest);
     let path = 0.5 * ray.length * ray.coverage * amount;
     if path <= 0. { discard; }
 
     let middle = ray.entry - 0.5 * ray.length;
-    let at = density_point(input, middle);
+    let at = ray_sample(ray, middle);
     let seed = material_seed(phase);
     let lift = phase.z * select(1.2, 0.4, front);
     let spread = select(0., 0.74 * phase.z, crown || front);
     let flow = at * 2.85 + seed - vec3f(at.xy * spread, lift);
     let curl = eddy(flow);
     let warped = flow * 2.32 + curl.xyz * 1.45;
-    let step = input.eye_center.xyz * (1.56 * ray.length);
+    let step = ray.axis * (1.56 * ray.length);
     let near_cell = eddy(warped + step);
     let far_cell = eddy(warped - step);
     let detail = 1. - smoothstep(0.24, 0.85, max(length(dx), length(dy)) * 36.);
@@ -108,21 +112,32 @@ fn suspended(input: VertexOutput, crown: bool, front: bool) -> Suspended {
     let tint = textureSampleGrad(particle_texture, particle_sampler, uv, dx * 0.72, dy * 0.72);
     let mass = path * rim * max(0., 0.87 + billow) * (0.45 + 0.55 * tint.a);
     if mass <= 0. { discard; }
-    let sun = vec3f(-0.45, -0.35, 0.82);
-    let blocker = eddy(warped + step + sun * 0.93).x;
-    let normal = density_point(input, ray.entry);
-    let sky = saturate(0.5 + 0.48 * dot(normal, sun));
-    let shade = 0.53 + 0.57 * sky + 0.36 * (near_cell.x - blocker) + 0.15 * fine;
-    return Suspended(mass, max(0.23, shade), tint.rgb);
+    // Both the surface normal and the light step must account for the
+    // height of the parcel. A broad steam layer has a nearly flat top.
+    let volume = input.local_radius.w > 0.;
+    let half = input.planes_axes.zw;
+    let axes = select(vec3f(1.), select(half.xyx, half.xxy, uniforms.source_z_up != 0u), volume);
+    let sun = uniforms.sunlight.xyz;
+    let sun_axis = sun / axes;
+    let light_step = sun_axis * inverseSqrt(max(1e-12, dot(sun_axis, sun_axis)));
+    let blocker = eddy(warped + step + light_step * 1.28).x;
+    let gradient = ray_sample(ray, ray.entry) / axes;
+    let normal = gradient * inverseSqrt(max(1e-12, dot(gradient, gradient)));
+    let sky = saturate(0.44 + 0.58 * dot(normal, sun));
+    let shadow = saturate(0.46 + 0.65 * (blocker - near_cell.x) - 0.23 * fine);
+    let shade = 0.42 + uniforms.sunlight.w * (0.18 + sky * 0.87 - 0.42 * shadow);
+    let point = input.scatter_pos + select(vec3f(0.), at * axes, volume);
+    let height = select(at.y, at.z, uniforms.source_z_up != 0u);
+    let underside = underside_light(height);
+    return Suspended(mass, max(0.23, shade), tint.rgb, point, sqrt(r2), underside);
 }
 
 @fragment
 fn fs_plume(input: VertexOutput) -> @location(0) vec4<f32> {
-    let p = input.tex_coord - 0.5;
     let smoke = suspended(input, false, false);
     let pigment = max(vec3f(0.115, 0.105, 0.096), input.color.rgb * mix(vec3f(1.), smoke.tint, 0.74));
     let opacity = smoke_coverage(smoke.mass);
-    let scatter = incident(input.scatter_pos) * (1.11 - 0.72 * opacity) * underside_light(p, input.sky_dir);
+    let scatter = incident(smoke.point) * (1.11 - 0.72 * opacity) * smoke.underside;
     let ambient = pigment * smoke.light;
     return vec4f(light_rolloff(ambient, ambient + scatter), opacity);
 }
@@ -151,7 +166,7 @@ fn fs_grit(input: VertexOutput) -> @location(0) vec4<f32> {
     let ridge = smoothstep(0.04, 0.16, contour);
     let scattering = 0.89 + ridge * 0.20 + roll * 0.38 - 0.12 * p.y;
     let shade = input.color.rgb * dirt.rgb * scattering;
-    let lit = shade + 0.38 * incident(input.scatter_pos) * underside_light(p, input.sky_dir);
+    let lit = shade + 0.38 * incident(input.scatter_pos) * underside_light(2. * dot(p, input.sky_dir));
     return vec4f(light_rolloff(shade, lit), saturate(alpha * (1.0 + roll * 0.42)));
 }
 
@@ -274,13 +289,12 @@ fn fs_trail(input: VertexOutput) -> @location(0) vec4f {
 // Each puff rides its authored emitter. Advect the interior across the stem,
 // then curl out over the lip of the cap. Phase is simulation age, not wall time.
 fn cloud_lobe(input: VertexOutput, crown: bool, front: bool) -> vec4f {
-    let p = input.tex_coord - 0.5;
     let cloud = suspended(input, crown, front);
     let age = saturate(input.world_position.z);
-    let rim = smoothstep(0.09, 0.39, length(p));
+    let rim = smoothstep(0.18, 0.78, cloud.radius);
     let bounce = (1. - age) * (1. - age) * select(0.32, 0.64, crown);
     let glow = select(vec3f(1., 0.43, 0.13) * bounce * (1. - rim), vec3f(0.), front);
-    let flash = 0.42 * incident(input.scatter_pos) * underside_light(p, input.sky_dir);
+    let flash = 0.42 * incident(cloud.point) * cloud.underside;
     let pigment = input.color.rgb * cloud.tint + flash;
     let grey = dot(pigment, vec3f(0.28, 0.57, 0.15));
     let cooling = select(0.72 * smoothstep(0.07, 0.54, age), 0.0, front);

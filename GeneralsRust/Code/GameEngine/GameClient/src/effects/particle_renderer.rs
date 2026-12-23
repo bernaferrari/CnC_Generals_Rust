@@ -164,6 +164,7 @@ use image::DynamicImage;
 struct ParticleViewUpload {
     camera: ParticleUniforms,
     lights: SurfacePulses,
+    sunlight: [f32; 4],
 }
 
 /// Particle batch for rendering (groups particles by shader type and texture).

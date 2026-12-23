@@ -631,6 +631,12 @@ impl ForwardPass {
         {
             let viewport = self.tactical_viewport;
             let particle_renderer = &mut self.particle_renderer;
+            if let Some(renderer) = particle_renderer.as_mut() {
+                renderer.set_particle_sun(
+                    lighting.and_then(|l| l.sun_direction).unwrap_or([-0.5, -1., -0.5]),
+                    lighting.and_then(|l| l.sun_color).unwrap_or([1., 0.9, 0.8]),
+                );
+            }
             let waypoint_gpu = self.waypoint_ribbon_gpu.as_ref();
             let mut draw_waypoints = |frame: &mut ww3d_engine::RenderFrame| {
                 if let Some(waypoints) = prepared_waypoints.as_ref() {

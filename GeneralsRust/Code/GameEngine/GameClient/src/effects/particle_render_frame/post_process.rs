@@ -148,7 +148,8 @@ impl ParticleRenderFrame {
         for batch in &mut self.batches {
             let impact = batch.shader_type == ParticleShaderType::Additive
                 && matches!(batch.field,
-                    FieldShader::Fireball | FieldShader::Burst { .. } | FieldShader::Combustion { .. } | FieldShader::Glow { .. });
+                    FieldShader::Fireball | FieldShader::Burst { .. } | FieldShader::Combustion { .. }
+                    | FieldShader::Flame { .. } | FieldShader::Glow { .. });
             if batch.shader_type != ParticleShaderType::Alpha && !impact {
                 continue;
             }

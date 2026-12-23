@@ -10,6 +10,7 @@ struct VertexOutput {
     @location(8) overhead: f32,
     @location(9) local_radius: vec4f,
     @location(10) eye_center: vec4f,
+    @location(11) planes_axes: vec4f,
     @location(4) clearance: f32,
     @location(6) soft_depth: vec3f,
     @location(5) cap_zw: vec2f,
@@ -92,40 +93,31 @@ fn fs_radiance(input: VertexOutput) -> @location(0) vec4<f32> {
     return vec4f(tint * glow * opacity, opacity * glow);
 }
 
-// Lift tongues of flame independently while keeping the base anchored.
+// A hot foot feeds a narrowing column. Sample two depths along the
+// visible ray. Eddies rise in source space, even through a camera orbit.
 @fragment
-fn fs_flame(input: VertexOutput) -> @location(0) vec4<f32> {
-    let uv = input.tex_coord;
+fn fs_flame(input: VertexOutput) -> @location(0) vec4f {
+    let ray = air_ray(input);
+    let opacity = input.color.a * input.alpha * ray.coverage * 0.5 * ray.length;
+    if opacity <= 0. { discard; }
     let phase = input.world_position;
-    let right = phase.xy;
-    let down = vec2f(-right.y, right.x);
-    let p = uv - 0.5;
-    let x = dot(p, right);
-    let y = dot(p, down);
-    let lift = 1.0 - smoothstep(-0.42, 0.25, y);
-    let sway = sin(y * 8.0 + phase.z);
-    let tongue = sin(x * 32.0 + sway * 1.7 + phase.z);
-    let eddy = sin(43.0 * y + phase.z * 2.4 + tongue) * sin(x * 25.0 + sway);
-    let warped = uv + right * (lift * (0.047 * sway + 0.33 * x + 0.024 * eddy))
-                    + down * (lift * (0.053 * tongue + 0.07));
-    let fire = textureSample(particle_texture, particle_sampler, clamp(warped, vec2f(0.005), vec2f(0.995)));
-    let edge = 1.0 - smoothstep(0.37, 0.5, length(p));
-    let opacity = input.color.a * input.alpha * fire.a * contact(input, input.position.z);
-    let root = 1.0 - smoothstep(0.01, 0.105, x*x + (y - 0.12)*(y - 0.12));
-    // Thin, cooling tips break up before the bright base. Use the same
-    // rising folds for temperature and coverage, even on rotated sprites.
-    let fuel = saturate(0.79 + 0.25 * tongue + 0.21 * eddy - 0.54 * lift);
-    let temperature = saturate(root + 0.54 * fuel);
-    let hot = fire.rgb * mix(vec3f(1.0, 0.51, 0.26), vec3f(1.09, 1.23, 1.39), temperature);
-    // One rising cinder per sprite, fading on either side of the phase wrap.
-    let flight = fract(phase.z * 0.24);
-    let delta = vec2f(x - 0.17 * sin(phase.z * 1.8), y + 0.42 * flight);
-    let aa = max(0.004, length(fwidth(delta)) * 0.5);
-    let ember = (1.0 - smoothstep(0.0, 0.011 + aa, length(delta))) *
-        (0.011 / (0.011 + aa)) * flight * (1.0 - flight) * 4.0;
-    let spark = vec3f(1.0, 0.57, 0.18) * ember * input.color.a * input.alpha;
-    let coverage = opacity * mix(1., fuel, lift);
-    return vec4f(input.color.rgb * edge * (hot * coverage + spark * opacity), coverage);
+    let seed = vec3f(phase.xy * 9., -phase.z * 1.24);
+    var light = vec3f(0.);
+    var clear = 1.;
+    for (var i = 0; i < 2; i++) {
+        let point = ray_sample(ray, ray.entry - (0.25 + 0.5 * f32(i)) * ray.length);
+        let curl = eddy(point * vec3f(2.6, 2.6, 1.65) + seed);
+        let lift = saturate(0.5 + 0.5 * point.z);
+        let tip = point.xy + curl.xy * (0.12 + 0.55 * lift);
+        let fuel = 0.83 - 0.7 * lift - length(tip) + 0.38 * curl.z;
+        let density = smoothstep(-0.31, 0.24, fuel) * (1. - smoothstep(0.68, 1., point.z));
+        let heat = saturate(0.9 + 0.53 * fuel - lift + 0.34 * curl.w);
+        let tint = mix(vec3f(0.92, 0.24, 0.055), vec3f(1.08, 1.18, 1.35), heat * heat);
+        let absorb = 1. - exp2(-2.1 * density * opacity);
+        light += clear * absorb * tint;
+        clear *= 1. - absorb;
+    }
+    return vec4f(input.color.rgb * light, 1. - clear);
 }
 
 // Let the authored ring expand with its emitter. Give the crest an uneven
@@ -157,12 +149,14 @@ fn fs_burst(input: VertexOutput) -> BurstOutput {
     let p = input.tex_coord - 0.5;
     let seed = input.world_position.xy;
     let age = saturate(input.world_position.z);
-    let r = length(p);
+    let ray = air_ray(input);
+    let r = 0.5 * length(ray.closest);
     let t = 1.0 - exp2(-16.0 * age);
     // Sample the same moving medium as the large fireball. The small
     // footprint needs only the near face and one octave of finer fuel.
-    let chord = sqrt(saturate(1. - 4. * dot(p, p)));
-    let face = density_point(input, chord);
+    // Cover removes light without moving the ignition pattern along
+    // the ray. Seed from the uncut front, then attenuate the exposed gas.
+    let face = ray_sample(ray, sqrt(saturate(1. - 4. * r * r)));
     let q = face * (6.1 - 1.35 * t) + material_seed(input.world_position);
     let curl = eddy(q);
     let rolls = curl.xy * 1.32;
@@ -174,9 +168,10 @@ fn fs_burst(input: VertexOutput) -> BurstOutput {
     let fuel = max(fire.r, max(fire.g, fire.b)) * fire.a;
     let front = r * (1.0 + 0.27 * fold) / (0.15 + 0.19 * t);
     let body = 1.0 - smoothstep(0.42, 1.12, front);
-    let thickness = chord * (0.84 + 0.16 * fold);
-    let dz = input.cap_zw * (thickness * input.position.w);
-    let depth = saturate((input.position.z + dz.x) / max(0.0001, 1.0 + dz.y));
+    // Leave room for ejecta outside the incandescent body. The core
+    // reaches 31% of the authored diameter, regardless of trail length.
+    let thickness = input.cap_zw.x * (0.84 + 0.16 * fold);
+    let depth = front_depth(input, ray.front_depth * thickness);
     let flash = exp2(-21.0 * age - 66.0 * dot(p,p));
     // A fireball radiates like a blackbody: fast early cooling that levels
     // into a long incandescent roll before the fuel is spent. The linear
@@ -214,7 +209,10 @@ fn fs_burst(input: VertexOutput) -> BurstOutput {
     let ragged = mix(1.0, smoothstep(-0.25, 0.85, fold + 0.35 * detail.x), dissolve * 0.85);
     let fade = 1.0 - smoothstep(0.42, 0.92, age);
     let density = body * (0.54 + 0.46 * fuel) * fade * ragged * (1. - 0.45 * saturate(cooling));
-    let mask = contact(input, depth) * input.alpha * (1.0 - smoothstep(0.43, 0.5, r));
+    let path = saturate(0.64 * ray.length);
+    // The impact core quenches against the material at its source.
+    let root = smoothstep(0., 1., input.clearance);
+    let mask = min(root, ray.coverage) * path * input.alpha * (1.0 - smoothstep(0.43, 0.5, r));
     let power = max(input.color.r, max(input.color.g, input.color.b));
     // Split optical depth, not final opacity. Five translucent layers
     // should preserve a bright center without whitening the thin edges.
@@ -381,19 +379,17 @@ fn fs_fireball(input: VertexOutput) -> BurstOutput {
     let xy = 2.0 * input.tex_coord - 1.0;
     let phase = input.world_position;
     let age = saturate(phase.z);
-    let r2 = dot(xy, xy);
     let amount = input.alpha * input.color.a;
     let resolved = 1.0 - smoothstep(0.25, 0.8, length(fwidth(xy)) * 56.0);
-    if r2 >= 1.0 || age >= 1.0 || amount <= 0.0 { discard; }
-    let ray = air_ray(input, r2);
+    if age >= 1.0 || amount <= 0.0 { discard; }
+    let ray = air_ray(input);
+    let r2 = dot(ray.closest, ray.closest);
     let path = 0.5 * ray.length * amount * ray.coverage
              * (1. - smoothstep(0.65, 1., r2)) * (1. - smoothstep(0.64, 1., age));
     if path <= 0. { discard; }
-    let center = input.eye_center.w * input.position.w;
-    let dz = input.cap_zw * (ray.entry * input.position.w);
-    let depth = saturate((center + dz.x) / max(0.0001, 1. + dz.y));
+    let depth = front_depth(input, ray.front_depth);
     let seed = material_seed(phase);
-    let mid = density_point(input, ray.entry - 0.5 * ray.length);
+    let mid = ray_sample(ray, ray.entry - 0.5 * ray.length);
     let drift = eddy(mid * 3.45 + seed);
     let grain = eddy(mid * 42. + 3.1 * drift.xyz + seed).x * resolved;
     let power = max(input.color.r, max(input.color.g, input.color.b));
@@ -402,7 +398,7 @@ fn fs_fireball(input: VertexOutput) -> BurstOutput {
     var clear = 1.0;
     for (var i = 0; i < 3; i++) {
         let z = ray.entry - (f32(i) + 0.5) * (ray.length / 3.);
-        let sample_pos = density_point(input, z);
+        let sample_pos = ray_sample(ray, z);
         let uv = sample_pos * 6.6 + seed + 1.3 * drift.xyz;
         let cell = eddy(uv);
         let fine = eddy(uv * 2.52 + cell.xyz * 1.55).g;

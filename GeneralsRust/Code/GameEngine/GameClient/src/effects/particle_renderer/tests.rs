@@ -1088,6 +1088,108 @@ fn volumetric_bilateral_composite_prevents_bleed_over_foreground_occluder() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
+fn dense_cloud_shades_receivers_below_it_along_the_sun_ray() {
+    crate::test_support::ensure_ambient_host();
+    let Some((device, queue)) = try_headless_device() else { return; };
+    let mut renderer = ParticleRenderer::new_with_depth_format(
+        device.clone(), queue.clone(), wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureFormat::Depth32Float,
+    ).unwrap();
+    let (color, depth) = make_test_targets(&device, 128, 128);
+    let color_view = color.create_view(&Default::default());
+    let depth_view = depth.create_view(&Default::default());
+    let mut frame = make_volumetric_test_frame(&[(
+        FieldShader::Crown, ParticleShaderType::Alpha, [0., 0., 46.],
+        64., [1.; 3], 1., 1,
+    )]);
+    let puff = &mut frame.batches[0].vertices[0];
+    puff.size = [64.; 2];
+    puff.uv_rect[3] = 1.;
+    // Orthographic view from above. Depth 0.5 is the ground. The two
+    // probes are clear of the puff itself and 45 world units to either side.
+    frame.uniforms.projection_matrix =
+        Mat4::orthographic_rh(-120., 120., -120., 120., -120., 120.).to_cols_array_2d();
+    let mut draw = |sun: f32, limit: f32| {
+        renderer.set_particle_sun([sun, -1., 0.], [1.; 3]);
+        let mut enc = device.create_command_encoder(&Default::default());
+        clear_color_and_split_depth(
+            &device, &mut enc, &color_view, &depth_view,
+            wgpu::Color::WHITE, None, limit, limit,
+        );
+        renderer.render_soft_particles_clipped(
+            &mut enc, &color_view, &depth_view, &frame, [0, 0, 128, 128], None,
+        );
+        let (_, _, pixels) = read_rgba8_texture(&device, &queue, enc, &color);
+        [40, 88].map(|x| pixels[4 * (64 * 128 + x)])
+    };
+    let east = draw(1., 0.5);
+    let west = draw(-1., 0.5);
+    assert!(east[1] < 245 && east[0] == 255, "{east:?}");
+    assert!(west[0] < 245 && west[1] == 255, "{west:?}");
+    assert_eq!(draw(1., 0.08), [255; 2], "roof above the cloud");
+    assert_eq!(draw(1., 1.), [255; 2], "empty sky");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn wide_steam_foreshortens_with_pitch_and_tracks_the_map_sun() {
+    crate::test_support::ensure_ambient_host();
+    let Some((device, queue)) = try_headless_device() else { return; };
+    let mut renderer = ParticleRenderer::new_with_depth_format(
+        device.clone(), queue.clone(), wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureFormat::Depth32Float,
+    ).unwrap();
+    let (color, depth) = make_test_targets(&device, 128, 128);
+    let color_view = color.create_view(&Default::default());
+    let depth_view = depth.create_view(&Default::default());
+    let mut frame = make_volumetric_test_frame(&[(
+        FieldShader::Plume { motion: 1., density: 1. },
+        ParticleShaderType::Alpha, [0.; 3], 1.2, [0.84; 3], 0.95, 1,
+    )]);
+    frame.uniforms.source_z_up = 1;
+    frame.batches[0].vertices[0].size = [1.2, 0.3];
+    frame.uniforms.projection_matrix[2][2] = 0.5;
+    frame.uniforms.projection_matrix[3][2] = 0.5;
+    let mut draw = |view: Mat4, sun: f32, floor: [f32; 4], ceiling: [f32; 4]| {
+        frame.uniforms.view_matrix = view.to_cols_array_2d();
+        let puff = &mut frame.batches[0].vertices[0];
+        puff.contact_plane = floor;
+        puff.ceiling_plane = ceiling;
+        renderer.set_particle_sun([sun, -0.35, 0.], [1.; 3]);
+        let mut enc = device.create_command_encoder(&Default::default());
+        clear_color_and_split_depth(
+            &device, &mut enc, &color_view, &depth_view,
+            wgpu::Color::BLACK, None, 1., 1.,
+        );
+        renderer.render_soft_particles_clipped(
+            &mut enc, &color_view, &depth_view, &frame, [0, 0, 128, 128], None,
+        );
+        let (_, _, pixels) = read_rgba8_texture(&device, &queue, enc, &color);
+        pixels.chunks_exact(4).map(|p| p[0]).collect::<Vec<_>>()
+    };
+    let open = [0., 0., 0., 1.];
+    let top = draw(Mat4::IDENTITY, 1., open, open);
+    let side = draw(Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2), 1., open, open);
+    let area = |pixels: &[u8]| pixels.iter().filter(|v| **v > 3).count();
+    assert!(area(&side) > 40 && area(&top) > 2 * area(&side));
+    let reversed = draw(Mat4::IDENTITY, -1., open, open);
+    let moment = |pixels: &[u8]| pixels.iter().enumerate()
+        .map(|(i, v)| ((i % 128) as i64 - 64) * i64::from(*v)).sum::<i64>();
+    assert!(moment(&top) < moment(&reversed));
+    // Looking along Z, the proxy center sits outside this narrow opening.
+    // A slice in front of it is still visible between ground and deck.
+    let floor = [0., 0., 100., 12.];
+    let deck = [0., 0., -100., -3.];
+    let slice = draw(Mat4::IDENTITY, 1., floor, deck);
+    let energy = |pixels: &[u8]| pixels.iter().map(|v| u64::from(*v)).sum::<u64>();
+    assert!(energy(&slice) > 0 && energy(&slice) < energy(&top));
+    let blocked = draw(Mat4::IDENTITY, 1., [0., 0., 100., 2.], deck);
+    assert_eq!(energy(&blocked), 0);
+    assert_eq!(top, draw(Mat4::IDENTITY, 1., open, open));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
 fn volume_depth_reveals_partial_columns_and_orbits_expose_different_folds() {
     crate::test_support::ensure_ambient_host();
     let Some((device, queue)) = try_headless_device() else { return; };

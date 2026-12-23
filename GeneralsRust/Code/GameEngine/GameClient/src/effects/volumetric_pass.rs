@@ -82,8 +82,13 @@ const SIDE: u32 = 32;
 
 pub(super) struct VolumeCoverage {
     clip: Mat4,
+    sun: Vec4,
+    pub shadow_count: usize,
+    shadows: [CloudShadow; MAX_SHADOWS],
     right: Vec4,
     up: Vec4,
+    horizontal_squared: Vec4,
+    vertical_squared: Vec4,
     pad: Vec2,
     pub rows: [u32; 32],
 }
@@ -93,8 +98,18 @@ impl VolumeCoverage {
         let view = Mat4::from_cols_array_2d(&camera.view_matrix);
         let clip = Mat4::from_cols_array_2d(&camera.projection_matrix) * view;
         let basis = view.transpose();
+        let (side, height) = if camera.source_z_up != 0 {
+            (clip.y_axis, clip.z_axis)
+        } else {
+            (clip.z_axis, clip.y_axis)
+        };
         Self {
             clip,
+            sun: Vec4::ZERO,
+            shadows: [CloudShadow::zeroed(); MAX_SHADOWS],
+            shadow_count: 0,
+            horizontal_squared: clip.x_axis * clip.x_axis + side * side,
+            vertical_squared: height * height,
             right: (clip * basis.x_axis.with_w(0.)).abs(),
             up: (clip * basis.y_axis.with_w(0.)).abs(),
             // Two half-resolution texels cover the bilateral footprint,
@@ -104,15 +119,25 @@ impl VolumeCoverage {
         }
     }
 
+    pub(super) fn set_sun(&mut self, sun: [f32; 4]) {
+        self.sun = Vec4::from_array(sun);
+    }
+
     /// Bound the final uploaded geometry, including composed impacts. Use
     /// clip-space intervals so asymmetric projections and near-plane crossings
     /// cannot underestimate the footprint.
-    pub(super) fn include(&mut self, v: &ParticleVertex, field: FieldShader) {
+    pub(super) fn include(&mut self, v: &ParticleVertex, field: FieldShader, soil: bool) {
         let center = self.clip * Vec3::from(v.position).extend(1.);
         // vs_plume expands authored smoke by at most 1 + .16 + .38 + .19.
         let spread = if matches!(field, FieldShader::Plume { .. }) { 1.73 } else { 1. };
         let size = Vec2::from(v.size).abs() * spread;
-        let mut extent = if v.billboard > 0.5 {
+        // The projected support along each clip axis bounds both the
+        // silhouette and the depth range, including edge-on steam layers.
+        let mut extent = if v.billboard > 0.5 && !soil && field != FieldShader::VolumeGlow {
+            let squared = self.horizontal_squared * (size.x * size.x)
+                + self.vertical_squared * (size.y * size.y);
+            Vec4::from_array(squared.to_array().map(f32::sqrt)) * 0.5
+        } else if v.billboard > 0.5 {
             let corner = if v.rotation == 0. { 0.5 } else { std::f32::consts::FRAC_1_SQRT_2 };
             (self.right * size.x + self.up * size.y) * corner
         } else {
@@ -124,30 +149,84 @@ impl VolumeCoverage {
             // Both vs_field and vs_scatter may lift the center off the ground.
             extent += self.clip.z_axis.abs() * (size.y * 0.20).min(15.);
         }
-        let lo = center - extent;
-        let hi = center + extent;
+        let _ = self.cover(center - extent, center + extent);
+        if !soil && v.billboard > 0.5 && self.sun.z > 0.05 && self.sun.w > 0.
+            && matches!(field, FieldShader::Crown | FieldShader::Column | FieldShader::Plume { .. })
+        {
+            self.cast(v, center);
+        }
+    }
+
+    // Approximate the low-frequency extinction only. Keep the strongest
+    // broad lobes and fade small or evaporating parcels out continuously.
+    fn cast(&mut self, v: &ParticleVertex, center: Vec4) {
+        let [w, h] = v.size;
+        let mass = v.alpha * v.color[3] * v.uv_rect[3];
+        if w <= 30. || h <= 5. || mass <= 0.08 { return; }
+        let strength = ((w - 30.) / 40.).min(1.) * (mass - 0.08).min(1.)
+            * self.sun.w * (self.sun.z * 3.).min(1.) * 0.125;
+        let mut slot = self.shadow_count;
+        if slot == MAX_SHADOWS {
+            let mut weakest = strength;
+            for (i, s) in self.shadows.iter().enumerate() {
+                if s.center_strength[3] < weakest {
+                    slot = i;
+                    weakest = s.center_strength[3];
+                }
+            }
+            if slot == MAX_SHADOWS { return; }
+        }
+        let radius = Vec3::new(w, w, h) * 0.48;
+        let reach = (w * 2.).min(250.);
+        let end = center - self.clip * (self.sun.truncate() * reach).extend(0.);
+        let squared = self.horizontal_squared * radius.x.powi(2)
+            + self.vertical_squared * radius.z.powi(2);
+        let span = Vec4::from_array(squared.to_array().map(f32::sqrt));
+        let Some(rect) = self.cover(center.min(end) - span, center.max(end) + span) else { return };
+        self.shadows[slot] = CloudShadow {
+            center_strength: Vec3::from(v.position).extend(strength).to_array(),
+            inverse_reach: radius.recip().extend(reach.recip()).to_array(),
+            rect,
+        };
+        self.shadow_count = self.shadow_count.max(slot + 1);
+    }
+
+    fn cover(&mut self, lo: Vec4, hi: Vec4) -> Option<[f32; 4]> {
         if !lo.is_finite() || !hi.is_finite() || (lo.w <= 0. && hi.w > 0.) {
             self.rows.fill(u32::MAX);
-            return;
+            return None;
         }
         if hi.w <= 0. || hi.z < 0. || lo.z > hi.w {
-            return;
+            return None;
         }
         let lower = lo.xy();
         let upper = hi.xy();
         let scale = 0.5 * SIDE as f32;
-        let a = ((lower / lo.w).min(lower / hi.w) + 1.) * scale - self.pad;
-        let b = ((upper / lo.w).max(upper / hi.w) + 1.) * scale + self.pad;
+        let min = (lower / lo.w).min(lower / hi.w).max(Vec2::NEG_ONE);
+        let max = (upper / lo.w).max(upper / hi.w).min(Vec2::ONE);
+        let a = (min + 1.) * scale - self.pad;
+        let b = (max + 1.) * scale + self.pad;
         let start = a.floor().as_uvec2().min(UVec2::splat(SIDE));
         let end = b.ceil().as_uvec2().min(UVec2::splat(SIDE));
         if start.x >= end.x || start.y >= end.y {
-            return;
+            return None;
         }
         let bits = (u32::MAX << start.x) & (u32::MAX >> (SIDE - end.x));
         for row in &mut self.rows[start.y as usize..end.y as usize] {
             *row |= bits;
         }
+        min.cmplt(max).all().then_some([min.x, min.y, max.x, max.y])
     }
+}
+
+const MAX_SHADOWS: usize = 24;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+struct CloudShadow {
+    center_strength: [f32; 4],
+    inverse_reach: [f32; 4],
+    rect: [f32; 4],
 }
 
 #[repr(C)]
@@ -156,17 +235,24 @@ pub(super) struct VolumetricParams {
     pub sizes: [u32; 4],
     pub depth_edge: [f32; 4],
     pub rows: [u32; 32],
+    inverse_clip: [[f32; 4]; 4],
+    sun: [f32; 4],
+    shadows: [CloudShadow; MAX_SHADOWS],
 }
 
 impl VolumetricParams {
     pub(super) fn new(
         full_size: (u32, u32),
         half_size: (u32, u32),
-        rows: [u32; 32],
+        coverage: VolumeCoverage,
     ) -> Self {
+        let inverse = if coverage.shadow_count == 0 { Mat4::IDENTITY } else { coverage.clip.inverse() };
         Self {
             sizes: [full_size.0, full_size.1, half_size.0, half_size.1],
-            rows,
+            rows: coverage.rows,
+            inverse_clip: inverse.to_cols_array_2d(),
+            sun: coverage.sun.to_array(),
+            shadows: coverage.shadows,
             depth_edge: [DEFAULT_DEPTH_EDGE_MIN, DEFAULT_DEPTH_EDGE_MAX, 0.0, 0.0],
         }
     }
@@ -196,6 +282,7 @@ pub(super) struct VolumetricTargets {
     pub half_depth_view: wgpu::TextureView,
     pub particle_view_bind_group: wgpu::BindGroup,
     pub downsample_bind_group: wgpu::BindGroup,
+    shadow_bind_group: wgpu::BindGroup,
     pub composite_bind_group: wgpu::BindGroup,
 }
 
@@ -203,6 +290,7 @@ pub(super) struct VolumetricPass {
     enabled: bool,
     pipelines: VolumetricPipelines,
     downsample_pipeline: wgpu::RenderPipeline,
+    shadow_pipeline: wgpu::RenderPipeline,
     composite_pipeline: wgpu::RenderPipeline,
     particle_view_layout: wgpu::BindGroupLayout,
     eddies: wgpu::TextureView,
@@ -464,6 +552,38 @@ impl VolumetricPass {
                 })
             };
 
+        let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("Sun through airborne material"),
+            layout: Some(&downsample_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &composite_shader,
+                entry_point: Some("vs_shadow"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &composite_shader,
+                entry_point: Some("fs_shadow"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: VOLUMETRIC_COLOR_FORMAT,
+                    blend: Some(premul_over),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: VOLUMETRIC_DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
         let pipelines = VolumetricPipelines {
             plume: make_volumetric_pipeline(
                 "Volumetric Plume",
@@ -527,6 +647,7 @@ impl VolumetricPass {
             enabled: true,
             pipelines,
             downsample_pipeline,
+            shadow_pipeline,
             composite_pipeline,
             particle_view_layout: inputs.particle_view_layout.clone(),
             eddies,
@@ -818,6 +939,7 @@ impl VolumetricPass {
             half_color,
             half_color_view,
             half_depth,
+            shadow_bind_group: self.make_downsample_bind_group(device, &half_depth_view),
             half_depth_view,
             particle_view_bind_group,
             downsample_bind_group,
@@ -880,6 +1002,14 @@ impl VolumetricPass {
         })
     }
 
+    pub(super) fn shade_receivers(&self, pass: &mut wgpu::RenderPass<'_>, count: usize) {
+        if count == 0 { return; }
+        let targets = self.targets.as_ref().expect("volume targets");
+        pass.set_pipeline(&self.shadow_pipeline);
+        pass.set_bind_group(0, &targets.shadow_bind_group, &[]);
+        pass.draw(0..6, 0..count as u32);
+    }
+
     pub(super) fn composite(&self, pass: &mut wgpu::RenderPass<'_>) {
         let Some(targets) = self.targets.as_ref() else {
             return;
@@ -903,15 +1033,15 @@ mod tests {
         };
         let mut coverage = VolumeCoverage::new(&camera, (1920, 1080));
         let mut v = ParticleVertex { position: [10., 0., 0.], ..Default::default() };
-        coverage.include(&v, FieldShader::Column);
+        coverage.include(&v, FieldShader::Column, false);
         assert_eq!(coverage.rows, [0; 32]);
         v.position = [0., 0., 0.];
-        coverage.include(&v, FieldShader::Column);
+        coverage.include(&v, FieldShader::Column, false);
         assert_ne!(coverage.rows[16] & (1 << 16), 0);
         assert_eq!(coverage.rows[0], 0);
         v.billboard = 0.;
         v.position = [5., 0., 0.];
-        coverage.include(&v, FieldShader::DustFront);
+        coverage.include(&v, FieldShader::DustFront, false);
         assert_eq!(coverage.rows, [u32::MAX; 32]);
     }
 
@@ -925,7 +1055,7 @@ mod tests {
         )
         .validate(&module)
         .expect("volumetric_composite.wgsl validates");
-        for entry in ["vs_covered", "fs_downsample_depth", "fs_composite"] {
+        for entry in ["vs_covered", "fs_downsample_depth", "vs_shadow", "fs_shadow", "fs_composite"] {
             assert!(
                 module.entry_points.iter().any(|e| e.name == entry),
                 "missing entry point {entry}"
@@ -981,7 +1111,7 @@ mod tests {
 
     #[test]
     fn volumetric_params_layout_matches_wgsl() {
-        assert_eq!(std::mem::size_of::<VolumetricParams>(), 32 + 128);
+        assert_eq!(std::mem::size_of::<VolumetricParams>(), 32 + 128 + 80 + 48 * MAX_SHADOWS);
         assert_eq!(std::mem::align_of::<VolumetricParams>(), 4);
     }
 }

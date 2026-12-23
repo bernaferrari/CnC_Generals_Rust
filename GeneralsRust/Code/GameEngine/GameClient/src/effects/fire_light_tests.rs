@@ -34,7 +34,14 @@ fn enhanced_smoke_rolls_off_fire_light_and_favours_its_underside() {
     for entry in ["fs_plume", "fs_grit", "cloud_lobe"] {
         let shade = body(PARTICLE_ALPHA_SHADER, entry);
         assert!(shade.contains("light_rolloff("), "{entry} rolls its fire light off");
-        assert!(shade.contains("underside_light(p, input.sky_dir)"), "{entry} lights its underside");
+        let underside = if entry == "fs_grit" {
+            "underside_light(2. * dot(p, input.sky_dir))"
+        } else {
+            assert!(shade.contains("suspended(input,"));
+            assert!(body(PARTICLE_ALPHA_SHADER, "suspended").contains("underside_light(height)"));
+            ".underside"
+        };
+        assert!(shade.contains(underside), "{entry} lights its underside");
     }
 }
 

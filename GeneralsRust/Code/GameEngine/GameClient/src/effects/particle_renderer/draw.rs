@@ -184,6 +184,7 @@ pub(super) struct ParticleViewBuffers {
     instance_ranges: Vec<Option<(std::ops::Range<u64>, FieldShader)>>,
     last_upload_bytes: Option<Box<[u8; std::mem::size_of::<ParticleViewUpload>()]>>,
     last_upload_lights_valid: bool,
+    sunlight: [f32; 4],
 }
 
 impl ParticleViewBuffers {
@@ -222,7 +223,16 @@ impl ParticleViewBuffers {
             instance_ranges: Vec::new(),
             last_upload_bytes: None,
             last_upload_lights_valid: false,
+            sunlight: [0.408248, 0.816497, 0.408248, 1.],
         }
+    }
+
+    fn source_sun(&self, z_up: u32) -> [f32; 4] {
+        let mut sun = self.sunlight;
+        if z_up != 0 {
+            sun.swap(1, 2);
+        }
+        sun
     }
 
     fn write_upload(
@@ -234,6 +244,7 @@ impl ParticleViewBuffers {
         let upload = ParticleViewUpload {
             camera: prepared.uniforms,
             lights: prepared.scatter,
+            sunlight: self.source_sun(prepared.uniforms.source_z_up),
         };
         let bytes = bytemuck::bytes_of(&upload);
         if skip_if_unchanged
@@ -376,6 +387,14 @@ impl ParticleViewBuffers {
 }
 
 impl ParticleRenderer {
+    /// Input is the same native Y-up direction of incoming light as the
+    /// opaque pass. A reflection changes the view, never the solar direction.
+    pub fn set_particle_sun(&mut self, direction: [f32; 3], color: [f32; 3]) {
+        let sun = -glam::Vec3::from_array(direction).normalize_or_zero();
+        let power = glam::Vec3::from_array(color).max_element().clamp(0., 1.);
+        self.scene_view.sunlight = sun.extend(power).to_array();
+    }
+
     /// Render all particle systems through an explicitly owned smudge manager.
     pub fn render_particles_with_smudge_manager(
         &mut self,
@@ -485,6 +504,10 @@ impl ParticleRenderer {
         let depth_clip = volumetric_pass::half_res_clip(clip, full_size, half_size, 1);
 
         let mut coverage = volumetric_pass::VolumeCoverage::new(&prepared.uniforms, half_size);
+        // Gameplay positions and deck heights are in Z-up source space.
+        if prepared.uniforms.source_z_up != 0 {
+            coverage.set_sun(self.scene_view.source_sun(prepared.uniforms.source_z_up));
+        }
         let mut has_volumetric = false;
         if has_instances && self.volumetric.is_enabled() && depth_usable && half_clip.is_some() {
             for (batch, inst) in prepared.batches.iter().zip(&self.scene_view.instance_ranges) {
@@ -493,9 +516,10 @@ impl ParticleRenderer {
                     continue;
                 }
                 has_volumetric = true;
+                let soil = batch.soil_cloud();
                 let bytes = &self.scene_view.last_instance_bytes[range.start as usize..range.end as usize];
                 for vertex in bytes.chunks_exact(std::mem::size_of::<ParticleVertex>()) {
-                    coverage.include(&bytemuck::pod_read_unaligned(vertex), *field);
+                    coverage.include(&bytemuck::pod_read_unaligned(vertex), *field, soil);
                 }
             }
         }
@@ -522,7 +546,8 @@ impl ParticleRenderer {
 
         let half_clip = half_clip.expect("checked half_clip");
         let depth_clip = depth_clip.expect("checked depth_clip");
-        let params = volumetric_pass::VolumetricParams::new(full_size, half_size, coverage.rows);
+        let shadow_count = coverage.shadow_count;
+        let params = volumetric_pass::VolumetricParams::new(full_size, half_size, coverage);
         self.volumetric.write_params(&self.queue, params);
         self.volumetric
             .ensure_targets(&self.device, depth_tex, &self.scene_view.uniform_buffer);
@@ -557,6 +582,7 @@ impl ParticleRenderer {
                 ..Default::default()
             });
             pass.set_scissor_rect(half_clip[0], half_clip[1], half_clip[2], half_clip[3]);
+            self.volumetric.shade_receivers(&mut pass, shadow_count);
             pass.set_bind_group(0, view_bg, &[]);
             self.draw_volumetric_batches(&mut pass, prepared)
         };
@@ -577,11 +603,11 @@ impl ParticleRenderer {
 
         self.stats.volumetric_active = true;
         self.stats.volumetric_size = half_size;
-        self.stats.volumetric_draws = vol_draws;
+        self.stats.volumetric_draws = vol_draws + usize::from(shadow_count != 0);
         self.stats.full_res_draws = full_draws;
         self.stats.batches_rendered = vol_batches + full_batches;
         // Include the depth downsample and bilateral composite draws.
-        self.stats.draw_calls = vol_draws + full_draws + 2;
+        self.stats.draw_calls = self.stats.volumetric_draws + full_draws + 2;
         self.stats.render_time_ms =
             (prepared.preparation_time + start_time.elapsed()).as_secs_f64() * 1000.0;
     }
@@ -750,9 +776,11 @@ impl ParticleRenderer {
         // Preserve creation order and reuse the frozen vertices directly.
         self.preload_batch_textures(prepared);
         let view = if mirror {
-            self.sea_view.get_or_insert_with(|| {
+            let view = self.sea_view.get_or_insert_with(|| {
                 ParticleViewBuffers::new(&self.device, &self.volumetric)
-            })
+            });
+            view.sunlight = self.scene_view.sunlight;
+            view
         } else {
             &mut self.scene_view
         };
