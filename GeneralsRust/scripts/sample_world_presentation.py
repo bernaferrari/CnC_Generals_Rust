@@ -9,6 +9,9 @@ use the play profile and the same simulation window for each build.
 Add --baseline /path/to/saved/generals to alternate builds in pairs.
 Each pair uses one executable location, a fresh profile per launch and
 shared simulation checkpoints. With two repeats the order is ABBA.
+Paired runs require a visible window by default. --offscreen-comparison
+accepts only runs where every frame used the occluded GPU path. It does
+not change window visibility or establish a visible frame rate.
 
 The window is 1920x1080 logical pixels. Check render_size in the report for
 the actual resolution. --crowd-4k requires a 3840x2160 backing surface.
@@ -264,7 +267,8 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                     if key in status:
                         values.append(float(status[key]))
                 window = (tick - int(first["logic_frame"])) // 30
-                point = (now, int(status["windowed_surface_presents"]))
+                point = (now, int(status["windowed_surface_presents"]),
+                         int(status["windowed_presented_frames"]))
                 window_bounds.setdefault(window, [point, point])[1] = point
                 row = {key: float(status[key]) for key in (*stages, "present_ms", "forward_draw_calls")
                        if key in status}
@@ -340,9 +344,13 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         print("Warning: occlusion fallback during measurement. Surface FPS and gap counts "
               "do not represent continuous visible play.", file=sys.stderr)
 
-    def window_fps(window):
-        (start, before), (end, after) = window_bounds[window]
-        return round((after - before) / (end - start), 2) if end > start else None
+    def window_rates(window):
+        (start, surface, gpu), (end, last_surface, last_gpu) = window_bounds[window]
+        dt = end - start
+        return {
+            "surface_fps": round((last_surface - surface) / dt, 2) if dt > 0 else None,
+            "gpu_output_fps": round((last_gpu - gpu) / dt, 2) if dt > 0 else None,
+        }
 
     result = {
         "render_size": first["render_size"],
@@ -374,7 +382,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
             key=lambda row: row["frame"]),
         "median_by_logic_second": [
             {"start_tick": int(first["logic_frame"]) + 30 * window, "samples": len(rows),
-             "surface_fps": window_fps(window),
+             **window_rates(window),
              **{key: round(statistics.median(row[key] for row in rows if key in row), 3)
                 for key in sorted(set().union(*rows))}}
             for window, rows in windows.items()
@@ -524,6 +532,8 @@ def summarize_runs(runs):
             for stat in ("median", "p95", "p99")
         },
         "fps": metric_stats(collect("fps")),
+        "gpu_output_fps": metric_stats(collect("gpu_output_fps")),
+        "occlusion_fps": metric_stats(collect("occlusion_fps")),
         # Matching checkpoints establish outcome parity, even when it took
         # much longer to simulate the same battle. Report both clocks.
         "logic_hz": metric_stats(collect("logic_hz")),
@@ -592,7 +602,7 @@ def build_budget_table(summary):
         stats = summary.get("present_ms", {}).get(stat)
         if stats:
             add_ms_row(f"present_ms ({stat})", stats["median"])
-    if summary.get("fps"):
+    if summary.get("fps") and not has_occlusion(summary):
         fps_val = float(summary["fps"]["median"])
         rows.append({
             "metric": "fps (median)",
@@ -612,6 +622,10 @@ def build_budget_table(summary):
         if stats := span.get(stat):
             add_ms_row(f"gpu.span ({stat})", stats["median"])
     return rows
+
+
+def has_occlusion(summary):
+    return (summary.get("occlusion_fps") or {}).get("max", 0) > 0
 
 
 def format_summary(repeats, summary, budget_table, digest_verification):
@@ -647,7 +661,11 @@ def format_summary(repeats, summary, budget_table, digest_verification):
         )
 
     fmt_group("present_ms", summary.get("present_ms"))
-    if summary.get("fps"):
+    if has_occlusion(summary):
+        lines.append("Visible FPS budget unavailable during occlusion.")
+        if output := summary.get("gpu_output_fps"):
+            lines.append(f"GPU output including offscreen frames   median {output['median']:.2f} FPS")
+    elif summary.get("fps"):
         fps_stats = summary["fps"]
         delta = fps_stats["median"] - 120.0
         status = "PASS" if fps_stats["median"] >= 120.0 else "OVER"
@@ -834,7 +852,8 @@ def run_once(args):
 
 
 def compare_builds(args):
-    """Run matched, visible crowd trials. Alternate which build gets the first launch."""
+    """Run matched crowd trials. Alternate which build gets the first launch."""
+    offscreen = args.offscreen_comparison
     builds = {"baseline": args.baseline, "candidate": args.binary}
     runs = {key: [] for key in builds}
     order = []
@@ -844,7 +863,7 @@ def compare_builds(args):
         executable = Path(temp) / ("generals.exe" if os.name == "nt" else "generals")
         launch = argparse.Namespace(**vars(args))
         launch.binary = executable
-        launch.require_visible = True
+        launch.require_visible = not offscreen
         for pair in range(args.repeats):
             for key in (reversed(builds) if pair % 2 else builds):
                 staged = executable.with_name("next")
@@ -853,6 +872,9 @@ def compare_builds(args):
                 print(f"Pair {pair + 1}/{args.repeats} {key}", file=sys.stderr)
                 launch.require_worker = args.require_worker and key == "candidate"
                 result = run_once(launch)
+                if offscreen and (result["fps"] != 0 or result["occlusion_fps"] <= 0
+                                  or result["occlusion_fps"] != result["gpu_output_fps"]):
+                    raise RuntimeError(f"{key} requires exclusively offscreen GPU output")
                 if result["ticks"][1] < args.end_tick:
                     raise RuntimeError(f"{key} stopped before tick {args.end_tick}")
                 # crowd_probe spawns relative to the camera. Equal seeds alone
@@ -891,8 +913,10 @@ def compare_builds(args):
                 raise RuntimeError(f"crowd_digest diverged at tick {tick}")
     summary = {key: summarize_runs(group) for key, group in runs.items()}
     budgets = {key: build_budget_table(data) for key, data in summary.items()}
-    deltas = [b["fps"] - a["fps"] for a, b in zip(runs["baseline"], runs["candidate"])]
-    print(f"Paired FPS change {statistics.median(deltas):+.2f} "
+    metric = "gpu_output_fps" if offscreen else "fps"
+    deltas = [b[metric] - a[metric] for a, b in zip(runs["baseline"], runs["candidate"])]
+    label = "offscreen GPU output" if offscreen else "visible"
+    print(f"Paired {label} FPS change {statistics.median(deltas):+.2f} "
           f"(range {min(deltas):+.2f} to {max(deltas):+.2f})", file=sys.stderr)
     for build, metrics in summary.items():
         if hz := metrics["logic_hz"]:
@@ -903,19 +927,22 @@ def compare_builds(args):
         "digest_verification": verification,
         "summary": summary,
         "budget_120fps": budgets,
-        "paired_fps_delta": deltas,
+        f"paired_{metric}_delta": deltas,
         "runs": runs,
     }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--require-visible", action="store_true",
-                        help="Reject measurements with any occlusion fallback after warmup.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--require-visible", action="store_true",
+                      help="Reject measurements with any occlusion fallback after warmup.")
+    mode.add_argument("--offscreen-comparison", action="store_true",
+                      help="With --baseline, require a fully occluded window and compare GPU output only.")
     parser.add_argument("--gpu-timings", action="store_true",
                         help="Sample overlapping GPU pass intervals. Span excludes unmeasured work. Requires timestamp queries.")
     parser.add_argument("--baseline", type=Path,
-                        help="compare against a saved executable with alternating visible crowd runs")
+                        help="Compare against a saved executable with alternating crowd runs. Requires visibility by default.")
     parser.add_argument("--binary", type=Path, default=Path("target/debug/generals"))
     parser.add_argument("--limit", type=int, choices=[60, 120, 144], help="default 120 for extreme, 60 otherwise")
     parser.add_argument("--seconds", type=int, default=60)
@@ -1003,6 +1030,8 @@ def main():
         parser.error("--settle-ticks needs a crowd fixture and a nonnegative tick count")
     if args.end_tick is not None and (args.end_tick <= args.warmup + args.settle_ticks or not args.scene):
         parser.error("--end-tick requires a skirmish map and a tick after warmup and settling")
+    if args.offscreen_comparison and not args.baseline:
+        parser.error("--offscreen-comparison requires --baseline")
     if args.baseline:
         if not args.crowd or not args.end_tick or args.capture:
             parser.error("--baseline needs a crowd scenario and --end-tick, without --capture")
