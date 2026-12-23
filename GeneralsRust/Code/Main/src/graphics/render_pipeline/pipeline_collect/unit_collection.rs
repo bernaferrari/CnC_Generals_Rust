@@ -61,7 +61,8 @@ impl RenderPipeline {
         let trace_costs = log::log_enabled!(log::Level::Debug);
         let collect_started = trace_costs.then(Instant::now);
         self.wheels.begin_draw();
-        let mut frame_poses = super::super::installed_draw_pose::FramePoses::default();
+        let mut frame_poses = std::mem::take(&mut self.native_draw_world.poses);
+        frame_poses.begin_collection();
 
         // Snapshot ownership: when presentation is present, drive the main unit
         // mesh pass from unit_render_inputs (no live object identity / FOW re-read).
@@ -1473,6 +1474,7 @@ impl RenderPipeline {
             );
         }
 
+        self.native_draw_world.poses = frame_poses;
         self.interpolation_apply(0);
 
         Ok(volume_shadow_casters)

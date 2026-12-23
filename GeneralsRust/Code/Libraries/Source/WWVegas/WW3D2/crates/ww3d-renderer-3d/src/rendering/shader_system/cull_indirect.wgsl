@@ -47,6 +47,15 @@ var<storage, read_write> indirect_args: array<DrawIndexedIndirectArgs>;
 
 fn interpolated(idx: u32) -> GpuInstanceInput {
     var inst = inputs[idx];
+    let bones = inst.batch_meta.z >> 2u;
+    if bones != 0u {
+        // W3D HRawAnim uses nearest-even frames. The CPU has already handled
+        // looping and selected an even-aligned slice of the authored clip.
+        let phase = inst.world[0].w;
+        inst.world[0].w = 0.;
+        let offset = arrayLength(&visible_instances) - u32(inst.normal_and_anim[3].w);
+        inst.normal_and_anim[3].w = f32(offset + u32(round(phase)) * bones - cull.palette_base);
+    }
     if (inst.batch_meta.z & 1u) != 0u {
         inst.world[3] += vec4f(inst.normal_and_anim[3].xyz * cull.frame_lag, 0.);
         inst.normal_and_anim[3] = vec4f(0., 0., 0., inst.normal_and_anim[3].w);

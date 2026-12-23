@@ -64,6 +64,7 @@ impl MeshClass {
             decal_records: Vec::new(),
             deformed_world_vertices: None,
             bone_palette: None,
+            raw_skin: None,
             bone_palette_version: 0,
             uv_offset_override: None,
             is_decal_instance: false,
@@ -206,7 +207,15 @@ impl MeshClass {
         self.refresh_bone_palette();
     }
 
+    /// Direct draws, bounding volumes and shadows use exactly the frame
+    /// selected by the indirect shader, even if the batch falls back.
+    pub fn set_raw_skin(&mut self, frame: RawSkinFrame) {
+        self.set_shared_bone_palette(Arc::clone(frame.palette()));
+        self.raw_skin = Some(frame);
+    }
+
     fn refresh_bone_palette(&mut self) {
+        self.raw_skin = None;
         self.bone_palette_version = self.bone_palette_version.wrapping_add(1);
         // GPU skinning consumes the matrices directly. A previous CPU
         // collision query must never leak its positions into the new pose.
@@ -1035,6 +1044,7 @@ impl MeshClass {
         new_mesh.decal_records = self.decal_records.clone();
         new_mesh.deformed_world_vertices = self.deformed_world_vertices.clone();
         new_mesh.bone_palette = self.bone_palette.clone();
+        new_mesh.raw_skin = self.raw_skin.clone();
         new_mesh.bone_palette_version = self.bone_palette_version;
         new_mesh.decal_meshes = self.decal_meshes.clone();
         new_mesh.rebuild_decal_mesh();

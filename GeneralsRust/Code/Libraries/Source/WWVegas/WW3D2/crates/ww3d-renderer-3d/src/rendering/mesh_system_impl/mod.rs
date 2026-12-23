@@ -103,7 +103,7 @@ pub use render_manager::{
 };
 pub use indirect_draw::{
     DrawIndexedIndirectArgs, GpuIndirectDrawSystem, GpuInstanceInput, IndirectBatchDraw,
-    IndirectFramePlan, extract_frustum_planes,
+    IndirectFramePlan, RawSkinClip, RawSkinFrame, extract_frustum_planes,
 };
 pub use static_sort::{StaticSortEntry, StaticSortFlushGuard, StaticSortManager};
 
@@ -404,6 +404,7 @@ pub struct MeshClass {
     decal_records: Vec<DecalRecord>,
     deformed_world_vertices: Option<Vec<Vec3>>,
     bone_palette: Option<Arc<Vec<Mat4>>>,
+    raw_skin: Option<RawSkinFrame>,
     bone_palette_version: u64,
     uv_offset_override: Option<[f32; 2]>,
 }

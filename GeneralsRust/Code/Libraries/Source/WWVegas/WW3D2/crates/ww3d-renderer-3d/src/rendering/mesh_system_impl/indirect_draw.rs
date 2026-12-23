@@ -106,6 +106,48 @@ pub struct IndirectBatchDraw {
     pub bone_count: u16,
 }
 
+/// Integer HRawAnim frames already evaluated in the model's render basis.
+/// Keep the CPU matrices for exact attachment, shadow and fallback queries.
+/// The compute pass selects directly from these resident frames, without
+/// reconstructing rotations or adding a second skinning dispatch.
+#[derive(Debug)]
+pub struct RawSkinClip {
+    frames: Vec<Arc<Vec<glam::Mat4>>>,
+    bones: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct RawSkinFrame {
+    pub(super) clip: Arc<RawSkinClip>,
+    pub(super) phase: f32,
+}
+
+impl RawSkinClip {
+    pub fn new(frames: Vec<Arc<Vec<glam::Mat4>>>) -> Option<Arc<Self>> {
+        let bones = frames.first()?.len();
+        if !(1..=256).contains(&bones) || frames.iter().any(|f| f.len() != bones) {
+            return None;
+        }
+        Some(Arc::new(Self { frames, bones }))
+    }
+
+    pub fn sample(self: &Arc<Self>, phase: f32) -> Option<RawSkinFrame> {
+        let index = phase.round_ties_even();
+        (index >= 0. && index < self.frames.len() as f32)
+            .then(|| RawSkinFrame { clip: self.clone(), phase })
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.bones * self.frames.len()
+    }
+}
+
+impl RawSkinFrame {
+    pub fn palette(&self) -> &Arc<Vec<glam::Mat4>> {
+        &self.clip.frames[self.phase.round_ties_even() as usize]
+    }
+}
+
 /// The frame's indirect plan: inputs/args for the cull pass plus the
 /// per-run lookup consumed while drawing. Keyed by the `Arc` pointer of the
 /// first mesh of each run so the render walk can consume batches without
@@ -119,6 +161,9 @@ pub struct IndirectFramePlan {
     // Exact W3D palettes shared across all runs in this scene. The compacted
     // instance headers reference this read-only tail of visible_buffer.
     pub palettes: Vec<glam::Mat4>,
+    // Clips grow down from the high end, independently of dynamic poses.
+    pub(super) clips: Vec<Arc<RawSkinClip>>,
+    pub(super) clip_matrices: usize,
     pub args: Vec<DrawIndexedIndirectArgs>,
     pub by_first_mesh: HashMap<usize, IndirectBatchDraw>,
     /// Interpolation lag awaiting the ground pass. Consumed once before
@@ -239,6 +284,7 @@ pub struct GpuIndirectDrawSystem {
     uploaded: Vec<GpuInstanceInput>,
     palette_base: usize,
     resident_poses: Vec<glam::Mat4>,
+    resident_clips: Vec<(usize, std::sync::Weak<RawSkinClip>)>,
     /// Dense per-batch output spans, exact `array<mat4x4<f32>>` layout.
     visible_buffer: Option<Arc<wgpu::Buffer>>,
     visible_capacity_mat4: usize,
@@ -251,6 +297,12 @@ pub struct GpuIndirectDrawSystem {
 }
 
 impl GpuIndirectDrawSystem {
+    /// Reuse addresses in upload order, independent of this draw's sort
+    /// order. Only the Draw owner can extend the lifetime of a cached clip.
+    pub(super) fn live_clips(&self) -> impl Iterator<Item = Arc<RawSkinClip>> + '_ {
+        self.resident_clips.iter().filter_map(|(_, clip)| clip.upgrade())
+    }
+
     pub fn new() -> Self {
         Self {
             input_buffer: None,
@@ -258,6 +310,7 @@ impl GpuIndirectDrawSystem {
             uploaded: Vec::new(),
             palette_base: 0,
             resident_poses: Vec::new(),
+            resident_clips: Vec::new(),
             visible_buffer: None,
             visible_capacity_mat4: 0,
             indirect_buffer: None,
@@ -325,6 +378,7 @@ impl GpuIndirectDrawSystem {
                 mapped_at_creation: false,
             })));
             self.resident_poses.clear();
+            self.resident_clips.clear();
             self.visible_capacity_mat4 = capacity;
             visible_dirty = true;
         }
@@ -410,8 +464,9 @@ impl GpuIndirectDrawSystem {
         if inputs.is_empty() || args.is_empty() {
             return;
         }
-        self.ensure_capacity(gpu, inputs.len(), args.len(), headers + palettes.len());
-        let base = pose_base(self.palette_base, headers, palettes.len(), self.visible_capacity_mat4);
+        self.ensure_capacity(gpu, inputs.len(), args.len(), headers + palettes.len() + plan.clip_matrices);
+        let clip_start = self.visible_capacity_mat4 - plan.clip_matrices;
+        let base = pose_base(self.palette_base, headers, palettes.len(), clip_start);
         let use_depth = ground.is_some();
         let variant = use_depth as usize;
         if self.groups[variant].is_none() {
@@ -443,6 +498,37 @@ impl GpuIndirectDrawSystem {
             self.palette_base = base;
         }
         if let Some(visible) = self.visible_buffer.as_ref() {
+            // An expanding clip region may supersede a formerly valid pose tail.
+            self.resident_poses.truncate(clip_start - base);
+            let mut uploaded = 0;
+            let mut end = self.visible_capacity_mat4;
+            self.resident_clips.truncate(plan.clips.len());
+            for (i, clip) in plan.clips.iter().enumerate() {
+                end -= clip.len();
+                if self.resident_clips.get(i).is_some_and(|(start, old)| {
+                    *start == end && std::ptr::eq(old.as_ptr(), Arc::as_ptr(clip))
+                }) {
+                    continue;
+                }
+                uploaded += clip.len() * 64;
+                let size = wgpu::BufferSize::new((clip.len() * 64) as u64).unwrap();
+                let mut upload = gpu.queue().write_buffer_with(visible, (end * 64) as u64, size)
+                    .expect("nonempty raw skin upload within the visible buffer");
+                for (index, frame) in clip.frames.iter().enumerate() {
+                    let start = index * clip.bones * 64;
+                    upload.slice(start..start + clip.bones * 64).copy_from_slice(bytemuck::cast_slice(frame));
+                }
+                let entry = (end, Arc::downgrade(clip));
+                if i == self.resident_clips.len() {
+                    self.resident_clips.push(entry);
+                } else {
+                    self.resident_clips[i] = entry;
+                }
+            }
+            log::debug!(target: "ww3d::skin",
+                "indirect={} raw={} pages={} clip_bytes={} pose_matrices={}",
+                inputs.len(), inputs.iter().filter(|i| i.batch_meta[2] >> 2 != 0).count(),
+                plan.clips.len(), uploaded, palettes.len());
             sync_instances(&mut self.resident_poses, palettes, |start, rows| {
                 gpu.queue().write_buffer(
                     visible,

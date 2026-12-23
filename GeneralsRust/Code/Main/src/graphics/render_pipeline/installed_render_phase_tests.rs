@@ -130,8 +130,8 @@ fn identical_pose_samples_share_bones_but_never_world_transforms_or_clocks() {
     let clip = a.animation_binding.as_ref();
     let palette = samples.skin(&a.model, clip, 1.).unwrap();
     let reference = a.model.animation_palette_for_binding_and_capture_controls(clip, 1., &[]).unwrap();
-    assert_eq!(palette.as_slice(), reference.as_slice());
-    assert!(Arc::ptr_eq(&palette, &samples.skin(&b.model, clip, 1.125).unwrap()));
+    assert_eq!(palette.palette().as_slice(), reference.as_slice());
+    assert!(Arc::ptr_eq(palette.palette(), samples.skin(&b.model, clip, 1.125).unwrap().palette()));
     assert!(samples.skin(&a.model, clip, 2.).is_none());
     assert!(samples.skin(&a.model, None, 1.).is_none());
     assert!(samples.skin(&Arc::new((*a.model).clone()), clip, 1.).is_none());
@@ -140,4 +140,45 @@ fn identical_pose_samples_share_bones_but_never_world_transforms_or_clocks() {
     second.admit_parent_with_samples(20, Some(&mut samples)).unwrap();
     assert_eq!(samples.samples.len(), 2);
     assert_eq!(a.sampled_frame, 1.);
+}
+
+#[test]
+fn raw_skin_pages_follow_the_exact_htree_across_boundaries_wrap_and_eviction() {
+    let mut model = model_with_camera([0.; 3], [0., 0., 0., 1.]);
+    model.animations.push(raw_animation(
+        "MOVE", "TREE", 12, 30,
+        vec![motion(1, 0, 0, 11, (0..12).map(|i| i as f32 * 2.).collect())],
+        Vec::new(),
+    ));
+    let binding = crate::assets::W3dAnimationBinding::local(0);
+    let mut owner = state(model, Some(binding.clone()));
+    let InstalledDrawObject::Ready(pose) = &mut owner.installed_draw_pose else { panic!() };
+    let mut samples = FramePoses::default();
+    let mut retained = None;
+    for frame in [2.5, 3.5, 7.49, 7.5, 8., 8.5, 9.5, 11.5, 2.] {
+        samples.begin_collection();
+        pose.sampled_frame = frame;
+        samples.sample(pose).unwrap();
+        let reference = pose.model.source_controlled_hierarchy_transforms(
+            Some(&binding), frame, 1., &[],
+        ).unwrap();
+        assert_eq!(&*pose.hierarchy_transforms, reference.as_slice());
+        let skin = samples.skin(&pose.model, Some(&binding), frame).unwrap();
+        assert!(matches!(skin, AdmittedSkin::Raw(_)));
+        assert_eq!(skin.palette().as_slice(), crate::assets::W3DModel::render_skin_palette(&reference));
+        if frame == 2.5 {
+            retained = Some(skin.palette().clone());
+        } else if frame == 2. {
+            assert!(Arc::ptr_eq(skin.palette(), retained.as_ref().unwrap()));
+        }
+    }
+    assert_eq!(samples.pages.len(), 2);
+    for _ in 0..61 {
+        samples.begin_collection();
+    }
+    assert!(samples.pages.is_empty());
+    assert!(samples.skin(&pose.model, Some(&binding), 2.).is_none());
+    pose.controls.push((1, Mat4::from_translation(Vec3::Y)));
+    samples.sample(pose).unwrap();
+    assert!(samples.skin(&pose.model, Some(&binding), 2.).is_none());
 }

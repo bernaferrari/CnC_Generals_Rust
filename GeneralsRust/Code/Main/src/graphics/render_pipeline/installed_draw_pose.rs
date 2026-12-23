@@ -3,6 +3,8 @@
 //! constructor/condition/transform admission. Those missing producers are
 //! returned explicitly until the corresponding native lifecycle is connected.
 use super::*;
+use crate::graphics::render_item::AdmittedSkin;
+use ww3d_renderer_3d::rendering::mesh_system::RawSkinClip;
 
 /// W3DModelDraw::setModelState keeps a pointer to the selected module row.
 /// Keep the immutable selection alive across cache eviction. A module's
@@ -109,12 +111,58 @@ pub(super) struct InstalledDrawPose {
     contact_indices: Option<Option<[usize; 4]>>,
 }
 
-/// One collection only. Keep the source assets alive while using their
-/// addresses as identities. Never quantize the animation clock or share
-/// transforms that incorporate per-unit bone controls.
+/// Each collection admits only poses actually sampled by a Draw. Immutable
+/// raw frames can outlive it. Never quantize compressed animation clocks or
+/// share transforms incorporating per-unit bone controls.
 #[derive(Default)]
 pub(super) struct FramePoses {
     samples: game_engine::common::fast_hash::FxHashMap<PoseSampleKey, SharedSample>,
+    pages: game_engine::common::fast_hash::FxHashMap<PoseSampleKey, RawPage>,
+    collection: u64,
+}
+
+// Even boundaries preserve nearest-even rounding at both ends. Decode a
+// short window only when a visible skin actually needs it.
+const PAGE_FRAMES: u32 = 8;
+struct RawPage {
+    // Pin both allocations while their addresses serve as keys.
+    _model: Arc<crate::assets::W3DModel>,
+    _binding: crate::assets::W3dAnimationBinding,
+    source: Vec<Arc<[[f32; 16]]>>,
+    clip: Arc<RawSkinClip>,
+    last_used: u64,
+}
+
+impl RawPage {
+    fn bake(
+        model: &Arc<crate::assets::W3DModel>,
+        binding: &crate::assets::W3dAnimationBinding,
+        index: u32,
+        current: &Arc<[[f32; 16]]>,
+        last_used: u64,
+    ) -> Option<Self> {
+        let count = binding.raw_frame_count(model)?;
+        if count < 2 || index >= count || !(1..=256).contains(&current.len()) {
+            return None;
+        }
+        let first = index / PAGE_FRAMES * PAGE_FRAMES;
+        let mut source = Vec::new();
+        let mut palettes = Vec::new();
+        for frame in first..count.min(first.saturating_add(PAGE_FRAMES)) {
+            let transforms = if frame == index {
+                Arc::clone(current)
+            } else {
+                model.source_controlled_hierarchy_transforms(Some(binding), frame as f32, 1., &[])
+                    .ok()?.into()
+            };
+            palettes.push(Arc::new(crate::assets::W3DModel::render_skin_palette(&transforms)));
+            source.push(transforms);
+        }
+        Some(Self {
+            _model: model.clone(), _binding: binding.clone(), source,
+            clip: RawSkinClip::new(palettes)?, last_used,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
@@ -130,10 +178,14 @@ struct SharedSample {
     _model: Arc<crate::assets::W3DModel>,
     _motion: Option<Arc<crate::assets::W3dAnimation>>,
     transforms: Arc<[[f32; 16]]>,
-    skin: Option<Arc<Vec<Mat4>>>,
+    skin: Option<AdmittedSkin>,
 }
 
 impl PoseSampleKey {
+    fn page(self) -> Self {
+        Self { sample: self.sample.map(|i| i / PAGE_FRAMES), ..self }
+    }
+
     fn new(
         model: &Arc<crate::assets::W3DModel>,
         binding: Option<&crate::assets::W3dAnimationBinding>,
@@ -159,6 +211,12 @@ impl PoseSampleKey {
 }
 
 impl FramePoses {
+    pub(super) fn begin_collection(&mut self) {
+        self.samples.clear();
+        self.collection += 1;
+        self.pages.retain(|_, page| self.collection - page.last_used <= 60);
+    }
+
     /// A skin consumes the same unscaled, uncontrolled container HTree as
     /// the model evaluator. Convert once, only if a visible mesh asks for it.
     /// Missing samples continue through the exact per-item resolver.
@@ -167,17 +225,36 @@ impl FramePoses {
         model: &Arc<crate::assets::W3DModel>,
         binding: Option<&crate::assets::W3dAnimationBinding>,
         frame: f32,
-    ) -> Option<Arc<Vec<Mat4>>> {
+    ) -> Option<AdmittedSkin> {
         let clip = binding?;
         let key = PoseSampleKey::new(model, binding, frame, 1.);
         let sample = self.samples.get_mut(&key)?;
-        if key.sample.is_none() || !model.animation_binding_is_compatible(clip) {
+        if let Some(skin) = &sample.skin {
+            return Some(skin.clone());
+        }
+        let index = key.sample?;
+        if !model.animation_binding_is_compatible(clip) {
             return None;
         }
-        let palette = sample.skin.get_or_insert_with(|| {
-            Arc::new(crate::assets::W3DModel::render_skin_palette(&sample.transforms))
-        });
-        Some(Arc::clone(palette))
+        let page_key = key.page();
+        // Cap speculative storage. Cold or unusual clips still use the
+        // ordinary exact palette, and release their samples next collection.
+        if self.pages.len() < 128 && !self.pages.contains_key(&page_key)
+            && let Some(page) = RawPage::bake(model, clip, index, &sample.transforms, self.collection)
+        {
+            self.pages.insert(page_key, page);
+        }
+        if let Some(page) = self.pages.get_mut(&page_key) {
+            page.last_used = self.collection;
+            // HTreeClass::Anim_Update wraps a rounded end frame to zero.
+            let phase = if index == 0 && frame >= 1. { 0. }
+                else { frame - (index / PAGE_FRAMES * PAGE_FRAMES) as f32 };
+            if let Some(raw) = page.clip.sample(phase) {
+                return Some(sample.skin.insert(AdmittedSkin::Raw(raw)).clone());
+            }
+        }
+        let matrices = crate::assets::W3DModel::render_skin_palette(&sample.transforms);
+        Some(sample.skin.insert(AdmittedSkin::Pose(Arc::new(matrices))).clone())
     }
 
 
@@ -196,7 +273,14 @@ impl FramePoses {
         match self.samples.entry(key) {
             Entry::Occupied(hit) => pose.hierarchy_transforms = Arc::clone(&hit.get().transforms),
             Entry::Vacant(slot) => {
-                pose.resample_hierarchy()?;
+                if let Some(index) = key.sample
+                    && let Some(page) = self.pages.get(&key.page())
+                    && let Some(transforms) = page.source.get((index % PAGE_FRAMES) as usize)
+                {
+                    pose.hierarchy_transforms = Arc::clone(transforms);
+                } else {
+                    pose.resample_hierarchy()?;
+                }
                 let _motion = match &pose.animation_binding {
                     Some(W3dAnimationBinding::Companion { animation, .. }) => {
                         Some(Arc::clone(animation))

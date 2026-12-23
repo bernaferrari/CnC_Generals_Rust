@@ -722,6 +722,13 @@ impl W3dAnimationBinding {
         self.animation(model)?.pose_sample_key(frame)
     }
 
+    /// Only HRawAnim has an integer frame lattice. Compressed channels
+    /// must keep the original fractional timing and interpolation.
+    pub(crate) fn raw_frame_count(&self, model: &W3DModel) -> Option<u32> {
+        let anim = self.animation(model)?;
+        matches!(anim.motion, W3dAnimationMotion::Raw(_)).then_some(anim.num_frames)
+    }
+
     pub(super) fn animation<'a>(&'a self, model: &'a W3DModel) -> Option<&'a W3dAnimation> {
         match self {
             Self::Local { index } => model.animations.get(*index),

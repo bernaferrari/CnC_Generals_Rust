@@ -216,30 +216,38 @@ fn mixed_skin_detail_matches_individual_reference_depths() {
     };
     let mut batch = [soldier(near.clone(), -1.5, 1., 0.), soldier(near.clone(), 1.5, 0.3, -1.)];
     let reference = [soldier(near.clone(), -1.5, 1., 0.), soldier(if split { far } else { near }, 1.5, 0.3, -1.)];
-    for soldier in &mut batch {
+    let clip = super::super::RawSkinClip::new(vec![
+        Arc::new(vec![Mat4::IDENTITY]),
+        Arc::new(vec![Mat4::from_translation(-Vec3::Y)]),
+        Arc::new(vec![Mat4::from_translation(Vec3::Y * 100.)]),
+    ]).unwrap();
+    for (soldier, phase) in batch.iter_mut().zip([0.5, 0.75]) {
         let mesh = Arc::get_mut(soldier).unwrap();
+        mesh.set_raw_skin(clip.sample(phase).unwrap());
         // Both endpoints are offscreen. The cull kernel must interpolate
         // each root without disturbing either pose or the detail selection.
         let end = mesh.transform.w_axis.truncate() + Vec3::X * 32.;
         mesh.rigid_motion = Some((end, -Vec3::X * 64., 0.5));
         mesh.transform.w_axis = end.extend(1.);
     }
-    let mut draw = |indirect| {
+    let mut draw = |indirect, batch: &[Arc<MeshClass>]| {
         manager.begin_frame_caches();
         manager.reset_stats();
         arena.reset();
         let mut encoder = device.create_command_encoder(&Default::default());
         if indirect {
             let vp = info.camera.get_cached_view_projection_matrix();
-            manager.prepare_indirect_frame(&batch, &vp, [0., 0., 64., 64.], &mut encoder, false);
+            manager.prepare_indirect_frame(batch, &vp, [0., 0., 64., 64.], &mut encoder, false);
             assert_eq!(manager.indirect_batch_for(&batch[0]).unwrap().split_lod, split);
+            let plan = manager.indirect_plan.as_ref().unwrap();
+            assert!(Arc::ptr_eq(&plan.clips[0], &clip), "live page moved with draw order");
         } else {
             manager.clear_indirect_plan();
         }
         {
             let mut pass = target.begin_pass(&mut encoder, "skin-lod");
             if indirect {
-                manager.render_pass(&mut pass, &batch, &[], &info, &mut arena).unwrap();
+                manager.render_pass(&mut pass, batch, &[], &info, &mut arena).unwrap();
                 assert_eq!(manager.stats.draw_calls, if split { 2 } else { 1 });
             } else {
                 manager.render_pass(&mut pass, &[], &reference, &info, &mut arena).unwrap();
@@ -248,8 +256,29 @@ fn mixed_skin_detail_matches_individual_reference_depths() {
         arena.flush(&gpu);
         read_back_texture(&gpu, encoder, &target.depth, 256, 64, "skin-lod")
     };
-    let actual = draw(true);
-    let expected = draw(false);
+    let actual = draw(true, &batch);
+    assert_eq!(draw(true, &batch), actual, "second draw must reuse the resident clip");
+    let expected = draw(false, &batch);
+    // A newly visible animation is drawn first. It must not evict the old one.
+    let other = super::super::RawSkinClip::new(vec![
+        Arc::new(vec![Mat4::from_translation(Vec3::Y * 100.)]),
+        Arc::new(vec![Mat4::from_translation(Vec3::Y * 100.)]),
+        Arc::new(vec![Mat4::IDENTITY]),
+    ]).unwrap();
+    Arc::get_mut(&mut batch[0]).unwrap().set_raw_skin(other.sample(1.5).unwrap());
+    assert!(draw(true, &batch) == expected);
+    // Transition through a mixed raw/controlled batch and back to a fully
+    // dynamic table. Replacing a palette must retire its clip reference.
+    for (i, y) in [0., -1.].into_iter().enumerate() {
+        let mesh = Arc::get_mut(&mut batch[i]).unwrap();
+        mesh.set_bone_palette(vec![Mat4::from_translation(Vec3::Y * y)]);
+        assert!(mesh.raw_skin.is_none());
+        assert!(draw(true, &batch) == expected, "dynamic pose {i} displaced a soldier");
+    }
+    manager.clear_indirect_plan();
+    drop(other);
+    drop(clip);
+    assert_eq!(manager.gpu_indirect.as_ref().unwrap().live_clips().count(), 0);
     for side in [0, 32] {
         assert!(actual.chunks_exact(256).any(|row| {
             row[side * 4..(side + 32) * 4].chunks_exact(4).any(|d| d != 1f32.to_ne_bytes())

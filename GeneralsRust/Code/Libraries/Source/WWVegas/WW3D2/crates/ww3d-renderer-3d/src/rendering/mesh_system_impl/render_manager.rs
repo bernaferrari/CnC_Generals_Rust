@@ -392,6 +392,14 @@ impl MeshRenderManager {
         let mut poses = skin_batch::PoseTable::default();
         // Geometry can differ even when two models use the same HTree.
         let mut pose_bounds = HashMap::new();
+        let mut clip_offsets = HashMap::new();
+        if let Some(indirect) = &self.gpu_indirect {
+            for clip in indirect.live_clips() {
+                plan.clip_matrices += clip.len();
+                clip_offsets.insert(Arc::as_ptr(&clip), plan.clip_matrices);
+                plan.clips.push(clip);
+            }
+        }
         let skin_enabled = !cfg!(debug_assertions) || std::env::var_os("GENERALS_NO_SKIN_BATCH").is_none();
         let mut out_base = 0u32;
         let mut i = 0usize;
@@ -465,11 +473,22 @@ impl MeshRenderManager {
                 let mut flags = 0;
                 let local_sphere = if skinned {
                     let pose = mesh.palette_matrices();
-                    let offset = poses.intern(&mut plan.palettes, pose, usize::MAX)
-                        .expect("unbounded pose table");
-                    normal.w_axis.w = offset as f32;
+                    if let Some(frame) = &mesh.raw_skin && world.x_axis.w == 0. {
+                        let offset = clip_offsets.entry(Arc::as_ptr(&frame.clip)).or_insert_with(|| {
+                            plan.clip_matrices += frame.clip.len();
+                            plan.clips.push(Arc::clone(&frame.clip));
+                            plan.clip_matrices
+                        });
+                        // Affine last row is restored before any matrix arithmetic.
+                        world.x_axis.w = frame.phase;
+                        normal.w_axis.w = *offset as f32;
+                        flags |= (bone_count as u32) << 2;
+                    } else {
+                        normal.w_axis.w = poses.intern(&mut plan.palettes, pose, usize::MAX)
+                            .expect("unbounded pose table") as f32;
+                    }
                     flags |= 2;
-                    *pose_bounds.entry((Arc::as_ptr(model), offset))
+                    *pose_bounds.entry((Arc::as_ptr(model), pose.as_ptr()))
                         .or_insert_with(|| prepared.bounds.sphere(pose))
                 } else {
                     prepared.bounds.sphere(&[])
@@ -507,10 +526,10 @@ impl MeshRenderManager {
             return;
         }
         plan.header_matrices = out_base as usize;
-        if !plan.palettes.is_empty() {
-            let matrices = out_base as usize + plan.palettes.len();
+        if !plan.palettes.is_empty() || plan.clip_matrices != 0 {
+            let matrices = out_base as usize + plan.palettes.len() + plan.clip_matrices;
             let limit = self.gpu_device.wgpu_device().limits().max_storage_buffer_binding_size as usize;
-            if matrices.next_power_of_two() > limit / 64 {
+            if matrices.next_power_of_two() > (limit / 64).min(1 << 24) {
                 return; // the bounded direct batches still render every mesh
             }
         }

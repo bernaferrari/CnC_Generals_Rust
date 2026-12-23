@@ -217,9 +217,7 @@ impl ForwardPass {
         );
         // MeshClass::Render processes skin geometry only for SKIN meshes.
         // A rigid HLOD child already carries its animated pivot in mesh_local_transform.
-        let palette = if let Some(palette) = &item.admitted_skin {
-            Some(Arc::clone(palette))
-        } else if requires_exact_palette || has_skin_flag {
+        let resolved = if item.admitted_skin.is_none() && (requires_exact_palette || has_skin_flag) {
             match palette_cache {
                 Some(cache) => cache.resolve(item, |model_key| {
                     graphics_system
@@ -236,7 +234,8 @@ impl ForwardPass {
             None
         };
         if requires_exact_palette {
-            let Some(palette) = palette.as_deref() else {
+            let Some(palette) = item.admitted_skin.as_ref().map(|skin| skin.palette())
+                .or(resolved.as_ref()) else {
                 // An explicit skin owner is not optional. Rendering it
                 // without the exact source HTree would silently substitute a
                 // parent, whole-file, or renderer identity-pad palette.
@@ -327,8 +326,13 @@ impl ForwardPass {
             mesh.is_decal_instance = true;
         }
 
-        if let Some(matrices) = palette {
-            mesh.set_shared_bone_palette(matrices);
+        use crate::graphics::render_item::AdmittedSkin;
+        match &item.admitted_skin {
+            Some(AdmittedSkin::Raw(frame)) => mesh.set_raw_skin(frame.clone()),
+            Some(AdmittedSkin::Pose(matrices)) => mesh.set_shared_bone_palette(matrices.clone()),
+            None => if let Some(matrices) = resolved {
+                mesh.set_shared_bone_palette(matrices);
+            },
         }
 
         Ok(Some(Arc::new(mesh)))

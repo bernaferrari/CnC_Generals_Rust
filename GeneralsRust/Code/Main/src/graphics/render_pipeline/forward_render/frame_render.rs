@@ -176,7 +176,7 @@ impl ForwardPass {
                     let Some(model) = graphics_system.get_model(&item.model_name) else { continue };
                     let Some(mesh) = model.meshes.get(item.mesh_index) else { continue };
                     let pose = if let Some(palette) = &item.admitted_skin {
-                        Some(Arc::clone(palette))
+                        Some(Arc::clone(palette.palette()))
                     } else if mesh.vertex_influences.is_some() {
                         Self::sample_bone_palette_for_item_with_model_resolver(item, |name| {
                             graphics_system.get_model(name).map(Arc::as_ref)

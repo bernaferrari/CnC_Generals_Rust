@@ -129,6 +129,7 @@ pub(crate) struct NativeDrawWorld {
         game_engine::common::fast_hash::FxHashMap<NativeDrawOwnerId, NativeDrawableLifetime>,
     /// Runtime identity and current state for each original Draw module.
     pub(super) drawable_visual_states: DrawableVisualStates,
+    pub(super) poses: super::installed_draw_pose::FramePoses,
     pub(super) live_draw_playback:
         HashMap<crate::assets::LiveDrawPlaybackKey, crate::assets::LiveDrawPlayback>,
     /// Validated payload awaiting actual receiving topology, consumed once.

@@ -1,5 +1,6 @@
 #[cfg(feature = "game_client")]
 use crate::assets::W3DModel;
+
 use crate::assets::{W3DMaterial, W3dAnimationBinding};
 use crate::fow_rendering::ObjectVisibility;
 use crate::game_logic::ObjectId;
@@ -16,6 +17,21 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 use std::sync::Arc;
 
 use super::render_pipeline::RenderPass;
+
+#[derive(Clone, Debug)]
+pub(super) enum AdmittedSkin {
+    Pose(Arc<Vec<Mat4>>),
+    Raw(ww3d_renderer_3d::rendering::mesh_system::RawSkinFrame),
+}
+
+impl AdmittedSkin {
+    pub(super) fn palette(&self) -> &Arc<Vec<Mat4>> {
+        match self {
+            Self::Pose(pose) => pose,
+            Self::Raw(frame) => frame.palette(),
+        }
+    }
+}
 
 /// C++ `W3DAssetManager::houseColorScale` / leftover `HOUSE_COLOR_SCALE`.
 /// Brightness ramp used when remapping HouseColor / ZHC livery.
@@ -640,7 +656,7 @@ pub struct RenderItem {
     pub bone_palette_source: RenderItemBonePaletteSource,
     /// Exact model-space palette frozen with this Draw, shared across
     /// submeshes, soldiers and all displays of the same simulation step.
-    pub(super) admitted_skin: Option<Arc<Vec<Mat4>>>,
+    pub(super) admitted_skin: Option<AdmittedSkin>,
     /// A matching replacement uses its own cached geometry and team palette.
     pub(crate) field_skin: bool,
 
