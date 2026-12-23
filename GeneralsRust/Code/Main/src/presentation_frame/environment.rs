@@ -1,14 +1,14 @@
 //! Presentation owner of the shared environment memory.
 //!
 //! Each presented frame feeds the authoritative world facts it already froze
-//! (burning bodies, low rotors, moving hulls, wading, fire and blast light)
+//! (burning bodies, low rotors, moving hulls, wading, fire and impacts)
 //! into one `EnvironmentField`. Consumers then ask the same field instead of
 //! keeping private state: a wet beach throws clumped soil rather than fine
 //! sand, a scorched patch keeps a dark mark, a rotor over the surf wets the
 //! shore it later dries. The simulation never reads this owner; see the
 //! interface notes in `game_logic::ground_surface` for which store an
 //! Enhanced system should read.
-use super::{PresentationFrame, RenderableObject};
+use super::PresentationFrame;
 #[cfg(feature = "game_client")]
 use crate::game_logic::KindOf;
 use generals_sim::environment::EnvironmentField;
@@ -312,58 +312,68 @@ impl WorldEnvironment {
     /// the same however often (or rarely) the display draws.
     #[cfg(feature = "game_client")]
     fn feed_tick_sources(&mut self, world: &crate::game_logic::GameLogic) {
-        use super::surface_contact::TickSource;
-        let dt = FRAME_SECONDS;
-        let shelters = &self.travel.shelters;
-        let exposed = |from, p| exposed_ground(world, from, p, |id| shelters.contains(&id));
         for &(id, source) in &self.travel.sources {
-            match source {
-                TickSource::Heat { contact, at, radius, burning, warmth } => {
-                    let target = contact.map_or(Receiver::Terrain, |c| Receiver::from_layer(c.layer));
-                    let from = glam::Vec3::new(at.x, contact.map_or(0., |c| c.height()), at.y);
-                    let reaches = |p| reaches_cell(world, shelters, Some(id), from, target, p);
-                    let (heat, char, spread) = if burning {
-                        (1.2, 0.9, 1.5)
-                    } else {
-                        (0.35 * warmth, 0.5 * warmth, 1.)
-                    };
-                    self.field.deposit(target, at, radius * spread, SurfaceEffect::Heat(heat * dt), reaches);
-                    self.field.deposit(target, at, radius * spread.min(1.2), SurfaceEffect::Char(char), reaches);
-                }
-                TickSource::Furrow { contact, from, to, radius } => {
-                    // Water takes the impulse but cannot retain a burn or a rut.
-                    let wet = contact.water.is_some();
-                    let slide = to - from;
-                    let target = Receiver::from_layer(contact.layer);
-                    let steps = ((from.distance(to) / (generals_sim::environment::CELL * 0.5)).ceil() as u32).clamp(1, 16);
-                    for i in 1..=steps {
-                        let at = from.lerp(to, i as f32 / steps as f32);
-                        let reaches = |p| reaches_cell(world, shelters, Some(id),
-                            glam::Vec3::new(at.x, contact.height(), at.y), target, p);
-                        self.field.deposit(target, at, radius, SurfaceEffect::Disturb(0.9), reaches);
-                        if !wet {
-                            self.field.deposit(target, at, radius * 0.7, SurfaceEffect::Char(0.7), reaches);
-                            if !contact.isolated_from_ground() {
-                                let distance = slide.length() / steps as f32;
-                                self.field.wear(at, slide, radius, (distance / radius).min(1.));
-                            }
+            Self::deposit_source(&mut self.field, world, &self.travel.shelters, id, source, FRAME_SECONDS);
+        }
+    }
+
+    /// Restores and completed ticks use the same footprint and shelter test.
+    #[cfg(feature = "game_client")]
+    fn deposit_source(
+        field: &mut EnvironmentField,
+        world: &crate::game_logic::GameLogic,
+        shelters: &std::collections::HashSet<crate::game_logic::ObjectId>,
+        id: u32,
+        source: super::surface_contact::TickSource,
+        dt: f32,
+    ) {
+        use super::surface_contact::TickSource;
+        match source {
+            TickSource::Heat { contact, at, radius, burning, warmth } => {
+                let target = contact.map_or(Receiver::Terrain, |c| Receiver::from_layer(c.layer));
+                let from = glam::Vec3::new(at.x, contact.map_or(0., |c| c.height()), at.y);
+                let reaches = |p| reaches_cell(world, shelters, Some(id), from, target, p);
+                let (heat, char, spread) = if burning {
+                    (1.2, 0.9, 1.5)
+                } else {
+                    (0.35 * warmth, 0.5 * warmth, 1.)
+                };
+                field.deposit(target, at, radius * spread, SurfaceEffect::Heat(heat * dt), reaches);
+                field.deposit(target, at, radius * spread.min(1.2), SurfaceEffect::Char(char), reaches);
+            }
+            TickSource::Furrow { contact, from, to, radius } => {
+                // Water takes the impulse but cannot retain a burn or a rut.
+                let wet = contact.water.is_some();
+                let slide = to - from;
+                let target = Receiver::from_layer(contact.layer);
+                let steps = ((from.distance(to) / (generals_sim::environment::CELL * 0.5)).ceil() as u32).clamp(1, 16);
+                for i in 1..=steps {
+                    let at = from.lerp(to, i as f32 / steps as f32);
+                    let reaches = |p| reaches_cell(world, shelters, Some(id),
+                        glam::Vec3::new(at.x, contact.height(), at.y), target, p);
+                    field.deposit(target, at, radius, SurfaceEffect::Disturb(0.9), reaches);
+                    if !wet {
+                        field.deposit(target, at, radius * 0.7, SurfaceEffect::Char(0.7), reaches);
+                        if !contact.isolated_from_ground() {
+                            let distance = slide.length() / steps as f32;
+                            field.wear(at, slide, radius, (distance / radius).min(1.));
                         }
                     }
                 }
-                TickSource::Air { coupling, motion, contact } => {
-                    if let Some(motion) = contact.apply(motion, coupling)
-                        && let Some(interaction) = motion.resolve(coupling)
-                    {
-                        let wet = contact.water.is_some();
-                        let target = Receiver::from_layer(contact.layer);
-                        interaction.deposit_on(&mut self.field, target, dt, |_| wet, |from, p| {
-                            if matches!(interaction, generals_sim::surface_motion::Interaction::Collapse(_)) {
-                                reaches_cell(world, shelters, Some(id), from.with_y(contact.height()), target, p)
-                            } else {
-                                exposed(from, p)
-                            }
-                        });
-                    }
+            }
+            TickSource::Air { coupling, motion, contact } => {
+                if let Some(motion) = contact.apply(motion, coupling)
+                    && let Some(interaction) = motion.resolve(coupling)
+                {
+                    let wet = contact.water.is_some();
+                    let target = Receiver::from_layer(contact.layer);
+                    interaction.deposit_on(field, target, dt, |_| wet, |from, p| {
+                        if matches!(interaction, generals_sim::surface_motion::Interaction::Collapse(_)) {
+                            reaches_cell(world, shelters, Some(id), from.with_y(contact.height()), target, p)
+                        } else {
+                            exposed_ground(world, from, p, |id| shelters.contains(&id))
+                        }
+                    });
                 }
             }
         }
@@ -419,39 +429,38 @@ impl WorldEnvironment {
         self.project_landscape(world, frame.local_player_id, true);
         self.field.advance_on_ground(dt, &moisture);
         let shelters = std::cell::OnceCell::<std::collections::HashSet<_>>::new();
-        let exposed = |from, p| exposed_ground(world, from, p, |id| {
-            shelters.get_or_init(|| frame.visible_shelters().collect()).contains(&id)
-        });
+        let visible = || shelters.get_or_init(|| frame.visible_shelters().collect());
         for o in frame
             .objects
             .iter()
             .filter(|o| !o.destroyed && super::terrain_motion::surface_visible(o))
         {
-            self.feed_object(frame, o, dt, &exposed, &|p| {
-                o.surface_contact.map_or_else(|| world.is_underwater_at(p), |c| c.water.is_some())
-            });
-        }
-        #[cfg(feature = "game_client")]
-        for light in frame.dynamic_lights.iter().filter(|l| l.enabled) {
-            // FX light is Z-up. Bright, short pulses are blasts; the
-            // field only remembers the warmth they leave behind.
-            let [x, y, _] = light.pos;
-            let intensity = light.color.iter().copied().fold(0., f32::max).min(2.);
-            let radius = (light.far_atten_end * 0.35).clamp(8., 80.);
-            if intensity > 0.05 {
-                let target = fx_receiver(world, light.pos);
-                self.field
-                    .heat_on(target, Vec2::new(x, y), radius, 0.8 * intensity * dt);
+            use super::surface_contact::TickSource;
+            use crate::game_logic::host_enum_table_residual::{aflame_model_bit, smoldering_model_bit};
+            use generals_sim::surface_motion::Interaction;
+            let bit = |b: u32| o.model_condition_bits & (1u128 << b) != 0;
+            let burning = bit(aflame_model_bit());
+            if burning || bit(smoldering_model_bit()) {
+                let heat = TickSource::Heat {
+                    contact: o.surface_contact,
+                    at: Vec2::new(o.position.x, o.position.z),
+                    radius: o.selection_radius.max(5.),
+                    burning,
+                    warmth: 1.,
+                };
+                Self::deposit_source(&mut self.field, world, visible(), o.id.0, heat, dt);
             }
-            if intensity > 0.5 {
-                // Explosion-class flashes push a brief shockfront through the
-                // cells; overlapping detonations add up inside the field.
-                self.field.impulse_pressure_on(
-                    fx_receiver(world, light.pos), Vec2::new(x, y), radius,
-                    1.5 * intensity * dt, |_| true,
+            if let Some(interaction) = frame.interaction(o) {
+                let target = o.surface_contact.map_or(Receiver::Terrain, |c| Receiver::from_layer(c.layer));
+                let direct = matches!(interaction, Interaction::Travel { .. } | Interaction::Collapse(_));
+                interaction.deposit_on(&mut self.field, target, dt,
+                    |p| o.surface_contact.map_or_else(|| world.is_underwater_at(p), |c| c.water.is_some()),
+                    |from, p| direct || exposed_ground(world, from, p, |id| visible().contains(&id)),
                 );
             }
         }
+        // Dynamic lights carry no physical energy. Surface impacts arrive
+        // via apply_hits, even if the corresponding flash is never drawn.
         self.reconcile_floors(world);
     }
 
@@ -544,40 +553,6 @@ impl WorldEnvironment {
                 // Burning wadding and hot grit singe the grass past the crater.
                 self.field.deposit(target, at, mark.radius * 2.2, SurfaceEffect::Char(1.2 * energy), reaches);
             }
-        }
-    }
-
-    #[cfg(feature = "game_client")]
-    fn feed_object(
-        &mut self,
-        frame: &PresentationFrame,
-        o: &RenderableObject,
-        dt: f32,
-        exposed: &impl Fn(glam::Vec3, Vec2) -> bool,
-        over_water: &impl Fn(glam::Vec3) -> bool,
-    ) {
-        use crate::game_logic::host_enum_table_residual::{aflame_model_bit, smoldering_model_bit};
-        let ground = Vec2::new(o.position.x, o.position.z);
-        let target = o.surface_contact.map_or(Receiver::Terrain, |c| Receiver::from_layer(c.layer));
-        let radius = o.selection_radius.max(4.);
-        let bit = |b: u32| o.model_condition_bits & (1u128 << b) != 0;
-        if bit(aflame_model_bit()) {
-            self.field.heat_on(target, ground, radius * 1.5, 1.2 * dt);
-            // Whatever burns chars the ground beneath it; the char holds
-            // after the fire is out and fades on the scorch clock.
-            self.field.scar_on(target, ground, radius * 1.2, 0.9);
-        } else if bit(smoldering_model_bit()) {
-            self.field.heat_on(target, ground, radius, 0.35 * dt);
-            self.field.scar_on(target, ground, radius, 0.5);
-        }
-        if let Some(interaction) = frame.interaction(o) {
-            // Classic and initial frames already carry the contact. Only air
-            // sources need the downward exposure query on this fallback path.
-            use generals_sim::surface_motion::Interaction;
-            let direct = matches!(interaction, Interaction::Travel { .. } | Interaction::Collapse(_));
-            interaction.deposit_on(&mut self.field, target, dt, over_water, |from, p| {
-                direct || exposed(from, p)
-            });
         }
     }
 
@@ -880,6 +855,32 @@ End
         assert!(env.ground().sample(Vec2::new(78., 64.)).heat > 0.);
         let beside = env.ground().sample(Vec2::new(50., 100.));
         assert_eq!((beside.disturbance, beside.scorch), (0., 0.));
+    }
+
+    #[test]
+    fn a_display_flash_cannot_create_heat_or_pressure_on_first_publication() {
+        use super::super::*;
+        use game_client::fx_list::*;
+        let mut world = GameLogic::new();
+        let mut frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
+        frame.world_env.world_min = [0.; 3];
+        frame.world_env.world_max = [128.; 3];
+        let mut lights = DisplayLightScene::default();
+        assert!(create_display_light_pulse(&mut lights, DisplayLightPulse {
+            pos: [64., 64., 1.],
+            color: [1.; 3],
+            inner_radius: 20.,
+            outer_radius: 100.,
+            increase_frames: 0,
+            decay_frames: 5,
+        }));
+        frame.dynamic_lights = scene_dynamic_lights(&lights);
+        assert!(frame.dynamic_lights.iter().any(|l| l.enabled && l.color[0] > 0.5));
+        let mut env = WorldEnvironment::default();
+        env.observe(&frame, &world, |_| Material::Turf);
+        let center = Vec2::splat(64.);
+        assert_eq!(env.ground().sample(center).heat, 0.);
+        assert_eq!(env.ground().pressure_at(center), 0.);
     }
 
     #[test]
