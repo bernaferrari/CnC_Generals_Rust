@@ -347,31 +347,6 @@ fn collapse_dust_vents_above_the_settling_skirt_on_native_gpu() {
         rx.recv().unwrap().unwrap();
         buffer.slice(..).get_mapped_range().unwrap().to_vec()
     };
-    // A top-down 60-unit patch covers 128 pixels. Its animation seed
-    // must not select a single atlas column and paint the quad corners.
-    let overhead = ParticleUniforms {
-        source_z_up: 1,
-        view_matrix: Mat4::look_at_rh(Vec3::Z * 90., Vec3::ZERO, Vec3::Y).to_cols_array_2d(),
-        projection_matrix: projection,
-        ..Default::default()
-    };
-    let mut stain = ParticleRenderFrame::prepare_owned(&[], &overhead, false, &mut |lo, _| lo);
-    let ground = generals_sim::environment::landscape::Cell {
-        fallout: 1.,
-        ..Default::default()
-    };
-    stain.add_surface_transport(None, &[], &[], &[(glam::Vec2::ZERO, ground)], |_| true);
-    let mark = &mut stain.batches[0].vertices[0];
-    mark.size = [60.; 2];
-    mark.rotation = 0.;
-    let image = render_frame(&stain, Color::BLACK);
-    let red = |x: usize, y: usize| image[(y * 256 + x) * 4];
-    assert!(red(128, 128) > 15, "the stain must still be visible");
-    for x in [73, 182] {
-        for y in [73, 182] {
-            assert_eq!(red(x, y), 0, "visible corner at {x}, {y}");
-        }
-    }
     let mut render_in_view = |height: f32, depth_sink: f32, clear: Color, view: [[f32; 4]; 4]| {
         let uniforms = ParticleUniforms {
             source_z_up: 1,

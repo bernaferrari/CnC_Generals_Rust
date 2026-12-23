@@ -118,7 +118,13 @@ impl GameLogic {
         object.movement.velocity = body.velocity / HZ;
         object.invalidate_velocity_magnitude();
         object.physics_motion.allow_to_fall = false;
-        let finished = asleep && object.debris_draw.is_some() && object.is_alive();
+        // Scrap has no health of its own, so it is never "alive". What matters
+        // is that it may go and has not begun to. Heavy pieces stay as cover.
+        let finished = asleep
+            && object.debris_draw.is_some()
+            && object.kill_when_resting_on_ground
+            && object.slow_death.is_none()
+            && !object.status.destroyed;
 
         if landing.speed > HEAVY_LANDING && mass >= 15. {
             object.bounce_audio_pending = u32::from(!object.bounce_sound_name.is_empty()).into();

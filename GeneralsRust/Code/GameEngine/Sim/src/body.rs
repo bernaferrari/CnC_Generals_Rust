@@ -271,7 +271,15 @@ pub mod loose {
                 *foot = middle - *turn * (Vec3::Y * self.half.y);
             }
             let still = touched >= 3 && self.velocity.length_squared() < 7. && self.spin.length_squared() < 0.09;
-            self.quiet = if still { self.quiet + 1 } else { 0 };
+            // A long body does not balance on its nose. Give it the last nudge.
+            let long = *turn * Vec3::X;
+            let on_end = still && long.y.abs() > 0.8 && self.half.x > 1.3 * self.half.z;
+            if on_end {
+                let nudge = *turn * Vec3::Z * 1.7;
+                self.spin = nudge;
+                self.velocity = nudge.cross(Vec3::Y * self.half.x);
+            }
+            self.quiet = if still && !on_end { self.quiet + 1 } else { 0 };
             if self.asleep() {
                 self.velocity = Vec3::ZERO;
                 self.spin = Vec3::ZERO;
@@ -304,6 +312,22 @@ mod tests {
         assert!(time_to_fall(0.3, 6.) < 0.8 * oak);
         let hurled = time_to_fall(1., 24.);
         assert!((0.6..0.85 * oak).contains(&hurled), "{hurled} {oak}");
+    }
+
+    #[test]
+    fn a_plate_never_comes_to_rest_standing_on_its_end() {
+        for half in [Vec3::new(4.6, 1.4, 3.), Vec3::new(10., 4., 6.), Vec3::new(1.4, 0.43, 0.93)] {
+            let mut body = Loose::new(half);
+            let mut turn = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+            let mut foot = Vec3::new(half.y, half.x, 0.);
+            let mut ticks = 0;
+            while !body.asleep() {
+                body.step(&mut foot, &mut turn, GRAVITY, |_| Ground { height: 0., grip: 0.6, spring: 0.1, water: None });
+                ticks += 1;
+                assert!(ticks < 300, "{half} never settles");
+            }
+            assert!((turn * Vec3::X).y.abs() < 0.3, "{half} rests on its end");
+        }
     }
 
     #[test]

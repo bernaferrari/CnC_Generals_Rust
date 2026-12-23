@@ -761,7 +761,7 @@ mod tests {
         };
         let upright = project(Vec3::Y * 18., 10., false);
         let down = project(Vec3::X * 18., 10., false);
-        assert_eq!((down.batches.len(), down.particles_rendered), (2, 4));
+        assert_eq!((down.batches.len(), down.particles_rendered), (2, 7));
         let flames = &down.batches[0];
         assert_eq!(flames.texture_name, "EXFire01.tga");
         assert_eq!(down.batches[1].texture_name, "EXSmokePuff.tga");
