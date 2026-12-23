@@ -6,11 +6,11 @@ parts in a T pose. In game the actor's current joint palette replaces them.
 import bpy
 import math
 import sys
+from pathlib import Path
+from mathutils import Matrix
 
 # Both levels share bind transforms, material order and joint assignments.
 distant = "--distant" in sys.argv
-from pathlib import Path
-from mathutils import Matrix
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 palette = {}
@@ -71,6 +71,10 @@ def finish():
         mesh.materials.append(palette[c])
     for f,c in zip(mesh.polygons,colors):
         f.material_index = slots.index(c)
+        # A flat face splits every corner into a separate skinned vertex.
+        # Share normals across the small fabric and armor pieces at distance.
+        # Keep the rifle and goggles hard-edged for a readable silhouette.
+        f.use_smooth = distant and name != 14 and c != "glass"
     obj = bpy.data.objects.new(mesh.name,mesh)
     obj["joint"] = name
     bpy.context.collection.objects.link(obj)

@@ -9,7 +9,7 @@ blender --background --factory-startup --python ranger.py
 blender --background --factory-startup --python ranger.py -- --distant
 ```
 
-The game embeds both GLBs at build time. Regenerate them together to keep joints and palette slots aligned. In opaque batches the GPU chooses the distant skin below about 70 pixels of standing height. Both levels use the same pose and team colors. Single draws, custom skins and devices without indirect first-instance support keep the full mesh.
+The game embeds both GLBs at build time. Regenerate them together to keep joints and palette slots aligned. In opaque batches the GPU chooses the distant skin below about 90 pixels of standing height. Both levels use the same pose and team colors. Single draws, custom skins and devices without indirect first-instance support keep the full mesh.
 
 Players do not need Blender. To preview an alternate skin without rebuilding, set `GENERALS_MODEL_LIBRARY` to an absolute directory, place the replacement at `fork/AIRNGR_SKN.AIRNGR-SKN.glb` inside it, and restart. The directory is read once when the forward renderer starts. A matching file takes precedence over the bundled skin. Rejected geometry falls back to the existing W3D mesh. Remove the file to use the bundled Ranger again.
 

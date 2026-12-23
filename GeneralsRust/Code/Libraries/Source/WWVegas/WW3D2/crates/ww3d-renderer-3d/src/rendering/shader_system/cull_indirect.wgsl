@@ -110,7 +110,7 @@ fn hidden(inst: GpuInstanceInput, clip: mat4x4f) -> bool {
 }
 
 // Project the bind-space root, independent of moving limbs and weapon poses.
-// At five pixels per model unit the field skin is about 70 pixels tall.
+// At 6.5 pixels per model unit the field skin is about 90 pixels tall.
 // Near-plane crossings and missing viewport sizes keep full detail.
 fn use_distant(clip: mat4x4f) -> bool {
     let root = clip[3];
@@ -120,7 +120,7 @@ fn use_distant(clip: mat4x4f) -> bool {
     let pixels = cull.viewport.zw * (.5 / root.w) * vec2f(
         length(rows[0].xyz - n.x * rows[3].xyz),
         length(rows[1].xyz - n.y * rows[3].xyz));
-    return all(pixels <= vec2f(5.));
+    return all(pixels <= vec2f(6.5));
 }
 
 fn compact(inst: GpuInstanceInput, distant: bool) {

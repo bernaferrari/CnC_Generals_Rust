@@ -322,6 +322,7 @@ fn ranger_requires_compatible_palette_and_complete_binary() {
     let replacement = library.replacement(&source, [1.; 4], None).unwrap();
     let far = replacement.distant.as_ref().expect("matching distant palette");
     assert!(far.indices.len() * 4 < replacement.mesh.indices.len() * 3);
+    assert!(far.vertices.len() * 3 < replacement.mesh.vertices.len());
     for bound in [&replacement.mesh, far] {
         assert!(bound.indices.iter().all(|&i| (i as usize) < bound.vertices.len()));
         let weights = bound.vertex_influences.as_ref().unwrap();

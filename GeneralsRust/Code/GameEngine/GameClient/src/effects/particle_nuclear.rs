@@ -158,26 +158,27 @@ impl Front {
         )
     }
 
-    // Evaluate the neighbouring density at a lobe in world space. Buried
-    // folds feed an updraft at the joint instead of drawing two dark rims.
-    fn immersion(
-        &self, fronts: &[Front], point: Vec3, transmission: &impl Fn(Vec3, Vec3) -> f32,
-    ) -> f32 {
-        let mut clear = 1.;
+    // The ground skirt and the crown may be separated by different obstacles.
+    // Test at the advected crown altitude once per neighbour, outside the
+    // lobe loops. Reuse the scratch space across all strikes in this frame.
+    fn neighbors(
+        &self, fronts: &[Front], transmission: &impl Fn(Vec3, Vec3) -> f32,
+        out: &mut Vec<CrownDensity>,
+    ) {
+        out.clear();
         for other in fronts {
             if std::ptr::eq(self, other) || other.cap.radius < 1. { continue; }
-            let age = other.ticks / other.burst.lifetime_ticks as f32;
-            let delta = point - other.cap.center;
             let r = other.cap.radius;
-            let distance = delta.length_squared() + 2.5 * delta.z * delta.z;
-            if distance > (r + 22.).powi(2) { continue; }
-            let occupied = ease((r + 22. - distance.sqrt()) / 40.)
-                * (1. - ease((age - 0.53) / 0.47)) * ease(r / 35.);
-            // A ridge can separate the skirts but allow rising crowns to join.
-            // Only test the path for lobes inside the neighbouring volume.
-            clear *= 1. - occupied * transmission(other.cap.center, point).clamp(0., 1.);
+            // Include the rolling rim, deflection and soft outer edge.
+            let reach = self.cap.radius + r + 90.;
+            if other.cap.center.distance_squared(self.cap.center) > reach * reach { continue; }
+            let age = other.ticks / other.burst.lifetime_ticks as f32;
+            let density = (1. - ease((age - 0.53) / 0.47)) * ease(r / 35.)
+                * transmission(other.cap.center, self.cap.center).clamp(0., 1.);
+            if density > 0. {
+                out.push(CrownDensity { center: other.cap.center, extent: r + 22., density });
+            }
         }
-        1. - clear
     }
 
     /// Sweep dust up where the leading edges meet and clear the arc
@@ -206,8 +207,27 @@ impl Front {
     }
 }
 
+struct CrownDensity {
+    center: Vec3,
+    extent: f32,
+    density: f32,
+}
+
+fn immersion(neighbors: &[CrownDensity], point: Vec3) -> f32 {
+    let mut clear = 1.;
+    for other in neighbors {
+        let delta = point - other.center;
+        let distance = delta.length_squared() + 2.5 * delta.z * delta.z;
+        if distance < other.extent * other.extent {
+            clear *= 1. - ease((other.extent - distance.sqrt()) / 40.) * other.density;
+        }
+    }
+    1. - clear
+}
+
 #[derive(Default)]
 struct Cloud<'a> {
+    neighbors: Vec<CrownDensity>,
     // In Enhanced the fixed-step atmosphere supplies all persistent vapor.
     air: Option<&'a Atmosphere>,
     fire: Vec<ParticleVertex>,
@@ -265,6 +285,7 @@ impl Cloud<'_> {
         } = *front;
         let age = ticks / burst.lifetime_ticks as f32;
         let Cap { center: head, drift, steam, scale, share, .. } = front.cap;
+        front.neighbors(fronts, transmission, &mut self.neighbors);
         let t = ticks / NEUTRON_LOGIC_FPS;
         let seed = (burst.id.wrapping_mul(0x9e3779b9) >> 16) as f32 / 65536.;
         let phase = seed * std::f32::consts::TAU;
@@ -357,7 +378,7 @@ impl Cloud<'_> {
                         + Vec2::from_angle(a).extend(0.) * (42. * open * scale)
                         + Vec3::Z * (curl * 9. - 7.);
                     let pos = deflect(pos);
-                    let exposed = 1. - front.immersion(fronts, pos, transmission);
+                    let exposed = 1. - immersion(&self.neighbors, pos);
                     if exposed < 0.01 { continue; }
                     let width = (46. + curl * 9.) * open;
                     self.fire.push(puff(
@@ -409,7 +430,7 @@ impl Cloud<'_> {
                     + Vec2::from_angle(angle).extend(0.) * ring
                     + Vec3::Z * (curl * 8. + 5. * (5. * angle - t).cos());
                 let pos = deflect(pos);
-                let buried = front.immersion(fronts, pos, transmission);
+                let buried = immersion(&self.neighbors, pos);
                 let pos = pos + Vec3::Z * (buried * 19.);
                 let d = (56. + 21. * open + 7. * t) * (1. + 0.11 * curl);
                 let light = 0.68 + 0.22 * angle.cos() + 0.10 * curl;
@@ -901,10 +922,19 @@ mod tests {
         assert!((joint.x - still.x - wind.x * (47. / NEUTRON_LOGIC_FPS)).abs() < 0.001);
         assert!(joint.y > still.y + 4.);
         assert_eq!(middle.cap.center.y, 0.);
-        assert!(middle.immersion(&group, joint, &open) > 0.95);
-        assert_eq!(middle.immersion(&group, joint, &|_, _| 0.), 0.);
-        assert_eq!(middle.immersion(&group, joint + Vec3::Z * 110., &open), 0.);
-        assert_eq!(middle.immersion(&group, joint - Vec3::X * 180., &open), 0.);
+        let mut neighbors = Vec::new();
+        middle.neighbors(&group, &open, &mut neighbors);
+        assert!(immersion(&neighbors, joint) > 0.95);
+        assert_eq!(immersion(&neighbors, joint + Vec3::Z * 110.), 0.);
+        assert_eq!(immersion(&neighbors, joint - Vec3::X * 180.), 0.);
+        let calls = std::cell::Cell::new(0);
+        middle.neighbors(&group, &|from, to| {
+            assert!(from.z > 70. && to.z > 70.);
+            calls.set(calls.get() + 1);
+            0.
+        }, &mut neighbors);
+        assert_eq!(calls.get(), 2);
+        assert_eq!(immersion(&neighbors, joint), 0.);
         let mut cloud = Cloud { air: Some(&air), ..Default::default() };
         cloud.add(&group[0], &group, wind, false,
             &|_| (0., PickupSurface::Ground(Default::default())), &open);
