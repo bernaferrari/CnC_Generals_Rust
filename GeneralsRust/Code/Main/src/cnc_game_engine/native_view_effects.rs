@@ -632,12 +632,11 @@ impl NativeViewEffects for NativeRendererViewEffects<'_> {
         module_tag: &str,
         has_transition: bool,
     ) -> bool {
-        self.drawables
-            .binding_key(self.host_epoch, identity.object_id())
-            .is_some_and(|key| {
-                self.poses.validate_object_retirement(identity, key).is_ok()
-                    && self.drawables.skips_host_state_particles(key, module_tag, has_transition)
-            })
+        // This is a read of the current actor binding. Module retirement
+        // checks walk every installed pose and belong to teardown only.
+        self.current_drawable_binding(identity).is_some_and(|key| {
+            self.drawables.skips_host_state_particles(key, module_tag, has_transition)
+        })
     }
 
     fn update_drawable_supply_status(

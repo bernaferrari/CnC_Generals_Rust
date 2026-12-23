@@ -316,7 +316,14 @@ impl GameClient {
     where
         I: IntoIterator<Item = PresentationDrawableSync>,
     {
-        self.sync_presentation_drawables_with_content_inner(entries, sync_ms, None, None, observe)
+        self.sync_presentation_drawables_with_content_inner(
+            entries,
+            sync_ms,
+            None,
+            None,
+            &[],
+            observe,
+        )
     }
 
     /// Exact authored admission. The same mutable content owner crosses loading-worker handoff.
@@ -336,6 +343,31 @@ impl GameClient {
             sync_ms,
             Some(content),
             Some(policy),
+            &[],
+            observe,
+        )
+    }
+
+    /// Unmodified associations remain in the live set. The caller has
+    /// checked their full binding keys since the last client publication.
+    pub fn sync_presentation_delta<I>(
+        &mut self,
+        entries: I,
+        retained: &[PresentationDirectDrawableBindingKey],
+        sync_ms: u32,
+        content: &mut game_engine::common::thing::module_factory::ModuleFactory,
+        policy: ReceivingDrawablePolicy,
+        observe: impl FnMut(PresentationDrawableMutation<'_>),
+    ) -> GameClientResult<(usize, usize, usize)>
+    where
+        I: IntoIterator<Item = PresentationDrawableSync>,
+    {
+        self.sync_presentation_drawables_with_content_inner(
+            entries,
+            sync_ms,
+            Some(content),
+            Some(policy),
+            retained,
             observe,
         )
     }
@@ -391,6 +423,7 @@ impl GameClient {
         sync_ms: u32,
         mut content: Option<&mut game_engine::common::thing::module_factory::ModuleFactory>,
         policy: Option<ReceivingDrawablePolicy>,
+        retained: &[PresentationDirectDrawableBindingKey],
         mut observe: impl FnMut(PresentationDrawableMutation<'_>),
     ) -> GameClientResult<(usize, usize, usize)>
     where
@@ -403,9 +436,10 @@ impl GameClient {
         let entries = entries.into_iter();
         let mut live_bindings =
             game_engine::common::fast_hash::FxHashSet::with_capacity_and_hasher(
-                entries.size_hint().0,
+                entries.size_hint().0 + retained.len(),
                 Default::default(),
             );
+        live_bindings.extend(retained.iter().map(|key| (key.host_epoch, key.object_id)));
         let policy_tod = policy.and_then(|policy| policy.time_of_day);
 
         for e in entries {

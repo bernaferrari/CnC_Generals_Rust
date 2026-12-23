@@ -337,6 +337,86 @@ mod common_target_parity {
     }
 
     #[test]
+    fn resting_infantry_keep_watch_and_wake_on_orders_and_impact() {
+        let mut world = GameLogic::new();
+        let mut template = ThingTemplate::new("Sentry");
+        template
+            .add_kind_of(KindOf::Infantry)
+            .add_kind_of(KindOf::Attackable)
+            .set_health(100.);
+        template.set_authored_ai_update_interface(Some(true));
+        let id = ObjectId(2710);
+        let mut sentry = Object::new(template, id, Team::USA);
+        sentry.pathfind_layer = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
+        sentry.set_position(glam::Vec3::ZERO);
+        crate::fixture_content::arm_with_stats(
+            &mut sentry,
+            Weapon {
+                range: 120.,
+                can_target_ground: true,
+                damage: 5.,
+                ..Default::default()
+            },
+        );
+        sentry.auto_acquire_idle_bits =
+            game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE;
+        sentry.set_auto_acquire_when_idle(true);
+        sentry.mood_attack_check_rate = 30;
+        world.objects.insert(id, sentry);
+        world.settle_ground_units();
+        assert!(
+            !world.objects.is_resting(&id),
+            "idle entry still owes a mood reset"
+        );
+        world.apply_pending_idle_mood_reset(id);
+        world.objects.schedule_mood_scan(id, 31);
+        world.settle_ground_units();
+        assert!(world.objects.is_resting(&id));
+        world.frame = 30;
+        world.tick_mood_auto_acquire_for_test(&[id]);
+        assert_eq!(world.objects[&id].next_mood_check_time, 31);
+        world.frame = 31;
+        world.tick_mood_auto_acquire_for_test(&[id]);
+        assert_eq!(world.objects[&id].next_mood_check_time, 61);
+        assert!(
+            world.objects.is_resting(&id),
+            "scheduling a scan is not movement"
+        );
+
+        world.host_object_mut(id).unwrap().status.selected = true;
+        assert!(!world.objects.is_resting(&id));
+        world.settle_ground_units();
+        assert!(!world.objects.is_resting(&id));
+        world.host_object_mut(id).unwrap().status.selected = false;
+        world.settle_ground_units();
+        assert!(world.objects.is_resting(&id));
+        world
+            .host_object_mut(id)
+            .unwrap()
+            .authored_special_power_timers
+            .insert(1, (2., 0));
+        world.settle_ground_units();
+        assert!(!world.objects.is_resting(&id), "active timer must continue");
+        world
+            .host_object_mut(id)
+            .unwrap()
+            .authored_special_power_timers
+            .insert(1, (2., 1));
+        world.settle_ground_units();
+        assert!(
+            world.objects.is_resting(&id),
+            "paused timer can wait for a write"
+        );
+        world
+            .host_object_mut(id)
+            .unwrap()
+            .apply_physics_force(glam::Vec3::X, 31);
+        assert!(!world.objects.is_resting(&id));
+        world.settle_ground_units();
+        assert!(!world.objects.is_resting(&id));
+    }
+
+    #[test]
     fn find_closest_enemy_rejects_opposite_off_map() {
         use crate::game_logic::find_enemy_flags;
         let mut logic = GameLogic::new();

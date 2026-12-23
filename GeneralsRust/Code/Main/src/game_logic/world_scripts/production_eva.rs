@@ -1294,7 +1294,7 @@ impl GameLogic {
         let ac_mask = 1u128 << actively_constructing_model_bit();
         // Mutate qualifying workers / producers / bit-carriers in place without
         // allocating a temporary ID Vec or re-looking up each Object.
-        self.objects.for_each_registered_mut(|obj| {
+        self.objects.for_each_awake_mut(|_, obj| {
             if !obj.is_alive() {
                 return;
             }

@@ -139,7 +139,7 @@ impl GameLogic {
         let dt = 1.0 / 30.0;
         let live: Vec<ObjectId> = self
             .objects
-            .registered()
+            .awake()
             .filter(|(_, o)| o.countermeasure_flare)
             .map(|(id, _)| *id)
             .collect();

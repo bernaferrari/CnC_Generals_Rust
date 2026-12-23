@@ -75,6 +75,8 @@ pub struct PartitionManager {
     /// on insert, remove, neighbor walk, radius query, and sweep. An empty vec
     /// is exactly an unoccupied cell; `occupied_dense_cells` tracks non-empty.
     dense_cells: Vec<Vec<CellOccupant>>,
+    /// Invalidates per-pass classifications when new peers enter a cell.
+    pub(super) cell_admissions: u64,
     /// Occupied cell count within `dense_cells`, maintained on 0↔1 transitions
     /// so `cell_count` stays exact and O(1).
     occupied_dense_cells: usize,
@@ -136,6 +138,7 @@ impl PartitionManager {
             terrain_high: Vec::new(),
             revealed_players: FxHashSet::default(),
             dense_cells: Vec::new(),
+            cell_admissions: 0,
             occupied_dense_cells: 0,
             overflow_cells: FxHashMap::default(),
             pending_cell_updates: PendingCells::default(),
@@ -322,6 +325,7 @@ impl PartitionManager {
 
     #[inline(always)]
     fn push_cell_occupant(&mut self, key: (i32, i32), occupant: CellOccupant) {
+        self.cell_admissions = self.cell_admissions.wrapping_add(1);
         if let Some(slot) = self.dense_slot(key.0, key.1) {
             let list = &mut self.dense_cells[slot];
             if list.is_empty() {
@@ -405,14 +409,20 @@ impl PartitionManager {
     // the scalar expression's operation order and NaN fallthrough. Pending
     // motion can bring a rejected row back into reach before the COI pass.
     #[inline]
-    fn visit_reachable<'a>(
+    fn visit_reachable<'a, const REVERSE: bool>(
         &'a self, rows: &'a [CellOccupant], center: glam::Vec3, radius: f32,
         visit: &mut impl FnMut(&'a CellOccupant),
     ) {
         use glam::Vec4;
         let (groups, tail) = rows.as_chunks::<4>();
         let pending = !self.pending_cell_updates.is_empty();
-        for group @ [a, b, c, d] in groups {
+        if REVERSE {
+            for row in self.reachable_rows(tail, center, radius).rev() {
+                visit(row);
+            }
+        }
+        for i in 0..groups.len() {
+            let group @ [a, b, c, d] = &groups[if REVERSE { groups.len() - 1 - i } else { i }];
             let dx = Vec4::splat(center.x) - Vec4::new(a.x, b.x, c.x, d.x);
             let dz = Vec4::splat(center.z) - Vec4::new(a.z, b.z, c.z, d.z);
             let reach = Vec4::splat(radius)
@@ -430,22 +440,29 @@ impl PartitionManager {
                 }
             }
             while live != 0 {
-                visit(&group[live.trailing_zeros() as usize]);
-                live &= live - 1;
+                let lane = if REVERSE { 31 - live.leading_zeros() } else { live.trailing_zeros() };
+                visit(&group[lane as usize]);
+                live ^= 1 << lane;
             }
         }
-        for row in self.reachable_rows(tail, center, radius) {
-            visit(row);
+        if !REVERSE {
+            for row in self.reachable_rows(tail, center, radius) {
+                visit(row);
+            }
         }
     }
 
     pub(super) fn visit_swept_contacts(
         &self, from: glam::Vec3, to: glam::Vec3, padding: f32,
-        center: glam::Vec3, radius: f32, mut visit: impl FnMut(&CellOccupant),
+        center: glam::Vec3, radius: f32,
+        mut skip: impl FnMut(i32, i32, &[CellOccupant]) -> bool,
+        mut visit: impl FnMut(&CellOccupant),
     ) {
         self.for_each_swept_segment_cell(from, to, padding, |cx, cz| {
-            if let Some(rows) = self.cell_slice(cx, cz) {
-                self.visit_reachable(rows, center, radius, &mut visit);
+            if let Some(rows) = self.cell_slice(cx, cz)
+                && !skip(cx, cz, rows)
+            {
+                self.visit_reachable::<false>(rows, center, radius, &mut visit);
             }
         });
     }
@@ -1819,8 +1836,11 @@ mod tests {
                     let center = glam::Vec3::new(4., 1., 3.);
                     let expected = pm.reachable_rows(&rows[..count], center, radius).map(|r| r.id);
                     let mut actual = Vec::new();
-                    pm.visit_reachable(&rows[..count], center, radius, &mut |r| actual.push(r.id));
-                    assert!(expected.eq(actual));
+                    pm.visit_reachable::<false>(&rows[..count], center, radius, &mut |r| actual.push(r.id));
+                    assert!(expected.eq(actual.iter().copied()));
+                    let mut reverse = Vec::new();
+                    pm.visit_reachable::<true>(&rows[..count], center, radius, &mut |r| reverse.push(r.id));
+                    assert!(actual.into_iter().rev().eq(reverse));
                 }
             }
         }

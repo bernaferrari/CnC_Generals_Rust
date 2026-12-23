@@ -47,7 +47,7 @@ impl GameLogic {
         // Single direct-slab pass combining timer, radar-extend, door,
         // construction-clear, and ACTIVELY_CONSTRUCTING model-condition updates
         // without 189 `get_mut` lookups or a second full-roster scan.
-        self.objects.for_each_registered_entry_mut(|id, obj| {
+        self.objects.for_each_awake_mut(|id, obj| {
             let (legacy_ready, ready_modules) = obj.tick_timers_with_ready_modules(
                 dt,
                 &mut crate::game_logic::ObjectAudio::queue(events),

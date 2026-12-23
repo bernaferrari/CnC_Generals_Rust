@@ -149,7 +149,9 @@ impl GameLogic {
 
     /// C++ `TheInGameUI->deselectDrawable` for one host object.
     pub fn deselect_drawable(&mut self, id: ObjectId) {
-        if let Some(obj) = self.objects.get_mut(&id) {
+        if self.objects.get(&id).is_some_and(|o| o.status.selected)
+            && let Some(obj) = self.objects.get_mut(&id)
+        {
             obj.deselect();
         }
         self.admit_local_drawable_deselected(id);

@@ -7,7 +7,7 @@ impl GameLogic {
         let frame = self.frame;
         let ids: Vec<ObjectId> = self
             .objects
-            .registered()
+            .awake()
             .filter(|(_, o)| o.deploy_style.is_some())
             .map(|(id, _)| *id)
             .collect();

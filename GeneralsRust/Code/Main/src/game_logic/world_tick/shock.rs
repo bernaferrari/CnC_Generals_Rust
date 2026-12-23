@@ -125,7 +125,7 @@ impl GameLogic {
                 self.physics_ground_cache_terrain_gen = terrain_gen;
             }
             let mut ground_cache = std::mem::take(&mut self.physics_ground_cache);
-            for (id, o) in self.objects.registered() {
+            for (id, o) in self.objects.awake() {
                 // Collect even stationary and scripted containers before
                 // motion filtering, in the original registration order.
                 if !o.contained_unit_ids().is_empty() {
@@ -259,7 +259,7 @@ impl GameLogic {
         let frame = self.frame;
         let locomotors = self.locomotor_definitions.receiving();
         let events = &mut self.queued_audio_events;
-        self.objects.for_each_registered_entry_mut(|id, object| {
+        self.objects.for_each_awake_mut(|id, object| {
             if object.shock.stun_frames > 0 || object.bounce_audio_pending > 0 {
                 any_stun_or_bounce = true;
             }
@@ -382,7 +382,7 @@ impl GameLogic {
         seen.clear();
         while let Some(dirty) = self.partition_manager.take_next_receiving_dirty() {
             let id = ObjectId(dirty.object_id);
-            let object = self.objects.get_mut(&id).expect(
+            let object = self.objects.get(&id).expect(
                 "attached partition dirty Object remains installed until physical retirement",
             );
             assert!(
@@ -398,6 +398,7 @@ impl GameLogic {
                     .partition_manager
                     .scalar_cell_observation(id.0, position.x, position.z);
                 if changed {
+                    let object = self.objects.get_mut(&id).expect("partition actor");
                     object.handle_partition_cell_maintenance_with_partition_owner(
                         &mut self.partition_manager,
                     );
@@ -491,6 +492,9 @@ impl GameLogic {
                     continue;
                 }
             }
+            if self.objects.is_resting(&a_id) && self.objects.is_resting(&b_id) {
+                continue;
+            }
             if a.status.no_collisions || b.status.no_collisions {
                 continue;
             }
@@ -568,7 +572,7 @@ impl GameLogic {
         // non-mobile live stun recipient cannot also be a physics wreck.
         let enclosing_hidden = enclosing_hidden_rider_ids(self.objects.read());
         let has_enclosing_hidden = !enclosing_hidden.is_empty();
-        self.objects.for_each_registered_entry_mut(|id, object| {
+        self.objects.for_each_awake_mut(|id, object| {
             let wreck = object.status.destroyed || !object.is_alive();
             if !wreck
                 && object.is_kind_of(KindOf::Immobile)

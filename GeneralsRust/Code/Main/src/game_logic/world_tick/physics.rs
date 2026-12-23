@@ -91,7 +91,12 @@ impl GameLogic {
                 .wrapping_mul(0x9e37_79b9_7f4a_7c15)
                 ^ t.height_map().revision()
         });
-        self.objects.for_each_registered_mut(|object| {
+        let surface = (water_rev, self.pathfinding_system.grid.terrain_gen as u64);
+        if self.rest_surface != Some(surface) {
+            self.objects.wake_all();
+            self.rest_surface = Some(surface);
+        }
+        self.objects.for_each_awake_mut(|_, object| {
             let pos = object.get_position();
             let key = (pos.x.to_bits(), pos.z.to_bits(), water_rev);
             if object.last_surface_sample == Some(key) {
@@ -316,27 +321,41 @@ impl GameLogic {
 
         let is_ally = self.crush_relationship_is_allies(a_id, b_id);
         let other_sees_us_as_ally = self.crush_relationship_is_allies(b_id, a_id);
-        // C++ ToppleUpdate::onCollide residual: crusher_level > 1 topples trees/props.
-        if self.try_topple_on_collide_with_effects(a_id, b_id, presentation_effects)?
-            || self.try_topple_on_collide_with_effects(b_id, a_id, presentation_effects)?
+        // Both directions reject a zero-level crusher before doing any
+        // work. In particular this avoids borrowing the whole pair again
+        // for each direction in an infantry formation. Collide modules
+        // above can change ownership or equipment, so sample after them.
+        if self
+            .objects
+            .get(&a_id)
+            .is_some_and(|o| o.crusher_level != 0)
+            || self
+                .objects
+                .get(&b_id)
+                .is_some_and(|o| o.crusher_level != 0)
         {
-            if let Some(a) = self.objects.get_mut(&a_id) {
-                a.collision_interaction.last_collidee = Some(b_id);
+            // C++ ToppleUpdate::onCollide residual: crusher_level > 1 topples trees/props.
+            if self.try_topple_on_collide_with_effects(a_id, b_id, presentation_effects)?
+                || self.try_topple_on_collide_with_effects(b_id, a_id, presentation_effects)?
+            {
+                if let Some(a) = self.objects.get_mut(&a_id) {
+                    a.collision_interaction.last_collidee = Some(b_id);
+                }
+                return Ok(true);
             }
-            return Ok(true);
-        }
-        // Overlap crush (may handle the pair).
-        if self.apply_overlap_crush_check_with_effects(
-            a_id,
-            b_id,
-            is_ally,
-            other_sees_us_as_ally,
-            presentation_effects,
-        )? {
-            if let Some(a) = self.objects.get_mut(&a_id) {
-                a.collision_interaction.last_collidee = Some(b_id);
+            // Overlap crush (may handle the pair).
+            if self.apply_overlap_crush_check_with_effects(
+                a_id,
+                b_id,
+                is_ally,
+                other_sees_us_as_ally,
+                presentation_effects,
+            )? {
+                if let Some(a) = self.objects.get_mut(&a_id) {
+                    a.collision_interaction.last_collidee = Some(b_id);
+                }
+                return Ok(true);
             }
-            return Ok(true);
         }
         // Immobile bounce path.
         // C++ PhysicsUpdate.cpp:1255-1264: living AI calls processCollision;
@@ -386,25 +405,29 @@ impl GameLogic {
         }
         // Mobile-mobile: AI processCollision residual (usually no bounce force).
         let frame = self.frame;
-        let Some(obstacle_geometry) = self.with_host_collision_pair(a_id, b_id, |a, b| {
-            a.ai_process_collision(b, frame, is_ally, other_sees_us_as_ally)
-                .then(|| {
-                    // Yield commands can move other actors after this observation.
-                    ObstacleSnapshot::of(b)
-                })
-        }) else {
+        let Some((obstacle_geometry, req_away, pending)) =
+            self.with_host_collision_pair(a_id, b_id, |a, b| {
+                let snapshot = a
+                    .ai_process_collision(b, frame, is_ally, other_sees_us_as_ally)
+                    .then(|| ObstacleSnapshot::of(b));
+                a.collision_interaction.last_collidee = Some(b_id);
+                if a.is_blocked {
+                    a.apply_blocked_speed_cap();
+                }
+                let away = a.movement_yield.request_other_move_away.take();
+                let pending = away.is_some()
+                    || a.movement_yield.request_self_yield_from.is_some()
+                    || a.movement_yield.unstack_partner.is_some();
+                (snapshot, away, pending)
+            })
+        else {
             return Ok(false);
         };
-        let req_away = {
-            let Some(a) = self.objects.get_mut(&a_id) else {
-                return Ok(false);
-            };
-            a.collision_interaction.last_collidee = Some(b_id);
-            if a.is_blocked {
-                a.apply_blocked_speed_cap();
-            }
-            a.movement_yield.request_other_move_away.take()
-        };
+        // Only reacquire actors after callbacks that can change their pose
+        // or yield state. The common blocking-only case is already complete.
+        if !pending && (separated || obstacle_geometry.is_none()) {
+            return Ok(true);
+        }
         if let Some(other_id) = req_away {
             let already_yielding = if let Some(other) = self.objects.get_mut(&other_id) {
                 if other.movement_yield.move_away_frames > 0

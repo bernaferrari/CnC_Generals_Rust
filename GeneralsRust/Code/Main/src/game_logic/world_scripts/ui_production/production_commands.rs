@@ -287,6 +287,15 @@ impl GameLogic {
     /// MaxSimultaneous uses the authored Object INI cap (or SW restriction),
     /// counted by equivalent template / shared link key.
     pub fn can_make_unit(&self, producer_id: ObjectId, template_name: &str) -> u32 {
+        self.quote_unit(producer_id, template_name, None)
+    }
+
+    pub(crate) fn quote_unit(
+        &self,
+        producer_id: ObjectId,
+        template_name: &str,
+        batch: Option<&crate::game_logic::thing::ProductionCounts<'_>>,
+    ) -> u32 {
         use crate::game_logic::host_production_buildable_command_residual::{
             CANMAKE_OK, can_make_type_from_checks_residual,
         };
@@ -310,7 +319,7 @@ impl GameLogic {
             // Player::canBuild + BuildAssistant::canMakeUnit (prereq / money /
             // maxed). There is no ProductionUpdate queue or parking place.
             if producer.is_kind_of(KindOf::Dozer) || producer.is_kind_of(KindOf::Worker) {
-                return self.can_make_dozer_construct(producer_id, template_name);
+                return self.can_make_dozer_construct(producer_id, template_name, batch);
             }
             return crate::game_logic::host_production_buildable_command_residual::CANMAKE_FACTORY_IS_DISABLED;
         };
@@ -356,7 +365,7 @@ impl GameLogic {
         };
         let has_prereq = match owner_player_id {
             Some(player_id) => {
-                self.player_satisfies_build_prerequisites(player_id, template_name)
+                self.leftover_prereqs_satisfied(template_name, Some(player_id), None, batch)
                     && self.can_start_superweapon_building_for_player(player_id, template_name)
             }
             None => {
@@ -440,7 +449,12 @@ impl GameLogic {
     /// C++ ControlBarCommand.cpp:1112-1150 GUI_COMMAND_DOZER_CONSTRUCT.
     /// Prereq / money / maxed plus `isTaskPending(DOZER_TASK_BUILD)` busy gate.
     /// No factory queue or parking place.
-    fn can_make_dozer_construct(&self, producer_id: ObjectId, template_name: &str) -> u32 {
+    fn can_make_dozer_construct(
+        &self,
+        producer_id: ObjectId,
+        template_name: &str,
+        batch: Option<&crate::game_logic::thing::ProductionCounts<'_>>,
+    ) -> u32 {
         use crate::game_logic::host_production_buildable_command_residual::{
             CANMAKE_FACTORY_IS_DISABLED, CANMAKE_NO_PREREQ, can_make_type_from_checks_residual,
             command_set_allows_unit,
@@ -470,7 +484,7 @@ impl GameLogic {
             producer.is_disabled() || producer.dozer_tasks.requests[0].target.is_some();
         let has_prereq = match owner_player_id {
             Some(player_id) => {
-                self.player_satisfies_build_prerequisites(player_id, template_name)
+                self.leftover_prereqs_satisfied(template_name, Some(player_id), None, batch)
                     && self.can_start_superweapon_building_for_player(player_id, template_name)
             }
             None => {

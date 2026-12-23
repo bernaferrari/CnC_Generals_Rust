@@ -302,7 +302,7 @@ fn host_victory_projection(
     // Single pass directly over live objects: avoids allocating a 189-element
     // `Vec<VictoryObjectView>`, avoids constructing 189 `KindOfSet`s, and
     // short-circuits once every playable player's census is complete.
-    for obj in objects.registered_values() {
+    for (obj, _) in objects.census() {
         if incomplete_count == 0 {
             break;
         }

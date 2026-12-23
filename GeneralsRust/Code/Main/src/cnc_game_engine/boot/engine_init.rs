@@ -964,6 +964,8 @@ impl CnCGameEngine {
             crash_breakup: Default::default(),
             presentation_defer: PresentationDefer::default(),
             host_direct_visual_world_epoch: 1,
+            #[cfg(feature = "game_client")]
+            settled_drawables: Default::default(),
             #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
             save_capture: Default::default(),
             rejected_native_worlds: Default::default(),

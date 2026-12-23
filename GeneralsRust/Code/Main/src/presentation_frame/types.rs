@@ -264,7 +264,6 @@ impl RenderableObject {
         Self { data: old.data.clone(), status_tint: [0.0; 3] }
     }
 
-    #[cfg(test)]
     pub(crate) fn shares_payload_with(&self, other: &Self) -> bool {
         std::sync::Arc::ptr_eq(&self.data, &other.data)
     }

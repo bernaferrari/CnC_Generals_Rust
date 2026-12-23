@@ -232,7 +232,13 @@ impl GameLogic {
         let pose_frame = self.frame;
         let enhanced = self.motion_rules.enhanced();
         self.refresh_movement_routes(object_ids);
-        travel_pass.lanes = super::street_traffic::TrafficFrame::capture(self);
+        // A parked soldier still blocks an approaching mover. Build the
+        // complete obstacle list only when some mover can consult it.
+        if object_ids.iter().any(|id| self.objects.get(id).is_some_and(|o| {
+            super::street_traffic::steering_role(o).is_some()
+        })) {
+            travel_pass.lanes = super::street_traffic::TrafficFrame::capture(self);
+        }
 
         let order = super::motion_sweep::TravelPass::traffic_order(self, object_ids, |id| *id);
         for &id in order {
@@ -1029,7 +1035,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let mut evac_now: Vec<(ObjectId, bool, bool)> = Vec::new();
-        for (id, obj) in self.objects.registered() {
+        for (id, obj) in self.objects.awake() {
             let transport = obj.transport_movement();
             if !transport.pending_evacuate {
                 continue;

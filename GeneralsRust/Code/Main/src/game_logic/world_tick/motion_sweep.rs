@@ -127,11 +127,51 @@ impl TravelStep {
 #[derive(Default)]
 pub(super) struct TravelPass {
     pub(super) lanes: super::street_traffic::TrafficFrame,
+    walker_cells: WalkerCells,
     bands: std::collections::BTreeMap<i32, Vec<SegmentBounds>>,
     segments: Vec<Segment>,
     // Only vehicles need the additional turret hulls.
     vehicles: Vec<TrafficShape>,
     widest: f32,
+}
+
+/// A walking-speed sweep cannot hit another walker under TravelRules.
+/// Classify crowded cells once per pass. Removing a row preserves the
+/// all-walker property, adding one invalidates it. Mixed cells and fast
+/// movement always take the complete sweep, including pending cell moves.
+#[derive(Default)]
+struct WalkerCells {
+    generation: u64,
+    clear: game_engine::common::fast_hash::FxHashSet<(i32, i32)>,
+}
+
+impl WalkerCells {
+    fn walkers_only(
+        &mut self,
+        world: &GameLogic,
+        key: (i32, i32),
+        rows: &[crate::game_logic::partition_manager::CellOccupant],
+    ) -> bool {
+        if rows.len() < 4 {
+            return false;
+        }
+        if self.generation != world.partition_manager.cell_admissions {
+            self.clear.clear();
+            self.generation = world.partition_manager.cell_admissions;
+        }
+        if self.clear.contains(&key) {
+            return true;
+        }
+        if rows.iter().all(|row| world.objects.get(&ObjectId(row.id)).is_some_and(|peer| {
+            GroundRole::of(peer) == Some(GroundRole::Walker)
+                && !peer.is_kind_of(KindOf::Structure)
+                && !peer.is_kind_of(KindOf::Hulk)
+        })) {
+            self.clear.insert(key);
+            return true;
+        }
+        false
+    }
 }
 
 // Keep the broad phase contiguous. Most of a crowded column is out of
@@ -197,7 +237,13 @@ impl TravelPass {
     fn advance(&mut self, world: &GameLogic, o: &Object, to: Vec3, velocity: Vec3) -> TravelStep {
         let mut step = world
             .divert_flight(o, to, velocity)
-            .unwrap_or_else(|| world.sweep_travel(o, to, velocity));
+            .unwrap_or_else(|| {
+                if world.sweeps_actor(o) {
+                    world.sweep_geometry_in_pass(o, to, velocity, world.flight_owner(o), Some(&mut self.walker_cells))
+                } else {
+                    TravelStep::free(to, velocity)
+                }
+            });
         let end = step.end;
         let start = o.get_position();
         // Classic movers never see each other's segments (C++ resolves
@@ -541,6 +587,17 @@ impl GameLogic {
         velocity: Vec3,
         owner: Option<ObjectId>,
     ) -> TravelStep {
+        self.sweep_geometry_in_pass(o, to, velocity, owner, None)
+    }
+
+    fn sweep_geometry_in_pass(
+        &self,
+        o: &Object,
+        to: Vec3,
+        velocity: Vec3,
+        owner: Option<ObjectId>,
+        cells: Option<&mut WalkerCells>,
+    ) -> TravelStep {
         let from = o.get_position();
         let travel = to - from;
         if !travel.is_finite() || travel == Vec3::ZERO {
@@ -608,7 +665,10 @@ impl GameLogic {
         // visit O(length) cells instead of O(length^2).
         let capsule_radius = size + margin;
         let partition = &self.partition_manager;
-        partition.visit_swept_contacts(from, to, capsule_radius, bounds.position, bounds.radius, |occupant| {
+        let mut cells = cells.filter(|_| !fast && ground == Some(GroundRole::Walker));
+        partition.visit_swept_contacts(from, to, capsule_radius, bounds.position, bounds.radius,
+            |x, z, rows| cells.as_mut().is_some_and(|cells| cells.walkers_only(self, (x, z), rows)),
+            |occupant| {
             let id = occupant.id;
             if seen[id as usize & 63].replace(id) == Some(id) {
                 return;

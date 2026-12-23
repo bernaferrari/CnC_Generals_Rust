@@ -678,6 +678,7 @@ impl GameLogic {
             weather_state: RuntimeWeatherState::default(),
             recurring_updates: generals_sim::recurring::RecurringUpdates::new(),
             frame_object_ids: Vec::new(),
+            rest_surface: None,
             install_multiplayer_scripts: false,
         };
         instance.refresh_pathfinding_ai_definitions();

@@ -84,6 +84,8 @@ const DENSE_ID_LIMIT: usize = 8192;
 #[derive(Debug, Default)]
 struct ActivityBlock {
     registered: u64,
+    resting: u64,
+    mixed: bool,
     touched: u64,
     union: u64,
 }
@@ -103,6 +105,7 @@ impl Activity {
         let bit = 1 << (slot % 64);
         let block = &mut self.blocks[slot / 64];
         block.registered |= bit;
+        block.resting &= !bit;
         block.touched |= bit;
     }
 
@@ -110,13 +113,16 @@ impl Activity {
     fn touch(&mut self, slot: usize) {
         // Unfinished constructors can be loaned before registration.
         if let Some(block) = self.blocks.get_mut(slot / 64) {
-            block.touched |= 1 << (slot % 64);
+            let bit = 1 << (slot % 64);
+            block.resting &= !bit;
+            block.touched |= bit;
         }
     }
 
     fn touch_all(&mut self) {
         for block in &mut self.blocks {
             block.touched = block.registered;
+            block.resting = 0;
         }
     }
 
@@ -124,11 +130,17 @@ impl Activity {
         if let Some(block) = self.blocks.get_mut(slot / 64) {
             let bit = 1 << (slot % 64);
             block.registered &= !bit;
+            block.resting &= !bit;
             block.touched |= bit;
             if let Some(mask) = self.masks.get_mut(slot) {
                 *mask = 0;
             }
         }
+    }
+
+    #[inline]
+    fn resting(&self, slot: usize) -> bool {
+        self.blocks[slot / 64].resting & (1 << (slot % 64)) != 0
     }
 
     #[inline]
@@ -428,6 +440,111 @@ impl<T: RosterEntry> ObjectRoster<T> {
                 panic!("registered Object exists");
             };
             visit(*id, object.as_mut());
+        }
+    }
+
+    /// At a completed step, only reconsider active rows. A mutable loan,
+    /// removal or replacement always invalidates the previous rest decision.
+    pub fn settle(&mut self, mut can_rest: impl FnMut(&T) -> bool, same: impl Fn(&T, &T) -> bool) {
+        for (i, block) in self.activity.blocks.iter_mut().enumerate() {
+            let mut active = block.registered & !block.resting;
+            while active != 0 {
+                let lane = active.trailing_zeros() as usize;
+                active &= active - 1;
+                let (_, object) = self.slots[i * 64 + lane].as_ref().expect("registered row");
+                if can_rest(object) {
+                    // Remove/wake only takes subsets, so a uniform block
+                    // stays uniform until another lane joins it.
+                    if block.resting == 0 {
+                        block.mixed = false;
+                    } else if !block.mixed {
+                        let first = i * 64 + block.resting.trailing_zeros() as usize;
+                        block.mixed = !same(self.slots[first].as_ref().unwrap().1.as_ref(), object);
+                    }
+                    block.resting |= 1 << lane;
+                }
+            }
+        }
+    }
+
+    #[inline]
+    pub fn is_resting(&self, id: &ObjectId) -> bool {
+        self.slot_for_id(id).is_some_and(|slot| {
+            self.activity
+                .blocks
+                .get(slot / 64)
+                .is_some_and(|b| b.resting & (1 << (slot % 64)) != 0)
+        })
+    }
+
+    /// Schedule-only changes (e.g. the next target scan deadline) cannot
+    /// change a body's rest state or its presentation. Keep the mutable
+    /// access bounded so it cannot overlap a gameplay callback.
+    pub fn update_clock(&mut self, id: &ObjectId, update: impl FnOnce(&mut T)) {
+        let resting = self.is_resting(id);
+        if let Some(obj) = self.get_mut(id) {
+            update(obj);
+            if resting {
+                let slot = self.slot_for_id(id).expect("clock owner remains installed");
+                self.activity.blocks[slot / 64].resting |= 1 << (slot % 64);
+            }
+        }
+    }
+
+    pub fn wake_all(&mut self) {
+        for block in &mut self.activity.blocks {
+            block.resting = 0;
+        }
+    }
+
+    /// Order-independent queries over the equivalence relation supplied to
+    /// settle. Each live row contributes once. Active rows are always distinct.
+    pub fn census(&self) -> impl Iterator<Item = (&T, u32)> {
+        self.activity
+            .blocks
+            .iter()
+            .enumerate()
+            .flat_map(move |(i, block)| {
+                let mut group = if block.mixed { 0 } else { block.resting };
+                let mut singles = block.registered & !group;
+                std::iter::from_fn(move || {
+                    let (lane, count) = if group != 0 {
+                        let bits = std::mem::take(&mut group);
+                        (bits.trailing_zeros(), bits.count_ones())
+                    } else if singles != 0 {
+                        let lane = singles.trailing_zeros();
+                        singles &= singles - 1;
+                        (lane, 1)
+                    } else {
+                        return None;
+                    };
+                    let (_, row) = self.slots[64 * i + lane as usize]
+                        .as_ref()
+                        .expect("registered row");
+                    Some((row.as_ref(), count))
+                })
+            })
+    }
+
+    pub fn awake(&self) -> impl Iterator<Item = (&ObjectId, &T)> {
+        self.registration_slots.iter().filter_map(|&slot| {
+            if self.activity.resting(slot) {
+                return None;
+            }
+            let (id, obj) = self.slots[slot].as_ref().expect("registered row");
+            Some((id, obj.as_ref()))
+        })
+    }
+
+    pub fn for_each_awake_mut(&mut self, mut visit: impl FnMut(ObjectId, &mut T)) {
+        self.mark_objects_mutably_accessed();
+        for &slot in &self.registration_slots {
+            if self.activity.resting(slot) {
+                continue;
+            }
+            self.activity.touch(slot);
+            let (id, obj) = self.slots[slot].as_mut().expect("registered row");
+            visit(*id, obj.as_mut());
         }
     }
 
@@ -1206,6 +1323,48 @@ mod tests {
                 token: &self.token,
             }
         }
+    }
+
+    #[test]
+    fn resting_rows_keep_identity_and_order_and_wake_on_any_write() {
+        let mut store = ObjectRoster::new();
+        for i in 1..=130 {
+            store.admit(ObjectId(i), Entry::new(ObjectId(i)));
+        }
+        store.settle(|_| true, |_, _| true);
+        assert_eq!(store.awake().count(), 0);
+        assert_eq!(store.census().count(), 3);
+        assert_eq!(store.census().map(|(_, n)| n).sum::<u32>(), 130);
+        assert_eq!(store.registered().count(), 130);
+        assert_eq!(store.in_id_order().len(), 130);
+        assert!(store.lookup(&ObjectId(1)).is_some());
+        assert!(store.is_resting(&ObjectId(1)));
+        store.for_each_awake_mut(|_, _| panic!("resting actor updated"));
+        let [Some(a), Some(b)] = store.get_disjoint_mut([&ObjectId(65), &ObjectId(1)]) else {
+            panic!("two live actors");
+        };
+        a.hits = 1;
+        b.hits = 4;
+        store[&ObjectId(128)].hits = 2;
+        store.remove_owned(&ObjectId(9));
+        store.admit(ObjectId(9001), Entry::new(ObjectId(9001)));
+        assert_eq!(
+            store.awake().map(|(id, _)| id.0).collect::<Vec<_>>(),
+            [9001, 128, 65, 1]
+        );
+        assert_eq!(store.active_mask(), 7);
+        store.settle(|obj| obj.hits == 0, |_, _| true);
+        assert_eq!(store.awake().count(), 3);
+        store.settle(|_| true, |a, b| a.hits == b.hits);
+        assert_eq!(
+            store.census().map(|(o, n)| o.hits as u32 * n).sum::<u32>(),
+            7
+        );
+        store.wake_all();
+        assert_eq!(store.awake().count(), 130);
+        store.settle(|_| true, |_, _| true);
+        store.for_each_registered_mut(|_| {});
+        assert_eq!(store.awake().count(), 130);
     }
 
     #[test]

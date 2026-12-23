@@ -163,7 +163,7 @@ impl GameLogic {
         let mut mine_ids: Vec<ObjectId> = Vec::new();
         let mut due_detector_ids: Vec<ObjectId> = Vec::new();
         let mut has_local_stealth_look = false;
-        for (&id, o) in self.objects.registered() {
+        for (&id, o) in self.objects.awake() {
             if !o.is_alive() {
                 continue;
             }
@@ -747,7 +747,7 @@ impl GameLogic {
             .map(|p| !p.is_alive)
             .unwrap_or(true);
         let mut ids: Vec<ObjectId> = Vec::new();
-        for (&id, o) in self.objects.registered() {
+        for (&id, o) in self.objects.awake() {
             if !o.is_alive() {
                 continue;
             }

@@ -638,7 +638,7 @@ impl GameLogic {
         let mut stack_ids = [ObjectId(0); 16];
         let mut stack_len = 0usize;
         let mut overflow_ids: Vec<ObjectId> = Vec::new();
-        for (&id, obj) in self.objects.registered() {
+        for (&id, obj) in self.objects.awake() {
             if obj.is_alive()
                 && !obj.status.effectively_dead
                 && obj.can_repair()

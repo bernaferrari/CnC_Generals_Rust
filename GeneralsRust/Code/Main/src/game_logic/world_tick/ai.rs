@@ -108,7 +108,7 @@ impl GameLogic {
         let game_phase = GamePhase::from_time(current_time);
         // Campaign maps place thousands of decorative props. Skip AI for
         // non-combat, non-structure objects so frame cost stays reasonable.
-        let dense_world = object_ids.len() > 400;
+        let dense_world = self.objects.registered_len() > 400;
 
         // BattlePlan pack/unpack door residual (AnimationTime 7000ms → 210 frames).
         self.tick_battle_plan_door_residuals_with_effects(presentation_effects)?;
@@ -1642,7 +1642,7 @@ impl GameLogic {
         };
         let due: Vec<ObjectId> = self
             .objects
-            .registered()
+            .awake()
             .filter_map(|(id, obj)| {
                 let data = obj.mine_data.as_ref()?;
                 if should_detonate_when_killed(

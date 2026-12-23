@@ -735,6 +735,14 @@ impl GameLogic {
         let mut provider_ids: Vec<ObjectId> = Vec::new();
         let mut dead_ids: Vec<ObjectId> = Vec::new();
         for (&id, obj) in self.objects.registered() {
+            // The cache is cleared on viewer, alliance and lighting changes.
+            if can_cache_radar
+                && self.objects.is_resting(&id)
+                && self.radar_live_cache.contains_key(&id)
+                && !(has_providers && self.host_radar.providers.contains_key(&id))
+            {
+                continue;
+            }
             if !obj.is_alive() {
                 dead_ids.push(id);
                 continue;

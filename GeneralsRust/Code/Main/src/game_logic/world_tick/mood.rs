@@ -226,16 +226,15 @@ impl GameLogic {
                 return None;
             }
             // Schedule next check.
-            if let Some(o) = self.objects.get_mut(&unit_id) {
+            if let Some(o) = self.objects.get(&unit_id) {
                 let mut next = now.wrapping_add(rate);
                 // C++ AIUpdate.cpp:4548-4552. One draw, then the flag clears.
                 if o.randomly_offset_mood_check {
                     let half = (rate as i32) >> 1;
                     let jitter = self.logic_random.next_int(-half, half);
                     next = (next as i32).wrapping_add(jitter) as u32;
-                    o.randomly_offset_mood_check = false;
                 }
-                o.next_mood_check_time = next;
+                self.objects.schedule_mood_scan(unit_id, next);
             }
         }
 

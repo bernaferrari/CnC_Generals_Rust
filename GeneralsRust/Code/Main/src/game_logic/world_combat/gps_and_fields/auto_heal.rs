@@ -260,7 +260,9 @@ impl GameLogic {
             // an inferred health predicate (construction can start at zero HP).
             .filter(|(_, o)| {
                 !o.status.effectively_dead
-                    && o.default_auto_heal.is_some()
+                    && o.default_auto_heal.as_ref().is_some_and(|module| module.upgrade_active
+                        || matches!(o.experience.level, crate::game_logic::VeterancyLevel::Elite
+                            | crate::game_logic::VeterancyLevel::Heroic))
                     // C++ GameLogic.cpp:3678 + AutoHealBehavior.h:115: the module
                     // update runs only when no disabled type is set or HELD is
                     // among them; a disabled (EMP / underpowered / hacked /

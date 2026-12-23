@@ -19,21 +19,6 @@ fn record_priority_name(names: &mut std::collections::BTreeSet<String>, name: &s
     }
 }
 
-fn set_unit_priority_set(unit: &mut Object, name: Option<&str>) {
-    match name {
-        Some(priority) => {
-            if unit.attack_priority_set.as_deref() != Some(priority) {
-                unit.attack_priority_set = Some(priority.to_owned());
-            }
-        }
-        None => {
-            if unit.attack_priority_set.is_some() {
-                unit.attack_priority_set = None;
-            }
-        }
-    }
-}
-
 impl GameLogic {
     pub fn sync_attack_priority_from_script_engine(&mut self) {
         self.with_script_execution(|execution, world| {
@@ -57,56 +42,69 @@ impl GameLogic {
             let mut last_team_name = String::new();
             let mut last_team_resolved: Option<(String, i8)> = None;
             let mut has_last_team = false;
-            self.objects.for_each_registered_entry_mut(|id, unit| {
-                match priorities.assigned_set(id.0) {
-                    Some(name) if !name.is_empty() => {
-                        record_priority_name(&mut names, name);
-                        set_unit_priority_set(unit, Some(name));
-                        return;
-                    }
-                    Some(_) => {
-                        unit.attack_priority_set = None;
-                        return;
-                    }
-                    None => {}
+            // Team policy is read for everyone, including resting guards.
+            // Take a write loan only for a genuine assignment change.
+            let mut changes = Vec::new();
+            // A policy change must wake the whole affected team in registration
+            // order. On the common unchanged path one check covers a rest group.
+            let stable = !priorities.has_object_assignments() && self.objects.census().all(|(unit, _)| {
+                if !self.objects.is_resting(&unit.id) || !unit.has_ai_update_interface() {
+                    return true;
                 }
-                if !unit.is_alive() || !unit.has_ai_update_interface() {
-                    set_unit_priority_set(unit, None);
-                    return;
-                }
-                let trimmed = unit.team_instance_name.trim();
-                if trimmed.is_empty() {
-                    set_unit_priority_set(unit, None);
-                    need_default_name.push(id);
-                    return;
-                }
-                if !has_last_team || last_team_name.as_str() != trimmed {
-                    last_team_name.clear();
-                    last_team_name.push_str(trimmed);
-                    has_last_team = true;
-                    last_team_resolved = factory
-                        .as_deref()
-                        .and_then(|f| f.find_team_prototype(trimmed))
-                        .map(|proto| {
-                            let prio_str = proto.get_attack_priority_name().as_str().to_owned();
-                            let att = attitude_to_i8(proto.get_initial_team_attitude());
-                            (prio_str, att)
-                        });
-                }
-                let Some((prio_str, initial_att_i8)) = last_team_resolved.as_ref() else {
-                    set_unit_priority_set(unit, None);
-                    return;
-                };
-                if prio_str.is_empty() {
-                    set_unit_priority_set(unit, None);
-                } else {
-                    record_priority_name(&mut names, prio_str.as_str());
-                    set_unit_priority_set(unit, Some(prio_str.as_str()));
-                }
-                if unit.ai_attitude == 0 && *initial_att_i8 != 0 {
-                    unit.set_ai_attitude_i8((*initial_att_i8).clamp(-2, 2));
-                }
+                let team = unit.team_instance_name.trim();
+                !team.is_empty() && factory.as_deref().and_then(|f| f.find_team_prototype(team))
+                    .is_none_or(|p| p.get_attack_priority_name().as_str().is_empty()
+                        && (unit.ai_attitude != 0 || attitude_to_i8(p.get_initial_team_attitude()) == 0))
             });
+            let mut visit = |(&id, unit): (&ObjectId, &Object)| {
+                let mut attitude = None;
+                let priority = if let Some(name) = priorities.assigned_set(id.0) {
+                    (!name.is_empty()).then_some(name)
+                } else if !unit.is_alive() || !unit.has_ai_update_interface() {
+                    None
+                } else if unit.team_instance_name.trim().is_empty() {
+                    need_default_name.push(id);
+                    None
+                } else {
+                    let trimmed = unit.team_instance_name.trim();
+                    if !has_last_team || last_team_name.as_str() != trimmed {
+                        last_team_name.clear();
+                        last_team_name.push_str(trimmed);
+                        has_last_team = true;
+                        last_team_resolved = factory
+                            .as_deref()
+                            .and_then(|f| f.find_team_prototype(trimmed))
+                            .map(|proto| (
+                                proto.get_attack_priority_name().as_str().to_owned(),
+                                attitude_to_i8(proto.get_initial_team_attitude()),
+                            ));
+                    }
+                    last_team_resolved.as_ref().and_then(|(name, initial)| {
+                        if unit.ai_attitude == 0 && *initial != 0 {
+                            attitude = Some((*initial).clamp(-2, 2));
+                        }
+                        (!name.is_empty()).then_some(name.as_str())
+                    })
+                };
+                if let Some(name) = priority {
+                    record_priority_name(&mut names, name);
+                }
+                if attitude.is_some() || unit.attack_priority_set.as_deref() != priority {
+                    changes.push((id, priority.map(str::to_owned), attitude));
+                }
+            };
+            if stable {
+                self.objects.awake().for_each(&mut visit);
+            } else {
+                self.objects.registered().for_each(&mut visit);
+            }
+            for (id, priority, attitude) in changes {
+                let unit = &mut self.objects[&id];
+                unit.attack_priority_set = priority;
+                if let Some(value) = attitude {
+                    unit.set_ai_attitude_i8(value);
+                }
+            }
         }
 
         for id in need_default_name {

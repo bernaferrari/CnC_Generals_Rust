@@ -64,7 +64,7 @@ impl GameLogic {
     /// for every template. Empty leftover/live prereq lists are satisfied.
     pub fn team_satisfies_build_prerequisites(&self, team: Team, template_name: &str) -> bool {
         let player_id = self.get_player_by_team(team).map(|player| player.id);
-        self.leftover_prereqs_satisfied(template_name, player_id, Some(team))
+        self.leftover_prereqs_satisfied(template_name, player_id, Some(team), None)
     }
 
     #[cfg(gpui_menu_native)]
@@ -80,14 +80,15 @@ impl GameLogic {
         player_id: u32,
         template_name: &str,
     ) -> bool {
-        self.leftover_prereqs_satisfied(template_name, Some(player_id), None)
+        self.leftover_prereqs_satisfied(template_name, Some(player_id), None, None)
     }
 
-    fn leftover_prereqs_satisfied(
+    pub(super) fn leftover_prereqs_satisfied(
         &self,
         template_name: &str,
         player_id: Option<u32>,
         team: Option<Team>,
+        batch: Option<&crate::game_logic::thing::ProductionCounts<'_>>,
     ) -> bool {
         // C++ Player::canBuild asks THIS world's ThingFactory::findTemplate.
         // Once receiving content is admitted, the world's template and its
@@ -101,7 +102,8 @@ impl GameLogic {
                 Some(id) => self.get_player(id),
                 None => team.and_then(|team| self.get_player_by_team(team)),
             };
-            return player.is_some_and(|player| template.prerequisites_satisfied(self, player));
+            return player
+                .is_some_and(|player| template.prerequisites_with_counts(self, player, batch));
         }
         let prereqs =
             leftover_or_live_production_prereqs(template_name, self.templates.get(template_name));

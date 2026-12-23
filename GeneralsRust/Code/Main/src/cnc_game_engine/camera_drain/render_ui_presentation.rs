@@ -456,10 +456,34 @@ impl CnCGameEngine {
                     .unwrap_or_else(|| self.game_logic.receiving_audio_locality_for_player(player))
             });
         }
-        let sync_entries = pres
-            .direct_host_drawables
-            .iter()
-            .map(|direct| {
+        let draw_policy =
+            super::native_view_effects::receiving_native_drawable_policy_for(&self.game_logic);
+        let cache = &mut self.settled_drawables;
+        let can_retain = self.game_logic.receiving_module_content.is_some()
+            && cache.viewer == pres.local_player_id
+            && cache.time == draw_policy.time_of_day
+            && cache.sciences == pres.receiving_science_player
+            && cache.audio == audio_locality;
+        let mut retained = Vec::new();
+        let mut dirty = Vec::new();
+        for (index, direct) in pres.direct_host_drawables.iter().enumerate() {
+            if can_retain
+                && direct.resident
+                && let Some(Some((key, old))) = cache.rows.get(index)
+                && old.shares_payload_with(&direct.object)
+                && self
+                    .game_client
+                    .presentation_direct_drawable_state(host_epoch, direct.object.id.0)
+                    .is_some_and(|state| state.binding_key == *key)
+            {
+                retained.push(*key);
+            } else {
+                dirty.push(direct);
+            }
+        }
+        // Failed admissions must force a full refresh next time.
+        cache.rows.clear();
+        let sync_entries = dirty.iter().copied().map(|direct| {
                 let o = &direct.object;
                 // A partly visible footprint or a retained building mesh
                 // does not reveal progress at a hidden construction site.
@@ -571,9 +595,7 @@ impl CnCGameEngine {
                     health_box_z_offset: o.health_box_z_offset,
                 }
             });
-        let mut native_sources: game_engine::common::fast_hash::FxHashMap<_, _> = pres
-            .direct_host_drawables
-            .iter()
+        let mut native_sources: game_engine::common::fast_hash::FxHashMap<_, _> = dirty.iter().copied()
             .filter(|direct| direct.resident)
             .map(|direct| (
                 direct.object.id.0,
@@ -581,8 +603,6 @@ impl CnCGameEngine {
             ))
             .collect();
         let sync_ms = self.render_pipeline.current_animation_sync_ms();
-        let draw_policy =
-            super::native_view_effects::receiving_native_drawable_policy_for(&self.game_logic);
         let native_owner = &mut self.render_pipeline;
         native_owner.bind_native_prop_epoch(host_epoch);
         let graphics = &mut self.graphics_system;
@@ -590,8 +610,9 @@ impl CnCGameEngine {
             &mut self.game_logic.receiving_module_content
         {
             self.game_client
-                .sync_presentation_drawables_observed_with_content(
+                .sync_presentation_delta(
                     sync_entries,
+                    &retained,
                     sync_ms,
                     content.module_factory_mut(),
                     draw_policy,
@@ -649,6 +670,22 @@ impl CnCGameEngine {
                 },
             ))
             .map_err(str::to_owned)?;
+        cache.viewer = pres.local_player_id;
+        cache.time = draw_policy.time_of_day;
+        cache.sciences.clone_from(&pres.receiving_science_player);
+        cache.audio = audio_locality;
+        // Retain only quiescent gameplay rows. The shroud, client animation
+        // and specialized draw passes still advance on every displayed tick.
+        let objects = self.game_logic.host_objects();
+        let mut keys = direct_bindings.iter().peekable();
+        for direct in &pres.direct_host_drawables {
+            let o = &direct.object;
+            let key = keys.next_if(|(id, _, _)| *id == o.id.0);
+            cache.rows.push(key.and_then(|(_, key, _)| {
+                (objects.is_resting(&o.id) && !o.selected && !o.destroyed)
+                    .then(|| (*key, o.clone()))
+            }));
+        }
         // C++ `GameClient::update` does not recompute bound Drawable shroud
         // state while visual time is frozen. The view/scene phase still runs
         // later against this retained client state, where a real eligible

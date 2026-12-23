@@ -65,7 +65,7 @@ impl GameLogic {
         // Snapshot bus state without overlapping borrows.
         let epoch = self.visual_world_epoch;
         let mut bus_snapshots = Vec::new();
-        for (id, o) in self.objects.registered() {
+        for (id, o) in self.objects.awake() {
             if !o.is_battle_bus_transport {
                 continue;
             }

@@ -29,7 +29,7 @@ pub use template::{
 };
 pub(crate) use template::{ReceivingClientTemplate, ReceivingDrawModels};
 mod build_prerequisites;
-pub(crate) use build_prerequisites::PrerequisiteDefinitions;
+pub(crate) use build_prerequisites::{PrerequisiteDefinitions, ProductionCounts};
 
 /// Leftover Common ThingTemplate::getThreatValue when the factory is live.
 fn leftover_template_threat_value(template_name: &str) -> Option<u16> {

@@ -78,6 +78,9 @@ impl GameLogic {
         let actions = self.receiving_module_content.as_ref()?.action_definitions();
         let mut best: Option<ShortcutPowerSource<'_>> = None;
         let mut ready_count = 0;
+        // A module name is resolved against one immutable action catalog.
+        // Adjacent members of a formation normally have identical powers.
+        let mut last_power: Option<(&str, bool)> = None;
         for object in self.host_objects().registered_values() {
             if object.owner_player_id != Some(player_id)
                 || object.status.under_construction
@@ -93,11 +96,21 @@ impl GameLogic {
                     .special_power_modules
                     .iter()
                     .find(|module| {
-                        !module.scripted_special_power_only
-                            && actions
-                                .powers
-                                .find_template(&module.special_power_template)
-                                .is_some_and(|candidate| candidate.power_type == power_type)
+                        if module.scripted_special_power_only {
+                            return false;
+                        }
+                        let name = module.special_power_template.as_str();
+                        if let Some((cached, matches)) = last_power
+                            && cached == name
+                        {
+                            return matches;
+                        }
+                        let matches = actions
+                            .powers
+                            .find_template(name)
+                            .is_some_and(|candidate| candidate.power_type == power_type);
+                        last_power = Some((name, matches));
+                        matches
                     })
             else {
                 continue;

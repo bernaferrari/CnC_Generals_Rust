@@ -88,9 +88,9 @@ impl super::PartitionManager {
             let Some(rows) = self.cell_slice(x, z).filter(|rows| rows.len() > 1) else {
                 continue;
             };
-            for row in self.reachable_rows(rows, center, radius).rev() {
+            self.visit_reachable::<true>(rows, center, radius, &mut |row| {
                 if row.id == id || visited[row.id as usize & 15].replace(row.id) == Some(row.id) {
-                    continue;
+                    return;
                 }
                 if let Some(second) = admit(row.id) {
                     contacts.push(PartitionContact {
@@ -102,7 +102,7 @@ impl super::PartitionManager {
                         second,
                     });
                 }
-            }
+            });
         }
     }
 

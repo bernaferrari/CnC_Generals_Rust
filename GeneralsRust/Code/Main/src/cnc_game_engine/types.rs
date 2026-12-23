@@ -1037,6 +1037,8 @@ pub struct CnCGameEngine {
     /// intentionally not part of a snapshot: C++ reconstructs Drawable
     /// associations and clears volatile shroud history at those boundaries.
     pub(crate) host_direct_visual_world_epoch: u64,
+    #[cfg(feature = "game_client")]
+    pub(crate) settled_drawables: SettledDrawables,
     #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
     pub(super) save_capture: super::save_preview::SaveCapture,
     pub(super) rejected_native_worlds: super::map_native_admission::RejectedNativeWorlds,
@@ -1534,4 +1536,25 @@ mod presentation_defer_tests {
         assert!(defer.take_skipped_update(), "display step sees the skip once");
         assert!(!defer.take_skipped_update(), "and only once");
     }
+}
+
+/// Only rows actually admitted by the client qualify for retention. A worker
+/// can finish several ticks while the client is still drawing a previous one.
+#[cfg(feature = "game_client")]
+#[derive(Default)]
+pub(crate) struct SettledDrawables {
+    pub(super) rows: Vec<
+        Option<(
+            game_client::core::game_client::PresentationDirectDrawableBindingKey,
+            crate::presentation_frame::RenderableObject,
+        )>,
+    >,
+    pub(super) viewer: u32,
+    pub(super) time: Option<game_engine::common::thing::module::TimeOfDay>,
+    pub(super) sciences:
+        Option<std::sync::Arc<generals_presentation::draw::ReceivingSciencePlayer>>,
+    pub(super) audio: game_engine::common::fast_hash::FxHashMap<
+        i32,
+        game_engine::common::audio::AudioSubmissionLocality,
+    >,
 }

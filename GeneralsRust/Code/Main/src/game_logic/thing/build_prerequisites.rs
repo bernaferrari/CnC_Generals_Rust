@@ -103,6 +103,46 @@ impl PrerequisiteDefinitions {
     }
 }
 
+/// One immutable quote batch. Only world-resolved templates can be
+/// grouped by name. A local template with the same spelling may have
+/// different reskin or variation edges, so keep those rows separate.
+pub(crate) struct ProductionCounts<'a> {
+    owner: u32,
+    rows: Vec<(&'a ThingTemplate, i32, i32)>,
+}
+
+impl GameLogic {
+    pub(crate) fn production_counts(&self, owner: u32) -> ProductionCounts<'_> {
+        let mut counts = ProductionCounts {
+            owner,
+            rows: Vec::new(),
+        };
+        let mut index = game_engine::common::fast_hash::FxHashMap::default();
+        for object in self.host_objects().registered_values() {
+            if object.owner_player_id != Some(owner) || object.status.under_construction {
+                continue;
+            }
+            let name = object.template_name.as_str();
+            let row = if let Some(&row) = index.get(name) {
+                row
+            } else {
+                let row = counts.rows.len();
+                let template = if let Some(defined) = self.templates.get(name) {
+                    index.insert(name, row);
+                    defined
+                } else {
+                    &object.thing().template
+                };
+                counts.rows.push((template, 0, 0));
+                row
+            };
+            counts.rows[row].1 += 1;
+            counts.rows[row].2 += i32::from(object.is_alive() && !object.status.effectively_dead);
+        }
+        counts
+    }
+}
+
 impl ThingTemplate {
     /// CPP ThingTemplate.cpp:1454–1492; catalog lookup has already selected
     /// the final override. Reskin and build-variation identities remain data.
@@ -163,6 +203,15 @@ impl ThingTemplate {
     }
 
     pub(crate) fn prerequisites_satisfied(&self, world: &GameLogic, player: &Player) -> bool {
+        self.prerequisites_with_counts(world, player, None)
+    }
+
+    pub(crate) fn prerequisites_with_counts(
+        &self,
+        world: &GameLogic,
+        player: &Player,
+        batch: Option<&ProductionCounts<'_>>,
+    ) -> bool {
         self.production_prerequisites.iter().all(|prereq| {
             // Retain Common's original science/AND/OR/MAX_PREREQ algorithm.
             prereq.is_satisfied_with_counter(
@@ -197,6 +246,19 @@ impl ThingTemplate {
                     // CPP Team::countObjectsByThingTemplate counts an object
                     // only for its first matching entry, even for duplicate
                     // or equivalent prerequisite templates.
+                    let mut add = |actual: &ThingTemplate, n: i32| {
+                        if let Some(index) = required.iter().position(|wanted| {
+                            wanted.is_some_and(|template| actual.is_equivalent_to(template))
+                        }) {
+                            counts[index] += n;
+                        }
+                    };
+                    if let Some(batch) = batch.filter(|batch| batch.owner == player.id) {
+                        for &(actual, all, alive) in &batch.rows {
+                            add(actual, if ignore_dead { alive } else { all });
+                        }
+                        return;
+                    }
                     for object in world.host_objects().registered_values() {
                         if object.owner_player_id != Some(player.id)
                             || object.status.under_construction
@@ -209,11 +271,7 @@ impl ThingTemplate {
                             .templates
                             .get(&object.template_name)
                             .unwrap_or(&object.thing().template);
-                        if let Some(index) = required.iter().position(|wanted| {
-                            wanted.is_some_and(|template| actual.is_equivalent_to(template))
-                        }) {
-                            counts[index] += 1;
-                        }
+                        add(actual, 1);
                     }
                 },
             )

@@ -346,7 +346,7 @@ impl GameLogic {
         let triggers = ObjectTriggerEdges::new(&self.host_trigger_world, &self.team_factory);
         triggers.reconcile(
             self.frame,
-            objects.registered().map(|(id, object)| {
+            self.objects.awake().map(|(id, object)| {
                 let position = object.get_position();
                 ObjectTriggerObservation {
                     id: id.0,

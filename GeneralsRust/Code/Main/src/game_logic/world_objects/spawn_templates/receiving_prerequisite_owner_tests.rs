@@ -24,7 +24,15 @@ fn receiving(source: &str, facts: Arc<ScienceNameFacts>) -> GameLogic {
     world
 }
 fn satisfied(world: &GameLogic) -> bool {
-    world.templates["Candidate"].prerequisites_satisfied(world, &world.players[&1])
+    let counts = world.production_counts(1);
+    let template = &world.templates["Candidate"];
+    let player = &world.players[&1];
+    let live = template.prerequisites_satisfied(world, player);
+    assert_eq!(
+        live,
+        template.prerequisites_with_counts(world, player, Some(&counts))
+    );
+    live
 }
 #[test]
 fn actual_receiving_host_admission_binds_prerequisite_handles_variations_and_reskin_before_factory_queries()

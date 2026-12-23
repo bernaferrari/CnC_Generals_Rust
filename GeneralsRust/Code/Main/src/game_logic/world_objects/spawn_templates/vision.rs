@@ -222,11 +222,25 @@ impl GameLogic {
             .world_services
             .team_factory()
             .has_relationship_overrides();
-        let objects = self.objects.registered_values();
         let mut observations = std::mem::take(&mut self.vision_pass_cache.observations_scratch);
-        observations.clear();
-        observations.reserve(objects.len());
-        observations.extend(objects.filter(|object| object.is_alive()).map(|object| {
+        let mut row = 0;
+        for (&id, object) in self.objects.registered() {
+            // Only the source's immutable facts are reused. A grid, cliff,
+            // player or alliance change still recomputes what everyone sees.
+            if !has_team_overrides
+                && self.objects.is_resting(&id)
+                && observations.get(row).is_some_and(|(source, shroud)| {
+                    source.id == id
+                        && shroud.controller.is_some()
+                        && shroud.team_instance.is_empty()
+                })
+            {
+                row += 1;
+                continue;
+            }
+            if !object.is_alive() {
+                continue;
+            }
             let geom = object.geometry_info();
             let geom_flags = u8::from(geom.is_small)
                 | (u8::from(matches!(
@@ -234,7 +248,7 @@ impl GameLogic {
                     crate::game_logic::HostGeometryType::Box
                 )) << 1)
                 | (u8::from(geom.authored) << 2);
-            (
+            let sample = (
                 self.observe_object_vision(object),
                 ObjectShroudObservation {
                     controller: object.owner_player_id,
@@ -253,8 +267,15 @@ impl GameLogic {
                     geom_bits: [geom.major_radius.to_bits(), geom.minor_radius.to_bits()],
                     geom_flags,
                 },
-            )
-        }));
+            );
+            if row < observations.len() {
+                observations[row] = sample;
+            } else {
+                observations.push(sample);
+            }
+            row += 1;
+        }
+        observations.truncate(row);
         let unowned_masks = VisionPlayerMasks {
             all,
             ..VisionPlayerMasks::default()
@@ -502,7 +523,6 @@ impl GameLogic {
                 shroud_mgr.set_host_object_ever_seen_mask(id.0, seen);
             }
         }
-        observations.clear();
         self.vision_pass_cache.observations_scratch = observations;
         if !incremental_ok {
             self.vision_pass_cache.valid = !has_team_overrides;

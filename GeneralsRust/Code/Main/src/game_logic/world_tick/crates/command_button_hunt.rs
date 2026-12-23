@@ -192,7 +192,7 @@ impl GameLogic {
             AIState,
         )> = self
             .objects
-            .registered()
+            .awake()
             .filter_map(|(id, o)| {
                 let h = o.command_button_hunt.as_ref()?;
                 if !h.due(frame) {

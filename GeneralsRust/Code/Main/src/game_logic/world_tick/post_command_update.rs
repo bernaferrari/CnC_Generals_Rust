@@ -180,6 +180,173 @@ impl FrameWorld for LiveFrame<'_, '_> {
 }
 
 impl GameLogic {
+    /// Settle only at a completed publication. Newly changed poses and
+    /// HUD facts must be frozen once before they can be reused. Registration,
+    /// targeting and spatial membership remain live while an actor rests.
+    pub(crate) fn settle_ground_units(&mut self) {
+        let frame = self.frame;
+        self.objects.settle(|o| {
+            // Autonomous modules have their own deadlines and callbacks.
+            if !o.is_kind_of(KindOf::Infantry)
+                || o.is_kind_of(KindOf::Structure)
+                || o.is_kind_of(KindOf::Immobile)
+                || o.is_kind_of(KindOf::FSInternetCenter)
+                || crate::game_logic::host_satellite_hack::object_authors_spy_vision_update(
+                    &o.template_name,
+                )
+                || o.is_kind_of(KindOf::DemoTrap)
+                || o.is_kind_of(KindOf::Mine)
+                || o.mine_data.is_some()
+                || o.camo_stealth_look != 0
+                || o.can_repair()
+                || o.transport_movement().pending_evacuate
+                || o.is_battle_bus_transport
+                || o.assault_transport.is_some()
+                || o.countermeasure_flare
+                || o.countermeasure_flare_expires_frame.is_some()
+                || o.deploy_style.is_some()
+                || o.command_button_hunt.is_some()
+                || o.disguise_as_template.is_some()
+                || o.disguise_pending_template.is_some()
+                || o.status.masked
+                || !o.contained_unit_ids().is_empty()
+                || o.thing()
+                    .template
+                    .radar_upgrade_rules
+                    .as_ref()
+                    .is_some_and(|r| !r.is_empty())
+                || !o.pending_radar_disabled_edges.is_empty()
+                || o.status.effectively_dead
+                || o.status.sold
+                || o.topple_data.is_some()
+                || o.structure_topple_data.is_some()
+                || o.attack_priority_set.is_some()
+            {
+                return false;
+            }
+            // Commands, transient statuses and attachment state.
+            if !o.is_alive()
+                || o.has_disabled_type()
+                || o.status.destroyed
+                || o.contained_by.is_some()
+                || o.is_physics_held()
+                || o.status.airborne_target
+                || o.status.moving
+                || o.status.under_construction
+                || o.status.selected
+                || o.status.stealthed
+                || o.status.disguised
+                || o.status.detected
+                || o.status.using_ability
+                || o.status.attacking
+                || o.status.is_aiming_weapon
+                || o.status.is_firing_weapon
+            {
+                return false;
+            }
+            if o.ai_state() != AIState::Idle
+                || o.target.is_some()
+                || o.target_location.is_some()
+                || o.is_hunting()
+                || o.is_attack_path
+                || o.has_temporary_ai_move()
+                || o.face_active()
+                || o.has_guard_quick_exit_overlay()
+                || o.idle_mood_reset_pending
+                || o.unit_ai_runtime.machine().idle_initialized
+                || o.waiting_for_path
+                || o.pending_quick_path_goal
+                || o.queue_for_path_frame != 0
+                || o.requested_destination.is_some()
+                || o.movement.target_position.is_some()
+                || !o.movement.path.is_empty()
+                || o.movement_goal_object().is_some()
+                || o.unit_ai_runtime.panic().is_some()
+                || o.unit_ai_runtime.wander().is_some()
+                || o.unit_ai_runtime.linked_waypoint().is_some()
+            {
+                return false;
+            }
+            // A resting contact must have no residual impulse or landing.
+            if o.movement.velocity != glam::Vec3::ZERO
+                || o.physics_accel != glam::Vec3::ZERO
+                || (o.get_position().y - o.ground_height).abs() > 0.01
+                || o.shock.stun_frames != 0
+                || o.bounce_audio_pending != 0
+                || o.physics_motion.allow_to_fall
+                || o.physics_motion.pending_ground_collide
+                || o.movement_yield.move_away_frames != 0
+                || o.is_blocked_and_stuck
+                || o.is_parachuting()
+                || o.status.rappelling
+                || o.min_speed > 0.
+                || o.is_above_terrain()
+                || o.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
+            {
+                return false;
+            }
+            if o.health.current != o.health.maximum
+                || o.last_damage_source.is_some()
+                || o.poisoned_behavior.is_some()
+                || o.defection_helper.is_some()
+                || o.lifetime_update.is_some()
+                || o.slow_death.is_some()
+                || o.fire_weapon_power.is_some()
+                || o.pending_death_fx.is_some()
+                || !o.pending_transition_damage_fx.is_empty()
+                || o.native_lifecycle
+                    .as_ref()
+                    .is_some_and(|l| !l.states.is_empty())
+                || o.bone_fx_damage.is_some()
+                || o.ai_death_pending()
+                || o.thing().template.pilot_find_vehicle.is_some()
+                || o.can_construct()
+                || o.detector.enabled
+                || o.stealth_update_runs()
+                || o.turret_ai.turret_enabled
+                || o.alt_turret_runtime.is_some()
+                || o.weapon.is_none()
+            {
+                return false;
+            }
+            // Paused powers only resume through a write. Active reloads,
+            // delayed fire and readiness transitions must keep ticking.
+            if o.pending_weapon_fire_commit.is_some()
+                || o.fire_sound_loop_until_frame > frame
+                || o.sole_healing_benefactor.is_some()
+                || (0..3).any(|slot| {
+                    o.weapon_slot(slot).is_some_and(|weapon| {
+                        weapon.reloading_clip || weapon.next_fire_frame > frame
+                    })
+                })
+                || o.prone_timer > 0.
+                || o.cheer_timer > 0.
+                || o.emoticon_frames_left > 0
+                || o.selection_flash.is_flashing()
+                || (o.special_power_cooldown_remaining > 0.
+                    && o.authored_special_power_timers.is_empty())
+                || o.authored_special_power_timers
+                    .values()
+                    .any(|&(time, pauses)| time > 0. && pauses == 0)
+                || !o.special_power_cooldowns.is_empty()
+                || o.status.faerie_fire
+                || o.status.eject_invulnerable
+                || o.weapon_bonus_frenzy
+                || o.frame_to_force_reload != 0
+                || o.continuous_fire_coast_until_frame != 0
+                || (o.last_fire_frame != 0 && frame.wrapping_sub(o.last_fire_frame) < 120)
+                || o.status.disguise_transition_frames > 0
+                || !o.status_damage_tracked.is_empty()
+                || o.hacker_disable_channel.is_some()
+                || o.containment_door.remaining() != 0
+                || o.player_who_entered.is_some()
+            {
+                return false;
+            }
+            true
+        });
+    }
+
     fn run_frame_recurring_update(
         &mut self,
         update: RecurringUpdate,
@@ -219,6 +386,7 @@ impl GameLogic {
                 let mut pre_loco_ids: Vec<ObjectId> = Vec::new();
                 let mut has_wander = false;
                 for &id in object_ids {
+                    if self.objects.is_resting(&id) { continue; }
                     let Some(obj) = self.objects.get(&id) else {
                         continue;
                     };
@@ -1123,7 +1291,12 @@ impl GameLogic {
         let mut has_overlord_addon = false;
         let mut has_aircraft = false;
         let mut has_airfield = false;
+        let mut sentries = false;
         for &id in object_ids {
+            if self.objects.is_resting(&id) {
+                sentries = true;
+                continue;
+            }
             let Some(obj) = self.objects.get(&id) else {
                 continue;
             };
@@ -1188,7 +1361,16 @@ impl GameLogic {
                 self.tick_all_turret_state_machines_with_effects(&turret_ids, t, frame, ui)?;
             }
             self.sync_attack_priority_from_script_engine();
-            if !armed_ids.is_empty() {
+            if sentries {
+                // Resting soldiers keep the same scan cadence and tie order.
+                // Attack entry writes through the roster and wakes the shooter.
+                let watch: Vec<_> = object_ids.iter().copied().filter(|id| {
+                    self.objects.is_resting(id) || self.objects.get(id).is_some_and(|obj| obj.weapon.is_some()
+                        || obj.secondary_weapon.is_some() || obj.tertiary_weapon.is_some()
+                        || obj.unit_ai_runtime.current_leaf_state() == AIState::Attacking)
+                }).collect();
+                self.tick_mood_auto_acquire_with_effects(&watch, ui)?;
+            } else if !armed_ids.is_empty() {
                 self.tick_mood_auto_acquire_with_effects(&armed_ids, ui)?;
             }
             if !attack_persist_ids.is_empty() {
@@ -1390,7 +1572,13 @@ impl GameLogic {
         // Object AI is part of the object/module pass, before the system AI
         // queue drain (C++ GameLogic.cpp:3699-3743). The existing owned host
         // executes these module families directly.
-        self.update_ai_with_effects(object_ids, dt, ui)?;
+        if sentries {
+            let active: Vec<_> = object_ids.iter().copied()
+                .filter(|id| !self.objects.is_resting(id)).collect();
+            self.update_ai_with_effects(&active, dt, ui)?;
+        } else {
+            self.update_ai_with_effects(object_ids, dt, ui)?;
+        }
         Ok(())
     }
 
@@ -1437,7 +1625,7 @@ impl GameLogic {
         let mut needs_power_member_mask = 0u32;
         let mut any_high_powered_owner = false;
         let econ_next_id = self.object_ids.next();
-        for (&id, obj) in self.objects.registered() {
+        for (&id, obj) in self.objects.awake() {
             if !has_black_market && obj.is_kind_of(KindOf::FSBlackMarket) {
                 has_black_market = true;
             }
@@ -1564,7 +1752,7 @@ impl GameLogic {
         if self.objects_to_destroy.is_empty() && self.object_retirement_error().is_none() {
             let mut has_pending_temp_weapon_death = false;
             let mut bridge_span_ids: Vec<ObjectId> = Vec::new();
-            for o in self.objects.registered_values() {
+            for (_, o) in self.objects.awake() {
                 if !has_pending_temp_weapon_death
                     && (o.status.destroyed || o.health.current <= 0.0)
                     && o.thing().template.native_die_declarations.is_none()

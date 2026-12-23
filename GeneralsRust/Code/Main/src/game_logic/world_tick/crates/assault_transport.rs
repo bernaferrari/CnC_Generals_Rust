@@ -17,7 +17,7 @@ impl GameLogic {
 
         let crawler_ids: Vec<ObjectId> = self
             .objects
-            .registered()
+            .awake()
             .filter(|(_, o)| {
                 o.is_troop_crawler_style_container()
                     && o.assault_transport

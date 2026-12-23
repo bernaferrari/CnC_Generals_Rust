@@ -18,7 +18,59 @@ pub(in super::super) struct MoodScanCandidate {
     undetected_defector: bool,
 }
 
-/// One flat L1-resident scan roster, built once per mood auto-acquire tick
+// Keep the exact tie-breaking order. A squad usually occupies a run of
+// adjacent registrations, so one ownership and distance test rejects it
+// without visiting its members. Exceptional rows stay on the exact path.
+const SCAN_GROUP: usize = 32;
+struct ScanGroup {
+    owners: u64,
+    unrestricted: bool,
+    min: glam::Vec2,
+    max: glam::Vec2,
+    radius: f32,
+}
+
+impl ScanGroup {
+    fn new(rows: &[MoodScanCandidate]) -> Self {
+        let mut group = Self {
+            owners: 0,
+            unrestricted: false,
+            min: glam::Vec2::splat(f32::INFINITY),
+            max: glam::Vec2::splat(f32::NEG_INFINITY),
+            radius: 0.,
+        };
+        for row in rows {
+            let p = glam::Vec2::new(row.x, row.z);
+            if !p.is_finite() || !row.bounding_radius.is_finite() || row.bounding_radius < 0. {
+                group.unrestricted = true;
+            }
+            group.min = group.min.min(p);
+            group.max = group.max.max(p);
+            group.radius = group.radius.max(row.bounding_radius);
+            group.owners |= if row.owner_player_id < 64 && !row.undetected_defector {
+                1 << row.owner_player_id
+            } else {
+                group.unrestricted = true;
+                0
+            };
+        }
+        group
+    }
+
+    fn overlaps(&self, enemies: Option<u64>, p: glam::Vec2, range: f32, radius: f32) -> bool {
+        if self.unrestricted || !p.is_finite() || !(range >= 0. && radius >= 0.) {
+            return true;
+        }
+        if enemies.is_some_and(|mask| mask & self.owners == 0) {
+            return false;
+        }
+        let reach = range + radius + self.radius + 1e-3;
+        let delta = p - p.clamp(self.min, self.max);
+        delta.x * delta.x + delta.y * delta.y <= reach * reach
+    }
+}
+
+/// One flat scan roster, built once per mood auto-acquire tick
 /// and reused by every scanning unit in `ObjectId` iteration order.
 ///
 /// Soundness: inside `tick_mood_auto_acquire_with_effects` the only mutation
@@ -31,13 +83,14 @@ pub(in super::super) struct MoodScanCandidate {
 /// live object before any skip that affects target selection.
 pub(in super::super) struct MoodScanSnapshot {
     candidates: Vec<MoodScanCandidate>,
+    groups: Vec<ScanGroup>,
     has_team_overrides: bool,
     registry_len: usize,
 }
 
 impl MoodScanSnapshot {
     pub(in super::super) fn build(logic: &GameLogic) -> Self {
-        let candidates = logic
+        let candidates: Vec<_> = logic
             .objects
             .registered()
             .filter(|(_, obj)| !obj.status.effectively_dead)
@@ -55,6 +108,7 @@ impl MoodScanSnapshot {
             })
             .collect();
         MoodScanSnapshot {
+            groups: candidates.chunks(SCAN_GROUP).map(ScanGroup::new).collect(),
             candidates,
             has_team_overrides: logic.team_factory.has_relationship_overrides(),
             registry_len: logic.objects.registered_len(),
@@ -183,7 +237,14 @@ impl GameLogic {
                 &self.pathfinding_system.grid,
             )
         });
-        for cand in &snapshot.candidates {
+        let origin = glam::Vec2::new(me_pos.x, me_pos.z);
+        let nearby = snapshot
+            .groups
+            .iter()
+            .zip(snapshot.candidates.chunks(SCAN_GROUP))
+            .filter(|(group, _)| group.overlaps(enemy_owner_mask, origin, range, me_radius))
+            .flat_map(|(_, rows)| rows);
+        for cand in nearby {
             let oid = cand.id;
             if oid == unit_id {
                 continue;

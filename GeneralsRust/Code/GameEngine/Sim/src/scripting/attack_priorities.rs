@@ -131,6 +131,10 @@ impl AttackPriorityTable {
         self.ensure_default();
     }
 
+    pub fn has_object_assignments(&self) -> bool {
+        !self.object_sets.is_empty()
+    }
+
     pub fn assigned_set(&self, object: u32) -> Option<&str> {
         self.object_sets.get(&object).map(String::as_str)
     }

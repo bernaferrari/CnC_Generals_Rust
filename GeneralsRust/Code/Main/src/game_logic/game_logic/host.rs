@@ -1206,6 +1206,7 @@ pub struct GameLogic {
     pub(super) recurring_updates: generals_sim::recurring::RecurringUpdates,
     /// Empty storage between frames. A suspended command owns its roster until it resumes.
     pub(super) frame_object_ids: Vec<ObjectId>,
+    pub(super) rest_surface: Option<(u64, u64)>,
     /// C++ startNewGame installs MultiplayerScripts.scb when numTeams > 1.
     pub(super) install_multiplayer_scripts: bool,
 }

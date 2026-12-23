@@ -367,6 +367,55 @@ impl HostObjectStore {
     }
 
     #[inline]
+    pub(crate) fn is_resting(&self, id: &ObjectId) -> bool {
+        self.0.is_resting(id)
+    }
+
+    pub(in crate::game_logic) fn awake(&self) -> impl Iterator<Item = (&ObjectId, &Object)> {
+        self.0.awake()
+    }
+
+    pub(in crate::game_logic) fn for_each_awake_mut(
+        &mut self,
+        visit: impl FnMut(ObjectId, &mut Object),
+    ) {
+        self.0.for_each_awake_mut(visit);
+    }
+
+    pub(in crate::game_logic) fn schedule_mood_scan(&mut self, id: ObjectId, next: u32) {
+        self.0.update_clock(&id, |unit| {
+            unit.randomly_offset_mood_check = false;
+            unit.next_mood_check_time = next;
+        });
+    }
+
+    pub(in crate::game_logic) fn wake_all(&mut self) {
+        self.0.wake_all();
+    }
+
+    pub(in crate::game_logic) fn settle(&mut self, can_rest: impl FnMut(&Object) -> bool) {
+        // These are the only fields inspected by the compressed census.
+        // Rest admission also guarantees alive, built, no attack priority.
+        self.0.settle(can_rest, |a, b| {
+            let (ta, tb) = (a.get_template(), b.get_template());
+            a.owner_player_id == b.owner_player_id
+                && a.team == b.team
+                && a.team_instance_name == b.team_instance_name
+                && a.ai_attitude == b.ai_attitude
+                && a.has_ai_update_interface() == b.has_ai_update_interface()
+                && ta.name == tb.name
+                && ta.reskinned_from == tb.reskinned_from
+                && ta.build_variations == tb.build_variations
+                && a.is_kind_of(KindOf::Projectile) == b.is_kind_of(KindOf::Projectile)
+                && a.is_kind_of(KindOf::Inert) == b.is_kind_of(KindOf::Inert)
+        });
+    }
+
+    pub(in crate::game_logic) fn census(&self) -> impl Iterator<Item = (&Object, u32)> {
+        self.0.census()
+    }
+
+    #[inline]
     pub(in crate::game_logic) fn active_mask(&mut self) -> u64 {
         self.0.active_mask()
     }
@@ -608,6 +657,15 @@ impl<'a> HostObjectRead<'a> {
     #[cfg(test)]
     pub(crate) fn mutation_count(self) -> u64 {
         self.store.mutation_count()
+    }
+
+    #[inline]
+    pub(in crate::game_logic) fn census(self) -> impl Iterator<Item = (&'a Object, u32)> + 'a {
+        self.store.census()
+    }
+
+    pub(crate) fn is_resting(self, id: &ObjectId) -> bool {
+        self.store.is_resting(id)
     }
 
     #[inline]

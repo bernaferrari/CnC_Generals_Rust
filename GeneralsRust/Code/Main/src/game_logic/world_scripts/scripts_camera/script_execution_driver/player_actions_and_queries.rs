@@ -691,12 +691,12 @@ impl HostScriptExecutionDriver<'_> {
         }
         // Team.cpp:1593–1616 counts an object against its first equivalent
         // candidate, regardless of how many entries in the list match it.
-        let count = self.world.host_objects().registered_values().filter(|object| {
+        let count = self.world.host_objects().census().filter(|(object, _)| {
             self.world.object_owned_by_player(object, player as u32)
                 && !object.status.under_construction
                 && (!ignore_dead || !object.status.effectively_dead)
                 && templates.iter().any(|template| object.get_template().is_equivalent_to(template))
-        }).count() as i32;
+        }).map(|(_, n)| n as i32).sum();
         ScriptOwnerQuery::Present(Some(count))
     }
 

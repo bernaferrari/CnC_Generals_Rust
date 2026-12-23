@@ -13,11 +13,24 @@ impl GameLogic {
         // lazily on the first eligible unit and rebuilt automatically inside
         // `scan_enemy` if the registry length ever changes mid-tick.
         let mut scan_snapshot: Option<super::super::mood::MoodScanSnapshot> = None;
+        // A common target has priority over the scan deadline. Only a
+        // team whose prototype disables common attacks may skip the lookup.
+        let mut independent_team = None;
         for &id in object_ids {
             let do_check = {
                 let Some(o) = self.objects.get(&id) else {
                     continue;
                 };
+                if o.next_mood_check_time > self.frame {
+                    let Some(team) = o.team_instance_id else { continue };
+                    if independent_team == Some(team) {
+                        continue;
+                    }
+                    if !self.team_wants_common_attack(id) {
+                        independent_team = Some(team);
+                        continue;
+                    }
+                }
                 // C++ attack-move auto-acquire: Idle OR AttackMoving/is_attack_path.
                 let idle = matches!(o.ai_state(), AIState::Idle) && o.target.is_none();
                 let attack_moving =

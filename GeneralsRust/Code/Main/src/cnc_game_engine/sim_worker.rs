@@ -140,6 +140,7 @@ struct SceneTick {
 pub(in crate::cnc_game_engine) struct SimTickAndPublishJob {
     next_tick: Option<Instant>,
     observe_frame: Option<u32>,
+    advanced: u32,
     deferred: TickBacklog,
     pub payload: SimPublishPayload,
     scene: SceneTick,
@@ -233,11 +234,12 @@ fn run_with_services<R>(
 fn execute_tick_and_publish_job(job: SimTickAndPublishJob) -> SimTickAndPublishOutcome {
     let SimTickAndPublishJob {
         mut payload,
-        next_tick,
+        mut next_tick,
         observe_frame,
+        mut advanced,
         deferred,
         mut scene,
-        animation_sync_ms,
+        mut animation_sync_ms,
         application_assets,
         pipeline_assets,
         mut audio_adapter,
@@ -301,7 +303,7 @@ fn execute_tick_and_publish_job(job: SimTickAndPublishJob) -> SimTickAndPublishO
                 &mut retirement,
             );
             view.with_deferred_track_retirements();
-            let effects = crate::game_logic::ScriptPresentationEffects {
+            let mut effects = crate::game_logic::ScriptPresentationEffects {
                 pristine_bones: Some(application_assets.as_ref()),
                 script_events: None,
                 partition: None,
@@ -328,17 +330,53 @@ fn execute_tick_and_publish_job(job: SimTickAndPublishJob) -> SimTickAndPublishO
                 );
                 logic.complete_presentation_observations();
             };
-            let progress = payload.game_logic.begin_native_logic_tick(
-                dt,
-                None,
-                budget,
-                effects,
-                |frame| {
-                    client_frame = frame;
-                    Some(client_frame)
-                },
-                &mut observe,
-            );
+            // Amortize publication only for steps that were already due at
+            // admission. Each step owns its ordinary command phase, fixed
+            // delta, RNG and event recording. Never borrow time from the
+            // next deadline or step past a required observation.
+            let admitted = Instant::now();
+            let logic = &mut payload.game_logic;
+            let steps = if budget.is_none()
+                && !game_paused
+                && dt == generals_sim::time::LOGIC_FRAME_TIMESTEP
+            {
+                due_steps(admitted, next_tick, logic.frame, observe_frame)
+            } else {
+                1
+            };
+            let mut remaining = steps;
+            let progress = loop {
+                let frame = logic.frame;
+                let letterbox = logic.cinematic_letterbox();
+                let result = logic.begin_native_logic_tick(
+                    dt,
+                    None,
+                    budget,
+                    effects.reborrow(),
+                    |frame| {
+                        client_frame = frame;
+                        Some(client_frame)
+                    },
+                    &mut observe,
+                );
+                let completed = logic.frame.wrapping_sub(frame);
+                advanced += completed;
+                remaining -= 1;
+                if remaining == 0
+                    || completed != 1
+                    || !matches!(result, NativeTickProgress::Complete(_))
+                    || logic.cinematic_letterbox() != letterbox
+                    || logic.is_paused()
+                    || logic.visual_speed_multiplier() != 1.
+                    || super::native_visual_time::simulation_frozen(logic, game_paused)
+                    || (with_victory && logic.current_victory_observation().match_over)
+                {
+                    break result;
+                }
+                logic.advance_world_animations_for_presentation();
+                animation_sync_ms = animation_sync_ms.wrapping_add(step_millis(advanced));
+                next_tick = next_tick.map(|t| t + STEP);
+            };
             let retire_tracks = view.take_deferred_track_retirements();
             (progress, retire_tracks)
         };
@@ -411,6 +449,7 @@ fn execute_tick_and_publish_job(job: SimTickAndPublishJob) -> SimTickAndPublishO
                         if let Err(error) = payload.game_logic.update_orphaned_host_fog_ghosts() {
                             log::warn!("SimWorker update_orphaned_host_fog_ghosts failed: {error}");
                         }
+                        payload.game_logic.settle_ground_units();
                         let frame_number = frame.frame.0;
                         let presentation = Arc::new(frame);
                         Ok(Box::new(PublishedTick {
@@ -448,6 +487,7 @@ fn execute_tick_and_publish_job(job: SimTickAndPublishJob) -> SimTickAndPublishO
             scene,
             next_tick,
             observe_frame,
+            advanced,
             deferred,
             animation_sync_ms,
             application_assets,
@@ -608,7 +648,7 @@ impl SimTickAndPublishOutcome {
             &job.payload.game_logic,
         );
         // 30 fixed steps are exactly one second, even across long stalls.
-        let ms = 33 + u32::from(job.deferred.effects.len() % 3 == 0);
+        let ms = step_millis(job.advanced);
         job.animation_sync_ms = job.animation_sync_ms.wrapping_add(ms);
         job.next_tick = job.next_tick.map(|t| t + STEP);
         self.job
@@ -823,8 +863,7 @@ impl super::CnCGameEngine {
                     worker.catch_up_storage = unused;
                     worker.store_placeholder(placeholder);
                     worker.borrowed_view = None;
-                    worker.completed_ticks += job.deferred.effects.len() as u64
-                        + u64::from(matches!(outcome.status, SimTickStatus::Completed { .. }));
+                    worker.completed_ticks += u64::from(job.advanced);
                 }
                 self.sim_worker_owns_scene = false;
                 self.needs_scene_recollect = true;
@@ -1178,6 +1217,7 @@ impl super::CnCGameEngine {
             } else {
                 self.observe_sim_frame
             },
+            advanced: 0,
             deferred: TickBacklog::default(),
             payload,
             scene,
@@ -1217,6 +1257,25 @@ impl super::CnCGameEngine {
     }
 }
 
+fn step_millis(advanced: u32) -> u32 {
+    33 + u32::from(advanced % 3 == 0)
+}
+
+const MAX_BATCH: u32 = 4;
+
+/// The first step is already admitted by the host or by resume(). A
+/// stalled renderer may owe more. Bound the command latency to one small
+/// batch and respect the earliest order, observation or fixed-clock barrier.
+fn due_steps(now: Instant, next: Option<Instant>, frame: u32, observe: Option<u32>) -> u32 {
+    let Some(next) = next else { return 1 };
+    let cap = observe.map_or(MAX_BATCH, |at| at.saturating_sub(frame).clamp(1, MAX_BATCH));
+    let mut steps = 1;
+    while steps < cap && next + STEP * (steps - 1) <= now {
+        steps += 1;
+    }
+    steps
+}
+
 fn advance_sim_tick_deadline(
     next: &mut Option<std::time::Instant>,
     now: std::time::Instant,
@@ -1231,7 +1290,8 @@ fn advance_sim_tick_deadline(
             // Fixed-deadline cadence locks logic_hz to 30 Hz without drift,
             // while lead-time pipelining overlaps SimWorker with the preceding
             // render frame and clamping prevents spiral-of-death bursts.
-            *next = Some((deadline + STEP).max(now.checked_sub(STEP).unwrap_or(now)));
+            *next =
+                Some((deadline + STEP).max(now.checked_sub(STEP * MAX_BATCH).unwrap_or(now)));
             true
         }
         Some(_) => false,
@@ -1315,6 +1375,7 @@ mod tests {
         let job = SimTickAndPublishJob {
             next_tick: Some(Instant::now() + STEP),
             observe_frame: Some(target),
+            advanced: 0,
             deferred: Default::default(),
             payload,
             scene: SceneTick {
@@ -1532,6 +1593,27 @@ mod tests {
         receipts.attach(&mut latest);
         assert_eq!(latest.events, shots);
         assert_eq!(audio.events.len(), 1);
+    }
+
+    #[test]
+    fn late_frame_batches_only_elapsed_deadlines_and_stops_for_orders() {
+        let at = Instant::now();
+        assert_eq!(due_steps(at, None, 7, None), 1);
+        assert_eq!(due_steps(at - PRESENT_LEAD, Some(at), 7, None), 1);
+        assert_eq!(due_steps(at, Some(at), 7, None), 2);
+        assert_eq!(due_steps(at + STEP * 9, Some(at), 7, None), MAX_BATCH);
+        assert_eq!(due_steps(at + STEP * 9, Some(at), 7, Some(9)), 2);
+        assert_eq!(due_steps(at + STEP * 9, Some(at), 7, Some(0)), 1);
+    }
+
+    #[test]
+    fn stalls_keep_bounded_debt_without_inflating_the_next_batch() {
+        let now = Instant::now();
+        let mut next = Some(now - STEP * 20);
+        assert!(advance_sim_tick_deadline(&mut next, now, PRESENT_LEAD));
+        assert_eq!(next, Some(now - STEP * MAX_BATCH));
+        assert_eq!(due_steps(now, next, 0, None), MAX_BATCH);
+        assert_eq!((1..=30).map(step_millis).sum::<u32>(), 1000);
     }
 
     #[test]

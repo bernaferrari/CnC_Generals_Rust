@@ -717,7 +717,7 @@ impl GameLogic {
         if self.frame == 0 {
             return;
         }
-        self.objects.for_each_registered_mut(|obj| {
+        self.objects.for_each_awake_mut(|_, obj| {
             if obj.player_who_entered.is_none() && obj.containment_door.remaining() == 0 {
                 return;
             }

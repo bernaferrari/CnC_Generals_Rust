@@ -796,6 +796,48 @@ impl PresentationFrame {
         for ((obj, fow_visibility, drawable_shroud, remembers_ghost), (ground_height, ground_height_from_terrain)) in
             frozen_object_shrouds.into_iter().zip(ground_heights)
         {
+            if logic.host_objects().is_resting(&obj.id)
+                && let Some(prev) = previous
+                && let Some(direct) = prev.direct_host_drawables.get(direct_host_drawables.len())
+                && direct.object.id == obj.id
+                && !remembers_ghost
+                && !obj.drawable_hidden
+                && obj.get_transform_matrix().y_axis.truncate() == Vec3::Y
+                && direct.object.local_lean == [0.; 2]
+                && direct.object.team_color
+                    == obj
+                        .owner_player_id
+                        .and_then(|id| player_color_cache.get(&id))
+                        .and_then(|&(rgba, _)| rgba)
+                        .unwrap_or(obj.team_color)
+                && obj.custom_indicator_color.is_none()
+                && direct.draw_indicator_color
+                    == obj
+                        .owner_player_id
+                        .and_then(|id| player_color_cache.get(&id))
+                        .map_or([0; 3], |&(_, rgb)| rgb)
+                && direct.object.fow_visibility == fow_visibility
+                && direct.object.drawable_shroud == drawable_shroud
+                && direct.object.position == obj.get_position()
+                && direct.object.ground_height == ground_height
+                && direct.object.ground_height_from_terrain == ground_height_from_terrain
+                && direct
+                    .object
+                    .draw_playback_identity
+                    .as_ref()
+                    .is_some_and(|id| {
+                        let current = logic.live_draw_playback_identity(obj);
+                        *id == current && id.native_pose() == current.native_pose()
+                    })
+            {
+                let reused = RenderableObject::reuse_unchanged(&direct.object);
+                lists.retain_path_row(objects.len(), &reused.path_waypoints);
+                let mut display = direct.clone();
+                display.object.status_tint = [0.; 3];
+                direct_host_drawables.push(display);
+                objects.push(reused);
+                continue;
+            }
             let is_infantry = obj.is_kind_of(KindOf::Infantry);
             let is_structure = obj.is_kind_of(KindOf::Structure);
             let is_vehicle = obj.is_kind_of(KindOf::Vehicle);
@@ -2838,9 +2880,12 @@ impl PresentationFrame {
             }) {
                 can_make_producer_id = Some(pid.0);
                 let producer = logic.host_object(pid);
+                let counts = producer
+                    .and_then(|o| o.owner_player_id)
+                    .map(|owner| logic.production_counts(owner));
                 let quote = |name: String| {
                     // Missing templates still need the NO_PREREQ result.
-                    let status = logic.can_make_unit(pid, &name);
+                    let status = logic.quote_unit(pid, &name, counts.as_ref());
                     let template = logic.templates.get(&name);
                     let is_struct = template.is_some_and(|t| t.is_kind_of(KindOf::Structure));
                     // ControlBarPopupDescription.cpp quotes calcCostToBuild(player)
