@@ -5,6 +5,12 @@ use crate::common::random_value::{RandomState, get_game_logic_random_value};
 pub trait AudioEventSelection {
     fn index(&mut self, logical: bool, count: usize) -> usize;
     fn real(&mut self, low: f32, high: f32) -> f32;
+
+    /// The selected variation is localized only when its exact language
+    /// path exists. A batch may share that observation between submissions.
+    fn localized_file_exists(&mut self, path: &str) -> bool {
+        super::audio_file_exists(path)
+    }
 }
 
 /// Receiving match's logic stream and audio presentation's separate stream.

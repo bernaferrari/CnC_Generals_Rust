@@ -26,10 +26,38 @@ use generals_sim::terrain::{TerrainHeightChange, WaterGridState};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+/// A blast can start hundreds of identical death sounds. Only share file
+/// probes within this tick. Each event still consumes its own random draws,
+/// applies policy and reaches the mixer in the original order.
+struct TickAudioSelection<'a> {
+    source: &'a mut dyn AudioEventSelection,
+    files: &'a mut HashMap<String, bool>,
+}
+
+impl AudioEventSelection for TickAudioSelection<'_> {
+    fn index(&mut self, logical: bool, count: usize) -> usize {
+        self.source.index(logical, count)
+    }
+
+    fn real(&mut self, low: f32, high: f32) -> f32 {
+        self.source.real(low, high)
+    }
+
+    fn localized_file_exists(&mut self, path: &str) -> bool {
+        if let Some(&found) = self.files.get(path) {
+            return found;
+        }
+        let found = self.source.localized_file_exists(path);
+        self.files.insert(path.to_owned(), found);
+        found
+    }
+}
+
 /// Owned twin of `NativeAudioService` usable on `SimWorker`.
 pub(in crate::cnc_game_engine) struct SimAudioAdapter {
     device: Arc<Mutex<AudioManager>>,
     instance: AudioInstance,
+    localized_files: HashMap<String, bool>,
     existing_receipts: Vec<u32>,
     pub(crate) new_receipts: Vec<u32>,
     pub(crate) queued_events: Vec<AdmittedAudioRequest>,
@@ -44,6 +72,7 @@ impl SimAudioAdapter {
         Self {
             device,
             instance,
+            localized_files: HashMap::new(),
             existing_receipts,
             new_receipts: Vec::new(),
             queued_events: Vec::new(),
@@ -68,10 +97,72 @@ impl SimAudioAdapter {
     }
 
     pub(in crate::cnc_game_engine) fn take_outputs(&mut self) -> (Vec<u32>, Vec<AdmittedAudioRequest>) {
+        self.localized_files.clear();
         // record() already made each receipt visible to subsequent requests.
         // Only ownership of the newly recorded batch moves to the host.
         (std::mem::take(&mut self.new_receipts), std::mem::take(&mut self.queued_events))
     }
+}
+
+#[cfg(all(test, feature = "game_client"))]
+#[test]
+fn burst_shares_only_localization_checks_until_the_next_tick() {
+    use game_engine::common::audio::audio_event_rts::ST_GLOBAL;
+
+    #[derive(Default)]
+    struct Probe {
+        paths: Vec<String>,
+        choices: usize,
+        draws: usize,
+    }
+    impl AudioEventSelection for Probe {
+        fn index(&mut self, _: bool, _: usize) -> usize {
+            self.choices += 1;
+            0
+        }
+        fn real(&mut self, low: f32, _: f32) -> f32 {
+            self.draws += 1;
+            low
+        }
+        fn localized_file_exists(&mut self, path: &str) -> bool {
+            self.paths.push(path.to_owned());
+            path.contains("attack")
+        }
+    }
+
+    let mut manager = AudioManager::new();
+    manager.init();
+    manager.register_audio_event_info(AudioEventInfo {
+        audio_name: "Burst".into(),
+        type_field: ST_GLOBAL,
+        sounds: vec!["impact".into()],
+        attack_sounds: vec!["attack".into()],
+        decay_sounds: vec!["decay".into()],
+        ..Default::default()
+    });
+    let mut audio = SimAudioAdapter::new(
+        Arc::new(Mutex::new(manager)),
+        AudioInstance::default(),
+        Vec::new(),
+    );
+    let mut probe = Probe::default();
+    let play = |audio: &mut SimAudioAdapter, probe: &mut Probe| {
+        audio.submit_fx_sound(
+            "Burst", None, None, &AudioSubmissionLocality::without_player(), probe,
+            &ScriptAudioPolicy::default(),
+        ).unwrap();
+    };
+    play(&mut audio, &mut probe);
+    let first = probe.paths.clone();
+    assert_eq!(first.len(), 3);
+    let rng = (probe.choices, probe.draws);
+    assert!(rng.0 >= 2 && rng.1 >= 3);
+    play(&mut audio, &mut probe);
+    assert_eq!(probe.paths, first);
+    assert_eq!((probe.choices, probe.draws), (2 * rng.0, 2 * rng.1));
+    audio.take_outputs();
+    play(&mut audio, &mut probe);
+    assert_eq!(probe.paths[3..], first);
 }
 
 #[cfg(test)]
@@ -200,8 +291,12 @@ impl NativeAudioEffects for SimAudioAdapter {
     ) -> Result<(), String> {
         let handle = {
             let mut device = lock_or_recover(&self.device);
+            let mut selection = TickAudioSelection {
+                source: selection,
+                files: &mut self.localized_files,
+            };
             let Some(mut prepared) =
-                device.prepare_audio_event_for_instance(event, selection, &self.instance)?
+                device.prepare_audio_event_for_instance(event, &mut selection, &self.instance)?
             else {
                 return Ok(());
             };
@@ -241,7 +336,10 @@ impl NativeAudioEffects for SimAudioAdapter {
                 &mut audio,
                 Some(&self.instance),
                 locality,
-                selection,
+                &mut TickAudioSelection {
+                    source: selection,
+                    files: &mut self.localized_files,
+                },
                 policy,
             )?
         };

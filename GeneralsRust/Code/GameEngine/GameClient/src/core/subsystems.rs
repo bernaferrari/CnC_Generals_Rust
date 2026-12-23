@@ -1048,117 +1048,111 @@ impl SubsystemInterface for InGameUISubsystem {
         use crate::gui::font::FontDesc;
         use game_engine::common::ini::ini_language;
 
-        let settings = game_engine::common::ini::ini_in_game_ui::get_in_game_ui_settings();
-        let language = ini_language::get_global_language_read();
+        // Both entries belong to the same lock. A queued command-button
+        // writer would block a second read while waiting for the first.
+        let common = game_engine::common::common_services::common_services();
+        let ui = common.ini.ui_defs.read();
+        let settings = &ui.in_game_ui;
+        let language = &ui.global_language;
         let mut countdown = crate::gui::ingame_ui::LiveCountdownStyle::default();
-        let mut caption_speed = settings
-            .as_deref()
-            .map_or(1, |s| s.military_caption_speed);
-
-        if let Some(settings) = settings.as_deref() {
-            let color = settings.military_caption_color;
-            let mut fonts = [
-                FontDesc::new(
-                    &settings.military_caption_title_font,
-                    settings.military_caption_title_point_size,
-                    settings.military_caption_title_bold,
-                ),
-                FontDesc::new(
-                    &settings.military_caption_font,
-                    settings.military_caption_point_size,
-                    settings.military_caption_bold,
-                ),
-            ];
-            let mut resolution_adjustment = 0.7;
-            if let Some(language) = language.as_deref() {
-                resolution_adjustment = language.resolution_font_size_adjustment;
-                for (font, localized) in fonts.iter_mut().zip([
-                    &language.military_caption_title_font,
-                    &language.military_caption_font,
-                ]) {
-                    if !localized.name.is_empty() && *localized != ini_language::FontDesc::default()
-                    {
-                        *font = FontDesc::new(&localized.name, localized.size, localized.bold);
-                    }
-                }
-            }
-            crate::gui::ingame_ui::apply_military_caption_style(
-                &mut self.live_hud,
-                (
-                    settings.military_caption_position.x as f32,
-                    settings.military_caption_position.y as f32,
-                ),
-                ((color.alpha as u32) << 24)
-                    | ((color.red as u32) << 16)
-                    | ((color.green as u32) << 8)
-                    | color.blue as u32,
-                fonts,
-                resolution_adjustment,
-            );
-
-            countdown.superweapon_position = (
-                settings.superweapon_position.x,
-                settings.superweapon_position.y,
-            );
-            countdown.superweapon_flash_duration =
-                settings.superweapon_flash_duration.max(0.0) as u32;
-            countdown.superweapon_flash_color = settings.superweapon_flash_color;
-            if settings.superweapon_normal_point_size > 0 {
-                countdown.superweapon_normal_point_size =
-                    settings.superweapon_normal_point_size as f32;
-            }
-            if settings.superweapon_ready_point_size > 0 {
-                countdown.superweapon_ready_point_size =
-                    settings.superweapon_ready_point_size as f32;
-            }
-            countdown.named_timer_position = (
-                settings.named_timer_position.x,
-                settings.named_timer_position.y,
-            );
-            countdown.named_timer_flash_duration = settings.named_timer_flash_duration as i32;
-            countdown.named_timer_normal_color = settings.named_timer_normal_color;
-            countdown.named_timer_ready_color = settings.named_timer_ready_color;
-            countdown.named_timer_flash_color = settings.named_timer_flash_color;
-            if settings.named_timer_normal_point_size > 0 {
-                countdown.named_timer_normal_point_size =
-                    settings.named_timer_normal_point_size as f32;
-            }
-            if settings.named_timer_ready_point_size > 0 {
-                countdown.named_timer_ready_point_size =
-                    settings.named_timer_ready_point_size as f32;
+        let color = settings.military_caption_color;
+        let mut fonts = [
+            FontDesc::new(
+                &settings.military_caption_title_font,
+                settings.military_caption_title_point_size,
+                settings.military_caption_title_bold,
+            ),
+            FontDesc::new(
+                &settings.military_caption_font,
+                settings.military_caption_point_size,
+                settings.military_caption_bold,
+            ),
+        ];
+        let resolution_adjustment = language.resolution_font_size_adjustment;
+        for (font, localized) in fonts.iter_mut().zip([
+            &language.military_caption_title_font,
+            &language.military_caption_font,
+        ]) {
+            if !localized.name.is_empty() && *localized != ini_language::FontDesc::default()
+            {
+                *font = FontDesc::new(&localized.name, localized.size, localized.bold);
             }
         }
+        crate::gui::ingame_ui::apply_military_caption_style(
+            &mut self.live_hud,
+            (
+                settings.military_caption_position.x as f32,
+                settings.military_caption_position.y as f32,
+            ),
+            ((color.alpha as u32) << 24)
+                | ((color.red as u32) << 16)
+                | ((color.green as u32) << 8)
+                | color.blue as u32,
+            fonts,
+            resolution_adjustment,
+        );
 
-        if let Some(language) = language.as_deref() {
-            caption_speed = language.military_caption_speed;
-            let is_authored = |font: &ini_language::FontDesc| {
-                !font.name.is_empty() && *font != ini_language::FontDesc::default()
-            };
-            if is_authored(&language.superweapon_countdown_normal_font)
-                && language.superweapon_countdown_normal_font.size > 0
-            {
-                countdown.superweapon_normal_point_size =
-                    language.superweapon_countdown_normal_font.size as f32;
-            }
-            if is_authored(&language.superweapon_countdown_ready_font)
-                && language.superweapon_countdown_ready_font.size > 0
-            {
-                countdown.superweapon_ready_point_size =
-                    language.superweapon_countdown_ready_font.size as f32;
-            }
-            if is_authored(&language.named_timer_countdown_normal_font)
-                && language.named_timer_countdown_normal_font.size > 0
-            {
-                countdown.named_timer_normal_point_size =
-                    language.named_timer_countdown_normal_font.size as f32;
-            }
-            if is_authored(&language.named_timer_countdown_ready_font)
-                && language.named_timer_countdown_ready_font.size > 0
-            {
-                countdown.named_timer_ready_point_size =
-                    language.named_timer_countdown_ready_font.size as f32;
-            }
+        countdown.superweapon_position = (
+            settings.superweapon_position.x,
+            settings.superweapon_position.y,
+        );
+        countdown.superweapon_flash_duration =
+            settings.superweapon_flash_duration.max(0.0) as u32;
+        countdown.superweapon_flash_color = settings.superweapon_flash_color;
+        if settings.superweapon_normal_point_size > 0 {
+            countdown.superweapon_normal_point_size =
+                settings.superweapon_normal_point_size as f32;
         }
+        if settings.superweapon_ready_point_size > 0 {
+            countdown.superweapon_ready_point_size =
+                settings.superweapon_ready_point_size as f32;
+        }
+        countdown.named_timer_position = (
+            settings.named_timer_position.x,
+            settings.named_timer_position.y,
+        );
+        countdown.named_timer_flash_duration = settings.named_timer_flash_duration as i32;
+        countdown.named_timer_normal_color = settings.named_timer_normal_color;
+        countdown.named_timer_ready_color = settings.named_timer_ready_color;
+        countdown.named_timer_flash_color = settings.named_timer_flash_color;
+        if settings.named_timer_normal_point_size > 0 {
+            countdown.named_timer_normal_point_size =
+                settings.named_timer_normal_point_size as f32;
+        }
+        if settings.named_timer_ready_point_size > 0 {
+            countdown.named_timer_ready_point_size =
+                settings.named_timer_ready_point_size as f32;
+        }
+
+        let caption_speed = language.military_caption_speed;
+        let is_authored = |font: &ini_language::FontDesc| {
+            !font.name.is_empty() && *font != ini_language::FontDesc::default()
+        };
+        if is_authored(&language.superweapon_countdown_normal_font)
+            && language.superweapon_countdown_normal_font.size > 0
+        {
+            countdown.superweapon_normal_point_size =
+                language.superweapon_countdown_normal_font.size as f32;
+        }
+        if is_authored(&language.superweapon_countdown_ready_font)
+            && language.superweapon_countdown_ready_font.size > 0
+        {
+            countdown.superweapon_ready_point_size =
+                language.superweapon_countdown_ready_font.size as f32;
+        }
+        if is_authored(&language.named_timer_countdown_normal_font)
+            && language.named_timer_countdown_normal_font.size > 0
+        {
+            countdown.named_timer_normal_point_size =
+                language.named_timer_countdown_normal_font.size as f32;
+        }
+        if is_authored(&language.named_timer_countdown_ready_font)
+            && language.named_timer_countdown_ready_font.size > 0
+        {
+            countdown.named_timer_ready_point_size =
+                language.named_timer_countdown_ready_font.size as f32;
+        }
+        drop(ui);
         crate::gui::ingame_ui::apply_military_caption_speed(&mut self.live_hud, caption_speed);
         crate::gui::ingame_ui::apply_countdown_style(&mut self.live_hud, countdown);
         self.clear_runtime_state();

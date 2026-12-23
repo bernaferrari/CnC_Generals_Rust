@@ -654,7 +654,7 @@ impl AudioEventRts {
             self.filename_to_load.push_str(&event_info.filename);
             let sound_type = event_info.sound_type;
             let mut localized = self.filename_to_load.clone();
-            self.adjust_for_localization(&mut localized, sound_type, paths);
+            self.adjust_for_localization(&mut localized, sound_type, paths, selection);
             self.filename_to_load = localized;
             return;
         }
@@ -688,7 +688,7 @@ impl AudioEventRts {
             .push_str(&paths.extension(event_info.sound_type));
         let sound_type = event_info.sound_type;
         let mut localized = self.filename_to_load.clone();
-        self.adjust_for_localization(&mut localized, sound_type, paths);
+        self.adjust_for_localization(&mut localized, sound_type, paths, selection);
         self.filename_to_load = localized;
 
         self.delay = selection.real(event_info.delay_min, event_info.delay_max) + self.propagation_ms;
@@ -740,7 +740,7 @@ impl AudioEventRts {
             self.attack_name
                 .push_str(&paths.extension(event_info.sound_type));
             let mut localized = self.attack_name.clone();
-            self.adjust_for_localization(&mut localized, event_info.sound_type, paths);
+            self.adjust_for_localization(&mut localized, event_info.sound_type, paths, selection);
             self.attack_name = localized;
         } else {
             self.portion_to_play_next = PortionToPlay::Sound;
@@ -756,7 +756,7 @@ impl AudioEventRts {
             self.decay_name
                 .push_str(&paths.extension(event_info.sound_type));
             let mut localized = self.decay_name.clone();
-            self.adjust_for_localization(&mut localized, event_info.sound_type, paths);
+            self.adjust_for_localization(&mut localized, event_info.sound_type, paths, selection);
             self.decay_name = localized;
         }
 
@@ -1381,6 +1381,7 @@ impl AudioEventRts {
         filename: &mut String,
         audio_type_to_play: AudioType,
         paths: &AudioPathSettings,
+        selection: &mut dyn AudioEventSelection,
     ) {
         let Some(index) = filename.rfind('\\') else {
             return;
@@ -1400,7 +1401,7 @@ impl AudioEventRts {
             self.generate_filename_prefix_with_settings(audio_type_to_play, true, paths);
         localized_path.push_str(&filename[index..]);
 
-        if audio_file_exists(&localized_path) {
+        if selection.localized_file_exists(&localized_path) {
             *filename = localized_path;
         }
     }
