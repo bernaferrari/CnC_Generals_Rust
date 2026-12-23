@@ -1139,6 +1139,19 @@ fn wave_guide_moves_and_damages_after_dam_die() {
         .create_object("TestTank", Team::USA, glam::Vec3::new(30.0, 0.0, 0.0))
         .unwrap();
 
+    // An installed ToppleUpdate is sufficient even without a prop-like name.
+    // Keep the fixture alive through the same water damage so we can inspect it.
+    use crate::game_logic::host_topple::{
+        HostToppleData, HostToppleState, TOPPLE_OPTIONS_NO_BOUNCE, TOPPLE_OPTIONS_NO_FX,
+    };
+    let mut prop = ThingTemplate::new("Marker");
+    prop.set_health(200_000.);
+    let prop_id = crate::game_logic::ObjectId(999);
+    let mut marker = crate::game_logic::Object::new(prop, prop_id, Team::Neutral);
+    marker.set_position(glam::Vec3::new(30., 0., 3.));
+    marker.topple_data = Some(HostToppleData::default());
+    logic.objects.insert(prop_id, marker);
+
     let _ = logic.mark_object_for_destruction(dam_id, None);
     assert!(!logic.objects.get(&wg_id).unwrap().status.disabled_default);
     assert!(logic.objects.get(&wg_id).unwrap().wave_guide_data.is_some());
@@ -1154,6 +1167,12 @@ fn wave_guide_moves_and_damages_after_dam_die() {
             .unwrap_or(true),
         "wave must flood-damage nearby tank"
     );
+    let marker = &logic.objects[&prop_id];
+    assert!(marker.status.wet);
+    let fall = marker.topple_data.as_ref().unwrap();
+    assert_eq!(fall.state, HostToppleState::Falling);
+    assert_eq!(fall.options, TOPPLE_OPTIONS_NO_BOUNCE | TOPPLE_OPTIONS_NO_FX);
+    assert!(fall.dir_x > 0. && fall.dir_y > 0.);
     // Wave moved +X
     let wp = logic.objects.get(&wg_id).unwrap().get_position();
     assert!(wp.x > 1.0, "waveguide must advance along facing");

@@ -36,11 +36,7 @@ impl BlastContact {
         shock: Option<Vec3>,
         incoming: impl FnOnce() -> Vec3,
     ) -> Option<BlastLoad> {
-        use DamageType::*;
-        if !matches!(
-            kind,
-            Explosive | InfantryMissile | JetMissiles | StealthJetMissiles | AuroraBomb | LandMine
-        ) {
+        if !crate::game_logic::atmosphere::explosive(kind) {
             return None;
         }
         let (radial, weight) = match self {

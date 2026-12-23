@@ -20,8 +20,8 @@ fn world(offset: Vec3) -> GameLogic {
     world
 }
 
-fn blast(world: &mut GameLogic) {
-    let event = DamageEvent::Area {
+fn blast_event() -> DamageEvent {
+    DamageEvent::Area {
         position: Vec3::ZERO,
         damage: 10.0,
         damage_type: DamageType::Explosive,
@@ -47,9 +47,12 @@ fn blast(world: &mut GameLogic) {
         radius_damage_angle: std::f32::consts::PI,
         damage_at_self: false,
         damage_status_type: None,
-    };
+    }
+}
+
+fn blast(world: &mut GameLogic) {
     let _ = world.apply_owned_combat_damage_with_effects(
-        &event,
+        &blast_event(),
         &mut crate::game_logic::ScriptPresentationEffects::default(),
     );
 }
@@ -271,6 +274,31 @@ fn highlander_pre_damage_clamp_applies_to_special_branches() {
         .unwrap();
     assert!((res.actual_damage_dealt - 9.0).abs() < 1e-3);
     assert!((world.objects[&VICTIM].subdual_damage - 9.0).abs() < 1e-3);
+}
+
+#[test]
+fn near_misses_follow_the_detonation_instead_of_the_aim_point() {
+    let mut world = world(Vec3::X * 500.);
+    world.motion_rules = MotionRules::Enhanced;
+    let mut template = ThingTemplate::new("Rifleman");
+    template.add_kind_of(KindOf::Infantry).set_health(100.);
+    let origin = Vec3::X * 80.;
+    for (id, at) in [(903, Vec3::X * 3.), (904, origin - Vec3::X * 3.)] {
+        let mut soldier = Object::new(template.clone(), ObjectId(id), Team::USA);
+        soldier.set_position(at);
+        soldier.physics_mass = 1.;
+        world.objects.insert(ObjectId(id), soldier);
+    }
+    let mut event = blast_event();
+    if let DamageEvent::Area { damage_at_self, radius_source_pose, .. } = &mut event {
+        *damage_at_self = true;
+        *radius_source_pose = Some((origin, (1., 0.)));
+    }
+    world.apply_owned_combat_damage_with_effects(&event, &mut Default::default()).unwrap();
+    assert_eq!(world.objects[&ObjectId(903)].physics_accel, Vec3::ZERO);
+    let shaken = &world.objects[&ObjectId(904)];
+    assert_eq!(shaken.health.current, 100.);
+    assert!(shaken.physics_accel.x < 0. && shaken.physics_accel.y > 0.);
 }
 
 #[test]

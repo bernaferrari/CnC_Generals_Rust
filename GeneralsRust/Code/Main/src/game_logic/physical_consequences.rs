@@ -95,7 +95,7 @@ impl GameLogic {
         victim: &Object,
         shooter: ObjectId,
     ) -> f32 {
-        self.blast_exposure_with_cache(blast, radius, victim, shooter, None)
+        self.blast_exposure_with_cache(blast, radius, victim, victim.get_position(), shooter, None)
     }
 
     pub(in crate::game_logic) fn blast_exposure_with_cache(
@@ -103,6 +103,7 @@ impl GameLogic {
         blast: Vec3,
         radius: f32,
         victim: &Object,
+        contact: Vec3,
         shooter: ObjectId,
         air_cache: Option<&super::StructureAirCache>,
     ) -> f32 {
@@ -113,7 +114,7 @@ impl GameLogic {
         self.blast_exposure_at_with_cache(
             blast,
             radius,
-            victim.get_position(),
+            contact,
             height,
             Some(victim.id),
             shooter,

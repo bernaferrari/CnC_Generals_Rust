@@ -10,6 +10,12 @@ pub(in crate::game_logic) struct AreaDamage<'a> {
     position: Vec3,
     primary_victim: Option<ObjectId>,
 }
+#[derive(Default)]
+pub(in crate::game_logic) struct AreaContacts {
+    pub(in crate::game_logic) hits: Vec<(ObjectId, f32, Vec3, f32)>,
+    pub(in crate::game_logic) near_misses: Vec<(ObjectId, Vec3)>,
+}
+
 impl<'a> AreaDamage<'a> {
     pub(in crate::game_logic) fn new(
         event: &'a DamageEvent,
@@ -100,33 +106,61 @@ impl<'a> AreaDamage<'a> {
         Some(exposed)
     }
 
-    /// Freeze candidate distances in this world's current HashMap encounter order.
-    /// Reentrant victim callbacks must not change another candidate's damage band.
-    pub(in crate::game_logic) fn candidates(
+    /// Freeze hits and the non-damaging fringe together, before excavation or
+    /// casualty callbacks change cover. Keep registered encounter order for hits.
+    pub(in crate::game_logic) fn contacts(
         &self,
-        objects: HostObjectRead<'_>,
+        world: &GameLogic,
         position_at_contact: impl Fn(&Object) -> Vec3,
-    ) -> Vec<(ObjectId, f32, Vec3)> {
+    ) -> AreaContacts {
         let DamageEvent::Area {
+            shooter_id,
             radius,
             secondary_radius,
+            shock_wave_radius,
+            shock_wave_amount,
             ..
-        } = self.event
-        else {
-            unreachable!()
-        };
-        let outer = (*radius).max(*secondary_radius).max(0.0);
+        } = *self.event else { unreachable!() };
+        let outer = radius.max(secondary_radius).max(0.);
         let outer_squared = outer * outer;
-        objects
-            .registered()
-            .filter_map(|(id, obj)| {
-                let pose = position_at_contact(obj);
-                // Translate the query into the current hull's coordinate frame.
-                let origin = self.position + (obj.get_position() - pose);
-                let distance_squared = splash_distance_squared(origin, obj);
-                (distance_squared < outer_squared).then_some((*id, distance_squared, pose))
-            })
-            .collect()
+        let inner = outer.max(shock_wave_radius);
+        let ring = inner * 1.75;
+        let fringe = world.motion_rules.enhanced() && shock_wave_amount > 0. && shock_wave_radius > 0.;
+        let mut contacts = AreaContacts::default();
+        let mut cache = None;
+        let mut exposure = |obj: &Object, pose, reach| {
+            if !world.motion_rules.enhanced() {
+                return 1.;
+            }
+            let air = cache.get_or_insert_with(|| world.build_structure_air_cache());
+            world.blast_exposure_with_cache(self.position, reach, obj, pose, shooter_id, Some(air))
+        };
+        for (&id, obj) in world.objects.registered() {
+            let pose = position_at_contact(obj);
+            // Translate the query into the current hull's coordinate frame.
+            let origin = self.position + (obj.get_position() - pose);
+            let distance_squared = splash_distance_squared(origin, obj);
+            if distance_squared < outer_squared {
+                contacts.hits.push((id, distance_squared, pose, exposure(obj, pose, radius)));
+            } else if fringe
+                && obj.is_kind_of(crate::game_logic::KindOf::Infantry)
+                && obj.is_alive()
+                && obj.contained_by.is_none()
+                && !obj.status.airborne_target
+            {
+                let away = (pose - self.position).with_y(0.);
+                let d = away.length();
+                if d >= inner && d < ring && d > 0. {
+                    // Object.cpp:1811-1822 outward impulse plus equal lift.
+                    let strength = shock_wave_amount * 0.35 * (1. - (d - inner) / (ring - inner))
+                        * exposure(obj, pose, ring);
+                    let push = away / d * strength;
+                    contacts.near_misses.push((id, push.with_y(push.length())));
+                }
+            }
+        }
+        contacts.near_misses.sort_unstable_by_key(|&(id, _)| id);
+        contacts
     }
     /// Remaining admission is live per victim; source pose/producer and event
     /// ownership/template metadata retain the existing event-entry semantics.

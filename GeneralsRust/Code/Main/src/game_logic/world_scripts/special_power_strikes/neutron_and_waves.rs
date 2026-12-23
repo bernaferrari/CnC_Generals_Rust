@@ -290,7 +290,7 @@ impl GameLogic {
         let tree_move_frame = self.frame;
         use generals_sim::bridge_behavior::is_bridge_span_template;
         use crate::game_logic::host_topple::{
-            HostToppleData, TOPPLE_OPTIONS_NO_BOUNCE, TOPPLE_OPTIONS_NO_FX,
+            TOPPLE_OPTIONS_NO_BOUNCE, TOPPLE_OPTIONS_NO_FX,
         };
         use crate::game_logic::host_usa_pilot::HostDeathType;
         use crate::game_logic::host_wave_guide::{
@@ -544,27 +544,16 @@ impl GameLogic {
                 let dist = (dx * dx + dz * dz).sqrt();
                 let dmg = wave_damage_at_distance(dist);
                 obj.model_condition_bits |= 1u128 << MC_BIT_FLOODED;
-                let name = obj.template_name.to_ascii_lowercase();
-                if obj.topple_data.is_none()
-                    && (name.contains("tree")
-                        || name.contains("shrub")
-                        || crate::game_logic::host_topple::is_topple_capable_template(
-                            &obj.template_name,
-                        ))
-                {
-                    let mut td = HostToppleData::default();
-                    let len = dist.max(0.001);
-                    if td.apply_toppling_force(
-                        dx / len,
-                        dz / len,
-                        WAVE_TOPPLE_FORCE,
-                        TOPPLE_OPTIONS_NO_BOUNCE | TOPPLE_OPTIONS_NO_FX,
-                    ) {
-                        obj.topple_data = Some(td);
-                    }
-                }
                 let is_bridge = obj.is_kind_of(crate::game_logic::KindOf::Bridge)
                     || is_bridge_span_template(&obj.template_name);
+                // WaveGuideUpdate.cpp:622-629 calls Object::topple before water damage.
+                self.topple_with_options(
+                    vid,
+                    gpos,
+                    WAVE_TOPPLE_FORCE,
+                    TOPPLE_OPTIONS_NO_BOUNCE | TOPPLE_OPTIONS_NO_FX,
+                    effects,
+                )?;
                 if dmg > 0.0 {
                     if let Some(wg) = self
                         .objects

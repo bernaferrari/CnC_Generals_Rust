@@ -649,7 +649,23 @@ impl GameLogic {
         speed: f32,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        use crate::game_logic::host_topple::TOPPLE_OPTIONS_NONE;
+        self.topple_with_options(
+            prop_id,
+            origin,
+            speed,
+            crate::game_logic::host_topple::TOPPLE_OPTIONS_NONE,
+            presentation_effects,
+        )
+    }
+
+    pub(in crate::game_logic) fn topple_with_options(
+        &mut self,
+        prop_id: ObjectId,
+        origin: glam::Vec3,
+        speed: f32,
+        options: u32,
+        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<bool> {
         let Some(prop) = self.objects.get(&prop_id) else {
             return Ok(false);
         };
@@ -684,7 +700,7 @@ impl GameLogic {
                         away.x,
                         away.z,
                         speed,
-                        TOPPLE_OPTIONS_NONE,
+                        options,
                         &mut |name, object, at_object| {
                             Self::dispatch_object_phase_fx_with_view(
                                 name,
@@ -699,7 +715,7 @@ impl GameLogic {
                 },
             );
             #[cfg(not(feature = "game_client"))]
-            let kill_now = prop.apply_topple(away.x, away.z, speed, TOPPLE_OPTIONS_NONE);
+            let kill_now = prop.apply_topple(away.x, away.z, speed, options);
             let handled = prop
                 .topple_data
                 .as_ref()

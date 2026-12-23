@@ -114,6 +114,15 @@ impl Pickup {
     }
 }
 
+/// The same payload must transfer momentum to bodies and to the air.
+pub(super) fn explosive(kind: super::combat::DamageType) -> bool {
+    use super::combat::DamageType::*;
+    matches!(
+        kind,
+        Explosive | LandMine | AuroraBomb | InfantryMissile | JetMissiles | StealthJetMissiles
+    )
+}
+
 pub(super) fn thermal(kind: super::combat::DamageType) -> bool {
     use super::combat::DamageType::*;
     matches!(kind, Flame | Fire | Laser | ParticleBeam | MolotovCocktail)
@@ -417,10 +426,7 @@ impl GameLogic {
         if !self.motion_rules.enhanced() {
             return None;
         }
-        let explosive = matches!(
-            kind,
-            Explosive | LandMine | AuroraBomb | InfantryMissile | JetMissiles | StealthJetMissiles
-        );
+        let explosive = explosive(kind);
         let pressure = (reach > 0. && (explosive || shock > 0.)).then_some(reach);
         self.surface_impact(origin, reach, kind, damage.max(shock), pressure.is_some());
         let core = if shock > 0. {

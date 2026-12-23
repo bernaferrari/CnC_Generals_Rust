@@ -139,22 +139,7 @@ impl GameLogic {
             .map(|pid| 1u32 << pid.min(31))
             .unwrap_or(0);
         let area = AreaDamage::new(event, self.objects.read()).expect("Area event");
-        let candidates = area.candidates(self.objects.read(), position_at_contact);
-        // Snapshot all paths before excavation or the first casualty. A shell
-        // cannot shelter its own target, and every receiver sees the same wall.
-        let air_cache = (self.motion_rules.enhanced() && !candidates.is_empty())
-            .then(|| self.build_structure_air_cache());
-        let exposures: Vec<_> = candidates.iter().map(|(id, _, _)| {
-            self.objects.get(id).map_or(1., |victim| {
-                self.blast_exposure_with_cache(
-                    area.origin(),
-                    *radius,
-                    victim,
-                    *shooter_id,
-                    air_cache.as_ref(),
-                )
-            })
-        }).collect();
+        let contacts = area.contacts(self, position_at_contact);
         use crate::game_logic::combat::DamageType;
         // Preserve a Patriot's explosive payload. A beam with kinetic
         // armor tables has no projectile mass to throw up a second spray.
@@ -186,8 +171,7 @@ impl GameLogic {
             self.apply_terrain_tree_pressure(&area, reach, terrain);
         }
         let mut applied = AppliedCombatDamage::default();
-        let mut reached: Vec<ObjectId> = candidates.iter().map(|c| c.0).collect();
-        for ((victim_id, distance_squared, contact_pos), exposure) in candidates.into_iter().zip(exposures) {
+        for (victim_id, distance_squared, contact_pos, exposure) in contacts.hits {
             let Some(victim) = self.objects.get(&victim_id) else {
                 continue;
             };
@@ -290,8 +274,23 @@ impl GameLogic {
             }
         }
         if self.motion_rules.enhanced() {
-            reached.sort_unstable();
-            self.apply_near_miss_shock(event, &reached, effects);
+            for (id, force) in contacts.near_misses {
+                if let Some(victim) = self.objects.get_mut(&id)
+                    && victim.is_alive()
+                    && victim.contained_by.is_none()
+                    && !victim.status.airborne_target
+                {
+                    let _ = victim.apply_shock_wave_impulse_with_operation(
+                        force,
+                        self.frame,
+                        &mut effects.reborrow_for_world(
+                            &mut self.partition_manager,
+                            &self.host_trigger_world,
+                            &self.team_factory,
+                        ),
+                    );
+                }
+            }
             if let Some(r) = pressure
                 && r >= 18.
                 && *damage >= 50.
@@ -302,93 +301,4 @@ impl GameLogic {
         }
         Ok(applied)
     }
-
-    /// Enhanced: infantry just outside the authored reach of a shock-wave
-    /// weapon still feel it. They take the original shock toss (stun, flail,
-    /// get up) at a strength that fades to nothing at 1.75x the reach. No
-    /// damage, and only for weapons that author a shock wave at all.
-    fn apply_near_miss_shock(
-        &mut self,
-        event: &crate::game_logic::combat::DamageEvent,
-        reached: &[ObjectId],
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        use crate::game_logic::combat::DamageEvent;
-        let DamageEvent::Area {
-            position,
-            radius,
-            secondary_radius,
-            shock_wave_amount,
-            shock_wave_radius,
-            shooter_id,
-            ..
-        } = event
-        else {
-            return;
-        };
-        let Some((inner, ring)) = near_miss_ring(
-            *radius,
-            *secondary_radius,
-            *shock_wave_amount,
-            *shock_wave_radius,
-        ) else {
-            return;
-        };
-        let air_cache = self.motion_rules.enhanced().then(|| self.build_structure_air_cache());
-        let mut shaken: Vec<(ObjectId, glam::Vec3)> = self
-            .objects
-            .read()
-            .registered()
-            .filter(|(id, o)| {
-                o.is_alive()
-                    && o.is_kind_of(crate::game_logic::KindOf::Infantry)
-                    && o.contained_by.is_none()
-                    && !o.status.airborne_target
-                    && reached.binary_search(id).is_err()
-            })
-            .filter_map(|(id, o)| {
-                let away = (o.get_position() - *position).with_y(0.);
-                let d = away.length();
-                (d >= inner && d < ring && d > 0.).then(|| {
-                    let strength = *shock_wave_amount * 0.35 * (1. - (d - inner) / (ring - inner))
-                        * self.blast_exposure_with_cache(
-                            *position,
-                            ring,
-                            o,
-                            *shooter_id,
-                            air_cache.as_ref(),
-                        );
-                    // Object.cpp:1811-1822 shape: outward push plus equal lift.
-                    let push = away / d * strength;
-                    (*id, push.with_y(push.length()))
-                })
-            })
-            .collect();
-        shaken.sort_by_key(|(id, _)| *id);
-        for (id, force) in shaken {
-            if let Some(victim) = self.objects.get_mut(&id) {
-                let _ = victim.apply_shock_wave_impulse_with_operation(
-                    force,
-                    self.frame,
-                    &mut effects.reborrow_for_world(
-                        &mut self.partition_manager,
-                        &self.host_trigger_world,
-                        &self.team_factory,
-                    ),
-                );
-            }
-        }
-    }
-}
-
-/// Inner and outer distance of the Enhanced near-miss ring, or `None` when
-/// the weapon authors no shock wave.
-fn near_miss_ring(
-    radius: f32,
-    secondary: f32,
-    amount: f32,
-    shock_radius: f32,
-) -> Option<(f32, f32)> {
-    let inner = radius.max(secondary).max(shock_radius);
-    (amount > 0. && shock_radius > 0. && inner > 0.).then_some((inner, inner * 1.75))
 }
