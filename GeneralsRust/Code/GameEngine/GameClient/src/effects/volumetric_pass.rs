@@ -18,7 +18,6 @@ use bytemuck::{Pod, Zeroable};
 
 use super::{FieldShader, ParticleShaderType, ParticleUniforms, ParticleVertex};
 use glam::{Mat4, UVec2, Vec2, Vec3, Vec4, Vec4Swizzles};
-use crate::terrain::terrain_visual::SurfacePulses;
 
 /// Offscreen premultiplied volumetric accumulation format (preserves HDR fire
 /// and glow values without intermediate 8-bit clipping).
@@ -27,9 +26,6 @@ pub(super) const VOLUMETRIC_COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFor
 /// Offscreen closest-depth proxy format matching `texture_depth_2d` bindings.
 pub(super) const VOLUMETRIC_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
-const DEFAULT_DENSITY_SCALE: f32 = 1.0;
-const DEFAULT_ROLLOFF_KNEE: f32 = 0.85;
-const DEFAULT_SELF_SHADOW: f32 = 0.12;
 const DEFAULT_DEPTH_EDGE_MIN: f32 = 0.015;
 const DEFAULT_DEPTH_EDGE_MAX: f32 = 0.05;
 
@@ -154,38 +150,10 @@ impl VolumeCoverage {
     }
 }
 
-/// Summarize active dynamic flash pulses into a single bounded rim-scatter tint
-/// (`rgb` normalized tint, `w` gain in `[0, 0.22)`). Zero when no lights act.
-pub(super) fn summarize_fire_glow(pulses: &SurfacePulses) -> [f32; 4] {
-    let mut sum = [0.0_f32; 3];
-    let mut weight = 0.0_f32;
-    for light in &pulses.lights {
-        if light.center_inv_range[3] <= 0.0 {
-            continue;
-        }
-        let peak = light.rgb[0].max(light.rgb[1]).max(light.rgb[2]);
-        if peak <= 1e-4 {
-            continue;
-        }
-        sum[0] += light.rgb[0];
-        sum[1] += light.rgb[1];
-        sum[2] += light.rgb[2];
-        weight += peak;
-    }
-    if weight <= 1e-4 {
-        return [0.0; 4];
-    }
-    let inv = 1.0 / weight;
-    let gain = 0.22 * (weight / (1.0 + weight));
-    [sum[0] * inv, sum[1] * inv, sum[2] * inv, gain]
-}
-
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub(super) struct VolumetricParams {
     pub sizes: [u32; 4],
-    pub curve: [f32; 4],
-    pub fire_glow: [f32; 4],
     pub depth_edge: [f32; 4],
     pub rows: [u32; 32],
 }
@@ -194,18 +162,10 @@ impl VolumetricParams {
     pub(super) fn new(
         full_size: (u32, u32),
         half_size: (u32, u32),
-        fire_glow: [f32; 4],
         rows: [u32; 32],
     ) -> Self {
         Self {
             sizes: [full_size.0, full_size.1, half_size.0, half_size.1],
-            curve: [
-                DEFAULT_DENSITY_SCALE,
-                DEFAULT_ROLLOFF_KNEE,
-                DEFAULT_SELF_SHADOW,
-                0.0,
-            ],
-            fire_glow,
             rows,
             depth_edge: [DEFAULT_DEPTH_EDGE_MIN, DEFAULT_DEPTH_EDGE_MAX, 0.0, 0.0],
         }
@@ -245,6 +205,9 @@ pub(super) struct VolumetricPass {
     downsample_pipeline: wgpu::RenderPipeline,
     composite_pipeline: wgpu::RenderPipeline,
     particle_view_layout: wgpu::BindGroupLayout,
+    eddies: wgpu::TextureView,
+    repeating: wgpu::Sampler,
+    linear: wgpu::Sampler,
     downsample_layout: wgpu::BindGroupLayout,
     composite_layout: wgpu::BindGroupLayout,
     params_buffer: wgpu::Buffer,
@@ -269,7 +232,43 @@ pub(super) struct VolumetricPipelineInputs<'a> {
 }
 
 impl VolumetricPass {
-    pub(super) fn new(device: &wgpu::Device, inputs: VolumetricPipelineInputs<'_>) -> Self {
+    pub(super) fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        inputs: VolumetricPipelineInputs<'_>,
+    ) -> Self {
+        // One immutable 128 KiB lattice for the main view and its reflections.
+        // Four independent channels interpolate together in one hardware fetch.
+        // This is material detail only. Never consume simulation randomness.
+        use wgpu::util::DeviceExt;
+        const SIDE: u32 = 32;
+        let mut seed = 0x93a8_d5c1_u32;
+        let lattice: Vec<u32> = (0..SIDE.pow(3)).map(|_| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed.to_le()
+        }).collect();
+        let eddies = device.create_texture_with_data(queue, &wgpu::TextureDescriptor {
+            label: Some("Airborne material lattice"),
+            size: wgpu::Extent3d { width: SIDE, height: SIDE, depth_or_array_layers: SIDE },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D3,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        }, wgpu::util::TextureDataOrder::LayerMajor, bytemuck::cast_slice(&lattice))
+            .create_view(&Default::default());
+        let repeating = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("Trilinear airborne material"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            address_mode_w: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
         let composite_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Volumetric Composite Shader"),
             source: wgpu::ShaderSource::Wgsl(
@@ -289,7 +288,7 @@ impl VolumetricPass {
             multisampled: false,
         };
         let color_tex = wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
             view_dimension: wgpu::TextureViewDimension::D2,
             multisampled: false,
         };
@@ -310,6 +309,7 @@ impl VolumetricPass {
                 entry(1, depth_tex),
                 entry(2, depth_tex),
                 entry(3, uniform_entry),
+                entry(4, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
             ],
         });
 
@@ -482,28 +482,28 @@ impl VolumetricPass {
             column: make_volumetric_pipeline(
                 "Volumetric Column",
                 inputs.alpha_fragment_shader,
-                "vs_scatter",
+                "vs_cloud",
                 "fs_column",
                 straight_to_premul,
             ),
             crown: make_volumetric_pipeline(
                 "Volumetric Crown",
                 inputs.alpha_fragment_shader,
-                "vs_scatter",
+                "vs_cloud",
                 "fs_crown",
                 straight_to_premul,
             ),
             dust_front: make_volumetric_pipeline(
                 "Volumetric DustFront",
                 inputs.alpha_fragment_shader,
-                "vs_scatter",
+                "vs_cloud",
                 "fs_dust_front",
                 straight_to_premul,
             ),
             fireball: make_volumetric_pipeline(
                 "Volumetric Fireball",
                 inputs.additive_fragment_shader,
-                "vs_field",
+                "vs_fireball",
                 "fs_fireball",
                 premul_over,
             ),
@@ -529,6 +529,14 @@ impl VolumetricPass {
             downsample_pipeline,
             composite_pipeline,
             particle_view_layout: inputs.particle_view_layout.clone(),
+            eddies,
+            repeating,
+            linear: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("Volume reconstruction"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
             downsample_layout,
             composite_layout,
             params_buffer,
@@ -649,18 +657,22 @@ impl VolumetricPass {
                     binding: 3,
                     resource: self.params_buffer.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(&self.linear),
+                },
             ],
         })
     }
 
-    fn make_particle_view_bind_group(
+    pub(super) fn make_particle_view_bind_group(
         &self,
         device: &wgpu::Device,
         uniform_buffer: &wgpu::Buffer,
-        half_depth_view: &wgpu::TextureView,
+        depth: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Volumetric Particle View Bind Group"),
+            label: Some("Particle view, scene depth and material"),
             layout: &self.particle_view_layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -669,7 +681,15 @@ impl VolumetricPass {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(half_depth_view),
+                    resource: wgpu::BindingResource::TextureView(depth),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&self.eddies),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&self.repeating),
                 },
             ],
         })
@@ -960,25 +980,8 @@ mod tests {
     }
 
     #[test]
-    fn fire_glow_summary_is_zero_when_unlit_and_bounded_when_saturated() {
-        let empty = SurfacePulses::default();
-        assert_eq!(summarize_fire_glow(&empty), [0.0; 4]);
-
-        let mut pulses = SurfacePulses::default();
-        for light in &mut pulses.lights {
-            light.center_inv_range = [0.0, 0.0, 0.0, 0.1];
-            light.rgb = [10.0, 5.0, 1.0, 0.0];
-        }
-        let glow = summarize_fire_glow(&pulses);
-        assert!((glow[0] - 1.0).abs() < 1e-5);
-        assert!((glow[1] - 0.5).abs() < 1e-5);
-        assert!((glow[2] - 0.1).abs() < 1e-5);
-        assert!(glow[3] > 0.0 && glow[3] < 0.22);
-    }
-
-    #[test]
     fn volumetric_params_layout_matches_wgsl() {
-        assert_eq!(std::mem::size_of::<VolumetricParams>(), 64 + 128);
+        assert_eq!(std::mem::size_of::<VolumetricParams>(), 32 + 128);
         assert_eq!(std::mem::align_of::<VolumetricParams>(), 4);
     }
 }

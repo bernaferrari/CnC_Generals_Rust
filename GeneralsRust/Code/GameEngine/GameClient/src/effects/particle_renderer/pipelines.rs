@@ -79,7 +79,6 @@ impl PipelineContext<'_> {
 /// GPU resources produced while building [`ParticlePipelines`].
 pub(super) struct PipelineResources {
     pub(super) pipelines: ParticlePipelines,
-    pub(super) uniform_bind_group_layout: wgpu::BindGroupLayout,
     pub(super) texture_bind_group_layout: wgpu::BindGroupLayout,
     pub(super) billboard_buffer: wgpu::Buffer,
     pub(super) volumetric: volumetric_pass::VolumetricPass,
@@ -162,6 +161,22 @@ fn create_uniform_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLay
                     view_dimension: wgpu::TextureViewDimension::D2,
                     multisampled: false,
                 },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D3,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 count: None,
             },
         ],
@@ -328,6 +343,7 @@ fn add_blend(src_factor: wgpu::BlendFactor, dst_factor: wgpu::BlendFactor) -> wg
 impl ParticlePipelines {
     pub(super) fn build(
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         surface_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
     ) -> PipelineResources {
@@ -360,6 +376,7 @@ impl ParticlePipelines {
                 concat!(
                     include_str!("../shaders/particle_contact.wgsl"),
                     "\n",
+                    include_str!("../shaders/particle_volume.wgsl"),
                     include_str!("../shaders/particle_additive.wgsl"),
                 )
                 .into(),
@@ -412,7 +429,7 @@ impl ParticlePipelines {
         let billboard_buffer = build_billboard_buffer(device);
 
         let volumetric = volumetric_pass::VolumetricPass::new(
-            device,
+            device, queue,
             volumetric_pass::VolumetricPipelineInputs {
                 particle_pipeline_layout: &pipeline_layout,
                 particle_view_layout: &uniform_bind_group_layout,
@@ -545,7 +562,7 @@ impl ParticlePipelines {
             additive: additive("Particle Additive Pipeline", "vs_main", "fs_main"),
             fireball: luminous(
                 "Fireball",
-                "vs_field",
+                "vs_fireball",
                 "fs_fireball",
                 add_blend(One, OneMinusSrcAlpha),
             ),
@@ -570,9 +587,9 @@ impl ParticlePipelines {
             volume_glow: additive("Volume glow", "vs_main", "fs_volume_glow"),
 
             alpha: alpha("Particle Alpha Pipeline", "vs_main", "fs_main"),
-            column: alpha("Column", "vs_scatter", "fs_column"),
-            crown: alpha("Crown", "vs_scatter", "fs_crown"),
-            dust_front: alpha("DustFront", "vs_scatter", "fs_dust_front"),
+            column: alpha("Column", "vs_cloud", "fs_column"),
+            crown: alpha("Crown", "vs_cloud", "fs_crown"),
+            dust_front: alpha("DustFront", "vs_cloud", "fs_dust_front"),
             plume: alpha("Plume", "vs_plume", "fs_plume"),
             soil: alpha("Suspended soil", "vs_scatter", "fs_soil"),
             grain: alpha("Soil grains", "vs_scatter", "fs_grain"),
@@ -619,15 +636,10 @@ impl ParticlePipelines {
 
         PipelineResources {
             pipelines,
-            uniform_bind_group_layout,
             texture_bind_group_layout,
             billboard_buffer,
             volumetric,
         }
-    }
-
-    pub(super) fn view_bind_group_layout(&self) -> wgpu::BindGroupLayout {
-        self.alpha.get_bind_group_layout(0)
     }
 
     pub(super) fn point(&self) -> &wgpu::RenderPipeline {

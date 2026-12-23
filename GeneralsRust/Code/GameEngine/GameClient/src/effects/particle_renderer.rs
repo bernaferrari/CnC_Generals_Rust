@@ -69,6 +69,7 @@ pub(crate) const PARTICLE_ALPHA_SHADER: &str = concat!(
     "\n",
     include_str!("shaders/particle_contact.wgsl"),
     "\n",
+    include_str!("shaders/particle_volume.wgsl"),
     include_str!("shaders/particle_alpha.wgsl"),
     "\n",
     include_str!("shaders/particle_soil.wgsl"),
@@ -605,9 +606,9 @@ impl ParticleRenderer {
         surface_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        let resources = pipelines::ParticlePipelines::build(&device, surface_format, depth_format);
+        let resources = pipelines::ParticlePipelines::build(&device, &queue, surface_format, depth_format);
         let scene_view =
-            draw::ParticleViewBuffers::new(&device, &resources.uniform_bind_group_layout);
+            draw::ParticleViewBuffers::new(&device, &resources.volumetric);
         let default_texture = Self::create_default_texture(&device, &queue);
         let sprite_sampler = Self::create_sprite_sampler(&device, false);
         let decal_sampler = Self::create_sprite_sampler(&device, true);

@@ -172,12 +172,13 @@ impl ParticleRenderFrame {
             return;
         }
         for batch in &mut self.batches {
-            let Some(base) = batch.plume_base else { continue };
-            if !matches!(batch.field, FieldShader::Plume { .. }) {
-                continue;
-            }
-            for v in &mut batch.vertices {
+            let Some(origin) = &batch.plume_base else { continue };
+            for (i, v) in batch.vertices.iter_mut().enumerate() {
                 if v.billboard < 0.5 { continue; }
+                let base = match origin {
+                    PlumeBase::Emitter(z) => *z,
+                    PlumeBase::Surface(floors) => floors[i],
+                };
                 let center = Vec3::from(v.position);
                 // Include the spread and lift that the vertex shader adds.
                 let reach = v.size[0].max(v.size[1]) * 1.5;
@@ -221,6 +222,7 @@ impl ParticleRenderFrame {
                 FieldShader::Combustion { .. } => 0.25,
                 FieldShader::Mist { .. } => 0.65,
                 FieldShader::Radiance { .. } => 0.30,
+                FieldShader::Point { .. } if batch.plume_base.is_some() => 0.85,
                 FieldShader::Spark { .. } => 0.38,
                 FieldShader::Spray { .. } => 0.42,
                 FieldShader::Plume { .. } => 0.85,

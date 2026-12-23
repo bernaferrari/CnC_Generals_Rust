@@ -473,6 +473,14 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
     backdrop.set(Color::BLACK);
     // A roof at increasing distances behind a puff should reveal it gradually.
     soft.set(true);
+    // Full-resolution and half-resolution smoke must both reject lights
+    // outside their local cell, even if another part of the scene flashes.
+    let smoke = FieldShader::Plume { motion: 1., density: 1. };
+    occluder.set(0.99);
+    let quiet = draw(80, smoke, "SmokeSmall");
+    light.set(ScatterLight { center_inv_range: [200., 0., 0., 0.25], rgb: [9., 3., 1., 0.] });
+    assert_eq!(quiet, draw(80, smoke, "SmokeSmall"));
+    light.set(ScatterLight::default());
     // A shallow ridge passing through a deposit must fade continuously.
     // A wall in front must fully hide it. No standing particles in this batch.
     for style in [
@@ -574,7 +582,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         let first = render(80, style);
         assert_eq!(first, render(80, style), "{style:?}");
         assert_ne!(first, render(15, style), "{style:?}");
-        assert!(first.chunks_exact(4).any(|rgba| rgba[2] > 30));
+        assert!(first.chunks_exact(4).any(|rgba| rgba[2] > 30), "{style:?} too dim");
     }
     for pixels in [start, end, glow] {
         let blue = |x: usize, y: usize| pixels[y * 1024 + 4 * x + 2];

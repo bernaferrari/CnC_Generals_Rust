@@ -177,6 +177,13 @@ impl ParticleRenderFrame {
         let mut foam = Vec::new();
         let mut fire = Vec::new();
         let mut smoke = Vec::new();
+        let mut floors = Vec::new();
+        let mut motes = Vec::new();
+        let mut mote_floors = Vec::new();
+        let mut plume_at = |floor: f32, parcel: ParticleVertex| {
+            floors.push(floor);
+            smoke.push(parcel);
+        };
         // Ground effects share the same batches and fog test as floating loads.
         // Their elevation already includes the water column and rubble pile.
         for &(p, c) in cells {
@@ -188,13 +195,13 @@ impl ParticleRenderFrame {
                 color: Vec3::from(rgb).extend(1.).to_array(),
                 alpha: alpha.min(0.86),
                 rotation: seed * 6.28,
-                uv_rect: [seed, 0.4, seed, 1.],
+                uv_rect: [seed, 0.4, seed * billboard, 1.],
                 billboard,
                 ..Default::default()
             };
             if c.water > 0.12 || c.dissolved > 0.08 || c.fallout > 0.10 {
                 let color = if c.concentration() > 0.04 { [0.35, 0.59, 0.14] }
-                    else if c.fallout > 0.10 { [0.67, 0.67, 0.16] }
+                    else if c.fallout > 0.10 { [0.80, 0.91, 0.21] }
                     else { [0.16, 0.42, 0.53] };
                 film.push(mark(0.28, [31., 30.], color, (c.water + c.dissolved + c.fallout).sqrt() * 0.5, 0.));
             }
@@ -269,7 +276,7 @@ impl ParticleRenderFrame {
                     if wet {
                         foam.push(fan);
                     } else {
-                        smoke.push(fan);
+                        plume_at(c.height, fan);
                     }
                 }
             }
@@ -313,9 +320,49 @@ impl ParticleRenderFrame {
             if c.charge > 0.08 {
                 film.push(mark(1., [1.5, 8. + seed * 6.], [0.51, 1.35, 2.3], c.charge.sqrt(), 1.));
             }
-            if c.smoke > 0.1 || c.gas > 0.08 {
-                let color = if c.gas > c.smoke { [0.54, 0.72, 0.19] } else { [0.22, 0.21, 0.20] };
-                smoke.push(mark(5., [27., 15. + seed * 5.], color, (c.smoke + c.gas) * 0.45, 1.));
+            // Dust carries the fallout warning. Wet soil traps it. Combine
+            // soot, gas and entrained dust into one parcel per visible cell
+            // before the common wind, wall, washout and lighting passes.
+            let dry = if c.material == generals_sim::material::Material::Water {
+                0.
+            } else {
+                1. - c.saturation()
+            };
+            let agitation = (c.pressure + c.wind.length() * 0.08 + c.gust.length() * 0.12).min(1.);
+            let fallout = (c.fallout - 0.1).max(0.).sqrt() * dry * (0.78 + 0.52 * agitation);
+            if c.smoke > 0.1 || c.gas > 0.08 || fallout > 0.06 {
+                let load = c.smoke + c.gas + fallout;
+                let pigment = (Vec3::new(0.22, 0.21, 0.20) * c.smoke
+                    + Vec3::new(0.54, 0.72, 0.19) * c.gas
+                    + Vec3::new(1.20, 1.48, 0.35) * fallout) / load;
+                let age = (self.uniforms.time * (0.21 + 0.06 * seed) + seed).rem_euclid(1.);
+                let dust = fallout.min(1.);
+                let lift = 6. + 6. * seed + 8. * agitation + 4. * c.heat.min(1.) + 10. * dust;
+                let envelope = 4. * age * (1. - age);
+                let mut parcel = mark(
+                    2. + lift * age, [21. + age * 13. + 12. * dust, 11. + lift * 0.7],
+                    pigment.to_array(), (0.61 * load + 0.64 * dust).min(1.1) * envelope, 1.,
+                );
+                parcel.uv_rect[2] = age;
+                plume_at(c.height, parcel);
+                // A few suspended grains keep the warning legible over
+                // scorched dirt. Reuse the point pass and the air sweep.
+                if fallout > 0.12 && seed < 0.77 {
+                    let t = (self.uniforms.time * (0.32 + 0.13 * seed) + seed * 13.).rem_euclid(1.);
+                    let phase = seed * 35. + t * 4.;
+                    let (sin, cos) = phase.sin_cos();
+                    let fade = 4. * t * (1. - t);
+                    let size = 3.2 + 3.1 * seed;
+                    let mut grain = mark(
+                        1. + (lift + 3.) * fade, [size, size], [1.46, 1.61, 0.37],
+                        (1.5 * fallout).min(1.) * fade, 1.,
+                    );
+                    grain.position[0] += cos * 5.;
+                    grain.position[1] += sin * 4.;
+                    grain.uv_rect = [seed, 0.8, t, 1.];
+                    motes.push(grain);
+                    mote_floors.push(c.height);
+                }
             }
         }
         // A connected bed of flame over the fuel and two uneven tongues.
@@ -367,7 +414,7 @@ impl ParticleRenderFrame {
                 });
             }
             if weight <= 0. { return; }
-            smoke.push(ParticleVertex {
+            plume_at(at.y, ParticleVertex {
                 position: ((plume / weight).xzy() + Vec3::Z * radius * 0.52).to_array(),
                 size: [radius * 1.7, radius * 2.4],
                 color: [0.17, 0.15, 0.14, 1.],
@@ -483,6 +530,7 @@ impl ParticleRenderFrame {
                     density: 1.,
                 },
             ),
+            (motes, FieldShader::Point { motion: 1., density: 1. }),
             (
                 smoke,
                 FieldShader::Plume {
@@ -497,9 +545,13 @@ impl ParticleRenderFrame {
             let batch = PreparedParticleBatch {
                 heat: None,
                 impact: None,
-                plume_base: None,
+                plume_base: match field {
+                    FieldShader::Plume { .. } => Some(PlumeBase::Surface(std::mem::take(&mut floors))),
+                    FieldShader::Point { .. } => Some(PlumeBase::Surface(std::mem::take(&mut mote_floors))),
+                    _ => None,
+                },
                 emits_heat: matches!(field, FieldShader::Flame { .. }),
-                shader_type: if matches!(field, FieldShader::Flame { .. }) {
+                shader_type: if matches!(field, FieldShader::Flame { .. } | FieldShader::Point { .. }) {
                     ParticleShaderType::Additive
                 } else {
                     ParticleShaderType::Alpha
@@ -784,6 +836,57 @@ mod tests {
             (front.particles_rendered, mirror.particles_rendered),
             (18, 18) // The pressure edge also lifts a fan of loose soil.
         );
+    }
+
+    #[test]
+    fn fallout_uses_one_airborne_mixture_and_settles_in_water() {
+        use generals_sim::environment::landscape::Cell;
+        let prepare = |cell: Cell, time: f32, visible: bool| {
+            let mut f = frame(vec![]);
+            f.uniforms.source_z_up = 1;
+            f.uniforms.time = time;
+            f.add_surface_transport(None, &[], &[], &[(Vec2::ZERO, cell)], |_| visible);
+            f.batches.into_iter().flat_map(|b| b.vertices).collect::<Vec<_>>()
+        };
+        let dust = Cell { fallout: 1., height: 3., ..Default::default() };
+        let dry = prepare(dust, 0., true);
+        assert_eq!(dry.len(), 3);
+        assert_eq!(dry, prepare(dust, 0., true));
+        assert!(prepare(dust, 0., false).is_empty());
+        assert_eq!(dry[0].billboard, 0.);
+        assert_eq!(dry[1].billboard, 1.);
+        assert!(dry[1].alpha > 0. && dry[2].alpha > 0.);
+        let later = prepare(dust, 0.5, true);
+        assert_eq!(later[0], dry[0]);
+        assert_ne!(later[1].position, dry[1].position);
+        assert!(later[2].position[2] > dry[2].position[2]);
+        let mixed = prepare(Cell { gas: 0.7, smoke: 0.3, pressure: 1., ..dust }, 0., true);
+        assert_eq!(mixed.len(), 3);
+        assert!(mixed[2].position[2] > dry[2].position[2]);
+        assert_ne!(mixed[2].color, dry[2].color);
+        let wet = prepare(Cell { water: 1., ..dust }, 0., true);
+        assert_eq!(wet.len(), 1);
+        assert_eq!(wet[0].billboard, 0.);
+    }
+
+    #[test]
+    fn one_transport_batch_respects_each_source_floor_under_a_deck() {
+        use generals_sim::environment::landscape::Cell;
+        use crate::effects::particle_manager::DeckHit;
+        let mut f = frame(vec![]);
+        f.uniforms.source_z_up = 1;
+        let bottom = Cell { fallout: 1., ..Default::default() };
+        f.add_surface_transport(None, &[], &[], &[
+            (Vec2::ZERO, bottom), (Vec2::ZERO, Cell { height: 10., ..bottom }),
+        ], |_| true);
+        f.shelter_plumes(|a, b| (a.z < 5. && b.z >= 5.).then_some(DeckHit {
+            point: a.with_z(5.), normal: -Vec3::Z,
+        }));
+        for layer in f.batches.iter().filter(|b| b.plume_base.is_some()) {
+            assert!(layer.vertices[0].position[2] < 5.);
+            assert!(layer.vertices[0].ceiling_plane[2] < 0.);
+            assert!(layer.vertices[1].position[2] > 10.);
+        }
     }
 
     #[test]

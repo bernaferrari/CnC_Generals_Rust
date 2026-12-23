@@ -752,7 +752,8 @@ impl ParticleRenderFrame {
             };
             self.batches.push(PreparedParticleBatch {
                 heat: HeatSource::from_system(system),
-                plume_base: matches!(field, FieldShader::Plume { .. }).then(|| system.position().z),
+                plume_base: matches!(field, FieldShader::Plume { .. })
+                    .then(|| PlumeBase::Emitter(system.position().z)),
                 emits_heat: matches!(template.artwork_shader, FieldShader::Combustion { .. }),
                 impact,
                 shader_type: info.shader_type,

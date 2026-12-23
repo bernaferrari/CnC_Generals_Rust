@@ -289,7 +289,7 @@ impl Soil {
         }
         (!vertices.is_empty()).then(|| PreparedParticleBatch {
             impact: Some(Impact::Suspended),
-            plume_base: Some(origin.z),
+            plume_base: Some(PlumeBase::Emitter(origin.z)),
             heat: None,
             emits_heat: false,
             shader_type: ParticleShaderType::Alpha,

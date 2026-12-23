@@ -1022,7 +1022,7 @@ fn volumetric_bilateral_composite_prevents_bleed_over_foreground_occluder() {
     // Odd occluder boundary (x = 33) forces a half-res texel (hx = 16) to
     // straddle the foreground (z = 0.2) and background (z = 0.9) edge.
     let split_x_ndc = (33.0 / w as f32) * 2.0 - 1.0;
-    let frame = make_volumetric_test_frame(&[(
+    let mut frame = make_volumetric_test_frame(&[(
         FieldShader::Plume {
             motion: 1.0,
             density: 1.0,
@@ -1034,6 +1034,12 @@ fn volumetric_bilateral_composite_prevents_bleed_over_foreground_occluder() {
         0.95,
         2,
     )]);
+
+    // Keep the midpoint at z=0.6 but fit the entire 3D lobe between
+    // the occluder and the background. In an identity projection the near
+    // face now physically protrudes through the wall.
+    frame.uniforms.projection_matrix[2][2] = 0.25;
+    frame.uniforms.projection_matrix[3][2] = 0.45;
 
     let mut enc = device.create_command_encoder(&Default::default());
     clear_color_and_split_depth(
@@ -1078,6 +1084,61 @@ fn volumetric_bilateral_composite_prevents_bleed_over_foreground_occluder() {
         &pixels[bg_near..bg_near + 4],
         &pixels[bg_open..bg_open + 4]
     );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn volume_depth_reveals_partial_columns_and_orbits_expose_different_folds() {
+    crate::test_support::ensure_ambient_host();
+    let Some((device, queue)) = try_headless_device() else { return; };
+    let mut renderer = ParticleRenderer::new_with_depth_format(
+        device.clone(), queue.clone(), wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureFormat::Depth32Float,
+    ).unwrap();
+    let (color, depth) = make_test_targets(&device, 128, 128);
+    let color_view = color.create_view(&Default::default());
+    let depth_view = depth.create_view(&Default::default());
+    for (style, shader) in [
+        (FieldShader::Plume { motion: 1., density: 1. }, ParticleShaderType::Alpha),
+        (FieldShader::Fireball, ParticleShaderType::Additive),
+    ] {
+        let mut frame = make_volumetric_test_frame(&[(
+            style, shader, [0.; 3], 1.35, [0.92, 0.72, 0.51], 0.95, 1,
+        )]);
+        frame.uniforms.projection_matrix[2][2] = 0.5;
+        frame.uniforms.projection_matrix[3][2] = 0.5;
+        let mut draw = |angle: f32, limit: f32| {
+            frame.uniforms.view_matrix = Mat4::from_rotation_y(angle).to_cols_array_2d();
+            let mut enc = device.create_command_encoder(&Default::default());
+            clear_color_and_split_depth(
+                &device, &mut enc, &color_view, &depth_view,
+                wgpu::Color::BLACK, None, limit, limit,
+            );
+            renderer.render_soft_particles_clipped(
+                &mut enc, &color_view, &depth_view, &frame, [0, 0, 128, 128], None,
+            );
+            let (_, _, pixels) = read_rgba8_texture(&device, &queue, enc, &color);
+            pixels.chunks_exact(4).map(|p| p[0]).collect::<Vec<_>>()
+        };
+        let energy = |image: &[u8]| image.iter().map(|&v| u64::from(v)).sum::<u64>();
+        assert_eq!(energy(&draw(0., 0.03)), 0, "{style:?}");
+        let front = draw(0., 0.5);
+        let half = energy(&front);
+        // Undo the horizontal mirror caused by orbiting 180 degrees.
+        // With a collapsed eye vector the two half-columns are identical.
+        let mut back = draw(std::f32::consts::PI, 0.5);
+        for row in back.chunks_exact_mut(128) {
+            row.reverse();
+        }
+        let changed = front.iter().zip(back).filter(|(a, b)| a.abs_diff(*b) > 3).count();
+        assert!(changed > 100, "{style:?} identical near and far folds ({changed})");
+        let full = draw(0., 0.98);
+        assert!(half > 0 && half < energy(&full), "{style:?} {half} / {}", energy(&full));
+        let side = draw(1.2, 0.98);
+        assert!(side.iter().zip(&full).filter(|(a, b)| a.abs_diff(**b) > 3).count() > 100,
+            "camera-facing texture on {style:?}");
+        assert_eq!(full, draw(0., 0.98), "a paused view must be repeatable");
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

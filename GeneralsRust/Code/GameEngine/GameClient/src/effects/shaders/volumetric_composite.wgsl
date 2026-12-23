@@ -7,17 +7,11 @@
 //   @binding(1) half_depth   (fs_composite)
 //   @binding(2) opaque_depth (fs_downsample_depth, fs_composite)
 //   @binding(3) params       (fs_downsample_depth, fs_composite)
+//   @binding(4) linear       (fs_composite)
 
 struct VolumetricParams {
     // xy = full-res dimensions, zw = half-res dimensions (ceil(full / 2)).
     sizes: vec4u,
-    // x = Beer-Lambert density scale (1.0 = exact combined optical depth)
-    // y = exponential highlight rolloff knee
-    // z = subtle dense-smoke self-shadowing strength
-    // w = reserved
-    curve: vec4f,
-    // rgb = representative active flash tint, w = scatter gain (0 when unlit)
-    fire_glow: vec4f,
     // x = relative inverse-depth smoothstep min, y = max
     depth_edge: vec4f,
     rows: array<vec4u, 8>,
@@ -27,6 +21,7 @@ struct VolumetricParams {
 @group(0) @binding(1) var half_depth: texture_depth_2d;
 @group(0) @binding(2) var opaque_depth: texture_depth_2d;
 @group(0) @binding(3) var<uniform> params: VolumetricParams;
+@group(0) @binding(4) var linear: sampler;
 
 // Emit one strip of occupied tiles per contiguous run. Matching normalized
 // boundaries cover even odd-sized targets without seams or duplicate blending.
@@ -64,17 +59,12 @@ fn fs_downsample_depth(@builtin(position) pos: vec4f) -> @builtin(frag_depth) f3
     return min(min(d00, d10), min(d01, d11));
 }
 
-// Relative inverse-depth difference mirrors view-depth ratio across perspective
-// zooms and handles orthographic/identity test projections uniformly.
-fn same_surface(full_depth: f32, sample_depth: f32, edge_min: f32, edge_max: f32) -> f32 {
-    let inv_full = 1.0 - full_depth;
-    let inv_sample = 1.0 - sample_depth;
-    let rel = abs(inv_full - inv_sample) / max(max(inv_full, inv_sample), 1e-6);
-    return 1.0 - smoothstep(edge_min, edge_max, rel);
-}
-
 fn bilateral_sample(pos: vec2f) -> vec4f {
     let full_size = vec2f(params.sizes.xy);
+    // Empty space between lobes has no radiance or opacity in any
+    // contributing tap. Avoid reading five depth samples there.
+    let filtered = textureSampleLevel(half_color, linear, pos / full_size, 0.);
+    if all(filtered == vec4f(0.)) { return filtered; }
     let half_size = vec2f(params.sizes.zw);
     let full_max = vec2i(params.sizes.xy) - vec2i(1);
     let half_max = vec2i(params.sizes.zw) - vec2i(1);
@@ -90,17 +80,6 @@ fn bilateral_sample(pos: vec2f) -> vec4f {
     let p01 = clamp(base + vec2i(0, 1), vec2i(0), half_max);
     let p11 = clamp(base + vec2i(1, 1), vec2i(0), half_max);
 
-    let c00 = textureLoad(half_color, p00, 0);
-    let c10 = textureLoad(half_color, p10, 0);
-    let c01 = textureLoad(half_color, p01, 0);
-    let c11 = textureLoad(half_color, p11, 0);
-
-    // Fast exit for clear sky/terrain pixels with zero volumetric contribution.
-    let csum = c00 + c10 + c01 + c11;
-    if max(max(csum.r, csum.g), max(csum.b, csum.a)) <= 1e-4 {
-        return vec4f(0.0);
-    }
-
     let full_depth = textureLoad(opaque_depth, clamp(vec2i(pos), vec2i(0), full_max), 0);
     let d00 = textureLoad(half_depth, p00, 0);
     let d10 = textureLoad(half_depth, p10, 0);
@@ -113,8 +92,14 @@ fn bilateral_sample(pos: vec2f) -> vec4f {
     let dvec = vec4f(1.0 - d00, 1.0 - d10, 1.0 - d01, 1.0 - d11);
     let rel = abs(vec4f(inv_full) - dvec) / max(max(vec4f(inv_full), dvec), vec4f(1e-6));
     if all(rel <= vec4f(edge_min)) {
-        return mix(mix(c00, c10, wx.y), mix(c01, c11, wx.y), wy.y);
+        // A smooth surface needs a single filtered fetch. Only silhouettes
+        // pay for four explicit colour taps and depth-weighted reconstruction.
+        return filtered;
     }
+    let c00 = textureLoad(half_color, p00, 0);
+    let c10 = textureLoad(half_color, p10, 0);
+    let c01 = textureLoad(half_color, p01, 0);
+    let c11 = textureLoad(half_color, p11, 0);
     let w00 = (wx.x * wy.x) * (1.0 - smoothstep(edge_min, edge_max, rel.x));
     let w10 = (wx.y * wy.x) * (1.0 - smoothstep(edge_min, edge_max, rel.y));
     let w01 = (wx.x * wy.y) * (1.0 - smoothstep(edge_min, edge_max, rel.z));
@@ -145,43 +130,24 @@ fn bilateral_sample(pos: vec2f) -> vec4f {
     return tap_colors[best_idx];
 }
 
-// Composite premultiplied half-res volumetric accumulation into the full-res
-// scene using blend (One, OneMinusSrcAlpha). Overlapping plumes combine via
-// Beer-Lambert optical thickness, subtle dense-core self-shadowing, shared
-// flash rim-scattering, and a hue-preserving highlight rolloff.
+// Premultiplied blending already integrates transmittance across the
+// column. Light was evaluated at the material, including local pulses.
+// A flash outside the cloud must never tint this entire attachment.
 @fragment
 fn fs_composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let raw = bilateral_sample(pos.xy);
-    let raw_rgb = max(raw.rgb, vec3f(0.0));
-    let a_safe = clamp(raw.a, 0.0, 0.9999);
-    if a_safe <= 1e-4 && max(raw_rgb.r, max(raw_rgb.g, raw_rgb.b)) <= 1e-4 {
-        discard;
+    var rgb = max(raw.rgb, vec3f(0.));
+    let coverage = saturate(raw.a);
+    if coverage <= 1e-4 && max(rgb.r, max(rgb.g, rgb.b)) <= 1e-4 { discard; }
+
+    // Dense soot self-shadows. Optical depths 0.8 and 3.0 correspond
+    // to coverages 0.551 and 0.950, avoiding a log/exp round trip.
+    if coverage > 0.55 {
+        let luma = dot(rgb, vec3f(0.299, 0.587, 0.114)) / coverage;
+        let soot = 1. - smoothstep(0.65, 1.15, luma);
+        rgb *= 1. - 0.12 * soot * smoothstep(0.551, 0.950, coverage);
     }
-
-    // Recover combined optical depth from premultiplied transmittance:
-    //   1 - A = prod(1 - a_i) = exp(-sum(tau_i))
-    let optical_depth = -log(max(1.0 - a_safe, 1e-4));
-    let coverage = 1.0 - exp(-optical_depth * max(params.curve.x, 0.01));
-
-    // Scale premultiplied scattering by the adjusted Beer-Lambert curve while
-    // leaving pure additive glows (alpha ~ 0) untouched.
-    let cov_scale = mix(1.0, coverage / max(a_safe, 1e-4), smoothstep(0.0, 0.02, a_safe));
-    var rgb = raw_rgb * cov_scale;
-
-    // Dense, cooler overlapping smoke interiors gain subtle optical-depth
-    // cohesion while thin wisps and incandescent fire cores stay unattenuated.
-    let mean_luma = dot(rgb / max(coverage, 1e-4), vec3f(0.299, 0.587, 0.114));
-    let smoke_mask = smoothstep(0.02, 0.15, coverage) * (1.0 - smoothstep(0.65, 1.15, mean_luma));
-    let core_depth = smoothstep(0.8, 3.0, optical_depth);
-    rgb *= 1.0 - params.curve.z * smoke_mask * core_depth;
-
-    // Shared flash rim-scattering peaks along translucent overlapping edges.
-    let rim_scatter = coverage * (1.0 - 0.65 * coverage) * smoke_mask;
-    rgb += params.fire_glow.rgb * (params.fire_glow.w * rim_scatter);
-
-    // Hue-preserving exponential shoulder (mirrors light_rolloff.wgsl) so
-    // overlapping HDR fire/soil/glow layers never clip harshly to white.
-    let knee = clamp(params.curve.y, 0.5, 0.99);
+    let knee = 0.85;
     let peak = max(rgb.r, max(rgb.g, rgb.b));
     if peak > knee {
         let span = max(1.0 - knee, 1e-4);

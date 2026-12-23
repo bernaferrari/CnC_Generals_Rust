@@ -8,6 +8,8 @@ struct VertexOutput {
     @location(2) alpha: f32,
     @location(3) world_position: vec3<f32>,
     @location(8) overhead: f32,
+    @location(9) local_radius: vec4f,
+    @location(10) eye_center: vec4f,
     @location(4) clearance: f32,
     @location(5) sky_dir: vec2f,
     @location(6) soft_depth: vec3f,
@@ -64,49 +66,65 @@ fn wisp_noise(p: vec2f) -> f32 {
     return wisp_noise_fw(p, fwidth(p));
 }
 
-// A plume is a rolling volume of suspended material. The emitter owns
-// travel and lifetime. Reconstruct density inside each overlapping lobe.
+// Integrate the visible column and sample the material toward the sun.
+// Two staggered strata carry different folds, tied to the same advecting
+// volume. Extinction and self-shadowing therefore move together.
+struct Suspended {
+    mass: f32,
+    light: f32,
+    tint: vec3f,
+}
+
+fn suspended(input: VertexOutput, crown: bool, front: bool) -> Suspended {
+    let p = input.tex_coord - 0.5;
+    let dx = dpdx(input.tex_coord);
+    let dy = dpdy(input.tex_coord);
+    let r2 = 4. * dot(p, p);
+    let amount = input.color.a * input.alpha;
+    let phase = input.world_position;
+    if r2 >= 0.98 || amount <= 0. || (front && phase.z >= 0.94) { discard; }
+    let ray = air_ray(input, r2);
+    let path = 0.5 * ray.length * ray.coverage * amount;
+    if path <= 0. { discard; }
+
+    let middle = ray.entry - 0.5 * ray.length;
+    let at = density_point(input, middle);
+    let seed = material_seed(phase);
+    let lift = phase.z * select(1.2, 0.4, front);
+    let spread = select(0., 0.74 * phase.z, crown || front);
+    let flow = at * 2.85 + seed - vec3f(at.xy * spread, lift);
+    let curl = eddy(flow);
+    let warped = flow * 2.32 + curl.xyz * 1.45;
+    let step = input.eye_center.xyz * (1.56 * ray.length);
+    let near_cell = eddy(warped + step);
+    let far_cell = eddy(warped - step);
+    let detail = 1. - smoothstep(0.24, 0.85, max(length(dx), length(dy)) * 36.);
+    let fine = eddy(warped * 3.1 + near_cell.xyz).w * detail;
+    let billow = 0.52 * curl.w + 0.32 * near_cell.x + 0.25 * far_cell.x + 0.19 * fine;
+    let rim = (1. - smoothstep(0.04, 0.92, r2 - 0.68 * billow))
+            * (1. - smoothstep(0.64, 0.98, r2));
+    if rim <= 0. { discard; }
+    let uv = clamp(0.5 + p * 0.72 + 0.095 * curl.xy, vec2f(0.01), vec2f(0.99));
+    let tint = textureSampleGrad(particle_texture, particle_sampler, uv, dx * 0.72, dy * 0.72);
+    let mass = path * rim * max(0., 0.87 + billow) * (0.45 + 0.55 * tint.a);
+    if mass <= 0. { discard; }
+    let sun = vec3f(-0.45, -0.35, 0.82);
+    let blocker = eddy(warped + step + sun * 0.93).x;
+    let normal = density_point(input, ray.entry);
+    let sky = saturate(0.5 + 0.48 * dot(normal, sun));
+    let shade = 0.53 + 0.57 * sky + 0.36 * (near_cell.x - blocker) + 0.15 * fine;
+    return Suspended(mass, max(0.23, shade), tint.rgb);
+}
+
 @fragment
 fn fs_plume(input: VertexOutput) -> @location(0) vec4<f32> {
     let p = input.tex_coord - 0.5;
-    let uv_dx = dpdx(input.tex_coord);
-    let uv_dy = dpdy(input.tex_coord);
-    let q_fw = fwidth(p) * 3.9;
-    let base_alpha = input.color.a * input.alpha;
-    if dot(p, p) >= 0.245025 || base_alpha <= 0.0 { discard; }
-    let edge = 1. - smoothstep(0.34, 0.495, length(p));
-    if edge <= 0.0 { discard; }
-    let phase = input.world_position;
-    let age = saturate(phase.z);
-    let seed = phase.xy * 17.3;
-    let q = p * 3.9 + seed - input.sky_dir * (age * 1.35);
-    let curl = vec2f(wisp_noise_fw(q, q_fw), wisp_noise_fw(q.yx + 4.72, q_fw.yx));
-    let flow = q + curl * 0.78;
-    let flow_fw = q_fw * 2.21;
-    let fold = wisp_noise_fw(flow * 2.21 - 0.53 * age, flow_fw);
-    let fine = wisp_noise_fw(vec2f(flow.x - flow.y, flow.y + flow.x) * 3.6 + age, vec2f(q_fw.x + q_fw.y) * 3.6);
-    let bent = p + (0.17 + age * 0.09) * curl;
-    let radius = length(bent) - 0.14 * fold - 0.055 * fine;
-    let body = 1. - smoothstep(0.015, 0.46, radius);
-    // Retain small-scale pigment from the source without inheriting its
-    // circular mask. The same folds break the outline and shade the core.
-    let tex = textureSampleGrad(particle_texture, particle_sampler, clamp(0.5 + bent * 0.76, vec2f(0.01), vec2f(0.99)), uv_dx * 0.76, uv_dy * 0.76);
-    let density = body * edge * (0.53 + 0.47 * tex.a)
-        * max(0., 0.91 + 0.66 * curl.y + 0.82 * fold + 0.36 * fine);
-    let thickness = density * base_alpha * contact(input, input.position.z);
-    // Transparent fragments need neither the blocker lookup, local light list,
-    // nor a colour attachment blend.
-    if thickness <= 0. { discard; }
-    let blocker = wisp_noise_fw(flow * 2.21 - 0.53 * age + input.sky_dir * 0.64, flow_fw);
-    let transmission = exp2(-1.68 * density);
-    let skylight = 0.54 + 0.49 * transmission + 0.27 * (fold - blocker) + 0.12 * fine;
-    let ash = vec3f(0.115, 0.105, 0.096);
-    let pigment = max(ash, input.color.rgb * mix(vec3f(1.), tex.rgb, 0.74));
-    // Fires and blasts sit below their smoke: the side facing away from the
-    // sky catches more of their light, the sunlit crown a little less.
-    let scatter = incident(input.scatter_pos) * (0.39 + 0.72 * transmission) * underside_light(p, input.sky_dir);
-    let ambient = pigment * skylight;
-    return vec4f(light_rolloff(ambient, ambient + scatter), smoke_coverage(thickness));
+    let smoke = suspended(input, false, false);
+    let pigment = max(vec3f(0.115, 0.105, 0.096), input.color.rgb * mix(vec3f(1.), smoke.tint, 0.74));
+    let opacity = smoke_coverage(smoke.mass);
+    let scatter = incident(input.scatter_pos) * (1.11 - 0.72 * opacity) * underside_light(p, input.sky_dir);
+    let ambient = pigment * smoke.light;
+    return vec4f(light_rolloff(ambient, ambient + scatter), opacity);
 }
 
 // A sparse mask of individual grains. Warp its spacing in sprite space,
@@ -221,12 +239,18 @@ fn fs_fragment(input: VertexOutput) -> @location(0) vec4f {
 fn fs_puff(input: VertexOutput) -> @location(0) vec4f {
     let p = input.tex_coord - 0.5;
     let phase = input.world_position;
-    let flow = p + phase.xy - vec2f(0.08,0.28)*phase.z;
+    // Settled films share a continuous grain across neighboring cells.
+    // The footprint only limits coverage. Wind moves airborne puffs.
+    let film = input.scatter_pos.z;
+    let flow = mix(p + phase.xy, input.scatter_pos.xy * 0.032, film)
+             - vec2f(0.08, 0.28) * phase.z;
     let wind = wisp_noise(flow*6.0);
     let folds = wisp_noise(flow*16.0 + wind);
     let density = 1.0-smoothstep(0.04,0.48,length(p) + 0.11*wind);
     let edge = 1.0-smoothstep(0.37,0.5,length(p));
-    return soft_surface(input,vec4f(1.0),vec3f(0.93+0.2*wind),density*edge*(0.8+0.37*folds));
+    let deposit = film * (wind + 0.65 * folds);
+    return soft_surface(input,vec4f(1.),vec3f(0.93 + 0.2*wind + 0.39*deposit),
+                        density * edge * max(0., 0.8 + 0.37 * folds + 1.32 * deposit));
 }
 
 @fragment
@@ -251,58 +275,26 @@ fn fs_trail(input: VertexOutput) -> @location(0) vec4f {
 // then curl out over the lip of the cap. Phase is simulation age, not wall time.
 fn cloud_lobe(input: VertexOutput, crown: bool, front: bool) -> vec4f {
     let p = input.tex_coord - 0.5;
-    let uv_dx = dpdx(input.tex_coord);
-    let uv_dy = dpdy(input.tex_coord);
-    let p_fw = fwidth(p);
-    let phase = input.world_position;
-    let age = saturate(phase.z);
-    let base_alpha = input.alpha * input.color.a;
-    // Turbulence must die away before it can reveal the raster boundary.
-    if dot(p, p) >= 0.25 || (front && age >= 0.94) || base_alpha <= 0.0 { discard; }
-    let seed = phase.xy * 11.3;
-    let r = length(p);
-    let axis = select(vec2f(0.0, 1.0), p / max(r, 0.002), crown || front);
-    let flow = p * 5.7 + seed - axis * (age * select(2.5, 1.15, crown));
-    let flow_fw = p_fw * 5.7;
-    let curl = vec2f(wisp_noise_fw(flow, flow_fw), wisp_noise_fw(flow.yx + 8.3, flow_fw.yx));
-    let fold = wisp_noise_fw(flow * 2.7 + curl * 1.7, flow_fw * 2.7);
-    let edge = (1.0 - smoothstep(0.28, 0.49, r + 0.09 * fold + 0.06 * curl.y))
-             * (1.0 - smoothstep(0.415, 0.495, r));
-    if edge <= 0.0 { discard; }
-    let roll = sin(12.0 * r - age * 6.8 + curl.x * 2.4);
-    let uv = input.tex_coord + edge * (curl * 0.13 + axis * (0.047 * roll));
-    let mask = textureSampleGrad(particle_texture, particle_sampler, clamp(uv, vec2f(0.01), vec2f(0.99)), uv_dx, uv_dy);
-    if mask.a == 0. { discard; }
-    let clear = contact(input, input.position.z);
-    if clear == 0. { discard; }
-    let fine = wisp_noise_fw(flow * 6.2 + curl * 2.9, flow_fw * 6.2);
-    let rim = smoothstep(0.09, 0.39, r);
-    let relief = 0.86 + 0.48 * curl.y + 0.32 * fold + 0.14 * fine;
-    let bounce = (1.0 - age) * (1.0 - age) * select(0.32, 0.64, crown);
-    let glow = select(vec3f(1.0, 0.43, 0.13) * bounce * (1.0 - rim), vec3f(0.0), front);
+    let cloud = suspended(input, crown, front);
+    let age = saturate(input.world_position.z);
+    let rim = smoothstep(0.09, 0.39, length(p));
+    let bounce = (1. - age) * (1. - age) * select(0.32, 0.64, crown);
+    let glow = select(vec3f(1., 0.43, 0.13) * bounce * (1. - rim), vec3f(0.), front);
     let flash = 0.42 * incident(input.scatter_pos) * underside_light(p, input.sky_dir);
-    let pigment = input.color.rgb * mask.rgb + flash;
+    let pigment = input.color.rgb * cloud.tint + flash;
     let grey = dot(pigment, vec3f(0.28, 0.57, 0.15));
     let cooling = select(0.72 * smoothstep(0.07, 0.54, age), 0.0, front);
     let smoke = mix(pigment, grey * vec3f(0.86, 0.83, 0.8), cooling);
-    let raw = smoke * (relief + rim * 0.22) + glow * (1.0 - cooling);
+    let raw = smoke * (cloud.light + rim * 0.17) + glow * (1.0 - cooling);
     // Cooling is linear in the pigment, so the flash's own share is known.
     // Roll off only what it added; an unlit lobe keeps its exact colour.
     let flash_smoke = mix(flash, dot(flash, vec3f(0.28, 0.57, 0.15)) * vec3f(0.86, 0.83, 0.8), cooling);
-    let light = light_rolloff(raw - flash_smoke * (relief + rim * 0.22), raw);
-    let density = mask.a * (1.0 + 0.54 * fold + 0.24 * fine);
-    // The expanding front is thin airborne dust. Soften individual puffs
-    // before their edges separate and the underlying ring becomes visible.
-    let skirt = select(1.0, (0.37 + 0.14 * roll) * (1.0 - smoothstep(0.42, 0.94, age)), front);
-    let dust = mix(light, vec3f(0.49, 0.42, 0.34), 0.26);
-    let optical = input.alpha * input.color.a * density * skirt * edge * clear;
-    if (front) { return vec4f(dust, saturate(optical)); }
-    // Integrate a rounded lobe along the view ray analytically. Coverage
-    // follows the chord through the smoke and stays bounded at a junction.
-    let xy = p * 2.0 + 0.12 * curl;
-    let chord = sqrt(saturate(1.0 - dot(xy, xy)));
-    let sky = saturate(dot(vec3f(xy, chord), vec3f(-0.38, -0.77, 0.5)));
-    return vec4f(light * (0.8 + 0.37 * sky), 1.0 - exp2(-2.35 * optical * chord));
+    let light = light_rolloff(raw - flash_smoke * (cloud.light + rim * 0.17), raw);
+    if front {
+        let skirt = 0.42 * (1. - smoothstep(0.42, 0.94, age));
+        return vec4f(mix(light, vec3f(0.49, 0.42, 0.34), 0.26), saturate(cloud.mass * skirt));
+    }
+    return vec4f(light, 1. - exp2(-2.55 * cloud.mass));
 }
 
 @fragment

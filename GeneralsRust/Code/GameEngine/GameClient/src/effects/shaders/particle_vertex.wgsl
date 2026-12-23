@@ -29,6 +29,8 @@ struct VertexOutput {
     @location(5) cap_zw: vec2f,
     @location(7) scatter_pos: vec3f,
     @location(8) overhead: f32,
+    @location(9) local_radius: vec4f,
+    @location(10) eye_center: vec4f,
 };
 
 fn expand_particle(
@@ -76,6 +78,14 @@ fn expand_particle(
     let view_pos = uniforms.view_matrix * vec4<f32>(world_pos, 1.0);
     output.position = uniforms.projection_matrix * view_pos;
 
+    // The raster footprint only bounds the ray. Transform the sample back to
+    // the moving lobe's world axes so eddies do not turn with the camera.
+    let local = 2. * (right * rotated_corner.x + up * rotated_corner.y);
+    let eye = transpose(uniforms.view_matrix)[2].xyz * -sign(uniforms.projection_matrix[2].z);
+    let radius = select(0., 0.39 * min(particle.size.x, particle.size.y), particle.billboard > 0.5);
+    output.local_radius = vec4f(local, radius);
+    output.eye_center = vec4f(eye, output.position.z);
+
     // Calculate texture coordinates with UV rect for atlas support
     output.tex_coord = mix(
         particle.uv_rect.xy,
@@ -87,6 +97,7 @@ fn expand_particle(
     output.color = particle.color;
     output.alpha = particle.alpha;
     output.world_position = world_pos;
+    output.scatter_pos = world_pos;
     let band = select(0.0, clamp(0.22 * particle.size.y, 0.1, 42.0), particle.billboard > 0.5);
     output.soft_depth = vec3f(uniforms.projection_matrix[2].zw, band);
     output.overhead = dot(particle.ceiling_plane, vec4f(offset, 1.0));
@@ -248,7 +259,13 @@ fn deposit_contact(base: VertexOutput, particle: ParticleInstance) -> VertexOutp
 
 @vertex
 fn vs_puff(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
-    let base = expand_soft(expand_particle(vertex, particle), vertex, particle);
+    let world = expand_particle(vertex, particle);
+    var base = expand_soft(world, vertex, particle);
+    // Narrow puffs may fit entirely in one trough of the terrain grain.
+    // Resolve those in local coordinates as for suspended dust.
+    let width = min(particle.size.x, particle.size.y);
+    let film = select(0., smoothstep(3., 10., width), particle.billboard < 0.5);
+    base.scatter_pos = vec3f(world.world_position.xy, film);
     return deposit_contact(base, particle);
 }
 
@@ -281,6 +298,30 @@ fn vs_scatter(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutp
     return scatter_sprite(vertex, particle);
 }
 
+// Allow an opaque surface to cut through a volume before its midpoint.
+// The fragment integrates only the segment in front of that surface.
+fn volume_bounds(base: VertexOutput) -> VertexOutput {
+    var out = base;
+    if base.local_radius.w > 0. && base.position.w > 0. && textureDimensions(scene_depth).x > 1u {
+        let rate = abs(base.soft_depth.x - base.position.z / base.position.w * base.soft_depth.y);
+        out.position.z = max(0., base.position.z - rate * base.local_radius.w);
+    }
+    return out;
+}
+
+@vertex
+fn vs_cloud(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+    return volume_bounds(scatter_sprite(vertex, particle));
+}
+
+@vertex
+fn vs_fireball(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+    var base = field_sprite(vertex, particle);
+    // The fragment depth and the optical path share the same front face.
+    base.cap_zw = base.soft_depth.xy * (-sign(base.soft_depth.x) * base.local_radius.w);
+    return volume_bounds(base);
+}
+
 @vertex
 fn vs_plume(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
     // Give the outer curls room to overlap. Concentrated black smoke
@@ -293,5 +334,5 @@ fn vs_plume(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput
     // Authored alpha and spreading already thin the cloud. Only feather
     // the final frames here to avoid fading the same smoke three times.
     puff.alpha *= (1. - smoothstep(0.70, 0.98, age)) / (spread * spread);
-    return scatter_sprite(vertex, puff);
+    return volume_bounds(scatter_sprite(vertex, puff));
 }

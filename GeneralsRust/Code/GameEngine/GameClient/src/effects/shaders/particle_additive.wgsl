@@ -8,9 +8,12 @@ struct VertexOutput {
     @location(2) alpha: f32,
     @location(3) world_position: vec3<f32>,
     @location(8) overhead: f32,
+    @location(9) local_radius: vec4f,
+    @location(10) eye_center: vec4f,
     @location(4) clearance: f32,
     @location(6) soft_depth: vec3f,
     @location(5) cap_zw: vec2f,
+    @location(7) scatter_pos: vec3f,
 };
 
 @group(1) @binding(0)
@@ -74,13 +77,19 @@ fn fs_radiance(input: VertexOutput) -> @location(0) vec4<f32> {
     let age = input.world_position.z;
     let offset = phase * 0.23 + vec2<f32>(-phase.y, phase.x) * (age - 0.5) * 0.12;
     let mask = textureSampleGrad(particle_texture, particle_sampler, 0.5 + p * 0.66 + offset, uv_dx * 0.66, uv_dy * 0.66);
-    let heat = mask.r;
-    let falloff = 1.0 - smoothstep(0.012, 0.25, radius2);
-    let seam = 1.0 - smoothstep(0.0, 0.16, abs(heat - 0.45 - 0.13 * phase.x));
-    let glow = (0.11 + 0.55 * heat + 0.19 * seam) * falloff * mask.a;
-    let tint = input.color.rgb + vec3<f32>(0.0, 0.06, 0.04) * input.color.r * seam;
+    // One continuous deposit across overlapping emitters. The coarse
+    // mineral pattern stays attached to the ground as the haze blows off.
+    let world = input.scatter_pos;
+    let grain = eddy(world * 0.105);
+    let dust = eddy(world * 0.41 + grain.xyz * 1.36 + vec3f(0., 0., age * 0.35));
+    let concentration = saturate(0.26 + 0.59 * mask.r + 0.43 * grain.w + 0.34 * dust.y);
+    let edge = 1. - smoothstep(0.015, 0.25, radius2);
+    let flecks = smoothstep(0.48, 0.84, dust.z + 0.24 * grain.x);
+    let glow = (0.14 + 0.16 * mask.r + 0.26 * concentration * concentration + 0.19 * flecks) * edge * mask.a;
+    let sulfur = vec3f(0.77, 0.85, 0.24) * input.color.r;
+    let tint = mix(input.color.rgb, sulfur, saturate(input.color.r - input.color.b) * (0.47 + 0.46 * concentration));
     let opacity = input.color.a * input.alpha * contact(input, input.position.z);
-    return vec4<f32>(tint * glow * opacity, opacity);
+    return vec4f(tint * glow * opacity, opacity * glow);
 }
 
 // Lift tongues of flame independently while keeping the base anchored.
@@ -150,18 +159,21 @@ fn fs_burst(input: VertexOutput) -> BurstOutput {
     let age = saturate(input.world_position.z);
     let r = length(p);
     let t = 1.0 - exp2(-16.0 * age);
-    let q = p * (19.0 - 7.0 * t) + 6.283185 * seed;
-    let drift = vec2f(2.8, -3.6) * t;
-    let rolls = vec2f(plume_noise(q * 0.43 + drift), plume_noise(q.yx * 0.52 - drift + 9.1))
-              + 0.46 * sin(q + 1.46 * sin(q.yx + drift));
-    let detail = sin(2.7 * q.yx + rolls * 2.7 - age * 6.0);
-    let fold = dot(rolls, vec2f(0.42, 0.34)) + dot(detail, vec2f(0.18, 0.14));
+    // Sample the same moving medium as the large fireball. The small
+    // footprint needs only the near face and one octave of finer fuel.
+    let chord = sqrt(saturate(1. - 4. * dot(p, p)));
+    let face = density_point(input, chord);
+    let q = face * (4.2 - 1.45 * t) + material_seed(input.world_position);
+    let curl = eddy(q);
+    let rolls = curl.xy * 1.32;
+    let detail = eddy(q * 2.8 + curl.yzw * 1.8).xy;
+    let fold = dot(rolls, vec2f(0.52, 0.4)) + dot(detail, vec2f(0.32, 0.2));
     let uv = clamp(0.5 + p * 1.24 + rolls * 0.045, vec2f(0.003), vec2f(0.997));
     let fire = textureSample(particle_texture, particle_sampler, uv);
     let fuel = max(fire.r, max(fire.g, fire.b)) * fire.a;
     let front = r * (1.0 + 0.27 * fold) / (0.15 + 0.19 * t);
     let body = 1.0 - smoothstep(0.42, 1.12, front);
-    let thickness = sqrt(saturate(1.0 - 4.0 * dot(p,p))) * (0.84 + 0.16 * fold);
+    let thickness = chord * (0.84 + 0.16 * fold);
     let dz = input.cap_zw * (thickness * input.position.w);
     let depth = saturate((input.position.z + dz.x) / max(0.0001, 1.0 + dz.y));
     let flash = exp2(-21.0 * age - 66.0 * dot(p,p));
@@ -270,14 +282,15 @@ fn fs_combustion(input: VertexOutput) -> @location(0) vec4f {
     let age = saturate(phase.z);
     // Advect a coarse fold and a smaller incandescent seam through the
     // same roll. Filter fine detail away as the footprint shrinks.
-    let flow = p * (5.8 - 1.7 * age) + phase.xy * 13.0 + vec2f(0., age * 2.8);
-    let roll = plume_noise(flow);
+    let chord = sqrt(saturate(1. - 4. * dot(p, p)));
+    let flow = density_point(input, chord) * (2.9 - 0.85 * age) + material_seed(phase);
+    let roll = eddy(flow).x;
     let bend = vec2f(-p.y, p.x) * roll;
     let uv = input.tex_coord + bend * 0.24;
     let tex = textureSample(particle_texture, particle_sampler, clamp(uv, vec2f(0.01), vec2f(0.99)));
-    let detail = flow.yx * 2.87 + bend * 5.2 + age * 1.6;
+    let detail = flow * 2.87 + vec3f(bend * 5.2, age * 1.6);
     let rate = fwidth(detail);
-    let fold = plume_noise(detail) * (1.0 - smoothstep(0.22, 0.65, max(rate.x, rate.y)));
+    let fold = eddy(detail).y * (1. - smoothstep(0.22, 0.65, max(rate.x, max(rate.y, rate.z))));
     let r = length(p);
     let edge = 1.0 - smoothstep(0.39, 0.50, r);
     let depth = 1.0 - smoothstep(0.05, 0.45, r + 0.095 * roll + 0.046 * fold);
@@ -357,29 +370,6 @@ fn fs_volume_glow(input: VertexOutput) -> @location(0) vec4f {
 
 // Continuous lattice noise in lobe coordinates. Offset each octave so
 // neighboring plumes do not trace the same parallel sine contours.
-fn plume_noise(p: vec2f) -> f32 {
-    let cell = floor(p);
-    let t = fract(p);
-    let w = t*t*(3.0-2.0*t);
-    // Hash exact lattice addresses as in wisp_noise. Adding fractional
-    // phases before sin gave shared corners different values on large bursts.
-    let corners = dot(cell, vec2f(1., 113.)) + vec4f(0., 1., 113., 114.);
-    var h = fract(corners * 0.1031);
-    h = h * (h + 33.33);
-    let n = fract(h * (h + h));
-    let row = mix(n.xz, n.yw, w.x);
-    return mix(row.x, row.y, w.y) * 2.0 - 1.0;
-}
-
-// Interpolate two lattice planes in depth. Both use the same integer
-// coordinates on their common face as the column rolls upward.
-fn fire_noise(p: vec3f) -> f32 {
-    let z = floor(p.z);
-    let t = fract(p.z);
-    let plane = p.xy + vec2f(19., 37.) * z;
-    return mix(plume_noise(plane), plume_noise(plane + vec2f(19.,37.)), t*t*(3.-2.*t));
-}
-
 @fragment
 fn fs_fireball(input: VertexOutput) -> BurstOutput {
     let xy = 2.0 * input.tex_coord - 1.0;
@@ -389,39 +379,34 @@ fn fs_fireball(input: VertexOutput) -> BurstOutput {
     let amount = input.alpha * input.color.a;
     let resolved = 1.0 - smoothstep(0.25, 0.8, length(fwidth(xy)) * 56.0);
     if r2 >= 1.0 || age >= 1.0 || amount <= 0.0 { discard; }
-    // Bound the march by the actual ellipsoid. Depth and optical path
-    // shrink together at the silhouette, including at a wall intersection.
-    let chord = sqrt(1.0 - r2);
-    let dz = input.cap_zw * (chord * input.position.w);
-    let depth = saturate((input.position.z + dz.x) / max(0.0001, 1.0 + dz.y));
-    let path = chord * amount * contact(input, depth)
-             * (1.0 - smoothstep(0.70, 1.0, r2)) * (1.0 - smoothstep(0.64, 1.0, age));
-    if path <= 0.0 { discard; }
-
-    // Three midpoint samples from the near face to the far face. Share
-    // fine detail across the ray. Cool soot in front absorbs the hot core.
-    let uv = xy * 3.5 + phase.xy * 13.0 + vec2f(0., age * 5.5);
-    let fold = plume_noise(uv);
-    let drift = vec2f(fold, plume_noise(uv.yx + 8.7));
-    // Rotate successive scales off the lattice axes. Fade the finest
-    // eddies when the projected footprint cannot resolve them.
-    let detail = vec2f(uv.x + uv.y, uv.y - uv.x) * 2.9 + 2.2 * drift + age * 2.0;
-    let fine = plume_noise(detail);
-    let grain = plume_noise(detail * 3.81 + 2.7 * fine) * resolved;
+    let ray = air_ray(input, r2);
+    let path = 0.5 * ray.length * amount * ray.coverage
+             * (1. - smoothstep(0.65, 1., r2)) * (1. - smoothstep(0.64, 1., age));
+    if path <= 0. { discard; }
+    let center = input.eye_center.w * input.position.w;
+    let dz = input.cap_zw * (ray.entry * input.position.w);
+    let depth = saturate((center + dz.x) / max(0.0001, 1. + dz.y));
+    let seed = material_seed(phase);
+    let mid = density_point(input, ray.entry - 0.5 * ray.length);
+    let drift = eddy(mid * 3.45 + seed);
+    let grain = eddy(mid * 42. + 3.1 * drift.xyz + seed).x * resolved;
     let power = max(input.color.r, max(input.color.g, input.color.b));
     let tint = mix(input.color.rgb / max(power, 0.001), vec3f(1.), 0.74);
     var light = vec3f(0.);
     var clear = 1.0;
     for (var i = 0; i < 3; i++) {
-        let z = (1.0 - f32(i)) * (2.0/3.0) * chord;
-        let cell = fire_noise(vec3f(1.64 * uv + drift, z * 2.4 + phase.x + age * 3.0));
-        let fuel = 0.76 - r2 - z*z + 0.19 * fold + 0.32 * cell + 0.16 * fine + 0.068 * grain;
-        let density = smoothstep(-0.14, 0.38, fuel);
-        let absorb = 1.0 - exp2(-1.05 * path * power * density);
-        let heat = 0.55 + fuel * 0.82 + 0.27 * cell + 0.13 * fine + 0.06 * grain - age * 1.49;
-        let soot = vec3f(0.19, 0.155, 0.13) * (0.95 + 0.27 * fold + 0.20 * z);
-        let flame = mix(vec3f(0.88, 0.245, 0.046), vec3f(1.12, 1.02, 0.83),
-                        smoothstep(0.31, 0.85, heat));
+        let z = ray.entry - (f32(i) + 0.5) * (ray.length / 3.);
+        let sample_pos = density_point(input, z);
+        let uv = sample_pos * 6.6 + seed + 1.3 * drift.xyz;
+        let cell = eddy(uv);
+        let fine = eddy(uv * 2.52 + cell.xyz * 1.55).g;
+        let fuel = 0.69 - r2 - z*z + 0.26 * drift.w + 0.39 * cell.x + 0.19 * fine + 0.08 * grain;
+        let density = smoothstep(-0.16, 0.39, fuel);
+        let absorb = 1. - exp2(-1.18 * path * power * density);
+        let heat = 0.48 + fuel * 0.9 + 0.29 * cell.y + 0.22 * fine + 0.16 * grain - age * 1.47;
+        let soot = vec3f(0.19, 0.155, 0.13) * (0.96 + 0.29 * drift.w + 0.31 * sample_pos.z);
+        let flame = mix(vec3f(0.92, 0.29, 0.048), vec3f(1.35, 1.06, 0.74),
+                        smoothstep(0.22, 0.91, heat));
         light += clear * absorb * mix(soot, flame * tint, smoothstep(0.02, 0.42, heat));
         clear *= 1.0 - absorb;
     }

@@ -21,11 +21,19 @@ mod slide_spray;
 pub use slide_spray::{SlideSpray, SprayKind, slide_spray_puffs};
 use impact::Impact;
 
+// Authored systems have one source. Transport batches span independent
+// floors and bridge decks. These elevations stay on the CPU.
+#[derive(Debug, Clone, PartialEq)]
+enum PlumeBase {
+    Emitter(f32),
+    Surface(Vec<f32>),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct PreparedParticleBatch {
     heat: Option<HeatSource>,
     impact: Option<Impact>,
-    plume_base: Option<f32>,
+    plume_base: Option<PlumeBase>,
     emits_heat: bool,
     pub(super) shader_type: ParticleShaderType,
     pub(super) field: FieldShader,

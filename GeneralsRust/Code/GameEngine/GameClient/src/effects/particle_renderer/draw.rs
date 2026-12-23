@@ -187,7 +187,7 @@ pub(super) struct ParticleViewBuffers {
 }
 
 impl ParticleViewBuffers {
-    pub(super) fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
+    pub(super) fn new(device: &wgpu::Device, volume: &volumetric_pass::VolumetricPass) -> Self {
         let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Particle Uniforms"),
             size: std::mem::size_of::<ParticleViewUpload>() as u64,
@@ -209,7 +209,9 @@ impl ParticleViewBuffers {
             usage: wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        let uniform_bind_group = Self::bind_view(device, layout, &uniform_buffer, &neutral);
+        let uniform_bind_group = volume.make_particle_view_bind_group(
+            device, &uniform_buffer, &neutral.create_view(&Default::default()),
+        );
         Self {
             uniform_buffer,
             uniform_bind_group,
@@ -221,32 +223,6 @@ impl ParticleViewBuffers {
             last_upload_bytes: None,
             last_upload_lights_valid: false,
         }
-    }
-
-    fn bind_view(
-        device: &wgpu::Device,
-        layout: &wgpu::BindGroupLayout,
-        uniforms: &wgpu::Buffer,
-        depth: &wgpu::Texture,
-    ) -> wgpu::BindGroup {
-        let view = depth.create_view(&wgpu::TextureViewDescriptor {
-            aspect: wgpu::TextureAspect::DepthOnly,
-            ..Default::default()
-        });
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Particle view and opaque depth"),
-            layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniforms.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-            ],
-        })
     }
 
     fn write_upload(
@@ -546,8 +522,7 @@ impl ParticleRenderer {
 
         let half_clip = half_clip.expect("checked half_clip");
         let depth_clip = depth_clip.expect("checked depth_clip");
-        let fire_glow = volumetric_pass::summarize_fire_glow(&prepared.scatter);
-        let params = volumetric_pass::VolumetricParams::new(full_size, half_size, fire_glow, coverage.rows);
+        let params = volumetric_pass::VolumetricParams::new(full_size, half_size, coverage.rows);
         self.volumetric.write_params(&self.queue, params);
         self.volumetric
             .ensure_targets(&self.device, depth_tex, &self.scene_view.uniform_buffer);
@@ -678,10 +653,9 @@ impl ParticleRenderer {
         filter: BatchFilter,
     ) -> (usize, usize) {
         {
-            let layout = self.pipelines.view_bind_group_layout();
             let view = if mirror {
                 self.sea_view
-                    .get_or_insert_with(|| ParticleViewBuffers::new(&self.device, &layout))
+                    .get_or_insert_with(|| ParticleViewBuffers::new(&self.device, &self.volumetric))
             } else {
                 &mut self.scene_view
             };
@@ -691,11 +665,12 @@ impl ParticleRenderer {
                     .as_ref()
                     .is_none_or(|(old, _)| old != texture)
             {
-                let group = ParticleViewBuffers::bind_view(
-                    &self.device,
-                    &layout,
-                    &view.uniform_buffer,
-                    texture,
+                let depth_view = texture.create_view(&wgpu::TextureViewDescriptor {
+                    aspect: wgpu::TextureAspect::DepthOnly,
+                    ..Default::default()
+                });
+                let group = self.volumetric.make_particle_view_bind_group(
+                    &self.device, &view.uniform_buffer, &depth_view,
                 );
                 view.depth_binding = Some((texture.clone(), group));
             }
@@ -776,7 +751,7 @@ impl ParticleRenderer {
         self.preload_batch_textures(prepared);
         let view = if mirror {
             self.sea_view.get_or_insert_with(|| {
-                ParticleViewBuffers::new(&self.device, &self.pipelines.view_bind_group_layout())
+                ParticleViewBuffers::new(&self.device, &self.volumetric)
             })
         } else {
             &mut self.scene_view
@@ -886,7 +861,7 @@ mod tests {
         // Raw write before any `write_upload` still forces the first full upload.
         let mut fresh = ParticleViewBuffers::new(
             &renderer.device,
-            &renderer.pipelines.view_bind_group_layout(),
+            &renderer.volumetric,
         );
         assert!(fresh.write_raw_uniforms(&renderer.queue, &frame.uniforms));
         assert!(!fresh.write_raw_uniforms(&renderer.queue, &frame.uniforms));
