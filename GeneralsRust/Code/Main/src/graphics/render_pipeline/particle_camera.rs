@@ -37,7 +37,7 @@ impl NativeParticleFrame {
         transmission: impl Fn(Vec3, Vec3) -> f32,
     ) {
         self.scene.add_airborne_effects(
-            self.mirror.as_mut(), &scene.nuclear_bursts, scene.airborne.as_deref(), replaced, lag,
+            self.mirror.as_mut(), &scene.nuclear_bursts, scene.airborne.as_ref(), replaced, lag,
             scene.world_env.terrain_motion.wind(), gentle, pickup, transmission,
         );
     }

@@ -205,21 +205,14 @@ fn build_billboard_buffer(device: &wgpu::Device) -> wgpu::Buffer {
         vertex([-0.5, 0.5]),
         vertex([0.5, 0.5]),
     ];
-    for inset in [0.21, 0.31] {
-        billboard_vertices.extend(
-            [
-                [-inset, -0.5],
-                [inset, -0.5],
-                [-0.5, -inset],
-                [0.5, -inset],
-                [-0.5, inset],
-                [0.5, inset],
-                [-inset, 0.5],
-                [inset, 0.5],
-            ]
-            .map(vertex),
-        );
-    }
+    // Circumscribed octagon for every rounded field, including soil.
+    let inset = 0.21;
+    billboard_vertices.extend([
+        [-inset, -0.5], [inset, -0.5],
+        [-0.5, -inset], [0.5, -inset],
+        [-0.5, inset], [0.5, inset],
+        [-inset, 0.5], [inset, 0.5],
+    ].map(vertex));
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("Billboard Vertex Buffer"),
         contents: bytemuck::cast_slice(&billboard_vertices),

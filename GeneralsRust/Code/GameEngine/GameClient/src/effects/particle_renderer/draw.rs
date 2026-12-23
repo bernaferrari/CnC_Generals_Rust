@@ -15,11 +15,10 @@ enum BatchFilter {
     NonVolumetric,
 }
 
-fn vertex_range_for_field(field: FieldShader, soil_cloud: bool) -> std::ops::Range<u32> {
+fn vertex_range_for_field(field: FieldShader) -> std::ops::Range<u32> {
     match field {
-        FieldShader::Plume { .. } if !soil_cloud => 4..12,
-        FieldShader::Fireball => 4..12,
-        FieldShader::Column | FieldShader::Crown | FieldShader::DustFront => 12..20,
+        FieldShader::Plume { .. } | FieldShader::Fireball
+        | FieldShader::Column | FieldShader::Crown | FieldShader::DustFront => 4..12,
         _ => 0..4,
     }
 }
@@ -659,7 +658,7 @@ impl ParticleRenderer {
                 continue;
             };
             let texture = self.texture_bind_group_or_default(&batch.texture_name);
-            let vertices = vertex_range_for_field(*field, soil_cloud);
+            let vertices = vertex_range_for_field(*field);
             recorder.push(pipeline, texture, instances, vertices);
         }
         recorder.finish()
@@ -751,7 +750,7 @@ impl ParticleRenderer {
                 continue;
             };
             let texture = self.texture_bind_group_or_default(&batch.texture_name);
-            let vertices = vertex_range_for_field(*field, batch.soil_cloud());
+            let vertices = vertex_range_for_field(*field);
             recorder.push(pipeline, texture, instances, vertices);
         }
         recorder.finish()

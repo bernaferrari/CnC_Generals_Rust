@@ -678,6 +678,13 @@ impl CnCGameEngine {
                     pos.truncate(), map.map_or_else(Default::default, |m| m.impact_surface_at(pos.x, pos.y)),
                 );
                 let replaced = &self.world_environment.surfaces.replaced_clouds;
+                let transmission = |from, to, reach| {
+                    let ridge = crate::game_logic::GameLogic::pressure_over_ground_with_grid(
+                        grid, terrain.geometry(), from, to,
+                    );
+                    let barriers = self.world_environment.surfaces.shelters.pressure_barriers(from, to);
+                    ridge * crate::game_logic::GameLogic::wall_transmission(reach, barriers)
+                };
                 if let Some(scene) = self.last_presentation_frame.as_deref().filter(|s| s.has_airborne_effects() || !replaced.is_empty()) {
                     let reach = crate::game_logic::GameLogic::neutron_reach();
                     frame.add_airborne_effects(
@@ -685,13 +692,7 @@ impl CnCGameEngine {
                         |pos| contact(pos).pickup(|| surface(pos)),
                         |origin, pos| {
                             use glam::Vec3Swizzles;
-                            let from = origin.xzy() + glam::Vec3::Y;
-                            let to = pos.xzy() + glam::Vec3::Y;
-                            let ridge = crate::game_logic::GameLogic::pressure_over_ground_with_grid(
-                                grid, terrain.geometry(), from, to,
-                            );
-                            let barriers = self.world_environment.surfaces.shelters.pressure_barriers(from, to);
-                            ridge * crate::game_logic::GameLogic::wall_transmission(reach, barriers)
+                            transmission(origin.xzy() + glam::Vec3::Y, pos.xzy() + glam::Vec3::Y, reach)
                         },
                     );
                 }
@@ -724,13 +725,21 @@ impl CnCGameEngine {
                                 let hit = contact(pos);
                                 Some((hit.receiver(), hit.plane.exposed_water().unwrap_or(hit.plane.height)))
                             }, |floor| clear(pos.with_z(floor), pos));
-                            if let Some(parcels) = scene.airborne.as_deref().filter(|a| !a.is_empty()) {
+                            if let Some(field) = &scene.airborne {
                                 use generals_sim::environment::atmosphere::Atmosphere;
-                                let (heat, vapor) = Atmosphere::sample(parcels, pos.xzy());
-                                if heat > 0. || vapor > 0. {
+                                let point = pos.xzy();
+                                let (heat, vapor, _) = Atmosphere::sample_exposed::<false>(
+                                    field.parcels(), point, |from| clear(from.xzy(), pos),
+                                );
+                                let kick = field.pressure_at(point, |f| transmission(f.origin, point, f.reach())).xz();
+                                if heat > 0. || vapor > 0. || kick != glam::Vec2::ZERO {
                                     let air = sample.get_or_insert_with(Default::default);
                                     air.heat = air.heat.max(heat);
                                     air.wetness = air.wetness.max(vapor);
+                                    // The floor can remember this same wave. Do not add it twice.
+                                    if kick.length_squared() > air.wind_impulse.length_squared() {
+                                        air.wind_impulse = kick;
+                                    }
                                 }
                             }
                             sample

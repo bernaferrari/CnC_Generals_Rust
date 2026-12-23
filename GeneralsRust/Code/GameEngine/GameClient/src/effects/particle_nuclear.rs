@@ -4,7 +4,9 @@ use super::*;
 use generals_sim::special_power_strikes::{NEUTRON_LOGIC_FPS, neutron_front as pressure};
 #[cfg(test)]
 use generals_sim::special_power_strikes::retail_neutron_blasts;
-use generals_sim::environment::atmosphere::{Atmosphere, Parcel};
+use generals_sim::environment::atmosphere::Atmosphere;
+#[cfg(test)]
+use generals_sim::environment::atmosphere::Parcel;
 use glam::{Vec2, Vec3Swizzles};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,7 +52,11 @@ struct Front {
     cap: Cap,
 }
 
-fn fronts(bursts: &[NuclearBurst], lag: f32) -> Vec<Front> {
+fn coupled_fronts(
+    bursts: &[NuclearBurst],
+    lag: f32,
+    transmission: &impl Fn(Vec3, Vec3) -> f32,
+) -> Vec<Front> {
     let mut result: Vec<Front> = Vec::with_capacity(bursts.len());
     for &burst in bursts {
         let ticks = (burst.elapsed_ticks as f32 - lag).max(0.);
@@ -77,7 +83,7 @@ fn fronts(bursts: &[NuclearBurst], lag: f32) -> Vec<Front> {
     // Freeze all rising volumes before sampling their common boundary.
     for i in 0..result.len() {
         let f = &result[i];
-        let (pull, scale, share) = f.updraft(&result);
+        let (pull, scale, share) = f.updraft(&result, transmission);
         let t = f.ticks / NEUTRON_LOGIC_FPS;
         let rise = 11. + 47. * t + 23. * ease(t / 0.68);
         let open = 1. - (-3.2 * t).exp();
@@ -103,7 +109,7 @@ struct Cap {
 impl Front {
     /// Entrainment starts when the two fronts reach one another. Fade
     /// the coupling as the older column dissipates to avoid snapping back.
-    fn updraft(&self, fronts: &[Front]) -> (Vec3, f32, f32) {
+    fn updraft(&self, fronts: &[Front], transmission: &impl Fn(Vec3, Vec3) -> f32) -> (Vec3, f32, f32) {
         let mut mass = self.energy;
         let mut pull = Vec3::ZERO;
         for f in fronts {
@@ -117,6 +123,8 @@ impl Front {
                 * (1. - ease(separation / NEUTRON_LOGIC_FPS))
                 * ease((self.radius + f.radius - d) / 175.)
                 * (1. - ease((f.ticks / f.burst.lifetime_ticks as f32 - 0.55) / 0.45));
+            if coupling <= 0. { continue; }
+            let coupling = coupling * transmission(f.burst.center, self.burst.center).clamp(0., 1.);
             mass += coupling * f.energy;
             pull += delta * (coupling * f.energy);
         }
@@ -174,7 +182,7 @@ impl Front {
 #[derive(Default)]
 struct Cloud<'a> {
     // In Enhanced the fixed-step atmosphere supplies all persistent vapor.
-    air: Option<&'a [Parcel]>,
+    air: Option<&'a Atmosphere>,
     fire: Vec<ParticleVertex>,
     stem: Vec<ParticleVertex>,
     cap: Vec<ParticleVertex>,
@@ -184,7 +192,7 @@ struct Cloud<'a> {
 impl Cloud<'_> {
     fn add_vapor(&mut self, lag: f32, gentle: bool) {
         let Some(parcels) = self.air else { return };
-        for p in parcels {
+        for p in parcels.parcels() {
             if !p.visible_cloud() {
                 continue;
             }
@@ -236,7 +244,26 @@ impl Cloud<'_> {
         let air = wind.clamp_length_max(12.).extend(0.);
         let center = burst.center;
         let clear = 1. - ease((age - 0.53) / 0.47);
-        let head = front.cap.center + air * t;
+        let open = 1. - (-3.2 * t).exp();
+        // Follow the same moving air an aircraft encounters. Sample a short
+        // exposure rather than integrating a second, frame-rate-dependent flow.
+        let flow = |pos: Vec3| {
+            let Some(field) = self.air else { return (Vec3::ZERO, 0.) };
+            let (velocity, vapor) = field.flow(pos.xzy(), |p| transmission(p.xzy(), pos));
+            (velocity.xzy() * (0.22 * open), vapor)
+        };
+        // Parcels already carry their own impulse. Only the unresolved rim
+        // needs the passing pressure from neighbouring explosions here.
+        let deflect = |pos: Vec3| {
+            let Some(field) = self.air else { return pos };
+            let impulse = field.pressure_at(pos.xzy(), |f| {
+                if f.nuclear && f.origin.xzy() == center { 0. }
+                else { transmission(f.origin.xzy(), pos) }
+            });
+            pos + impulse.xzy() * 0.18
+        };
+        let (drift, steam) = flow(center + Vec3::Z * 13.);
+        let head = front.cap.center + air * t + drift;
         // Probe the low flash only while hot. The high cap can still rise
         // above rooftops, even when the streets below are heavily enclosed.
         let mut spread = 1.;
@@ -249,7 +276,6 @@ impl Cloud<'_> {
             }
             spread = 0.38 + 0.62 * (total / 8.).sqrt();
         }
-        let open = 1. - (-3.2 * t).exp();
         let puff = |pos: Vec3, w: f32, h: f32, color: Vec3, alpha: f32, lane: f32, life: f32| {
             ParticleVertex {
                 position: pos.into(),
@@ -282,22 +308,24 @@ impl Cloud<'_> {
                 d,
                 0.92 * d,
                 Vec3::new(1.65, 1.24, 0.72),
-                power * share.sqrt() * (1. + 0.55 * (-t * 7.).exp()) * heat,
+                power * share * (1. + 0.55 * (-t * 7.).exp()) * heat,
                 0.,
                 t * 0.175,
             ));
             let base = if wet_core {
                 1. - ease((t - 0.18) / 0.68)
             } else {
-                heat
+                // The overpressure outruns the burning column. Draw the
+                // ground flash into its stem as the cap rises away.
+                heat * (1. - 0.88 * ease((t - 0.28) / 1.02))
             };
             if base > 0. {
                 self.fire.push(puff(
-                    center + Vec3::Z * 13.,
-                    d * 0.98 * spread,
-                    d * 0.43 * spread,
+                    (center + Vec3::Z * 13. + drift).lerp(head, 0.28 * open),
+                    d * (0.98 - 0.36 * open) * spread,
+                    d * (0.43 + 0.38 * open) * spread,
                     Vec3::new(1., 0.61, 0.24),
-                    power * base * 0.82 * spread,
+                    power * base * 0.82 * spread * (1. - 0.65 * steam),
                     1.,
                     t * 0.20,
                 ));
@@ -311,13 +339,16 @@ impl Cloud<'_> {
                     let pos = head
                         + Vec2::from_angle(a).extend(0.) * (42. * open * scale)
                         + Vec3::Z * (curl * 9. - 7.);
+                    let pos = deflect(pos);
+                    let exposed = 1. - front.immersion(fronts, pos, air);
+                    if exposed < 0.01 { continue; }
                     let width = (46. + curl * 9.) * open;
                     self.fire.push(puff(
                         pos,
                         width,
                         width * 0.9,
                         Vec3::new(1.25, 0.74, 0.35),
-                        heat * open * share.sqrt() * (1. + curl * 0.17),
+                        heat * open * share * exposed * (1. + curl * 0.17),
                         52. + i as f32,
                         t * 0.26,
                     ));
@@ -333,8 +364,10 @@ impl Cloud<'_> {
                 let u = (i as f32 + 0.4) / 5.;
                 let pos = center.lerp(head, u) + Vec3::X * (phase + 7. * u + t).sin() * 4.;
                 let width = 36. + (2. * u - 1.).abs() * 25. + 8. * t;
-                let vapor = if let Some(air) = self.air {
-                    Atmosphere::sample(air, pos.xzy()).1
+                let (offset, vapor) = flow(pos);
+                let pos = pos + offset * (1. - u);
+                let vapor = if self.air.is_some() {
+                    vapor
                 } else if wet_core {
                     (1. - ease(u)) * (1. - ease((t - 1.5) / 1.4))
                 } else {
@@ -345,7 +378,7 @@ impl Cloud<'_> {
                     width,
                     width * 1.32,
                     Vec3::new(0.43, 0.37, 0.32).lerp(Vec3::new(1.12, 1.31, 1.44), vapor),
-                    cloud * 0.93 * share.sqrt(),
+                    cloud * 1.16 * share.sqrt(),
                     i as f32 + 2.,
                     age,
                 ));
@@ -358,6 +391,7 @@ impl Cloud<'_> {
                 let pos = head
                     + Vec2::from_angle(angle).extend(0.) * ring
                     + Vec3::Z * (curl * 8. + 5. * (5. * angle - t).cos());
+                let pos = deflect(pos);
                 let buried = front.immersion(fronts, pos, air);
                 let pos = pos + Vec3::Z * (buried * 19.);
                 let d = (56. + 21. * open + 7. * t) * (1. + 0.11 * curl);
@@ -367,7 +401,7 @@ impl Cloud<'_> {
                     d * 1.18,
                     d,
                     Vec3::new(0.76, 0.64, 0.53) * light,
-                    cloud * 0.83 * share.sqrt() * (1. - 0.88 * buried),
+                    cloud * 1.03 * share.sqrt() * (1. - 0.88 * buried),
                     n + 7.,
                     age,
                 ));
@@ -504,7 +538,7 @@ impl ParticleRenderFrame {
         &mut self,
         mut mirror: Option<&mut Self>,
         bursts: &[NuclearBurst],
-        air: Option<&[Parcel]>,
+        air: Option<&Atmosphere>,
         replaced: &[(Vec3, u32)],
         lag: f32,
         wind: Vec2,
@@ -519,10 +553,10 @@ impl ParticleRenderFrame {
         if let Some(other) = mirror.as_deref_mut() {
             other.replace_authored_clouds(bursts, replaced);
         }
-        if bursts.is_empty() && air.is_none_or(|a| a.is_empty()) { return; }
+        if bursts.is_empty() && air.is_none_or(|a| a.parcels().is_empty()) { return; }
         let mut layers = Cloud { air, ..Default::default() };
         layers.add_vapor(lag, gentle);
-        let active = fronts(bursts, lag);
+        let active = coupled_fronts(bursts, lag, &transmission);
         for front in &active {
             layers.add(front, &active, wind, gentle, &pickup, &transmission);
         }
@@ -543,18 +577,15 @@ impl ParticleRenderFrame {
                 impact: None,
                 plume_base: None,
                 emits_heat: false,
-                verify_artwork: hot,
+                // These lobes carry physical opacity, including dilution at
+                // a junction. Retail additive sprites encode that in RGB.
+                verify_artwork: false,
                 shader_type: if hot {
                     ParticleShaderType::Additive
                 } else {
                     ParticleShaderType::Alpha
                 },
-                texture_name: if hot {
-                    "EXexplo03.tga"
-                } else {
-                    "EXCloud01.tga"
-                }
-                .into(),
+                texture_name: "EXCloud01.tga".into(),
             };
             if let Some(other) = mirror
                 .as_deref_mut()
@@ -582,7 +613,8 @@ mod tests {
             radius: 15., heat: 1., vapor: 0.8, ceiling: None,
         };
         let render = |p: Parcel| {
-            let parcels = [p];
+            let mut parcels = Atmosphere::default();
+            parcels.emit(p);
             let mut cloud = Cloud { air: Some(&parcels), ..Default::default() };
             cloud.add_vapor(0.5, false);
             cloud.skirt
@@ -596,6 +628,10 @@ mod tests {
         assert_eq!(trapped[0].position[2] + trapped[0].size[1] * 0.5, 20.);
         p.vapor = 0.;
         assert!(render(p).is_empty());
+    }
+
+    fn fronts(bursts: &[NuclearBurst], lag: f32) -> Vec<Front> {
+        coupled_fronts(bursts, lag, &|_, _| 1.)
     }
 
     fn sample(tick: u32, gentle: bool) -> Cloud<'static> {
@@ -626,6 +662,49 @@ mod tests {
             &|_, _| 1.,
         );
         cloud
+    }
+
+    #[test]
+    fn passing_conventional_wave_bends_the_exposed_crown_only() {
+        let burst = NuclearBurst { center: Vec3::ZERO, id: 4, elapsed_ticks: 28, lifetime_ticks: 105 };
+        let active = fronts(&[burst], 0.);
+        let render = |air: &Atmosphere, cover: f32| {
+            let mut cloud = Cloud { air: Some(air), ..Default::default() };
+            cloud.add(&active[0], &active, Vec2::ZERO, false,
+                &|_| (0., PickupSurface::Ground(Default::default())), &|_, _| cover);
+            Vec3::from(cloud.cap[0].position)
+        };
+        let mut air = Atmosphere::default();
+        let undisturbed = render(&air, 1.);
+        air.release_pressure(undisturbed.xzy() - Vec3::X * 14., 12, 60., 30., false);
+        air.advance_pressure(|_, _| 1.);
+        air.advance_pressure(|_, _| 1.);
+        assert!(render(&air, 1.).x > undisturbed.x + 3.);
+        assert_eq!(render(&air, 0.), undisturbed);
+    }
+
+    #[test]
+    fn moving_steam_cools_and_carries_the_flash_only_in_connected_air() {
+        let strike = NuclearBurst { id: 7, center: Vec3::ZERO, elapsed_ticks: 21, lifetime_ticks: 105 };
+        let active = fronts(&[strike], 0.);
+        let render = |vapor, reach| {
+            let mut parcels = Atmosphere::default();
+            parcels.emit(Parcel {
+                center: Vec3::Y * 13., velocity: Vec3::Z * 24., heat: 0.5,
+                vapor, radius: 32., smoke: 0., ceiling: None,
+            });
+            let mut cloud = Cloud { air: Some(&parcels), ..Default::default() };
+            cloud.add(&active[0], &active, Vec2::ZERO, false,
+                &|_| (0., PickupSurface::Ground(Default::default())),
+                &|from, _| if from.z == 13. { reach } else { 1. });
+            cloud.fire[1]
+        };
+        let wet = render(1., 1.);
+        let dry = render(0., 1.);
+        let sheltered = render(1., 0.);
+        assert!(wet.position[1] > 4. && wet.alpha < dry.alpha);
+        assert_eq!(sheltered.position[1], 0.);
+        assert_eq!(sheltered.alpha, dry.alpha);
     }
 
     #[test]
@@ -750,7 +829,7 @@ mod tests {
         };
         let stacked = fronts(&[origin; 50], 0.);
         assert_eq!(stacked.len(), 1);
-        assert!(stacked[0].updraft(&stacked).1 < 1.6);
+        assert!(stacked[0].updraft(&stacked, &|_, _| 1.).1 < 1.6);
         let pair = |x, elapsed_ticks| {
             fronts(
                 &[
@@ -766,8 +845,11 @@ mod tests {
             )
         };
         let adjacent = pair(105., 25);
-        let (pull, scale, share) = adjacent[0].updraft(&adjacent);
+        let (pull, scale, share) = adjacent[0].updraft(&adjacent, &|_, _| 1.);
         assert!(pull.x > 0. && scale > 1. && share < 1.);
+        let screened = coupled_fronts(&[origin, adjacent[1].burst], 0., &|_, _| 0.);
+        assert_eq!(screened[0].cap.center.x, 0.);
+        assert_eq!(screened[0].cap.share, 1.);
         let contact = Vec3::X * (105. + adjacent[1].radius);
         assert_eq!(adjacent[0].ridge(&adjacent, contact, |_| 1.).0, 1.);
         assert_eq!(
@@ -779,7 +861,7 @@ mod tests {
             (0., 1.)
         );
         for isolated in [pair(500., 25), pair(60., 72)] {
-            assert_eq!(isolated[0].updraft(&isolated), (Vec3::ZERO, 1., 1.));
+            assert_eq!(isolated[0].updraft(&isolated, &|_, _| 1.), (Vec3::ZERO, 1., 1.));
         }
     }
 

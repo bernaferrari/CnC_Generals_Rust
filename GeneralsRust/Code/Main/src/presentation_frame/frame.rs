@@ -515,7 +515,7 @@ pub struct PresentationFrame {
     /// Only visible air is copied. None selects Classic's authored burst trail.
     #[cfg(feature = "game_client")]
     #[serde(skip)]
-    pub(crate) airborne: Option<Vec<generals_sim::environment::atmosphere::Parcel>>,
+    pub(crate) airborne: Option<generals_sim::environment::atmosphere::Atmosphere>,
     /// Active visible impacts on the same clock as their gameplay damage.
     #[cfg(feature = "game_client")]
     #[serde(skip)]
@@ -577,7 +577,7 @@ impl PresentationFrame {
             || self
                 .airborne
                 .as_ref()
-                .is_some_and(|air| air.iter().any(|p| p.visible_cloud()))
+                .is_some_and(|air| air.parcels().iter().any(|p| p.visible_cloud()))
     }
 
     /// Project frozen HUD-facing values into the shared presentation contract.

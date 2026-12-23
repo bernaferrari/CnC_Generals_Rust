@@ -257,8 +257,8 @@ fn cloud_lobe(input: VertexOutput, crown: bool, front: bool) -> vec4f {
     let phase = input.world_position;
     let age = saturate(phase.z);
     let base_alpha = input.alpha * input.color.a;
-    // Max warped edge radius is 0.49 + 0.09*0.5 + 0.06*0.5 = 0.565 (r^2 = 0.3192).
-    if dot(p, p) >= 0.32 || (front && age >= 0.94) || base_alpha <= 0.0 { discard; }
+    // Turbulence must die away before it can reveal the raster boundary.
+    if dot(p, p) >= 0.25 || (front && age >= 0.94) || base_alpha <= 0.0 { discard; }
     let seed = phase.xy * 11.3;
     let r = length(p);
     let axis = select(vec2f(0.0, 1.0), p / max(r, 0.002), crown || front);
@@ -266,7 +266,8 @@ fn cloud_lobe(input: VertexOutput, crown: bool, front: bool) -> vec4f {
     let flow_fw = p_fw * 5.7;
     let curl = vec2f(wisp_noise_fw(flow, flow_fw), wisp_noise_fw(flow.yx + 8.3, flow_fw.yx));
     let fold = wisp_noise_fw(flow * 2.7 + curl * 1.7, flow_fw * 2.7);
-    let edge = 1.0 - smoothstep(0.28, 0.49, r + 0.09 * fold + 0.06 * curl.y);
+    let edge = (1.0 - smoothstep(0.28, 0.49, r + 0.09 * fold + 0.06 * curl.y))
+             * (1.0 - smoothstep(0.415, 0.495, r));
     if edge <= 0.0 { discard; }
     let roll = sin(12.0 * r - age * 6.8 + curl.x * 2.4);
     let uv = input.tex_coord + edge * (curl * 0.13 + axis * (0.047 * roll));

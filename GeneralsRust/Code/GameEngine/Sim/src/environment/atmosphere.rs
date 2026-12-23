@@ -233,6 +233,16 @@ impl Atmosphere {
         transfer
     }
 
+    /// Freeze the visible air for presentation. Filtering preserves bin order
+    /// and never publishes a hidden source or the ground water ledger.
+    pub fn visible_air(&self, visible: impl Fn(Vec3) -> bool) -> Self {
+        Self {
+            parcels: self.parcels.iter().copied().filter(|p| visible(p.center)).collect(),
+            fronts: self.fronts.iter().copied().filter(|f| visible(f.origin)).collect(),
+            losses: Vec::new(),
+        }
+    }
+
     pub fn parcels(&self) -> &[Parcel] {
         &self.parcels
     }
@@ -563,6 +573,26 @@ impl Atmosphere {
         }
         (heat.min(2.), vapor.min(1.), incoming / heat.max(0.001))
     }
+    /// Sample a visible subset in its original bin order. Preserve the
+    /// impulse of a thin plume at its core and fade to still air at its edge.
+    /// Velocities already contain wind, blast pressure and rotor wash.
+    pub fn flow(
+        &self,
+        point: Vec3,
+        transmission: impl Fn(Vec3) -> f32,
+    ) -> (Vec3, f32) {
+        let mut momentum = Vec3::ZERO;
+        let mut mass = 0.;
+        let mut vapor = 0.;
+        for (p, weight) in Self::neighbors(&self.parcels, point) {
+            let w = weight * transmission(p.center).clamp(0., 1.);
+            momentum += p.velocity * w;
+            mass += w;
+            vapor += p.vapor * w;
+        }
+        (momentum / mass.max(1.), vapor.min(1.))
+    }
+
     fn neighbors(parcels: &[Parcel], point: Vec3) -> impl Iterator<Item = (&Parcel, f32)> {
         let start =
             parcels.partition_point(|p| p.bin().0 < ((point.x - MAX_RADIUS) / BIN).floor() as i32);
@@ -733,6 +763,26 @@ mod tests {
         }
         assert!(a.parcels().is_empty());
     }
+    #[test]
+    fn presentation_preserves_visible_pressure_and_flow_without_evolving_them() {
+        let mut world = Atmosphere::default();
+        world.emit(cloud(0.));
+        world.release_pressure(Vec3::ZERO, 1, 60., 20., false);
+        world.release_pressure(Vec3::X * 80., 2, 60., 20., false);
+        world.advance_pressure(|_, _| 1.);
+        let view = world.visible_air(|p| p.x < 40.);
+        let at = Vec3::X * 2.;
+        let kick = view.pressure_at(at, |_| 1.);
+        assert!(kick.x > 0.);
+        assert_eq!(kick, world.pressure_at(at, |_| 1.));
+        assert_eq!(view.fronts().len(), 1);
+        assert_eq!(view.flow(at, |_| 1.), world.flow(at, |_| 1.));
+        assert_eq!(view.flow(at, |_| 0.), (Vec3::ZERO, 0.));
+        world.advance_pressure(|_, _| 1.);
+        assert_eq!(kick, view.pressure_at(at, |_| 1.));
+        assert_ne!(kick, world.pressure_at(at, |_| 1.));
+    }
+
     #[test]
     fn a_second_blast_pushes_existing_air_only_where_the_wave_reaches_it() {
         let mut air = Atmosphere::default();

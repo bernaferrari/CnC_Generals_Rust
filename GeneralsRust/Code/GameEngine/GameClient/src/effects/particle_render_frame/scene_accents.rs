@@ -45,10 +45,11 @@ impl ParticleRenderFrame {
             // Shared combustion materials used to glow without lighting the
             // ground or their own smoke. Exclude additive fog conversions.
             let combustion = batch.emits_heat && matches!(batch.field, FieldShader::Combustion { .. });
-            let luminous = batch.verify_artwork
+            let procedural = fireball && !batch.verify_artwork;
+            let luminous = (procedural || batch.verify_artwork)
                 && (burst || combustion || matches!(batch.field, FieldShader::Flame { .. }));
             let shimmer = heat && (batch.heat.is_some() || (burst && batch.verify_artwork)) && self.heat_smudges.len() < heat_limit;
-            if !(shimmer || (luminous && lights.len() < MAX_ACCENTS)) || !retail(&batch.texture_name) {
+            if !(shimmer || (luminous && lights.len() < MAX_ACCENTS)) || (!procedural && !retail(&batch.texture_name)) {
                 continue;
             }
             // One representative per emitter. Old, transparent debris cannot
@@ -63,7 +64,7 @@ impl ParticleRenderFrame {
                     1.
                 };
                 // W3D additive emitters animate RGB and can leave all alpha keys zero.
-                let power = v.color[0] * envelope * if burst { 1. } else { v.color[3] };
+                let power = v.color[0] * envelope * if procedural { v.alpha } else if burst { 1. } else { v.color[3] };
                 (v.size[0].is_finite() && v.size[0] > 0. && Vec3::from(v.position).is_finite()
                     && power.is_finite() && power > 0.015).then_some((v, power.min(1.)))
             }).max_by(|a, b| a.1.total_cmp(&b.1)) else { continue };

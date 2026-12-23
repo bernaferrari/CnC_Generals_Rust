@@ -371,51 +371,59 @@ fn plume_noise(p: vec2f) -> f32 {
     return mix(row.x, row.y, w.y) * 2.0 - 1.0;
 }
 
-// Large bursts have a briefly incandescent center. As it cools, a moving
-// mantle of darker overlapping folds remains visible around the perimeter.
+// Interpolate two lattice planes in depth. Both use the same integer
+// coordinates on their common face as the column rolls upward.
+fn fire_noise(p: vec3f) -> f32 {
+    let z = floor(p.z);
+    let t = fract(p.z);
+    let plane = p.xy + vec2f(19., 37.) * z;
+    return mix(plume_noise(plane), plume_noise(plane + vec2f(19.,37.)), t*t*(3.-2.*t));
+}
+
 @fragment
 fn fs_fireball(input: VertexOutput) -> BurstOutput {
-    let p = input.tex_coord - 0.5;
-    let uv_dx = dpdx(input.tex_coord);
-    let uv_dy = dpdy(input.tex_coord);
+    let xy = 2.0 * input.tex_coord - 1.0;
     let phase = input.world_position;
     let age = saturate(phase.z);
-    if dot(p, p) >= 0.25 || age >= 1. || input.alpha * input.color.a <= 0. { discard; }
-    let r = length(p);
-    let q = p * (14.0 - 4.0 * age) + phase.xy * 6.28;
-    let rot = vec2f(-p.y, p.x);
-    let flow = q + rot * (age * 5.0) + vec2f(0.7, 3.3) * age;
-    let turbulence = vec2f(plume_noise(flow * 0.57), plume_noise(flow.yx * 0.61 + 17.5));
-    let roll = turbulence + 0.38 * sin(flow + turbulence * 2.7);
-    let fold = dot(roll, vec2f(0.41, 0.29));
-    let edge = (1.0 - smoothstep(0.32, 0.48, r + 0.06 * fold))
-             * (1.0 - smoothstep(0.43, 0.5, r));
-    if edge == 0. { discard; }
-    let uv = clamp(input.tex_coord + 0.042 * roll, vec2f(0.005), vec2f(0.995));
-    let fire = textureSampleGrad(particle_texture, particle_sampler, uv, uv_dx, uv_dy);
-    // Hot filaments roll through denser, cooler folds. Advect the fine
-    // structure with the lobe so motion is stable across camera changes.
-    let fine = 0.56 * plume_noise(flow.yx * 1.84 + roll * 2.2 + age * 1.5);
-    let ridges = 0.74 * fold + 0.79 * fine + 0.51 * (fire.r - fire.b);
-    let heat = saturate(1.22 - 1.52 * age - 1.19 * r + 0.54 * ridges);
-    let incandescent = smoothstep(0.48, 0.98, heat);
-    let hot = mix(vec3f(0.96, 0.31, 0.055), vec3f(1.0, 0.96, 0.76), incandescent);
-    let core = exp2(-23.0 * dot(p,p)) * (1.0 - smoothstep(0.0, 0.32, age));
-    let thickness = sqrt(saturate(1.0 - 4.0 * r * r)) * (0.86 + 0.14 * fold);
-    let dz = input.cap_zw * (thickness * input.position.w);
+    let r2 = dot(xy, xy);
+    let amount = input.alpha * input.color.a;
+    let resolved = 1.0 - smoothstep(0.25, 0.8, length(fwidth(xy)) * 56.0);
+    if r2 >= 1.0 || age >= 1.0 || amount <= 0.0 { discard; }
+    // Bound the march by the actual ellipsoid. Depth and optical path
+    // shrink together at the silhouette, including at a wall intersection.
+    let chord = sqrt(1.0 - r2);
+    let dz = input.cap_zw * (chord * input.position.w);
     let depth = saturate((input.position.z + dz.x) / max(0.0001, 1.0 + dz.y));
-    let alpha = input.color.a * input.alpha * edge * contact(input, depth);
-    // Weight soot and emission separately. Normalizing every lobe by its
-    // brightest channel keeps even dying embers fully saturated.
-    let ember = smoothstep(0.05, 0.49, heat);
-    let fuel = fire.a * max(fire.r, max(fire.g, fire.b));
+    let path = chord * amount * contact(input, depth)
+             * (1.0 - smoothstep(0.70, 1.0, r2)) * (1.0 - smoothstep(0.64, 1.0, age));
+    if path <= 0.0 { discard; }
+
+    // Three midpoint samples from the near face to the far face. Share
+    // fine detail across the ray. Cool soot in front absorbs the hot core.
+    let uv = xy * 3.5 + phase.xy * 13.0 + vec2f(0., age * 5.5);
+    let fold = plume_noise(uv);
+    let drift = vec2f(fold, plume_noise(uv.yx + 8.7));
+    // Rotate successive scales off the lattice axes. Fade the finest
+    // eddies when the projected footprint cannot resolve them.
+    let detail = vec2f(uv.x + uv.y, uv.y - uv.x) * 2.9 + 2.2 * drift + age * 2.0;
+    let fine = plume_noise(detail);
+    let grain = plume_noise(detail * 3.81 + 2.7 * fine) * resolved;
     let power = max(input.color.r, max(input.color.g, input.color.b));
-    let density = (fuel * (0.75 + 0.29 * ridges) + core * 0.47) * power;
-    let absorption = (1.0 - exp2(-1.75 * density * alpha * alpha))
-        * (1.0 - smoothstep(0.65, 1.0, age));
-    let soot = vec3f(0.17, 0.145, 0.13) * (0.95 + 0.35 * ridges);
-    let tint = input.color.rgb / max(0.001, power);
-    let flame = hot * mix(tint, vec3f(1.0), 0.67) + core * vec3f(0.14, 0.13, 0.09);
-    let color = mix(soot, flame, ember);
-    return BurstOutput(vec4f(color * absorption, absorption), depth);
+    let tint = mix(input.color.rgb / max(power, 0.001), vec3f(1.), 0.74);
+    var light = vec3f(0.);
+    var clear = 1.0;
+    for (var i = 0; i < 3; i++) {
+        let z = (1.0 - f32(i)) * (2.0/3.0) * chord;
+        let cell = fire_noise(vec3f(1.64 * uv + drift, z * 2.4 + phase.x + age * 3.0));
+        let fuel = 0.76 - r2 - z*z + 0.19 * fold + 0.32 * cell + 0.16 * fine + 0.068 * grain;
+        let density = smoothstep(-0.14, 0.38, fuel);
+        let absorb = 1.0 - exp2(-1.05 * path * power * density);
+        let heat = 0.55 + fuel * 0.82 + 0.27 * cell + 0.13 * fine + 0.06 * grain - age * 1.49;
+        let soot = vec3f(0.19, 0.155, 0.13) * (0.95 + 0.27 * fold + 0.20 * z);
+        let flame = mix(vec3f(0.88, 0.245, 0.046), vec3f(1.12, 1.02, 0.83),
+                        smoothstep(0.31, 0.85, heat));
+        light += clear * absorb * mix(soot, flame * tint, smoothstep(0.02, 0.42, heat));
+        clear *= 1.0 - absorb;
+    }
+    return BurstOutput(vec4f(light, 1.0 - clear), depth);
 }
