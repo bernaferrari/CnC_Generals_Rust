@@ -185,7 +185,7 @@ pub struct GameLogic {
     pub(super) radar_sync_specs_scratch:
         Vec<game_engine::common::system::radar::RadarObjectInsert>,
     #[cfg(feature = "game_client")]
-    pub(crate) surface_impacts: Vec<game_client::terrain::ScorchMark>,
+    pub(crate) surface_impacts: Vec<generals_sim::environment::blast::SurfaceImpact>,
     /// Conservative extra search radius for attachments beyond registered
     /// chassis cells. Derived from resident vehicle meshes, never serialized.
     pub(super) max_gun_reach: f32,

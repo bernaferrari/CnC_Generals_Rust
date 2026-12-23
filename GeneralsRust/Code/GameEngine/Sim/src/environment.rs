@@ -356,13 +356,23 @@ impl EnvironmentField {
         materials[r * cols + c]
     }
 
-    /// Dig the bowl a terrain blast leaves (`radius` = scorch radius).
+    /// Initialize cold terrain relief from visible, saved landscape samples.
+    pub fn restore_relief(&mut self, samples: impl Iterator<Item = (Vec2, f32)>) {
+        self.relief.restore(samples);
+    }
+
     pub fn crater(&mut self, center: Vec2, radius: f32, energy: f32) {
+        self.crater_exposed(center, radius, energy, |_| true);
+    }
+
+    fn crater_exposed(&mut self, center: Vec2, radius: f32, energy: f32, reaches: impl Fn(Vec2) -> bool) {
         let (materials, origin, cols, rows) = (&self.materials, self.origin, self.cols, self.rows);
         if materials.is_empty() {
             return;
         }
-        self.relief.crater(center, radius, energy, |p| Self::material_at(materials, origin, cols, rows, p));
+        self.relief.crater_where(center, radius, energy, |p| {
+            reaches(p).then(|| Self::material_at(materials, origin, cols, rows, p))
+        });
     }
 
     /// Wear ruts under a rolling hull for `amount` = pace x seconds.
@@ -743,7 +753,14 @@ impl EnvironmentField {
     /// material response whether the route is open or selectively screened.
     pub fn deposit(
         &mut self, receiver: Receiver, center: Vec2, radius: f32, effect: SurfaceEffect,
-        mut reaches: impl FnMut(Vec2) -> bool,
+        reaches: impl FnMut(Vec2) -> bool,
+    ) {
+        self.deposit_with_water(receiver, center, radius, effect, reaches, |_| false);
+    }
+
+    fn deposit_with_water(
+        &mut self, receiver: Receiver, center: Vec2, radius: f32, effect: SurfaceEffect,
+        mut reaches: impl FnMut(Vec2) -> bool, water: impl Fn(Vec2) -> bool,
     ) {
         // Only actual water contacts contribute spray. Deposit after the hot
         // pulse so cell iteration order cannot decide whether a bank dries.
@@ -752,6 +769,7 @@ impl EnvironmentField {
             if !reaches(point) {
                 return;
             }
+            let material = if water(point) { Material::Water } else { material };
             match effect {
                 SurfaceEffect::Heat(amount) => {
                     if material == Material::Water {
@@ -803,12 +821,13 @@ impl EnvironmentField {
         // its width independently of blast size; a lake cannot soak a town.
         for (source, lift) in spray {
             let bank = [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].into_iter().any(|dir| {
-                self.cell_at(source + dir * CELL).is_some_and(|(_, m)| m != Material::Water)
+                let p = source + dir * CELL;
+                !water(p) && self.cell_at(p).is_some_and(|(_, m)| m != Material::Water)
             });
             if !bank { continue; }
             self.splat(receiver, source, (radius * 2.).clamp(CELL * 1.25, CELL * 2.5),
                 |cell, material, w, point| {
-                    if material != Material::Water && reaches(point) {
+                    if material != Material::Water && !water(point) && reaches(point) {
                         Self::moisten(cell, material, lift * w * 2.5);
                     }
                 });

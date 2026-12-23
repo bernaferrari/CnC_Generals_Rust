@@ -232,8 +232,6 @@ impl CnCGameEngine {
                             )
                         })
                 });
-                self.world_environment
-                    .observe_scorches(map.scorch_marks(), &self.game_logic);
             }
             frame.scene_lines.extend(
                 self.game_client

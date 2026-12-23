@@ -768,6 +768,8 @@ fn worker_terrain_borrows_live_trees_and_defers_render_writes_in_order() {
 pub(in crate::cnc_game_engine) struct RecordedEffectBatch {
     pub(crate) terrain_ops: Vec<RecordedTerrainOp>,
     #[cfg(feature = "game_client")]
+    pub(crate) surface_impacts: Vec<generals_sim::environment::blast::SurfaceImpact>,
+    #[cfg(feature = "game_client")]
     pub(crate) retire_tracks: Vec<generals_presentation::draw::NativeTerrainTrackBinding>,
     pub(crate) ui_ops: Vec<RecordedUiOp>,
     pub(crate) audio_receipts: Vec<u32>,
@@ -780,6 +782,8 @@ impl RecordedEffectBatch {
     pub(super) fn queued_bytes(&self) -> usize {
         use std::mem::size_of_val;
         let mut bytes = size_of_val(self.terrain_ops.as_slice())
+            + size_of_val(self.surface_impacts.as_slice())
+            + self.surface_impacts.iter().map(|hit| hit.extra_bytes()).sum::<usize>()
             + size_of_val(self.retire_tracks.as_slice())
             + size_of_val(self.ui_ops.as_slice())
             + size_of_val(self.audio_receipts.as_slice())
@@ -807,6 +811,8 @@ impl CnCGameEngine {
         &mut self,
         batch: RecordedEffectBatch,
     ) {
+        #[cfg(feature = "game_client")]
+        self.world_environment.enqueue_impacts(batch.surface_impacts);
         // 1. Terrain writes and deferred track retirements strictly in order.
         #[cfg(feature = "game_client")]
         if (!batch.terrain_ops.is_empty() || !batch.retire_tracks.is_empty())

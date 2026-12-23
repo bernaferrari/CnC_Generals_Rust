@@ -1542,7 +1542,6 @@ fn neutron_surface_receives_one_map_space_impact_even_on_empty_ground() {
     let mut world = GameLogic::new();
     world.motion_rules = MotionRules::Enhanced;
     let mut terrain = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
-    let mut impacts = Vec::new();
     let mut effects = crate::game_logic::ScriptPresentationEffects {
         terrain: Some(&mut terrain),
         ..Default::default()
@@ -1553,15 +1552,21 @@ fn neutron_surface_receives_one_map_space_impact_even_on_empty_ground() {
     for tick in 1..=110 {
         world.frame += 1;
         world.update_neutron_slow_death_fields_with_effects(&mut effects).unwrap();
-        effects.terrain.as_deref_mut().unwrap().finish_impacts(&mut impacts);
+        let impacts = std::mem::take(&mut world.surface_impacts);
         if tick == 36 {
             assert_eq!(impacts.len(), 1);
-            assert_eq!(impacts[0].location, [405., 317., 16.]);
-            assert_eq!(impacts[0].radius, 135.);
+            assert_eq!(impacts[0].position.x, 405.);
+            assert_eq!(impacts[0].position.z, 317.);
+            assert_eq!(impacts[0].radius(), generals_sim::environment::landscape::MAX_CRATER_RADIUS);
+            assert_eq!(impacts[0].energy, 2.);
         } else {
             assert!(impacts.is_empty(), "unexpected heat at tick {tick}");
         }
     }
+    let marks = terrain.scorch_marks();
+    assert_eq!(marks.len(), 1);
+    assert_eq!(marks[0].location, [405., 317., 16.]);
+    assert_eq!(marks[0].radius, 135.);
 }
 
 #[test]

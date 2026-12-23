@@ -15,11 +15,6 @@ use generals_sim::environment::EnvironmentField;
 #[cfg(feature = "game_client")]
 use generals_sim::environment::{Receiver, SurfaceEffect, blast};
 
-#[cfg(feature = "game_client")]
-fn fx_receiver(world: &crate::game_logic::GameLogic, [x, z, y]: [f32; 3]) -> Receiver {
-    super::surface_contact::SurfaceContact::at(world, glam::Vec3::new(x, y, z), 0.)
-        .map_or(Receiver::Terrain, |c| Receiver::from_layer(c.layer))
-}
 use generals_sim::material::Material;
 use glam::Vec2;
 
@@ -92,18 +87,14 @@ pub(crate) struct WorldEnvironment {
     pub(crate) attached_fires: Vec<generals_sim::environment::landscape::AttachedFire>,
     #[cfg(feature = "game_client")]
     pub(crate) ground_effects: Vec<(Vec2, generals_sim::environment::landscape::Cell)>,
-    /// Resolve the floor once per new impact. Reuse the allocation across batches.
+    /// Ordered contacts from completed ticks, independent of visual snapshot replacement.
     #[cfg(feature = "game_client")]
-    impacts: Vec<(Receiver, blast::Pulse)>,
+    impacts: Vec<blast::SurfaceImpact>,
     #[cfg(feature = "game_client")]
     overlap: blast::Overlap,
     #[cfg(feature = "game_client")]
     travel: super::surface_contact::TravelHistory,
     last_frame: Option<u32>,
-    /// Newest renderer scorch already folded in; `None` until the current
-    /// field has adopted the marks that predate it.
-    #[cfg(feature = "game_client")]
-    seen_scorch: Option<(usize, Option<game_client::terrain::ScorchMark>)>,
 }
 
 /// Terrain impact classes that the renderer already resolves per position.
@@ -196,14 +187,26 @@ impl WorldEnvironment {
     /// Runs after each completed native step, including steps without a draw.
     #[cfg(feature = "game_client")]
     pub(crate) fn observe_travel_tick(&mut self, world: &crate::game_logic::GameLogic, player: u32) {
-        if self.field.is_empty() || !world.motion_rules.enhanced() || self.last_frame == Some(world.frame) || self.travel.tick == Some(world.frame) {
+        if !world.motion_rules.enhanced() || self.last_frame == Some(world.frame) || self.travel.tick == Some(world.frame) {
+            return;
+        }
+        if self.field.is_empty() {
+            Self::collect_impacts(world, player, &mut self.impacts);
             return;
         }
         self.reconcile_floors(world);
         let rain = world.ground_surface.as_ref().map(|s| s.moisture).unwrap_or_default();
+        // A worker can hand control back at the command boundary after
+        // finishing earlier ticks. Drain those before advancing this tick.
+        if !self.impacts.is_empty() {
+            let previous = world.frame.saturating_sub(1);
+            let steps = previous.saturating_sub(self.last_frame.unwrap_or(previous));
+            self.advance_impacts(previous, steps, &rain);
+        }
+        Self::collect_impacts(world, player, &mut self.impacts);
         self.travel.advance(world, player, &mut self.field, &rain);
         self.feed_tick_sources(world);
-        self.apply_hits(&world.surface_impacts, |p| fx_receiver(world, p), Some(world));
+        self.advance_impacts(world.frame, 0, &rain);
         self.exchange(world, player);
         // Bind newly occupied floors before a skipped draw can hide replacement.
         self.reconcile_floors(world);
@@ -400,15 +403,28 @@ impl WorldEnvironment {
         if self.field.is_empty() || !self.field.covers(origin, size.x, size.y)
             || self.last_frame.is_some_and(|last| now < last)
         {
-            *self = Self::default();
+            // The worker can publish several ticks before the first camera.
+            // Only a new map or rewind invalidates an existing field's receipts.
+            if !self.field.is_empty() {
+                *self = Self::default();
+            }
             self.field = EnvironmentField::new(origin, size.x, size.y);
             self.field.set_materials(&mut material_at);
+            if self.impacts.is_empty() {
+                self.field.restore_relief(world.landscape.ground.iter().filter_map(|(at, cell)| {
+                    (cell.relief != 0. && (world.isInShellGame() || world.receiving_audio_cell_shroud_clear(
+                        frame.local_player_id as i32, glam::Vec3::new(at.x, cell.height, at.y)
+                    ))).then_some((at, cell.relief))
+                }));
+            }
         }
         let frames = match self.last_frame {
             // A paused or repeated frame changes nothing.
             Some(last) if now == last => return,
             Some(last) => (now - last).min(generals_sim::time::LOGIC_HZ),
-            None => 1,
+            None => self.impacts.first().map_or(1, |first| {
+                now.saturating_sub(first.tick).saturating_add(1).min(generals_sim::time::LOGIC_HZ)
+            }),
         };
         self.last_frame = Some(now);
         let dt = frames as f32 * FRAME_SECONDS;
@@ -427,7 +443,7 @@ impl WorldEnvironment {
         self.reconcile_floors(world);
         // The first publication after a restore has no preceding observed tick.
         self.project_landscape(world, frame.local_player_id, true);
-        self.field.advance_on_ground(dt, &moisture);
+        self.advance_impacts(now, frames, &moisture);
         let shelters = std::cell::OnceCell::<std::collections::HashSet<_>>::new();
         let visible = || shelters.get_or_init(|| frame.visible_shelters().collect());
         for o in frame
@@ -459,101 +475,48 @@ impl WorldEnvironment {
                 );
             }
         }
-        // Dynamic lights carry no physical energy. Surface impacts arrive
-        // via apply_hits, even if the corresponding flash is never drawn.
         self.reconcile_floors(world);
     }
 
-    /// Scorch marks are the renderer's record of blasts (C++ `addScorch`).
-    /// Marks added since the last frame heat, char and loosen the ground
-    /// under them, so later dust, tracks and impacts read the crater. Marks
-    /// that predate the current field (a load, a new view) only leave char:
-    /// their heat is long gone.
+    /// Freeze visibility at the completed tick. A later camera or shroud
+    /// change cannot expose a hidden explosion through a terrain stain.
     #[cfg(feature = "game_client")]
-    pub(crate) fn observe_scorches(&mut self, marks: &[game_client::terrain::ScorchMark], world: &crate::game_logic::GameLogic) {
-        // Enhanced native impacts are delivered before decal de-duplication.
-        // The renderer only supplies the cold history on initial adoption.
-        if world.motion_rules.enhanced() && self.seen_scorch.is_some() && self.travel.tick.is_some() {
-            return;
-        }
-        let previous = self.seen_scorch;
-        self.record_marks(marks, |position| fx_receiver(world, position));
-        if previous != self.seen_scorch {
-            self.reconcile_floors(world);
-        }
-    }
-
-    #[cfg(feature = "game_client")]
-    fn record_marks(&mut self, marks: &[game_client::terrain::ScorchMark], mut receiver: impl FnMut([f32; 3]) -> Receiver) {
-        if self.field.is_empty() {
-            return;
-        }
-        let cursor = (marks.len(), marks.last().copied());
-        let Some((count, seen)) = self.seen_scorch.replace(cursor) else {
-            for mark in marks.iter().filter(|m| valid_mark(m)) {
-                let [x, y, _] = mark.location;
-                let target = receiver(mark.location);
-                let energy = blast_energy(mark.radius);
-                self.field.scar_on(target, Vec2::new(x, y), mark.radius, energy);
-                // The bowl outlives the char: an adopted crater keeps its shape.
-                if target == Receiver::Terrain {
-                    self.field.crater(Vec2::new(x, y), mark.radius, energy);
-                }
-            }
-            return;
-        };
-        // Prefer the append boundary. A later shell can land exactly on the
-        // last crater. Search for the old tail only after eviction or reset.
-        let fresh = if count <= marks.len() && marks[..count].last().copied() == seen {
-            &marks[count..]
-        } else {
-            seen.and_then(|last| marks.iter().rposition(|m| *m == last))
-                .map_or(marks, |i| &marks[i + 1..])
-        };
-        self.apply_hits(fresh, receiver, None);
-    }
-
-    #[cfg(feature = "game_client")]
-    fn apply_hits(
-        &mut self, fresh: &[game_client::terrain::ScorchMark],
-        mut receiver: impl FnMut([f32; 3]) -> Receiver,
-        world: Option<&crate::game_logic::GameLogic>,
+    pub(crate) fn collect_impacts(
+        world: &crate::game_logic::GameLogic,
+        player: u32,
+        out: &mut Vec<blast::SurfaceImpact>,
     ) {
-        if fresh.is_empty() {
-            return;
+        for contact in &world.surface_impacts {
+            if world.isInShellGame() || world.receiving_audio_cell_shroud_clear(player as i32, contact.position) {
+                let mut hit = contact.clone();
+                hit.tick = world.frame;
+                out.push(hit);
+            }
+        }
+    }
+
+    #[cfg(feature = "game_client")]
+    pub(crate) fn enqueue_impacts(&mut self, mut contacts: Vec<blast::SurfaceImpact>) {
+        if self.impacts.is_empty() && self.impacts.capacity() < contacts.len() {
+            self.impacts = contacts;
+        } else {
+            self.impacts.append(&mut contacts);
+        }
+    }
+
+    /// Tick separation matters. Two consecutive shells must not get the
+    /// simultaneous-salvo correction just because an image was skipped.
+    #[cfg(feature = "game_client")]
+    fn advance_impacts(&mut self, now: u32, steps: u32, rain: &generals_sim::environment::SurfaceMoisture) {
+        let mut remaining = steps;
+        for batch in self.impacts.chunk_by(|a, b| a.tick == b.tick) {
+            let age = now.saturating_sub(batch[0].tick).min(remaining);
+            self.field.advance_on_ground((remaining - age) as f32 * FRAME_SECONDS, rain);
+            self.field.apply_impacts(batch, &mut self.overlap);
+            remaining = age;
         }
         self.impacts.clear();
-        self.impacts.extend(fresh.iter().filter(|m| valid_mark(m)).map(|mark| {
-            let [x, y, _] = mark.location;
-            let target = receiver(mark.location);
-            (target, blast::Pulse::on_floor(Vec2::new(x, y), target))
-        }));
-        self.overlap.rebuild(self.impacts.iter().map(|&(_, pulse)| pulse));
-        for (mark, &(target, pulse)) in fresh.iter().filter(|m| valid_mark(m)).zip(&self.impacts) {
-            let [x, y, _] = mark.location;
-            let at = Vec2::new(x, y);
-            let energy = blast_energy(mark.radius) * blast::coverage(self.overlap.neighbors(pulse));
-            let from = glam::Vec3::new(x, mark.location[2], y);
-            let shelters = &self.travel.shelters;
-            let reaches = |p: Vec2| world.is_none_or(|w| {
-                reachable_surface(w, shelters, None, from, target, p).is_some_and(|to| {
-                    mark.radius < 10. || w.terrain_transmission(from + glam::Vec3::Y, to + glam::Vec3::Y) >= 0.25
-                })
-            });
-            self.field.deposit(target, at, mark.radius * 1.25, SurfaceEffect::Blast(energy), reaches);
-            // The shockfront itself: outward gust and transient overpressure
-            // in the same cells, scaled by the same overlap coverage so
-            // simultaneous impacts build one combined pressure wave.
-            self.field.impulse_pressure_on(target, at, mark.radius * 1.5, energy, reaches);
-            let ground = (target == Receiver::Terrain).then(|| self.field.sample(at).material);
-            if target == Receiver::Terrain {
-                self.field.crater(at, mark.radius, energy);
-            }
-            if matches!(ground, Some(Material::Turf | Material::Foliage)) {
-                // Burning wadding and hot grit singe the grass past the crater.
-                self.field.deposit(target, at, mark.radius * 2.2, SurfaceEffect::Char(1.2 * energy), reaches);
-            }
-        }
+        self.field.advance_on_ground(remaining as f32 * FRAME_SECONDS, rain);
     }
 
     /// The impact class a fresh mark or plume should use here: wet fine
@@ -572,17 +535,6 @@ impl WorldEnvironment {
             other => other,
         }
     }
-}
-
-#[cfg(feature = "game_client")]
-fn valid_mark(m: &game_client::terrain::ScorchMark) -> bool {
-    m.radius.is_finite() && m.radius > 0. && m.location.iter().all(|v| v.is_finite())
-}
-
-/// Bigger scorches come from bigger warheads; the field saturates at 2.
-#[cfg(feature = "game_client")]
-fn blast_energy(radius: f32) -> f32 {
-    (radius / 20.).clamp(0.3, 1.5)
 }
 
 #[cfg(all(test, feature = "game_client"))]
@@ -736,6 +688,7 @@ End
         let run = |fps: u32| {
             let mut world = GameLogic::new();
             world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+            world.prepare_native_command_mode(crate::game_logic::GameMode::Shell);
             // A flat map so travel and rotor wash find their supporting ground.
             let mut map = game_engine::map_data::MapData::new();
             map.width = 32;
@@ -774,9 +727,9 @@ End
                 world.frame = tick;
                 world.surface_impacts.clear();
                 if (30..=32).contains(&tick) {
-                    world.surface_impacts.resize(5, game_client::terrain::ScorchMark {
-                        location: [120., 24., 0.], radius: 14., scorch_type: 0,
-                    });
+                    world.surface_impacts.resize(5, blast::SurfaceImpact::new(
+                        glam::Vec3::new(120., 0., 24.), Receiver::Terrain, 14., 0.7,
+                    ));
                 }
                 world.objects.get_mut(&ObjectId(1)).unwrap().movement.velocity = glam::Vec3::X * 24.;
                 let to = glam::Vec3::new(20. + 0.8 * tick as f32, 0., 40.);
@@ -936,52 +889,73 @@ End
         }
     }
 
-    #[test]
-    fn new_scorch_marks_blast_once_and_old_ones_only_leave_char() {
-        use game_client::terrain::ScorchMark;
-        let mark = |x: f32| ScorchMark { location: [x, 64., 0.], radius: 20., scorch_type: 0 };
-        let mut env = WorldEnvironment::default();
-        env.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
-        env.field.set_materials(|_| Material::Turf);
-        let old = Vec2::new(40., 64.);
-        let new = Vec2::new(200., 64.);
-        env.record_marks(&[mark(40.)], |_| Receiver::Terrain);
-        let adopted = env.field.sample(old);
-        assert!(adopted.scorch > 0. && adopted.heat == 0. && adopted.disturbance == 0.);
-        env.record_marks(&[mark(40.), mark(200.)], |_| Receiver::Terrain);
-        let blasted = env.field.sample(new);
-        assert!(blasted.heat > 0. && blasted.disturbance > 0. && blasted.scorch > 0.);
-        assert_eq!(env.field.sample(old), adopted, "an old mark is not blasted again");
-        env.record_marks(&[mark(40.), mark(200.)], |_| Receiver::Terrain);
-        assert_eq!(env.field.sample(new), blasted, "a repeated frame adds nothing");
-        // The buffer drops its oldest mark when full.
-        env.record_marks(&[mark(200.)], |_| Receiver::Terrain);
-        assert_eq!(env.field.sample(new), blasted);
-        assert_eq!(env.impact_surface(new, S::Turf), S::Soil);
-        let mut hits = 0;
-        env.record_marks(&[mark(200.), mark(200.)], |_| {
-            hits += 1;
-            Receiver::Terrain
-        });
-        assert_eq!(hits, 1, "an identical follow-up shell still hits");
-        env.record_marks(&[], |_| unreachable!());
-        env.record_marks(&[mark(200.)], |_| {
-            hits += 1;
-            Receiver::Terrain
-        });
-        assert_eq!(hits, 2, "clearing the buffer resets its cursor");
+    fn hit(x: f32, radius: f32, energy: f32) -> blast::SurfaceImpact {
+        blast::SurfaceImpact::new(glam::Vec3::new(x, 0., 64.), Receiver::Terrain, radius, energy)
     }
 
     #[test]
-    fn fresh_marks_push_a_combined_shockfront_through_the_cells() {
-        use game_client::terrain::ScorchMark;
-        let mark = |x: f32| ScorchMark { location: [x, 64., 0.], radius: 20., scorch_type: 0 };
+    fn deferred_hits_keep_their_ticks_and_do_not_replay() {
+        let rain = Default::default();
+        let run = |defer: bool| {
+            let mut env = WorldEnvironment::default();
+            env.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
+            env.field.set_materials(|_| Material::Turf);
+            for tick in 1..=3 {
+                let mut impact = hit(64., 18., 0.18);
+                impact.tick = tick;
+                env.enqueue_impacts(vec![impact]);
+                if !defer {
+                    env.advance_impacts(tick, 1, &rain);
+                }
+            }
+            if defer {
+                env.advance_impacts(3, 3, &rain);
+            }
+            let at = Vec2::splat(64.);
+            let sample = env.field.sample(at);
+            assert!(sample.heat > 0. && sample.disturbance > 0.);
+            let revision = env.field.relief().revision();
+            env.advance_impacts(3, 0, &rain);
+            assert_eq!(sample, env.field.sample(at));
+            assert_eq!(revision, env.field.relief().revision());
+            (sample, env.field.pressure_at(at), env.field.relief().height_at(at))
+        };
+        assert_eq!(run(true), run(false));
+    }
+
+    #[test]
+    fn first_publication_uses_completed_contacts_without_needing_a_decal() {
+        use super::super::*;
+        let mut world = GameLogic::new();
+        world.prepare_native_command_mode(crate::game_logic::GameMode::Shell);
+        world.frame = 1;
+        let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+        frame.world_env.world_min = [0.; 3];
+        frame.world_env.world_max = [128.; 3];
+        let mut env = WorldEnvironment::default();
+        world.surface_impacts.push(hit(64., 20., 0.25));
+        let mut batch = Vec::new();
+        WorldEnvironment::collect_impacts(&world, 0, &mut batch);
+        assert_eq!(batch[0].tick, world.frame);
+        env.enqueue_impacts(batch);
+        env.observe(&frame, &world, |_| Material::Soil);
+        let at = Vec2::splat(64.);
+        assert!(env.field.pressure_at(at) > 0.);
+        let sample = env.field.sample(at);
+        assert!(sample.heat > 0. && sample.scorch > 0.);
+        env.observe(&frame, &world, |_| unreachable!());
+        assert_eq!(sample, env.field.sample(at));
+    }
+
+    #[test]
+    fn simultaneous_impacts_push_a_combined_shockfront_through_the_cells() {
+        let impact = |x| hit(x, 20., 1.0);
         let mut env = WorldEnvironment::default();
         env.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
         env.field.set_materials(|_| Material::Soil);
-        env.record_marks(&[], |_| Receiver::Terrain);
+
         // A single fresh shell pressurizes its crater and blows outward.
-        env.record_marks(&[mark(64.)], |_| Receiver::Terrain);
+        env.field.apply_impacts(&[impact(64.)], &mut env.overlap);
         let crater = Vec2::new(64., 64.);
         assert!(env.field.pressure_at(crater) > 0., "blast overpressure in the cells");
         let east = env.field.sample(crater + Vec2::X * 14.);
@@ -990,8 +964,8 @@ End
         let mut pair = WorldEnvironment::default();
         pair.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
         pair.field.set_materials(|_| Material::Soil);
-        pair.record_marks(&[], |_| Receiver::Terrain);
-        pair.record_marks(&[mark(64.), mark(84.)], |_| Receiver::Terrain);
+
+        pair.field.apply_impacts(&[impact(64.), impact(84.)], &mut pair.overlap);
         let mid = Vec2::new(74., 64.);
         assert!(
             pair.field.pressure_at(mid) > env.field.pressure_at(mid) * 1.3,
@@ -1003,50 +977,46 @@ End
         let mut loaded = WorldEnvironment::default();
         loaded.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
         loaded.field.set_materials(|_| Material::Soil);
-        loaded.record_marks(&[mark(64.)], |_| Receiver::Terrain);
+        loaded.field.restore_relief([(crater, -1.)].into_iter());
         assert_eq!(loaded.field.pressure_at(crater), 0.);
         assert_eq!(loaded.field.sample(crater).wind_impulse, Vec2::ZERO);
     }
 
     #[test]
-    fn terrain_blasts_dig_one_bowl_and_adopted_marks_keep_theirs() {
-        use game_client::terrain::ScorchMark;
-        let mark = |x: f32| ScorchMark { location: [x, 64., 0.], radius: 20., scorch_type: 0 };
+    fn terrain_blasts_dig_one_bowl_and_saved_relief_stays_cold() {
+        let impact = |x| hit(x, 20., 1.0);
         let mut env = WorldEnvironment::default();
         env.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
         env.field.set_materials(|_| Material::Soil);
-        env.record_marks(&[mark(40.)], |_| Receiver::Terrain);
+        env.field.restore_relief([(Vec2::new(40., 64.), -1.)].into_iter());
         let adopted = env.field.relief().height_at(Vec2::new(40., 64.));
         assert!(adopted < -0.5, "an adopted mark keeps its bowl: {adopted}");
-        env.record_marks(&[mark(40.), mark(200.)], |_| Receiver::Terrain);
+        env.field.apply_impacts(&[impact(200.)], &mut env.overlap);
         let fresh = env.field.relief().height_at(Vec2::new(200., 64.));
         assert!(fresh < -0.5, "{fresh}");
         let revision = env.field.relief().revision();
-        env.record_marks(&[mark(40.), mark(200.)], |_| Receiver::Terrain);
+        env.advance_impacts(1, 0, &Default::default());
         assert_eq!(env.field.relief().revision(), revision, "a repeated frame digs nothing");
         // Decks and bridges never dent the terrain under them.
         let mut deck = WorldEnvironment::default();
         deck.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
         deck.field.set_materials(|_| Material::Soil);
-        deck.record_marks(&[], |_| Receiver::Terrain);
-        deck.record_marks(&[mark(64.)], |_| Receiver::Layer(2));
+
+        let mut deck_hit = impact(64.);
+        deck_hit.receiver = Receiver::Layer(2);
+        deck.field.apply_impacts(&[deck_hit], &mut deck.overlap);
         assert!(deck.field.relief().is_empty());
     }
 
     #[test]
     fn identical_map_coordinates_keep_upper_fire_out_of_water() {
-        use game_client::terrain::ScorchMark;
         let mut env = WorldEnvironment::default();
         env.field = EnvironmentField::new(Vec2::ZERO, 128., 128.);
         env.field.set_materials(|_| Material::Water);
         let p = Vec2::splat(40.);
         let layer = Receiver::Layer(3);
-        let mark = ScorchMark { location: [40., 40., 24.], radius: 24., scorch_type: 0 };
-        env.record_marks(&[], |_| unreachable!());
-        env.record_marks(&[mark], |pos| {
-            assert_eq!(pos[2], 24.);
-            layer
-        });
+        let contact = blast::SurfaceImpact::new(glam::Vec3::new(40., 24., 40.), layer, 24., 1.2);
+        env.field.apply_impacts(&[contact], &mut env.overlap);
         assert_eq!(env.field.sample(p).disturbance, 0.);
         assert!(env.field.thermal_on(layer, glam::Vec3::new(40., 28., 40.), || Some(24.)).is_some());
         assert!(env.field.thermal_at(glam::Vec3::new(40., 8., 40.), || Some(0.)).is_none());
@@ -1054,45 +1024,41 @@ End
 
     #[test]
     fn a_salvo_marks_more_than_one_shell_but_less_than_their_sum() {
-        use game_client::terrain::ScorchMark;
-        let mark = |x: f32| ScorchMark { location: [x, 64., 0.], radius: 8., scorch_type: 0 };
-        let blasted = |marks: &[ScorchMark]| {
+        let impact = |x| hit(x, 8., 0.4);
+        let blasted = |hits: &[blast::SurfaceImpact]| {
             let mut env = WorldEnvironment::default();
             env.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
             env.field.set_materials(|_| Material::Soil);
-            env.record_marks(&[], |_| Receiver::Terrain);
-            env.record_marks(marks, |_| Receiver::Terrain);
+
+            env.field.apply_impacts(hits, &mut env.overlap);
             env.field.sample(Vec2::new(64., 64.)).disturbance
         };
-        let one = blasted(&[mark(64.)]);
-        let salvo = blasted(&[mark(64.), mark(65.), mark(63.)]);
+        let one = blasted(&[impact(64.)]);
+        let salvo = blasted(&[impact(64.), impact(65.), impact(63.)]);
         assert!(one > 0.);
         assert!(salvo > one, "{salvo} <= {one}");
         assert!(salvo < 2. * one, "a salvo of three adds up: {salvo} vs {one}");
         // Distant shells do not share ground.
-        assert_eq!(blasted(&[mark(64.), mark(200.)]), one);
+        assert_eq!(blasted(&[impact(64.), impact(200.)]), one);
 
         let mut env = WorldEnvironment::default();
         env.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
         env.field.set_materials(|_| Material::Soil);
-        let mut above = mark(64.);
-        above.location[2] = 30.;
-        env.record_marks(&[], |_| unreachable!());
-        env.record_marks(&[mark(64.), above], |p| {
-            if p[2] > 0. { Receiver::Layer(2) } else { Receiver::Terrain }
-        });
+        let mut above = impact(64.);
+        above.position.y = 30.;
+        above.receiver = Receiver::Layer(2);
+        env.field.apply_impacts(&[impact(64.), above], &mut env.overlap);
         assert_eq!(env.field.sample(Vec2::splat(64.)).disturbance, one);
     }
 
     #[test]
     fn blasts_on_grass_singe_beyond_the_crater_and_bare_soil_does_not() {
-        use game_client::terrain::ScorchMark;
         let singed = |material| {
             let mut env = WorldEnvironment::default();
             env.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
             env.field.set_materials(|_| material);
-            env.record_marks(&[], |_| Receiver::Terrain);
-            env.record_marks(&[ScorchMark { location: [64., 64., 0.], radius: 10., scorch_type: 0 }], |_| Receiver::Terrain);
+
+            env.field.apply_impacts(&[hit(64., 10., 0.5)], &mut env.overlap);
             env.field.sample(Vec2::new(64. + 15., 64.)).scorch
         };
         let (grass, soil) = (singed(Material::Turf), singed(Material::Soil));
@@ -1101,14 +1067,13 @@ End
 
     #[test]
     fn a_blast_in_the_shallows_soaks_the_bank_instead_of_charring_it() {
-        use game_client::terrain::ScorchMark;
         let mut env = WorldEnvironment::default();
         env.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
         env.field.set_materials(|p| if p.x < 128. { Material::Water } else { Material::Sand });
-        env.record_marks(&[], |_| Receiver::Terrain);
-        let mark = |x: f32| ScorchMark { location: [x, 64., 0.], radius: 16., scorch_type: 0 };
+
+        let impact = |x| hit(x, 16., 0.8);
         let bank = Vec2::new(144., 64.);
-        env.record_marks(&[mark(120.)], |_| Receiver::Terrain);
+        env.field.apply_impacts(&[impact(120.)], &mut env.overlap);
         assert!(env.field.sample(Vec2::new(120., 64.)).disturbance > 0.2,
             "the exposed water remembers the pressure wave");
         assert!(env.field.sample(bank).wetness > 0.45, "spray reaches the beach");
@@ -1116,8 +1081,8 @@ End
         let mut dry = WorldEnvironment::default();
         dry.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
         dry.field.set_materials(|_| Material::Sand);
-        dry.record_marks(&[], |_| Receiver::Terrain);
-        dry.record_marks(&[mark(120.)], |_| Receiver::Terrain);
+
+        dry.field.apply_impacts(&[impact(120.)], &mut dry.overlap);
         assert_eq!(dry.field.sample(bank).wetness, 0., "a dry-land blast never wets");
     }
 }

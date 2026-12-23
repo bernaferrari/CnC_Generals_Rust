@@ -420,6 +420,9 @@ impl GameLogic {
             // Keep active particle systems themselves, but never replay old
             // spawn events forever on later presentation frames.
             this.combat_particles.clear_frame_events();
+            // A resumed command continues the current step without re-entering here.
+            #[cfg(feature = "game_client")]
+            this.surface_impacts.clear();
             // The driving world already owns its live Object values.
             // A comparison session never supplies begin-step state.
             this.with_host_logic_step(|logic| {

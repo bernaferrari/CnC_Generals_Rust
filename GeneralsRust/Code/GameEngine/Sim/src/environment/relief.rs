@@ -138,9 +138,36 @@ impl GroundRelief {
         ])
     }
 
+    /// Reconstruct a fresh fine surface from saved simulation heights.
+    /// Each sparse sample contributes one bilinear tent, with no new heat.
+    pub(super) fn restore(&mut self, samples: impl Iterator<Item = (Vec2, f32)>) {
+        use super::landscape::SPAN;
+        debug_assert!(self.is_empty());
+        for (at, height) in samples {
+            let Some([x0, z0, x1, z1]) = self.window(at, SPAN) else { continue };
+            self.allocate();
+            for z in z0..=z1 {
+                for x in x0..=x1 {
+                    let weight = (Vec2::ONE - (self.cell_center(x, z) - at).abs() / SPAN).max(Vec2::ZERO);
+                    self.crater[z * self.cols + x] += height * weight.x * weight.y;
+                }
+            }
+        }
+        if !self.is_empty() {
+            self.stamp(0, self.rows - 1);
+        }
+    }
+
     /// Dig the bowl of one blast. Repeated hits deepen it toward `MAX_BOWL`
     /// with diminishing returns instead of boring a shaft.
     pub fn crater(&mut self, center: Vec2, radius: f32, energy: f32, mut ground: impl FnMut(Vec2) -> Material) {
+        self.crater_where(center, radius, energy, |p| Some(ground(p)));
+    }
+
+    pub(super) fn crater_where(
+        &mut self, center: Vec2, radius: f32, energy: f32,
+        mut ground: impl FnMut(Vec2) -> Option<Material>,
+    ) {
         let depth = bowl_depth(radius, energy);
         let radius = 0.8 * radius;
         if depth <= 0. || depth.is_nan() || radius <= 1. || radius.is_nan() {
@@ -156,7 +183,8 @@ impl GroundRelief {
                 if shape == 0. {
                     continue;
                 }
-                let give = yielding(ground(p));
+                let Some(material) = ground(p) else { continue };
+                let give = yielding(material);
                 if give <= 0. {
                     continue;
                 }

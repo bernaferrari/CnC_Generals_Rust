@@ -26,6 +26,7 @@ pub fn foliage_loss(charred: f32) -> f32 {
 }
 
 pub const SPAN: f32 = 16.;
+pub const MAX_CRATER_RADIUS: f32 = 104.;
 const LIMIT: usize = 1536;
 type Key = (i32, i32);
 fn key(p: Vec2) -> Key {
@@ -560,7 +561,7 @@ impl Ground {
         if !at.is_finite() || !radius.is_finite() || !energy.is_finite() || energy <= 0. {
             return;
         }
-        let r = radius.clamp(6., 104.);
+        let r = radius.clamp(6., MAX_CRATER_RADIUS);
         let d = bowl_depth(r, energy);
         let n = (r * 1.6 / SPAN).ceil() as i32;
         let origin = center(key(at));

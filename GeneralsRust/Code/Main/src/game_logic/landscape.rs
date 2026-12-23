@@ -55,15 +55,32 @@ impl GameLogic {
         let terrain = crate::read_or_recover(self.world_services.terrain());
         let here = bed(&terrain, at.xz());
         let r = radius.clamp(4., 128.);
-        let (support, _, _) = self.pathfinding_system.grid.air_contact(
+        let (support, _, exposed) = self.pathfinding_system.grid.air_contact(
             &terrain,
             at,
             here.water.then_some(here.height),
         );
+        let strength = (amount / 80.).clamp(0.05, 2.);
+        #[cfg(feature = "game_client")]
+        let mut contact = {
+            use generals_sim::environment::{Receiver, blast::SurfaceImpact};
+            let floor = exposed.unwrap_or(support.height);
+            let receiver = if exposed.is_some() { Receiver::Terrain } else { Receiver::from_layer(support.layer) };
+            SurfaceImpact::new(at.with_y(floor), receiver, r, strength)
+        };
+        #[cfg(not(feature = "game_client"))]
+        let _ = exposed;
         if support.height > here.height + 0.5 || at.y > here.height + r + 4. {
+            // A supported upper impact can disturb its deck but never excavates
+            // the river below. An airborne detonation has no floor contact.
+            #[cfg(feature = "game_client")]
+            if blast && support.height > here.height + 0.5 && at.y <= support.height + r + 4.
+                && matches!(contact.receiver, generals_sim::environment::Receiver::Layer(_))
+            {
+                self.surface_impacts.push(contact);
+            }
             return;
         }
-        let strength = (amount / 80.).clamp(0.05, 2.);
         let air_cache = self.build_structure_air_cache();
         if let Some(load) = load {
             // An area pulse can reach a nearby wet contact even if its own
@@ -109,15 +126,26 @@ impl GameLogic {
                 && (!air_cache.airflow_clear(&self.partition_manager, source, to, |_| true)
                     || self.transmission_over_ground(terrain.geometry(), source, to, 0.) < 0.3)
             {
+                #[cfg(feature = "game_client")]
+                contact.shield(p);
                 return None;
             }
             Some(if site.water {
+                #[cfg(feature = "game_client")]
+                contact.water(p);
                 Material::Water
             } else {
                 ground.and_then(|s| s.at(p.x, p.y)).unwrap_or_default()
             })
         });
         let level = state.ground.level(at.xz(), here);
+        #[cfg(feature = "game_client")]
+        {
+            if exposed.is_some() || level.water {
+                contact.water(at.xz());
+            }
+            self.surface_impacts.push(contact);
+        }
         if level.water {
             state
                 .transport

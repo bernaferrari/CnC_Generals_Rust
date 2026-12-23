@@ -274,6 +274,7 @@ fn execute_tick_and_publish_job(job: SimTickAndPublishJob) -> SimTickAndPublishO
             super::tick_meta::apply_sim_feedback_item(&mut payload.game_logic, item);
         }
 
+        let mut surface_impacts = Vec::new();
         let mut terrain_recorder = RecordedTerrainEffects {
             trees: scene.trees.as_mut(),
             ops: Vec::new(),
@@ -315,6 +316,9 @@ fn execute_tick_and_publish_job(job: SimTickAndPublishJob) -> SimTickAndPublishO
                 view: Some(&mut view),
             };
             let mut observe = |logic: &mut GameLogic| {
+                crate::presentation_frame::WorldEnvironment::collect_impacts(
+                    logic, local_player_id, &mut surface_impacts,
+                );
                 super::CnCGameEngine::host_drain_physical_gather_dropoffs(
                     logic,
                     gather_eligible,
@@ -346,6 +350,7 @@ fn execute_tick_and_publish_job(job: SimTickAndPublishJob) -> SimTickAndPublishO
             .unwrap_or_default();
         let recorded_effects = RecordedEffectBatch {
             terrain_ops: terrain_recorder.ops,
+            surface_impacts,
             retire_tracks,
             ui_ops: std::mem::take(&mut ui_recorder.ops),
             audio_receipts,
@@ -1315,6 +1320,18 @@ mod tests {
     #[test]
     #[ignore = "native GPU and game services"]
     fn stalled_display_keeps_ticking_until_the_requested_observation() {
+        stalled_display(false);
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    #[ignore = "native GPU and game services"]
+    fn skipped_snapshots_retain_coincident_surface_hits_once() {
+        stalled_display(true);
+    }
+
+    #[cfg(feature = "game_client")]
+    fn stalled_display(strike: bool) {
         let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
             width: 64,
             height: 64,
@@ -1333,6 +1350,18 @@ mod tests {
         };
         let mut worker = SimWorker::spawn().unwrap();
         let mut payload = worker.take_placeholder();
+        if strike {
+            use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
+            use crate::game_logic::{GameMode, Team};
+            let world = &mut payload.game_logic;
+            world.prepare_native_command_mode(GameMode::Shell);
+            world.frame = 32;
+            for id in 1..=2 {
+                world.special_power_strikes.spawn_neutron_slow_death_field(
+                    ObjectId(9000 + id), Team::China, glam::Vec3::new(64., 0., 64.), 0, id,
+                );
+            }
+        }
         payload.game_logic.economy_events.record(0, 321, 7);
         payload.game_logic.economy_events.record_money_audio(
             0,
@@ -1418,6 +1447,18 @@ mod tests {
                 (batch.epoch, batch.frame_number),
                 (17, start + offset as u32 + 1)
             );
+        }
+        if strike {
+            let mut hits = Vec::new();
+            for (batch, event) in &backlog.effects {
+                for hit in &batch.surface_impacts {
+                    assert_eq!(hit.tick, event.frame_number);
+                    hits.push(hit.tick);
+                }
+            }
+            assert_eq!(hits.len(), 2);
+            assert_eq!(hits[0], hits[1]);
+            assert!(tick.recorded_effects.surface_impacts.is_empty());
         }
         assert!(!backlog.effects[0].1.audio.events.is_empty());
         assert_eq!(tick.job.animation_sync_ms, 366);
