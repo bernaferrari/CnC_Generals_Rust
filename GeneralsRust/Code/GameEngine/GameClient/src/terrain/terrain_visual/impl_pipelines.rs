@@ -89,7 +89,7 @@ impl TerrainVisualImpl {
             immediate_size: 0,
         });
 
-        let ground_pipeline = |entry| device.create_render_pipeline(
+        let ground_pipeline = |entry, single_top: bool| device.create_render_pipeline(
             &wgpu::RenderPipelineDescriptor {
                 label: Some("Terrain Pipeline"),
                 layout: Some(&pipeline_layout),
@@ -102,7 +102,10 @@ impl TerrainVisualImpl {
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
                     entry_point: Some(entry),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &[("single_top", f64::from(single_top))],
+                        ..Default::default()
+                    },
                     targets: &[Some(wgpu::ColorTargetState {
                         format: wgpu::TextureFormat::Bgra8Unorm,
                         blend: Some(wgpu::BlendState::REPLACE),
@@ -134,8 +137,12 @@ impl TerrainVisualImpl {
                 cache: None,
             },
         );
-        self.terrain_pipeline = Some(ground_pipeline("fs_main"));
-        self.undisturbed_pipeline = Some(ground_pipeline("fs_undisturbed"));
+        self.terrain_pipeline = Some(ground_pipeline("fs_main", false));
+        self.undisturbed_pipeline = Some(ground_pipeline("fs_undisturbed", false));
+        self.single_top_pipelines = Some([
+            ground_pipeline("fs_main", true),
+            ground_pipeline("fs_undisturbed", true),
+        ]);
 
         self.create_extra_blend_pipeline(device, &shader, &pipeline_layout);
 

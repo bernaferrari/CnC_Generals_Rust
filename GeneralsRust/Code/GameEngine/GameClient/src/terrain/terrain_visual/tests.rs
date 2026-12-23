@@ -167,6 +167,32 @@ mod tests {
     }
 
     #[test]
+    fn single_top_partition_preserves_whole_cells_and_rechecks_edits() {
+        let flat = TerrainVertex::from_components(
+            Vec3::ZERO, Vec3::Y, (0., 0.), [3, 0, 0, 0],
+            [1., 0., 0., 0.], [1.; 4],
+        );
+        let mut vertices = [flat; 20];
+        vertices[3].blend_weights = [0.999, 0.001, 0., 0.];
+        vertices[8].normal = [0.2, 0.98, 0.];
+        vertices[17].blend_texture_slot = 0;
+        let quad = |i| [i, i + 1, i + 2, i, i + 2, i + 3];
+        let mut indices = [quad(0), quad(4), quad(8), quad(12), quad(16)].concat();
+        let original = indices.clone();
+        let end = partition_top_cells(&vertices, &mut indices) as usize;
+        assert_eq!(&indices[..end], [quad(4), quad(12)].concat());
+        let mut cells: Vec<_> = indices.chunks_exact(6).collect();
+        cells.sort_unstable();
+        assert_eq!(cells.concat(), original);
+        vertices.fill(flat);
+        assert_eq!(partition_top_cells(&vertices, &mut indices), 30);
+        for vertex in &mut vertices {
+            vertex.normal = [0., 0.97, -0.2];
+        }
+        assert_eq!(partition_top_cells(&vertices, &mut indices), 0);
+    }
+
+    #[test]
     fn pack_blend_weights_keeps_shared_slots_and_tie_order() {
         let slot_map = HashMap::from([(10, 1), (20, 2), (30, 3), (40, 4), (50, 5)]);
         let source = [

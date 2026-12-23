@@ -77,6 +77,9 @@ fn vs_main(vertex: TerrainVertex) -> VertexOutput {
 }
 
 override terrain_color_floor: f32 = 0.;
+// Fixed per pipeline. The mesh partitions only cells whose four corners
+// prove that neither a secondary UV nor a side projection can contribute.
+override single_top: bool = false;
 
 // Extra tiles store static diffuse, even when the base chunk has been relit.
 // Match do_the_dynamic_light at the same corners for the shared scene pulses.
@@ -304,10 +307,12 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
             variation = (0.16 + 0.59 * smoothstep(-0.34, 0.35, in.detail_env.x))
                 * (1.0 - smoothstep(0.30, 0.85, footprint));
         }
-        let n = max(abs(in.normal) - 0.19, vec3f(0.0));
-        let w = n*n*n;
-        axes = w / max(0.0001, dot(w, vec3f(1.)));
-        slope = smoothstep(0.12, 0.58, 1.0 - abs(in.normal.y));
+        if !single_top {
+            let n = max(abs(in.normal) - 0.19, vec3f(0.0));
+            let w = n*n*n;
+            axes = w / max(0.0001, dot(w, vec3f(1.)));
+            slope = smoothstep(0.12, 0.58, 1.0 - abs(in.normal.y));
+        }
         // Differentiate before diverging on material or cliff orientation.
         proj_dx = dpdx(projection);
         proj_dy = dpdy(projection);
@@ -328,15 +333,16 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
     }
     // Each material's own sample, kept for the Enhanced height blend.
     var layers = array<vec4f, 4>(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
-    if (blend.x > 0.0) {
-        let is_blend = in.blend_texture_slot == 0u;
+    let primary = select(blend.x, 1., single_top);
+    if primary > 0.0 {
+        let is_blend = !single_top && in.blend_texture_slot == 0u;
         let uv = select(in.tex_coords, in.blend_tex_coords, is_blend);
         let dx = select(ddx, blend_ddx, is_blend);
         let dy = select(ddy, blend_ddy, is_blend);
-        layers[0] = ground_sample(in.blend_indices.x, uv, dx, dy, projection, proj_dx, proj_dy, axes, variation, blend.x, rot_uv, rot_dx, rot_dy);
-        final_color = layers[0] * blend.x;
+        layers[0] = ground_sample(in.blend_indices.x, uv, dx, dy, projection, proj_dx, proj_dy, axes, variation, primary, rot_uv, rot_dx, rot_dy);
+        final_color = layers[0] * primary;
     }
-    if any(blend.yzw > vec3<f32>(0.0)) {
+    if !single_top && any(blend.yzw > vec3<f32>(0.0)) {
         for (var i = 1u; i < 4u; i = i + 1u) {
             let w = blend[i];
             if (w > 0.0) {

@@ -217,6 +217,7 @@ pub struct TerrainVisualImpl {
     meadow_compute: Option<MeadowCompute>,
     terrain_pipeline: Option<wgpu::RenderPipeline>,
     undisturbed_pipeline: Option<wgpu::RenderPipeline>,
+    single_top_pipelines: Option<[wgpu::RenderPipeline; 2]>,
     terrain_depth_pipeline: Option<wgpu::RenderPipeline>,
     water_pipeline: Option<wgpu::RenderPipeline>,
     wake_pipeline: Option<wgpu::RenderPipeline>,
@@ -598,6 +599,8 @@ struct ExtraBlendUploadKey {
 }
 
 struct GpuTerrainBatch {
+    /// The prefix uses only the primary top projection, even on the full effect path.
+    single_end: u32,
     indices: std::ops::Range<u32>,
     bind_group: BindGroup,
 }

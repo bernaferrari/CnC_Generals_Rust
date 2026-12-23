@@ -5,6 +5,16 @@ use super::*;
 #[test]
 #[ignore = "requires GPU timestamps, run alone with --ignored --nocapture"]
 fn meadow_4k_gpu_cost() {
+    measure_meadow(false);
+}
+
+#[test]
+#[ignore = "requires GPU timestamps, run alone with --ignored --nocapture"]
+fn meadow_4k_single_top_cost() {
+    measure_meadow(true);
+}
+
+fn measure_meadow(compare_materials: bool) {
     crate::test_support::ensure_ambient_host();
     let instance = wgpu::Instance::default();
     let adapter =
@@ -63,11 +73,15 @@ fn meadow_4k_gpu_cost() {
         m.meadow.as_ref().is_some_and(|patch| patch.work.get().is_some())));
     assert!(visual.visible_ground().visible.iter()
         .all(|id| visual.undisturbed_ground(visual.chunk_meshes[id].light_bounds.as_ref())));
+    assert!(visual.visible_ground().visible.iter().any(|id|
+        visual.chunk_meshes[id].batches.iter().any(|batch| batch.single_end > batch.indices.start)));
+    let single = visual.single_top_pipelines.take().unwrap();
     let quiet = visual.undisturbed_pipeline.take().unwrap();
     let full = render_terrain_in_wind(&device, &queue, &mut visual, camera, 256, 256, wind);
     let changed = computed.iter().zip(&full).filter(|(a, b)| a != b).count();
     assert_eq!(changed, 0, "undisturbed shading changed meadow pixels");
     visual.undisturbed_pipeline = Some(quiet);
+    visual.single_top_pipelines = Some(single);
     // A local impact must restore the full path immediately on the affected
     // chunks while the rest of the same draw can still use the fast path.
     let mut field = generals_sim::environment::EnvironmentField::new(Vec2::ZERO, 640., 640.);
@@ -80,10 +94,12 @@ fn meadow_4k_gpu_cost() {
         !visual.undisturbed_ground(visual.chunk_meshes[*id].light_bounds.as_ref())).count();
     assert!(active > 0 && active < ground.visible.len(), "active {active}/{}", ground.visible.len());
     assert!(mixed != computed, "impact has no visible effect");
+    let single = visual.single_top_pipelines.take().unwrap();
     let quiet = visual.undisturbed_pipeline.take().unwrap();
     let reference = render_terrain_in_wind(&device, &queue, &mut visual, camera, 256, 256, wind);
     assert!(mixed == reference, "mixed shading disagrees with the full terrain pipeline");
     visual.undisturbed_pipeline = Some(quiet);
+    visual.single_top_pipelines = Some(single);
     visual.sync_ground_memory(None);
     let compute = visual.meadow_compute.take().unwrap();
     let inline = render_terrain_in_wind(&device, &queue, &mut visual, camera, 256, 256, [1., 0., 0.4, 0.18]);
@@ -130,9 +146,14 @@ fn meadow_4k_gpu_cost() {
     let readback = buffer(Usage::MAP_READ | Usage::COPY_DST);
     let mut encoder = device.create_command_encoder(&Default::default());
     let blades = visual.meadow_pipeline.take().unwrap();
+    let single = visual.single_top_pipelines.take().unwrap();
     let enabled = |i: u32| matches!(i % 4, 1 | 2);
     for i in 0..COUNT {
-        visual.meadow_pipeline = enabled(i).then(|| blades.clone());
+        // Vary one factor at a time. Comparing material paths keeps every
+        // blade and its compute work in both sides of the pair.
+        let draw_blades = compare_materials || enabled(i);
+        visual.meadow_pipeline = draw_blades.then(|| blades.clone());
+        visual.single_top_pipelines = (!compare_materials || enabled(i)).then(|| single.clone());
         // Include the pose dispatch in the same interval as the native
         // terrain draw. The no-grass variant opens only a render pass.
         let ground = visual.prepare_ground(
@@ -143,7 +164,7 @@ fn meadow_4k_gpu_cost() {
                 end_of_pass_write_index: None,
             }),
         );
-        assert_eq!(ground.blades, enabled(i));
+        assert_eq!(ground.blades, draw_blades);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("4K meadow"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -206,7 +227,8 @@ fn meadow_4k_gpu_cost() {
         let n = times.len();
         assert!(n >= 10, "only {n} valid 4K timestamp pairs");
         eprintln!(
-            "3840x2160 blades={} pairs={n}/20 median={:.3}ms p95={:.3}ms",
+            "3840x2160 {}={} pairs={n}/20 median={:.3}ms p95={:.3}ms",
+            if compare_materials { "single_top" } else { "blades" },
             on == 1,
             (times[(n - 1) / 2] + times[n / 2]) / 2.,
             times[(95 * n).div_ceil(100) - 1]

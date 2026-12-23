@@ -1470,6 +1470,7 @@ impl TerrainVisualImpl {
                 }
                 match self.prepare_chunk_texture_binding(0, &packed, &slots, device.as_ref(), queue.as_ref()) {
                     Ok(binding) => self.extra_blend_batches.push(GpuTerrainBatch {
+                        single_end: start as u32 * 6,
                         indices: (start as u32 * 6)..(end as u32 * 6),
                         bind_group: binding.bind_group,
                     }),

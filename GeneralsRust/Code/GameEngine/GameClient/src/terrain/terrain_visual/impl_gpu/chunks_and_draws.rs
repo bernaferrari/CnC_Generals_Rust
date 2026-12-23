@@ -602,7 +602,7 @@ impl TerrainVisualImpl {
                 // cells (mirrored quarters, one tile repeated everywhere).
                 // Expansion owns only its four-corner output; do not clone the
                 // source shared-vertex mesh merely to read it once.
-                let (mut gpu_vertices, chunk_indices, chunk_base_colors, cell_centers) =
+                let (mut gpu_vertices, mut chunk_indices, chunk_base_colors, cell_centers) =
                     expand_cells_to_unique_vertices(
                         chunk_vertices,
                         chunk_indices,
@@ -858,6 +858,9 @@ impl TerrainVisualImpl {
                 let mut light_runs = LightRun::build(&gpu_vertices);
                 LightRun::update(&mut light_runs, &mut gpu_vertices, &static_colors, &scene_lights);
 
+                // Keep patch seeds in map order. Only the opaque ground index
+                // buffer is partitioned, once on mesh creation or revision.
+                let meadow = meadow_buffer(&device, &gpu_vertices, &chunk_indices, &static_colors);
                 let mut batches = Vec::with_capacity(materials.len());
                 for (start, end, ids, slots) in &materials {
                     let binding = self.prepare_chunk_texture_binding(
@@ -868,7 +871,14 @@ impl TerrainVisualImpl {
                     } else {
                         0..chunk_indices.len() as u32
                     };
-                    batches.push(GpuTerrainBatch { indices, bind_group: binding.bind_group });
+                    let mut single_end = indices.start;
+                    if cells_expanded {
+                        single_end += partition_top_cells(
+                            &gpu_vertices,
+                            &mut chunk_indices[indices.start as usize..indices.end as usize],
+                        );
+                    }
+                    batches.push(GpuTerrainBatch { indices, single_end, bind_group: binding.bind_group });
                 }
 
                 // Reuse persistent COPY_DST chunk buffers in place when capacity
@@ -900,7 +910,7 @@ impl TerrainVisualImpl {
                 self.chunk_meshes.insert(
                     chunk_id,
                     GpuChunkMesh {
-                        meadow: meadow_buffer(&device, &gpu_vertices, &chunk_indices, &static_colors),
+                        meadow,
                         vertex_buffer,
                         index_buffer,
                         index_count: chunk_indices.len() as u32,
@@ -1608,17 +1618,14 @@ impl TerrainVisualImpl {
 
             let draw_ids = ground.visible;
             let mut bound = None;
-            let mut undisturbed = false;
+            let mut current = pipeline;
             for chunk_id in &draw_ids {
                 let mesh = &self.chunk_meshes[chunk_id];
-                if let Some(quiet) = &self.undisturbed_pipeline {
-                    let next = self.undisturbed_ground(mesh.light_bounds.as_ref());
-                    if next != undisturbed {
-                        pass.set_pipeline(if next { quiet } else { pipeline });
-                        undisturbed = next;
-                    }
-                }
-
+                let quiet = self.undisturbed_pipeline.as_ref()
+                    .filter(|_| self.undisturbed_ground(mesh.light_bounds.as_ref()));
+                let general = quiet.unwrap_or(pipeline);
+                let single = self.single_top_pipelines.as_ref()
+                    .map_or(general, |pair| &pair[usize::from(quiet.is_some())]);
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 for batch in &mesh.batches {
@@ -1626,7 +1633,17 @@ impl TerrainVisualImpl {
                         pass.set_bind_group(1, &batch.bind_group, &[]);
                         bound = Some(&batch.bind_group);
                     }
-                    pass.draw_indexed(batch.indices.clone(), 0, 0..1);
+                    for (next, range) in [
+                        (single, batch.indices.start..batch.single_end),
+                        (general, batch.single_end..batch.indices.end),
+                    ] {
+                        if range.is_empty() { continue; }
+                        if next != current {
+                            pass.set_pipeline(next);
+                            current = next;
+                        }
+                        pass.draw_indexed(range, 0, 0..1);
+                    }
                 }
             }
             if !ground.meadow.is_empty() && let Some(pipeline) = &self.meadow_pipeline {

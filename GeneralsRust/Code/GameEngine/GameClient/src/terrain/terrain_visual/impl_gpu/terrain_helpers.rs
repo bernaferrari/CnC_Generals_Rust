@@ -968,3 +968,27 @@ fn authored_road_texture_name<'a>(
         .map(|road| road.texture.as_str().trim())
         .unwrap_or_default()
 }
+
+/// Classify opaque cells inside one texture batch without duplicating the
+/// mesh. The normal thresholds leave room for interpolation error around
+/// the shader's side projection (0.19) and outcrop (1 - 0.035) cutoffs.
+fn partition_top_cells(vertices: &[TerrainVertex], indices: &mut [u32]) -> u32 {
+    let mut end = 0;
+    for start in (0..indices.len()).step_by(6) {
+        let cell = &indices[start..start + 6];
+        if cell.iter().all(|&index| {
+            let Some(v) = vertices.get(index as usize) else { return false };
+            let [x, y, z] = v.normal;
+            v.blend_weights == [1., 0., 0., 0.]
+                && v.blend_texture_slot != 0
+                && x.abs() <= 0.18 && z.abs() <= 0.18 && y >= 0.97
+        }) {
+            if start != end {
+                let (before, after) = indices.split_at_mut(start);
+                before[end..end + 6].swap_with_slice(&mut after[..6]);
+            }
+            end += 6;
+        }
+    }
+    end as u32
+}
