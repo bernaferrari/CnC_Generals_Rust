@@ -606,9 +606,12 @@ impl Atmosphere {
     }
     /// A smooth updraft in the core and alternating shear at the margins.
     /// Sampled as an acceleration in the host's per-tick velocity convention.
-    pub fn gust(&self, point: Vec3, frame: u32) -> Vec3 {
+    pub fn gust(&self, point: Vec3, frame: u32, open: impl Fn(Vec3) -> bool) -> Vec3 {
         let mut result = Vec3::ZERO;
         for (p, w) in Self::neighbors(&self.parcels, point) {
+            if !open(p.center) {
+                continue;
+            }
             let phase = (frame % 120) as f32 * std::f32::consts::TAU / 120.;
             let rel = (point - p.center) / p.radius;
             let roll = (phase * 9. + point.x * 0.13 + point.z * 0.17).sin();
@@ -749,15 +752,15 @@ mod tests {
         }
         assert_eq!(a.parcels().len(), 2);
         assert_eq!(a.parcels()[0].vapor, 3.);
-        assert_eq!(a.gust(Vec3::X * 80., 10), Vec3::ZERO);
+        assert_eq!(a.gust(Vec3::X * 80., 10, |_| true), Vec3::ZERO);
         let initial = a.parcels()[0].center;
         for _ in 0..45 {
             a.advance(Vec2::X, 0., |_| Vec2::Y * 0.4);
         }
         let p = a.parcels()[0];
         assert!(p.center.y > initial.y + 32. && p.center.z > initial.z + 12.);
-        assert!(a.gust(p.center, 45).length() > 0.1);
-        assert_ne!(a.gust(p.center, 45), a.gust(p.center, 49));
+        assert!(a.gust(p.center, 45, |_| true).length() > 0.1);
+        assert_ne!(a.gust(p.center, 45, |_| true), a.gust(p.center, 49, |_| true));
         for _ in 0..420 {
             a.advance(Vec2::ZERO, 0., |_| Vec2::ZERO);
         }
@@ -888,7 +891,7 @@ mod tests {
             a.advance(Vec2::ZERO, 0., |_| Vec2::ZERO);
         }
         assert!(a.parcels()[0].center.y < 18.);
-        assert_eq!(a.gust(Vec3::Y * 20., 35), Vec3::ZERO);
+        assert_eq!(a.gust(Vec3::Y * 20., 35, |_| true), Vec3::ZERO);
         assert!(a.valid());
     }
 }

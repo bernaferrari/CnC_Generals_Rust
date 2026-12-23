@@ -623,15 +623,15 @@ End
             assert!(w.atmosphere.parcels().is_empty());
             for tick in 1..=5 {
                 w.advance_atmosphere(tick, 0.);
-                assert_eq!(w.pressure_on_aircraft(&w.objects[&id], 0.), Vec3::ZERO);
+                assert_eq!(w.aircraft_air_acceleration(&w.objects[&id], 0.), Vec3::ZERO);
             }
             w.advance_atmosphere(6, 0.);
-            let expected = w.pressure_on_aircraft(&w.objects[&id], 0.);
+            let expected = w.aircraft_air_acceleration(&w.objects[&id], 0.);
             assert!(
                 expected.x > 0. && expected.y > 0. && expected.length() < 0.4,
                 "{name} {expected:?}"
             );
-            assert_eq!(w.pressure_on_aircraft(&w.objects[&id], 31.), Vec3::ZERO);
+            assert_eq!(w.aircraft_air_acceleration(&w.objects[&id], 31.), Vec3::ZERO);
             let before = w.objects[&id].physics_accel;
             w.integrate_owned_physics_motion_with_stun_hint(&mut Default::default())
                 .unwrap();
@@ -648,6 +648,55 @@ End
     }
 
     #[test]
+    fn both_flight_bodies_are_sheltered_from_vapor_only_below_the_roof() {
+        use crate::game_logic::Team;
+        use generals_sim::environment::atmosphere::Parcel;
+        use glam::Vec3;
+        for name in ["HOVERCraft", "WINGSCraft"] {
+            for (height, wall, sheltered) in [(9., false, false), (9., true, true), (24., true, false)] {
+                let mut world = airflow_world();
+                let center = Vec3::new(90., height, 100.);
+                let id = world.create_object(name, Team::Neutral, center + Vec3::X * 20.).unwrap();
+                if wall {
+                    world.create_object("Shelter", Team::Neutral, Vec3::new(100., 0., 100.)).unwrap();
+                }
+                world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+                world.atmosphere.emit(Parcel {
+                    center, velocity: Vec3::Y, radius: 36., heat: 0.5, vapor: 1., smoke: 0., ceiling: None,
+                });
+                let before = world.objects[&id].physics_accel;
+                world.integrate_owned_physics_motion_with_stun_hint(&mut Default::default()).unwrap();
+                let kick = world.objects[&id].physics_previous_accel - before;
+                assert_eq!(kick == Vec3::ZERO, sheltered, "{name} {height} {wall} {kick:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn pilot_only_banks_for_mist_that_can_reach_the_flight_path() {
+        use crate::game_logic::{Player, Team};
+        use generals_sim::environment::atmosphere::Parcel;
+        use glam::Vec3;
+        let mut world = airflow_world();
+        world.add_player(Player::new(1, Team::USA, "Pilot", false));
+        let id = world.create_object("WINGSCraft", Team::USA, Vec3::new(110., 11., 70.)).unwrap();
+        let plane = world.objects.get_mut(&id).unwrap();
+        plane.owner_player_id = Some(1);
+        plane.movement.velocity = Vec3::Z * 30.;
+        // Outside the cloud now. The projected position is inside its radius.
+        world.atmosphere.emit(Parcel {
+            center: Vec3::new(90., 11., 100.), velocity: Vec3::Y, radius: 32.,
+            heat: 0.5, vapor: 1., smoke: 0., ceiling: None,
+        });
+        world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        let exposed = world.aircraft_air_acceleration(&world.objects[&id], 0.);
+        assert!(exposed.x > 0. && exposed.y == 0. && exposed.z == 0., "{exposed:?}");
+        world.create_object("Shelter", Team::Neutral, Vec3::new(100., 0., 100.)).unwrap();
+        world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        assert_eq!(world.aircraft_air_acceleration(&world.objects[&id], 0.), Vec3::ZERO);
+    }
+
+    #[test]
     fn airborne_wings_crossing_river_vapor_receive_a_bounded_physics_impulse() {
         use crate::game_logic::Team;
         use glam::Vec3;
@@ -661,10 +710,9 @@ End
         let p = world.atmosphere.parcels()[0];
         assert!(p.center.y > 50. && p.vapor > 0.);
         let id = world.create_object("WINGSCraft", Team::Neutral, p.center).unwrap();
-        let aircraft = world.objects.get_mut(&id).unwrap();
+        let aircraft = &world.objects[&id];
         let before = aircraft.physics_accel;
-        aircraft.receive_airflow(&world.atmosphere, p.center.y - 1., 45);
-        assert_eq!(aircraft.physics_accel, before);
+        assert_eq!(world.aircraft_air_acceleration(aircraft, p.center.y - 1.), Vec3::ZERO);
         world.integrate_owned_physics_motion_with_stun_hint(&mut Default::default()).unwrap();
         let delta = world.host_object(id).unwrap().physics_previous_accel - before;
         assert!(delta.length() > 0.01 && delta.length() <= 0.151, "{delta:?}");

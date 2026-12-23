@@ -463,24 +463,56 @@ impl GameLogic {
         })
     }
 
-    /// Sample a flying receiver without using the combat target mask.
-    /// This contribution enters the same force integrator as other airflow.
-    pub(super) fn pressure_on_aircraft(&self, o: &Object, floor: f32) -> Vec3 {
+    /// Pressure crosses cover with attenuation. Mist and hot gas need an open
+    /// route, both for the force at the aircraft and for the pilot's lookahead.
+    /// The flight controller recovers normally without stun or order changes.
+    pub(super) fn aircraft_air_acceleration(&self, o: &Object, floor: f32) -> Vec3 {
         let p = o.get_position();
         let clearance = ((p.y - floor - 4.) / 12.).clamp(0., 1.);
-        if clearance <= 0. || self.atmosphere.fronts().is_empty() {
+        if clearance <= 0. {
             return Vec3::ZERO;
         }
-        use generals_sim::surface_motion::Coupling;
         let coupling = match o.aircraft_coupling() {
             Some(Coupling::Rotor) => 1.,
             Some(Coupling::Wing) => 0.78,
             _ => return Vec3::ZERO,
         };
-        let wave = self.pressure_at(p, Some(o.id));
-        // Bound the response after vector addition. Cargo damps the upset.
-        let inertia = o.physics_get_mass().max(1.).sqrt().clamp(1., 4.);
-        wave * (0.006 * clearance * coupling / inertia)
+        let mut force = Vec3::ZERO;
+        if !self.atmosphere.fronts().is_empty() {
+            let inertia = o.physics_get_mass().max(1.).sqrt().clamp(1., 4.);
+            force = self.pressure_at(p, Some(o.id)) * (0.006 * clearance * coupling / inertia);
+        }
+        let air = &self.atmosphere;
+        if air.parcels().is_empty() {
+            return force;
+        }
+        force += air.gust(p, self.frame, |from| self.transport_clear(from, p)) * (0.15 * clearance);
+        if p.y > floor + 10.
+            && o.owner_player_id.and_then(|id| self.get_player(id)).is_some_and(|player| !player.is_human)
+        {
+            let v = o.movement.velocity.with_y(0.);
+            let forward = v.normalize_or_zero();
+            let side = Vec3::new(-forward.z, 0., forward.x);
+            let ahead = p + forward * v.length().min(42.);
+            let load = |at| {
+                let (hot, mist, _) = Atmosphere::sample_exposed::<false>(air.parcels(), at, |from| {
+                    self.transport_clear(from, at)
+                });
+                hot + mist
+            };
+            let center = load(ahead);
+            if center > 0.18 {
+                let left = load(ahead - side * 16.);
+                let right = load(ahead + side * 16.);
+                let bank = if left <= right {
+                    -(center - left).max(0.)
+                } else {
+                    (center - right).max(0.)
+                };
+                force += side * bank.clamp(-1., 1.) * 0.08;
+            }
+        }
+        force
     }
 
     /// Distribute a thermal footprint over the actual exposed supports.
@@ -593,19 +625,6 @@ impl GameLogic {
             }
         }
         self.atmosphere = air;
-    }
-}
-
-impl Object {
-    /// Let the normal flight controller recover. Never change an order,
-    /// force a stun, or draw from the simulation RNG to shake a plane.
-    pub(super) fn receive_airflow(&mut self, air: &Atmosphere, ground: f32, frame: u32) {
-        let p = self.get_position();
-        if p.y <= ground + 4. || self.aircraft_coupling().is_none() {
-            return;
-        }
-        let clearance = ((p.y - ground - 4.) / 12.).clamp(0., 1.);
-        self.physics_accel += air.gust(p, frame) * (0.15 * clearance);
     }
 }
 

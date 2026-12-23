@@ -96,6 +96,10 @@ impl GameLogic {
         let mut carriers = Vec::new();
         let lift_water = self.motion_rules.enhanced() && self.frame.is_multiple_of(6);
         let mut sprays = Vec::new();
+        // Water picked up below may create the first mist this tick.
+        let sample_air = self.motion_rules.enhanced()
+            && (lift_water || !self.atmosphere.fronts().is_empty() || !self.atmosphere.parcels().is_empty());
+        let mut aircraft = Vec::new();
         let mut any_stun_or_bounce = false;
         // Per-frame blocked bookkeeping residual (before new collide pairs).
         // Snapshot ground heights before mut pass (terrain borrow).
@@ -209,6 +213,9 @@ impl GameLogic {
                 {
                     sprays.push(spray);
                 }
+                if sample_air && o.is_kind_of(KindOf::Aircraft) {
+                    aircraft.push(ground_heights.len());
+                }
                 ground_heights.push((
                     *id,
                     std::sync::Arc::downgrade(&o.visual_draw_identity_token),
@@ -227,25 +234,17 @@ impl GameLogic {
         for carrier in carriers {
             self.sync_contained_items_mass(carrier);
         }
-        // Cover rays need immutable access to the world. Only visit the
-        // active physics list while a pressure shell is in flight.
-        if self.motion_rules.enhanced() && !self.atmosphere.fronts().is_empty() {
-            for &(id, ref birth, floor) in &ground_heights {
-                let Some(o) = self.objects.get(&id) else {
-                    continue;
-                };
-                if !o.is_kind_of(KindOf::Aircraft)
-                    || !std::ptr::eq(
-                        birth.as_ptr(),
-                        std::sync::Arc::as_ptr(&o.visual_draw_identity_token),
-                    )
-                {
+        // Sample cover after all spray has entered the atmosphere, before
+        // borrowing the roster for integration. Ground units need no second walk.
+        if !self.atmosphere.fronts().is_empty() || !self.atmosphere.parcels().is_empty() {
+            for index in aircraft {
+                let (id, ref birth, floor) = ground_heights[index];
+                let Some(o) = self.objects.get(&id) else { continue };
+                if !std::ptr::eq(birth.as_ptr(), std::sync::Arc::as_ptr(&o.visual_draw_identity_token)) {
                     continue;
                 }
-                let kick = self.pressure_on_aircraft(o, floor);
-                if kick != glam::Vec3::ZERO
-                    && let Some(o) = self.objects.get_mut(&id)
-                {
+                let kick = self.aircraft_air_acceleration(o, floor);
+                if kick != glam::Vec3::ZERO && let Some(o) = self.objects.get_mut(&id) {
                     o.physics_accel += kick;
                 }
             }
@@ -253,8 +252,6 @@ impl GameLogic {
         // The terrain reads above and this force pass visit the same receiving
         // registrations in order. Per-object work here cannot add or retire
         // Objects, so the sampled actors can be consumed as a subsequence.
-        let players = &self.players;
-        let air = &self.atmosphere;
         let mut physics_due = ground_heights.iter().peekable();
         let surface = self.ground_surface.as_ref();
         let ground = &self.landscape.ground;
@@ -282,40 +279,6 @@ impl GameLogic {
             if let Some((_, _, ground_y)) = physics_due.next_if(|entry| entry.0 == id) {
                 if rules.enhanced() && Self::rolling_body(object, frame) {
                     return;
-                }
-                if rules.enhanced() && !air.parcels().is_empty() {
-                    object.receive_airflow(air, *ground_y, frame);
-                    if object
-                        .owner_player_id
-                        .and_then(|id| players.get(&id))
-                        .is_some_and(|player| !player.is_human)
-                        && object.aircraft_coupling().is_some()
-                        && object.get_position().y > *ground_y + 10.
-                    {
-                        let v = object.movement.velocity.with_y(0.);
-                        let forward = v.normalize_or_zero();
-                        let side = glam::Vec3::new(-forward.z, 0., forward.x);
-                        let ahead = object.get_position() + forward * v.length().min(42.);
-                        let load = |p| {
-                            let (hot, mist) =
-                                generals_sim::environment::atmosphere::Atmosphere::sample(
-                                    air.parcels(),
-                                    p,
-                                );
-                            hot + mist
-                        };
-                        let center = load(ahead);
-                        if center > 0.18 {
-                            let left = load(ahead - side * 16.);
-                            let right = load(ahead + side * 16.);
-                            let bank = if left <= right {
-                                -(center - left).max(0.)
-                            } else {
-                                (center - right).max(0.)
-                            };
-                            object.physics_accel += side * bank.clamp(-1., 1.) * 0.08;
-                        }
-                    }
                 }
                 let grip = object.ground_grip(rules, surface, *ground_y);
                 let drag = object.ground_drag(rules, surface);
