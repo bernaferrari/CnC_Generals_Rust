@@ -127,6 +127,14 @@ fn identical_pose_samples_share_bones_but_never_world_transforms_or_clocks() {
     let InstalledDrawObject::Ready(b) = &mut second.installed_draw_pose else { panic!() };
     assert_ne!(a.world, b.world);
     assert!(Arc::ptr_eq(&a.hierarchy_transforms, &b.hierarchy_transforms));
+    let clip = a.animation_binding.as_ref();
+    let palette = samples.skin(&a.model, clip, 1.).unwrap();
+    let reference = a.model.animation_palette_for_binding_and_capture_controls(clip, 1., &[]).unwrap();
+    assert_eq!(palette.as_slice(), reference.as_slice());
+    assert!(Arc::ptr_eq(&palette, &samples.skin(&b.model, clip, 1.125).unwrap()));
+    assert!(samples.skin(&a.model, clip, 2.).is_none());
+    assert!(samples.skin(&a.model, None, 1.).is_none());
+    assert!(samples.skin(&Arc::new((*a.model).clone()), clip, 1.).is_none());
     b.hierarchy_valid = false;
     second.animation.as_mut().unwrap().current_frame = 2.;
     second.admit_parent_with_samples(20, Some(&mut samples)).unwrap();

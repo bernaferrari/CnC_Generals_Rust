@@ -837,14 +837,8 @@ impl W3DModel {
             // different: they operate on an HTree even with no HAnim, so the
             // non-empty-control path below constructs that bind-pose palette.
             let binding = animation_binding?;
-            return Some(
-                self.sample_animation_binding(binding, animation_frame)?
-                    .into_iter()
-                    .map(|transform| {
-                        Self::w3d_transform_to_render_basis(Mat4::from_cols_array(&transform))
-                    })
-                    .collect(),
-            );
+            let source = self.sample_animation_binding(binding, animation_frame)?;
+            return Some(Self::render_skin_palette(&source));
         }
 
         // Raw bridge controls are only meaningful against the exact rigid
@@ -878,6 +872,14 @@ impl W3DModel {
                 })
                 .collect()
         })
+    }
+
+    /// Use the same basis conversion for the installed HTree and for
+    /// independently sampled skins (including bridge and ghost draws).
+    pub(crate) fn render_skin_palette(source: &[[f32; 16]]) -> Vec<Mat4> {
+        source.iter().map(|transform| {
+            Self::w3d_transform_to_render_basis(Mat4::from_cols_array(transform))
+        }).collect()
     }
 
     /// A bridge control is an HTree relative affine transform in source W3D

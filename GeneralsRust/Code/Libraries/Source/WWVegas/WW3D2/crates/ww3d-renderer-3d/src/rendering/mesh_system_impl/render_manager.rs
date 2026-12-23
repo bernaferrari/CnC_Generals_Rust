@@ -389,8 +389,9 @@ impl MeshRenderManager {
         let supports_lod = self.gpu_device.wgpu_device().features()
             .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE);
         let mut frame_lag = None;
-        let mut skin_records = Vec::new();
-        let mut pose_bounds = Vec::new();
+        let mut poses = skin_batch::PoseTable::default();
+        // Geometry can differ even when two models use the same HTree.
+        let mut pose_bounds = HashMap::new();
         let skin_enabled = !cfg!(debug_assertions) || std::env::var_os("GENERALS_NO_SKIN_BATCH").is_none();
         let mut out_base = 0u32;
         let mut i = 0usize;
@@ -458,40 +459,34 @@ impl MeshRenderManager {
                 * std::mem::size_of::<super::indirect_draw::DrawIndexedIndirectArgs>() as u64;
             let skinned = prepared.is_skinned;
             let bone_count = if skinned { first.palette_matrices().len() } else { 0 };
-            let pose_start = plan.palettes.len();
-            if skinned {
-                skin_batch::pack_skin_instances(&opaque[i..i + run], &mut skin_records);
-                let poses = &skin_records[2 * run..];
-                plan.palettes.extend_from_slice(poses);
-                pose_bounds.clear();
-                pose_bounds.extend(poses.chunks_exact(bone_count)
-                    .map(|pose| prepared.bounds.sphere(pose)));
-            }
-            for (slot, mesh) in opaque[i..i + run].iter().enumerate() {
+            for mesh in &opaque[i..i + run] {
                 let mut world = mesh.transform;
-                let (mut normal, local_sphere) = if skinned {
-                    let mut header = skin_records[2 * slot + 1];
-                    let offset = header.w_axis.w as usize - 2 * run;
-                    header.w_axis.w = (offset + pose_start) as f32;
-                    (header, pose_bounds[offset / bone_count])
+                let mut normal = mesh.instance_normal_header();
+                let mut flags = 0;
+                let local_sphere = if skinned {
+                    let pose = mesh.palette_matrices();
+                    let offset = poses.intern(&mut plan.palettes, pose, usize::MAX)
+                        .expect("unbounded pose table");
+                    normal.w_axis.w = offset as f32;
+                    flags |= 2;
+                    *pose_bounds.entry((Arc::as_ptr(model), offset))
+                        .or_insert_with(|| prepared.bounds.sphere(pose))
                 } else {
-                    (mesh.instance_normal_header(), prepared.bounds.sphere(&[]))
+                    prepared.bounds.sphere(&[])
                 };
-                let mut moving = if skinned { 2 } else { 0 };
-                if !skinned && let Some((end, delta, lag)) = mesh.rigid_motion
+                if let Some((end, delta, lag)) = mesh.rigid_motion
                     && *frame_lag.get_or_insert(lag) == lag
                 {
-                    // Affine inverse-transpose has an unused final column.
-                    // The kernel restores it before the vertex shader sees it.
+                    // Preserve the pose index in W while interpolating XYZ.
                     world.w_axis = end.extend(1.);
-                    normal.w_axis = delta.extend(1.);
-                    moving = 1;
+                    normal.w_axis = delta.extend(normal.w_axis.w);
+                    flags |= 1;
                 }
                 plan.inputs.push(super::indirect_draw::GpuInstanceInput {
                     world: world.to_cols_array_2d(),
                     normal_and_anim: normal.to_cols_array_2d(),
                     local_sphere,
-                    batch_meta: [batch_index, out_base, moving, far_start],
+                    batch_meta: [batch_index, out_base, flags, far_start],
                 });
             }
             plan.by_first_mesh.insert(
@@ -517,12 +512,6 @@ impl MeshRenderManager {
             let limit = self.gpu_device.wgpu_device().limits().max_storage_buffer_binding_size as usize;
             if matrices.next_power_of_two() > limit / 64 {
                 return; // the bounded direct batches still render every mesh
-            }
-            for input in &mut plan.inputs {
-                if input.batch_meta[2] == 2 {
-                    // Offsets in skinned.wgsl are relative to this run's base.
-                    input.normal_and_anim[3][3] += (out_base - input.batch_meta[1]) as f32;
-                }
             }
         }
         let Some(indirect) = self.gpu_indirect.as_mut() else { return };

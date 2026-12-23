@@ -200,7 +200,7 @@ impl RenderInterpolation {
             .map_or(world, |correction| correction * world)
     }
 
-    /// A translating rigid child shares the root displacement. The cull
+    /// Both rigid and skinned children share the root displacement. The cull
     /// kernel can interpolate its stable endpoint before testing visibility.
     /// Rotation and scale still use the exact CPU quaternion path above.
     pub(super) fn rigid_motion(&self, item: &RenderItem) -> Option<(Vec3, Vec3, f32)> {

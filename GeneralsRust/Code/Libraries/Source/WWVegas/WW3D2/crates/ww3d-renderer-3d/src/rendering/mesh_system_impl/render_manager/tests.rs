@@ -214,8 +214,16 @@ fn mixed_skin_detail_matches_individual_reference_depths() {
         mesh.set_bone_palette(vec![Mat4::from_translation(Vec3::Y * y)]);
         Arc::new(mesh)
     };
-    let batch = [soldier(near.clone(), -1.5, 1., 0.), soldier(near.clone(), 1.5, 0.3, -1.)];
-    let reference = [batch[0].clone(), soldier(if split { far } else { near }, 1.5, 0.3, -1.)];
+    let mut batch = [soldier(near.clone(), -1.5, 1., 0.), soldier(near.clone(), 1.5, 0.3, -1.)];
+    let reference = [soldier(near.clone(), -1.5, 1., 0.), soldier(if split { far } else { near }, 1.5, 0.3, -1.)];
+    for soldier in &mut batch {
+        let mesh = Arc::get_mut(soldier).unwrap();
+        // Both endpoints are offscreen. The cull kernel must interpolate
+        // each root without disturbing either pose or the detail selection.
+        let end = mesh.transform.w_axis.truncate() + Vec3::X * 32.;
+        mesh.rigid_motion = Some((end, -Vec3::X * 64., 0.5));
+        mesh.transform.w_axis = end.extend(1.);
+    }
     let mut draw = |indirect| {
         manager.begin_frame_caches();
         manager.reset_stats();

@@ -20,14 +20,11 @@ use crate::rendering::wgpu_renderer::wgpu_pipeline_manager::{
 };
 use glam::Mat4;
 use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 use ww3d_core::errors::W3DResult as W3dResult;
 
 /// Upper bound on packed `Mat4` elements per CPU skin batch (256 KiB).
 const MAX_SKIN_BATCH_MATRICES: usize = 4096;
-
-const EMPTY_RECENT: usize = usize::MAX;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -39,115 +36,51 @@ struct GpuUvTransformUniform {
 }
 const _: () = assert!(std::mem::size_of::<GpuUvTransformUniform>() == 64);
 
-fn hash_pose_bytes(bytes: &[u8]) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    bytes.hash(&mut hasher);
-    hasher.finish()
+/// One exact pose per upload. The borrowed keys keep every source alive
+/// until packing ends. Shared W3D palettes bypass byte hashing after their
+/// first reference, including references in other material and LOD runs.
+#[derive(Default)]
+pub(super) struct PoseTable<'a> {
+    shared: HashMap<(*const Mat4, usize), usize>,
+    distinct: HashMap<&'a [u8], usize>,
 }
 
-/// Deduplicates bone palettes inside one packed skin batch. Uses a 4-entry LRU
-/// fast path with zero hashing/allocation and upgrades to a full `HashMap`
-/// when more than four distinct poses appear in the same batch.
-struct PoseDedup {
-    recent: [usize; 4],
-    seen: HashMap<u64, usize>,
-    unique_count: usize,
-}
-
-impl PoseDedup {
-    fn new() -> Self {
-        Self {
-            recent: [EMPTY_RECENT; 4],
-            seen: HashMap::new(),
-            unique_count: 0,
+impl<'a> PoseTable<'a> {
+    pub(super) fn intern(
+        &mut self,
+        records: &mut Vec<Mat4>,
+        pose: &'a [Mat4],
+        limit: usize,
+    ) -> Option<usize> {
+        if records.len() > limit {
+            return None;
         }
-    }
-
-    fn touch_recent(&mut self, offset: usize) {
-        if let Some(pos) = self.recent.iter().position(|&s| s == offset) {
-            self.recent[..=pos].rotate_right(1);
-        } else {
-            self.recent.rotate_right(1);
-            self.recent[0] = offset;
+        let key = (pose.as_ptr(), pose.len());
+        if let Some(&offset) = self.shared.get(&key) {
+            return Some(offset);
         }
-    }
-
-    /// Find an existing pose start offset in `records` matching `pose` bit-for-bit,
-    /// returning `(Some(offset), 0)` on hit or `(None, hash)` on miss.
-    fn find(&mut self, records: &[Mat4], pose: &[Mat4]) -> (Option<usize>, u64) {
-        let pose_len = pose.len();
-        let pose_bytes = bytemuck::cast_slice::<Mat4, u8>(pose);
-        for &start in &self.recent {
-            if start == EMPTY_RECENT {
-                continue;
-            }
-            let existing = bytemuck::cast_slice::<Mat4, u8>(&records[start..start + pose_len]);
-            if existing == pose_bytes {
-                self.touch_recent(start);
-                return (Some(start), 0);
-            }
-        }
-        if self.unique_count < 4 {
-            return (None, 0);
-        }
-        if self.seen.is_empty() {
-            for &start in &self.recent {
-                if start == EMPTY_RECENT {
-                    continue;
+        let slot = self.distinct.entry(bytemuck::cast_slice(pose));
+        let offset = match slot {
+            std::collections::hash_map::Entry::Occupied(hit) => *hit.get(),
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                if pose.len() > limit - records.len() {
+                    return None;
                 }
-                let existing = bytemuck::cast_slice::<Mat4, u8>(&records[start..start + pose_len]);
-                self.seen.insert(hash_pose_bytes(existing), start);
+                let start = records.len();
+                records.extend_from_slice(pose);
+                slot.insert(start);
+                start
             }
-        }
-        let hash = hash_pose_bytes(pose_bytes);
-        if let Some(&start) = self.seen.get(&hash) {
-            let existing = bytemuck::cast_slice::<Mat4, u8>(&records[start..start + pose_len]);
-            if existing == pose_bytes {
-                self.touch_recent(start);
-                return (Some(start), hash);
-            }
-        }
-        (None, hash)
-    }
-
-    fn record_new(&mut self, start: usize, hash: u64) {
-        if self.unique_count >= 4 {
-            self.seen.entry(hash).or_insert(start);
-        }
-        self.unique_count += 1;
-        self.touch_recent(start);
+        };
+        self.shared.insert(key, offset);
+        Some(offset)
     }
 }
 
-/// Store two transforms per instance followed by the distinct palettes.
-/// Normals consume only XYZ, leaving `normal[3].w` free for an exact matrix
-/// offset (at most 4096 for bounded runs) and `normal[0].w` for presentation
-/// opacity. Reuse identical poses without rounding animation time or changing
-/// the transforms of soldiers with independent controls.
+#[cfg(test)]
 pub(super) fn pack_skin_instances(meshes: &[Arc<MeshClass>], records: &mut Vec<Mat4>) {
-    records.clear();
-    if meshes.is_empty() {
-        return;
-    }
-    let header = 2 * meshes.len();
-    let pose_len = meshes[0].palette_matrices().len();
-    records.reserve(header + pose_len.saturating_mul(meshes.len().min(4)));
-    records.resize(header, Mat4::ZERO);
-    let mut dedup = PoseDedup::new();
-    for (i, mesh) in meshes.iter().enumerate() {
-        let pose = mesh.palette_matrices();
-        let (found, hash) = dedup.find(records, pose);
-        let offset = found.unwrap_or_else(|| {
-            let start = records.len();
-            records.extend_from_slice(pose);
-            dedup.record_new(start, hash);
-            start
-        });
-        let mut normal = mesh.instance_normal_header();
-        normal.w_axis.w = offset as f32;
-        records[2 * i] = mesh.transform;
-        records[2 * i + 1] = normal;
-    }
+    let count = pack_skin_run_bounded(meshes, |_| true, records, &mut Vec::new(), usize::MAX);
+    assert_eq!(count, meshes.len());
 }
 
 /// Pack the longest compatible prefix whose deduplicated header + pose storage
@@ -162,23 +95,18 @@ fn pack_skin_run_bounded(
 ) -> usize {
     records.clear();
     offsets.clear();
-    let mut dedup = PoseDedup::new();
+    let mut poses = PoseTable::default();
     for mesh in meshes {
         if !compatible(mesh) {
             break;
         }
         let pose = mesh.palette_matrices();
-        let (found, hash) = dedup.find(records, pose);
-        let extra_pose = if found.is_some() { 0 } else { pose.len() };
-        if offsets.len() * 2 + 2 + records.len() + extra_pose > max_matrices {
+        let Some(limit) = max_matrices.checked_sub(2 * (offsets.len() + 1)) else {
             break;
-        }
-        let pose_offset = found.unwrap_or_else(|| {
-            let start = records.len();
-            records.extend_from_slice(pose);
-            dedup.record_new(start, hash);
-            start
-        });
+        };
+        let Some(pose_offset) = poses.intern(records, pose, limit) else {
+            break;
+        };
         offsets.push(pose_offset);
     }
     let count = offsets.len();
@@ -582,6 +510,24 @@ impl MeshRenderManager {
 mod tests {
     use super::*;
     use glam::Vec3;
+
+    #[test]
+    fn scene_poses_cross_runs_without_aliasing_prefixes_or_distinct_bits() {
+        let mut poses = PoseTable::default();
+        let mut records = Vec::new();
+        let pair = [Mat4::IDENTITY, Mat4::ZERO];
+        let copy = pair;
+        let mut signed = Mat4::IDENTITY;
+        signed.w_axis.x = -0.;
+        assert_eq!(poses.intern(&mut records, &pair, 2), Some(0));
+        assert_eq!(poses.intern(&mut records, &pair, 2), Some(0));
+        assert_eq!(poses.intern(&mut records, &copy, 2), Some(0));
+        assert_eq!(poses.intern(&mut records, &pair[..1], 2), None);
+        assert_eq!(poses.intern(&mut records, &pair[..1], 4), Some(2));
+        assert_eq!(poses.intern(&mut records, std::slice::from_ref(&signed), 4), Some(3));
+        assert_eq!(records.len(), 4);
+        assert_eq!(poses.intern(&mut records, &pair, 3), None);
+    }
 
     #[test]
     fn shared_pose_keeps_each_units_visibility_and_opacity() {

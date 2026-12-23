@@ -25,7 +25,7 @@ struct CullUniforms {
     planes: array<vec4<f32>, 6>,
     instance_count: u32,
     frame_lag: f32,
-    pad1: u32,
+    palette_base: u32,
     pad2: u32,
     view_projection: mat4x4f,
     viewport: vec4f, // pixel origin and size, including the tactical inset
@@ -49,7 +49,7 @@ fn interpolated(idx: u32) -> GpuInstanceInput {
     var inst = inputs[idx];
     if (inst.batch_meta.z & 1u) != 0u {
         inst.world[3] += vec4f(inst.normal_and_anim[3].xyz * cull.frame_lag, 0.);
-        inst.normal_and_anim[3] = vec4f(0., 0., 0., 1.);
+        inst.normal_and_anim[3] = vec4f(0., 0., 0., inst.normal_and_anim[3].w);
     }
     return inst;
 }
@@ -129,7 +129,12 @@ fn compact(inst: GpuInstanceInput, distant: bool) {
     let slot = atomicAdd(&indirect_args[batch_idx].instance_count, 1u);
     let dst = out_base + slot * 2u;
     visible_instances[dst] = inst.world;
-    visible_instances[dst + 1u] = inst.normal_and_anim;
+    var header = inst.normal_and_anim;
+    if (inst.batch_meta.z & 2u) != 0u {
+        // Near and distant draws both index relative to the same batch.
+        header[3].w += f32(cull.palette_base - inst.batch_meta.y);
+    }
+    visible_instances[dst + 1u] = header;
 }
 
 @compute @workgroup_size(64)

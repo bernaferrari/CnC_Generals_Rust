@@ -13,7 +13,6 @@ use generals_sim::w3d_ghost::{
     W3DRenderObjectSnapshot,
 };
 use glam::{Mat4, Vec2, Vec3, Vec4};
-#[cfg(feature = "game_client")]
 use std::sync::Arc;
 
 use super::render_pipeline::RenderPass;
@@ -639,6 +638,9 @@ pub struct RenderItem {
     /// `model_name`: an HMODEL skin mesh may be a strict child prototype from
     /// another source file while its palette still belongs to its HMODEL.
     pub bone_palette_source: RenderItemBonePaletteSource,
+    /// Exact model-space palette frozen with this Draw, shared across
+    /// submeshes, soldiers and all displays of the same simulation step.
+    pub(super) admitted_skin: Option<Arc<Vec<Mat4>>>,
     /// A matching replacement uses its own cached geometry and team palette.
     pub(crate) field_skin: bool,
 
@@ -727,6 +729,7 @@ impl RenderItem {
             capture_bone_controls: Vec::new(),
             field_skin: false,
             bone_palette_source: RenderItemBonePaletteSource::FrozenDrawState,
+            admitted_skin: None,
             selection_flash_intensity: 0.0,
             selection_flash_team_color: [1.0, 1.0, 1.0, 1.0],
             poison_tinted: false,

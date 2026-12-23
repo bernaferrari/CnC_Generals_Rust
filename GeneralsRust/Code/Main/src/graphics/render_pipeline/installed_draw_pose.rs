@@ -130,9 +130,57 @@ struct SharedSample {
     _model: Arc<crate::assets::W3DModel>,
     _motion: Option<Arc<crate::assets::W3dAnimation>>,
     transforms: Arc<[[f32; 16]]>,
+    skin: Option<Arc<Vec<Mat4>>>,
+}
+
+impl PoseSampleKey {
+    fn new(
+        model: &Arc<crate::assets::W3DModel>,
+        binding: Option<&crate::assets::W3dAnimationBinding>,
+        frame: f32,
+        scale: f32,
+    ) -> Self {
+        use crate::assets::W3dAnimationBinding;
+        let (clip_kind, clip) = match binding {
+            None => (0, 0),
+            Some(W3dAnimationBinding::Local { index }) => (1, *index),
+            Some(W3dAnimationBinding::Companion { animation, .. }) => {
+                (2, Arc::as_ptr(animation) as usize)
+            }
+        };
+        Self {
+            model: Arc::as_ptr(model) as usize,
+            clip,
+            clip_kind,
+            sample: binding.and_then(|clip| clip.pose_sample_key(model, frame)),
+            scale_bits: scale.to_bits(),
+        }
+    }
 }
 
 impl FramePoses {
+    /// A skin consumes the same unscaled, uncontrolled container HTree as
+    /// the model evaluator. Convert once, only if a visible mesh asks for it.
+    /// Missing samples continue through the exact per-item resolver.
+    pub(super) fn skin(
+        &mut self,
+        model: &Arc<crate::assets::W3DModel>,
+        binding: Option<&crate::assets::W3dAnimationBinding>,
+        frame: f32,
+    ) -> Option<Arc<Vec<Mat4>>> {
+        let clip = binding?;
+        let key = PoseSampleKey::new(model, binding, frame, 1.);
+        let sample = self.samples.get_mut(&key)?;
+        if key.sample.is_none() || !model.animation_binding_is_compatible(clip) {
+            return None;
+        }
+        let palette = sample.skin.get_or_insert_with(|| {
+            Arc::new(crate::assets::W3DModel::render_skin_palette(&sample.transforms))
+        });
+        Some(Arc::clone(palette))
+    }
+
+
     fn sample(
         &mut self,
         pose: &mut InstalledDrawPose,
@@ -141,21 +189,9 @@ impl FramePoses {
         if !pose.controls.is_empty() {
             return pose.resample_hierarchy();
         }
-        let (clip_kind, clip) = match &pose.animation_binding {
-            None => (0u8, 0usize),
-            Some(W3dAnimationBinding::Local { index }) => (1u8, *index),
-            Some(W3dAnimationBinding::Companion { animation, .. }) => {
-                (2u8, Arc::as_ptr(animation) as usize)
-            }
-        };
-        let key = PoseSampleKey {
-            model: Arc::as_ptr(&pose.model) as usize,
-            clip,
-            clip_kind,
-            sample: pose.animation_binding.as_ref()
-                .and_then(|clip| clip.pose_sample_key(&pose.model, pose.sampled_frame)),
-            scale_bits: pose.asset_scale.to_bits(),
-        };
+        let key = PoseSampleKey::new(
+            &pose.model, pose.animation_binding.as_ref(), pose.sampled_frame, pose.asset_scale,
+        );
         use std::collections::hash_map::Entry;
         match self.samples.entry(key) {
             Entry::Occupied(hit) => pose.hierarchy_transforms = Arc::clone(&hit.get().transforms),
@@ -171,6 +207,7 @@ impl FramePoses {
                     _model: Arc::clone(&pose.model),
                     _motion,
                     transforms: Arc::clone(&pose.hierarchy_transforms),
+                    skin: None,
                 });
             }
         }

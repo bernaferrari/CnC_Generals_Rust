@@ -1089,6 +1089,14 @@ impl RenderPipeline {
                                 render_item.apply_house_color_livery(&mesh.name);
                                 render_item.animation_frame = anim_frame;
                                 render_item.animation_binding = animation_binding.clone();
+                                if matches!(render_item.bone_palette_source,
+                                    crate::graphics::render_item::RenderItemBonePaletteSource::HierarchyBindPose)
+                                    && render_item.capture_bone_controls.is_empty()
+                                {
+                                    render_item.admitted_skin = frame_poses.skin(
+                                        &w3d_model, animation_binding.as_ref(), anim_frame,
+                                    );
+                                }
                                 #[cfg(feature = "game_client")]
                                 if let Some(spec) = specialized_draw {
                                     if let Some(uv) = spec.tread_uv_for_mesh(&mesh.name) {

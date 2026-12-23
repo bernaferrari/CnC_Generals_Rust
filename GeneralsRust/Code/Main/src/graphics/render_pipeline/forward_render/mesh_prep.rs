@@ -217,7 +217,9 @@ impl ForwardPass {
         );
         // MeshClass::Render processes skin geometry only for SKIN meshes.
         // A rigid HLOD child already carries its animated pivot in mesh_local_transform.
-        let palette = if requires_exact_palette || has_skin_flag {
+        let palette = if let Some(palette) = &item.admitted_skin {
+            Some(Arc::clone(palette))
+        } else if requires_exact_palette || has_skin_flag {
             match palette_cache {
                 Some(cache) => cache.resolve(item, |model_key| {
                     graphics_system
@@ -253,9 +255,9 @@ impl ForwardPass {
         mesh.set_transform(
             precomputed_world.unwrap_or_else(|| item.world_matrix * item.mesh_local_transform),
         );
-        if !has_skin_flag {
-            mesh.rigid_motion = item.rigid_motion;
-        }
+        // Root translation is rigid even when the child deforms. Direct
+        // and shadow draws still use the fully interpolated CPU transform.
+        mesh.rigid_motion = item.rigid_motion;
         mesh.shadow_length_scale = item.shadow_length_scale;
         mesh.model = Some(mesh_model);
         // FOW was captured on the RenderItem during collection. The draw path

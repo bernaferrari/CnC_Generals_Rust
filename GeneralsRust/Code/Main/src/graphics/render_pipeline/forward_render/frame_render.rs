@@ -175,15 +175,17 @@ impl ForwardPass {
                     }
                     let Some(model) = graphics_system.get_model(&item.model_name) else { continue };
                     let Some(mesh) = model.meshes.get(item.mesh_index) else { continue };
-                    let pose = if mesh.vertex_influences.is_some() {
+                    let pose = if let Some(palette) = &item.admitted_skin {
+                        Some(Arc::clone(palette))
+                    } else if mesh.vertex_influences.is_some() {
                         Self::sample_bone_palette_for_item_with_model_resolver(item, |name| {
                             graphics_system.get_model(name).map(Arc::as_ref)
-                        })
+                        }).map(Arc::new)
                     } else {
                         None
                     };
                     sprite_stack_handled[idx] = sprite_stack.queue_item(
-                        &device, &queue, mesh, item, &mut decode_tex, pose.as_deref(),
+                        &device, &queue, mesh, item, &mut decode_tex, pose.as_deref().map(Vec::as_slice),
                         || sample_resolved_hierarchy_bind_pose_palette(model),
                         || self.field_models.replacement(mesh, item.house_color,
                             model.hierarchy_for_sampled_hlod_or_legacy()),

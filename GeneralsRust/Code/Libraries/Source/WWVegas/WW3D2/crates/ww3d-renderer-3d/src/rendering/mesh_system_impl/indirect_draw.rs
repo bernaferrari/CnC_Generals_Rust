@@ -20,7 +20,7 @@ pub const CULL_SHADER: &str = include_str!("../shader_system/cull_indirect.wgsl"
 pub struct GpuInstanceInput {
     pub world: [[f32; 4]; 4],
     /// col0..3 xyz = normal matrix; col0.w = opacity;
-    /// for skinned instances col3.w is the pose offset relative to the run base.
+    /// col3.xyz carries root motion and col3.w addresses the shared pose table.
     pub normal_and_anim: [[f32; 4]; 4],
     /// Model-space bounding sphere: xyz = center, w = radius (<= 0.0 means always visible).
     pub local_sphere: [f32; 4],
@@ -45,7 +45,8 @@ pub struct CullUniforms {
     pub planes: [[f32; 4]; 6],
     pub instance_count: u32,
     pub frame_lag: f32,
-    pub _pad: [u32; 2],
+    pub palette_base: u32,
+    pub _pad: u32,
     view_projection: [[f32; 4]; 4],
     viewport: [f32; 4],
 }
@@ -112,10 +113,10 @@ pub struct IndirectBatchDraw {
 #[derive(Default)]
 pub struct IndirectFramePlan {
     pub(crate) viewport: [f32; 4],
-    /// Start of the pose tail after reserving all visible spans.
+    /// Space needed by all visible spans before the pose table.
     pub(crate) header_matrices: usize,
     pub inputs: Vec<GpuInstanceInput>,
-    // Exact W3D palettes, shared by equal poses in a run. The compacted
+    // Exact W3D palettes shared across all runs in this scene. The compacted
     // instance headers reference this read-only tail of visible_buffer.
     pub palettes: Vec<glam::Mat4>,
     pub args: Vec<DrawIndexedIndirectArgs>,
@@ -123,6 +124,27 @@ pub struct IndirectFramePlan {
     /// Interpolation lag awaiting the ground pass. Consumed once before
     /// drawing the corresponding batches, even if depth is unavailable.
     pub(crate) after_ground: Option<f32>,
+}
+
+// Keep resident poses in place through casualties and changes in LOD
+// capacity. Use spare header space only within the existing allocation.
+fn pose_base(previous: usize, headers: usize, poses: usize, capacity: usize) -> usize {
+    let last = capacity - poses;
+    if (headers..=last).contains(&previous) {
+        previous
+    } else {
+        headers.next_power_of_two().min(last)
+    }
+}
+
+#[test]
+fn pose_tail_stays_resident_until_growth_would_overlap_it() {
+    let base = pose_base(0, 1050, 256, 4096);
+    assert_eq!(base, 2048);
+    assert_eq!(pose_base(base, 1024, 256, 4096), base);
+    assert_eq!(pose_base(base, 1400, 512, 4096), base);
+    assert_eq!(pose_base(base, 2050, 256, 4096), 3840);
+    assert_eq!(pose_base(base, 1400, 2600, 4096), 1496);
 }
 
 // Compare exact GPU bytes (including packed pose indices). Keep the unused
@@ -384,11 +406,12 @@ impl GpuIndirectDrawSystem {
         ground: Option<&wgpu::Texture>,
     ) {
         let IndirectFramePlan { inputs, args, palettes, .. } = plan;
-        let base = plan.header_matrices;
+        let headers = plan.header_matrices;
         if inputs.is_empty() || args.is_empty() {
             return;
         }
-        self.ensure_capacity(gpu, inputs.len(), args.len(), base + palettes.len());
+        self.ensure_capacity(gpu, inputs.len(), args.len(), headers + palettes.len());
+        let base = pose_base(self.palette_base, headers, palettes.len(), self.visible_capacity_mat4);
         let use_depth = ground.is_some();
         let variant = use_depth as usize;
         if self.groups[variant].is_none() {
@@ -448,7 +471,8 @@ impl GpuIndirectDrawSystem {
             viewport: plan.viewport,
             instance_count: inputs.len() as u32,
             frame_lag,
-            _pad: [0; 2],
+            palette_base: base as u32,
+            _pad: 0,
         };
         queue.write_buffer(
             cull_uniform_buffer.as_ref(),
@@ -746,8 +770,17 @@ mod tests {
         far.world[3][2] = -75.;
         for skin in [&mut posed, &mut hidden, &mut far] {
             skin.batch_meta[2..].copy_from_slice(&[2, 3]);
-            skin.normal_and_anim[3][3] = 12.;
+            skin.normal_and_anim[3][3] = 0.; // first pose in the shared table
         }
+        // The near skin moves from outside into view. The far skin must
+        // select its LOD after motion and keep the same pose and opacity.
+        posed.world[3][0] = 200.;
+        posed.normal_and_anim[3][0] = -200.;
+        posed.batch_meta[2] |= 1;
+        far.world[3][2] = 0.;
+        far.normal_and_anim[3][2] = -150.;
+        far.normal_and_anim[0][3] = 0.75;
+        far.batch_meta[2] |= 1;
         let inputs = vec![moving, input(100.0, 0, 0), posed, hidden, far];
         let args = vec![
             DrawIndexedIndirectArgs {
@@ -851,6 +884,7 @@ mod tests {
         assert_eq!(out_args[2].first_instance, 3);
         let distant = base1 + 2 * 3 * 16;
         assert_eq!(mats[distant + 14], -75.);
-        assert_eq!(mats[distant + 31], 12.);
+        assert_eq!(mats[distant + 19], 0.75);
+        assert_eq!(&mats[distant + 28..distant + 32], &[0., 0., 0., 12.]);
     }
 }
