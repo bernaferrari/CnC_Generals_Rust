@@ -327,7 +327,7 @@ impl GameLogic {
         &mut self,
         center: Vec3,
         reach: f32,
-        trees: &mut game_client::terrain::W3DTreeBuffer,
+        trees: &mut game_client::terrain::TreeStand,
         load_at: impl Fn(&Self, Vec3, &generals_sim::material::PhysicalProfile, f32) -> Option<f32>,
     ) {
         let swap = |p: Vec3| Vec3::new(p.x, p.z, p.y);

@@ -428,13 +428,13 @@ pub(in crate::cnc_game_engine) enum RecordedTerrainOp {
 #[cfg(feature = "game_client")]
 #[derive(Default)]
 pub(in crate::cnc_game_engine) struct RecordedTerrainEffects<'a> {
-    pub(crate) trees: Option<&'a mut game_client::terrain::W3DTreeBuffer>,
+    pub(crate) trees: Option<&'a mut game_client::terrain::TreeStand>,
     pub(crate) ops: Vec<RecordedTerrainOp>,
 }
 
 #[cfg(feature = "game_client")]
 impl NativeTerrainEffects for RecordedTerrainEffects<'_> {
-    fn simulation_trees(&mut self) -> Option<&mut game_client::terrain::W3DTreeBuffer> {
+    fn simulation_trees(&mut self) -> Option<&mut game_client::terrain::TreeStand> {
         self.trees.as_deref_mut()
     }
 
@@ -753,7 +753,7 @@ impl ScriptUiEffects for RecordedUiEffects {
 #[cfg(all(test, feature = "game_client"))]
 #[test]
 fn worker_terrain_borrows_live_trees_and_defers_render_writes_in_order() {
-    let mut trees = game_client::terrain::W3DTreeBuffer::default();
+    let mut trees = game_client::terrain::TreeStand::default();
     let source = std::ptr::from_ref(&trees);
     let mut recorder = RecordedTerrainEffects { trees: Some(&mut trees), ops: Vec::new() };
     assert_eq!(source, std::ptr::from_ref(recorder.simulation_trees().unwrap()));

@@ -1,4 +1,14 @@
-impl W3DTreeBuffer {
+impl TreeEntry {
+    /// One dirty index per tree until the renderer consumes the latest pose.
+    fn mark_pose(&mut self, index: usize, pending: &mut Vec<usize>) {
+        if !self.pose_pending {
+            self.pose_pending = true;
+            pending.push(index);
+        }
+    }
+}
+
+impl TreeStand {
     pub fn apply_toppling_force(
         &mut self,
         drawable_id: u32,
@@ -16,9 +26,10 @@ impl W3DTreeBuffer {
         self.apply_toppling_force_by_index(index, topple_direction, topple_speed, options)
     }
 
-    /// Enhanced gameplay owns the fall clock, even off camera. Only emit
-    /// the first downward sweep. The saved options word keeps bounces inert.
-    pub fn step_falling_trees(
+    /// Advance the stand once per completed Enhanced tick, even off camera.
+    /// Only the first downward sweep strikes other bodies. Saved options
+    /// keep a bounce from striking them again.
+    pub fn step_motion(
         &mut self,
         frame: u32,
         mut sweep: impl FnMut(&TreeEntry) -> Option<f32>,
@@ -58,7 +69,7 @@ impl W3DTreeBuffer {
                         pre_rotate_topple_matrix(tree, delta, true);
                         tree.angular_accumulation = angle;
                         self.any_push_changed = true;
-                        self.pending_landings.push(index);
+                        tree.mark_pose(index, &mut self.pending_poses);
                     }
                     tree.options |= TREE_BRACED;
                     tree.angular_velocity = 0.;
@@ -71,12 +82,80 @@ impl W3DTreeBuffer {
             }
             self.any_push_changed = true;
             self.update_toppling_tree(index, TreeShroudStatus::Clear);
-            if self.trees[index].topple_state == W3DToppleState::Down {
-                self.pending_landings.push(index);
+            if self.trees[index].topple_state == W3DToppleState::Down || self.trees[index].visible {
+                self.trees[index].mark_pose(index, &mut self.pending_poses);
             }
             self.trees[index].topple_state == W3DToppleState::Falling
         });
         self.active_falls = active;
+
+        // Recover bent branches and settle fallen trunks even if no display
+        // frame will see this tick. Never step a hinge a second time.
+        let mut next = 0;
+        while let Some(&index) = self.motion_trees.range(next..).next() {
+            next = index + 1;
+            if self.settle(index, 0) {
+                self.any_push_changed = true;
+                if self.trees[index].visible && self.trees[index].buffer_ndx >= 0 {
+                    self.trees[index].mark_pose(index, &mut self.pending_poses);
+                }
+            }
+        }
+    }
+
+    /// One step shared by the logic clock and standalone/Classic draws.
+    /// Return whether the renderer needs new vertices for this entry.
+    fn settle(&mut self, index: usize, remaining_passes: u32) -> bool {
+        let tree = &mut self.trees[index];
+        if tree.tree_type < 0 {
+            self.motion_trees.remove(&index);
+            return false;
+        }
+        let data = &self.tree_types[tree.tree_type as usize].data;
+        match tree.topple_state {
+            W3DToppleState::Falling | W3DToppleState::Fogged => return false,
+            W3DToppleState::Down => {
+                let enhanced = self.simulation_frame.is_some() || self.last_motion_frame.is_some();
+                if !data.kill_when_toppled
+                    || (enhanced && tree.foliage.charred > generals_sim::environment::landscape::MAX_SINGE)
+                {
+                    self.motion_trees.remove(&index);
+                    return false;
+                }
+                if enhanced && tree.sink_frames_left > data.sink_frames {
+                    tree.sink_frames_left -= 1;
+                    return tree.sink_frames_left < data.sink_frames.saturating_add(remaining_passes);
+                }
+                self.casters.pose_changed(tree.visible);
+                if tree.sink_frames_left == 0 {
+                    self.motion_trees.remove(&index);
+                    tree.tree_type = DELETED_TREE_TYPE;
+                    self.anything_changed = true;
+                    if enhanced {
+                        return true;
+                    }
+                }
+                tree.sink_frames_left = tree.sink_frames_left.wrapping_sub(1);
+                tree.location.z -= data.sink_distance / data.sink_frames.max(1) as f32;
+                set_matrix_translation(tree);
+            }
+            W3DToppleState::Upright | W3DToppleState::Shrouded => {
+                if tree.push_aside_delta == 0. {
+                    self.motion_trees.remove(&index);
+                    return false;
+                }
+                tree.push_aside += tree.push_aside_delta;
+                if tree.push_aside >= 1. {
+                    let min_frames = if tree.push_aside_source == u32::MAX { 6 } else { 1 };
+                    tree.push_aside_delta = -1. / data.frames_to_move_inward.max(min_frames) as f32;
+                } else if tree.push_aside <= 0. {
+                    self.motion_trees.remove(&index);
+                    tree.push_aside_delta = 0.;
+                    tree.push_aside = 0.;
+                }
+            }
+        }
+        true
     }
 
     pub fn update_toppling_tree(&mut self, index: usize, shroud: TreeShroudStatus) {
@@ -96,9 +175,7 @@ impl W3DTreeBuffer {
             return None;
         }
 
-        let data = self.tree_types[self.trees[index].tree_type as usize]
-            .data
-            .clone();
+        let data = &self.tree_types[self.trees[index].tree_type as usize].data;
         self.casters.pose_changed(self.trees[index].visible);
         if shroud == TreeShroudStatus::Fogged {
             self.trees[index].topple_state = W3DToppleState::Fogged;
@@ -164,7 +241,7 @@ impl W3DTreeBuffer {
             } else if self.trees[index].angular_velocity.abs() >= VELOCITY_BOUNCE_SOUND_LIMIT
                 && self.trees[index].options & W3D_TOPPLE_OPTIONS_NO_FX == 0
             {
-                if let Some(fx_name) = data.bounce_fx {
+                if let Some(fx_name) = data.bounce_fx.clone() {
                     let position = self.trees[index].matrix.transform_point3(Vec3::new(
                         0.0,
                         0.0,
@@ -182,28 +259,32 @@ impl W3DTreeBuffer {
         }
         None
     }
+}
 
+impl W3DTreeBuffer {
     /// Match the logic clock in enhanced views. Bound catch-up after discontinuities.
     /// A repeat still needs a valid draw receipt, but must not advance a fall twice.
     pub(super) fn begin_timed_cpu_draw(&mut self, frame: u32, pause: bool) -> TreeCpuDrawCursor {
-        if self.last_motion_frame.is_none() && !self.cpu_vertices.is_empty() {
-            self.anything_changed = true;
+        if self.stand.last_motion_frame.is_none() && !self.cpu_vertices.is_empty() {
+            self.stand.anything_changed = true;
         }
-        let elapsed = self.last_motion_frame.replace(frame)
+        let elapsed = self.stand.last_motion_frame.replace(frame)
             .and_then(|old| frame.checked_sub(old)).unwrap_or(1).min(generals_sim::time::LOGIC_HZ);
         self.begin_motion_passes(if pause { 0 } else { elapsed })
     }
 
     pub fn begin_cpu_draw(&mut self, pause: bool) -> TreeCpuDrawCursor {
-        if self.last_motion_frame.take().is_some() && !self.cpu_vertices.is_empty() {
-            self.anything_changed = true;
+        if self.stand.last_motion_frame.take().is_some() && !self.cpu_vertices.is_empty() {
+            self.stand.anything_changed = true;
         }
-        self.simulation_frame = None;
         self.begin_motion_passes(u32::from(!pause))
     }
 
     fn begin_motion_passes(&mut self, passes: u32) -> TreeCpuDrawCursor {
-        let pause = passes == 0;
+        // The surface-detail option controls presentation only. A live
+        // simulation remains the sole time source at every graphics setting.
+        let simulated = self.stand.simulation_frame.is_some();
+        let pause = simulated || passes == 0;
         self.is_terrain_pass = false;
         self.cpu_draw_generation = self.cpu_draw_generation.wrapping_add(1);
         // A fresh cursor supersedes any abandoned callback walk; keep the
@@ -211,13 +292,12 @@ impl W3DTreeBuffer {
         self.pending_vertex_update_trees.clear();
         // A repeated draw can observe a newly installed pose, but it never
         // needs to stream an entire forest because one branch moved.
-        if pause && self.any_push_changed {
-            self.pending_vertex_update_trees.extend(self.motion_trees.iter().copied().filter(|&i| {
-                let tree = &self.trees[i];
+        if pause && !simulated && self.stand.any_push_changed {
+            self.pending_vertex_update_trees.extend(self.stand.motion_trees.iter().copied().filter(|&i| {
+                let tree = &self.stand.trees[i];
                 tree.tree_type >= 0 && tree.visible && tree.buffer_ndx >= 0
             }));
         }
-        self.pending_vertex_update_trees.append(&mut self.pending_landings);
         TreeCpuDrawCursor {
             next: 0,
             remaining_passes: passes.saturating_sub(1),
@@ -298,7 +378,7 @@ impl W3DTreeBuffer {
         }
         loop {
             // Resume in admission order even if a callback started a new fall.
-            let Some(index) = self.motion_trees.range(cursor.next..).next().copied() else {
+            let Some(index) = self.stand.motion_trees.range(cursor.next..).next().copied() else {
                 if cursor.remaining_passes == 0 {
                     break;
                 }
@@ -308,99 +388,22 @@ impl W3DTreeBuffer {
                 continue;
             };
             cursor.next = index + 1;
-            let tree = &self.trees[index];
-            let tree_type = tree.tree_type;
-            if tree_type < 0 || (tree.topple_state == W3DToppleState::Upright && tree.push_aside_delta == 0.) {
-                self.motion_trees.remove(&index);
+            let tree = &self.stand.trees[index];
+            let falling = tree.tree_type >= 0
+                && matches!(tree.topple_state, W3DToppleState::Falling | W3DToppleState::Fogged);
+            let visible = tree.visible && tree.buffer_ndx >= 0;
+            if !falling && !self.stand.settle(index, cursor.remaining_passes) {
                 continue;
             }
-            // A fallen trunk at rest has no new vertices to upload. On a
-            // catch-up draw include it if sinking starts within this batch.
-            let enhanced = self.simulation_frame.is_some() || self.last_motion_frame.is_some();
-            if self.trees[index].topple_state == W3DToppleState::Down {
-                let data = &self.tree_types[tree_type as usize].data;
-                // A burned log is a lasting scar. Keep the existing slot and
-                // remove it from the motion queue once it comes to rest.
-                if !data.kill_when_toppled
-                    || (enhanced
-                        && tree.foliage.charred > generals_sim::environment::landscape::MAX_SINGE)
-                {
-                    self.motion_trees.remove(&index);
-                    continue;
-                }
-                if enhanced
-                    && self.trees[index].sink_frames_left
-                        > data.sink_frames.saturating_add(cursor.remaining_passes)
-                {
-                    self.trees[index].sink_frames_left -= 1;
-                    continue;
-                }
+            self.stand.any_push_changed = true;
+            if cursor.first_pass && visible {
+                self.queue_tree_vertex_update(index);
             }
-            if self.simulation_frame.is_some()
-                && self.trees[index].topple_state == W3DToppleState::Falling
-                && self.trees[index].options & TREE_BRACED != 0
-            {
-                continue;
-            }
-            let tree_is_vertex_moving = self.trees[index].topple_state != W3DToppleState::Upright
-                || self.trees[index].push_aside_delta != 0.0;
-            if tree_is_vertex_moving {
-                self.any_push_changed = true;
-                if cursor.first_pass && self.trees[index].visible && self.trees[index].buffer_ndx >= 0 {
-                    self.queue_tree_vertex_update(index);
+            if falling {
+                let status = shroud(&self.stand.trees[index])?;
+                if let Some(event) = self.stand.prepare_toppling_tree(index, status) {
+                    return Ok(Some(event));
                 }
-            }
-            match self.trees[index].topple_state {
-                W3DToppleState::Falling | W3DToppleState::Fogged => {
-                    if self.simulation_frame.is_some() {
-                        continue;
-                    }
-                    let status = shroud(&self.trees[index])?;
-                    if let Some(event) = self.prepare_toppling_tree(index, status) {
-                        return Ok(Some(event));
-                    }
-                }
-                W3DToppleState::Down => {
-                    let data = &self.tree_types[tree_type as usize].data;
-                    if data.kill_when_toppled {
-                        self.casters.pose_changed(self.trees[index].visible);
-                        if self.trees[index].sink_frames_left == 0 {
-                            self.motion_trees.remove(&index);
-                            self.trees[index].tree_type = DELETED_TREE_TYPE;
-                            self.anything_changed = true;
-                            if enhanced {
-                                continue;
-                            }
-                        }
-                        if enhanced && self.trees[index].sink_frames_left > data.sink_frames {
-                            self.trees[index].sink_frames_left -= 1;
-                            continue;
-                        }
-                        self.trees[index].sink_frames_left =
-                            self.trees[index].sink_frames_left.wrapping_sub(1);
-                        self.trees[index].location.z -=
-                            data.sink_distance / data.sink_frames.max(1) as f32;
-                        set_matrix_translation(&mut self.trees[index]);
-                    }
-                }
-                _ if self.trees[index].push_aside_delta != 0.0 => {
-                    self.trees[index].push_aside += self.trees[index].push_aside_delta;
-                    let data = &self.tree_types[tree_type as usize].data;
-                    if self.trees[index].push_aside >= 1.0 {
-                        let min_frames = if self.trees[index].push_aside_source == u32::MAX {
-                            6
-                        } else {
-                            1
-                        };
-                        self.trees[index].push_aside_delta =
-                            -1.0 / data.frames_to_move_inward.max(min_frames) as f32;
-                    } else if self.trees[index].push_aside <= 0.0 {
-                        self.motion_trees.remove(&index);
-                        self.trees[index].push_aside_delta = 0.0;
-                        self.trees[index].push_aside = 0.0;
-                    }
-                }
-                _ => {}
             }
         }
         cursor.complete = true;
@@ -409,7 +412,7 @@ impl W3DTreeBuffer {
     pub fn tick_cpu(&mut self, pause: bool, shroud: impl Fn(&TreeEntry) -> TreeShroudStatus) {
         let mut cursor = self.begin_cpu_draw(pause);
         while let Some(event) = self.advance_cpu_draw(&mut cursor, &shroud) {
-            self.pending_fx_events.push(event);
+            self.stand.pending_fx_events.push(event);
         }
     }
 
@@ -425,7 +428,7 @@ impl W3DTreeBuffer {
         }
 
         let delta = info.randomness * 0.5;
-        for tree in &mut self.trees {
+        for tree in &mut self.stand.trees {
             tree.sway_type = 1 + rng.int_range(0, MAX_SWAY_TYPES as i32 - 1);
         }
         for i in 0..MAX_SWAY_TYPES {
@@ -488,11 +491,11 @@ impl W3DTreeBuffer {
     }
 
     pub fn save_records(&self) -> Vec<TreeSaveRecord> {
-        self.trees
+        self.stand.trees
             .iter()
             .map(|tree| {
                 let (model_name, model_texture) = if tree.tree_type != DELETED_TREE_TYPE {
-                    let tree_type = &self.tree_types[tree.tree_type as usize];
+                    let tree_type = &self.stand.tree_types[tree.tree_type as usize];
                     (
                         tree_type.data.model_name.clone(),
                         tree_type.data.texture_name.clone(),
@@ -530,25 +533,25 @@ impl W3DTreeBuffer {
     pub fn load_records_with_rng(&mut self, records: &[TreeSaveRecord], rng: &mut impl TreeRandom) {
         self.do_full_update();
         self.cpu_draw_generation = self.cpu_draw_generation.wrapping_add(1);
-        self.last_motion_frame = None;
-        self.simulation_frame = None;
-        self.active_falls.clear();
-        self.heated_trees.clear();
-        self.max_crown = 0.;
-        self.pending_landings.clear();
-        self.casters.changed();
-        self.motion_trees.clear();
+        self.stand.last_motion_frame = None;
+        self.stand.simulation_frame = None;
+        self.stand.active_falls.clear();
+        self.stand.heated_trees.clear();
+        self.stand.max_crown = 0.;
+        self.discard_pending_vertex_updates();
+        self.stand.casters.changed();
+        self.stand.motion_trees.clear();
         self.visible_trees.get_or_insert_with(Vec::new).clear();
-        self.trees.clear();
-        self.area_partition.fill(END_OF_PARTITION);
+        self.stand.trees.clear();
+        self.stand.area_partition.fill(END_OF_PARTITION);
         self.cur_num_tree_vertices = [0; MAX_BUFFERS];
         self.cur_num_tree_indices = [0; MAX_BUFFERS];
 
         for record in records {
-            if !self.initialized || self.trees.len() >= MAX_TREES {
+            if !self.initialized || self.stand.trees.len() >= MAX_TREES {
                 break;
             }
-            let Some(tree_type) = self.tree_types.iter().position(|existing| {
+            let Some(tree_type) = self.stand.tree_types.iter().position(|existing| {
                 existing
                     .data
                     .model_name
@@ -573,25 +576,25 @@ impl W3DTreeBuffer {
             ) else {
                 continue;
             };
-            let tree = &mut self.trees[index];
+            let tree = &mut self.stand.trees[index];
             tree.angular_acceleration = record.angular_acceleration;
             tree.angular_velocity = record.angular_velocity;
             tree.topple_direction = record.topple_direction;
             tree.topple_state = record.topple_state;
             if tree.topple_state != W3DToppleState::Upright {
-                self.motion_trees.insert(index);
+                self.stand.motion_trees.insert(index);
             }
             tree.options = record.options;
             tree.matrix = record.matrix;
             if matches!(tree.topple_state, W3DToppleState::Falling | W3DToppleState::Fogged) {
-                self.active_falls.push(index);
+                self.stand.active_falls.push(index);
             }
             tree.sink_frames_left = record.sink_frames_left;
             tree.foliage = record.foliage;
             if tree.foliage.heat > 0. {
-                self.heated_trees.insert(index);
+                self.stand.heated_trees.insert(index);
             }
         }
-        self.anything_changed = true;
+        self.stand.anything_changed = true;
     }
 }

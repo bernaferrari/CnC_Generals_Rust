@@ -300,7 +300,7 @@ impl GameLogic {
     /// Heat is exchanged every third tick. The hinge moves every tick.
     /// Follow only the trees that actually released fuel on the last exchange.
     #[cfg(feature = "game_client")]
-    fn follow_burning_crowns(&mut self, trees: &game_client::terrain::W3DTreeBuffer) {
+    fn follow_burning_crowns(&mut self, trees: &game_client::terrain::TreeStand) {
         self.surface_work.burning_crowns.retain_mut(|(index, fire)| {
             let Some((center, axis)) = trees.crown_fire_pose(*index) else { return false; };
             fire.at = swap(center);
@@ -310,7 +310,7 @@ impl GameLogic {
     }
 
     #[cfg(feature = "game_client")]
-    fn heat_canopies(&mut self, trees: &mut game_client::terrain::W3DTreeBuffer) {
+    fn heat_canopies(&mut self, trees: &mut game_client::terrain::TreeStand) {
         use generals_sim::environment::landscape::{AttachedFire, Deposit, SPAN, heat_foliage};
         use glam::Vec3Swizzles;
         let mut fires = std::mem::take(&mut self.surface_work.burning_crowns);
@@ -384,7 +384,7 @@ impl GameLogic {
             if self.frame.is_multiple_of(3) {
                 self.heat_canopies(terrain);
             }
-            terrain.step_falling_trees(self.frame, |tree| {
+            terrain.step_motion(self.frame, |tree| {
                     Sweep {
                         source: None,
                         root: swap(tree.location),
@@ -677,7 +677,7 @@ mod tests {
             ceiling: None,
         });
         w.frame = 3;
-        w.heat_canopies(&mut trees);
+        w.heat_canopies(&mut trees.stand);
         let exposed = trees.trees()[0].foliage;
         assert!(exposed.burning && exposed.charred > 0.);
         assert!(exposed.scorch_from.x < -0.95);
@@ -689,11 +689,11 @@ mod tests {
         assert_eq!(w.burning_crowns().len(), 1);
         let start = w.burning_crowns().next().unwrap().at;
         assert!(w.landscape.ground.sample(start.xz()).embers > 0.);
-        assert!(trees.apply_toppling_force(100, Vec3::X, 1., 0));
+        assert!(trees.stand.apply_toppling_force(100, Vec3::X, 1., 0));
         let initial = w.burning_crowns().next().unwrap();
         for tick in 4..=35 {
-            trees.step_falling_trees(tick, |_| None);
-            w.follow_burning_crowns(&trees);
+            trees.stand.step_motion(tick, |_| None);
+            w.follow_burning_crowns(&trees.stand);
             let fire = w.burning_crowns().next().unwrap();
             assert_eq!(fire.radius, initial.radius, "motion alone cannot consume leaves");
             assert_eq!(fire.intensity, initial.intensity);
@@ -703,14 +703,14 @@ mod tests {
             assert!((fire.at - fire.axis).distance(initial.at - initial.axis) < 0.001);
         }
         w.atmosphere = Default::default();
-        w.heat_canopies(&mut trees);
+        w.heat_canopies(&mut trees.stand);
         let landed = w.burning_crowns().next().unwrap().at;
         assert!(landed.x > start.x + 6. && landed.y < start.y - 5.);
         let records = trees.save_records();
         trees.load_records(&records);
         assert_eq!(trees.trees()[0].foliage, records[0].foliage);
         w.landscape.ground.wet(landed.xz(), 2.);
-        w.heat_canopies(&mut trees);
+        w.heat_canopies(&mut trees.stand);
         assert!(!trees.trees()[0].foliage.burning);
         assert_eq!(trees.trees()[0].foliage.charred, records[0].foliage.charred);
         assert_eq!(w.burning_crowns().len(), 0);
@@ -750,6 +750,8 @@ mod tests {
                 .unwrap();
         }
         w.atmosphere.release_pressure(CENTER, 0, 28., 32., false);
+        let mut peak_bend = 0.0_f32;
+        let mut saw_outward_motion = false;
         for tick in 1..=7 {
             w.frame = tick;
             w.advance_atmosphere(tick, 0.);
@@ -765,13 +767,21 @@ mod tests {
             if tick < 3 {
                 assert_eq!(trees[0].topple_state, W3DToppleState::Upright);
             }
+            // No draws occur here. The sheltered pine bends away from the
+            // front and starts to recover while the exposed one keeps falling.
+            if trees[1].push_aside_delta > 0. {
+                assert!(trees[1].push_aside_cos < 0.);
+                saw_outward_motion = true;
+            }
+            peak_bend = peak_bend.max(trees[1].push_aside);
             assert_eq!(trees[1].topple_state, W3DToppleState::Upright);
             assert_eq!(trees[2].topple_state, W3DToppleState::Upright);
         }
         let trees = visual.tree_buffer_mut().trees();
         assert_eq!(trees[0].topple_state, W3DToppleState::Falling);
         assert!(trees[0].topple_direction.x > 0.99);
-        assert!(trees[1].push_aside_cos < 0. && trees[1].push_aside_delta > 0.);
+        assert!(saw_outward_motion && peak_bend > 0.);
+        assert!(trees[1].push_aside_delta < 0. && trees[1].push_aside < peak_bend);
         assert_eq!(trees[2].push_aside_delta, 0.);
         assert!(
             w.objects[&open]
@@ -828,11 +838,7 @@ mod tests {
                 },
             )
             .unwrap();
-            let trees = visual.tree_buffer_mut();
-            if tick < 24 {
-                trees.tick_cpu(false, |_| game_client::terrain::TreeShroudStatus::Clear);
-            }
-            bent |= trees.trees()[0].push_aside > 0.;
+            bent |= visual.tree_buffer_mut().trees()[0].push_aside > 0.;
         }
         let brush = &visual.tree_buffer_mut().trees()[0];
         assert_eq!(brush.topple_state, W3DToppleState::Down);
@@ -900,7 +906,7 @@ mod tests {
                 )
                 .unwrap();
         }
-        assert!(trees.apply_toppling_force(1, Vec3::Y, 0.8, 0));
+        assert!(trees.stand.apply_toppling_force(1, Vec3::Y, 0.8, 0));
         for tick in 0..100 {
             if tick == 30 {
                 let pine = &visual.tree_buffer_mut().trees()[0];

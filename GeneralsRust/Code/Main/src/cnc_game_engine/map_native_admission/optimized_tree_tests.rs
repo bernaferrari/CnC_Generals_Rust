@@ -111,7 +111,7 @@ fn admit_tree_map(
     assert_eq!(trees.tree_types().len(), expected_tree_count);
     let record = trees.save_records().pop();
     if use_trees {
-        assert!(trees.tree_types()[0].mesh.is_some(), "mounted W3D model");
+        assert!(trees.tree_type_mesh(0).is_some(), "mounted W3D model");
         assert_eq!(trees.trees()[0].sway_type, expected_sway.unwrap());
         let record = record.as_ref().unwrap();
         assert_eq!(record.model_name, MODEL);
@@ -197,7 +197,7 @@ fn mounted_optimized_map_tree_retires_its_drawable_on_fresh_and_saved_foundation
             use crate::save_load::{GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo};
             let source_visual = fresh.visual.as_mut().unwrap();
             let source_trees = source_visual.tree_buffer_mut();
-            assert!(source_trees.apply_toppling_force(
+            assert!(source_trees.stand.apply_toppling_force(
                 fresh_record.drawable_id,
                 glam::Vec3::X,
                 0.2,

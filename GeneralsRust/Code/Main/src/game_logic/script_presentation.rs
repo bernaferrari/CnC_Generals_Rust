@@ -680,8 +680,8 @@ pub(crate) trait NativeTerrainEffects {
     /// The tree state participates in contacts even when the GPU terrain
     /// stays on the rendering thread.
     #[cfg(feature = "game_client")]
-    fn simulation_trees(&mut self) -> Option<&mut game_client::terrain::W3DTreeBuffer> {
-        self.track_terrain().map(|terrain| terrain.tree_buffer_mut())
+    fn simulation_trees(&mut self) -> Option<&mut game_client::terrain::TreeStand> {
+        self.track_terrain().map(|terrain| &mut terrain.tree_buffer_mut().stand)
     }
 
     /// Test/standalone effect recorders may intentionally omit tree simulation.

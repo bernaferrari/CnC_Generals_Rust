@@ -175,11 +175,16 @@ pub struct TreeTypeInfo {
     pub offset: Vec3,
     pub shadow_size: f32,
     pub do_shadow: bool,
-    pub mesh: Option<TreeTypeMesh>,
+}
+
+/// Detailed and authored meshes stay resident with the renderer.
+#[derive(Debug, Clone, Default)]
+struct TreeGeometry {
+    mesh: Option<TreeTypeMesh>,
     crown: Option<crown::Crown>,
 }
 
-impl TreeTypeInfo {
+impl TreeGeometry {
     fn install_mesh(&mut self, mesh: TreeTypeMesh) {
         self.crown = crown::Crown::build(&mesh);
         self.mesh = Some(mesh);
@@ -191,7 +196,9 @@ impl TreeTypeInfo {
         }
         Some((self.mesh.as_ref()?, &[]))
     }
+}
 
+impl TreeTypeInfo {
     fn from_module(data: TreeModuleData, bounds: TreeSphere) -> Self {
         Self {
             shadow_size: bounds.radius * 2.0,
@@ -204,8 +211,6 @@ impl TreeTypeInfo {
             tile_width: 0,
             half_tile: false,
             offset: Vec3::ZERO,
-            mesh: None,
-            crown: None,
         }
     }
 }
@@ -245,6 +250,7 @@ pub struct TreeEntry {
     pub first_index: i32,
     pub buffer_ndx: i32,
     detailed: bool,
+    pose_pending: bool,
     pub angular_velocity: f32,
     pub angular_acceleration: f32,
     pub topple_direction: Vec3,
@@ -285,6 +291,7 @@ impl Default for TreeEntry {
             first_index: 0,
             buffer_ndx: -1,
             detailed: false,
+            pose_pending: false,
             angular_velocity: 0.0,
             angular_acceleration: 0.0,
             topple_direction: Vec3::ZERO,
@@ -485,14 +492,32 @@ impl CasterRevision {
     }
 }
 
+/// Per-world tree contacts, spatial partition and motion. Only this state
+/// enters a simulation job. Stable admission indices identify the render
+/// geometry and dirty poses across the handoff.
 #[derive(Debug, Clone)]
-pub struct W3DTreeBuffer {
+pub struct TreeStand {
     area_partition: Vec<i16>,
     bounds: TreeRegion2D,
     trees: Vec<TreeEntry>,
     tree_types: Vec<TreeTypeInfo>,
     anything_changed: bool,
     any_push_changed: bool,
+    last_motion_frame: Option<u32>,
+    simulation_frame: Option<u32>,
+    casters: CasterRevision,
+    motion_trees: std::collections::BTreeSet<usize>,
+    active_falls: Vec<usize>,
+    heated_trees: std::collections::BTreeSet<usize>,
+    max_crown: f32,
+    pending_poses: Vec<usize>,
+    pending_fx_events: Vec<TreeFxEvent>,
+}
+
+#[derive(Debug, Clone)]
+pub struct W3DTreeBuffer {
+    pub stand: TreeStand,
+    geometry: Vec<TreeGeometry>,
     pending_vertex_update_trees: Vec<usize>,
     update_all_keys: bool,
     initialized: bool,
@@ -504,21 +529,9 @@ pub struct W3DTreeBuffer {
     sway_offsets: [Vec3; NUM_SWAY_ENTRIES],
     cur_sway_version: i32,
     last_sway_frame: Option<u32>,
-    last_motion_frame: Option<u32>,
-    simulation_frame: Option<u32>,
-    // Stable admission indices. A camera cut changes only the visible list.
-    // Motion continues offscreen and can resume across authored FX callbacks.
     visible_trees: Option<Vec<usize>>,
     // Outer None means the visible roots have changed since sampling.
     sampled_relief: Option<(Option<std::sync::Arc<()>>, u64)>,
-    // Changes to visible membership, root or trunk pose affect projected
-    // shadows. Shader sway and camera direction alone do not.
-    casters: CasterRevision,
-    motion_trees: std::collections::BTreeSet<usize>,
-    active_falls: Vec<usize>,
-    heated_trees: std::collections::BTreeSet<usize>,
-    max_crown: f32,
-    pending_landings: Vec<usize>,
     cur_sway_offset: [f32; MAX_SWAY_TYPES],
     cur_sway_step: [f32; MAX_SWAY_TYPES],
     cur_sway_factor: [f32; MAX_SWAY_TYPES],
@@ -532,7 +545,6 @@ pub struct W3DTreeBuffer {
     source_tiles: Vec<Vec<u8>>,
     atlas_mips: Vec<Vec<u8>>,
     atlas_lod: i32,
-    pending_fx_events: Vec<TreeFxEvent>,
     cpu_draw_generation: u64,
     birth: TreeBufferBirth,
 }

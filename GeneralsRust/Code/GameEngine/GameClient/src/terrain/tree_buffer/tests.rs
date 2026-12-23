@@ -66,20 +66,20 @@ mod tests {
     #[test]
     fn subcritical_blast_strips_only_the_exposed_branches_once() {
         let mut b = layered_tree();
-        let root = b.trees[0].location;
+        let root = b.stand.trees[0].location;
         let hit = |b: &mut W3DTreeBuffer| {
-            b.apply_crown_load(root, 12., |_, _, _| CrownLoad::from_pressure(Vec3::X, 0.84))
+            b.stand.apply_crown_load(root, 12., |_, _, _| CrownLoad::from_pressure(Vec3::X, 0.84))
         };
         let debris = hit(&mut b);
         assert_eq!(debris.len(), 1);
         assert!(debris[0].0.x < root.x && debris[0].1.x > 0.);
         assert!(hit(&mut b).is_empty());
-        let tree = &mut b.trees[0];
+        let tree = &mut b.stand.trees[0];
         assert_eq!(tree.topple_state, W3DToppleState::Upright);
         assert!(tree.foliage.stripped.x < -0.4);
         tree.foliage.scorch_from = -Vec2::X;
         tree.foliage.charred = 0.4;
-        let pose = |x| posed_branch(tree, &b.tree_types[0], [x, 0., 10.], 1., Vec2::ZERO, true);
+        let pose = |x| posed_branch(tree, &b.stand.tree_types[0], [x, 0., 10.], 1., Vec2::ZERO, true);
         let (hot, _, burnt) = pose(-6.);
         let (cool, _, green) = pose(6.);
         assert!(burnt > 0.35 && green < 0.05);
@@ -107,7 +107,7 @@ mod tests {
             (0.86, 1.),
             (std::f32::consts::FRAC_PI_2, 1.),
         ] {
-            let tree = &mut b.trees[0];
+            let tree = &mut b.stand.trees[0];
             tree.foliage.charred = charred;
             if angle > 0. {
                 tree.topple_state = W3DToppleState::Down;
@@ -151,13 +151,13 @@ mod tests {
         b.begin_timed_cpu_draw(1, false);
         b.load_trees_in_vertex_and_index_buffers(&[]);
         for burning in [true, false] {
-            b.exchange_foliage_heat(std::iter::once((Vec2::splat(20.), 5.)), |_, _, _, _, f| {
+            b.stand.exchange_foliage_heat(std::iter::once((Vec2::splat(20.), 5.)), |_, _, _, _, f| {
                 f.heat = if burning { 1. } else { 0. };
                 f.charred = 0.75;
                 f.burning = burning;
             });
-            assert_eq!(b.pending_landings, [0]);
-            b.pending_vertex_update_trees.append(&mut b.pending_landings);
+            assert_eq!(b.stand.pending_poses, [0]);
+            b.begin_timed_cpu_draw(1, false);
             let updates = b.update_moving_tree_vertex_ranges();
             let bark = updates[0].dynamic_vertices[0].scorch;
             assert_eq!(bark.abs(), 0.75);
@@ -169,12 +169,12 @@ mod tests {
     fn dense_crowns_preserve_every_admitted_tree_and_its_update_range() {
         let mut b = layered_tree();
         let count = (MAX_TREE_VERTEX - 3) / 17 - 3;
-        b.trees.resize(count, b.trees[0].clone());
+        b.stand.trees.resize(count, b.stand.trees[0].clone());
         b.cull_trees(Vec3::Z, |_| true);
         b.begin_timed_cpu_draw(1, false);
         b.load_trees_in_vertex_and_index_buffers(&[]);
-        assert!(b.trees[0].detailed && !b.trees[count - 1].detailed);
-        assert!(b.trees.iter().all(|t| t.buffer_ndx == 0));
+        assert!(b.stand.trees[0].detailed && !b.stand.trees[count - 1].detailed);
+        assert!(b.stand.trees.iter().all(|t| t.buffer_ndx == 0));
         assert!(b.cpu_vertices.len() < MAX_TREE_VERTEX);
         assert!(b.cpu_indices.len() < MAX_TREE_INDEX);
         b.pending_vertex_update_trees.extend([0, count - 1]);
@@ -263,7 +263,7 @@ mod tests {
             .expect("admit authored tree mesh");
         assert_eq!(index, 0);
         assert_eq!(
-            buffer.tree_types[0].bounds,
+            buffer.stand.tree_types[0].bounds,
             TreeSphere {
                 center: Vec3::new(9.0, -2.5, 4.0),
                 radius: 2.5,
@@ -304,11 +304,11 @@ mod tests {
         }
         buffer.observe_native_view(Mat4::IDENTITY, Mat4::IDENTITY, false);
         buffer.cull_pending_native_view();
-        assert!(!buffer.trees[0].visible);
+        assert!(!buffer.stand.trees[0].visible);
         buffer.observe_native_view(Mat4::IDENTITY, Mat4::IDENTITY, true);
         buffer.cull_pending_native_view();
-        assert!(buffer.trees[0].visible);
-        assert!(!buffer.trees[1].visible);
+        assert!(buffer.stand.trees[0].visible);
+        assert!(!buffer.stand.trees[1].visible);
     }
 
     #[test]
@@ -327,15 +327,15 @@ mod tests {
         let standing = forest.caster_stamp().1;
         forest.cull_trees(Vec3::X, |bounds| bounds.center.x < 32.);
         assert_eq!(forest.caster_stamp().1, standing, "camera rotation kept the same casters");
-        for tree in &mut forest.trees { tree.buffer_ndx = 0; }
+        for tree in &mut forest.stand.trees { tree.buffer_ndx = 0; }
         forest.tick_cpu(false, |_| panic!("stationary trees need no shroud"));
-        assert!(forest.motion_trees.is_empty());
+        assert!(forest.stand.motion_trees.is_empty());
         for id in [900, 7] {
-            forest.push_aside_tree(id, Vec3::ZERO, Vec2::X, 123, 8);
+            forest.stand.push_aside_tree(id, Vec3::ZERO, Vec2::X, 123, 8);
         }
         forest.tick_cpu(false, |_| unreachable!());
         assert_eq!(forest.pending_vertex_update_trees, [7]);
-        assert_eq!(forest.trees[900].push_aside, 0.25);
+        assert_eq!(forest.stand.trees[900].push_aside, 0.25);
         forest.tick_cpu(true, |_| unreachable!());
         assert_eq!(forest.pending_vertex_update_trees, [7]);
         assert_eq!(forest.caster_stamp().1, standing, "push sway preserves the trunk shadow");
@@ -344,7 +344,7 @@ mod tests {
         forest.tick_cpu(false, |_| unreachable!());
         assert_eq!(forest.pending_vertex_update_trees, [900]);
         for _ in 0..8 { forest.tick_cpu(false, |_| unreachable!()); }
-        assert!(forest.motion_trees.is_empty());
+        assert!(forest.stand.motion_trees.is_empty());
         assert!(forest.pending_vertex_update_trees.is_empty());
     }
 
@@ -373,13 +373,13 @@ mod tests {
             let mut cursor = buffer.begin_timed_cpu_draw(frame, false);
             while buffer.advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Clear).is_some() {}
             buffer.finish_cpu_draw(cursor).unwrap();
-            let tree = &buffer.trees[0];
+            let tree = &buffer.stand.trees[0];
             assert_eq!(tree.matrix.transform_point3(Vec3::ZERO), root);
             assert!(tree.matrix.z_axis.z.abs() < 0.16);
         }
-        assert_eq!(buffer.trees[0].topple_state, W3DToppleState::Down);
+        assert_eq!(buffer.stand.trees[0].topple_state, W3DToppleState::Down);
         assert!(buffer.update_tree_position(7, root + Vec3::Z * 5., 1.));
-        assert_eq!(buffer.trees[0].location, root);
+        assert_eq!(buffer.stand.trees[0].location, root);
     }
 
     #[test]
@@ -407,9 +407,9 @@ mod tests {
                 let mut cursor = buffer.begin_timed_cpu_draw(frame, false);
                 while buffer.advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Clear).is_some() {}
                 buffer.finish_cpu_draw(cursor).unwrap();
-                assert_eq!(buffer.trees[0].matrix.transform_point3(Vec3::ZERO), root);
+                assert_eq!(buffer.stand.trees[0].matrix.transform_point3(Vec3::ZERO), root);
             }
-            let tree = &buffer.trees[0];
+            let tree = &buffer.stand.trees[0];
             assert!((tree.angular_accumulation - 0.4).abs() < 1e-5);
             let tip = tree.matrix.transform_point3(Vec3::Z * 16.);
             assert!(tip.x > root.x && tip.z < root.z + 16.);
@@ -417,6 +417,70 @@ mod tests {
             tip
         };
         assert_eq!(run(&[1, 2, 3, 4]), run(&[1, 1, 1, 2, 4, 4]));
+    }
+
+    #[test]
+    fn borrowed_stand_keeps_mesh_resident_and_coalesces_skipped_bends() {
+        let mut buffer = layered_tree();
+        buffer.begin_timed_cpu_draw(0, false);
+        buffer.load_trees_in_vertex_and_index_buffers(&[]);
+        let vertices = buffer.cpu_vertices.as_ptr();
+        let mesh = buffer.tree_type_mesh(0).unwrap().positions.as_ptr();
+        let mut stand = std::mem::take(&mut buffer.stand);
+        assert_eq!(buffer.cpu_vertices.as_ptr(), vertices);
+        assert_eq!(buffer.tree_type_mesh(0).unwrap().positions.as_ptr(), mesh);
+        stand.trees[0].push_aside_delta = 0.25;
+        stand.motion_trees.insert(0);
+        for frame in 1..=3 {
+            stand.step_motion(frame, |_| unreachable!());
+            stand.step_motion(frame, |_| unreachable!());
+        }
+        assert_eq!(stand.trees[0].push_aside, 0.75);
+        assert_eq!(stand.pending_poses, [0]);
+        buffer.stand = stand;
+        for draw in 0..4 {
+            let mut cursor = if draw == 2 {
+                buffer.begin_cpu_draw(false)
+            } else {
+                buffer.begin_timed_cpu_draw(3, false)
+            };
+            assert!(buffer.advance_cpu_draw(&mut cursor, |_| unreachable!()).is_none());
+            buffer.finish_cpu_draw(cursor).unwrap();
+            assert_eq!(buffer.stand.pending_poses, [0]);
+            assert_eq!(buffer.stand.trees[0].push_aside, 0.75);
+        }
+        assert_eq!(buffer.update_moving_tree_vertex_ranges().len(), 1);
+        assert!(buffer.update_moving_tree_vertex_ranges().is_empty());
+        for frame in 4..=30 {
+            buffer.stand.step_motion(frame, |_| unreachable!());
+        }
+        assert_eq!(buffer.stand.trees[0].push_aside, 0.);
+        assert_eq!(buffer.stand.pending_poses, [0]);
+        assert!(buffer.stand.motion_trees.is_empty());
+    }
+
+    #[test]
+    fn sinking_log_uses_only_completed_ticks_with_no_draws() {
+        let mut buffer = layered_tree();
+        let data = &mut buffer.stand.tree_types[0].data;
+        data.kill_when_toppled = true;
+        data.sink_frames = 2;
+        data.sink_distance = 4.;
+        let tree = &mut buffer.stand.trees[0];
+        let root = tree.location;
+        tree.topple_state = W3DToppleState::Down;
+        tree.sink_frames_left = 4;
+        buffer.stand.motion_trees.insert(0);
+        for (tick, drop) in [(1, 0.), (2, 0.), (3, 2.), (4, 4.)] {
+            buffer.stand.step_motion(tick, |_| unreachable!());
+            // Low detail and repeated Drawable registration must not replant a log.
+            buffer.begin_cpu_draw(false);
+            assert!(buffer.update_tree_position(7, root, 0.));
+            assert_eq!(buffer.stand.trees[0].location, root - Vec3::Z * drop);
+        }
+        buffer.stand.step_motion(5, |_| unreachable!());
+        assert_eq!(buffer.stand.trees[0].tree_type, DELETED_TREE_TYPE);
+        assert!(buffer.stand.motion_trees.is_empty());
     }
 
     #[test]
@@ -439,39 +503,39 @@ mod tests {
         tree.topple_direction = Vec3::Y;
         tree.angular_velocity = ANGULAR_LIMIT * 0.6;
         tree.matrix = Mat4::from_translation(root);
-        buffer.active_falls.push(0);
+        buffer.stand.active_falls.push(0);
         let mut contacts = 0;
-        buffer.step_falling_trees(1, |_| { contacts += 1; None });
-        let pose = buffer.trees[0].matrix;
+        buffer.stand.step_motion(1, |_| { contacts += 1; None });
+        let pose = buffer.stand.trees[0].matrix;
         for _ in 0..3 {
             let mut cursor = buffer.begin_timed_cpu_draw(1, false);
             while buffer.advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Fogged).is_some() {}
             buffer.finish_cpu_draw(cursor).unwrap();
-            buffer.step_falling_trees(1, |_| { contacts += 1; None });
+            buffer.stand.step_motion(1, |_| { contacts += 1; None });
         }
-        assert_eq!(buffer.trees[0].matrix, pose);
-        buffer.step_falling_trees(2, |_| { contacts += 1; None });
+        assert_eq!(buffer.stand.trees[0].matrix, pose);
+        buffer.stand.step_motion(2, |_| { contacts += 1; None });
         assert_eq!(contacts, 2);
-        assert_eq!(buffer.trees[0].topple_state, W3DToppleState::Down);
-        assert_eq!(buffer.pending_landings, [0]);
+        assert_eq!(buffer.stand.trees[0].topple_state, W3DToppleState::Down);
+        assert_eq!(buffer.stand.pending_poses, [0]);
     }
 
     #[test]
     fn charred_log_rests_in_the_existing_slot_without_motion_work() {
         let mut b = layered_tree();
-        b.tree_types[0].data.kill_when_toppled = true;
-        b.trees[0].foliage.charred = 0.95;
-        b.trees[0].topple_state = W3DToppleState::Down;
-        b.trees[0].sink_frames_left = 0;
-        b.motion_trees.insert(0);
+        b.stand.tree_types[0].data.kill_when_toppled = true;
+        b.stand.trees[0].foliage.charred = 0.95;
+        b.stand.trees[0].topple_state = W3DToppleState::Down;
+        b.stand.trees[0].sink_frames_left = 0;
+        b.stand.motion_trees.insert(0);
         let mut cursor = b.begin_timed_cpu_draw(4, false);
         while b
             .advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Clear)
             .is_some()
         {}
         b.finish_cpu_draw(cursor).unwrap();
-        assert!(b.motion_trees.is_empty());
-        assert_eq!(b.trees[0].tree_type, 0);
+        assert!(b.stand.motion_trees.is_empty());
+        assert_eq!(b.stand.trees[0].tree_type, 0);
     }
 
     #[test]
@@ -517,7 +581,7 @@ mod tests {
             if frame > 1 && frame <= landed {
                 assert!(!updated, "resting trunk uploaded at frame {frame}");
             }
-            let tree = &buffer.trees[0];
+            let tree = &buffer.stand.trees[0];
             assert_eq!(tree.topple_state, W3DToppleState::Down);
             assert_eq!(tree.location.z, root.z - (frame.saturating_sub(landed).min(10) as f32 * 0.5));
             assert_eq!(tree.tree_type == DELETED_TREE_TYPE, frame == landed + 11);
@@ -617,7 +681,7 @@ mod tests {
                 (after.u1, after.v1, after.diffuse, after.nx, after.nz));
         }
 
-        buffer.trees[0].push_aside = 0.2;
+        buffer.stand.trees[0].push_aside = 0.2;
         buffer.tree_mut(0).unwrap().push_aside_delta = -0.3;
         let mut enhanced = buffer.clone();
         let mut timed = enhanced.begin_timed_cpu_draw(1, false);
@@ -630,8 +694,8 @@ mod tests {
         let mut cursor = buffer.begin_cpu_draw(false);
         assert!(buffer.advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Clear).is_none());
         assert!(buffer.take_any_push_changed());
-        assert_eq!(buffer.trees[0].push_aside, 0.0);
-        assert_eq!(buffer.trees[0].push_aside_delta, 0.0);
+        assert_eq!(buffer.stand.trees[0].push_aside, 0.0);
+        assert_eq!(buffer.stand.trees[0].push_aside_delta, 0.0);
         assert!(buffer.update_moving_tree_vertex_ranges().is_empty(),
             "the C++ updater skips a now-upright tree after its final push step");
         assert_eq!(buffer.cpu_vertices()[1].y, 21.2);

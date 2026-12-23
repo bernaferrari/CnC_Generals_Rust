@@ -79,7 +79,7 @@ impl TerrainVisualImpl {
 
     /// C++ `BaseHeightMapRenderObjClass::unitMoved`.
     pub fn unit_moved(&mut self, unit: TreeCollisionUnit, frame: u32) {
-        self.tree_buffer.unit_moved(unit, frame);
+        self.tree_buffer.stand.unit_moved(unit, frame);
         self.tree_buffer.force_vertex_rebuild();
     }
 
