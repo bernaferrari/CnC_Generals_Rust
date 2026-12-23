@@ -436,7 +436,8 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
         // survive a zoom out, while narrow fissures fade before they alias.
         let face = smoothstep(0.035, 0.25, 1.0 - abs(in.normal.y));
         let outcrop = face * rock * near;
-        if (outcrop > 0.001) {
+        // Single-top cells have normal.y >= 0.97 at every corner, so face is zero.
+        if (!single_top && outcrop > 0.001) {
             let p = in.world_position;
             let bedding = dot(p, vec3f(0.013, 0.081, -0.022));
             let along = dot(p, vec3f(0.042, -0.007, 0.029));
@@ -766,6 +767,10 @@ fn smooth_fbm(p: vec2<f32>) -> f32 {
 }
 
 fn sample_slot(slot: u32, uv: vec2<f32>, ddx: vec2<f32>, ddy: vec2<f32>) -> vec4<f32> {
+    // The chunk assigned this entire opaque span to the same material.
+    if single_top {
+        return textureSampleGrad(terrain_texture_0, terrain_sampler, uv, ddx, ddy);
+    }
     switch slot {
         case 1u: { return textureSampleGrad(terrain_texture_1, terrain_sampler, uv, ddx, ddy); }
         case 2u: { return textureSampleGrad(terrain_texture_2, terrain_sampler, uv, ddx, ddy); }

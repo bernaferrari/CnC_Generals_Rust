@@ -374,7 +374,6 @@ impl TerrainVisualImpl {
         self.overlay.polygon_water_indices.clear();
         self.overlay.overlays_dirty = true;
         self.terrain_material_bind_groups.clear();
-        self.chunk_texture_bindings.clear();
         self.chunk_meshes.clear();
         self.water_track_meshes.clear();
         self.water_track_index_buffer = None;
@@ -539,25 +538,6 @@ impl TerrainVisualImpl {
                 ),
                 None => continue,
             };
-
-            let binding_up_to_date = self
-                .chunk_texture_bindings
-                .get(&chunk_id)
-                .map(|binding| binding.texture_ids == stable_texture_ids)
-                .unwrap_or(false);
-            if !binding_up_to_date {
-                let binding_started = crate::ClientInstant::now();
-                let binding = self.prepare_chunk_texture_binding(
-                    chunk_id,
-                    &stable_texture_ids,
-                    shared_slots(),
-                    device.as_ref(),
-                    queue.as_ref(),
-                )?;
-                self.chunk_texture_bindings.insert(chunk_id, binding);
-                binding_prep_elapsed += binding_started.elapsed();
-                binding_updates += 1;
-            }
 
             let needs_mesh_upload = match self.chunk_meshes.get_mut(&chunk_id) {
                 Some(mesh) if mesh.revision == chunk_revision && !texture_slots_changed => {
@@ -862,27 +842,43 @@ impl TerrainVisualImpl {
                 // buffer is partitioned, once on mesh creation or revision.
                 let meadow = meadow_buffer(&device, &gpu_vertices, &chunk_indices, &static_colors);
                 let mut batches = Vec::with_capacity(materials.len());
-                for (start, end, ids, slots) in &materials {
-                    let binding = self.prepare_chunk_texture_binding(
-                        chunk_id, ids, slots, device.as_ref(), queue.as_ref(),
-                    )?;
-                    let indices = if cells_expanded {
+                let binding_started = crate::ClientInstant::now();
+                let previous_bindings = self.terrain_material_bind_groups.len();
+                for (start, end, ids, _) in &materials {
+                    let mut indices = if cells_expanded {
                         (*start as u32 * 6)..(*end as u32 * 6)
                     } else {
                         0..chunk_indices.len() as u32
                     };
-                    let mut single_end = indices.start;
                     if cells_expanded {
-                        single_end += partition_top_cells(
-                            &gpu_vertices,
-                            &mut chunk_indices[indices.start as usize..indices.end as usize],
-                        );
+                        let span = &mut chunk_indices[indices.start as usize..indices.end as usize];
+                        let count = partition_top_cells(&gpu_vertices, span) as usize;
+                        let (cells, _) = span[..count].as_chunks_mut::<6>();
+                        let slot = |cell: &[u32; 6]| gpu_vertices[cell[0] as usize].blend_indices[0];
+                        cells.sort_unstable_by_key(slot);
+                        for run in cells.chunk_by(|a, b| slot(a) == slot(b)) {
+                            let id = ids[slot(&run[0]) as usize];
+                            let end = indices.start + run.len() as u32 * 6;
+                            batches.push(GpuTerrainBatch {
+                                indices: indices.start..end,
+                                single_top: true,
+                                bind_group: self.prepare_chunk_texture_binding(
+                                    chunk_id, &[id; MAX_TEXTURES_PER_CHUNK], &device, &queue,
+                                )?,
+                            });
+                            indices.start = end;
+                        }
                     }
-                    batches.push(GpuTerrainBatch { indices, single_end, bind_group: binding.bind_group });
+                    if !indices.is_empty() {
+                        batches.push(GpuTerrainBatch {
+                            indices,
+                            single_top: false,
+                            bind_group: self.prepare_chunk_texture_binding(chunk_id, ids, &device, &queue)?,
+                        });
+                    }
                 }
-
-                // Reuse persistent COPY_DST chunk buffers in place when capacity
-                // still fits; only changed vertex spans are written via queue.write_buffer.
+                binding_updates += self.terrain_material_bind_groups.len().saturating_sub(previous_bindings);
+                binding_prep_elapsed += binding_started.elapsed();
                 let (prev_vb, prev_ib, prev_vertices) = match self.chunk_meshes.remove(&chunk_id) {
                     Some(existing) => (
                         Some(existing.vertex_buffer),
@@ -932,9 +928,6 @@ impl TerrainVisualImpl {
         }
 
         self.chunk_meshes
-            .retain(|id, _| self.chunk_manager.has_chunk(*id));
-
-        self.chunk_texture_bindings
             .retain(|id, _| self.chunk_manager.has_chunk(*id));
 
         // The extra-blend overlay depends on the draw window, the bound
@@ -1633,17 +1626,12 @@ impl TerrainVisualImpl {
                         pass.set_bind_group(1, &batch.bind_group, &[]);
                         bound = Some(&batch.bind_group);
                     }
-                    for (next, range) in [
-                        (single, batch.indices.start..batch.single_end),
-                        (general, batch.single_end..batch.indices.end),
-                    ] {
-                        if range.is_empty() { continue; }
-                        if next != current {
-                            pass.set_pipeline(next);
-                            current = next;
-                        }
-                        pass.draw_indexed(range, 0, 0..1);
+                    let next = if batch.single_top { single } else { general };
+                    if next != current {
+                        pass.set_pipeline(next);
+                        current = next;
                     }
+                    pass.draw_indexed(batch.indices.clone(), 0, 0..1);
                 }
             }
             if !ground.meadow.is_empty() && let Some(pipeline) = &self.meadow_pipeline {

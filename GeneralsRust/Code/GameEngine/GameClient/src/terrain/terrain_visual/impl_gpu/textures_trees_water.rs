@@ -1463,16 +1463,12 @@ impl TerrainVisualImpl {
             }
             for (start, end, ids) in groups {
                 let mut packed = [ids[0]; MAX_TEXTURES_PER_CHUNK];
-                let mut slots = HashMap::new();
-                for (slot, id) in ids.into_iter().enumerate() {
-                    packed[slot] = id;
-                    slots.insert(id, slot);
-                }
-                match self.prepare_chunk_texture_binding(0, &packed, &slots, device.as_ref(), queue.as_ref()) {
-                    Ok(binding) => self.extra_blend_batches.push(GpuTerrainBatch {
-                        single_end: start as u32 * 6,
+                packed[..ids.len()].copy_from_slice(&ids);
+                match self.prepare_chunk_texture_binding(0, &packed, device.as_ref(), queue.as_ref()) {
+                    Ok(bind_group) => self.extra_blend_batches.push(GpuTerrainBatch {
+                        single_top: false,
                         indices: (start as u32 * 6)..(end as u32 * 6),
-                        bind_group: binding.bind_group,
+                        bind_group,
                     }),
                     Err(error) => {
                         warn!("Failed to prepare extra terrain blend materials: {}", error);
@@ -1575,17 +1571,9 @@ impl TerrainVisualImpl {
         }
         pass.set_vertex_buffer(0, vertex_buffer.slice(..));
         pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-        if self.extra_blend_batches.is_empty() {
-            // The device-only test seam can supply an already-bound material.
-            if let Some(binding) = self.chunk_texture_bindings.values().next() {
-                pass.set_bind_group(1, &binding.bind_group, &[]);
-                pass.draw_indexed(0..self.extra_blend_index_count, 0, 0..1);
-            }
-        } else {
-            for batch in &self.extra_blend_batches {
-                pass.set_bind_group(1, &batch.bind_group, &[]);
-                pass.draw_indexed(batch.indices.clone(), 0, 0..1);
-            }
+        for batch in &self.extra_blend_batches {
+            pass.set_bind_group(1, &batch.bind_group, &[]);
+            pass.draw_indexed(batch.indices.clone(), 0, 0..1);
         }
     }
 

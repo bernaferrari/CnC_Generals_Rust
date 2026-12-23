@@ -91,10 +91,11 @@ fn three_way_blend_setting_changes_actual_terrain_pixels() {
         };
         let base_materials = bind_materials(false);
         let overlay_materials = bind_materials(true);
-        visual.chunk_texture_bindings.insert(0, ChunkTextureBinding {
-            bind_group: overlay_materials, slot_map: HashMap::new(),
-            texture_ids: [0; MAX_TEXTURES_PER_CHUNK], diffuse_views: Vec::new(),
-        });
+        visual.extra_blend_batches = vec![GpuTerrainBatch {
+            indices: 0..visual.extra_blend_index_count,
+            single_top: false,
+            bind_group: overlay_materials,
+        }];
         let transform = Mat4::from_cols_array_2d(&[
             [2.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0],
             [0.0, 2.0, 0.0, 0.0], [-1.0, -1.0, 0.5, 1.0],
@@ -757,6 +758,15 @@ fn live_terrain_more_than_sixteen_classes_preserve_both_blend_layers() {
     let off = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
     visual.set_use_3way_terrain_blends(1);
     let on = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
+    // All eighteen classes must survive regrouping across texture banks.
+    // Repeat with the general pipeline, reusing the same resident bindings.
+    let groups = visual.terrain_material_bind_groups.len();
+    assert!(visual.chunk_meshes.values().flat_map(|mesh| &mesh.batches)
+        .filter(|batch| batch.single_top).count() >= classes.len());
+    let _single = visual.single_top_pipelines.take().unwrap();
+    let reference = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
+    assert_eq!(visual.terrain_material_bind_groups.len(), groups);
+    assert_eq!(on, reference);
     let pixel = |pixels: &[u8], cell: usize| {
         let x = ((cell as f32 + 0.5) * 32.0 / 20.0) as usize;
         let start = 4 * 256 + x * 4;

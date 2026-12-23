@@ -186,6 +186,13 @@ mod tests {
         assert_eq!(cells.concat(), original);
         vertices.fill(flat);
         assert_eq!(partition_top_cells(&vertices, &mut indices), 30);
+        vertices[1].blend_indices[0] = 4;
+        assert_eq!(partition_top_cells(&vertices, &mut indices), 24);
+        for vertex in &mut vertices {
+            vertex.blend_indices[0] = MAX_TEXTURES_PER_CHUNK as u16;
+        }
+        assert_eq!(partition_top_cells(&vertices, &mut indices), 0);
+        vertices.fill(flat);
         for vertex in &mut vertices {
             vertex.normal = [0., 0.97, -0.2];
         }

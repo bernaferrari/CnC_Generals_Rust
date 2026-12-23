@@ -302,7 +302,6 @@ impl TerrainVisualImpl {
             terrain_camera_bind_group: None,
             terrain_sampler: None,
             terrain_sampler_mode: None,
-            chunk_texture_bindings: HashMap::new(),
             terrain_material_bind_groups: HashMap::new(),
             active_chunk_texture_ids: None,
             terrain_metrics_enabled: std::env::var_os("GENERALS_TERRAIN_METRICS").is_some(),
@@ -395,7 +394,6 @@ impl TerrainVisualImpl {
     pub fn apply_texture_lod_reduction(&mut self, _reduction: i32) {
         self.terrain_sampler = None;
         self.terrain_sampler_mode = None;
-        self.chunk_texture_bindings.clear();
         self.terrain_material_bind_groups.clear();
         self.chunk_meshes.clear();
     }
@@ -1194,7 +1192,6 @@ impl TerrainVisualImpl {
         // A new class mapping can change which cliff controls a cell's
         // diagonal even when all height samples and caster poses are unchanged.
         self.chunk_meshes.clear();
-        self.chunk_texture_bindings.clear();
         self.terrain_material_bind_groups.clear();
         self.scorches.scorches_in_buffer = 0;
         self.scorch_meshes.clear();

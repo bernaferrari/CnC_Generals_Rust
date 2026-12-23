@@ -74,7 +74,7 @@ fn measure_meadow(compare_materials: bool) {
     assert!(visual.visible_ground().visible.iter()
         .all(|id| visual.undisturbed_ground(visual.chunk_meshes[id].light_bounds.as_ref())));
     assert!(visual.visible_ground().visible.iter().any(|id|
-        visual.chunk_meshes[id].batches.iter().any(|batch| batch.single_end > batch.indices.start)));
+        visual.chunk_meshes[id].batches.iter().any(|batch| batch.single_top)));
     let single = visual.single_top_pipelines.take().unwrap();
     let quiet = visual.undisturbed_pipeline.take().unwrap();
     let full = render_terrain_in_wind(&device, &queue, &mut visual, camera, 256, 256, wind);

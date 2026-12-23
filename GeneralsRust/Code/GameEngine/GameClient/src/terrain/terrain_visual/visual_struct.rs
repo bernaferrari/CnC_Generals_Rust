@@ -372,8 +372,7 @@ pub struct TerrainVisualImpl {
     /// Current terrain sampler mode mirrored from GlobalData settings.
     terrain_sampler_mode: Option<TerrainSamplerMode>,
 
-    /// Per-chunk texture bind groups and slot maps
-    chunk_texture_bindings: HashMap<ChunkId, ChunkTextureBinding>,
+    /// Shared by all opaque chunks and authored extra-blend draws.
     terrain_material_bind_groups: HashMap<[TextureId; MAX_TEXTURES_PER_CHUNK], BindGroup>,
 
     /// Shared visible-terrain texture set used to keep adjacent chunks on the same slot map.
@@ -599,17 +598,10 @@ struct ExtraBlendUploadKey {
 }
 
 struct GpuTerrainBatch {
-    /// The prefix uses only the primary top projection, even on the full effect path.
-    single_end: u32,
+    /// The whole span samples one material without a side projection.
+    single_top: bool,
     indices: std::ops::Range<u32>,
     bind_group: BindGroup,
-}
-
-struct ChunkTextureBinding {
-    bind_group: BindGroup,
-    slot_map: HashMap<TextureId, usize>,
-    texture_ids: [TextureId; MAX_TEXTURES_PER_CHUNK],
-    diffuse_views: Vec<Arc<wgpu::TextureView>>,
 }
 
 #[derive(PartialEq, Eq)]

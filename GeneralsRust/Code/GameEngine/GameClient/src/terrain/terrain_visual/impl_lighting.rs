@@ -242,7 +242,6 @@ impl TerrainVisualImpl {
 
         // Full rebuild behavior.
         self.chunk_meshes.clear();
-        self.chunk_texture_bindings.clear();
         self.terrain_material_bind_groups.clear();
         self.road_meshes.clear();
         self.scorch_meshes.clear();
@@ -435,7 +434,6 @@ impl TerrainVisualImpl {
             self.texture_rules.clear();
             self.source_class_texture_revision = None;
             self.stable_texture_ids_cache = None;
-            self.chunk_texture_bindings.clear();
             self.terrain_material_bind_groups.clear();
             self.chunk_meshes.clear();
             self.road_meshes.clear();
@@ -708,7 +706,6 @@ impl TerrainVisualImpl {
         self.source_class_texture_revision = None;
         self.stable_texture_ids_cache = None;
         self.extra_blend_upload_key = None;
-        self.chunk_texture_bindings.clear();
         self.terrain_material_bind_groups.clear();
         self.chunk_meshes.clear();
         self.road_meshes.clear();
@@ -963,11 +960,10 @@ impl TerrainVisualImpl {
     fn prepare_chunk_texture_binding(
         &mut self,
         chunk_id: ChunkId,
-        texture_ids: &[TextureId],
-        slot_map: &HashMap<TextureId, usize>,
+        texture_ids: &[TextureId; MAX_TEXTURES_PER_CHUNK],
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-    ) -> TerrainResult<ChunkTextureBinding> {
+    ) -> TerrainResult<BindGroup> {
         let started = crate::ClientInstant::now();
         let layout = self.terrain_texture_bind_group_layout.clone().ok_or_else(|| {
             TerrainError::GPUError("terrain texture layout is not initialized".into())
@@ -979,7 +975,6 @@ impl TerrainVisualImpl {
             self.terrain_sampler = Some(device.create_sampler(&sampler_mode.to_descriptor()));
             self.terrain_sampler_mode = Some(sampler_mode);
             if sampler_changed {
-                self.chunk_texture_bindings.clear();
                 self.terrain_material_bind_groups.clear();
             }
         }
@@ -993,7 +988,7 @@ impl TerrainVisualImpl {
         let fallback_texture_id = self.texture_system.first_texture_id();
 
         for idx in 0..MAX_TEXTURES_PER_CHUNK {
-            let mut texture_id = *texture_ids.get(idx).unwrap_or(&0);
+            let mut texture_id = texture_ids[idx];
             if texture_id == 0 || self.texture_system.get_texture(texture_id).is_none() {
                 texture_id = fallback_texture_id.unwrap_or(0);
             }
@@ -1001,45 +996,24 @@ impl TerrainVisualImpl {
         }
 
         if let Some(bind_group) = self.terrain_material_bind_groups.get(&final_ids) {
-            return Ok(ChunkTextureBinding {
-                bind_group: bind_group.clone(),
-                slot_map: slot_map.clone(),
-                texture_ids: final_ids,
-                diffuse_views: Vec::new(),
-            });
+            return Ok(bind_group.clone());
         }
 
-        for texture_id in final_ids.iter() {
-            if *texture_id == 0 {
+        // One resident texture per id. A single-material batch aliases the
+        // same view at every slot so the general evaluator remains exact.
+        let mut diffuse_views = Vec::with_capacity(MAX_TEXTURES_PER_CHUNK);
+        for (slot, &id) in final_ids.iter().enumerate() {
+            if let Some(previous) = final_ids[..slot].iter().position(|&other| other == id) {
+                diffuse_views.push(Arc::clone(&diffuse_views[previous]));
                 continue;
             }
-            if let Err(err) = self.texture_system.load_texture(*texture_id) {
-                warn!("Failed to load terrain texture {}: {}", texture_id, err);
+            if id != 0 && let Err(err) = self.texture_system.load_texture(id) {
+                warn!("Failed to load terrain texture {}: {}", id, err);
             }
-        }
-
-        let mut diffuse_views = Vec::with_capacity(MAX_TEXTURES_PER_CHUNK);
-
-        for (binding, texture_id) in final_ids.iter().enumerate() {
-            let diffuse_fallback = DEFAULT_TERRAIN_COLORS[binding % DEFAULT_TERRAIN_COLORS.len()];
-            let diffuse_view = if *texture_id == 0 {
-                self.texture_system.acquire_texture_view(
-                    0,
-                    TextureKind::Diffuse,
-                    device,
-                    queue,
-                    diffuse_fallback,
-                )?
-            } else {
-                self.texture_system.acquire_texture_view(
-                    *texture_id,
-                    TextureKind::Diffuse,
-                    device,
-                    queue,
-                    diffuse_fallback,
-                )?
-            };
-            diffuse_views.push(diffuse_view);
+            diffuse_views.push(self.texture_system.acquire_texture_view(
+                id, TextureKind::Diffuse, device, queue,
+                DEFAULT_TERRAIN_COLORS[slot % DEFAULT_TERRAIN_COLORS.len()],
+            )?);
         }
 
         let mut entries: Vec<wgpu::BindGroupEntry> = Vec::with_capacity(MAX_TEXTURES_PER_CHUNK + 1);
@@ -1062,13 +1036,6 @@ impl TerrainVisualImpl {
         });
         self.terrain_material_bind_groups.insert(final_ids, bind_group.clone());
 
-        let binding = ChunkTextureBinding {
-            bind_group,
-            slot_map: slot_map.clone(),
-            texture_ids: final_ids,
-            diffuse_views,
-        };
-
         let elapsed = started.elapsed();
         if elapsed >= std::time::Duration::from_millis(50) {
             let texture_paths: Vec<String> = final_ids
@@ -1086,7 +1053,7 @@ impl TerrainVisualImpl {
             );
         }
 
-        Ok(binding)
+        Ok(bind_group)
     }
 }
 
