@@ -163,10 +163,11 @@ fn fs_burst(input: VertexOutput) -> BurstOutput {
     // footprint needs only the near face and one octave of finer fuel.
     let chord = sqrt(saturate(1. - 4. * dot(p, p)));
     let face = density_point(input, chord);
-    let q = face * (4.2 - 1.45 * t) + material_seed(input.world_position);
+    let q = face * (6.1 - 1.35 * t) + material_seed(input.world_position);
     let curl = eddy(q);
     let rolls = curl.xy * 1.32;
-    let detail = eddy(q * 2.8 + curl.yzw * 1.8).xy;
+    let fine = eddy(q * 3.15 + curl.yzw * 1.8);
+    let detail = fine.xy;
     let fold = dot(rolls, vec2f(0.52, 0.4)) + dot(detail, vec2f(0.32, 0.2));
     let uv = clamp(0.5 + p * 1.24 + rolls * 0.045, vec2f(0.003), vec2f(0.997));
     let fire = textureSample(particle_texture, particle_sampler, uv);
@@ -180,7 +181,12 @@ fn fs_burst(input: VertexOutput) -> BurstOutput {
     // A fireball radiates like a blackbody: fast early cooling that levels
     // into a long incandescent roll before the fuel is spent. The linear
     // drain spent the whole flame in the first half of its authored life.
-    let heat = 1.24 - 2.4 * age * (0.35 + 0.65 * age) - front * 0.94 + fuel * 0.32 + fold * 0.32;
+    // The spare channels of the two density samples describe cooler pockets.
+    // Filter these seams out on subpixel impacts. Preserve the brief flash.
+    let resolved = 1. - smoothstep(0.3, 1., fwidth(r) * 36.);
+    let pockets = 0.56 * curl.w + 0.48 * fine.z * resolved;
+    let cooling = smoothstep(0.015, 0.15, age) * (0.23 - pockets);
+    let heat = 1.24 - 2.4 * age * (0.35 + 0.65 * age) - front * 0.94 + fuel * 0.32 + fold * 0.32 - cooling;
     let coal = vec3f(0.16, 0.105, 0.072) * (1.0 + 0.51 * fold);
     let flame = mix(vec3f(1.0, 0.21, 0.024), vec3f(1.0, 0.81, 0.29), smoothstep(0.22, 0.80, heat));
     let hot = mix(flame, vec3f(1.0, 0.99, 0.85), smoothstep(0.76, 1.25, heat + flash));
@@ -207,7 +213,7 @@ fn fs_burst(input: VertexOutput) -> BurstOutput {
     let dissolve = smoothstep(0.42, 0.88, age);
     let ragged = mix(1.0, smoothstep(-0.25, 0.85, fold + 0.35 * detail.x), dissolve * 0.85);
     let fade = 1.0 - smoothstep(0.42, 0.92, age);
-    let density = body * (0.54 + 0.46 * fuel) * fade * ragged;
+    let density = body * (0.54 + 0.46 * fuel) * fade * ragged * (1. - 0.45 * saturate(cooling));
     let mask = contact(input, depth) * input.alpha * (1.0 - smoothstep(0.43, 0.5, r));
     let power = max(input.color.r, max(input.color.g, input.color.b));
     // Split optical depth, not final opacity. Five translucent layers
