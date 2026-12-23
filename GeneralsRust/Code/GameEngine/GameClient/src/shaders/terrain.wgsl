@@ -387,6 +387,7 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
         proj_dy = dpdy(projection);
     }
     var final_color = vec4<f32>(0.0);
+    var taint_glow = vec3f(0.);
     var mixed_cover = -1.;
     var mottle = 0.;
     if ((mode & 4) != 0) { mottle = surface_noise(in.world_position.xz * 0.33); }
@@ -552,7 +553,17 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
         if painted { cover = max(cover, max(painted_cover(a), painted_cover(in.meadow_edge.rgb) * edge)); }
         let breakup = (0.86 * pocket + 0.47 * mottle) * cover * (1.0 - cover);
         var memory = vec4f(0.);
-        if local_effects && ground_memory_params.size.x > 0. { memory = ground_memory_at(ground); }
+        if local_effects && ground_memory_params.size.x > 0. {
+            memory = ground_memory_at(ground);
+            // Thrown earth leaves tongues and islands, never a compass circle.
+            // Read a burnt area again through a warp that grows with the burn.
+            let burnt = max(memory.a, memory.r);
+            if burnt > 0.01 {
+                let push = vec2f(pocket + 0.6 * surface_noise(ground * 0.11 + 3.),
+                                 surface_noise(ground * 0.052 + 61.) + 0.6 * surface_noise(ground * 0.11 + 37.));
+                memory = mix(memory, ground_memory_at(ground + 46. * push), smoothstep(0.01, 0.12, burnt));
+            }
+        }
         let pressed = saturate(max(memory.a, memory.b) + memory.g * 0.33);
         let turf = saturate(cover + breakup - pressed * cover * (1. - cover)) * (1.0 - slope) * earth;
         // Cool shaded growth and straw tips share a broad root zone across
@@ -641,6 +652,10 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
         var glow = vec3f(0.);
         if has_memory_val {
             let open_ground = 1.0 - snow;
+            // Turn a second, finer octave against the first: thresholds over a
+            // single lattice print its squares on burnt ground.
+            let turned = vec2f(dot(ground, vec2f(1.91, 1.34)), dot(ground, vec2f(-1.34, 1.91)));
+            grain = 0.62 * grain + 0.58 * fine * surface_noise(turned);
             // Churned turf shows the soil under it; loose grains break up.
             let churn = memory.b * open_ground * (1. - hard);
             let soil = vec3f(0.42, 0.33, 0.24) * (0.55 + 1.1 * dot(stone, vec3f(0.3, 0.55, 0.15)));
@@ -702,6 +717,14 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
             // Concrete only picks up a faint scuff. It never exposes brown soil.
             stone *= 1. - hard * compression * (0.035 + 0.025 * grain);
         }
+        if local_effects && ground_memory_params.light.w > 0. {
+            let taint = ground_taint_at(taint_drift(ground));
+            if max(taint.x, taint.y) > 0.004 {
+                let stained = contaminate(stone, ground, taint, footprint);
+                stone = stained.albedo;
+                taint_glow = stained.glow;
+            }
+        }
         final_color = vec4f(stone * (1.0 + (relief + crystals) * (1. - 0.72 * compression * (sand + snow))) + glow, final_color.a);
     }
     var sky = in.detail_env.y;
@@ -725,6 +748,7 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
         let fill = vec3f(-0.035, 0.045, 0.13) * (0.45 + moon) * dark;
         lit_color = vec4f(lit_color.rgb * (1.0 + fill), lit_color.a);
     }
+    lit_color = vec4f(lit_color.rgb + taint_glow * lit_color.a, lit_color.a);
     // SceneClass defaults FogEnabled=false. The receiving visual admits a
     // nonzero range explicitly; a color alone never enables terrain fog.
     // DX8 linear range fog: original color weight=(end-distance)/(end-start).

@@ -76,6 +76,9 @@ struct GroundMemoryGpuState {
     cell_revision: u64,
     /// Reusable packing buffer for row-incremental cell uploads.
     upload_scratch: Vec<u32>,
+    taint_scratch: Vec<u32>,
+    /// Some cell of this map has been contaminated.
+    tainted: bool,
     /// Parameters already written to the uniform; skipped while unchanged.
     last_params: Option<GroundMemoryParams>,
     frames: u32,
@@ -286,7 +289,7 @@ impl TerrainVisualImpl {
             || state.bind_group.is_none()
             || !state.source.as_ref().is_some_and(|s| Arc::ptr_eq(s, ground.revision_source()));
         if fresh {
-            let cells = Self::ground_memory_words(&device, "Terrain ground memory cells", cols * rows);
+            let cells = Self::ground_memory_words(&device, "Terrain ground memory cells", 2 * cols * rows);
             let relief_words = Self::ground_memory_words(&device, "Terrain ground relief", relief_cols * relief_rows);
             let params = Self::ground_memory_params(&device);
             state.bind_group = Some(Self::ground_memory_bind_group(&device, &layout, &cells, &params, &relief_words,
@@ -301,6 +304,7 @@ impl TerrainVisualImpl {
             state.source = Some(Arc::clone(ground.revision_source()));
             state.relief_revision = 0;
             state.cell_revision = 0;
+            state.tainted = false;
             state.last_params = None;
             state.frames = 0;
         }
@@ -315,7 +319,7 @@ impl TerrainVisualImpl {
                 size: [cols as f32, rows as f32],
                 relief_origin: [relief_origin.x, relief_origin.y],
                 relief_size: [relief_cols as f32, relief_rows as f32],
-                light,
+                light: [light[0], light[1], light[2], f32::from(state.tainted)],
             };
             if state.last_params != Some(data) {
                 queue.write_buffer(params, 0, bytemuck::bytes_of(&data));
@@ -323,21 +327,29 @@ impl TerrainVisualImpl {
             }
         }
         if let Some(cells) = &state.cells {
+            // Contamination follows the whole grid of surface words.
+            let (marks, words, taint) = (&mut state.surface_marks, &mut state.upload_scratch, &mut state.taint_scratch);
+            let tainted = &mut state.tainted;
+            let mut upload = |r0: usize, r1: usize| {
+                ground.pack_rows_into(r0, r1, words);
+                ground.pack_taint_into(r0, r1, taint);
+                let offset = |row: usize| (4 * row * cols) as u64;
+                queue.write_buffer(cells, offset(r0), bytemuck::cast_slice(words));
+                queue.write_buffer(cells, offset(rows + r0), bytemuck::cast_slice(taint));
+                *tainted |= taint.iter().any(|&stain| stain != 0);
+                for (word, stain) in words.iter_mut().zip(taint.iter()) { *word |= stain; }
+                marks.update(r0, words);
+            };
             if fresh {
                 // A fresh binding owns no cells yet; upload the whole grid
                 // once, then track the field's revision like the relief does.
-                ground.pack_rows_into(0, rows - 1, &mut state.upload_scratch);
-                state.surface_marks.update(0, &state.upload_scratch);
-                queue.write_buffer(cells, 0, bytemuck::cast_slice(&state.upload_scratch));
+                upload(0, rows - 1);
                 state.cell_revision = ground.cell_revision();
             } else if ground.cell_revision() != state.cell_revision {
                 // Only the rows stamped since the last upload move; quiet
                 // frames upload nothing at all.
                 for (r0, r1) in ground.changed_cell_rows(state.cell_revision) {
-                    ground.pack_rows_into(r0, r1, &mut state.upload_scratch);
-                    let offset = (4 * r0 * cols) as u64;
-                    state.surface_marks.update(r0, &state.upload_scratch);
-                    queue.write_buffer(cells, offset, bytemuck::cast_slice(&state.upload_scratch));
+                    upload(r0, r1);
                 }
                 state.cell_revision = ground.cell_revision();
             }

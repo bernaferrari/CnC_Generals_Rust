@@ -34,6 +34,7 @@ const HEAT_HALF_LIFE: f32 = 6.;
 /// Seconds for lifted soil and flattened grass to halve.
 const DISTURBANCE_HALF_LIFE: f32 = 3.;
 /// Seconds for a scorch mark to halve. Burns outlive the fight.
+const TAINT_HALF_LIFE: f32 = 5.;
 const SCORCH_HALF_LIFE: f32 = 240.;
 /// Seconds for a fully porous, unheated surface to dry from saturated.
 const DRY_SECONDS: f32 = 90.;
@@ -155,6 +156,8 @@ pub struct EnvCell {
     pub wind_impulse_z: f32,
     // The slower return flow follows only blast impulses, never rotors.
     recoil: Vec2,
+    /// Nuclear fallout and spilled toxin on the surface, 0..1 each.
+    pub taint: Vec2,
 }
 
 /// What any consumer sees at a point.
@@ -507,6 +510,17 @@ impl EnvironmentField {
         }
     }
 
+    /// Contamination of the same rows: r = fallout, g = toxin.
+    pub fn pack_taint_into(&self, r0: usize, r1: usize, out: &mut Vec<u32>) {
+        out.clear();
+        if self.cells.is_empty() {
+            return;
+        }
+        let q = |v: f32| (v.clamp(0., 1.) * 255. + 0.5) as u32;
+        let rows = r0 * self.cols..(r1.min(self.rows - 1) + 1) * self.cols;
+        out.extend(self.cells[rows].iter().map(|cell| q(cell.taint.x) | q(cell.taint.y) << 8));
+    }
+
     pub fn has_floor_memory(&self) -> bool {
         !self.upper.is_empty()
     }
@@ -539,6 +553,7 @@ impl EnvironmentField {
         let heat_k = 0.5f32.powf(dt / HEAT_HALF_LIFE);
         let settle_k = 0.5f32.powf(dt / DISTURBANCE_HALF_LIFE);
         let scorch_k = 0.5f32.powf(dt / SCORCH_HALF_LIFE);
+        let taint_k = 0.5f32.powf(dt / TAINT_HALF_LIFE);
         let pressure_k = 0.5f32.powf(dt / PRESSURE_HALF_LIFE);
         let recoil_k = 0.5f32.powf(dt / 0.35);
         let gust_k = 0.5f32.powf(dt / WIND_IMPULSE_HALF_LIFE);
@@ -591,6 +606,12 @@ impl EnvironmentField {
                     cell.disturbance *= settle_k.powf(1. + cell.wetness);
                 }
                 cell.scorch *= scorch_k;
+                if cell.taint != Vec2::ZERO {
+                    cell.taint *= taint_k;
+                    if cell.taint.max_element() < 2.0e-3 {
+                        cell.taint = Vec2::ZERO;
+                    }
+                }
                 cell.pressure *= pressure_k;
                 cell.wind_impulse_x *= gust_k;
                 cell.wind_impulse_z *= gust_k;
@@ -639,7 +660,7 @@ impl EnvironmentField {
                 self.mark(x, z, x, z);
             }
             let c = self.cells[i];
-            if c.heat == 0. && c.disturbance == 0. && c.scorch == 0.
+            if c.heat == 0. && c.disturbance == 0. && c.scorch == 0. && c.taint == Vec2::ZERO
                 && c.recoil == Vec2::ZERO && c.pressure == 0. && c.wind_impulse_x == 0. && c.wind_impulse_z == 0.
                 && (c.wetness == 0. || material == Material::Water)
             {
@@ -664,12 +685,15 @@ impl EnvironmentField {
         let char = c.spent.min(1.);
         let film = (c.water * 2. + c.damp * 0.72).min(1.);
         let bare = (c.relief.abs() * 0.35 + c.rubble * 0.16 + c.compaction * 0.6).min(1.);
+        // Heavy deposits saturate: ten times the dust is not ten times the stain.
+        let taint = Vec2::new(1. - (-0.9 * c.fallout).exp(), 1. - (-2. * c.concentration()).exp());
         self.splat(
             Receiver::Terrain,
             at,
             landscape::SPAN * 1.42,
             |cell, material, w, _| {
                 if material != Material::Water {
+                    cell.taint = cell.taint.max(w * taint);
                     cell.scorch = cell.scorch.max(w * char);
                     cell.wetness = cell.wetness.max(w * film);
                     cell.disturbance = cell.disturbance.max(w * bare);

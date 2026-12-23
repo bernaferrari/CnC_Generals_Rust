@@ -177,6 +177,8 @@ impl ParticleRenderFrame {
         let mut foam = Vec::new();
         let mut fire = Vec::new();
         let mut smoke = Vec::new();
+        // Drawn as sparks: they glow, but are no fire to light the smoke above.
+        let mut motes = Vec::new();
         // Ground effects share the same batches and fog test as floating loads.
         // Their elevation already includes the water column and rubble pile.
         for &(p, c) in cells {
@@ -192,11 +194,22 @@ impl ParticleRenderFrame {
                 billboard,
                 ..Default::default()
             };
-            if c.water > 0.12 || c.dissolved > 0.08 || c.fallout > 0.10 {
-                let color = if c.concentration() > 0.04 { [0.35, 0.59, 0.14] }
-                    else if c.fallout > 0.10 { [0.67, 0.67, 0.16] }
-                    else { [0.16, 0.42, 0.53] };
-                film.push(mark(0.28, [31., 30.], color, (c.water + c.dissolved + c.fallout).sqrt() * 0.5, 0.));
+            // The terrain shader draws dry contamination itself.
+            if c.water > 0.12 {
+                let color = if c.concentration() > 0.04 { [0.35, 0.59, 0.14] } else { [0.16, 0.42, 0.53] };
+                film.push(mark(0.28, [31., 30.], color, (c.water + c.dissolved).sqrt() * 0.5, 0.));
+            }
+            // Charged dust lifts off hot ground, one glowing mote at a time.
+            if c.fallout > 0.5 && seed < 0.55 {
+                let clock = self.uniforms.time * (0.10 + 0.12 * seed) + seed * 7.;
+                let t = clock.fract();
+                let turn = seed * 40. + clock.floor() * 2.4;
+                let size = 1.3 + 0.7 * seed;
+                let mut mote = mark(1. + 15. * t, [size, size], [0.62, 1., 0.22], 1., 1.);
+                mote.uv_rect = [0.03, 0.05, clock * 5., 3. * t * (1. - t)];
+                mote.position[0] += 7. * turn.cos() + c.wind.x * 0.4 * t + 2. * (turn + 5. * t).sin();
+                mote.position[1] += 7. * turn.sin() + c.wind.y * 0.4 * t + 2. * (turn + 4. * t).cos();
+                motes.push(mote);
             }
             if c.ice > 0.04 {
                 film.push(mark(
@@ -318,13 +331,14 @@ impl ParticleRenderFrame {
                 smoke.push(mark(5., [27., 15. + seed * 5.], color, (c.smoke + c.gas) * 0.45, 1.));
             }
         }
+        let wind = cells.first().map_or(Vec3::ZERO, |(_, c)| c.wind.clamp_length_max(14.).extend(0.));
         // A connected bed of flame over the fuel and two uneven tongues.
         // Keep the old ceiling of three quads and one shared smoke plume.
         let mut burn = |fire: &mut Vec<ParticleVertex>, at: Vec3, axis: Vec3, radius: f32, amount: f32| {
             let load = (amount * 8.).clamp(0., 1.);
             if load == 0. { return; }
             let time = self.uniforms.time;
-            let long = axis.length_squared() > 20.;
+            let long = axis.length_squared() > 9.;
             // Recover the root from the middle of the burning span. Seeding
             // from a moving tip makes the entire flame flicker during a fall.
             let root = at - axis;
@@ -367,6 +381,28 @@ impl ParticleRenderFrame {
                 });
             }
             if weight <= 0. { return; }
+            // Burning fuel and rubber feed a leaning column of rolling soot.
+            if long {
+                for i in 0..4 {
+                    let clock = time * 0.42 + phase + i as f32 * 0.25;
+                    let t = clock.fract();
+                    let turn = phase * 3. + (clock.floor() + i as f32) * 2.4;
+                    let lean = wind * (1.4 * t);
+                    let wander = Vec3::new(turn.cos(), turn.sin(), 0.) * radius * (0.18 + 0.4 * t);
+                    let size = radius * (0.95 + 1.7 * t);
+                    smoke.push(ParticleVertex {
+                        position: ((plume / weight).xzy() + Vec3::Z * radius * (0.35 + 4.2 * t) + lean + wander).to_array(),
+                        size: [size, size * 1.1],
+                        color: [0.075 + 0.05 * t, 0.07 + 0.05 * t, 0.068 + 0.05 * t, 1.],
+                        alpha: load * vigor * (t * 6.).min(1.) * (1. - t).powf(1.3),
+                        rotation: turn + time * 0.2,
+                        uv_rect: [turn.sin(), 0.4, 0.15 + 0.55 * t, 1.],
+                        billboard: 1.,
+                        ..Default::default()
+                    });
+                }
+                return;
+            }
             smoke.push(ParticleVertex {
                 position: ((plume / weight).xzy() + Vec3::Z * radius * 0.52).to_array(),
                 size: [radius * 1.7, radius * 2.4],
@@ -452,6 +488,7 @@ impl ParticleRenderFrame {
                 }
             }
         }
+        self.push_sparks(motes);
         if let Some(gas) = &mut self.gas {
             // Crests and pressure edges roll as low foam or dust. As flat
             // cards they would pile up into scales where they start.

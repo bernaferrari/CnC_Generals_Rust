@@ -64,7 +64,8 @@ impl ParticleRenderFrame {
 
     /// The shared air draws these events itself.
     pub fn drop_burst_sprites(&mut self) {
-        self.batches.retain(|batch| !batch.burst);
+        // Leftover mushroom art outlives the cloud that stands in for it.
+        self.batches.retain(|batch| !batch.burst && !matches!(batch.impact, Some(Impact::AuthoredNuclear(_))));
     }
 
     pub fn has_bursts(&self) -> bool {
@@ -94,12 +95,15 @@ impl ParticleRenderFrame {
             batch.vertices.retain(|vertex| {
                 let mut placed = *vertex;
                 if let Some(impact) = impact { impact.compose_vertex(&mut placed); }
-                let Some(body) = GasBody::from_particle(&placed, kind, additive) else { return true };
+                let Some(body) = GasBody::from_particle(&placed, kind, additive) else {
+                    // The ground shows contamination. Its puddle art never does.
+                    return kind != GasKind::Fallout;
+                };
                 gas.bodies.push(body);
                 false
             });
             // A contaminated field stacks dozens of layers on one spot.
-            if kind == GasKind::Haze {
+            if matches!(kind, GasKind::Haze | GasKind::Fallout) {
                 let haze = join_cells(&gas.bodies[first..], 34., |_| true);
                 gas.bodies.truncate(first);
                 gas.bodies.extend(haze);
