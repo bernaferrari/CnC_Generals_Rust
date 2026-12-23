@@ -478,6 +478,13 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn host_finalize_presentation_after_logic(
         &mut self,
     ) -> Result<(), String> {
+        self.host_finalize_with_receipts(Default::default())
+    }
+
+    pub(in crate::cnc_game_engine) fn host_finalize_with_receipts(
+        &mut self,
+        receipts: crate::cnc_game_engine::sim_worker::DeferredPresentation,
+    ) -> Result<(), String> {
         self.game_logic.script_interpreter().ok_or(
             "Cannot freeze native camera fade: receiving interpreter is unavailable or lent",
         )?;
@@ -492,6 +499,8 @@ impl CnCGameEngine {
         // thread consumes them without borrowing GameLogic.
         let audio_observer = self.receiving_audio_observer_target();
         let audio_packet = pres.resolve_audio_events_from_logic(&self.game_logic, audio_observer);
+        // Earlier sounds have already been dispatched in tick order.
+        receipts.attach(&mut pres);
         let tick_meta = std::sync::Arc::new(self.capture_published_tick_meta(&pres));
         // Snapshot extraction is CPU-only. Let it run while the previous
         // Metal frame is submitted. Fence before touching shared GPU resources

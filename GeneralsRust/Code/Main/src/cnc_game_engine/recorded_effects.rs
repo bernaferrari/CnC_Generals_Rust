@@ -774,6 +774,32 @@ pub(in crate::cnc_game_engine) struct RecordedEffectBatch {
     pub(crate) audio_queued_events: Vec<AdmittedAudioRequest>,
 }
 
+#[cfg(feature = "game_client")]
+impl RecordedEffectBatch {
+    /// Account for the large terrain payloads as well as the operation arrays.
+    pub(super) fn queued_bytes(&self) -> usize {
+        use std::mem::size_of_val;
+        let mut bytes = size_of_val(self.terrain_ops.as_slice())
+            + size_of_val(self.retire_tracks.as_slice())
+            + size_of_val(self.ui_ops.as_slice())
+            + size_of_val(self.audio_receipts.as_slice())
+            + size_of_val(self.audio_queued_events.as_slice());
+        for op in &self.terrain_ops {
+            bytes += match op {
+                RecordedTerrainOp::AcceptedHeights(rows) => size_of_val(rows.as_slice()),
+                RecordedTerrainOp::RetainPlacementBibs(ids) => size_of_val(ids.as_slice()),
+                RecordedTerrainOp::WaterState(state) => {
+                    state.height_deltas.capacity() * size_of::<((i32, i32), f32)>()
+                        + state.mesh_motion.capacity()
+                            * size_of::<((i32, i32), generals_sim::terrain::WaterGridMeshMotion)>()
+                }
+                _ => 0,
+            };
+        }
+        bytes
+    }
+}
+
 impl CnCGameEngine {
     /// Replay terrain, audio receipts/events, and UI mutations on the main thread
     /// strictly in the order emitted by `SimWorker`.
