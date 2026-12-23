@@ -352,9 +352,9 @@ fn live_terrain_visual(
         Some(tga)
     }).unwrap();
     visual.load_heightmap_from_data(map, None, None).unwrap();
-    visual.create_terrain_pipeline(device).unwrap();
     visual.device = Some(Arc::clone(device));
     visual.queue = Some(Arc::clone(queue));
+    visual.create_terrain_pipeline(device).unwrap();
     visual
 }
 

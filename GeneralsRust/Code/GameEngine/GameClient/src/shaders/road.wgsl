@@ -1,3 +1,8 @@
+// Tracks and scorch overlays use only the camera and artwork groups.
+fn surface_corners(i: vec2f) -> vec4f {
+    return procedural_corners(dot(i, vec2f(1.0, 113.0)));
+}
+
 // Road overlay shader (W3DRoadBuffer.cpp RoadType::applyTexture + GRADIENT_MODULATE).
 // Live terrain path records these draws through `record_road_draws`.
 // Bind group 0 = camera. Bind group 1 = road albedo + repeat sampler.

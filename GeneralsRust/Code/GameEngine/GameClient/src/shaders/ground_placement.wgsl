@@ -92,14 +92,17 @@ fn apply_placement(lit_color: vec4f, world_xz: vec2f) -> vec4f {
     return lit_color;
 }
 
-// Four lattice corners in one vector, centered around zero.
+fn procedural_corners(key: f32) -> vec4f {
+    var h = fract((key + vec4f(0.0, 1.0, 113.0, 114.0)) * 0.1031);
+    h = h * (h + 33.33);
+    return fract(h * (2.0 * h));
+}
+
 fn surface_height_gradient(p: vec2f) -> vec3f {
     let i = floor(p);
     let f = fract(p);
     let t = f * f * (3.0 - 2.0 * f);
-    var h = fract((dot(i, vec2f(1.0, 113.0)) + vec4f(0.0, 1.0, 113.0, 114.0)) * 0.1031);
-    h = h * (h + 33.33);
-    h = fract(h * (2.0 * h));
+    let h = surface_corners(i);
     let row = mix(h.xz, h.yw, t.x);
     let slope = vec2f(mix(h.y - h.x, h.w - h.z, t.y), row.y - row.x);
     return vec3f(mix(row.x, row.y, t.y) - 0.5, slope * (6. * f * (1. - f)));
@@ -109,9 +112,7 @@ fn surface_noise(p: vec2f) -> f32 {
     let i = floor(p);
     let f = fract(p);
     let t = f * f * (3.0 - 2.0 * f);
-    var h = fract((dot(i, vec2f(1.0, 113.0)) + vec4f(0.0, 1.0, 113.0, 114.0)) * 0.1031);
-    h = h * (h + 33.33);
-    h = fract(h * (2.0 * h));
+    let h = surface_corners(i);
     let row = mix(h.xz, h.yw, t.x);
     return mix(row.x, row.y, t.y) - 0.5;
 }

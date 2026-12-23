@@ -31,6 +31,7 @@ impl TerrainVisualImpl {
             source: wgpu::ShaderSource::Wgsl(TERRAIN_SHADER.into()),
         });
 
+        self.prepare_surface_lattice(device, &shader);
         let camera_layout = Arc::new(device.create_bind_group_layout(
             &wgpu::BindGroupLayoutDescriptor {
                 label: Some("Terrain Camera Bind Group Layout"),

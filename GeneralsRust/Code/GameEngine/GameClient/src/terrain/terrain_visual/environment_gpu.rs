@@ -56,6 +56,7 @@ struct GroundMemoryGpuState {
     layout: Option<Arc<BindGroupLayout>>,
     neutral: Option<BindGroup>,
     foundations: Option<Buffer>,
+    lattice: Option<Buffer>,
     walls: Vec<generals_sim::airflow::AirObstacle>,
     incoming: Vec<generals_sim::airflow::AirObstacle>,
     wall_epoch: Option<(u32, usize)>,
@@ -114,6 +115,51 @@ impl TerrainVisualImpl {
         })
     }
 
+    /// Populate the immutable lookup once per device. Only world-space noise
+    /// corners are static. The shaders still evaluate moving footprints live.
+    fn prepare_surface_lattice(&mut self, device: &wgpu::Device, shader: &wgpu::ShaderModule) {
+        let Some(queue) = &self.queue else { return };
+        let state = &mut self.ground_memory_gpu;
+        if state.lattice.as_ref().is_some_and(|b| b.size() > 16) {
+            return;
+        }
+        // This cache is optional. A device with a small binding limit keeps
+        // the exact procedural path through the neutral ground binding.
+        const QUADS: u32 = 512 * 1024;
+        let limits = device.limits();
+        if limits.max_buffer_size.min(limits.max_storage_buffer_binding_size) < u64::from(QUADS) * 16
+            || limits.max_compute_workgroups_per_dimension < QUADS.div_ceil(64)
+        {
+            return;
+        }
+        let lattice = Self::ground_memory_words(device, "World surface lattice", QUADS as usize * 4);
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("Build terrain lattice"),
+            layout: None,
+            module: shader,
+            entry_point: Some("prepare_surface_lattice"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Terrain lattice output"),
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[wgpu::BindGroupEntry { binding: 1, resource: lattice.as_entire_binding() }],
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.dispatch_workgroups(QUADS.div_ceil(64), 1, 1);
+        }
+        queue.submit([encoder.finish()]);
+        state.lattice = Some(lattice);
+        if let Some(layout) = state.layout.clone() {
+            self.bind_foundations(device, &layout);
+        }
+    }
+
     /// Group 2 of the terrain base and extra-blend pipelines.
     fn ground_memory_layout(&mut self, device: &wgpu::Device) -> Arc<BindGroupLayout> {
         if let Some(layout) = &self.ground_memory_gpu.layout {
@@ -134,8 +180,14 @@ impl TerrainVisualImpl {
                 buffer(1, wgpu::BufferBindingType::Uniform, wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE),
                 buffer(2, storage, wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE),
                 buffer(3, storage, wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE),
+                buffer(4, storage, wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE),
             ],
         }));
+        // Standalone water and road layouts can precede terrain setup.
+        // A one-element binding always uses the procedural fallback.
+        self.ground_memory_gpu.lattice.get_or_insert_with(|| {
+            Self::ground_memory_words(device, "Neutral terrain lattice", 4)
+        });
         self.ground_memory_gpu.layout = Some(Arc::clone(&layout));
         self.bind_foundations(device, &layout);
         layout
@@ -143,6 +195,7 @@ impl TerrainVisualImpl {
 
     fn bind_foundations(&mut self, device: &wgpu::Device, layout: &BindGroupLayout) {
         let state = &mut self.ground_memory_gpu;
+        let lattice = state.lattice.as_ref().expect("ground layout initializes lattice");
         let words = foundations::pack(&state.walls);
         let index = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Terrain foundation grid"),
@@ -151,10 +204,10 @@ impl TerrainVisualImpl {
         });
         let zero = Self::ground_memory_words(device, "Terrain neutral ground", 1);
         let params = Self::ground_memory_params(device);
-        state.neutral = Some(Self::ground_memory_bind_group(device, layout, &zero, &params, &zero, &index));
+        state.neutral = Some(Self::ground_memory_bind_group(device, layout, &zero, &params, &zero, &index, lattice));
         if state.key.is_some() {
             if let (Some(cells), Some(params), Some(relief)) = (&state.cells, &state.params, &state.relief) {
-                state.bind_group = Some(Self::ground_memory_bind_group(device, layout, cells, params, relief, &index));
+                state.bind_group = Some(Self::ground_memory_bind_group(device, layout, cells, params, relief, &index, lattice));
             }
         }
         state.foundations = Some(index);
@@ -185,6 +238,7 @@ impl TerrainVisualImpl {
         params: &Buffer,
         relief: &Buffer,
         foundations: &Buffer,
+        lattice: &Buffer,
     ) -> BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Terrain ground memory"),
@@ -194,6 +248,7 @@ impl TerrainVisualImpl {
                 wgpu::BindGroupEntry { binding: 1, resource: params.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: relief.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: foundations.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: lattice.as_entire_binding() },
             ],
         })
     }
@@ -226,7 +281,8 @@ impl TerrainVisualImpl {
             let relief_words = Self::ground_memory_words(&device, "Terrain ground relief", relief_cols * relief_rows);
             let params = Self::ground_memory_params(&device);
             state.bind_group = Some(Self::ground_memory_bind_group(&device, &layout, &cells, &params, &relief_words,
-                state.foundations.as_ref().expect("ground layout initializes foundations")));
+                state.foundations.as_ref().expect("ground layout initializes foundations"),
+                state.lattice.as_ref().expect("ground layout initializes lattice")));
             state.cells = Some(cells);
             state.params = Some(params);
             state.relief = Some(relief_words);

@@ -75,13 +75,26 @@ fn measure_meadow(compare_materials: bool) {
         .all(|id| visual.undisturbed_ground(visual.chunk_meshes[id].light_bounds.as_ref())));
     assert!(visual.visible_ground().visible.iter().any(|id|
         visual.chunk_meshes[id].batches.iter().any(|batch| batch.single_top)));
-    let single = visual.single_top_pipelines.take().unwrap();
-    let quiet = visual.undisturbed_pipeline.take().unwrap();
-    let full = render_terrain_in_wind(&device, &queue, &mut visual, camera, 256, 256, wind);
+    // Force the uncached shader across the entire image with a neutral binding.
+    // Do this both for the first frame and after a local impact rebinds relief.
+    let reference = |visual: &mut TerrainVisualImpl| {
+        let layout = visual.ground_memory_layout(&device);
+        let neutral = TerrainVisualImpl::ground_memory_words(&device, "Uncached terrain", 4);
+        let lattice = visual.ground_memory_gpu.lattice.replace(neutral).unwrap();
+        assert!(lattice.size() > 16, "the measured pass must use a resident lattice");
+        visual.bind_foundations(&device, &layout);
+        let single = visual.single_top_pipelines.take().unwrap();
+        let quiet = visual.undisturbed_pipeline.take().unwrap();
+        let image = render_terrain_in_wind(&device, &queue, visual, camera, 256, 256, wind);
+        visual.undisturbed_pipeline = Some(quiet);
+        visual.single_top_pipelines = Some(single);
+        visual.ground_memory_gpu.lattice = Some(lattice);
+        visual.bind_foundations(&device, &layout);
+        image
+    };
+    let full = reference(&mut visual);
     let changed = computed.iter().zip(&full).filter(|(a, b)| a != b).count();
     assert_eq!(changed, 0, "undisturbed shading changed meadow pixels");
-    visual.undisturbed_pipeline = Some(quiet);
-    visual.single_top_pipelines = Some(single);
     // A local impact must restore the full path immediately on the affected
     // chunks while the rest of the same draw can still use the fast path.
     let mut field = generals_sim::environment::EnvironmentField::new(Vec2::ZERO, 640., 640.);
@@ -94,12 +107,7 @@ fn measure_meadow(compare_materials: bool) {
         !visual.undisturbed_ground(visual.chunk_meshes[*id].light_bounds.as_ref())).count();
     assert!(active > 0 && active < ground.visible.len(), "active {active}/{}", ground.visible.len());
     assert!(mixed != computed, "impact has no visible effect");
-    let single = visual.single_top_pipelines.take().unwrap();
-    let quiet = visual.undisturbed_pipeline.take().unwrap();
-    let reference = render_terrain_in_wind(&device, &queue, &mut visual, camera, 256, 256, wind);
-    assert!(mixed == reference, "mixed shading disagrees with the full terrain pipeline");
-    visual.undisturbed_pipeline = Some(quiet);
-    visual.single_top_pipelines = Some(single);
+    assert!(mixed == reference(&mut visual), "mixed shading disagrees with the full terrain pipeline");
     visual.sync_ground_memory(None);
     let compute = visual.meadow_compute.take().unwrap();
     let inline = render_terrain_in_wind(&device, &queue, &mut visual, camera, 256, 256, [1., 0., 0.4, 0.18]);

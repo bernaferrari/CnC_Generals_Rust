@@ -71,6 +71,33 @@ var terrain_texture_15: texture_2d<f32>;
 var terrain_sampler: sampler;
 
 
+@group(2) @binding(4) var<storage, read> surface_lattice: array<vec4f>;
+
+const LATTICE_BIAS = 32768;
+
+// The four corners for x + 113*y fit in one aligned fetch. Keep the
+// procedural result outside the cached strip, including negative map edges.
+// Index zero is reserved so even a neutral one-element binding is valid.
+fn surface_corners(i: vec2f) -> vec4f {
+    let key = dot(i, vec2f(1.0, 113.0));
+    let index = u32(i32(key) + LATTICE_BIAS);
+    if index != 0u && index < arrayLength(&surface_lattice) {
+        return surface_lattice[index];
+    }
+    return procedural_corners(key);
+}
+
+// Written once at device initialization. Ground shading and the meadow
+// compute pass share the same read-only binding after that.
+@group(0) @binding(1) var<storage, read_write> lattice_out: array<vec4f>;
+
+@compute @workgroup_size(64)
+fn prepare_surface_lattice(@builtin(global_invocation_id) id: vec3u) {
+    if id.x < arrayLength(&lattice_out) {
+        lattice_out[id.x] = procedural_corners(f32(i32(id.x) - LATTICE_BIAS));
+    }
+}
+
 @vertex
 fn vs_main(vertex: TerrainVertex) -> VertexOutput {
     return terrain_vertex(vertex);
