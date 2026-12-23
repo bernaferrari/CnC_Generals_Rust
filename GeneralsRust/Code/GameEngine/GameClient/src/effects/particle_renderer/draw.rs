@@ -478,7 +478,7 @@ impl ParticleRenderer {
         depth: &wgpu::TextureView,
         prepared: &ParticleRenderFrame,
         clip: [u32; 4],
-        timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
+        mut timing: Option<&mut ww3d_gpu::scene_pass::ScenePass>,
     ) {
         let start_time = crate::ClientInstant::now();
         self.stats.reset_frame_counters();
@@ -508,31 +508,33 @@ impl ParticleRenderer {
         let half_clip = volumetric_pass::half_res_clip(clip, full_size, half_size, 0);
         let depth_clip = volumetric_pass::half_res_clip(clip, full_size, half_size, 1);
 
-        let has_volumetric = has_instances
-            && self.volumetric.is_enabled()
-            && depth_usable
-            && half_clip.is_some()
-            && depth_clip.is_some()
-            && prepared
-                .batches
-                .iter()
-                .zip(&self.scene_view.instance_ranges)
-                .any(|(batch, inst)| {
-                    inst.as_ref().is_some_and(|(_, field)| {
-                        volumetric_pass::is_volumetric_field(batch.shader_type, *field)
-                    })
-                });
+        let mut coverage = volumetric_pass::VolumeCoverage::new(&prepared.uniforms, half_size);
+        let mut has_volumetric = false;
+        if has_instances && self.volumetric.is_enabled() && depth_usable && half_clip.is_some() {
+            for (batch, inst) in prepared.batches.iter().zip(&self.scene_view.instance_ranges) {
+                let Some((range, field)) = inst else { continue };
+                if !volumetric_pass::is_volumetric_field(batch.shader_type, *field) {
+                    continue;
+                }
+                has_volumetric = true;
+                let bytes = &self.scene_view.last_instance_bytes[range.start as usize..range.end as usize];
+                for vertex in bytes.chunks_exact(std::mem::size_of::<ParticleVertex>()) {
+                    coverage.include(&bytemuck::pod_read_unaligned(vertex), *field);
+                }
+            }
+        }
 
-        if !has_volumetric {
+        if !has_volumetric || coverage.rows == [0; 32] {
             // Classic frames, disabled half-res mode, and quiet frames with
             // zero volumetric particles bypass the offscreen pass completely.
-            let mut pass = begin_soft_scene_pass(encoder, color, depth, clip, timestamp_writes);
+            let stamps = timing.and_then(|t| t.timestamps("particles"));
+            let mut pass = begin_soft_scene_pass(encoder, color, depth, clip, stamps);
             let (batches, draws) = self.draw_scene_batches(
                 &mut pass,
                 prepared,
                 false,
                 Some(depth_tex),
-                BatchFilter::All,
+                if has_volumetric { BatchFilter::NonVolumetric } else { BatchFilter::All },
             );
             self.stats.batches_rendered = batches;
             self.stats.full_res_draws = draws;
@@ -545,13 +547,14 @@ impl ParticleRenderer {
         let half_clip = half_clip.expect("checked half_clip");
         let depth_clip = depth_clip.expect("checked depth_clip");
         let fire_glow = volumetric_pass::summarize_fire_glow(&prepared.scatter);
-        let params = volumetric_pass::VolumetricParams::new(full_size, half_size, fire_glow);
+        let params = volumetric_pass::VolumetricParams::new(full_size, half_size, fire_glow, coverage.rows);
         self.volumetric.write_params(&self.queue, params);
         self.volumetric
             .ensure_targets(&self.device, depth_tex, &self.scene_view.uniform_buffer);
 
         // Pass 1: closest-depth half-res proxy from full-res opaque_depth.
-        self.volumetric.record_depth_downsample(encoder, depth_clip);
+        let stamps = timing.as_deref_mut().and_then(|t| t.timestamps("volume_depth"));
+        self.volumetric.record_depth_downsample(encoder, depth_clip, stamps);
 
         // Pass 2: render volumetric/atmospheric layers into half-res Rgba16Float.
         let (vol_batches, vol_draws) = {
@@ -561,6 +564,7 @@ impl ParticleRenderer {
                 .expect("volumetric targets ensured");
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Volumetric half-res particles"),
+                timestamp_writes: timing.as_deref_mut().and_then(|t| t.timestamps("volume_draw")),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: half_color_view,
                     depth_slice: None,
@@ -584,7 +588,8 @@ impl ParticleRenderer {
 
         // Pass 3: depth-aware bilateral composite + crisp full-res particles.
         let (full_batches, full_draws) = {
-            let mut pass = begin_soft_scene_pass(encoder, color, depth, clip, timestamp_writes);
+            let stamps = timing.and_then(|t| t.timestamps("particles"));
+            let mut pass = begin_soft_scene_pass(encoder, color, depth, clip, stamps);
             self.volumetric.composite(&mut pass);
             self.draw_scene_batches(
                 &mut pass,
@@ -600,7 +605,7 @@ impl ParticleRenderer {
         self.stats.volumetric_draws = vol_draws;
         self.stats.full_res_draws = full_draws;
         self.stats.batches_rendered = vol_batches + full_batches;
-        // Include depth downsample + bilateral composite full-screen passes.
+        // Include the depth downsample and bilateral composite draws.
         self.stats.draw_calls = vol_draws + full_draws + 2;
         self.stats.render_time_ms =
             (prepared.preparation_time + start_time.elapsed()).as_secs_f64() * 1000.0;

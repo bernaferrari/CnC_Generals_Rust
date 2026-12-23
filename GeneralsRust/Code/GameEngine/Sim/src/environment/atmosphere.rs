@@ -83,6 +83,59 @@ impl Parcel {
     }
 }
 
+// Fraction of the separation pulled into a shared updraft per logic step.
+// Use the same compact support for resolved parcels and larger columns.
+const ENTRAINMENT: f32 = 0.09;
+
+fn thermal_overlap(delta: Vec3, reach: f32) -> f32 {
+    if delta.length_squared() >= reach * reach {
+        return 0.;
+    }
+    let overlap = 1. - delta.length() / reach;
+    overlap * overlap
+}
+
+/// A rising volume observed between completed ticks. No second simulation
+/// clock or persistent state. World coordinates are Y-up, including for wind.
+#[derive(Clone, Copy, Debug)]
+pub struct ThermalColumn {
+    pub source: Vec3,
+    pub height: f32,
+    pub radius: f32,
+    pub mass: f32,
+    pub ticks: f32,
+}
+
+impl ThermalColumn {
+    /// Project the parcel exchange over the shared lifetime of a pair.
+    /// Vertical separation lets a later thermal rise under a cooling one.
+    /// The same mass weights set the joint center and each source's share.
+    pub fn entrain(
+        self,
+        others: impl Iterator<Item = Self>,
+        transmission: impl Fn(Vec3, Vec3) -> f32,
+    ) -> (Vec3, f32) {
+        let mut mass = self.mass;
+        let mut offset = Vec3::ZERO;
+        for other in others {
+            let delta = other.source - self.source;
+            let reach = self.radius + other.radius;
+            let rise = delta.y + other.height - self.height;
+            let separation = delta.with_y(rise * (reach / MAX_RADIUS).max(1.));
+            let overlap = thermal_overlap(separation, reach);
+            let ticks = self.ticks.min(other.ticks);
+            if overlap <= 0. || ticks <= 0. {
+                continue;
+            }
+            let open = transmission(self.source, other.source).clamp(0., 1.);
+            let mixed = (1. - (-ENTRAINMENT * overlap * ticks).exp()) * open * other.mass;
+            mass += mixed;
+            offset += delta.with_y(0.) * mixed;
+        }
+        (offset / mass.max(f32::EPSILON), mass)
+    }
+}
+
 /// A match owns all parcels. Sorted bins serve as the broad phase and as a
 /// canonical iteration order for save files, checksums and interpolation.
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -395,18 +448,17 @@ impl Atmosphere {
                     break;
                 }
                 let reach = a.radius + b.radius;
-                if b.heat < 0.08
-                    || a.ceiling != b.ceiling
-                    || delta.length_squared() >= reach * reach
-                    || !open(a.center, b.center)
-                {
+                if b.heat < 0.08 || a.ceiling != b.ceiling {
                     continue;
                 }
-                let overlap = 1. - delta.length() / reach;
+                let weight = thermal_overlap(delta, reach);
+                if weight == 0. || !open(a.center, b.center) {
+                    continue;
+                }
                 let ma = a.heat + a.vapor + a.smoke;
                 let mb = b.heat + b.vapor + b.smoke;
-                let pull = ((b.velocity - a.velocity) * 0.06 + delta.with_y(0.) * 0.09)
-                    * (overlap * overlap);
+                let pull = ((b.velocity - a.velocity) * 0.06 + delta.with_y(0.) * ENTRAINMENT)
+                    * weight;
                 a.velocity += pull * (mb / (ma + mb));
                 b.velocity -= pull * (ma / (ma + mb));
             }

@@ -960,6 +960,48 @@ fn volumetric_pass_allocates_half_res_ceil_and_reuses_targets() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
+fn sparse_volume_tiles_match_full_coverage_on_odd_targets() {
+    crate::test_support::ensure_ambient_host();
+    let Some((device, queue)) = try_headless_device() else { return };
+    let mut renderer = ParticleRenderer::new_with_depth_format(
+        device.clone(), queue.clone(), wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureFormat::Depth32Float,
+    ).unwrap();
+    let (w, h) = (513, 257);
+    let (color, depth) = make_test_targets(&device, w, h);
+    let c = color.create_view(&Default::default());
+    let d = depth.create_view(&Default::default());
+    let mut frame = make_volumetric_test_frame(&[(
+        FieldShader::Plume { motion: 1., density: 1. }, ParticleShaderType::Alpha,
+        [0., 0., 0.6], 0.18, [0.55, 0.48, 0.35], 0.95, 1,
+    )]);
+    let puff = frame.batches[0].vertices[0];
+    frame.batches[0].vertices = [(-0.95, 0.6), (-0.34, -0.28), (-0.29, -0.22), (0.68, 0.6)]
+        .map(|(x, y)| ParticleVertex {
+            position: [x, y, 0.6], rotation: 0.71, size: [0.24, 0.14], ..puff
+        }).to_vec();
+    let mut draw = |frame: &ParticleRenderFrame| {
+        let mut enc = device.create_command_encoder(&Default::default());
+        clear_color_and_split_depth(&device, &mut enc, &c, &d, wgpu::Color::BLACK,
+                                    Some(-0.35), 0.2, 0.9);
+        renderer.render_soft_particles_clipped(&mut enc, &c, &d, frame, [3, 7, w-6, h-14], None);
+        let pixels = read_rgba8_texture(&device, &queue, enc, &color).2;
+        (pixels, renderer.volumetric.covered_tiles())
+    };
+    let (sparse, count) = draw(&frame);
+    assert!(count > 0 && count < 512, "unexpected coverage of {count} / 1024 tiles");
+    assert!(sparse.chunks_exact(4).filter(|rgba| rgba[0] > 5).count() > 100);
+
+    // Force a full-screen resolve with a transparent puff. Identical colors
+    // verify bilateral tap margins, blend order and rasterization at seams.
+    frame.batches[0].vertices.push(ParticleVertex { size: [8.; 2], alpha: 0., ..puff });
+    let (full, count) = draw(&frame);
+    assert_eq!(count, 1024);
+    assert_eq!(sparse.iter().zip(&full).position(|(a, b)| a != b), None);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
 fn volumetric_bilateral_composite_prevents_bleed_over_foreground_occluder() {
     crate::test_support::ensure_ambient_host();
     let Some((device, queue)) = try_headless_device() else {

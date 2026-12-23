@@ -16,7 +16,8 @@
 
 use bytemuck::{Pod, Zeroable};
 
-use super::{FieldShader, ParticleShaderType};
+use super::{FieldShader, ParticleShaderType, ParticleUniforms, ParticleVertex};
+use glam::{Mat4, UVec2, Vec2, Vec3, Vec4, Vec4Swizzles};
 use crate::terrain::terrain_visual::SurfacePulses;
 
 /// Offscreen premultiplied volumetric accumulation format (preserves HDR fire
@@ -78,6 +79,81 @@ pub(super) fn half_res_clip(
     Some([hx0, hy0, hx1 - hx0, hy1 - hy0])
 }
 
+/// One bit per screen tile. A tile is visited once even under hundreds of
+/// overlapping puffs. Only the depth proxy and the bilateral resolve use this
+/// mask. The actual particles retain their original geometry and blend order.
+const SIDE: u32 = 32;
+
+pub(super) struct VolumeCoverage {
+    clip: Mat4,
+    right: Vec4,
+    up: Vec4,
+    pad: Vec2,
+    pub rows: [u32; 32],
+}
+
+impl VolumeCoverage {
+    pub(super) fn new(camera: &ParticleUniforms, half: (u32, u32)) -> Self {
+        let view = Mat4::from_cols_array_2d(&camera.view_matrix);
+        let clip = Mat4::from_cols_array_2d(&camera.projection_matrix) * view;
+        let basis = view.transpose();
+        Self {
+            clip,
+            right: (clip * basis.x_axis.with_w(0.)).abs(),
+            up: (clip * basis.y_axis.with_w(0.)).abs(),
+            // Two half-resolution texels cover the bilateral footprint,
+            // including the depth taps beyond the final occupied texel.
+            pad: 2. * SIDE as f32 / Vec2::new(half.0 as f32, half.1 as f32),
+            rows: [0; 32],
+        }
+    }
+
+    /// Bound the final uploaded geometry, including composed impacts. Use
+    /// clip-space intervals so asymmetric projections and near-plane crossings
+    /// cannot underestimate the footprint.
+    pub(super) fn include(&mut self, v: &ParticleVertex, field: FieldShader) {
+        let center = self.clip * Vec3::from(v.position).extend(1.);
+        // vs_plume expands authored smoke by at most 1 + .16 + .38 + .19.
+        let spread = if matches!(field, FieldShader::Plume { .. }) { 1.73 } else { 1. };
+        let size = Vec2::from(v.size).abs() * spread;
+        let mut extent = if v.billboard > 0.5 {
+            let corner = if v.rotation == 0. { 0.5 } else { std::f32::consts::FRAC_1_SQRT_2 };
+            (self.right * size.x + self.up * size.y) * corner
+        } else {
+            // A ground-aligned effect can follow a sloping support.
+            let radius = size.max_element() * std::f32::consts::FRAC_1_SQRT_2;
+            (self.clip.x_axis.abs() + self.clip.y_axis.abs() + self.clip.z_axis.abs()) * radius
+        };
+        if v.contact_plane[3] < 1. {
+            // Both vs_field and vs_scatter may lift the center off the ground.
+            extent += self.clip.z_axis.abs() * (size.y * 0.20).min(15.);
+        }
+        let lo = center - extent;
+        let hi = center + extent;
+        if !lo.is_finite() || !hi.is_finite() || (lo.w <= 0. && hi.w > 0.) {
+            self.rows.fill(u32::MAX);
+            return;
+        }
+        if hi.w <= 0. || hi.z < 0. || lo.z > hi.w {
+            return;
+        }
+        let lower = lo.xy();
+        let upper = hi.xy();
+        let scale = 0.5 * SIDE as f32;
+        let a = ((lower / lo.w).min(lower / hi.w) + 1.) * scale - self.pad;
+        let b = ((upper / lo.w).max(upper / hi.w) + 1.) * scale + self.pad;
+        let start = a.floor().as_uvec2().min(UVec2::splat(SIDE));
+        let end = b.ceil().as_uvec2().min(UVec2::splat(SIDE));
+        if start.x >= end.x || start.y >= end.y {
+            return;
+        }
+        let bits = (u32::MAX << start.x) & (u32::MAX >> (SIDE - end.x));
+        for row in &mut self.rows[start.y as usize..end.y as usize] {
+            *row |= bits;
+        }
+    }
+}
+
 /// Summarize active dynamic flash pulses into a single bounded rim-scatter tint
 /// (`rgb` normalized tint, `w` gain in `[0, 0.22)`). Zero when no lights act.
 pub(super) fn summarize_fire_glow(pulses: &SurfacePulses) -> [f32; 4] {
@@ -111,6 +187,7 @@ pub(super) struct VolumetricParams {
     pub curve: [f32; 4],
     pub fire_glow: [f32; 4],
     pub depth_edge: [f32; 4],
+    pub rows: [u32; 32],
 }
 
 impl VolumetricParams {
@@ -118,6 +195,7 @@ impl VolumetricParams {
         full_size: (u32, u32),
         half_size: (u32, u32),
         fire_glow: [f32; 4],
+        rows: [u32; 32],
     ) -> Self {
         Self {
             sizes: [full_size.0, full_size.1, half_size.0, half_size.1],
@@ -128,6 +206,7 @@ impl VolumetricParams {
                 0.0,
             ],
             fire_glow,
+            rows,
             depth_edge: [DEFAULT_DEPTH_EDGE_MIN, DEFAULT_DEPTH_EDGE_MAX, 0.0, 0.0],
         }
     }
@@ -198,9 +277,9 @@ impl VolumetricPass {
             ),
         });
 
-        let frag_entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
+            visibility: if binding == 3 { wgpu::ShaderStages::VERTEX_FRAGMENT } else { wgpu::ShaderStages::FRAGMENT },
             ty,
             count: None,
         };
@@ -222,15 +301,15 @@ impl VolumetricPass {
 
         let downsample_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Volumetric Downsample Bind Group Layout"),
-            entries: &[frag_entry(2, depth_tex), frag_entry(3, uniform_entry)],
+            entries: &[entry(2, depth_tex), entry(3, uniform_entry)],
         });
         let composite_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Volumetric Composite Bind Group Layout"),
             entries: &[
-                frag_entry(0, color_tex),
-                frag_entry(1, depth_tex),
-                frag_entry(2, depth_tex),
-                frag_entry(3, uniform_entry),
+                entry(0, color_tex),
+                entry(1, depth_tex),
+                entry(2, depth_tex),
+                entry(3, uniform_entry),
             ],
         });
 
@@ -252,7 +331,7 @@ impl VolumetricPass {
             layout: Some(&downsample_pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &composite_shader,
-                entry_point: Some("vs_fullscreen"),
+                entry_point: Some("vs_covered"),
                 buffers: &[],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
@@ -317,7 +396,7 @@ impl VolumetricPass {
             layout: Some(&composite_pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &composite_shader,
-                entry_point: Some("vs_fullscreen"),
+                entry_point: Some("vs_covered"),
                 buffers: &[],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
@@ -727,6 +806,11 @@ impl VolumetricPass {
         self.targets.as_ref().expect("volumetric targets created")
     }
 
+    #[cfg(test)]
+    pub(super) fn covered_tiles(&self) -> u32 {
+        self.last_params.map_or(0, |params| params.rows.iter().map(|row| row.count_ones()).sum())
+    }
+
     pub(super) fn write_params(&mut self, queue: &wgpu::Queue, params: VolumetricParams) {
         if self.last_params != Some(params) {
             queue.write_buffer(&self.params_buffer, 0, bytemuck::bytes_of(&params));
@@ -738,6 +822,7 @@ impl VolumetricPass {
         &self,
         encoder: &mut wgpu::CommandEncoder,
         depth_clip: [u32; 4],
+        timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) {
         let Some(targets) = self.targets.as_ref() else {
             return;
@@ -754,13 +839,13 @@ impl VolumetricPass {
                 stencil_ops: None,
             }),
             occlusion_query_set: None,
-            timestamp_writes: None,
+            timestamp_writes,
             multiview_mask: None,
         });
         pass.set_scissor_rect(depth_clip[0], depth_clip[1], depth_clip[2], depth_clip[3]);
         pass.set_pipeline(&self.downsample_pipeline);
         pass.set_bind_group(0, &targets.downsample_bind_group, &[]);
-        pass.draw(0..3, 0..1);
+        pass.draw(0..6, 0..SIDE * SIDE);
     }
 
     pub(super) fn pass_attachments(
@@ -781,13 +866,34 @@ impl VolumetricPass {
         };
         pass.set_pipeline(&self.composite_pipeline);
         pass.set_bind_group(0, &targets.composite_bind_group, &[]);
-        pass.draw(0..3, 0..1);
+        pass.draw(0..6, 0..SIDE * SIDE);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn volume_tiles_follow_the_camera_and_conservatively_cover_near_plane_crossings() {
+        let camera = ParticleUniforms {
+            view_matrix: Mat4::look_at_rh(Vec3::X * 5., Vec3::ZERO, Vec3::Y).to_cols_array_2d(),
+            projection_matrix: Mat4::perspective_rh(1., 2., 0.1, 100.).to_cols_array_2d(),
+            ..Default::default()
+        };
+        let mut coverage = VolumeCoverage::new(&camera, (1920, 1080));
+        let mut v = ParticleVertex { position: [10., 0., 0.], ..Default::default() };
+        coverage.include(&v, FieldShader::Column);
+        assert_eq!(coverage.rows, [0; 32]);
+        v.position = [0., 0., 0.];
+        coverage.include(&v, FieldShader::Column);
+        assert_ne!(coverage.rows[16] & (1 << 16), 0);
+        assert_eq!(coverage.rows[0], 0);
+        v.billboard = 0.;
+        v.position = [5., 0., 0.];
+        coverage.include(&v, FieldShader::DustFront);
+        assert_eq!(coverage.rows, [u32::MAX; 32]);
+    }
 
     #[test]
     fn volumetric_composite_shader_validates() {
@@ -799,7 +905,7 @@ mod tests {
         )
         .validate(&module)
         .expect("volumetric_composite.wgsl validates");
-        for entry in ["vs_fullscreen", "fs_downsample_depth", "fs_composite"] {
+        for entry in ["vs_covered", "fs_downsample_depth", "fs_composite"] {
             assert!(
                 module.entry_points.iter().any(|e| e.name == entry),
                 "missing entry point {entry}"
@@ -872,7 +978,7 @@ mod tests {
 
     #[test]
     fn volumetric_params_layout_matches_wgsl() {
-        assert_eq!(std::mem::size_of::<VolumetricParams>(), 64);
+        assert_eq!(std::mem::size_of::<VolumetricParams>(), 64 + 128);
         assert_eq!(std::mem::align_of::<VolumetricParams>(), 4);
     }
 }

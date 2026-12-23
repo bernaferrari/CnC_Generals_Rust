@@ -20,6 +20,7 @@ struct VolumetricParams {
     fire_glow: vec4f,
     // x = relative inverse-depth smoothstep min, y = max
     depth_edge: vec4f,
+    rows: array<vec4u, 8>,
 };
 
 @group(0) @binding(0) var half_color: texture_2d<f32>;
@@ -27,14 +28,25 @@ struct VolumetricParams {
 @group(0) @binding(2) var opaque_depth: texture_depth_2d;
 @group(0) @binding(3) var<uniform> params: VolumetricParams;
 
+// Emit one strip of occupied tiles per contiguous run. Matching normalized
+// boundaries cover even odd-sized targets without seams or duplicate blending.
 @vertex
-fn vs_fullscreen(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
-    let corners = array<vec2f, 3>(
-        vec2f(-1.0, -1.0),
-        vec2f(3.0, -1.0),
-        vec2f(-1.0, 3.0),
+fn vs_covered(@builtin(vertex_index) index: u32, @builtin(instance_index) tile: u32)
+    -> @builtin(position) vec4f {
+    let x = tile % 32u;
+    let y = tile / 32u;
+    let row = params.rows[y / 4u][y % 4u];
+    let starts = row & ~(row << 1u);
+    if (starts & (1u << x)) == 0u {
+        return vec4f(2., 2., 0., 1.);
+    }
+    let width = countTrailingZeros(~(row >> x));
+    let corners = array<vec2u, 6>(
+        vec2u(0, 0), vec2u(1, 0), vec2u(0, 1),
+        vec2u(0, 1), vec2u(1, 0), vec2u(1, 1),
     );
-    return vec4f(corners[index], 0.0, 1.0);
+    let p = vec2u(x, y) + corners[index] * vec2u(width, 1);
+    return vec4f(vec2f(p) * (2. / 32.) - 1., 0., 1.);
 }
 
 // Downsample the 2x2 full-res depth footprint to its closest depth (standard Z:

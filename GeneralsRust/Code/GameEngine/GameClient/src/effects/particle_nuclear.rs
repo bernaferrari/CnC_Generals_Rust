@@ -4,7 +4,7 @@ use super::*;
 use generals_sim::special_power_strikes::{NEUTRON_LOGIC_FPS, neutron_front as pressure};
 #[cfg(test)]
 use generals_sim::special_power_strikes::retail_neutron_blasts;
-use generals_sim::environment::atmosphere::Atmosphere;
+use generals_sim::environment::atmosphere::{Atmosphere, ThermalColumn};
 #[cfg(test)]
 use generals_sim::environment::atmosphere::Parcel;
 use glam::{Vec2, Vec3Swizzles};
@@ -45,10 +45,11 @@ fn ease(t: f32) -> f32 {
 /// single column and ring, without drawing a stack of identical surfaces.
 struct Front {
     burst: NuclearBurst,
-    ticks: f32,
+    open: f32,
+    density: f32,
     radius: f32,
     coverage: f32,
-    energy: f32,
+    column: ThermalColumn,
     cap: Cap,
 }
 
@@ -80,19 +81,31 @@ fn coupled_fronts(
         }
         if let Some(front) = result.iter_mut().find(|f| {
             f.burst.elapsed_ticks == burst.elapsed_ticks
-                && f.burst.center.distance_squared(burst.center) < 36.
+                && (f.burst.center == burst.center
+                    || (f.burst.center.distance_squared(burst.center) < 36.
+                        && transmission(f.burst.center, burst.center) >= 1.))
         }) {
-            front.energy += 1.;
+            front.column.mass += 1.;
             continue;
         }
         let (radius, coverage) = pressure(ticks);
+        let t = ticks / NEUTRON_LOGIC_FPS;
+        let open = 1. - (-3.2 * t).exp();
+        let radius_at_head = (24. + 36. * open + 9. * t) * open;
         result.push(Front {
             burst,
-            ticks,
+            open,
+            density: 1. - ease((ticks / burst.lifetime_ticks as f32 - 0.53) / 0.47),
             radius,
             coverage,
-            energy: 1.,
-            cap: Cap::default(),
+            column: ThermalColumn {
+                source: burst.center.xzy(),
+                height: 11. + 47. * t + 23. * ease(t / 0.68),
+                radius: radius.min(radius_at_head * 1.5),
+                mass: 1.,
+                ticks,
+            },
+            cap: Cap { radius: radius_at_head, ..Cap::default() },
         });
     }
     // Freeze all rising volumes before sampling their common boundary.
@@ -100,18 +113,32 @@ fn coupled_fronts(
     let breeze = wind.clamp_length_max(12.).extend(0.);
     for i in 0..result.len() {
         let f = &result[i];
-        let (pull, scale, share) = f.updraft(&result, transmission);
-        let t = f.ticks / NEUTRON_LOGIC_FPS;
-        let rise = 11. + 47. * t + 23. * ease(t / 0.68);
-        let open = 1. - (-3.2 * t).exp();
-        let (drift, steam) = flow(air, f.burst.center + Vec3::Z * 13., open, transmission);
+        let (pull, mass) = f.column.entrain(
+            // Retiring columns lose influence at the same rate they lose
+            // opacity. A survivor must not snap back on its neighbor's last tick.
+            result[..i].iter().chain(&result[i + 1..]).map(|other| ThermalColumn {
+                mass: other.column.mass * other.density,
+                ..other.column
+            }),
+            |a, b| transmission(a.xzy(), b.xzy()),
+        );
+        let scale = mass.min(4.).cbrt();
+        let t = f.column.ticks / NEUTRON_LOGIC_FPS;
+        let open = f.open;
+        let base = f.burst.center + Vec3::Z * 13.;
+        let (drift, steam) = flow(air, base, open, transmission);
+        let head = f.burst.center + pull.xzy() + breeze * t + drift
+            + Vec3::Z * (f.column.height * (0.5 + 0.5 * scale));
+        // The crown can pass through an older drifting plume while the
+        // surface underneath it remains still. Keep the lower flash rooted.
+        let (aloft, _) = flow(air, head, open * ease((head.z - base.z) / 48.), transmission);
         result[i].cap = Cap {
-            center: f.burst.center + pull + breeze * t + drift
-                + Vec3::Z * (rise * (0.5 + 0.5 * scale)),
+            center: head + aloft,
             drift,
             steam,
-            radius: (24. + 36. * open + 9. * t) * open * scale,
-            scale, share,
+            radius: f.cap.radius * scale,
+            scale,
+            share: f.column.mass / mass,
         };
     }
     result
@@ -130,34 +157,6 @@ struct Cap {
 }
 
 impl Front {
-    /// Entrainment starts when the two fronts reach one another. Fade
-    /// the coupling as the older column dissipates to avoid snapping back.
-    fn updraft(&self, fronts: &[Front], transmission: &impl Fn(Vec3, Vec3) -> f32) -> (Vec3, f32, f32) {
-        let mut mass = self.energy;
-        let mut pull = Vec3::ZERO;
-        for f in fronts {
-            if std::ptr::eq(self, f) {
-                continue;
-            }
-            let delta = f.burst.center - self.burst.center;
-            let d = delta.length();
-            let separation = (f.ticks - self.ticks).abs();
-            let coupling = (1. - ease((d - 70.) / 135.))
-                * (1. - ease(separation / NEUTRON_LOGIC_FPS))
-                * ease((self.radius + f.radius - d) / 175.)
-                * (1. - ease((f.ticks / f.burst.lifetime_ticks as f32 - 0.55) / 0.45));
-            if coupling <= 0. { continue; }
-            let coupling = coupling * transmission(f.burst.center, self.burst.center).clamp(0., 1.);
-            mass += coupling * f.energy;
-            pull += delta * (coupling * f.energy);
-        }
-        (
-            pull * (0.88 / mass),
-            mass.min(4.).cbrt(),
-            self.energy / mass,
-        )
-    }
-
     // The ground skirt and the crown may be separated by different obstacles.
     // Test at the advected crown altitude once per neighbour, outside the
     // lobe loops. Reuse the scratch space across all strikes in this frame.
@@ -172,8 +171,7 @@ impl Front {
             // Include the rolling rim, deflection and soft outer edge.
             let reach = self.cap.radius + r + 90.;
             if other.cap.center.distance_squared(self.cap.center) > reach * reach { continue; }
-            let age = other.ticks / other.burst.lifetime_ticks as f32;
-            let density = (1. - ease((age - 0.53) / 0.47)) * ease(r / 35.)
+            let density = other.density * ease(r / 35.)
                 * transmission(other.cap.center, self.cap.center).clamp(0., 1.);
             if density > 0. {
                 out.push(CrownDensity { center: other.cap.center, extent: r + 22., density });
@@ -278,11 +276,12 @@ impl Cloud<'_> {
     ) {
         let Front {
             burst,
-            ticks,
+            open,
             radius,
             coverage,
             ..
         } = *front;
+        let ticks = front.column.ticks;
         let age = ticks / burst.lifetime_ticks as f32;
         let Cap { center: head, drift, steam, scale, share, .. } = front.cap;
         front.neighbors(fronts, transmission, &mut self.neighbors);
@@ -290,8 +289,7 @@ impl Cloud<'_> {
         let seed = (burst.id.wrapping_mul(0x9e3779b9) >> 16) as f32 / 65536.;
         let phase = seed * std::f32::consts::TAU;
         let center = burst.center;
-        let clear = 1. - ease((age - 0.53) / 0.47);
-        let open = 1. - (-3.2 * t).exp();
+        let clear = front.density;
         // Parcels already carry their own impulse. Only the unresolved rim
         // needs the passing pressure from neighbouring explosions here.
         let deflect = |pos: Vec3| {
@@ -486,7 +484,7 @@ impl Cloud<'_> {
                     }
                 };
                 pos.z += 6. + gust * 2. + 18. * lift;
-                let width = (18. + radius * 0.31) * front.energy.min(4.).cbrt() * reach.sqrt();
+                let width = (18. + radius * 0.31) * front.column.mass.min(4.).cbrt() * reach.sqrt();
                 self.skirt.push(puff(
                     pos,
                     width,
@@ -722,6 +720,25 @@ mod tests {
     }
 
     #[test]
+    fn crown_samples_the_same_sheltered_air_as_an_aircraft_above_the_flash() {
+        let burst = NuclearBurst { id: 1, center: Vec3::ZERO, elapsed_ticks: 38, lifetime_ticks: 105 };
+        let still = fronts(&[burst], 0.)[0].cap;
+        let mut air = Atmosphere::default();
+        let point = still.center.xzy();
+        air.emit(Parcel {
+            center: point, velocity: Vec3::X * 26., heat: 0.9,
+            vapor: 0.7, radius: 20., smoke: 0., ceiling: None,
+        });
+        let sample = |open| coupled_fronts(&[burst], 0., Some(&air), Vec2::ZERO, &|_, _| open)[0].cap;
+        let moving = sample(1.);
+        assert!(moving.center.x > still.center.x + 5.);
+        assert!(air.gust(point, 38, |_| true).length() > 0.1);
+        assert_eq!(air.gust(point, 38, |_| false), Vec3::ZERO);
+        assert_eq!(sample(0.).center, still.center);
+        assert_eq!(moving.drift, still.drift);
+    }
+
+    #[test]
     fn moving_steam_cools_and_carries_the_flash_only_in_connected_air() {
         let strike = NuclearBurst { id: 7, center: Vec3::ZERO, elapsed_ticks: 21, lifetime_ticks: 105 };
         let render = |vapor, reach| {
@@ -867,7 +884,7 @@ mod tests {
         };
         let stacked = fronts(&[origin; 50], 0.);
         assert_eq!(stacked.len(), 1);
-        assert!(stacked[0].updraft(&stacked, &|_, _| 1.).1 < 1.6);
+        assert!(stacked[0].cap.scale < 1.6);
         let pair = |x, elapsed_ticks| {
             fronts(
                 &[
@@ -882,9 +899,20 @@ mod tests {
                 0.,
             )
         };
+        let close = [origin, NuclearBurst { id: 2, center: Vec3::X * 4., ..origin }];
+        assert_eq!(fronts(&close, 0.).len(), 1);
+        let divided = coupled_fronts(&close, 0., None, Vec2::ZERO, &|_, _| 0.);
+        assert_eq!(divided.len(), 2);
+        assert_eq!(divided[1].cap.center.x, 4.);
+        assert_eq!(divided[0].cap.share, 1.);
+        let late = NuclearBurst { elapsed_ticks: 92, ..origin };
+        let dying = NuclearBurst { center: Vec3::X * 60., elapsed_ticks: 104, ..origin };
+        let fading = fronts(&[late, dying], 0.);
+        assert!(fading[0].cap.center.x < 0.1);
+        assert!(fading[0].cap.share > 0.998);
         let adjacent = pair(105., 25);
-        let (pull, scale, share) = adjacent[0].updraft(&adjacent, &|_, _| 1.);
-        assert!(pull.x > 0. && scale > 1. && share < 1.);
+        let cap = &adjacent[0].cap;
+        assert!(cap.center.x > 0. && cap.scale > 1. && cap.share < 1.);
         let screened = coupled_fronts(&[origin, adjacent[1].burst], 0., None, Vec2::ZERO, &|_, _| 0.);
         assert_eq!(screened[0].cap.center.x, 0.);
         assert_eq!(screened[0].cap.share, 1.);
@@ -899,7 +927,8 @@ mod tests {
             (0., 1.)
         );
         for isolated in [pair(500., 25), pair(60., 72)] {
-            assert_eq!(isolated[0].updraft(&isolated, &|_, _| 1.), (Vec3::ZERO, 1., 1.));
+            let cap = &isolated[0].cap;
+            assert_eq!((cap.center.truncate(), cap.scale, cap.share), (Vec2::ZERO, 1., 1.));
         }
     }
 

@@ -212,8 +212,8 @@ impl ForwardPass {
                 && depth.texture().usage().contains(wgpu::TextureUsages::TEXTURE_BINDING)
             {
                 let color = frame.color_view_arc();
-                let (encoder, timestamps) = frame.timed_encoder("particles");
-                renderer.render_soft_particles_clipped(encoder, &color, &depth, prepared, clip, timestamps);
+                let (encoder, timing) = frame.encoder_with_timings();
+                renderer.render_soft_particles_clipped(encoder, &color, &depth, prepared, clip, Some(timing));
             } else {
                 let pass = frame.scene_pass();
                 pass.set_scissor_rect(x, y, clip[2], clip[3]);

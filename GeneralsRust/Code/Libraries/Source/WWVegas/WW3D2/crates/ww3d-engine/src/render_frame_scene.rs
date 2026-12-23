@@ -28,17 +28,6 @@ impl RenderFrame {
         (&mut self.encoder, &mut self.scene_pass)
     }
 
-    pub fn timed_encoder(
-        &mut self,
-        label: &'static str,
-    ) -> (
-        &mut wgpu::CommandEncoder,
-        Option<wgpu::RenderPassTimestampWrites<'_>>,
-    ) {
-        let (encoder, timing) = self.encoder_with_timings();
-        (encoder, timing.timestamps(label))
-    }
-
     /// The shared scene pass on this frame's colour and depth/stencil targets,
     /// opened (loading the attachments) when none is open. Dynamic state is
     /// reset to a new pass's defaults on every call.
