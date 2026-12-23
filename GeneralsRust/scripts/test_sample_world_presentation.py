@@ -154,6 +154,12 @@ class CameraDragTest(unittest.TestCase):
 
 
 class BattleWindowTest(unittest.TestCase):
+    def test_fresh_snapshot_rate_is_independent_of_tick_and_display_rates(self):
+        summary = summarize_runs([{"fps": 90, "logic_hz": 30, "fresh_world_hz": 4}])
+        self.assertEqual(summary["fresh_world_hz"]["median"], 4)
+        self.assertIn("Distinct world snapshots drawn   median 4.00 Hz",
+                      format_summary(1, summary, build_budget_table(summary), {}))
+
     def test_high_frame_rate_does_not_hide_a_slow_simulation(self):
         summary = summarize_runs([
             {"fps": 120, "logic_hz": rate} for rate in (18.15, 30.0, 30.0)
@@ -165,6 +171,8 @@ class BattleWindowTest(unittest.TestCase):
 
     def measure(self, seconds, ticks=(24, 25, 26), hidden_at=None, require_visible=False):
         frames = [dict(state="battle", logic_frame=t, windowed_presented_frames=i,
+                       rendered_world_steps=100 + (i + 1) // 2,
+                       retained_motion_steps=10 + i // 2, retained_mesh_updates=111 + 20 * (i // 2),
                        camera_target="1,2,3" if t == 25 else "0,2,3",
                        host_update_ms=t - 15, host_render_ms=12 if t == 25 else 2,
                        begin_frame_ms=1, host_submit_wait_ms=t - 24,
@@ -179,6 +187,14 @@ class BattleWindowTest(unittest.TestCase):
              patch("sample_world_presentation.time.sleep"):
             return sample(Mock(poll=Mock(return_value=None)), Path("."), seconds, 24,
                           states={"battle"}, end_tick=26, require_visible=require_visible)
+
+    def test_distinct_steps_use_the_window_delta_even_across_coalesced_status(self):
+        result = self.measure(15)
+        self.assertEqual(result["fresh_world_steps"], 1)
+        self.assertEqual(result["fresh_world_hz"], 0.5)
+        self.assertEqual(result["retained_motion_steps"], 1)
+        self.assertEqual(result["retained_mesh_updates"], 20)
+        self.assertEqual(result["logic_hz"], 1.)
 
     def test_stop_at_same_battle_phase(self):
         result = self.measure(15)

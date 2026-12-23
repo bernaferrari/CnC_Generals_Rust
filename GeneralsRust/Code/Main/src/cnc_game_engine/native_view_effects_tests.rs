@@ -2177,9 +2177,9 @@ End
         let mut drawables = client.borrow_native_drawable_owner();
         let key = drawables.binding_key(EPOCH, ID.0).unwrap();
         if !follows_animated_bone {
-            assert!(drawables.skips_host_state_particles(key, "ScaffoldDraw", true));
-            assert!(!drawables.skips_host_state_particles(key, "ScaffoldDraw", false));
-            assert!(drawables.skips_host_state_particles(key, "OptionalDraw", false));
+            assert!(drawables.skips_host_state_particles(key.host_epoch, key.object_id, "ScaffoldDraw", true, |found| found == key));
+            assert!(!drawables.skips_host_state_particles(key.host_epoch, key.object_id, "ScaffoldDraw", false, |found| found == key));
+            assert!(drawables.skips_host_state_particles(key.host_epoch, key.object_id, "OptionalDraw", false, |found| found == key));
         }
         pipeline.admit_native_drawable_binding(source.draw_playback_identity.as_ref().unwrap(), key)
             .unwrap();

@@ -410,15 +410,19 @@ impl NativeDrawableOwner<'_> {
 
     /// C++ Drawable.cpp applies the detail filter before constructing Draw
     /// modules. An omitted module cannot create state particles.
+    /// Resolve once, validate the matching installed pose, then borrow its
+    /// particle module. The drawable owner stays exclusive across both reads.
     pub fn skips_host_state_particles(
         &mut self,
-        key: PresentationDirectDrawableBindingKey,
+        epoch: u64,
+        object: u32,
         module_tag: &str,
         has_transition: bool,
+        accepts: impl FnOnce(PresentationDirectDrawableBindingKey) -> bool,
     ) -> bool {
-        if self.binding_key(key.host_epoch, key.object_id) != Some(key) {
+        let Some(key) = self.binding_key(epoch, object).filter(|&key| accepts(key)) else {
             return false;
-        }
+        };
         let Some(drawable) = self.drawables.drawable_map.get_mut(&key.drawable_id)
             .and_then(|drawable| drawable.as_any_mut().downcast_mut::<crate::drawable::drawable::BasicDrawable>())
         else {

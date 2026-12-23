@@ -47,7 +47,7 @@ impl GameLogic {
             let mut changes = Vec::new();
             // A policy change must wake the whole affected team in registration
             // order. On the common unchanged path one check covers a rest group.
-            let stable = !priorities.has_object_assignments() && self.objects.census().all(|(unit, _)| {
+            let stable = self.objects.has_resting() && !priorities.has_object_assignments() && self.objects.census().all(|(unit, _)| {
                 if !self.objects.is_resting(&unit.id) || !unit.has_ai_update_interface() {
                     return true;
                 }

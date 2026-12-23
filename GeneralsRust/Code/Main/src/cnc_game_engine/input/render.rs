@@ -266,13 +266,22 @@ impl CnCGameEngine {
             );
         }
         self.render_pipeline.begin_presentation_draw(self.last_presentation_frame.as_ref());
+        #[cfg(feature = "game_client")]
+        if self.sim_worker_owns_scene && let Some(worker) = self.sim_worker.as_ref()
+            && let Some(step) = worker.next_world_step()
+        {
+            self.render_pipeline.advance_world_step(&step);
+            worker.recycle_step(step);
+        }
         // Use the presentation deadline between fixed ticks. Legacy hosts
         // retain the explicit -interpolate accumulator path.
         let phase = if let Some(frame) = &self.last_presentation_frame {
             let completed = decoupled_meta.as_ref()
                 .filter(|meta| meta.frame == frame.frame.0)
                 .map(|meta| meta.completed_at);
-            self.render_limit.published_alpha(frame.frame.0, completed)
+            let (tick, time) = self.render_pipeline.retained_step(frame.frame.0)
+                .map_or((frame.frame.0, completed), |(tick, time)| (tick, Some(time)));
+            self.render_limit.published_alpha(tick, time)
         } else {
             self.render_limit.alpha()
         };
@@ -944,6 +953,20 @@ impl CnCGameEngine {
             // Consume exactly once, even if a later GPU pass failed after the draw advanced.
             self.apply_native_frame_feedback(feedback);
             render_result?;
+            // Count distinct scene steps that reached a successful window
+            // draw. Interpolation-only draws and repeated poses count once.
+            if !skip_world_scene && self.render_pipeline.last_window_frame_output().is_some()
+                && let Some(worker) = self.sim_worker.as_mut()
+                && let Some(frame) = self.last_presentation_frame.as_ref()
+            {
+                let tick = self.render_pipeline.retained_step(frame.frame.0)
+                    .map_or(frame.frame.0, |(tick, _)| tick);
+                let epoch = frame.host_physics_visuals.world_epoch;
+                worker.record_rendered_step(epoch, tick);
+                if tick != frame.frame.0 {
+                    worker.record_motion_draw(epoch, tick, self.render_pipeline.moved_retained_items());
+                }
+            }
         }
         #[cfg(not(feature = "game_client"))]
         self.render_pipeline.execute(

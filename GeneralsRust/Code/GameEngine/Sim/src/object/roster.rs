@@ -526,6 +526,10 @@ impl<T: RosterEntry> ObjectRoster<T> {
             })
     }
 
+    pub fn has_resting(&self) -> bool {
+        self.activity.blocks.iter().any(|block| block.resting != 0)
+    }
+
     pub fn awake(&self) -> impl Iterator<Item = (&ObjectId, &T)> {
         self.registration_slots.iter().filter_map(|&slot| {
             if self.activity.resting(slot) {

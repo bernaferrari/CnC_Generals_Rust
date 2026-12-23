@@ -44,17 +44,32 @@ impl ProjectileRenderInput {
 
     /// Orient projectile mesh along velocity (fallback toward target).
     pub fn world_matrix(&self) -> glam::Mat4 {
+        Self::flight_matrix(
+            self.position,
+            self.velocity,
+            self.target_position,
+            self.mesh_scale,
+        )
+    }
+
+    pub(super) fn flight_matrix(
+        position: glam::Vec3,
+        velocity: glam::Vec3,
+        target_position: glam::Vec3,
+        mesh_scale: f32,
+    ) -> glam::Mat4 {
         // W3D's nose is local +X. Use the same basis as the flight pose,
         // including when the tangent is vertical or the projectile has stopped.
-        let dir = self.velocity.try_normalize()
-            .or_else(|| (self.target_position - self.position).try_normalize())
+        let dir = velocity
+            .try_normalize()
+            .or_else(|| (target_position - position).try_normalize())
             .unwrap_or(Vec3::X);
-        let scale = if self.mesh_scale.is_finite() && self.mesh_scale > 0.0 {
-            self.mesh_scale
+        let scale = if mesh_scale.is_finite() && mesh_scale > 0.0 {
+            mesh_scale
         } else {
             1.0
         };
-        generals_sim::combat::projectile_flight::projectile_forward_transform(self.position, dir)
+        generals_sim::combat::projectile_flight::projectile_forward_transform(position, dir)
             * glam::Mat4::from_scale(glam::Vec3::splat(scale))
     }
 }

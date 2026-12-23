@@ -73,6 +73,12 @@ pub(super) struct RenderInterpolation {
     /// Per-render corrections for `moving`, keyed non-identity only.
     /// Recomputed each prepare since alpha changes per render.
     corrections: FxHashMap<InterpKey, Mat4>,
+    // The retained scene stays at its collection pose while fresh fixed
+    // steps rotate through prev_roots and curr_roots.
+    held: Option<(u32, std::time::Instant)>,
+    moved_items: usize,
+    anchors: FxHashMap<InterpKey, Mat4>,
+    displacements: FxHashMap<InterpKey, Mat4>,
     // Only moving items need an extra matrix. Sorting can permute or drop items.
     sources: Vec<(InterpKey, Mat4)>,
 }
@@ -120,6 +126,31 @@ impl RenderInterpolation {
         self.curr_frame = Some(previous.frame.0);
     }
 
+    #[cfg(feature = "game_client")]
+    fn advance_retained(&mut self, step: &crate::presentation_frame::render_worker::WorldStep) {
+        if !self.enabled
+            || self.world_epoch != step.epoch
+            || self.curr_frame.is_none_or(|last| last >= step.frame)
+            || self.held.map(|(base, _)| base).or(self.curr_frame) != Some(step.base)
+        {
+            return;
+        }
+        if self.held.is_none() {
+            self.anchors.clone_from(&self.curr_roots);
+        }
+        self.held = Some((step.base, step.completed));
+        self.begin_snapshot(step.frame, step.epoch);
+        self.curr_roots.clone_from(&self.anchors);
+        self.displacements.clear();
+        for &(key, delta) in &step.changes {
+            if let Some(root) = self.curr_roots.get_mut(&key) {
+                *root = delta * *root;
+                self.displacements.insert(key, delta);
+            }
+        }
+        self.rebuild_moving();
+    }
+
     /// Refresh corrections for this render against the installed presentation
     /// frame. Runs once per render, before collect and overlays read the
     /// correction map. Root snapshots rotate when the presentation logic
@@ -137,8 +168,21 @@ impl RenderInterpolation {
         let epoch = frame.host_physics_visuals.world_epoch;
         #[cfg(not(feature = "game_client"))]
         let epoch = 0;
-        if self.curr_frame != Some(id) || self.world_epoch != epoch {
-            self.begin_snapshot(id, epoch);
+        if self.held.is_some_and(|(base, _)| base == id) && self.world_epoch == epoch {
+            self.refresh_corrections();
+            return;
+        }
+        // The full scene catches up to a pose that may already have been
+        // displayed. Re-anchor it without moving the display clock backward.
+        let replaced = self.held.take().is_some();
+        if replaced {
+            self.anchors.clear();
+            self.displacements.clear();
+        }
+        if self.curr_frame != Some(id) || self.world_epoch != epoch || replaced {
+            if self.curr_frame != Some(id) || self.world_epoch != epoch {
+                self.begin_snapshot(id, epoch);
+            }
             // Projection and root capture share one snapshot. The collector
             // takes the remaining indices after applying display interpolation.
             let rows = frame.unit_render_inputs_shared();
@@ -152,6 +196,8 @@ impl RenderInterpolation {
     /// `None` or >= 1.0 alpha (current-frame rendering needs no correction).
     fn refresh_corrections(&mut self) {
         self.corrections.clear();
+        self.corrections
+            .extend(self.displacements.iter().map(|(&k, &m)| (k, m)));
         let Some(alpha) = self.alpha else {
             return;
         };
@@ -163,6 +209,8 @@ impl RenderInterpolation {
             let correction = root.correction(alpha);
             if correction != Mat4::IDENTITY {
                 self.corrections.insert(root.key, correction);
+            } else {
+                self.corrections.remove(&root.key);
             }
         }
     }
@@ -180,7 +228,7 @@ impl RenderInterpolation {
                     key,
                     previous: prev.to_scale_rotation_translation(),
                     current: curr.to_scale_rotation_translation(),
-                    current_inverse: curr.inverse(),
+                    current_inverse: self.anchors.get(&key).copied().unwrap_or(curr).inverse(),
                 });
             }
         }
@@ -207,7 +255,7 @@ impl RenderInterpolation {
         let index = item.interpolation_source?.get() as usize - 1;
         let (key, original) = self.sources[index];
         let alpha = self.alpha?;
-        if !self.enabled || !(0.0..1.0).contains(&alpha) {
+        if !self.enabled || self.held.is_some() || !(0.0..1.0).contains(&alpha) {
             return None;
         }
         let curr = self.curr_roots.get(&key)?;
@@ -222,15 +270,28 @@ impl RenderInterpolation {
 
     /// Rebuild from the unblended tick pose on every display frame. Applying
     /// a second correction to the last render would accumulate translation.
-    pub(super) fn refresh_retained(&self, items: &mut [RenderItem]) {
-        if self.sources.is_empty() {
+    pub(super) fn refresh_retained(&mut self, items: &mut [RenderItem]) {
+        self.moved_items = 0;
+        if self.sources.is_empty() && self.corrections.is_empty() {
             return;
         }
         for item in items {
-            let Some(index) = item.interpolation_source else { continue };
-            let (key, original) = self.sources[index.get() as usize - 1];
-            item.set_world_matrix(self.corrections.get(&key).map_or(original, |c| *c * original));
-            item.rigid_motion = self.rigid_motion(item);
+            // A stationary mesh can begin moving while the worker owns it.
+            let before = item.world_matrix;
+            if let Some(index) = item.interpolation_source {
+                let (key, original) = self.sources[index.get() as usize - 1];
+                let matrix = self
+                    .corrections
+                    .get(&key)
+                    .map_or(original, |c| *c * original);
+                if before != matrix {
+                    item.set_world_matrix(matrix);
+                }
+                item.rigid_motion = self.rigid_motion(item);
+            } else {
+                self.apply_to_items(std::slice::from_mut(item));
+            }
+            self.moved_items += usize::from(before != item.world_matrix);
         }
     }
 
@@ -286,6 +347,23 @@ impl super::RenderPipeline {
         next: &PresentationFrame,
     ) {
         self.interpolation.install_predecessor(previous, next);
+    }
+
+    #[cfg(feature = "game_client")]
+    pub(crate) fn advance_world_step(
+        &mut self,
+        step: &crate::presentation_frame::render_worker::WorldStep,
+    ) {
+        self.interpolation.advance_retained(step);
+    }
+
+    pub(crate) fn moved_retained_items(&self) -> usize {
+        self.interpolation.moved_items
+    }
+
+    pub(crate) fn retained_step(&self, base: u32) -> Option<(u32, std::time::Instant)> {
+        let (anchor, time) = self.interpolation.held?;
+        (anchor == base).then_some((self.interpolation.curr_frame?, time))
     }
 
     /// Refresh interpolation corrections for this render. Runs immediately
@@ -366,6 +444,55 @@ mod tests {
         interp.alpha = alpha;
         interp.refresh_corrections();
         interp
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn fresh_steps_move_previously_stationary_items_from_one_anchor() {
+        use crate::presentation_frame::render_worker::WorldStep;
+        let root = Mat4::from_translation(Vec3::X * 10.);
+        let child = Mat4::from_translation(Vec3::X * 12.);
+        let mut items = [object_item(1, child), object_item(2, root)];
+        let mut interp = interp_with_roots(&[(1, root)], &[(1, root)], Some(1.));
+        interp.apply_to_items(&mut items);
+        assert!(items[0].interpolation_source.is_none());
+        let mut step = WorldStep {
+            base: 2,
+            epoch: 0,
+            frame: 3,
+            completed: std::time::Instant::now(),
+            changes: vec![(
+                InterpKey::Object(ObjectId(1)),
+                Mat4::from_translation(Vec3::X),
+            )],
+        };
+        for (frame, offset, alpha, expected) in [
+            (3, 1., 0.5, 12.5),
+            (3, 1., 1., 13.),
+            (4, 3., 0.5, 14.),
+            (4, 3., 1., 15.),
+            (6, 7., 1., 19.),
+            (5, 4., 1., 19.),
+        ] {
+            step.frame = frame;
+            step.changes[0].1 = Mat4::from_translation(Vec3::X * offset);
+            interp.advance_retained(&step);
+            interp.alpha = Some(alpha);
+            interp.refresh_corrections();
+            interp.refresh_retained(&mut items);
+            assert_eq!(items[0].world_matrix.w_axis.x, expected);
+            assert_eq!(items[1].world_matrix, root);
+        }
+        step.epoch = 1;
+        step.frame = 7;
+        interp.advance_retained(&step);
+        assert_eq!(interp.curr_frame, Some(6));
+        step.epoch = 0;
+        step.changes.clear();
+        interp.advance_retained(&step);
+        interp.refresh_corrections();
+        interp.refresh_retained(&mut items);
+        assert_eq!(items[0].world_matrix, child);
     }
 
     #[test]

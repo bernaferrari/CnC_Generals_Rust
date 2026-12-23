@@ -3,6 +3,70 @@ use crate::fow_rendering::{ObjectShroudFrame, ProjectedShroudMetadata};
 use crate::game_logic::{Object, RiderChangeRiderMetadata, VictoryObservation};
 use generals_sim::object::ObjectShroudStatus;
 
+pub(super) fn object_pose(
+    obj: &Object,
+    enhanced: bool,
+    is_infantry: bool,
+) -> Option<super::FrozenObjectPose> {
+    // These facts also belong to registered Objects with hidden meshes.
+    if obj.structure_topple_data.is_some() {
+        return Some(super::FrozenObjectPose::Topple(obj.get_transform_matrix()));
+    } else if enhanced
+        && obj.is_kind_of(KindOf::Shrubbery)
+        && let Some(td) = &obj.topple_data
+        && td.lean_radians > 0.
+    {
+        // The trunk sweeps in world space regardless of planting yaw.
+        let hinge = Vec3::new(td.dir_y, 0., -td.dir_x).normalize_or_zero();
+        if hinge != Vec3::ZERO {
+            let mut pose =
+                glam::Mat4::from_axis_angle(hinge, td.lean_radians) * obj.get_transform_matrix();
+            pose.w_axis = obj.get_position().extend(1.);
+            return Some(super::FrozenObjectPose::Topple(pose));
+        }
+    } else if obj.is_kind_of(KindOf::Projectile) {
+        // The standalone shell pass was excluded above. Drawable.cpp:4278
+        // uses the full object transform for the remaining flight actors.
+        // Rebuilding only yaw makes a steep turn look like a flat pivot.
+        return Some(super::FrozenObjectPose::Projectile(
+            obj.get_transform_matrix(),
+        ));
+    } else if is_infantry {
+        // PhysicsUpdate.cpp:711–735 integrates pitch and roll on the
+        // object itself. The usual yaw reconstruction loses this tilt.
+        let pose = obj.get_transform_matrix();
+        if pose.y_axis.truncate() != Vec3::Y {
+            return Some(super::FrozenObjectPose::Tumble(pose));
+        }
+    }
+    None
+}
+
+pub(super) fn actor_attitude(
+    logic: &GameLogic,
+    obj: &Object,
+    enhanced: bool,
+    is_infantry: bool,
+    is_alive: bool,
+    logic_frame: u32,
+) -> (f32, [f32; 2]) {
+    let computed_orientation = if enhanced && is_alive && is_infantry {
+        if super::live_draw_source::infantry_shot(obj, logic_frame) {
+            obj.get_orientation()
+        } else {
+            obj.gait_facing()
+        }
+    } else {
+        obj.get_orientation()
+    };
+    let computed_local_lean = if enhanced && is_infantry && is_alive && obj.contained_by.is_none() {
+        infantry_combat_lean(logic, obj)
+    } else {
+        obj.presentation_collapse_lean()
+    };
+    (computed_orientation, computed_local_lean)
+}
+
 // A brief boot-anchored recoil in model space. Use the body's damage clock
 // so near misses and muzzle flashes never cause a second reaction.
 fn impact_lean(age: u32, damage: Option<crate::game_logic::combat::DamageType>) -> f32 {
@@ -843,33 +907,8 @@ impl PresentationFrame {
             let is_vehicle = obj.is_kind_of(KindOf::Vehicle);
             let is_aircraft = obj.is_kind_of(KindOf::Aircraft);
             let is_unit = is_infantry || is_vehicle || is_aircraft;
-            // These facts also belong to registered Objects with hidden meshes.
-            if obj.structure_topple_data.is_some() {
-                object_poses.insert(obj.id, super::FrozenObjectPose::Topple(obj.get_transform_matrix()));
-            } else if enhanced && obj.is_kind_of(KindOf::Shrubbery)
-                && let Some(td) = &obj.topple_data
-                && td.lean_radians > 0.
-            {
-                // The trunk sweeps in world space regardless of planting yaw.
-                let hinge = Vec3::new(td.dir_y, 0., -td.dir_x).normalize_or_zero();
-                if hinge != Vec3::ZERO {
-                    let mut pose = glam::Mat4::from_axis_angle(hinge, td.lean_radians)
-                        * obj.get_transform_matrix();
-                    pose.w_axis = obj.get_position().extend(1.);
-                    object_poses.insert(obj.id, super::FrozenObjectPose::Topple(pose));
-                }
-            } else if obj.is_kind_of(KindOf::Projectile) {
-                // The standalone shell pass was excluded above. Drawable.cpp:4278
-                // uses the full object transform for the remaining flight actors.
-                // Rebuilding only yaw makes a steep turn look like a flat pivot.
-                object_poses.insert(obj.id, super::FrozenObjectPose::Projectile(obj.get_transform_matrix()));
-            } else if is_infantry {
-                // PhysicsUpdate.cpp:711–735 integrates pitch and roll on the
-                // object itself. The usual yaw reconstruction loses this tilt.
-                let pose = obj.get_transform_matrix();
-                if pose.y_axis.truncate() != Vec3::Y {
-                    object_poses.insert(obj.id, super::FrozenObjectPose::Tumble(pose));
-                }
+            if let Some(pose) = object_pose(obj, enhanced, is_infantry) {
+                object_poses.insert(obj.id, pose);
             }
             let hidden_dead = obj.drawable_hidden && obj.status.destroyed && obj.health.current <= 0.0;
             let draw_identity = if hidden_dead && !remembers_ghost {
@@ -1134,24 +1173,8 @@ impl PresentationFrame {
                 p.z += sz;
                 p
             };
-            let computed_orientation = if enhanced && is_alive && is_infantry {
-                if super::live_draw_source::infantry_shot(obj, logic_frame) {
-                    obj.get_orientation()
-                } else {
-                    obj.gait_facing()
-                }
-            } else {
-                obj.get_orientation()
-            };
-            let computed_local_lean = if enhanced
-                && is_infantry
-                && is_alive
-                && obj.contained_by.is_none()
-            {
-                infantry_combat_lean(logic, obj)
-            } else {
-                obj.presentation_collapse_lean()
-            };
+            let (computed_orientation, computed_local_lean) =
+                actor_attitude(logic, obj, enhanced, is_infantry, is_alive, logic_frame);
             let computed_shadows_enabled = if enhanced && is_infantry {
                 obj.shadow_receiver_visible(shadow_type_bits)
             } else {

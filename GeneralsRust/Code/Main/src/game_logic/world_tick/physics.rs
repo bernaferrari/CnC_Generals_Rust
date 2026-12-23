@@ -319,21 +319,16 @@ impl GameLogic {
             return Ok(true);
         }
 
-        let is_ally = self.crush_relationship_is_allies(a_id, b_id);
-        let other_sees_us_as_ally = self.crush_relationship_is_allies(b_id, a_id);
-        // Both directions reject a zero-level crusher before doing any
-        // work. In particular this avoids borrowing the whole pair again
-        // for each direction in an infantry formation. Collide modules
-        // above can change ownership or equipment, so sample after them.
-        if self
-            .objects
-            .get(&a_id)
-            .is_some_and(|o| o.crusher_level != 0)
-            || self
-                .objects
-                .get(&b_id)
-                .is_some_and(|o| o.crusher_level != 0)
-        {
+        // Collide modules can change equipment and allegiance. Sample both
+        // actors after dispatch. CollisionProcessHost only consults these
+        // relationships for crush/squish tests, which require a crusher.
+        let Some((a, b)) = self.objects.get(&a_id).zip(self.objects.get(&b_id)) else {
+            return Ok(false);
+        };
+        let can_crush = a.crusher_level != 0 || b.crusher_level != 0;
+        let is_ally = can_crush && self.crush_relationship_is_allies(a_id, b_id);
+        let other_sees_us_as_ally = can_crush && self.crush_relationship_is_allies(b_id, a_id);
+        if can_crush {
             // C++ ToppleUpdate::onCollide residual: crusher_level > 1 topples trees/props.
             if self.try_topple_on_collide_with_effects(a_id, b_id, presentation_effects)?
                 || self.try_topple_on_collide_with_effects(b_id, a_id, presentation_effects)?

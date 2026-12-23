@@ -634,9 +634,14 @@ impl NativeViewEffects for NativeRendererViewEffects<'_> {
     ) -> bool {
         // This is a read of the current actor binding. Module retirement
         // checks walk every installed pose and belong to teardown only.
-        self.current_drawable_binding(identity).is_some_and(|key| {
-            self.drawables.skips_host_state_particles(key, module_tag, has_transition)
-        })
+        let poses = &self.poses;
+        self.drawables.skips_host_state_particles(
+            self.host_epoch,
+            identity.object_id(),
+            module_tag,
+            has_transition,
+            |key| poses.matches_object_drawable_binding(identity, key),
+        )
     }
 
     fn update_drawable_supply_status(

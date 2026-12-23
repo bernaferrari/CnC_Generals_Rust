@@ -371,6 +371,10 @@ impl HostObjectStore {
         self.0.is_resting(id)
     }
 
+    pub(in crate::game_logic) fn has_resting(&self) -> bool {
+        self.0.has_resting()
+    }
+
     pub(in crate::game_logic) fn awake(&self) -> impl Iterator<Item = (&ObjectId, &Object)> {
         self.0.awake()
     }
@@ -664,6 +668,11 @@ impl<'a> HostObjectRead<'a> {
         self.store.census()
     }
 
+    pub(crate) fn awake(self) -> impl Iterator<Item = (&'a ObjectId, &'a Object)> + 'a {
+        self.store.awake()
+    }
+
+    #[inline]
     pub(crate) fn is_resting(self, id: &ObjectId) -> bool {
         self.store.is_resting(id)
     }

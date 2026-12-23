@@ -35,6 +35,82 @@ fn render_roots(rows: &[UnitRenderInput], flights: &[ProjectileRenderInput]) -> 
     roots
 }
 
+/// One immutable step of the world relative to a collected scene. Entries
+/// are absolute offsets from that scene, never accumulated velocities. A
+/// renderer can discard an older step without replaying it or losing motion.
+#[cfg(feature = "game_client")]
+pub(crate) struct WorldStep {
+    pub base: u32,
+    pub epoch: u64,
+    pub frame: u32,
+    pub completed: std::time::Instant,
+    pub changes: Vec<(InterpKey, Mat4)>,
+}
+
+#[cfg(feature = "game_client")]
+impl WorldStep {
+    pub(crate) fn capture(
+        logic: &crate::game_logic::GameLogic,
+        base: &PresentationFrame,
+        mut changes: Vec<(InterpKey, Mat4)>,
+    ) -> Self {
+        use crate::fow_rendering::ObjectShroudFrame;
+        use generals_sim::object::ObjectShroudStatus;
+        changes.clear();
+        let shroud = logic.world_services.shroud().lock().ok();
+        let visibility = ObjectShroudFrame::new(shroud.as_deref(), base.local_player_id);
+        for (&id, obj) in logic.host_objects().awake() {
+            let Some(row) = base.objects.by_id(id) else { continue };
+            if obj.drawable_hidden || obj.contained_by.is_some()
+                || row.drawable_hidden || row.contained_by.is_some()
+                || !row.draw_playback_identity.as_ref()
+                    .is_some_and(|identity| logic.matches_live_draw_playback_identity(obj, identity))
+                || obj.template_name.eq_ignore_ascii_case("DockPieceStraightShort")
+            {
+                continue;
+            }
+            if obj.owner_player_id != Some(base.local_player_id)
+                && ((visibility.visibility_active() && visibility.status(id) != ObjectShroudStatus::Clear)
+                    || (obj.status.stealthed && !obj.status.detected))
+            {
+                continue;
+            }
+            let delta = super::unit_render::MeshPose::step_delta(
+                logic, obj, row, base.object_poses.get(&id).copied(),
+            );
+            if delta != Mat4::IDENTITY && delta.is_finite() {
+                changes.push((InterpKey::Object(id), delta));
+            }
+        }
+        drop(shroud);
+        let flights = logic.combat_system().get_projectiles();
+        for old in &base.projectiles {
+            let Some(shot) = flights.get(&old.id) else { continue };
+            if old.model_hidden || shot.missile_drawable_hidden()
+                || shot.shooter_id != old.shooter_id || shot.projectile_object_name != old.projectile_object_name
+            {
+                continue;
+            }
+            let anchor = ProjectileRenderInput::flight_matrix(
+                old.position, old.velocity, old.target_position, 1.,
+            );
+            let now = ProjectileRenderInput::flight_matrix(
+                shot.position, shot.velocity, shot.target_position, 1.,
+            );
+            if now != anchor && now.is_finite() && anchor.is_finite() {
+                changes.push((InterpKey::Projectile(old.id), now * anchor.inverse()));
+            }
+        }
+        Self {
+            base: base.frame.0,
+            epoch: logic.host_visual_world_epoch(),
+            frame: logic.frame,
+            completed: std::time::Instant::now(),
+            changes,
+        }
+    }
+}
+
 /// These indices describe the canonical rows *before* the client material,
 /// pose and visibility callbacks run. They never hold a live Drawable.
 #[derive(Debug, Default, PartialEq)]
@@ -354,6 +430,34 @@ mod tests {
         assert_eq!(burst.id, id);
         assert_eq!(burst.elapsed_ticks, 0);
         assert_eq!(burst.lifetime_ticks, 105);
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn fresh_world_step_observes_real_movement_and_rejects_reused_ids() {
+        fn unit() -> GameLogic {
+            let mut logic = GameLogic::new();
+            let mut template = ThingTemplate::new("StepSoldier");
+            template.add_kind_of(KindOf::Infantry);
+            template.set_authored_draw_models(Some("test_model"), &[]);
+            logic.templates.insert(template.name.clone(), template);
+            logic.create_object("StepSoldier", Team::USA, Vec3::ZERO).unwrap();
+            logic
+        }
+        let mut logic = unit();
+        let base = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        let id = base.objects[0].id;
+        let mut peer = unit();
+        for world in [&mut logic, &mut peer] {
+            world.set_fixture_object_position(id, Vec3::X * 3.);
+            world.frame += 1;
+        }
+        let captured = WorldStep::capture(&logic, &base, Vec::new());
+        let (_, matrix) = captured.changes.iter().find(|(k, _)| *k == InterpKey::Object(id)).unwrap();
+        assert_eq!(matrix.w_axis.x, 3.);
+        assert_eq!(captured.frame, base.frame.0 + 1);
+        assert!(WorldStep::capture(&peer, &base, Vec::new()).changes.is_empty());
+        assert_eq!(base.objects[0].position, Vec3::ZERO);
     }
 
     fn crowd() -> Arc<PresentationFrame> {

@@ -204,6 +204,35 @@ enum WorkerMsg {
     Stop,
 }
 
+/// Bounded presentation handoff. The expensive world walk and all mesh work
+/// happen outside the lock. Only immutable step data and vacant buffers cross.
+#[cfg(feature = "game_client")]
+#[derive(Default)]
+struct StepExchange {
+    pending: std::collections::VecDeque<crate::presentation_frame::render_worker::WorldStep>,
+    spare: Vec<
+        Vec<(
+            crate::presentation_frame::render_worker::InterpKey,
+            glam::Mat4,
+        )>,
+    >,
+}
+
+#[cfg(feature = "game_client")]
+impl StepExchange {
+    fn publish(&mut self, step: crate::presentation_frame::render_worker::WorldStep) {
+        if self.pending.len() == 2 {
+            self.spare.push(self.pending.pop_front().unwrap().changes);
+        }
+        self.pending.push_back(step);
+    }
+
+    fn reset(&mut self) {
+        self.spare
+            .extend(self.pending.drain(..).map(|step| step.changes));
+    }
+}
+
 /// Dedicated simulation thread owned by one `CnCGameEngine`.
 pub(in crate::cnc_game_engine) struct SimWorker {
     tx: Sender<WorkerMsg>,
@@ -218,6 +247,13 @@ pub(in crate::cnc_game_engine) struct SimWorker {
     catch_up_storage: SnapshotStorage,
     in_flight: bool,
     pub(super) completed_ticks: u64,
+    #[cfg(feature = "game_client")]
+    steps: Arc<parking_lot::Mutex<StepExchange>>,
+    pub(super) rendered_steps: u64,
+    pub(super) retained_motion_steps: u64,
+    pub(super) retained_mesh_updates: u64,
+    last_motion_step: Option<(u64, u32)>,
+    pub(super) last_rendered_step: Option<(u64, u32)>,
     handle: Option<JoinHandle<()>>,
 }
 
@@ -231,7 +267,11 @@ fn run_with_services<R>(
 }
 
 #[cfg(feature = "game_client")]
-fn execute_tick_and_publish_job(job: SimTickAndPublishJob) -> SimTickAndPublishOutcome {
+fn execute_tick_and_publish_job(
+    job: SimTickAndPublishJob,
+    steps: &parking_lot::Mutex<StepExchange>,
+    displayed: Option<&PresentationFrame>,
+) -> SimTickAndPublishOutcome {
     let SimTickAndPublishJob {
         mut payload,
         mut next_tick,
@@ -354,6 +394,17 @@ fn execute_tick_and_publish_job(job: SimTickAndPublishJob) -> SimTickAndPublishO
                 );
                 let completed = logic.frame.wrapping_sub(frame);
                 advanced += completed;
+                if completed == 1
+                    && matches!(result, NativeTickProgress::Complete(_))
+                    && let Some(base) = displayed
+                    && logic.host_visual_world_epoch() == base.host_physics_visuals.world_epoch
+                {
+                    let vacant = steps.lock().spare.pop().unwrap_or_default();
+                    let step = crate::presentation_frame::render_worker::WorldStep::capture(
+                        logic, base, vacant,
+                    );
+                    steps.lock().publish(step);
+                }
                 batch_steps += 1;
                 if !can_batch
                     || completed != 1
@@ -449,7 +500,6 @@ fn execute_tick_and_publish_job(job: SimTickAndPublishJob) -> SimTickAndPublishO
                         if let Err(error) = payload.game_logic.update_orphaned_host_fog_ghosts() {
                             log::warn!("SimWorker update_orphaned_host_fog_ghosts failed: {error}");
                         }
-                        payload.game_logic.settle_ground_units();
                         let frame_number = frame.frame.0;
                         let presentation = Arc::new(frame);
                         Ok(Box::new(PublishedTick {
@@ -674,6 +724,10 @@ impl SimWorker {
             Handoff::<Box<SimWorkerOutcome>>::new(),
         ));
         let completed = Arc::clone(&ready);
+        #[cfg(feature = "game_client")]
+        let steps = Arc::new(parking_lot::Mutex::new(StepExchange::default()));
+        #[cfg(feature = "game_client")]
+        let producer = steps.clone();
         let worker_common = game_engine::common::common_services::try_common_services();
         let worker_main = crate::main_services::try_main_services();
 
@@ -685,6 +739,8 @@ impl SimWorker {
                     .map(game_engine::common::common_services::CommonServicesScope::from_services);
                 let run = || {
                     let mut deadline: Option<Instant> = None;
+                    #[cfg(feature = "game_client")]
+                    let mut displayed = None;
                     loop {
                         let message = match deadline.take() {
                             #[cfg(feature = "game_client")]
@@ -711,7 +767,16 @@ impl SimWorker {
                         let outcome: SimWorkerOutcome = match message {
                             #[cfg(feature = "game_client")]
                             WorkerMsg::TickAndPublish(job) => {
-                                let tick = execute_tick_and_publish_job(job);
+                                // A resumed job can inherit a newer *unseen* publication.
+                                // Keep anchoring the stream to the last real host collection.
+                                if job.advanced == 0 {
+                                    displayed = job.previous_frame.clone();
+                                }
+                                let tick = execute_tick_and_publish_job(
+                                    job,
+                                    &producer,
+                                    displayed.as_deref(),
+                                );
                                 deadline = tick.deadline();
                                 SimWorkerOutcome::TickAndPublish(tick)
                             }
@@ -742,6 +807,13 @@ impl SimWorker {
             catch_up_storage: SnapshotStorage::default(),
             in_flight: false,
             completed_ticks: 0,
+            #[cfg(feature = "game_client")]
+            steps,
+            rendered_steps: 0,
+            retained_motion_steps: 0,
+            retained_mesh_updates: 0,
+            last_motion_step: None,
+            last_rendered_step: None,
             handle: Some(handle),
         })
     }
@@ -775,11 +847,42 @@ impl SimWorker {
         job: SimTickAndPublishJob,
     ) -> Result<(), String> {
         debug_assert!(!self.in_flight, "SimWorker supports one in-flight job");
+        self.steps.lock().reset();
         self.tx
             .send(WorkerMsg::TickAndPublish(job))
             .map_err(|_| "SimWorker channel disconnected".to_string())?;
         self.in_flight = true;
         Ok(())
+    }
+
+    #[cfg(feature = "game_client")]
+    pub(super) fn next_world_step(
+        &self,
+    ) -> Option<crate::presentation_frame::render_worker::WorldStep> {
+        self.steps.lock().pending.pop_front()
+    }
+
+    #[cfg(feature = "game_client")]
+    pub(super) fn recycle_step(&self, step: crate::presentation_frame::render_worker::WorldStep) {
+        self.steps.lock().spare.push(step.changes);
+    }
+
+    pub(super) fn record_rendered_step(&mut self, epoch: u64, tick: u32) {
+        if self
+            .last_rendered_step
+            .is_none_or(|(world, last)| world != epoch || tick > last)
+        {
+            self.last_rendered_step = Some((epoch, tick));
+            self.rendered_steps += 1;
+        }
+    }
+
+    pub(super) fn record_motion_draw(&mut self, epoch: u64, tick: u32, moved: usize) {
+        if moved > 0 && self.last_motion_step != Some((epoch, tick)) {
+            self.last_motion_step = Some((epoch, tick));
+            self.retained_motion_steps += 1;
+            self.retained_mesh_updates += moved as u64;
+        }
     }
 
     /// Poll without waiting. A stale wake reserves the next completed tick.
@@ -892,6 +995,10 @@ impl super::CnCGameEngine {
                         snapshot,
                         mut published,
                     } => {
+                        // A superseded full frame is not a new scene anchor.
+                        // A mover must keep emitting its final pose until the
+                        // host actually owns the scene in which it stopped.
+                        self.game_logic.settle_ground_units();
                         if published.predecessor.is_some() {
                             job.deferred
                                 .presentation
@@ -1527,6 +1634,33 @@ mod tests {
         assert_eq!(handoff.take_for_host(), Some(2));
         handoff.publish(3);
         assert_eq!(handoff.take_for_next_tick(), Some(3));
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn fresh_steps_bound_backlog_and_never_count_interpolated_draws() {
+        let mut worker = SimWorker::spawn().unwrap();
+        for frame in 1..=6 {
+            worker
+                .steps
+                .lock()
+                .publish(crate::presentation_frame::render_worker::WorldStep {
+                    frame,
+                    epoch: 1,
+                    base: 0,
+                    completed: Instant::now(),
+                    changes: Vec::new(),
+                });
+        }
+        assert_eq!(worker.next_world_step().unwrap().frame, 5);
+        assert_eq!(worker.next_world_step().unwrap().frame, 6);
+        assert!(worker.next_world_step().is_none());
+        for tick in [5, 5, 6, 6, 3, 6] {
+            worker.record_rendered_step(1, tick);
+        }
+        assert_eq!(worker.rendered_steps, 2);
+        worker.record_rendered_step(2, 1);
+        assert_eq!(worker.rendered_steps, 3);
     }
 
     #[test]

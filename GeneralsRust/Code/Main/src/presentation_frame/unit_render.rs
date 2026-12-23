@@ -386,6 +386,66 @@ pub(super) struct MeshPose {
 }
 
 impl MeshPose {
+    /// Chassis in world coordinates, independent of the retained drawable's
+    /// mesh scale and local attachments. Both publications use the same pose.
+    #[cfg(feature = "game_client")]
+    pub(super) fn step_delta(
+        logic: &crate::game_logic::GameLogic,
+        obj: &crate::game_logic::Object,
+        old: &RenderableObject,
+        old_pose: Option<FrozenObjectPose>,
+    ) -> glam::Mat4 {
+        let enhanced = logic.motion_rules.enhanced();
+        let infantry = obj.is_kind_of(crate::game_logic::KindOf::Infantry);
+        let (orientation, local_lean) = super::build::actor_attitude(
+            logic,
+            obj,
+            enhanced,
+            infantry,
+            obj.is_alive(),
+            logic.frame,
+        );
+        let object_pose = super::build::object_pose(obj, enhanced, infantry);
+        let mut position = obj.get_position();
+        position.y += obj.presentation_collapse_height_offset();
+        if !enhanced || !infantry {
+            position.y += obj.presentation_slow_death_sink_offset();
+        }
+        let (sx, sz) = obj.presentation_collapse_shudder();
+        position.x += sx;
+        position.z += sz;
+        let topple_lean_radians = obj.presentation_topple_lean_radians();
+        if old_pose.is_none()
+            && object_pose.is_none()
+            && orientation == old.orientation
+            && local_lean == old.local_lean
+            && topple_lean_radians == 0.
+            && old.topple_lean_radians == 0.
+        {
+            return glam::Mat4::from_translation(position - old.position);
+        }
+        let (topple_dir_x, topple_dir_y) = obj.presentation_topple_dir();
+        let now = Self {
+            position,
+            orientation,
+            local_lean,
+            object_pose,
+            topple_lean_radians,
+            topple_dir_x,
+            topple_dir_y,
+        };
+        let anchor = Self {
+            position: old.position,
+            orientation: old.orientation,
+            local_lean: old.local_lean,
+            object_pose: old_pose,
+            topple_lean_radians: old.topple_lean_radians,
+            topple_dir_x: old.topple_dir_x,
+            topple_dir_y: old.topple_dir_y,
+        };
+        now.matrix(1., None, None) * anchor.matrix(1., None, None).inverse()
+    }
+
     pub(super) fn root(
         object: &RenderableObject,
         object_pose: Option<FrozenObjectPose>,

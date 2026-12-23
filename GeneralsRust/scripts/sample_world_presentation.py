@@ -349,6 +349,11 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     else:
         raise RuntimeError(f"Game exited during measurement ({process.returncode})")
 
+    def delta(key):
+        if key in first and key in last:
+            return int(last[key]) - int(first[key])
+        return None
+
     def rate(key):
         return (int(last[key]) - int(first[key])) / elapsed
 
@@ -383,6 +388,10 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         "camera_targets": [s.get("camera_target") for s in (first, last)],
         "camera_change_tick": camera_change_tick,
         "logic_hz": rate("logic_frame"),
+        "fresh_world_hz": rate("rendered_world_steps") if "rendered_world_steps" in first and "rendered_world_steps" in last else None,
+        "fresh_world_steps": delta("rendered_world_steps"),
+        "retained_motion_steps": delta("retained_motion_steps"),
+        "retained_mesh_updates": delta("retained_mesh_updates"),
         "status_samples": len(timings),
         "frame_budget_ms": period,
         "sampled_present_over_budget": sum(t > 1000 / limit for t in timings),
@@ -593,6 +602,7 @@ def summarize_runs(runs):
         # Matching checkpoints establish outcome parity, even when it took
         # much longer to simulate the same battle. Report both clocks.
         "logic_hz": metric_stats(collect("logic_hz")),
+        "fresh_world_hz": metric_stats(collect("fresh_world_hz")),
     }
     host_update = {
         stat: metric_stats(collect(f"sampled_host_update_ms_{stat}"))
@@ -735,6 +745,11 @@ def format_summary(repeats, summary, budget_table, digest_verification):
     if hz := summary.get("logic_hz"):
         lines.append(
             f"Simulation speed (30 Hz target)   median {hz['median']:.2f} Hz, "
+            f"range {hz['min']:.2f} to {hz['max']:.2f} Hz"
+        )
+    if hz := summary.get("fresh_world_hz"):
+        lines.append(
+            f"Distinct world snapshots drawn   median {hz['median']:.2f} Hz, "
             f"range {hz['min']:.2f} to {hz['max']:.2f} Hz"
         )
     if stages := summary.get("cpu_stages_ms"):
