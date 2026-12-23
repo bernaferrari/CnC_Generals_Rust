@@ -391,65 +391,17 @@ impl RenderPipeline {
         snow: &game_client::snow::SnowRenderState,
         motion: crate::presentation_frame::PresentationTerrainMotion,
     ) -> Result<()> {
-        self.update_and_enqueue_terrain_pass_with_motion(
-            view_matrix,
-            projection_matrix,
-            snow,
-            Some(motion),
-        )
+        let motion = motion.native().map_err(anyhow::Error::msg)?;
+        self.update_terrain_view(view_matrix, projection_matrix, snow, motion, None)
     }
 
     #[cfg(feature = "game_client")]
-    pub(super) fn update_and_enqueue_terrain_pass(
+    pub(super) fn update_terrain_view(
         &mut self,
         view_matrix: &Mat4,
         projection_matrix: &Mat4,
         snow: &game_client::snow::SnowRenderState,
-    ) -> Result<()> {
-        self.update_and_enqueue_terrain_pass_with_motion(view_matrix, projection_matrix, snow, None)
-    }
-
-    #[cfg(feature = "game_client")]
-    pub(super) fn update_and_enqueue_terrain_pass_after_tree_cpu(
-        &mut self,
-        view: &Mat4,
-        projection: &Mat4,
-        snow: &game_client::snow::SnowRenderState,
-        tree_receipt: Option<&game_client::terrain::TreeCpuDrawReceipt>,
-        receiver: &dyn NativeFrameRenderReceiver,
-        draw_water_tracks: bool,
-    ) -> Result<()> {
-        self.update_and_enqueue_terrain_pass_observed(
-            view,
-            projection,
-            snow,
-            None,
-            Some((tree_receipt, receiver, draw_water_tracks)),
-        )
-    }
-    #[cfg(feature = "game_client")]
-    pub(super) fn update_and_enqueue_terrain_pass_with_motion(
-        &mut self,
-        view_matrix: &Mat4,
-        projection_matrix: &Mat4,
-        snow: &game_client::snow::SnowRenderState,
-        warm_motion: Option<crate::presentation_frame::PresentationTerrainMotion>,
-    ) -> Result<()> {
-        self.update_and_enqueue_terrain_pass_observed(
-            view_matrix,
-            projection_matrix,
-            snow,
-            warm_motion,
-            None,
-        )
-    }
-    #[cfg(feature = "game_client")]
-    fn update_and_enqueue_terrain_pass_observed(
-        &mut self,
-        view_matrix: &Mat4,
-        projection_matrix: &Mat4,
-        snow: &game_client::snow::SnowRenderState,
-        warm_motion: Option<crate::presentation_frame::PresentationTerrainMotion>,
+        motion: game_client::terrain::terrain_visual::TerrainVisualMotion,
         native_after_tree: Option<(
             Option<&game_client::terrain::TreeCpuDrawReceipt>,
             &dyn NativeFrameRenderReceiver,
@@ -465,16 +417,7 @@ impl RenderPipeline {
             .and_then(|frame| frame.world_env.runtime_heightmap.as_ref())
             .map_or(0., |heightmap| heightmap.min_height);
         let terrain_pass_started = Instant::now();
-        let motion = warm_motion.or_else(|| {
-            self.presentation_frame
-                .as_ref()
-                .map(|frame| frame.world_env.terrain_motion)
-        });
         if let Some(terrain_visual) = self.native_terrain.as_mut() {
-            let motion = motion
-                .ok_or_else(|| anyhow::anyhow!("receiving terrain frame observation is absent"))?
-                .native()
-                .map_err(anyhow::Error::msg)?;
             let client_view_matrix = Mat4::from_cols_array_2d(&view_matrix.to_cols_array_2d());
             let client_projection_matrix =
                 Mat4::from_cols_array_2d(&projection_matrix.to_cols_array_2d());
@@ -580,30 +523,7 @@ impl RenderPipeline {
             self.debug_last_terrain_chunks = 0;
             self.debug_last_terrain_visible_chunks = 0;
             self.debug_last_terrain_total_chunks = 0;
-            return Ok(());
         }
-
-        let _view = *view_matrix;
-        let _projection = *projection_matrix;
-        // Terrain is the first color pass; later scene/water Load the
-        // backbuffer. Clear BLACK like C++ Begin_Render, not fog peach.
-        let clear_color = self.terrain_clear_color();
-        let (vp_x, vp_y, vp_w, vp_h) = self.tactical_viewport.pixel_rect();
-        self.forward_pass.renderer.enqueue_scoped_native_pass(
-            ww3d_renderer_3d::rendering::wgpu_main_renderer::FramePhase::Terrain,
-            ww3d_renderer_3d::rendering::wgpu_main_renderer::ScopedNativePass::TerrainGround,
-        );
-        if self
-            .native_terrain
-            .as_ref()
-            .is_some_and(|visual| visual.has_native_tree_scene_draws())
-        {
-            self.forward_pass.renderer.enqueue_scoped_native_pass(
-                ww3d_renderer_3d::rendering::wgpu_main_renderer::FramePhase::Trees,
-                ww3d_renderer_3d::rendering::wgpu_main_renderer::ScopedNativePass::TerrainTrees,
-            );
-        }
-
         Ok(())
     }
 }

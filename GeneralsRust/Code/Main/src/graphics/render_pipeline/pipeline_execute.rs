@@ -515,14 +515,24 @@ impl RenderPipeline {
                     }
                     None => None,
                 };
-                self.update_and_enqueue_terrain_pass_after_tree_cpu(
+                self.update_terrain_view(
                     view_matrix,
                     projection_matrix,
                     snow,
-                    tree_receipt.as_ref(),
-                    native_receiver,
-                    !skip_filter_scene,
+                    motion,
+                    Some((tree_receipt.as_ref(), native_receiver, !skip_filter_scene)),
                 )?;
+            }
+
+            // Scoped draws are consumed on submission. Even when reusing the
+            // simulation snapshot, each new target needs its own ground and trees.
+            if let Some(terrain) = &self.native_terrain {
+                use ww3d_renderer_3d::rendering::wgpu_main_renderer::{FramePhase, ScopedNativePass};
+                let renderer = &mut self.forward_pass.renderer;
+                renderer.enqueue_scoped_native_pass(FramePhase::Terrain, ScopedNativePass::TerrainGround);
+                if terrain.has_native_tree_scene_draws() {
+                    renderer.enqueue_scoped_native_pass(FramePhase::Trees, ScopedNativePass::TerrainTrees);
+                }
             }
             terrain_elapsed = terrain_started.elapsed();
         }

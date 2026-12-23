@@ -2874,3 +2874,129 @@ End
     assert_eq!(visible.len(), 64);
     assert!(writes.is_empty(), "replacement inherits no writes from the retired RenderObj");
 }
+
+#[test]
+#[ignore = "requires native WGPU for consecutive submitted frames"]
+fn retained_scene_keeps_drawing_the_ground_between_ticks() {
+    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+        width: 64,
+        height: 64,
+        ..Default::default()
+    })
+    .unwrap();
+    let (device, queue, color_format, depth_format) = {
+        let engine = engine.lock();
+        (
+            engine.device(),
+            engine.queue(),
+            engine.color_format(),
+            engine.depth_format(),
+        )
+    };
+    let mut graphics =
+        GraphicsSystem::new(device.clone(), queue.clone(), color_format, depth_format).unwrap();
+    let mut pipeline = RenderPipeline::initialize(engine.clone(), &graphics).unwrap();
+    let map = game_client::terrain::height_map::HeightMap::new(8, 8, 159.375, 10.);
+    let mut terrain = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
+    terrain.load_heightmap_from_data(map, None, None).unwrap();
+    terrain.set_skybox_enabled(false);
+    pipeline.install_native_terrain_cpu(Some(terrain));
+
+    let mut world = GameLogic::new();
+    let mut client = GameClient::new().unwrap();
+    let mut bridge = game_client::render_bridge::RenderBridge::new();
+    let mut modes = super::mouse::LookAtHostModes::default();
+    let snow = game_client::snow::SnowRenderState {
+        manager: Default::default(),
+        definition: Default::default(),
+    };
+    let eye = Vec3::new(32., 100., 32.);
+    let view = glam::camera::rh::view::look_at_mat4(eye, Vec3::new(32., 0., 32.), Vec3::NEG_Z);
+    let projection = glam::camera::rh::proj::directx::orthographic(-32., 32., -32., 32., 1., 200.);
+    let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+    pipeline.set_presentation_frame(Some(Arc::new(frame)));
+    let mut draw = |reuse| {
+        let mut receiver = super::native_frame_receiver::NativeFrameReceiver {
+            ground: &Default::default(),
+            view: super::native_frame_receiver::DrawView::take(&mut world.session_view),
+            terrain: super::native_frame_receiver::DrawTerrain::capture(
+                world.world_services.terrain(),
+            ),
+            shroud: None,
+            feedback: Default::default(),
+            drawables: client.borrow_native_drawable_owner(),
+            look_at_modes: &mut modes,
+            world_bounds: (Vec3::splat(-100.), Vec3::splat(100.)),
+            slave_source: None,
+            slave_binding_key: None,
+            host_epoch: EPOCH,
+            logic_frame: 0,
+            use_shadow_decals: false,
+        };
+        pipeline.set_reuse_collected_items(reuse);
+        pipeline
+            .execute(
+                &mut graphics,
+                &mut bridge,
+                &view,
+                &projection,
+                eye,
+                0.,
+                false,
+                0,
+                false,
+                &mut receiver,
+                vec![],
+                None,
+                &snow,
+                Vec2::ZERO,
+                0,
+                None,
+            )
+            .unwrap();
+        receiver.view.finish(&mut world.session_view);
+
+        // A center scanline catches a clear-only frame even when meshes still draw.
+        let row = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ground scanline"),
+            size: 256,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                origin: wgpu::Origin3d { x: 0, y: 32, z: 0 },
+                ..engine
+                    .lock()
+                    .headless_color_texture()
+                    .unwrap()
+                    .as_image_copy()
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &row,
+                layout: Default::default(),
+            },
+            wgpu::Extent3d {
+                width: 64,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        encoder.map_buffer_on_submit(&row, wgpu::MapMode::Read, .., |result| result.unwrap());
+        queue.submit([encoder.finish()]);
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        row.slice(..).get_mapped_range().unwrap().to_vec()
+    };
+    let ground = draw(false);
+    assert!(
+        ground
+            .chunks_exact(4)
+            .filter(|p| p[..3].iter().any(|&v| v > 10))
+            .count()
+            > 32
+    );
+    for reuse in [true, true, false, true] {
+        assert_eq!(draw(reuse), ground, "scene reuse = {reuse}");
+    }
+}
