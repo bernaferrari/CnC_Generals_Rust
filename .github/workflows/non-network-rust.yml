@@ -287,6 +287,17 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-non-network-
 
+      - name: Verify world sampling and delivery gates
+        run: python3 -m unittest discover -s scripts -p test_sample_world_presentation.py
+
+      - name: Run world scheduling, local visibility and continuation regressions
+        run: |
+          cargo test --locked -p generals-sim --lib -- object::roster:: shroud::
+          cargo test --locked -p generals_main --lib -- \
+            one_scout_only_refreshes_targets_in_changed_cells sleeping_sentries_still_find \
+            every_tick_restore_replays_a_river_barrage retaliation_includes_incoming \
+            tank_at_sight_edge retained_visibility_restores pathfinding:: sim_worker::
+
       - name: Run selected non-network headless gates
         run: Code/Main/playability_gate.sh headless
 

@@ -96,6 +96,10 @@
       "constructs": 2,
       "undocumented": 0
     },
+    "Code/Main/src/platform/macos.rs": {
+      "constructs": 1,
+      "undocumented": 0
+    },
     "Code/Main/src/platform/windows.rs": {
       "constructs": 2,
       "undocumented": 0

@@ -90,9 +90,46 @@ pub(in super::super) struct MoodScanSnapshot {
 
 impl MoodScanSnapshot {
     pub(in super::super) fn build(logic: &GameLogic) -> Self {
-        let candidates: Vec<_> = logic
-            .objects
-            .registered()
+        Self::collect(logic, logic.objects.registered())
+    }
+
+    /// If all sentries and all shooters belong to one controller, the
+    /// normal owner mask would reject every sleeping candidate. A census
+    /// reads one member per uniform page. Mixed armies keep the full scan.
+    pub(in super::super) fn for_shooters(logic: &GameLogic, ids: &[ObjectId]) -> Self {
+        if logic.objects.has_resting()
+            && let Some(owner) = ids
+                .first()
+                .and_then(|id| logic.objects.get(id)?.owner_player_id)
+            && owner < 64
+            && !logic.team_factory.has_relationship_overrides()
+            && logic
+                .players
+                .get(&owner)
+                .is_some_and(|p| p.team_relations.is_empty())
+            && GameLogic::player_relationship_from_map(&logic.players, owner, owner)
+                != game_engine::common::game_common::Relationship::Enemies
+            && ids.iter().all(|id| {
+                logic
+                    .objects
+                    .get(id)
+                    .is_some_and(|o| o.owner_player_id == Some(owner))
+            })
+            && logic
+                .objects
+                .census()
+                .all(|(o, _)| o.owner_player_id == Some(owner) || !logic.objects.is_resting(&o.id))
+        {
+            return Self::collect(logic, logic.objects.awake());
+        }
+        Self::build(logic)
+    }
+
+    fn collect<'a>(
+        logic: &GameLogic,
+        rows: impl Iterator<Item = (&'a ObjectId, &'a Object)>,
+    ) -> Self {
+        let candidates: Vec<_> = rows
             .filter(|(_, obj)| !obj.status.effectively_dead)
             .map(|(&oid, obj)| {
                 let pos = obj.get_position();

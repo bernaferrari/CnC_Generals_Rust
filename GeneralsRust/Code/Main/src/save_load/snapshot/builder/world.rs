@@ -671,6 +671,9 @@ impl SnapshotBuilder {
         // This direct API mutates the receiver below and may subsequently fail.
         // Its transient result must not describe the previous world after a
         // partial restore. Production loading isolates this work in a candidate.
+        // A saved match always uses live interactive physics. A comparison
+        // harness may have put the outgoing receiver into classic mode.
+        game_logic.motion_rules = Default::default();
         game_logic.native_hulk_max_lifetime_override =
             snapshot.native_hulk_max_lifetime_override;
         game_logic.replay_fork_origin =

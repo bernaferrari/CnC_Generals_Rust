@@ -50,8 +50,11 @@ impl GameLogic {
                 want
             };
             if do_check {
+                self.tick_work.scans += 1;
                 if scan_snapshot.is_none() {
-                    scan_snapshot = Some(super::super::mood::MoodScanSnapshot::build(self));
+                    scan_snapshot = Some(super::super::mood::MoodScanSnapshot::for_shooters(
+                        self, object_ids,
+                    ));
                     if let Some(volley) = volley.as_mut() {
                         volley.note_engaged(self);
                     }
@@ -226,6 +229,32 @@ impl GameLogic {
         inner > 0.0 && dx * dx + dz * dz > inner * inner
     }
 
+    /// Keep the registration tie break even across cells. Objects moving
+    /// before partition maintenance must be checked at their current pose.
+    fn retaliation_candidates(&self, center: glam::Vec3, range: f32) -> Vec<ObjectId> {
+        let partition = &self.partition_manager;
+        let (lo, hi) = self.world_bounds();
+        let radius = range.abs() + 0.02;
+        if self.objects.registered_len() < 64
+            || partition.registered_count() != self.objects.registered_len()
+            || center.x - radius < lo.x
+            || center.z - radius < lo.z
+            || center.x + radius >= hi.x
+            || center.z + radius >= hi.z
+        {
+            return self.objects.registered_keys().copied().collect();
+        }
+        let mut ids: Vec<_> = partition
+            .ids_in_radius(center.x, center.z, radius)
+            .into_iter()
+            .map(ObjectId)
+            .collect();
+        ids.extend(partition.incoming_in_radius(center, radius).map(ObjectId));
+        ids.sort_unstable_by_key(|id| std::cmp::Reverse(self.objects.registration_rank(id)));
+        ids.dedup();
+        ids
+    }
+
     /// C++ AIGuardRetaliate lookForInnerTarget — leftover `ALLOW_ENEMIES`,
     /// reject buildings except base defenses / garrisoned attackers /
     /// computer-owned scans.
@@ -251,7 +280,10 @@ impl GameLogic {
         let hijack_guard = me.thing().template.hijack_guard;
         let radius_sq = inner * inner;
         let mut best: Option<(ObjectId, f32)> = None;
-        for (cid, cand) in self.objects.registered() {
+        for cid in &self.retaliation_candidates(anchor, inner) {
+            let Some(cand) = self.objects.get(cid) else {
+                continue;
+            };
             if *cid == unit_id || !cand.is_alive() || cand.status.destroyed {
                 continue;
             }
@@ -429,27 +461,25 @@ impl GameLogic {
         };
         let range = self.retaliate_friends_radius + vradius;
         let range_sq = range * range;
-        let candidates: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(id, o)| {
-                if **id == victim_id || **id == damager_id || !o.is_alive() {
-                    return false;
-                }
-                // C++ PartitionFilterPlayerAffiliation ALLOW_ALLIES.
-                let allied = self.object_relationship(o, &self.objects[&victim_id])
-                    == game_engine::common::game_common::Relationship::Allies
-                    || (o.owner_player_id.is_none() && o.team == vteam && o.team != Team::Neutral);
-                if !allied {
-                    return false;
-                }
-                let p = o.get_position();
-                let dx = p.x - vpos.x;
-                let dz = p.z - vpos.z;
-                dx * dx + dz * dz <= range_sq
-            })
-            .map(|(id, _)| *id)
-            .collect();
+        let mut candidates = self.retaliation_candidates(vpos, range);
+        candidates.retain(|id| {
+            let Some(o) = self.objects.get(id) else {
+                return false;
+            };
+            if *id == victim_id || *id == damager_id || !o.is_alive() {
+                return false;
+            }
+            let p = o.get_position();
+            let dx = p.x - vpos.x;
+            let dz = p.z - vpos.z;
+            if dx * dx + dz * dz > range_sq {
+                return false;
+            }
+            // C++ PartitionFilterPlayerAffiliation ALLOW_ALLIES.
+            self.object_relationship(o, &self.objects[&victim_id])
+                == game_engine::common::game_common::Relationship::Allies
+                || (o.owner_player_id.is_none() && o.team == vteam && o.team != Team::Neutral)
+        });
 
         let mut n = 0usize;
         for fid in candidates {
@@ -495,7 +525,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         let ids: Vec<ObjectId> = self
             .objects
-            .registered()
+            .awake()
             .filter(|(_, o)| matches!(o.ai_state(), AIState::GuardRetaliating))
             .map(|(id, _)| *id)
             .collect();
@@ -698,4 +728,33 @@ impl GameLogic {
     pub fn scan_guard_retaliate_inner_for_test(&self, unit_id: ObjectId) -> Option<ObjectId> {
         self.scan_guard_retaliate_inner(unit_id)
     }
+}
+
+#[test]
+fn retaliation_includes_incoming_movers_in_registration_order_before_cell_commit() {
+    use crate::game_logic::{KindOf, Player, Team};
+    let mut logic = GameLogic::new();
+    logic.override_world_size(2048., 2048.);
+    logic.add_player(Player::new(1, Team::USA, "Guard", true));
+    let mut infantry = crate::game_logic::ThingTemplate::new("Watch");
+    infantry.add_kind_of(KindOf::Infantry).set_health(100.);
+    logic.templates.insert(infantry.name.clone(), infantry);
+    let center = glam::Vec3::new(600., 0., 600.);
+    let near = logic.create_object_for_player("Watch", 1, center).unwrap();
+    for i in 0..80 {
+        let at = glam::Vec3::new(100. + i as f32 * 20., 0., 1650.);
+        logic.create_object_for_player("Watch", 1, at).unwrap();
+    }
+    let far = glam::Vec3::new(1400., 0., 1400.);
+    let incoming = logic.create_object_for_player("Watch", 1, far).unwrap();
+    logic
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
+    assert_eq!(logic.retaliation_candidates(center, 80.), [near]);
+    logic.set_fixture_object_position(incoming, center + glam::Vec3::X * 20.);
+    assert_eq!(logic.retaliation_candidates(center, 80.), [incoming, near]);
+    logic
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
+    assert_eq!(logic.retaliation_candidates(center, 80.), [incoming, near]);
 }

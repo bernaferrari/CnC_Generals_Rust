@@ -132,6 +132,11 @@ pub(crate) struct HostVisionPassCache {
     rows: game_engine::common::fast_hash::FxHashMap<ObjectId, usize>,
     awake_rows: Vec<usize>,
     sources_visited: usize,
+    targets_visited: usize,
+    // Rows without an exact partition stamp still need conservative refresh.
+    unstamped: game_engine::common::fast_hash::FxHashSet<usize>,
+    changed_viewers: Vec<u32>,
+    affected: Vec<usize>,
     observations_scratch: Vec<(ObjectVisionObservation, ObjectShroudObservation)>,
 }
 
@@ -146,6 +151,10 @@ impl HostVisionPassCache {
         self.rows.clear();
         self.awake_rows.clear();
         self.sources_visited = 0;
+        self.targets_visited = 0;
+        self.unstamped.clear();
+        self.changed_viewers.clear();
+        self.affected.clear();
     }
 }
 
@@ -167,6 +176,10 @@ impl GameLogic {
     pub(crate) fn vision_work(&self) -> (usize, usize) {
         let cache = &self.vision_pass_cache;
         (cache.sources_visited, self.partition_manager.cell_count())
+    }
+
+    pub(crate) fn vision_targets_visited(&self) -> usize {
+        self.vision_pass_cache.targets_visited
     }
 
     /// Feed Main-crate object positions into ShroudManager.
@@ -298,10 +311,8 @@ impl GameLogic {
             }
             let cache = &mut self.vision_pass_cache;
             cache.roster.clear();
-            cache.rows.clear();
-            if !has_team_overrides && self.objects.has_resting() {
+            if !has_team_overrides {
                 cache.roster.extend_from_slice(self.objects.ordered_ids());
-                cache.rows.extend(observations.iter().enumerate().map(|(i, (look, _))| (look.id, i)));
             }
         }
         let awake_ids = awake.as_slice();
@@ -423,11 +434,48 @@ impl GameLogic {
         };
         let shroud_stamp = shroud_mgr.vision_cache_stamp();
         let local_player_id = self.local_player_id();
+        let dimensions = [width, height];
+        let partition = self
+            .partition_manager
+            .matching_shroud_grid(origin, dimensions, cell_size);
+        let cache = &mut self.vision_pass_cache;
+        cache.targets_visited = 0;
+        cache.changed_viewers.resize(observations.len(), 0);
+        let mut affected = std::mem::take(&mut cache.affected);
+        affected.clear();
+        let mut flag = |row: usize, mask: u32| {
+            if cache.changed_viewers[row] == 0 {
+                affected.push(row);
+            }
+            cache.changed_viewers[row] |= mask;
+        };
+        let changed = cache.shroud_stamp != shroud_stamp;
+        let can_index = partition.is_some()
+            && cache.valid
+            && cache.rows.len() == observations.len()
+            && cache.object_keys.len() == observations.len();
+        let local = shroud_mgr.drain_visibility_changes(cache.shroud_stamp, |x, z, mask| {
+            if can_index {
+                for occupant in partition
+                    .and_then(|p| p.cell_slice(x, z))
+                    .unwrap_or_default()
+                {
+                    if let Some(&row) = cache.rows.get(&ObjectId(occupant.id)) {
+                        flag(row, mask);
+                    }
+                }
+            }
+        });
+        if changed && local && can_index {
+            for &row in &cache.unstamped {
+                flag(row, u32::MAX);
+            }
+        }
         let incremental_ok = self.vision_pass_cache.valid
             && shroud_mgr.host_vision_ready()
             && !has_team_overrides
             && !self.vision_pass_cache.has_team_overrides
-            && self.vision_pass_cache.shroud_stamp == shroud_stamp
+            && (!changed || (local && can_index))
             && self.vision_pass_cache.local_player_id == local_player_id
             && self.vision_pass_cache.player_ids.as_slice() == player_ids
             && self.vision_pass_cache.neutral_relationships.as_slice() == &*neutral_relationships
@@ -444,28 +492,50 @@ impl GameLogic {
                 shroud_mgr.clear_host_object_visibility(pid);
             }
         }
-        let dimensions = [width, height];
-        let partition = self.partition_manager.matching_shroud_grid(origin, dimensions, cell_size);
         let player_mask = player_ids.iter().fold(0u32, |mask, &id| {
             mask | 1u32.checked_shl(id).unwrap_or(0)
         });
         let mut any_object_updated = !incremental_ok;
         if !incremental_ok {
-            self.vision_pass_cache.object_keys.clear();
-            self.vision_pass_cache.object_keys.reserve(observations.len());
+            let cache = &mut self.vision_pass_cache;
+            cache.rows.clear();
+            if !has_team_overrides {
+                cache.rows.extend(
+                    observations
+                        .iter()
+                        .enumerate()
+                        .map(|(i, (look, _))| (look.id, i)),
+                );
+            }
+            cache.object_keys.clear();
+            cache.object_keys.reserve(observations.len());
+            cache.unstamped.clear();
+            cache.changed_viewers.fill(0);
+            affected.clear();
+        } else if sparse {
+            // Awake rows already occur in the primary traversal.
+            affected.retain(|&row| self.objects.is_resting(&observations[row].0.id));
+        } else {
+            affected.clear();
         }
-        for obs_idx in indices(incremental_ok) {
+        for obs_idx in indices(incremental_ok).chain(affected.iter().copied()) {
             let (look, object) = &observations[obs_idx];
             let cache_key = ObjectVisionCacheKey::from_observation(look, object);
+            let mut viewers = u32::MAX;
             if incremental_ok {
+                let dirty = std::mem::take(&mut self.vision_pass_cache.changed_viewers[obs_idx]);
                 if self.vision_pass_cache.object_keys[obs_idx] == cache_key {
-                    continue;
+                    if dirty == 0 {
+                        continue;
+                    }
+                    viewers = dirty;
                 }
                 self.vision_pass_cache.object_keys[obs_idx] = cache_key;
                 any_object_updated = true;
             } else {
                 self.vision_pass_cache.object_keys.push(cache_key);
             }
+            self.vision_pass_cache.targets_visited += 1;
             let id = look.id;
             let owner = object.controller;
             let neutral_by_viewer = owner.and_then(|id| player_ids.binary_search(&id).ok()).map(|index| {
@@ -482,8 +552,10 @@ impl GameLogic {
             let cells = if let Some(stamped) = partition
                 .and_then(|partition| partition.stamped_footprint_cells(id.0, x, z, footprint))
             {
+                self.vision_pass_cache.unstamped.remove(&obs_idx);
                 stamped
             } else {
+                self.vision_pass_cache.unstamped.insert(obs_idx);
                 computed = match cells_touched_for_footprint_on_grid(
                     origin, dimensions, cell_size, x, z, footprint,
                 ) {
@@ -510,6 +582,9 @@ impl GameLogic {
             let mut seen = previous_seen;
             for (viewer, &pid) in player_ids.iter().enumerate() {
                 let bit = 1u32.checked_shl(pid).unwrap_or(0);
+                if bit != 0 && viewers & bit == 0 {
+                    continue;
+                }
                 if object.always_visible || object.contained {
                     shroud_mgr.set_host_object_vision_status(pid, id.0, ObjectShroudStatus::Clear);
                     seen |= bit;
@@ -559,12 +634,13 @@ impl GameLogic {
                 shroud_mgr.set_host_object_ever_seen_mask(id.0, seen);
             }
         }
+        self.vision_pass_cache.affected = affected;
+        self.vision_pass_cache.shroud_stamp = shroud_stamp;
         self.vision_pass_cache.sources_visited = if sparse { awake.len() } else { observations.len() };
         self.vision_pass_cache.awake_rows = awake;
         self.vision_pass_cache.observations_scratch = observations;
         if !incremental_ok {
             self.vision_pass_cache.valid = !has_team_overrides;
-            self.vision_pass_cache.shroud_stamp = shroud_stamp;
             self.vision_pass_cache.local_player_id = local_player_id;
             self.vision_pass_cache.has_team_overrides = has_team_overrides;
             self.vision_pass_cache.player_ids.clear();

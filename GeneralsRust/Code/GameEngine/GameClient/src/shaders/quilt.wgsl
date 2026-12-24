@@ -22,11 +22,15 @@ struct Ground {
 
 // First material, second material, share of the second, and how freely the
 // border may wander. Paving keeps the line its builders gave it.
-fn quilt_corner(c: vec2i) -> vec4f {
+fn quilt_word(c: vec2i) -> u32 {
     let size = vec2i(i32(quilt[0]), i32(quilt[1]));
     let q = clamp(c, vec2i(0), size - 1);
-    let word = quilt[QUILT_CORNERS + u32(q.y * size.x + q.x)];
-    return vec4f(f32(word & 255u), f32((word >> 8u) & 255u), f32((word >> 16u) & 255u) / 255., f32(word >> 24u) / 255.);
+    return quilt[QUILT_CORNERS + u32(q.y * size.x + q.x)];
+}
+
+fn quilt_corner(c: vec2i) -> vec4f {
+    let word = quilt_word(c);
+    return vec4f(f32(word & 63u), f32((word >> 8u) & 255u), f32((word >> 16u) & 255u) / 255., f32(word >> 24u) / 255.);
 }
 
 fn quilt_kind(id: u32) -> vec4f { return unpack4x8unorm(quilt[4u + 2u * id]); }
@@ -67,10 +71,34 @@ fn quilt_grass(a: vec3f) -> f32 {
     return smoothstep(-0.072, 0.25, leaf) * smoothstep(0.023, 0.12, a.g - a.b);
 }
 
+fn quilt_grain(id: u32, height: f32, weight: f32, paved: f32, p: vec3f, dx: vec3f, dy: vec3f, axes: vec3f, footprint: f32) -> f32 {
+    if footprint >= 0.75 || axes.y <= 0.5 { return 1.; }
+    let sun = ground_memory_params.light.xz;
+    let reach = max(0.55, 1.1 * footprint);
+    let ahead = quilt_layer(id, p + vec3f(sun.x, 0., sun.y) * reach, dx, dy, axes, paved).a;
+    return 1. + clamp(height - ahead, -0.30, 0.30) * 0.75 * weight * (1. - smoothstep(0.35, 0.75, footprint));
+}
+
+// A single material normalizes to weight one. The same texture gradients,
+// cliff projections, grass and grain shading still apply.
+fn quilt_single(word: u32, p: vec3f, dx: vec3f, dy: vec3f, axes: vec3f, footprint: f32) -> Ground {
+    let id = word & 63u;
+    let kind = quilt_kind(id);
+    let layer = quilt_layer(id, p, dx, dy, axes, kind.w);
+    let shade = quilt_grain(id, layer.a, 1., kind.w, p, dx, dy, axes, footprint);
+    return Ground(layer.rgb * shade, layer.a, quilt_grass(layer.rgb), kind);
+}
+
 fn quilt_at(p: vec3f, dx: vec3f, dy: vec3f, axes: vec3f, footprint: f32) -> Ground {
     let border = bitcast<f32>(quilt[2]);
     let inv = bitcast<f32>(quilt[3]);
     var g = p.xz * inv + border;
+    // Noise lies in [-0.5, 0.5]. Even at full strength the displacement
+    // is <= 1.855 cells per axis. Rounding plus one neighbor fits radius 3.
+    let original = quilt_word(vec2i(floor(g + 0.5)));
+    if (original & 128u) != 0u {
+        return quilt_single(original, p, dx, dy, axes, footprint);
+    }
     // How freely this spot may wander is itself smooth across the grid.
     let base = vec2i(floor(g));
     let t = g - floor(g);
@@ -88,6 +116,10 @@ fn quilt_at(p: vec3f, dx: vec3f, dy: vec3f, axes: vec3f, footprint: f32) -> Grou
     // A soft kernel three corners wide: one material thins into the next over
     // a few strides instead of stopping at a line.
     let c = floor(g + 0.5);
+    let center = quilt_word(vec2i(c));
+    if (center & 64u) != 0u {
+        return quilt_single(center, p, dx, dy, axes, footprint);
+    }
     let f = g - c;
     let kx = vec3f(0.5 * (0.5 - f.x) * (0.5 - f.x), 0.75 - f.x * f.x, 0.5 * (0.5 + f.x) * (0.5 + f.x));
     let ky = vec3f(0.5 * (0.5 - f.y) * (0.5 - f.y), 0.75 - f.y * f.y, 0.5 * (0.5 + f.y) * (0.5 + f.y));
@@ -139,10 +171,7 @@ fn quilt_at(p: vec3f, dx: vec3f, dy: vec3f, axes: vec3f, footprint: f32) -> Grou
     if footprint < 0.75 && axes.y > 0.5 {
         var lead = 0;
         for (var s = 1; s < 4; s++) { if b[s] > b[lead] { lead = s; } }
-        let sun = ground_memory_params.light.xz;
-        let reach = max(0.55, 1.1 * footprint);
-        let ahead = quilt_layer(u32(max(ids[lead], 0)), p + vec3f(sun.x, 0., sun.y) * reach, dx, dy, axes, kinds[lead].w).a;
-        out.albedo *= 1. + clamp(layers[lead].a - ahead, -0.30, 0.30) * 0.75 * b[lead] * (1. - smoothstep(0.35, 0.75, footprint));
+        out.albedo *= quilt_grain(u32(max(ids[lead], 0)), layers[lead].a, b[lead], kinds[lead].w, p, dx, dy, axes, footprint);
     }
     // The higher material casts a thin contact shade on the lower one.
     let meet = 1. - max(max(b.x, b.y), max(b.z, b.w));

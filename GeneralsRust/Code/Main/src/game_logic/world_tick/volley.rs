@@ -13,7 +13,8 @@ pub(in super::super) struct Volley {
 impl Volley {
     /// Count who is engaged before anyone new chooses.
     pub(in super::super) fn note_engaged(&mut self, world: &GameLogic) {
-        for (_, unit) in world.objects.registered() {
+        // Rest admission excludes actors with a target.
+        for (_, unit) in world.objects.awake() {
             if let (Some(owner), Some(target)) = (unit.owner_player_id, unit.target)
                 && unit.is_alive() && unit.is_kind_of(super::KindOf::Infantry)
             {

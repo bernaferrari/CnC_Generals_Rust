@@ -92,8 +92,12 @@ impl ShroudManager {
                     let p = players.trailing_zeros() as usize;
                     players &= players - 1;
                     if p < MAX_PLAYER_COUNT {
-                        for cell in &mut *line {
-                            changed[p] |= if add { cell.add_looker(p) } else { cell.remove_looker(p) };
+                        for (i, cell) in line.iter_mut().enumerate() {
+                            let transition = if add { cell.add_looker(p) } else { cell.remove_looker(p) };
+                            if transition {
+                                grid.visibility_changes.record(offset + left as usize + i, p);
+                                changed[p] = true;
+                            }
                         }
                     }
                 }
@@ -140,11 +144,11 @@ impl ShroudManager {
                     let p = players.trailing_zeros() as usize;
                     players &= players - 1;
                     if p < MAX_PLAYER_COUNT {
-                        changed[p] |= if add {
-                            cell.add_looker(p)
-                        } else {
-                            cell.remove_looker(p)
-                        };
+                        let transition = if add { cell.add_looker(p) } else { cell.remove_looker(p) };
+                        if transition {
+                            grid.visibility_changes.record(end, p);
+                            changed[p] = true;
+                        }
                     }
                 }
             }

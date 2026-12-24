@@ -25,7 +25,23 @@ pub(crate) enum ReceivingTemplateBaseline {
     Snapshot(std::sync::Arc<HashMap<String, ThingTemplate>>),
 }
 
+/// Diagnostic counters only. Never serialized or consulted by simulation.
+#[derive(Clone, Copy, Debug, Default, serde::Serialize)]
+pub(crate) struct TickWork {
+    pub movement_us: u64,
+    pub combat_us: u64,
+    pub impacts_us: u64,
+    pub partition_us: u64,
+    pub vision_us: u64,
+    pub scans: usize,
+    pub contacts: usize,
+    pub heat_rays: usize,
+    pub air_merges: usize,
+    pub busiest_contact: Option<(u32, usize)>,
+}
+
 pub struct GameLogic {
+    pub(crate) tick_work: TickWork,
     /// Single logical camera target and native impulse, shared by client input
     /// and synchronous FX. Construction never publishes this session state.
     pub(crate) session_view: crate::presentation_frame::SessionView,

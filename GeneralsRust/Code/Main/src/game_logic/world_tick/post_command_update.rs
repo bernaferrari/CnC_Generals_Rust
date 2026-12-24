@@ -1,5 +1,6 @@
 //! Operations on the live match used by the simulation's frame schedule.
 use super::*;
+use crate::platform::MonotonicInstant;
 use super::super::FrameTravel;
 use crate::game_logic::ScriptPresentationEffects;
 use generals_sim::GameLogicResult;
@@ -17,6 +18,7 @@ impl FrameWorld for LiveFrame<'_, '_> {
 
     fn run_early_scripts(&mut self, frame: LogicFrame) -> GameLogicResult<()> {
         let world = &mut self.logic;
+        world.tick_work = Default::default();
         world
             .pathfinding_system
             .note_logic_frame(u64::from(frame.number));
@@ -146,9 +148,11 @@ impl FrameWorld for LiveFrame<'_, '_> {
     }
 
     fn update_partition(&mut self) -> GameLogicResult<()> {
+        let started = MonotonicInstant::now();
         self.logic
-            .update_owned_partition_within_services_with_effects(&mut self.effects)
-            .map(|_| ())
+            .update_owned_partition_within_services_with_effects(&mut self.effects)?;
+        self.logic.tick_work.partition_us = started.elapsed().as_micros() as u64;
+        Ok(())
     }
 
     fn retire_objects(&mut self) -> GameLogicResult<()> {
@@ -173,7 +177,9 @@ impl FrameWorld for LiveFrame<'_, '_> {
     }
 
     fn update_visibility(&mut self) {
+        let started = MonotonicInstant::now();
         self.logic.update_main_crate_vision();
+        self.logic.tick_work.vision_us = started.elapsed().as_micros() as u64;
         self.logic
             .host_radar_sync_live_objects_with_effects(&mut self.effects);
     }
@@ -368,6 +374,7 @@ impl GameLogic {
                 let _ = self.update_rebuild_holes_with_effects(ui);
             }
             RecurringUpdate::Movement => {
+                let started = MonotonicInstant::now();
                 // C++ AIUpdate updates the active state before
                 // AIUpdate::doLocomotor. Panic continuation must therefore
                 // inspect the path completed by the preceding locomotor
@@ -387,11 +394,7 @@ impl GameLogic {
                 let mut guard_ids: Vec<ObjectId> = Vec::new();
                 let mut pre_loco_ids: Vec<ObjectId> = Vec::new();
                 let mut has_wander = false;
-                for &id in object_ids {
-                    if self.objects.is_resting(&id) { continue; }
-                    let Some(obj) = self.objects.get(&id) else {
-                        continue;
-                    };
+                for (id, obj) in self.objects.active_frame(object_ids) {
                     if obj.unit_ai_runtime.wander().is_some() {
                         has_wander = true;
                     }
@@ -454,6 +457,7 @@ impl GameLogic {
                 })();
                 mobile_ids.clear();
                 self.movement_mobile_ids_scratch = mobile_ids;
+                self.tick_work.movement_us = started.elapsed().as_micros() as u64;
                 result?;
             }
             RecurringUpdate::FrameBoundary => {}
@@ -1297,15 +1301,9 @@ impl GameLogic {
         let mut has_overlord_addon = false;
         let mut has_aircraft = false;
         let mut has_airfield = false;
-        let mut sentries = false;
-        for &id in object_ids {
-            if self.objects.is_resting(&id) {
-                sentries = true;
-                continue;
-            }
-            let Some(obj) = self.objects.get(&id) else {
-                continue;
-            };
+        let combat_start = MonotonicInstant::now();
+        let sentries = self.objects.has_resting();
+        for (id, obj) in self.objects.active_frame(object_ids) {
             let has_weapon = obj.weapon.is_some()
                 || obj.secondary_weapon.is_some()
                 || obj.tertiary_weapon.is_some();
@@ -1370,12 +1368,29 @@ impl GameLogic {
             if sentries {
                 // Resting soldiers keep the same scan cadence and tie order.
                 // Attack entry writes through the roster and wakes the shooter.
-                let watch: Vec<_> = object_ids.iter().copied().filter(|id| {
-                    self.objects.is_resting(id) || self.objects.get(id).is_some_and(|obj| obj.weapon.is_some()
-                        || obj.secondary_weapon.is_some() || obj.tertiary_weapon.is_some()
-                        || obj.unit_ai_runtime.current_leaf_state() == AIState::Attacking)
-                }).collect();
-                self.tick_mood_auto_acquire_with_effects(&watch, ui)?;
+                armed_ids.clear();
+                let armed = |obj: &crate::game_logic::Object| {
+                    obj.weapon.is_some()
+                        || obj.secondary_weapon.is_some()
+                        || obj.tertiary_weapon.is_some()
+                        || obj.unit_ai_runtime.current_leaf_state() == AIState::Attacking
+                };
+                if self.objects.ordered_ids() == object_ids {
+                    armed_ids.extend(
+                        self.objects
+                            .awake()
+                            .filter_map(|(&id, o)| armed(o).then_some(id)),
+                    );
+                    self.objects
+                        .append_due_sentries(frame, &mut armed_ids, |id| {
+                            self.team_wants_common_attack(id)
+                        });
+                } else {
+                    armed_ids.extend(object_ids.iter().copied().filter(|id| {
+                        self.objects.is_resting(id) || self.objects.get(id).is_some_and(armed)
+                    }));
+                }
+                self.tick_mood_auto_acquire_with_effects(&armed_ids, ui)?;
             } else if !armed_ids.is_empty() {
                 self.tick_mood_auto_acquire_with_effects(&armed_ids, ui)?;
             }
@@ -1395,6 +1410,8 @@ impl GameLogic {
         armed_ids.clear();
         self.combat_armed_ids_scratch = armed_ids;
         combat_res?;
+        self.tick_work.combat_us = combat_start.elapsed().as_micros() as u64;
+        let impact_start = MonotonicInstant::now();
         // C++ PartitionManager collide residual (broadphase fail-closed O(n²)).
         // Physics motion runs first: its sole Euler step handles the ground
         // slam and admits the C++ bounce force; the shock pass then applies
@@ -1441,6 +1458,7 @@ impl GameLogic {
         }
         // Apply Weapon.ini ProjectileDetonationFX and OCLs at impact.
         self.flush_projectile_impact_fx_with_effects(ui)?;
+        self.tick_work.impacts_us = impact_start.elapsed().as_micros() as u64;
         // MissileAI exhaust attaches at IGNITION to this native manager;
         // its receiving lifecycle resolves actual Object/projectile poses.
         {
@@ -1581,9 +1599,21 @@ impl GameLogic {
         // queue drain (C++ GameLogic.cpp:3699-3743). The existing owned host
         // executes these module families directly.
         if sentries {
-            let active: Vec<_> = object_ids.iter().copied()
-                .filter(|id| !self.objects.is_resting(id)).collect();
-            self.update_ai_with_effects(&active, dt, ui)?;
+            let mut active = std::mem::take(&mut self.combat_armed_ids_scratch);
+            if self.objects.ordered_ids() == object_ids {
+                active.extend(self.objects.awake().map(|(&id, _)| id));
+            } else {
+                active.extend(
+                    object_ids
+                        .iter()
+                        .copied()
+                        .filter(|id| !self.objects.is_resting(id)),
+                );
+            }
+            let result = self.update_ai_with_effects(&active, dt, ui);
+            active.clear();
+            self.combat_armed_ids_scratch = active;
+            result?;
         } else {
             self.update_ai_with_effects(object_ids, dt, ui)?;
         }

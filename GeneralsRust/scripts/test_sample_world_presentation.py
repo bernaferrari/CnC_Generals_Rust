@@ -32,6 +32,7 @@ class BenchmarkSuiteTest(unittest.TestCase):
             with self.subTest(name=name):
                 args = scene_args(name, options)
                 self.assertFalse(args.gpu_timings)
+                self.assertEqual(args.surface, 3)
                 self.assertTrue(args.require_worker and args.direct)
                 self.assertEqual(args.hud_backend, "gpui")
                 if name in CROWDS:
@@ -42,6 +43,8 @@ class BenchmarkSuiteTest(unittest.TestCase):
                     self.assertEqual(args.check_presentation, "full")
                     self.assertEqual(args.drive, name == "camera")
                     self.assertIsNone(args.baseline)
+        options.surface = 2
+        self.assertEqual(scene_args("march", options).surface, 2)
         options.headroom = True
         self.assertTrue(scene_args("battle", options).headroom)
         options.gpu_timings = True
@@ -228,6 +231,41 @@ class CameraDragTest(unittest.TestCase):
 
 
 class BattleWindowTest(unittest.TestCase):
+    def test_surface_clock_uses_first_draw_per_tick_with_late_worker_poll(self):
+        from sample_world_presentation import SurfaceWindow
+        from benchmark_world import surface_failures
+        window = SurfaceWindow(30, 32)
+        for tick, seconds in [(29, 0), (30, 1), (30, 1.01), (31, 1.04), (32, 1.08), (33, 1.12)]:
+            window.observe(dict(surface_tick=tick, surface_epoch=7, surface_world_steps=tick+20,
+                                skipped_surface_steps=3, surface_step_ns=tick*40_000_000,
+                                windowed_occlusion_frames=0), seconds)
+        report = dict(ticks=[30, 32], occlusion_fps=0, render_size="3840x2160", **window.metrics())
+        self.assertAlmostEqual(report["fresh_surface_hz"], 25)
+        self.assertEqual(report["surface_timestamp_hz"], 25)
+        self.assertEqual(list(surface_failures(report)), [])
+        self.assertTrue(list(surface_failures(dict(report, surface_ticks=[29, 31]))))
+        self.assertTrue(list(surface_failures(dict(report, surface_occlusions=1))))
+        self.assertTrue(list(surface_failures(dict(report, surface=3, terrain_preset=2))))
+        self.assertTrue(list(surface_failures(dict(report, surface=3))))
+        self.assertEqual(list(surface_failures(dict(report, surface=3, terrain_preset=3))), [])
+
+    def test_memory_growth_ignores_warmup_and_isolated_spikes(self):
+        from benchmark_world import memory_summary
+        run = dict(samples=[dict(seconds=i*5, resident_mib=rss)
+                            for i, rss in enumerate([1, 2, 3, 100, 101, 99, 108, 110, 900])])
+        self.assertEqual(memory_summary(run), dict(start_mib=100, end_mib=110, peak_mib=900, growth_mib=10))
+        with self.assertRaisesRegex(RuntimeError, "Too few"):
+            memory_summary(dict(samples=run["samples"][:-1]))
+
+    def test_soak_reuses_the_scene_with_full_checkpoint_coverage(self):
+        from benchmark_world import scene_args
+        options = Mock(binary=Path("/build"), baseline=None, repeats=1, cold_start=False,
+                       gpu_timings=False, headroom=False, soak_minutes=20)
+        args = scene_args("chain", options)
+        self.assertEqual(args.end_tick, 36030)
+        self.assertTrue(args.verify_digest and args.memory and args.crowd_4k)
+        self.assertGreater(args.seconds, 1200)
+
     def test_surface_gate_rejects_missing_steps_even_at_high_rates(self):
         from benchmark_world import surface_failures
         sample = dict(ticks=[30, 180], render_size="3840x2160", fps=45, fresh_surface_hz=31,
@@ -296,7 +334,7 @@ class BattleWindowTest(unittest.TestCase):
         text = format_summary(3, summary, build_budget_table(summary), {})
         self.assertIn("range 18.15 to 30.00 Hz", text)
 
-    def measure(self, seconds, ticks=(24, 25, 26), hidden_at=None, require_visible=False):
+    def measure(self, seconds, ticks=(24, 25, 26), hidden_at=None, require_visible=False, identity=False):
         frames = [dict(state="battle", logic_frame=t, windowed_presented_frames=i,
                        rendered_world_steps=100 + (i + 1) // 2,
                        surface_step_ns=100 + (i + 1) // 2 * 40_000_000, skipped_surface_steps=11,
@@ -311,6 +349,9 @@ class BattleWindowTest(unittest.TestCase):
                        windowed_occlusion_frames=3 + int(t == hidden_at),
                        render_size="3840x2160", present_ms=11, present_period_ms=1000/60)
                   for i, t in enumerate(ticks)]
+        if identity:
+            for frame in frames:
+                frame.update(surface_epoch=2, surface_tick=min(frame["logic_frame"], 25))
         with patch("sample_world_presentation.read_status", side_effect=frames), \
              patch("sample_world_presentation.time.monotonic", side_effect=range(len(ticks) + 1)), \
              patch("sample_world_presentation.time.sleep"):
@@ -332,6 +373,12 @@ class BattleWindowTest(unittest.TestCase):
         self.assertEqual(result["fresh_world_steps"], 1)
         self.assertEqual(result["fresh_surface_steps"], 0)
         self.assertEqual(result["fresh_surface_hz"], 0.)
+
+    def test_occluded_last_frame_returns_a_failed_measurement_without_blocking(self):
+        from benchmark_world import surface_failures
+        result = self.measure(15, hidden_at=26, identity=True)
+        self.assertEqual(result["fresh_surface_steps"], 0)
+        self.assertTrue(list(surface_failures(result)))
 
     def test_stop_at_same_battle_phase(self):
         result = self.measure(15)

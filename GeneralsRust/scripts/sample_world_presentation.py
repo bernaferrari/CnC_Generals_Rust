@@ -224,7 +224,58 @@ def worker_times(first, last):
                     "worker_steps_over_25ms": sum(counts[26:])}
 
 
+class SurfaceWindow:
+    """Match first-draw endpoints to the measured simulation tick IDs."""
+
+    def __init__(self, start, end):
+        self.start = start
+        self.end = end
+        self.first = self.last = None
+
+    def observe(self, row, now):
+        if "surface_tick" not in row or self.end is None:
+            return
+        tick = int(row["surface_tick"])
+        if tick < self.start or self.complete():
+            return
+        if self.last:
+            previous = self.last[0]
+            if row["surface_epoch"] != previous["surface_epoch"] or tick < int(previous["surface_tick"]):
+                raise RuntimeError("Surface world changed or moved backwards")
+            if tick == int(previous["surface_tick"]):
+                return
+        self.last = (row, now)
+        if self.first is None:
+            self.first = self.last
+
+    def complete(self):
+        return self.last is not None and int(self.last[0]["surface_tick"]) >= self.end
+
+    def metrics(self):
+        if not self.first:
+            return {}
+        first, start = self.first
+        last, finish = self.last
+
+        def delta(field):
+            return int(last[field]) - int(first[field])
+
+        count = delta("surface_world_steps")
+        nanos = delta("surface_step_ns")
+        return {
+            "surface_ticks": [int(r["surface_tick"]) for r in (first, last)],
+            "surface_seconds": finish - start,
+            "fresh_surface_steps": count,
+            "skipped_surface_steps": delta("skipped_surface_steps"),
+            "fresh_surface_hz": count / (finish - start) if finish > start else None,
+            "surface_timestamp_hz": count * 1e9 / nanos if nanos > 0 else None,
+            "surface_occlusions": delta("windowed_occlusion_frames"),
+        }
+
+
 def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=False, limit=60, end_tick=None, require_visible=False):
+    surface = SurfaceWindow(warmup, end_tick)
+    worker_peaks = {}
     deadline = time.monotonic() + 90 + warmup / 30
     first = None
     camera_change_tick = None
@@ -260,6 +311,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
             raise RuntimeError("The game left the measured scene")
         if status.get("state") in states:
             tick = int(status["logic_frame"])
+            surface.observe(status, now)
             if first is None and tick >= warmup:
                 period = float(status.get("present_period_ms", 0))
                 if not math.isclose(period, 1000 / limit, abs_tol=0.001):
@@ -270,6 +322,8 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                 start = now
                 deadline = start + seconds + 5
             if first and (not last or status["windowed_presented_frames"] != last["windowed_presented_frames"]):
+                if status.get("terrain_preset") != first.get("terrain_preset"):
+                    raise RuntimeError("Terrain preset changed during sampling")
                 if status["render_size"] != first["render_size"] or (last and tick < int(last["logic_frame"])):
                     raise RuntimeError("Resolution or simulation clock changed during sampling")
                 # An occluded host still produces GPU frames but does not present
@@ -277,6 +331,13 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                 if require_visible and int(status["windowed_occlusion_frames"]) > int(first["windowed_occlusion_frames"]):
                     raise RuntimeError(f"Occlusion fallback at tick {tick}. Keep the game visible during measurement.")
                 timings.append(float(status["present_ms"]))
+                if raw := status.get("worker_sample"):
+                    step = json.loads(raw)
+                    if warmup < step["tick"] and (end_tick is None or step["tick"] <= end_tick):
+                        second = (step["tick"] - warmup - 1) // 30
+                        cost = step["logic_ms"] + step["pose_ms"]
+                        if cost > worker_peaks.get(second, {}).get("total_ms", -1):
+                            worker_peaks[second] = {**step, "total_ms": cost}
                 if "forward_draw_calls" in status:
                     draws.append(int(status["forward_draw_calls"]))
                 counters = {}
@@ -367,6 +428,22 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     else:
         raise RuntimeError(f"Game exited during measurement ({process.returncode})")
 
+    # Wait at the normal sampling cadence before computing statistics.
+    # An obscured window has no final visible draw to wait for. Keep the
+    # worker interval in that case and let the delivery gate reject it.
+    if surface.first and not surface.complete() and last["windowed_occlusion_frames"] == first["windowed_occlusion_frames"]:
+        until = time.monotonic() + 2
+        while not surface.complete() and process.poll() is None:
+            row = read_status(directory / "status.txt")
+            now = time.monotonic()
+            if now >= until:
+                raise TimeoutError(f"Timed out waiting for surface tick {end_tick}")
+            if row and row["windowed_occlusion_frames"] != first["windowed_occlusion_frames"]:
+                break
+            surface.observe(row, now)
+            if not surface.complete():
+                time.sleep(0.003)
+
     def delta(key):
         if key in first and key in last:
             return int(last[key]) - int(first[key])
@@ -395,6 +472,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     surface_steps = delta("surface_world_steps")
     result = {
         "render_size": first["render_size"],
+        "terrain_preset": int(first["terrain_preset"]) if "terrain_preset" in first else None,
         "seconds": elapsed,
         "ticks": [int(s["logic_frame"]) for s in (first, last)],
         "fps": rate("windowed_surface_presents"),
@@ -462,6 +540,10 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         if len(host_updates) >= 2:
             result["sampled_host_update_ms_p95"] = statistics.quantiles(host_updates, n=20, method="inclusive")[-1]
             result["sampled_host_update_ms_p99"] = statistics.quantiles(host_updates, n=100, method="inclusive")[-1]
+    if not result["occlusion_fps"]:
+        result.update(surface.metrics())
+    if worker_peaks:
+        result["sampled_worker_peaks"] = list(worker_peaks.values())
     if crowd_digests:
         result["crowd_digests"] = {str(k): v for k, v in sorted(crowd_digests.items())}
     return result
@@ -1148,7 +1230,7 @@ def parse_args(argv=None):
     parser.add_argument("--warmup", type=int, help="first eligible game tick (24 for extreme, 300 otherwise)")
     parser.add_argument("--settle-ticks", type=int, default=0,
                         help="wait this many ticks after fixture admission before timing")
-    parser.add_argument("--surface", type=int, choices=[0, 1, 2, 3], default=2)
+    parser.add_argument("--surface", type=int, choices=[0, 1, 2, 3], default=3)
     parser.add_argument("--particles", type=int, choices=[0, 1, 2], default=2)
     maps = parser.add_mutually_exclusive_group()
     maps.add_argument("--lone-eagle", dest="scene", action="store_const", const="Lone Eagle")

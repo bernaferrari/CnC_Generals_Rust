@@ -664,6 +664,7 @@ impl GameLogic {
                 let reach = if x == 0 && z == 0 {
                     1.
                 } else {
+                    self.tick_work.heat_rays += 1;
                     self.transmission_over_ground(geometry, from, at, 0.)
                         * Self::wall_transmission(
                             r,
@@ -702,6 +703,7 @@ impl GameLogic {
                     (energy - vapor / 0.65).max(0.),
                 );
                 let drift = offset.normalize_or_zero() * energy * 6.;
+                let previous = air.parcels().len();
                 air.emit_connected(Parcel {
                     smoke: 0.,
                     center: at,
@@ -711,6 +713,7 @@ impl GameLogic {
                     vapor,
                     ceiling: support.ceiling,
                 }, |a, b| self.transport_clear(a, b));
+                self.tick_work.air_merges += usize::from(air.parcels().len() == previous);
             }
         }
         self.atmosphere = air;
@@ -1038,6 +1041,65 @@ mod tests {
         for (p, q) in air.iter().zip(reference.atmosphere.parcels()) {
             assert_eq!((p.center, p.vapor, p.heat), (q.center, q.vapor, q.heat));
         }
+    }
+
+    #[test]
+    fn every_tick_restore_replays_a_river_barrage() {
+        use crate::game_logic::combat::DamageType;
+
+        let mut live = GameLogic::new();
+        river(&mut live);
+        let builder = crate::save_load::SnapshotBuilder::new();
+        let advance = |world: &mut GameLogic, tick: u32| {
+            world.frame = tick;
+            let at = Vec3::new(110. + tick as f32, 20., 105.);
+            if matches!(tick, 1 | 3 | 7) {
+                world.apply_air_impact(at, 18., DamageType::Explosive, 90., 10., ObjectId(tick));
+                world.heat_surface(at, 48., 65., ObjectId(tick));
+            }
+            world.advance_landscape(tick, 0.);
+            world.advance_atmosphere(tick, 0.);
+        };
+        for tick in 1..=12 {
+            let snapshot = builder.create_world_snapshot(&live).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
+            let decoded =
+                crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
+            let mut resumed = GameLogic::new();
+            river(&mut resumed);
+            builder
+                .restore_from_snapshot(&decoded, &mut resumed)
+                .unwrap();
+            advance(&mut live, tick);
+            advance(&mut resumed, tick);
+            assert_eq!(
+                live.logic_random.seed_words(),
+                resumed.logic_random.seed_words(),
+                "RNG tick {tick}"
+            );
+            assert_eq!(
+                live.atmosphere.fronts(),
+                resumed.atmosphere.fronts(),
+                "pressure tick {tick}"
+            );
+            assert_eq!(
+                live.atmosphere.parcels(),
+                resumed.atmosphere.parcels(),
+                "air tick {tick}"
+            );
+            assert_eq!(
+                live.atmosphere.losses(),
+                resumed.atmosphere.losses(),
+                "water tick {tick}"
+            );
+            assert_eq!(live.landscape, resumed.landscape, "ground tick {tick}");
+            assert_eq!(
+                live.continuation_crc(),
+                resumed.continuation_crc(),
+                "world tick {tick}"
+            );
+        }
+        assert!(!live.atmosphere.parcels().is_empty());
     }
 
     #[test]

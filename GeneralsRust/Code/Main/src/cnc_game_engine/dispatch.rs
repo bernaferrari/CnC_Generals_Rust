@@ -1312,6 +1312,10 @@ impl CnCGameEngine {
             .and_then(|worker| worker.borrowed_view.as_ref())
             .map_or((camera, target), |draw| (&draw.camera, draw.target));
         let eye = camera.camera_position;
+        let worker_sample = self
+            .sim_worker
+            .as_ref()
+            .map(|worker| worker.latest_sample());
 
         RuntimeHostSnapshot {
             state: format!("{:?}", self.current_state),
@@ -1454,10 +1458,17 @@ impl CnCGameEngine {
             worker_period_ns: self.sim_worker.as_ref().map_or(0, |w| w.wall_period.as_nanos()),
             surface_step_ns: self.sim_worker.as_ref().map_or(0, |w| w.surface_elapsed.as_nanos()),
             skipped_surface_steps: self.sim_worker.as_ref().map_or(0, |w| w.skipped_surface_steps),
-            worker_stages_ms: self.sim_worker.as_ref().map_or((0., 0.), |worker| {
-                let sample = worker.latest_sample();
-                (sample.logic_ms, sample.pose_ms)
+            worker_stages_ms: worker_sample.map_or((0., 0.), |sample| (sample.logic_ms, sample.pose_ms)),
+            #[cfg(feature = "game_client")]
+            terrain_preset: self.render_pipeline.native_terrain().map(|terrain| {
+                if terrain.painted_surfaces() { 3 }
+                else if terrain.ultra_surfaces() { 2 }
+                else { u8::from(terrain.surface_detail_enabled()) }
             }),
+            #[cfg(not(feature = "game_client"))]
+            terrain_preset: None,
+            surface_identity: self.sim_worker.as_ref().and_then(|worker| worker.last_surface_step),
+            worker_sample,
             surface_world_steps: self.sim_worker.as_ref().map_or(0, |worker| worker.surface_steps),
             rendered_world_steps: self.sim_worker.as_ref().map_or(0, |worker| worker.rendered_steps),
             retained_motion_steps: self.sim_worker.as_ref().map_or(0, |worker| worker.retained_motion_steps),

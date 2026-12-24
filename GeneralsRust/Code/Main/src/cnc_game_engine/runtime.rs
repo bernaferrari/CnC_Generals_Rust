@@ -122,6 +122,9 @@ pub(super) struct RuntimeHostSnapshot {
     pub(super) worker_tick_ms: Vec<u64>,
     pub(super) rendered_world_steps: u64,
     pub(super) surface_world_steps: u64,
+    pub(super) terrain_preset: Option<u8>,
+    pub(super) surface_identity: Option<(u64, u32)>,
+    pub(super) worker_sample: Option<super::sim_worker::StepSample>,
     pub(super) worker_period_ns: u128,
     pub(super) surface_step_ns: u128,
     pub(super) skipped_surface_steps: u64,
@@ -486,6 +489,9 @@ impl RuntimeHostBridge {
             worker_tick_ms: Vec::new(),
             rendered_world_steps: 0,
             surface_world_steps: 0,
+            terrain_preset: None,
+            surface_identity: None,
+            worker_sample: None,
             worker_period_ns: 0,
             surface_step_ns: 0,
             skipped_surface_steps: 0,
@@ -738,6 +744,17 @@ impl RuntimeHostBridge {
             snapshot.worker_period_ns, snapshot.surface_step_ns, snapshot.skipped_surface_steps,
             snapshot.worker_stages_ms.0, snapshot.worker_stages_ms.1,
         ));
+        if let Some(detail) = snapshot.terrain_preset {
+            payload.push_str(&format!("terrain_preset={detail}\n"));
+        }
+        if let Some((epoch, tick)) = snapshot.surface_identity {
+            payload.push_str(&format!("surface_epoch={epoch}\nsurface_tick={tick}\n"));
+        }
+        if let Some(sample) = snapshot.worker_sample
+            && let Ok(json) = serde_json::to_string(&sample)
+        {
+            payload.push_str(&format!("worker_sample={json}\n"));
+        }
         payload.push_str(&format!("surface_world_steps={}\n", snapshot.surface_world_steps));
         payload.push_str(&format!(
             "retained_motion_steps={}\n",

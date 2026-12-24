@@ -31,6 +31,7 @@ impl Inspector {
         let elapsed = (now - start).as_secs_f32();
         if elapsed < 0.5 { return; }
         let step = worker.latest_sample();
+        let work = step.work;
         let fresh = worker.surface_steps.saturating_sub(previous);
         let (begin, finish) = pipe.debug_frame_phases_ms();
         let (calls, meshes, _) = pipe.debug_forward_renderer_stats();
@@ -39,6 +40,11 @@ impl Inspector {
             format!("{:.1} FPS    {:.1} fresh Hz    {} repeated", self.surfaces as f32 / elapsed,
                 fresh as f32 / elapsed, (self.surfaces as u64).saturating_sub(fresh)),
             format!("Logic {:.2} ms    Poses {:.2} ms    {} changes", step.logic_ms, step.pose_ms, step.changes),
+            format!("Move {:.2}   Combat {:.2}   Impacts {:.2}   Contacts {:.2}   Vision {:.2} ms",
+                work.movement_us as f32 / 1000., work.combat_us as f32 / 1000., work.impacts_us as f32 / 1000.,
+                work.partition_us as f32 / 1000., work.vision_us as f32 / 1000.),
+            format!("{} scans   {} visibility updates   {} contacts   {} heat rays   {} merges",
+                work.scans, step.targets, work.contacts, work.heat_rays, work.air_merges),
             format!("Frame start {begin:.2} ms    Finish {finish:.2} ms"),
             format!("{} awake    {} sleeping    {} sight sources", step.awake,
                 step.population.saturating_sub(step.awake), step.sight),
@@ -46,6 +52,19 @@ impl Inspector {
             format!("{} pressure fronts    {} air parcels", step.fronts, step.parcels),
             format!("{calls} draws    {meshes} meshes    {} terrain chunks", pipe.debug_last_terrain_chunks()),
         ].map(SharedString::from));
+        if let Some(peak) = worker.slowest_recent_step() {
+            self.lines.push(
+                format!(
+                    "Late tick {}   {:.2} ms   {} scans   {} contacts   {} heat rays",
+                    peak.tick,
+                    peak.logic_ms + peak.pose_ms,
+                    peak.work.scans,
+                    peak.work.contacts,
+                    peak.work.heat_rays
+                )
+                .into(),
+            );
+        }
         self.surfaces = 0;
         self.since = Some((now, worker.surface_steps));
     }

@@ -801,6 +801,41 @@ impl PartitionManager {
         out
     }
 
+    /// Include incoming movers before the next partition update. A stale
+    /// footprint or a sparse ID has an unknown bound and always passes.
+    pub(in crate::game_logic) fn incoming_in_radius(
+        &self,
+        center: glam::Vec3,
+        radius: f32,
+    ) -> impl Iterator<Item = u32> + '_ {
+        self.dirty_objects()
+            .filter(move |row| {
+                row.update_cells
+                    && self
+                        .pending_cell_updates
+                        .may_reach(row.object_id, center, radius)
+            })
+            .map(|row| row.object_id)
+    }
+
+    /// Existential queries need neither sorted IDs nor deduplication.
+    pub(in crate::game_logic) fn any_in_radius_buckets(
+        &self,
+        x: f32,
+        z: f32,
+        radius: f32,
+        mut matches: impl FnMut(u32) -> bool,
+    ) -> bool {
+        let query = self.radius_cell_query(x, z, radius.max(0.));
+        let mut found = false;
+        self.visit_occupied_radius_candidates(&query, |cell, members| {
+            if !found && query.accepts(cell) {
+                found = members.iter().any(|item| matches(item.id));
+            }
+        });
+        found
+    }
+
     fn radius_cell_query(&self, x: f32, z: f32, radius: f32) -> radius_query::RadiusCellQuery {
         let (cx, cz) = self.receiving_cell_coords(x, z);
         radius_query::RadiusCellQuery::new(

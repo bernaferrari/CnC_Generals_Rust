@@ -103,6 +103,27 @@ struct Activity {
     blocks: Vec<ActivityBlock>,
     masks: Vec<u64>,
     scans: Vec<(u32, Option<u32>)>,
+    watch: Watch,
+}
+
+/// One entry per sleeping registration. Common-target policy is resolved
+/// once per team at dispatch, so a script can change it while a unit sleeps.
+#[derive(Debug, Default)]
+struct Watch(std::collections::BTreeMap<Option<u32>, std::collections::BTreeSet<(u32, usize)>>);
+
+impl Watch {
+    fn insert(&mut self, slot: usize, (frame, team): (u32, Option<u32>)) {
+        self.0.entry(team).or_default().insert((frame, slot));
+    }
+
+    fn remove(&mut self, slot: usize, (frame, team): (u32, Option<u32>)) {
+        let rows = self.0.get_mut(&team).expect("sleeping team");
+        let removed = rows.remove(&(frame, slot));
+        debug_assert!(removed);
+        if rows.is_empty() {
+            self.0.remove(&team);
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -164,6 +185,7 @@ impl Activity {
         if let Some(block) = self.blocks.get_mut(slot / 64) {
             let bit = 1 << (slot % 64);
             if block.resting & bit != 0 {
+                self.watch.remove(slot, self.scans[slot]);
                 AwakePage::insert(&mut self.awake, self.serials[slot], slot);
                 block.resting &= !bit;
             }
@@ -172,6 +194,7 @@ impl Activity {
     }
 
     fn wake_all(&mut self) {
+        self.watch.0.clear();
         for (i, block) in self.blocks.iter_mut().enumerate() {
             while block.resting != 0 {
                 let slot = i * 64 + block.resting.trailing_zeros() as usize;
@@ -193,6 +216,9 @@ impl Activity {
         if let Some(block) = self.blocks.get_mut(slot / 64) {
             let bit = 1 << (slot % 64);
             AwakePage::remove(&mut self.awake, self.serials[slot]);
+            if block.resting & bit != 0 {
+                self.watch.remove(slot, self.scans[slot]);
+            }
             block.registered &= !bit;
             block.resting &= !bit;
             block.touched |= bit;
@@ -523,7 +549,10 @@ impl<T: RosterEntry> ObjectRoster<T> {
                         let first = i * 64 + block.resting.trailing_zeros() as usize;
                         block.mixed = !same(self.slots[first].as_ref().unwrap().1.as_ref(), object);
                     }
-                    self.activity.scans[i * 64 + lane] = object.resting_scan();
+                    let slot = i * 64 + lane;
+                    let scan = object.resting_scan();
+                    self.activity.scans[slot] = scan;
+                    self.activity.watch.insert(slot, scan);
                     block.resting |= 1 << lane;
                     AwakePage::remove(&mut self.activity.awake, self.activity.serials[i * 64 + lane]);
                 }
@@ -552,7 +581,13 @@ impl<T: RosterEntry> ObjectRoster<T> {
             }
             if let Some((_, obj)) = self.slots[slot].as_mut() {
                 update(obj);
-                self.activity.scans[slot] = obj.resting_scan();
+                let scan = obj.resting_scan();
+                let old = self.activity.scans[slot];
+                if scan != old && self.activity.blocks[slot / 64].resting & (1 << (slot % 64)) != 0 {
+                    self.activity.watch.remove(slot, old);
+                    self.activity.watch.insert(slot, scan);
+                }
+                self.activity.scans[slot] = scan;
             }
         }
     }
@@ -597,6 +632,32 @@ impl<T: RosterEntry> ObjectRoster<T> {
         let slot = self.slot_for_id(&id)?;
         let block = self.activity.blocks.get(slot / 64)?;
         (block.resting & (1 << (slot % 64)) != 0).then(|| self.activity.scans[slot])
+    }
+
+    /// Append only due or common-target sentries to an active subset,
+    /// restoring the same newest-first order as registered_keys.
+    pub fn append_due_sentries(
+        &self,
+        frame: u32,
+        ids: &mut Vec<ObjectId>,
+        mut common: impl FnMut(ObjectId) -> bool,
+    ) {
+        let before = ids.len();
+        let id = |slot: usize| self.slots[slot].as_ref().expect("sleeping registration").0;
+        for (team, rows) in &self.activity.watch.0 {
+            let shared = team.is_some() && rows.last().is_some_and(|&(due, slot)| {
+                due > frame && common(id(slot))
+            });
+            let until = if shared { u32::MAX } else { frame };
+            ids.extend(rows.range(..=(until, usize::MAX)).map(|&(_, slot)| id(slot)));
+        }
+        if ids.len() != before {
+            ids.sort_unstable_by_key(|id| std::cmp::Reverse(self.registration_rank(id)));
+        }
+    }
+
+    pub fn registration_rank(&self, id: &ObjectId) -> u64 {
+        self.slot_for_id(id).map_or(0, |slot| self.activity.serials[slot])
     }
 
     /// Number of active registrations, without touching any object payload.
@@ -1402,6 +1463,37 @@ mod tests {
                 token: &self.token,
             }
         }
+    }
+
+    #[test]
+    fn watch_dispatches_only_due_rows_and_tracks_reused_slots() {
+        let mut store = ObjectRoster::new();
+        for i in 1..=10_000 {
+            let mut row = Entry::new(ObjectId(i));
+            row.hits = 50;
+            store.admit(row.id, row);
+        }
+        store.settle(|_| true, |_, _| true);
+        let mut ids = Vec::new();
+        let mut checks = 0;
+        store.append_due_sentries(40, &mut ids, |_| { checks += 1; false });
+        assert_eq!((ids.len(), checks), (0, 1));
+        for i in [2, 9400, 42] {
+            store.update_clock(&ObjectId(i), |row| row.hits = 40);
+        }
+        store.remove_owned(&ObjectId(42));
+        store.admit(ObjectId(42), Entry::new(ObjectId(42)));
+        store[&ObjectId(200)].hits = 45;
+        ids.extend(store.awake().map(|(&id, _)| id));
+        store.append_due_sentries(40, &mut ids, |_| false);
+        assert_eq!(ids, [42, 9400, 200, 2].map(ObjectId));
+        ids.clear();
+        store.append_due_sentries(40, &mut ids, |_| true);
+        assert_eq!(ids.len(), 9998);
+        store.wake_all();
+        ids.clear();
+        store.append_due_sentries(60, &mut ids, |_| true);
+        assert!(ids.is_empty());
     }
 
     #[test]

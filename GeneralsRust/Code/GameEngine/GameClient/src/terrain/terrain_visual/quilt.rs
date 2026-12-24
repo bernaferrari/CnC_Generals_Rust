@@ -115,32 +115,62 @@ fn weave_quilt(
         // A source tile covers two cells.
         out.push((1. / (2. * scale * class.width.max(1) as f32)).to_bits());
     }
-    let mixes: Vec<Vec<(u8, f32)>> = (0..w * h).into_par_iter()
-        .map(|i| quilt_corner_mix(map, classes, (i % w) as i32, (i / w) as i32)).collect();
-    let paved: Vec<bool> = mixes.iter().map(|mix| mix.iter().any(|(id, _)| {
-        classes.get(*id as usize).is_some_and(|class| surface(class) == ImpactSurface::Concrete)
-    })).collect();
-    // Paving pins its own border and lets go again over a few cells.
-    let loose = |i: usize| -> u32 {
-        let (x, y) = ((i % w) as i32, (i / w) as i32);
-        let mut near = 4i32;
-        for dy in -3..=3i32 {
-            for dx in -3..=3i32 {
-                let (cx, cy) = (x + dx, y + dy);
-                if cx >= 0 && cy >= 0 && cx < w as i32 && cy < h as i32 && paved[cy as usize * w + cx as usize] {
-                    near = near.min(dx.abs().max(dy.abs()));
-                }
+    // Keep only what the shader reads. Drop each temporary mixture on
+    // the worker that computed it instead of retaining a Vec per corner.
+    let corners: Vec<_> = (0..w * h)
+        .into_par_iter()
+        .map(|i| {
+            let mix = quilt_corner_mix(map, classes, (i % w) as i32, (i / w) as i32);
+            let paved = mix.iter().any(|(id, _)| {
+                classes.get(*id as usize).is_some_and(|class| surface(class) == ImpactSurface::Concrete)
+            });
+            let (a, wa) = mix.first().copied().unwrap_or((0, 1.));
+            let (b, wb) = mix.get(1).copied().unwrap_or((a, 0.));
+            let share = (255. * wb / (wa + wb).max(1e-6)).round() as u32;
+            (u32::from(a) | u32::from(b) << 8 | share << 16, paved)
+        })
+        .collect();
+    out.par_extend((0..corners.len()).into_par_iter().map(|i| quilt_word(&corners, w, h, i)));
+    out
+}
+
+// The two unused bits in the first material byte identify uniform 3x3
+// and 7x7 neighborhoods. Reuse the paving distance traversal at map load.
+// Clamping at the map edge only duplicates corners already checked here.
+fn quilt_word(corners: &[(u32, bool)], w: usize, h: usize, i: usize) -> u32 {
+    let (x, y) = (i % w, i / w);
+    let word = corners[i].0;
+    let mut paving = 4;
+    let mut different = 4;
+    for cy in y.saturating_sub(3)..=(y + 3).min(h - 1) {
+        for cx in x.saturating_sub(3)..=(x + 3).min(w - 1) {
+            let (other, paved) = corners[cy * w + cx];
+            let distance = x.abs_diff(cx).max(y.abs_diff(cy));
+            if paved {
+                paving = paving.min(distance);
+            }
+            if other & 0xff != word & 0xff || other >> 16 != 0 {
+                different = different.min(distance);
             }
         }
-        [20, 60, 130, 200, 255][near as usize]
-    };
-    out.par_extend(mixes.par_iter().enumerate().map(|(i, mix)| {
-        let (a, wa) = mix.first().copied().unwrap_or((0, 1.));
-        let (b, wb) = mix.get(1).copied().unwrap_or((a, 0.));
-        let share = (255. * wb / (wa + wb).max(1e-6)).round() as u32;
-        u32::from(a) | u32::from(b) << 8 | share << 16 | loose(i) << 24
-    }));
-    out
+    }
+    let loose = [20, 60, 130, 200, 255][paving];
+    word | u32::from(different > 1) << 6 | u32::from(different > 3) << 7 | loose << 24
+}
+
+#[test]
+fn quilt_skip_flags_cover_the_full_warp_and_preserve_mixed_edges() {
+    let mut corners = [(5 | 5 << 8, false); 81];
+    assert_eq!(quilt_word(&corners, 9, 9, 0) & 255, 5 | 192);
+    corners[10] = (5 | 6 << 8 | 1 << 16, true);
+    // Diagonal at distance three can still contribute after warping.
+    assert_eq!(quilt_word(&corners, 9, 9, 40) & 255, 5 | 64);
+    assert_eq!(quilt_word(&corners, 9, 9, 40) >> 24, 200);
+    assert_eq!(quilt_word(&corners, 9, 9, 0) & 255, 5);
+    assert_eq!(quilt_word(&corners, 9, 9, 10) & 0xffffff, corners[10].0);
+    corners[10] = (6 | 6 << 8, false);
+    assert_eq!(quilt_word(&corners, 9, 9, 0) & 255, 5);
+    assert_eq!(quilt_word(&corners, 9, 9, 80) & 255, 5 | 192);
 }
 
 impl GroundQuilt {

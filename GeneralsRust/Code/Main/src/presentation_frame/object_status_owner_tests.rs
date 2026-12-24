@@ -288,6 +288,31 @@ fn same_faction_fog_uses_the_receiving_viewer_and_exact_controller() {
     assert_eq!(actor(&fogged, id).fow_visibility, ObjectVisibility::FOGGED);
 }
 
+#[cfg(feature = "game_client")]
+#[test]
+fn tank_at_sight_edge_keeps_the_same_visibility_between_full_scenes() {
+    use super::render_worker::{InterpKey, WorldStep};
+    use generals_sim::object::ObjectShroudStatus::{Clear, Fogged, PartialClear, Shrouded};
+
+    let mut world = world_with_player();
+    world.add_player(Player::new(1, Team::China, "Opponent", false));
+    let id = spawn(&mut world, "VEHICLE SELECTABLE");
+    assert!(world.transfer_object_to_player(id, 1).unwrap());
+    let shroud = std::sync::Arc::clone(world.world_services.shroud());
+    // The local player's explored set activates the full-scene visibility pass.
+    shroud.lock().unwrap().mark_host_object_explored(0, id.0);
+    shroud.lock().unwrap().mark_host_vision_ready();
+    for status in [Clear, PartialClear, PartialClear, Fogged, Shrouded, PartialClear] {
+        shroud.lock().unwrap().set_host_object_shroud_status(0, id.0, status);
+        let base = publish(&mut world);
+        let hidden = actor(&base, id).fow_visibility.fully_obscures_drawable();
+        assert_eq!(hidden, matches!(status, Fogged | Shrouded));
+        world.frame += 1;
+        let intermediate = WorldStep::capture(&world, &base, Vec::new());
+        assert_eq!(intermediate.effects.hidden.contains(&InterpKey::Object(id)), hidden, "{status:?}");
+    }
+}
+
 #[test]
 fn model_conditions_use_current_movement_and_attack_flags() {
     use crate::game_logic::host_enum_table_residual::{MC_BIT_ATTACKING, MC_BIT_MOVING};

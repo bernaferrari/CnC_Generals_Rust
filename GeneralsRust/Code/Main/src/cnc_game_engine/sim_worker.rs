@@ -209,8 +209,11 @@ enum WorkerMsg {
 
 /// Values sampled on the owning simulation thread. The inspector never
 /// borrows a running world or stalls the renderer to request a snapshot.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize)]
 pub(super) struct StepSample {
+    pub tick: u32,
+    pub work: crate::game_logic::TickWork,
+    pub targets: usize,
     pub logic_ms: f32,
     pub pose_ms: f32,
     pub changes: usize,
@@ -233,6 +236,7 @@ struct StepExchange {
     // The final bucket represents anything over 100 ms.
     tick_ms: Vec<u64>,
     sample: StepSample,
+    late: std::collections::VecDeque<StepSample>,
     drain_until: Option<Instant>,
     pending: std::collections::VecDeque<crate::presentation_frame::render_worker::WorldStep>,
     spare: Vec<
@@ -293,7 +297,7 @@ pub(in crate::cnc_game_engine) struct SimWorker {
     pub(super) skipped_surface_steps: u64,
     surface_origin: Option<Instant>,
     pub(super) surface_elapsed: Duration,
-    last_surface_step: Option<(u64, u32)>,
+    pub(super) last_surface_step: Option<(u64, u32)>,
     pub(super) retained_motion_steps: u64,
     pub(super) retained_mesh_updates: u64,
     last_motion_step: Option<(u64, u32)>,
@@ -452,6 +456,9 @@ fn execute_tick_and_publish_job(
                     );
                     let (sight, cells) = logic.vision_work();
                     let sample = StepSample {
+                        tick: logic.frame,
+                        work: logic.tick_work,
+                        targets: logic.vision_targets_visited(),
                         logic_ms: (simulated - started).as_secs_f32() * 1000.,
                         pose_ms: simulated.elapsed().as_secs_f32() * 1000.,
                         changes: step.changes.len(),
@@ -465,6 +472,12 @@ fn execute_tick_and_publish_job(
                     };
                     let mut exchange = steps.lock();
                     exchange.sample = sample;
+                    if started.elapsed() > STEP {
+                        if exchange.late.len() == 16 {
+                            exchange.late.pop_front();
+                        }
+                        exchange.late.push_back(sample);
+                    }
                     let ms = started.elapsed().as_nanos().div_ceil(1_000_000).min(101) as usize;
                     if exchange.tick_ms.is_empty() { exchange.tick_ms.resize(102, 0); }
                     exchange.tick_ms[ms] += 1;
@@ -966,6 +979,23 @@ impl SimWorker {
         { self.steps.lock().sample }
         #[cfg(not(feature = "game_client"))]
         { StepSample::default() }
+    }
+
+    pub(super) fn slowest_recent_step(&self) -> Option<StepSample> {
+        #[cfg(feature = "game_client")]
+        {
+            let steps = self.steps.lock();
+            steps
+                .late
+                .iter()
+                .filter(|s| steps.sample.tick.wrapping_sub(s.tick) < 150)
+                .max_by(|a, b| (a.logic_ms + a.pose_ms).total_cmp(&(b.logic_ms + b.pose_ms)))
+                .copied()
+        }
+        #[cfg(not(feature = "game_client"))]
+        {
+            None
+        }
     }
 
     pub(super) fn tick_histogram(&self) -> Vec<u64> {

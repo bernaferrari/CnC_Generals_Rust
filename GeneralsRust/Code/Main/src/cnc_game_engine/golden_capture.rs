@@ -110,7 +110,7 @@ impl GoldenCapture {
             in_shell,
             freeze_logic_frame,
             settle_presents: number("GENERALS_GOLDEN_SETTLE_FRAMES", 4),
-            surface: number("GENERALS_GOLDEN_SURFACE", 0).min(3) as i32,
+            surface: number("GENERALS_GOLDEN_SURFACE", 3).min(3) as i32,
             view: std::env::var("GENERALS_GOLDEN_VIEW").ok().and_then(|text| parse_view(&text)),
             strikes,
             phase: Phase::Running,

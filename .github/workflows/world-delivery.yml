@@ -1,0 +1,50 @@
+name: Visible world delivery
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '24 5 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: world-delivery-mac
+  cancel-in-progress: false
+
+jobs:
+  delivery:
+    # Only a trusted main build can run on the signed-in desktop with retail content.
+    if: github.ref == 'refs/heads/main' && vars.WORLD_DELIVERY_MAC == 'enabled'
+    runs-on: [self-hosted, macOS, ARM64, world-delivery]
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: GeneralsRust
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the shipping renderer
+        id: build
+        run: cargo build --locked --profile play -p generals_main --bin generals --features gpui-menu,network
+      - name: Check every visible tick at normal cadence
+        run: python3 scripts/benchmark_world.py --require-all-ticks --gpu-timings > normal.jsonl
+      - name: Measure 30 Hz capacity and compare gameplay
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python3 scripts/benchmark_world.py --headroom --fresh-30 --gpu-timings --verify-against normal.jsonl > capacity.jsonl
+      - name: Exercise twenty minutes of mixed play with repeats in one process
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          python3 scripts/benchmark_world.py --soak-minutes 2 --repeats 2 --require-all-ticks \
+            --scene idle --scene march --scene battle --scene chain --scene shore-strike \
+            --max-rss-growth-mib 256 > soak.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: world-delivery-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            GeneralsRust/normal.jsonl
+            GeneralsRust/capacity.jsonl
+            GeneralsRust/soak.jsonl
+          retention-days: 30

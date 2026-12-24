@@ -17,6 +17,7 @@ This omits the follow HUD check and marks it unchecked in the report.
 """
 import argparse
 import json
+import statistics
 import sys
 from pathlib import Path
 
@@ -33,6 +34,7 @@ SCENES = [*CROWDS, "stationary", "camera"]
 def scene_args(name, options):
     args = ["--binary", str(options.binary), "--hud-backend", "gpui", "--limit", "120",
             "--seconds", "240", "--require-worker", "--no-vsync"]
+    args += ["--surface", str(vars(options).get("surface", 3))]
     if name in CROWDS:
         args += CROWDS[name] + ["--settle-ticks", "6", "--end-tick", "180",
                                 "--repeats", str(options.repeats), "--verify-digest"]
@@ -52,6 +54,10 @@ def scene_args(name, options):
         args.append("--gpu-timings")
     if options.cold_start:
         args.append("--cold-start")
+    if name in CROWDS and (minutes := vars(options).get("soak_minutes")):
+        args[args.index("--end-tick") + 1] = str(30 + minutes * 60 * 30)
+        args[args.index("--seconds") + 1] = str(minutes * 90 + 60)
+        args.append("--memory")
     return parse_args(args)
 
 
@@ -86,6 +92,17 @@ def check_reference(name, report, reference):
     return verification["matched_ticks"]
 
 
+def memory_summary(run):
+    """Compare equal windows after the initial 15s of asset/cache warmup."""
+    rss = [p["resident_mib"] for p in run["samples"] if p["seconds"] >= 15]
+    if len(rss) < 6:
+        raise RuntimeError("Too few resident memory readings for two independent windows")
+    width = min(6, len(rss) // 2)
+    start = statistics.median(rss[:width])
+    end = statistics.median(rss[-width:])
+    return dict(start_mib=start, end_mib=end, peak_mib=max(rss), growth_mib=round(end - start, 2))
+
+
 def fresh_failures(report, minimum, *, check_timestamps=False):
     """Gate each visible run, including a candidate paired with an older build."""
     runs = candidate_runs(report)
@@ -111,6 +128,8 @@ def surface_failures(report, *, expected_ticks=None):
         steps = end - start
         if expected_ticks and (start, end) != expected_ticks:
             yield f"run {index} measured {start}..{end}, expected {expected_ticks[0]}..{expected_ticks[1]}"
+        if "surface" in run and run.get("terrain_preset") != run["surface"]:
+            yield f"run {index} rendered preset {run.get('terrain_preset')}, requested {run['surface']}"
         if run.get("render_size") != "3840x2160":
             yield f"run {index} did not render at 3840x2160"
         if run.get("crowd"):
@@ -120,6 +139,10 @@ def surface_failures(report, *, expected_ticks=None):
             missing = sorted(set(expected) - recorded)
             if missing:
                 yield f"run {index} missing gameplay checksums at ticks {missing}"
+        if "surface_ticks" in run and run["surface_ticks"] != [start, end]:
+            yield f"run {index} surface ticks {run['surface_ticks']} differ from worker {start}..{end}"
+        if run.get("surface_occlusions", 0):
+            yield f"run {index} lost visibility during the surface interval"
         drawn = run.get("fresh_surface_steps")
         skipped = run.get("skipped_surface_steps")
         if run.get("occlusion_fps") != 0:
@@ -150,6 +173,13 @@ def realtime_failures(report, *, expected_ticks=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--require-all-ticks", action="store_true",
+                        help="Reject missing draws, wrong intervals and incomplete checkpoints at any rate")
+    parser.add_argument("--max-rss-growth-mib", type=float,
+                        help="Maximum resident memory increase within each soak after asset warmup")
+    parser.add_argument("--surface", type=int, choices=range(4), default=3,
+                        help="0 Original, 1 Enhanced, 2 Ultra, 3 Wild (default)")
+    parser.add_argument("--soak-minutes", type=int, help="Extend each chosen crowd match and sample process memory every 5s")
     parser.add_argument("--cold-start", action="store_true", help="Restart per scene and repeat for isolation checks")
     parser.add_argument("--verify-against", type=Path, metavar="JSONL",
                         help="Check crowd matches against a saved suite, e.g. one run with --cold-start")
@@ -177,6 +207,13 @@ def main():
     if options.min_fresh_hz is not None and (options.offscreen_comparison or not options.min_fresh_hz > 0):
         parser.error("--min-fresh-hz requires visible measurements and a positive rate")
     scenes = options.scene or SCENES
+    if options.require_all_ticks and options.offscreen_comparison:
+        parser.error("--require-all-ticks needs a visible surface")
+    if options.max_rss_growth_mib is not None and (not options.soak_minutes or not options.max_rss_growth_mib >= 0):
+        parser.error("--max-rss-growth-mib needs --soak-minutes and a non-negative limit")
+    if options.soak_minutes is not None:
+        if options.soak_minutes < 1 or not options.scene or any(name not in CROWDS for name in scenes):
+            parser.error("--soak-minutes needs a positive duration and explicit crowd scenes")
     if options.baseline and not any(name in CROWDS for name in scenes):
         parser.error("select a crowd scene for a paired comparison")
     if options.offscreen_comparison and not options.baseline:
@@ -195,13 +232,19 @@ def main():
     failures = []
     cases = [(name, scene_args(name, options)) for name in scenes]
     for name, args, report in measure_suite(cases):
+        if options.soak_minutes:
+            for index, run in enumerate(candidate_runs(report), 1):
+                run["resident_memory"] = memory_summary(run)
+                growth = run["resident_memory"]["growth_mib"]
+                if options.max_rss_growth_mib is not None and growth > options.max_rss_growth_mib:
+                    failures.append(f"{name} run {index} resident memory grew by {growth:g} MiB")
         if options.verify_against and name in CROWDS:
             report["reference_matched_ticks"] = check_reference(name, report, references[name])
         print(json.dumps({"scene": name, "report": report}), flush=True)
         if options.min_fresh_hz is not None:
             failures.extend(f"{name} {failure}" for failure in fresh_failures(
                 report, options.min_fresh_hz, check_timestamps=options.realtime or options.fresh_30))
-        if options.realtime or options.fresh_30:
+        if options.realtime or options.fresh_30 or options.require_all_ticks:
             check = realtime_failures if options.realtime else surface_failures
             window = (args.warmup + (args.settle_ticks if name in CROWDS else 0), args.end_tick)
             failures.extend(f"{name} {failure}" for failure in check(report, expected_ticks=window))

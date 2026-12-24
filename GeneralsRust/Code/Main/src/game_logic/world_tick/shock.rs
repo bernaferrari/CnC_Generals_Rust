@@ -428,6 +428,7 @@ impl GameLogic {
                 let partition = &self.partition_manager;
                 let objects = &self.objects;
                 let bounds = super::motion_sweep::ContactBounds::of(object);
+                let previous = contacts.len();
                 partition.collect_reachable_contacts(
                     object,
                     bounds.position,
@@ -445,8 +446,13 @@ impl GameLogic {
                         partition.receiving_contact_object(other_object)
                     },
                 );
+                let added = contacts.len() - previous;
+                if added > self.tick_work.busiest_contact.map_or(0, |(_, n)| n) {
+                    self.tick_work.busiest_contact = Some((id.0, added));
+                }
             }
         }
+        self.tick_work.contacts += contacts.len();
         seen.clear();
         self.partition_seen_scratch = seen;
         // PartitionContactList::addToContactList prepends each first pair.

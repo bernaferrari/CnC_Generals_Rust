@@ -498,32 +498,23 @@ fn authored_world(goal: Vec3) -> (GameLogic, ObjectId, ObjectId) {
 }
 
 #[test]
-fn authored_same_id_matches_keep_aircraft_goals_and_foreign_core_independent() {
-    if isolated("authored_same_id_matches_keep_aircraft_goals_and_foreign_core_independent") {
+fn authored_same_id_matches_keep_aircraft_goals_independent() {
+    if isolated("authored_same_id_matches_keep_aircraft_goals_independent") {
         return;
     }
-    use glam::Vec3 as Coord3D;
-    let ai = gamelogic::ai::the_ai();
-    let foreign = ai.read().unwrap().pathfinder().unwrap();
-    let sentinel = Coord3D::new(45.0, 45.0, 0.0);
-    let poisoned = Coord3D::new(75.0, 75.0, 0.0);
-    {
-        let mut pathfinder = foreign.write().unwrap();
-        pathfinder.reset_with_size(30, 30);
-        pathfinder.update_aircraft_goal(&sentinel, 1, 0, true);
-        pathfinder.update_aircraft_goal(&poisoned, 999, 1, false);
-    }
+    // Exercise a real third match with the same IDs and overlapping
+    // destinations. The retired Core facade has no occupancy storage.
+    let (mut foreign, sentinel, blocker) = authored_world(Vec3::new(45., 40., 45.));
+    set_goal(&mut foreign, blocker, Some(Vec3::new(75., 40., 75.)));
+    stamp_fixture_goals(&mut foreign.pathfinding_system.grid, foreign.objects.read());
     let foreign_goal = || {
-        let mut out = Coord3D::new(0.0, 0.0, 0.0);
-        assert!(
-            foreign
-                .read()
-                .unwrap()
-                .goal_position_for_unit(1, 2.0, &mut out)
-        );
-        (out.x, out.y)
+        let grid = &foreign.pathfinding_system.grid;
+        let objects = foreign.objects.read();
+        (grid.aircraft_goal_claims(objects, blocker.0), grid.aircraft_goal_claims(objects, sentinel.0))
     };
     let before = foreign_goal();
+    assert!(!before.0.is_empty() && !before.1.is_empty());
+    assert_ne!(before.0, before.1);
     let dest = Vec3::new(75.0, 40.0, 75.0);
     let (mut first, hover, wings) = authored_world(dest);
     let reference = adjusted(&first, hover, dest);
@@ -540,7 +531,7 @@ fn authored_same_id_matches_keep_aircraft_goals_and_foreign_core_independent() {
     assert_eq!(
         foreign_goal(),
         before,
-        "owned occupancy cannot publish to Core"
+        "owned occupancy cannot publish to another match"
     );
     ({
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::Flat(0.0);
@@ -576,13 +567,13 @@ fn authored_same_id_matches_keep_aircraft_goals_and_foreign_core_independent() {
     assert_eq!(
         foreign_goal(),
         before,
-        "reset/drop cannot overwrite foreign Core goals"
+        "reset/drop cannot overwrite another match’s goals"
     );
-    foreign.write().unwrap().reset_with_size(30, 30);
+    foreign.reset();
     assert_eq!(
         adjusted(&first, hover, dest),
         reference,
-        "poisoned Core goals do not influence own attack placement"
+        "clearing another match’s goals cannot change attack placement"
     );
     let object = first.objects.get_mut(&hover).unwrap();
     object.status.disabled_unmanned = true;

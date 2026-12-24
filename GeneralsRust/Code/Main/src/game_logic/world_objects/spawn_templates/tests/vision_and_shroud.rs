@@ -658,3 +658,60 @@ fn crate_vision_applies_object_shroud_cover_to_non_allies() {
         "death must unshroud"
     );
 }
+
+#[test]
+fn one_scout_only_refreshes_targets_in_changed_cells() {
+    use generals_sim::object::ObjectShroudStatus;
+    let mut logic = GameLogic::new();
+    logic.add_player(Player::new(1, Team::USA, "Viewer", true));
+    logic.add_player(Player::new(2, Team::China, "Enemy", false));
+    let mut scout = ThingTemplate::new("Scout");
+    scout.shroud_clearing_range = 45.;
+    logic.templates.insert(scout.name.clone(), scout);
+    let mut enemy = ThingTemplate::new("Guard");
+    enemy.add_kind_of(KindOf::Infantry).set_health(100.);
+    enemy.shroud_clearing_range = 0.;
+    logic.templates.insert(enemy.name.clone(), enemy);
+    let shroud = std::sync::Arc::clone(logic.world_services.shroud());
+    {
+        let mut map = shroud.lock().unwrap();
+        map.init_shroud_grid(2048., 2048.);
+        logic.partition_manager.configure_grid_from_shroud(&map);
+    }
+    let start = Vec3::new(120., 0., 120.);
+    let end = Vec3::new(620., 0., 120.);
+    let id = logic.create_object_for_player("Scout", 1, start).unwrap();
+    let near = logic.create_object_for_player("Guard", 2, end).unwrap();
+    for i in 0..100 {
+        let at = Vec3::new(
+            100. + (i % 10) as f32 * 70.,
+            0.,
+            900. + (i / 10) as f32 * 70.,
+        );
+        logic.create_object_for_player("Guard", 2, at).unwrap();
+    }
+    logic
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
+    logic.update_main_crate_vision();
+    let status = || {
+        shroud
+            .lock()
+            .unwrap()
+            .get_host_object_shroud_status(1, near.0)
+    };
+    assert_eq!(status(), Some(ObjectShroudStatus::Shrouded));
+    logic.objects.settle(|o| o.id != id);
+    logic.set_fixture_object_position(id, end);
+    logic.update_main_crate_vision();
+    assert_eq!(status(), Some(ObjectShroudStatus::Clear));
+    assert_eq!(logic.vision_targets_visited(), 2);
+    logic.update_main_crate_vision();
+    assert_eq!(logic.vision_targets_visited(), 0);
+    let local = logic.continuation_crc();
+    logic.vision_pass_cache.clear();
+    logic.update_main_crate_vision();
+    assert_eq!(logic.vision_targets_visited(), 102);
+    assert_eq!(status(), Some(ObjectShroudStatus::Clear));
+    assert_eq!(logic.continuation_crc(), local);
+}

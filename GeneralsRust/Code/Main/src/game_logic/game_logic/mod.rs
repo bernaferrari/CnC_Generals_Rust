@@ -22,7 +22,7 @@ mod construct;
 mod crate_tick;
 pub(crate) use crate_tick::score_kind_of;
 mod host;
-pub(crate) use host::ReceivingTemplateBaseline;
+pub(crate) use host::{ReceivingTemplateBaseline, TickWork};
 mod host_object_store;
 mod map_loading;
 #[path = "../kill_credit.rs"]

@@ -1,5 +1,29 @@
 use super::*;
 
+// All surface and bridge connectivity uses the same minimum-ID rule.
+// Compress once per topology rebuild. A disconnected pair is then a
+// constant-time negative answer, independent of transient unit traffic.
+fn zone_root(parent: &mut [u16], mut zone: u16) -> u16 {
+    while parent[zone as usize] != zone {
+        let next = parent[zone as usize];
+        parent[zone as usize] = parent[next as usize];
+        zone = next;
+    }
+    zone
+}
+
+fn join_zones(parent: &mut [u16], a: u16, b: u16) {
+    let a = zone_root(parent, a);
+    let b = zone_root(parent, b);
+    parent[a.max(b) as usize] = a.min(b);
+}
+
+fn flatten_zones(parent: &mut [u16]) {
+    for i in 1..parent.len() {
+        parent[i] = zone_root(parent, i as u16);
+    }
+}
+
 impl HostWallPiece {
     pub(super) fn new(id: u32, pos: Vec3, orientation: f32, major: f32, minor: f32) -> Self {
         Self {
@@ -308,32 +332,6 @@ impl PathfindingGrid {
             return;
         }
         let mut parent: Vec<u16> = (0..=max_z).collect();
-        fn find(parent: &mut [u16], mut z: u16) -> u16 {
-            while (z as usize) < parent.len() && parent[z as usize] != z {
-                let p = parent[z as usize];
-                if (p as usize) < parent.len() {
-                    parent[z as usize] = parent[p as usize];
-                }
-                z = p;
-            }
-            z
-        }
-        fn union(parent: &mut [u16], a: u16, b: u16) {
-            if a == 0 || b == 0 {
-                return;
-            }
-            let pa = find(parent, a);
-            let pb = find(parent, b);
-            if pa == pb {
-                return;
-            }
-            // C++ resolveZones keeps the lower zone id.
-            if pa < pb {
-                parent[pb as usize] = pa;
-            } else {
-                parent[pa as usize] = pb;
-            }
-        }
         // Union every CLEAR ground cell that shares a connectLayer
         // (equivalent to resolveZones(cell.zone, layer.zone)).
         let mut layer_rep = [0u16; 16];
@@ -352,12 +350,12 @@ impl PathfindingGrid {
             if layer_rep[slot] == 0 {
                 layer_rep[slot] = z;
             } else {
-                union(&mut parent, layer_rep[slot], z);
+                join_zones(&mut parent, layer_rep[slot], z);
             }
         }
         for z in zones.iter_mut() {
             if *z != 0 {
-                *z = find(&mut parent, *z);
+                *z = zone_root(&mut parent, *z);
             }
         }
     }
@@ -427,33 +425,11 @@ impl PathfindingGrid {
 
     /// Leftover `ZoneManager::build_surface_combiners` (GROUND+WATER / GROUND+CLIFF).
     pub(super) fn build_surface_combiners(&mut self) {
-        let mut max_z = 0u16;
-        for &z in &self.path_zones {
-            if z > max_z {
-                max_z = z;
-            }
-        }
-        let n = max_z as usize + 1;
-        let mut water: Vec<u16> = (0..n as u16).collect();
-        let mut cliff: Vec<u16> = (0..n as u16).collect();
-        let mut rubble: Vec<u16> = (0..n as u16).collect();
-        let mut crusher: Vec<u16> = (0..n as u16).collect();
-        let resolve = |table: &mut [u16], a: u16, b: u16| {
-            if a == 0 || b == 0 || a == b {
-                return;
-            }
-            let za = table.get(a as usize).copied().unwrap_or(a);
-            let zb = table.get(b as usize).copied().unwrap_or(b);
-            if za == zb {
-                return;
-            }
-            let final_z = za.min(zb);
-            for z in table.iter_mut() {
-                if *z == za || *z == zb {
-                    *z = final_z;
-                }
-            }
-        };
+        let max_z = self.path_zones.iter().copied().max().unwrap_or(0);
+        let mut water: Vec<u16> = (0..=max_z).collect();
+        let mut cliff = water.clone();
+        let mut rubble = water.clone();
+        let mut crusher = water.clone();
         let w = self.width;
         let h = self.height;
         for y in 0..h {
@@ -466,53 +442,35 @@ impl PathfindingGrid {
                     continue;
                 }
                 let t1 = self.cell_type_at_index(idx);
-                if x > 0 {
-                    if let Some(nidx) = self.bit_index(GridPos::new(x - 1, y)) {
-                        let z0 = self.path_zones[nidx];
-                        let t0 = self.cell_type_at_index(nidx);
-                        if z0 != 0 && z0 != z1 {
-                            if Self::pair_crusher_ground(
-                                t0,
-                                t1,
-                                Self::bit_test(&self.fence_bits, nidx),
-                                Self::bit_test(&self.fence_bits, idx),
-                            ) {
-                                resolve(&mut crusher, z0, z1);
-                            }
-                            if Self::pair_water_ground(t0, t1) {
-                                resolve(&mut water, z0, z1);
-                            } else if Self::pair_ground_rubble(t0, t1) {
-                                resolve(&mut rubble, z0, z1);
-                            } else if Self::pair_ground_cliff(t0, t1) {
-                                resolve(&mut cliff, z0, z1);
-                            }
-                        }
+                for neighbor in [GridPos::new(x - 1, y), GridPos::new(x, y - 1)] {
+                    let Some(nidx) = self.bit_index(neighbor) else {
+                        continue;
+                    };
+                    let z0 = self.path_zones[nidx];
+                    if z0 == 0 || z0 == z1 {
+                        continue;
                     }
-                }
-                if y > 0 {
-                    if let Some(nidx) = self.bit_index(GridPos::new(x, y - 1)) {
-                        let z0 = self.path_zones[nidx];
-                        let t0 = self.cell_type_at_index(nidx);
-                        if z0 != 0 && z0 != z1 {
-                            if Self::pair_crusher_ground(
-                                t0,
-                                t1,
-                                Self::bit_test(&self.fence_bits, nidx),
-                                Self::bit_test(&self.fence_bits, idx),
-                            ) {
-                                resolve(&mut crusher, z0, z1);
-                            }
-                            if Self::pair_water_ground(t0, t1) {
-                                resolve(&mut water, z0, z1);
-                            } else if Self::pair_ground_rubble(t0, t1) {
-                                resolve(&mut rubble, z0, z1);
-                            } else if Self::pair_ground_cliff(t0, t1) {
-                                resolve(&mut cliff, z0, z1);
-                            }
-                        }
+                    let t0 = self.cell_type_at_index(nidx);
+                    if Self::pair_crusher_ground(
+                        t0,
+                        t1,
+                        Self::bit_test(&self.fence_bits, nidx),
+                        Self::bit_test(&self.fence_bits, idx),
+                    ) {
+                        join_zones(&mut crusher, z0, z1);
+                    }
+                    if Self::pair_water_ground(t0, t1) {
+                        join_zones(&mut water, z0, z1);
+                    } else if Self::pair_ground_rubble(t0, t1) {
+                        join_zones(&mut rubble, z0, z1);
+                    } else if Self::pair_ground_cliff(t0, t1) {
+                        join_zones(&mut cliff, z0, z1);
                     }
                 }
             }
+        }
+        for table in [&mut water, &mut cliff, &mut rubble, &mut crusher] {
+            flatten_zones(table);
         }
         self.ground_water_zones = water;
         self.ground_cliff_zones = cliff;
@@ -536,14 +494,6 @@ impl PathfindingGrid {
         // zone id, matching the previous linear-scan merge (which always
         // collapsed a pair toward the minimum representative).
         let mut parent: Vec<u16> = (0..=max_zone).collect();
-        fn find(parent: &mut [u16], mut x: u16) -> u16 {
-            while parent[x as usize] != x {
-                let next = parent[x as usize];
-                parent[x as usize] = parent[next as usize];
-                x = parent[x as usize];
-            }
-            x
-        }
         let terrain_type = |kind| {
             if kind == PathfindCellType::Obstacle {
                 PathfindCellType::Clear
@@ -566,18 +516,12 @@ impl PathfindingGrid {
                     if zone == 0 || other == 0 {
                         continue;
                     }
-                    let a = find(&mut parent, zone);
-                    let b = find(&mut parent, other);
-                    if a == b {
-                        continue;
-                    }
-                    parent[a.max(b) as usize] = a.min(b);
+                    join_zones(&mut parent, zone, other);
                 }
             }
         }
-        (0..=max_zone)
-            .map(|zone| find(&mut parent, zone))
-            .collect()
+        flatten_zones(&mut parent);
+        parent
     }
 
     /// C++ `PathfindZoneManager::getEffectiveZone` (AIPathfind.cpp:3118).
@@ -656,7 +600,8 @@ impl PathfindingGrid {
         }
         // An unconnected layer has its own zone, disjoint from ground zones.
         // Zero retains the existing meaning of zones not having been built.
-        let max_zone = self.path_zones.iter().copied().max().unwrap_or(0);
+        // Built from exactly 0..=max_zone whenever the topology changes.
+        let max_zone = self.path_zone_equiv.len().saturating_sub(1) as u16;
         if max_zone == 0 {
             0
         } else {

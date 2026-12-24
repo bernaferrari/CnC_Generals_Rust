@@ -223,6 +223,7 @@ impl ShroudManager {
                 presentation_cells: None,
                 presentation_clear_cells: None,
                 cell_status_revision: 1,
+                visibility_changes: Default::default(),
             })
         } else {
             None
@@ -481,6 +482,26 @@ impl ShroudManager {
                 .as_ref()
                 .map_or(0, |grid| grid.cell_status_revision),
         )
+    }
+
+    /// Visit changed cell coordinates and viewer masks exactly once per
+    /// host pass. False means the caller must rebuild all cached targets.
+    pub fn drain_visibility_changes(
+        &mut self,
+        previous: (u64, u64),
+        mut visit: impl FnMut(i32, i32, u32),
+    ) -> bool {
+        let Some(grid) = self.shroud_grid.as_mut() else { return false };
+        let journal = &mut grid.visibility_changes;
+        let local = previous.0 == self.grid_epoch && journal.base != 0 && journal.base == previous.1;
+        if local {
+            for &(cell, mask) in &journal.cells {
+                visit((cell % grid.width) as i32, (cell / grid.width) as i32, mask);
+            }
+        }
+        journal.cells.clear();
+        journal.base = grid.cell_status_revision;
+        local
     }
 
     /// Set vision recalculation interval

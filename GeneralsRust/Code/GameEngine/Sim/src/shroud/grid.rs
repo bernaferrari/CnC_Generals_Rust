@@ -309,6 +309,26 @@ impl SightTerrain {
     }
 }
 
+/// Status changes since the last host visibility pass. Repeated looks that
+/// leave the cell visible never enter the journal. A bulk edit or a long
+/// gap between readers falls back to a full refresh with bounded storage.
+#[derive(Debug, Clone, Default)]
+pub(super) struct VisibilityChanges {
+    pub(super) base: u64,
+    pub(super) cells: Vec<(usize, u32)>,
+}
+
+impl VisibilityChanges {
+    pub(super) fn record(&mut self, cell: usize, player: usize) {
+        if self.base == 0 { return; }
+        if self.cells.len() >= 4096 {
+            self.base = 0;
+        } else {
+            self.cells.push((cell, 1 << player));
+        }
+    }
+}
+
 /// Grid-based shroud tracking for spatial queries
 /// Matches C++ PartitionManager grid structure
 #[derive(Debug, Clone)]
@@ -333,6 +353,7 @@ pub(super) struct ShroudGrid {
     pub(super) presentation_clear_cells: Option<Arc<[u8]>>,
     /// Monotonic counter bumped whenever any cell's shroud status changes.
     pub(super) cell_status_revision: u64,
+    pub(super) visibility_changes: VisibilityChanges,
 }
 
 /// An allocated grid that can be installed after a boundary switch commits.
@@ -409,6 +430,7 @@ impl ShroudGrid {
             presentation_cells: None,
             presentation_clear_cells: None,
             cell_status_revision: 1,
+            visibility_changes: Default::default(),
         })
     }
 
@@ -543,6 +565,7 @@ impl ShroudGrid {
             cell.add_looker(player_id);
             cell.remove_looker(player_id);
         }
+        self.visibility_changes.base = 0;
         self.invalidate_cell_status_views(player_id, true);
     }
 
@@ -556,6 +579,7 @@ impl ShroudGrid {
         for cell in self.cells.iter_mut() {
             cell.add_looker(player_id);
         }
+        self.visibility_changes.base = 0;
         self.invalidate_cell_status_views(player_id, true);
     }
 
@@ -569,6 +593,7 @@ impl ShroudGrid {
         for cell in self.cells.iter_mut() {
             cell.remove_looker(player_id);
         }
+        self.visibility_changes.base = 0;
         self.invalidate_cell_status_views(player_id, true);
     }
 
@@ -583,6 +608,7 @@ impl ShroudGrid {
             cell.add_shrouder(player_id);
             cell.remove_shrouder(player_id);
         }
+        self.visibility_changes.base = 0;
         self.invalidate_cell_status_views(player_id, true);
     }
 
@@ -784,8 +810,12 @@ impl ShroudGrid {
         let row_start = y_pos as usize * self.width;
 
         let mut changed = false;
-        for cell in self.cells.span(row_start + x_start, row_start + x_end) {
-            changed |= cell.add_looker(player_id);
+        let start = row_start + x_start;
+        for (i, cell) in self.cells.span(start, row_start + x_end).iter_mut().enumerate() {
+            if cell.add_looker(player_id) {
+                self.visibility_changes.record(start + i, player_id);
+                changed = true;
+            }
         }
         self.invalidate_cell_status_views(player_id, changed);
     }
@@ -807,8 +837,12 @@ impl ShroudGrid {
         let row_start = y_pos as usize * self.width;
 
         let mut changed = false;
-        for cell in self.cells.span(row_start + x_start, row_start + x_end) {
-            changed |= cell.add_shrouder(player_id);
+        let start = row_start + x_start;
+        for (i, cell) in self.cells.span(start, row_start + x_end).iter_mut().enumerate() {
+            if cell.add_shrouder(player_id) {
+                self.visibility_changes.record(start + i, player_id);
+                changed = true;
+            }
         }
         self.invalidate_cell_status_views(player_id, changed);
     }
@@ -830,8 +864,12 @@ impl ShroudGrid {
         let row_start = y_pos as usize * self.width;
 
         let mut changed = false;
-        for cell in self.cells.span(row_start + x_start, row_start + x_end) {
-            changed |= cell.remove_looker(player_id);
+        let start = row_start + x_start;
+        for (i, cell) in self.cells.span(start, row_start + x_end).iter_mut().enumerate() {
+            if cell.remove_looker(player_id) {
+                self.visibility_changes.record(start + i, player_id);
+                changed = true;
+            }
         }
         self.invalidate_cell_status_views(player_id, changed);
     }

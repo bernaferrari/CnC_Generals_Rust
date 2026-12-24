@@ -1821,6 +1821,48 @@ mod snapshot_parity {
         oid
     }
 
+    #[test]
+    fn sleeping_sentries_still_find_an_approaching_scout_and_a_sleeping_enemy() {
+        let mut world = GameLogic::new();
+        let mut friend = Player::new(1, Team::USA, "Sentry", true);
+        friend.alliance_team = 0;
+        let mut foe = Player::new(2, Team::GLA, "Scout", false);
+        foe.alliance_team = 1;
+        world.add_player(friend);
+        world.add_player(foe);
+        for id in 1..=128 {
+            insert_unit(
+                &mut world,
+                armed_infantry("Sentry"),
+                id,
+                Team::USA,
+                glam::Vec3::X * id as f32,
+                Some(1),
+            );
+        }
+        world.objects.settle(|_| true);
+        let hunter = ObjectId(1);
+        let scout = insert_unit(
+            &mut world,
+            armed_infantry("Scout"),
+            410,
+            Team::GLA,
+            glam::Vec3::Z * 60.,
+            Some(2),
+        );
+        for sleeping in [false, true] {
+            if sleeping {
+                world.objects.settle(|_| true);
+            }
+            let snapshot = super::enemy_scan::MoodScanSnapshot::for_shooters(&world, &[hunter]);
+            assert_eq!(
+                world.scan_enemy(hunter, 90., 0, None, Some(&snapshot)),
+                Some(scout)
+            );
+            assert_eq!(world.scan_enemy(hunter, 90., 0, None, None), Some(scout));
+        }
+    }
+
     /// The shared-snapshot fast path must select the exact same target as the
     /// live-roster scan across mixed ownership, ownerless legacies, undetected
     /// defectors, off-map candidates, tie distances, and LOS qualifiers.

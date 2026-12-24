@@ -59,14 +59,22 @@ impl WorldStep {
         use generals_sim::object::ObjectShroudStatus;
         changes.clear();
         let mut effects = super::StepEffects::capture(logic, base);
+        let team = super::live_draw_source::receiving_local_team(logic, base.local_player_id);
+        let shell = logic.isInShellGame();
         let shroud = logic.world_services.shroud().lock().ok();
         let visibility = ObjectShroudFrame::new(shroud.as_deref(), base.local_player_id).keeping_fallen(logic.motion_rules.enhanced());
         for (&id, obj) in logic.host_objects().awake() {
             let Some(row) = base.objects.by_id(id) else { continue };
             if row.drawable_hidden || row.contained_by.is_some() { continue; }
-            let obscured = obj.owner_player_id != Some(base.local_player_id)
-                && ((visibility.visibility_active() && visibility.status(id) != ObjectShroudStatus::Clear)
-                    || (obj.status.stealthed && !obj.status.detected));
+            // A tank at a sight boundary may be PartialClear for many ticks.
+            // An intermediate pose must use the same test as the full scene.
+            let (view, status) = super::build::object_visibility(
+                logic, obj, &visibility, base.local_player_id, team, shell,
+            );
+            let obscured = view.fully_obscures_drawable()
+                || matches!(status, ObjectShroudStatus::Fogged | ObjectShroudStatus::Shrouded)
+                || (obj.owner_player_id != Some(base.local_player_id)
+                    && obj.status.stealthed && !obj.status.detected);
             if obj.drawable_hidden || obj.contained_by.is_some() || obscured {
                 effects.hidden.insert(InterpKey::Object(id));
                 continue;

@@ -339,9 +339,12 @@ impl Default for PlayOptions {
         Self {
             indices: std::array::from_fn(|index| {
                 let choice = &SETTINGS[index];
-                if choice.key == "AutosaveMinutes" {
-                    choice.values.iter().position(|v| *v == 5).unwrap_or(0)
-                } else { 0 }
+                let default = match choice.key {
+                    "AutosaveMinutes" => 5,
+                    "SurfaceDetail" => 3,
+                    _ => return 0,
+                };
+                choice.values.iter().position(|v| *v == default).expect("registered default")
             }),
             letters: *b"abcdefghijklmnopqrstuvwxyz",
         }
@@ -638,7 +641,7 @@ mod tests {
             assert!(host.select_option("GPUI:Play:ParticleEffects", 2, &mut 60));
             assert_eq!(host.draft.value("ParticleEffects"), 0);
             assert_eq!(host.play.value("ParticleEffects"), 2);
-            assert_eq!(host.play.value("SurfaceDetail"), 1);
+            assert_eq!(host.play.value("SurfaceDetail"), 3);
             assert!(host.select_option("GPUI:Play:SurfaceDetail", 1, &mut 60));
             let mut profile = UserPreferences::new();
             host.draft.save(&mut profile);

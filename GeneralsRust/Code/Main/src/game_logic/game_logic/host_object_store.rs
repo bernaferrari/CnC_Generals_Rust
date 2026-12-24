@@ -385,6 +385,39 @@ impl HostObjectStore {
         self.0.resting_scan(id)
     }
 
+    /// Respect the frozen frame membership even if a callback spawns a child.
+    pub(in crate::game_logic) fn active_frame<'a>(
+        &'a self,
+        frozen: &'a [ObjectId],
+    ) -> impl Iterator<Item = (ObjectId, &'a Object)> {
+        let stable = self.ordered_ids() == frozen;
+        let active = stable
+            .then(|| self.awake())
+            .into_iter()
+            .flatten()
+            .map(|(&id, o)| (id, o));
+        let fallback = if stable { &[][..] } else { frozen };
+        active.chain(fallback.iter().filter_map(|id| {
+            if self.is_resting(id) {
+                return None;
+            }
+            self.get(id).map(|o| (*id, o))
+        }))
+    }
+
+    pub(in crate::game_logic) fn append_due_sentries(
+        &self,
+        frame: u32,
+        ids: &mut Vec<ObjectId>,
+        common: impl FnMut(ObjectId) -> bool,
+    ) {
+        self.0.append_due_sentries(frame, ids, common);
+    }
+
+    pub(in crate::game_logic) fn registration_rank(&self, id: &ObjectId) -> u64 {
+        self.0.registration_rank(id)
+    }
+
     pub(crate) fn awake_count(&self) -> usize {
         self.0.awake_count()
     }

@@ -51,7 +51,7 @@ fn parse_args() -> Option<Args> {
         frame: 60,
         compare: None,
         timeout: Duration::from_secs(900),
-        surface: 0,
+        surface: 3,
         map: "Lone Eagle".into(),
         view: None,
         strikes: None,
