@@ -187,6 +187,7 @@ impl ParticleRenderFrame {
             heat_smudges: Vec::new(),
             gas: None,
             bursts: Vec::new(),
+            fields: Vec::new(),
         };
         for system in systems {
             let info = system.info();
@@ -263,6 +264,7 @@ impl ParticleRenderFrame {
             heat_smudges: Vec::new(),
             gas: None,
             bursts: Vec::new(),
+            fields: Vec::new(),
         };
         for system in systems {
             frame.collect_system_particles_with_smudge_manager(
@@ -759,6 +761,8 @@ impl ParticleRenderFrame {
                 plume_base: matches!(field, FieldShader::Plume { .. })
                     .then(|| PlumeBase::Emitter(system.position().z)),
                 burst: burst::replaces(system),
+                exhaust: wake::is_exhaust(system).then(|| system.position()),
+                taint: field::Field::of(system),
                 emits_heat: matches!(template.artwork_shader, FieldShader::Combustion { .. }),
                 impact,
                 shader_type: info.shader_type,

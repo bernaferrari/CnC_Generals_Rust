@@ -16,6 +16,11 @@ pub use crash_breakup::{CrashBreakup, CRASH_BREAKUP_SECONDS};
 #[path = "particle_gunfire.rs"]
 mod gunfire;
 pub use gunfire::{GunRound, Motor};
+#[path = "particle_wake.rs"]
+mod wake;
+pub use wake::Wake;
+#[path = "particle_field.rs"]
+mod field;
 #[path = "particle_nuclear.rs"]
 mod nuclear;
 pub use nuclear::{CLOUD_TICKS, GroundBlast, NuclearBurst};
@@ -42,6 +47,10 @@ pub(super) struct PreparedParticleBatch {
     plume_base: Option<PlumeBase>,
     /// Part of an explosion, gun blast or hit the shared air can draw itself.
     burst: bool,
+    /// Where a missile's exhaust is, so a drawn trail can take its place.
+    exhaust: Option<Vec3>,
+    /// Tainted ground this emitter marks.
+    taint: Option<field::Field>,
     emits_heat: bool,
     pub(super) shader_type: ParticleShaderType,
     pub(super) field: FieldShader,
@@ -64,6 +73,7 @@ pub struct ParticleRenderFrame {
     /// Soft effects draw as one lit medium instead of separate sprites.
     pub(super) gas: Option<super::gas_volume::GasFrame>,
     bursts: Vec<Burst>,
+    fields: Vec<field::Field>,
 }
 
 impl ParticleRenderFrame {
@@ -75,12 +85,14 @@ impl ParticleRenderFrame {
 
     /// The shared air draws these events itself.
     pub fn drop_burst_sprites(&mut self) {
+        for field in self.batches.iter().filter_map(|b| b.taint) { field.join(&mut self.fields); }
+        self.batches.retain(|b| b.taint.is_none());
         // Leftover mushroom art outlives the cloud that stands in for it.
         self.batches.retain(|batch| !batch.burst && !matches!(batch.impact, Some(Impact::AuthoredNuclear(_))));
     }
 
     pub fn has_bursts(&self) -> bool {
-        self.gas.is_some() && !self.bursts.is_empty()
+        self.gas.is_some() && !(self.bursts.is_empty() && self.fields.is_empty())
     }
 
     /// Size this frame's bursts by the weapons that caused them.
@@ -91,6 +103,14 @@ impl ParticleRenderFrame {
     /// Smoke from damaged machines joins the shared medium.
     pub fn add_hull_smoke(&mut self, hulls: &[SmokingHull], tick: u32, lag: f32, wind: glam::Vec2) {
         if let Some(gas) = self.gas.as_mut() { burst::hulls(gas, hulls, tick, lag, wind); }
+    }
+
+    /// Trails of everything that flies on a rocket motor. They replace the
+    /// authored exhaust of the same missiles.
+    pub fn add_wakes(&mut self, wakes: &[Wake], now: f32, wind: glam::Vec2) {
+        let Some(gas) = self.gas.as_mut() else { return };
+        wake::add(gas, wakes, now, wind);
+        self.batches.retain(|batch| batch.exhaust.is_none_or(|at| !wakes.iter().any(|w| w.passes(at))));
     }
 
     pub(crate) fn with_bursts(mut self, bursts: &[Burst]) -> Self {
@@ -129,7 +149,7 @@ impl ParticleRenderFrame {
                 gas.bodies.extend(haze);
             }
         }
-        let thick: Vec<_> = gas.bodies.iter().filter(|b| b.density * b.radius.min(b.height) > 0.25).copied().collect();
+        let thick: Vec<_> = gas.bodies.iter().filter(|b| b.axis[3] == 0. && b.density * b.radius.min(b.height) > 0.25).copied().collect();
         if !thick.is_empty() {
             let eye = Mat4::from_cols_array_2d(&self.uniforms.view_matrix).inverse().w_axis.truncate();
             for batch in &mut self.batches {

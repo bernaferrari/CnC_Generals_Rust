@@ -267,7 +267,7 @@ impl ParticleRenderFrame {
         ] {
             if vertices.is_empty() { continue; }
             let batch = PreparedParticleBatch {
-                heat: None, impact: None, plume_base: None, burst: false, emits_heat: false,
+                heat: None, impact: None, plume_base: None, burst: false, exhaust: None, taint: None, emits_heat: false,
                 shader_type, field, verify_artwork: false, texture_name: texture.into(), vertices,
             };
             if let Some(reflection) = mirror.as_deref_mut() {

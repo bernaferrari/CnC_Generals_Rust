@@ -11,6 +11,7 @@
 //! `GENERALS_GOLDEN_STRIKES=<weapon>@<x>,<z>@<frame>[;...]` fires real weapons
 //! (`+Unit` and `-Unit` place one for the local player or an opponent first,
 //! `move` and `attack` order all local units there as one group,
+//! `build:Structure` sends the newest local builder to raise one,
 //! `nuke` is the strategic warhead, `...FX_...` an effect list) so a capture can show a blast at any age.
 //! `GENERALS_GOLDEN_STATE=menu` freezes the shell map instead of a match.
 //!
@@ -249,6 +250,18 @@ impl super::CnCGameEngine {
                     }
                     return crate::command_executor::CommandExecutor::new(world, player.unwrap_or(0))
                         .execute_move(&group, to).map(|_| ()).map_err(|error| error.to_string());
+                }
+                if let Some(name) = strike.weapon.strip_prefix("build:") {
+                    let builder = world.get_objects().registered_values()
+                        .filter(|o| o.owner_player_id == player && o.is_alive() && o.is_kind_of(crate::game_logic::KindOf::Dozer))
+                        .map(|o| o.id).max_by_key(|id| id.0).ok_or("no one here can build")?;
+                    let mut at = glam::Vec3::new(strike.at[0], 0., strike.at[1]);
+                    at.y = world.terrain_ground_height_at(at).unwrap_or_default();
+                    return match crate::command_executor::CommandExecutor::new(world, player.unwrap_or(0))
+                        .execute_build(&[builder], name, at, 0.) {
+                        Ok(crate::command_system::CommandResult::Success) => Ok(()),
+                        other => Err(format!("{other:?}")),
+                    };
                 }
                 let source = world
                     .get_objects()

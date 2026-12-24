@@ -219,7 +219,7 @@ impl ParticleRenderFrame {
             heat: None,
             impact: None,
             plume_base: None,
-            burst: false,
+            burst: false, exhaust: None, taint: None,
             emits_heat: false,
             shader_type,
             field,

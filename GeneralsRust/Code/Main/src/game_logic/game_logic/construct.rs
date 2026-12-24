@@ -193,6 +193,7 @@ impl GameLogic {
             next_weapon_discharge_sequence: 1,
             rounds: Vec::new(),
             charges: Vec::new(),
+            wakes: Vec::new(),
             weapon_discharge_log:
                 crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeLog::default(),
             visual_world_epoch: 1,
@@ -996,6 +997,7 @@ impl GameLogic {
         self.weapon_discharge_log.clear();
         self.rounds.clear();
         self.charges.clear();
+        self.wakes.clear();
         self.visual_world_epoch = self.visual_world_epoch.wrapping_add(1).max(1);
         self.next_visual_object_generation = 1;
         self.objects_to_destroy.clear();

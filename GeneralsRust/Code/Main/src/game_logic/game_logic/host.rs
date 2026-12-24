@@ -280,6 +280,8 @@ pub struct GameLogic {
     pub(crate) rounds: Vec<crate::game_logic::gunnery::Round>,
     /// Recent muzzle and warhead energy, for the renderer.
     pub(crate) charges: Vec<crate::game_logic::gunnery::Charge>,
+    /// Paths of rocket motors. Presentation only, never saved.
+    pub(crate) wakes: Vec<crate::game_logic::gunnery::Flown>,
     /// Runtime-only world identity so recycled ObjectIds cannot inherit a stale plan.
     pub(in crate::game_logic) visual_world_epoch: u64,
     pub(super) next_visual_object_generation: u64,

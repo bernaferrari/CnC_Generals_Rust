@@ -749,7 +749,8 @@ impl CnCGameEngine {
                     ridge * crate::game_logic::GameLogic::wall_transmission(reach, barriers)
                 };
                 if let Some(scene) = self.last_presentation_frame.as_deref().filter(|_| has_air || !replaced.is_empty() || !blasts.is_empty() || frame.has_bursts() || self.gunfire.active()) {
-                    frame.weigh(&self.gunfire.charges, &self.gunfire.hulls, scene, interpolation_alpha.map_or(0., |a| 1. - a));
+                    let lag = interpolation_alpha.map_or(0., |a| 1. - a);
+                    frame.weigh(&self.gunfire.charges, &self.gunfire.hulls, &self.gunfire.wakes(scene.frame.0, lag), scene, lag);
                     let reach = crate::game_logic::GameLogic::neutron_reach();
                     frame.add_airborne_effects(
                         scene, step_fx.as_deref(), draw_tick, replaced, blasts, interpolation_alpha.map_or(0., |a| 1. - a), style == 1 || reduced_surface_motion,

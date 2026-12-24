@@ -165,11 +165,13 @@ impl NativeParticleFrame {
         &mut self,
         charges: &[game_client::effects::particle_renderer::Charge],
         hulls: &[game_client::effects::particle_renderer::SmokingHull],
+        wakes: &[game_client::effects::particle_renderer::Wake],
         scene: &crate::presentation_frame::PresentationFrame,
         lag: f32,
     ) {
         if self.enhance_scene {
             self.scene.weigh_bursts(charges);
+            self.scene.add_wakes(wakes, scene.frame.0 as f32 - lag, scene.world_env.terrain_motion.wind());
             self.scene.add_hull_smoke(hulls, scene.frame.0, lag, scene.world_env.terrain_motion.wind());
         }
     }

@@ -298,7 +298,7 @@ impl Soil {
         (!vertices.is_empty()).then(|| PreparedParticleBatch {
             impact: Some(Impact::Suspended),
             plume_base: Some(PlumeBase::Emitter(origin.z)),
-            burst: false,
+            burst: false, exhaust: None, taint: None,
             heat: None,
             emits_heat: false,
             shader_type: ParticleShaderType::Alpha,
@@ -516,7 +516,7 @@ impl ImpactDust {
         (!foam.is_empty()).then(|| PreparedParticleBatch {
             impact: None,
             plume_base: None,
-            burst: false,
+            burst: false, exhaust: None, taint: None,
             heat: None,
             emits_heat: false,
             shader_type: ParticleShaderType::Alpha,
@@ -563,7 +563,7 @@ impl ImpactDust {
         (!mist.is_empty()).then(|| PreparedParticleBatch {
             impact: None,
             plume_base: None,
-            burst: false,
+            burst: false, exhaust: None, taint: None,
             heat: None,
             emits_heat: false,
             shader_type: ParticleShaderType::Alpha,
@@ -636,7 +636,7 @@ impl ImpactDust {
         (!vertices.is_empty()).then(|| PreparedParticleBatch {
             impact: None,
             plume_base: None,
-            burst: false,
+            burst: false, exhaust: None, taint: None,
             heat: None,
             emits_heat: false,
             shader_type: ParticleShaderType::Additive,
@@ -800,7 +800,7 @@ mod tests {
         let shower = |origin: Vec3, burst_age| PreparedParticleBatch {
             impact: Some(Impact::Fragment { max_size: 4., material: Material::Concrete, origin, burst_age, energy: 1. }),
             plume_base: None,
-            burst: false,
+            burst: false, exhaust: None, taint: None,
             heat: None,
             emits_heat: false,
             shader_type: ParticleShaderType::Alpha,

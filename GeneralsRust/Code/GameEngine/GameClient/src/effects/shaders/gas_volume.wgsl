@@ -1,6 +1,6 @@
 // One shared medium for smoke, dust, steam and fire.
 //
-// Each body is an ellipsoid or a rolling torus of gas. Bodies add into a
+// Each body is an ellipsoid, a rolling torus or a length of smoke trail. Bodies add into a
 // single density field, so two blasts that meet become one cloud with one
 // silhouette, one interior and one shadow. Nothing here is a sprite.
 //
@@ -34,6 +34,8 @@ struct Body {
     // x = angle rolled around the torus tube, y = share of noise carried along
     // zw = reciprocal radius and height, shared by all ray samples
     motion: vec4f,
+    // A length of trail: xyz = unit axis, w = half length. w = 0 otherwise.
+    axis: vec4f,
 };
 
 @group(0) @binding(0) var<uniform> gas: Gas;
@@ -68,10 +70,48 @@ var<private> active_bodies: array<u32, MAX_ACTIVE>;
 var<private> active_span: array<vec4f, MAX_ACTIVE>;
 var<private> active_count: u32;
 
+// x = closeness to the axis of a trail, y = share this length has of the
+// joint with its neighbour, where one fades out as the other fades in.
+fn tube(b: Body, q: vec3f) -> vec2f {
+    let s = dot(q, b.axis.xyz);
+    let across = q - b.axis.xyz * s;
+    let blend = min(b.shape.x, b.axis.w);
+    return vec2f(
+        max(0., 1. - dot(across, across) * b.motion.z * b.motion.z),
+        saturate(0.5 + 0.5 * (b.axis.w - abs(s)) / blend),
+    );
+}
+
+// Where a ray crosses a trail: enter, leave, and how squarely it hits.
+fn tube_span(b: Body, eye: vec3f, ray: vec3f) -> vec3f {
+    let o = eye - b.center.xyz;
+    let on = dot(o, b.axis.xyz);
+    let dn = dot(ray, b.axis.xyz);
+    let op = (o - b.axis.xyz * on) * b.motion.z;
+    let dp = (ray - b.axis.xyz * dn) * b.motion.z;
+    let dd = max(dot(dp, dp), 1e-7);
+    let h = dot(op, dp);
+    let disc = h * h - dd * (dot(op, op) - 1.);
+    if disc <= 0. { return vec3f(0.); }
+    let root = sqrt(disc);
+    var span = vec2f(-h - root, root - h) / dd;
+    let cap = b.axis.w + min(b.shape.x, b.axis.w);
+    let slope = select(dn, 1e-6, abs(dn) < 1e-6);
+    let ends = (vec2f(-cap, cap) - on) / slope;
+    span = vec2f(max(span.x, min(ends.x, ends.y)), min(span.y, max(ends.x, ends.y)));
+    return vec3f(span, disc / dd);
+}
+
 // Ordinary puffs only need a squared distance. Only a rolling ring
 // needs the distance to its axis.
 fn falloff(b: Body, p: vec3f) -> f32 {
     let q = p - b.center.xyz;
+    if b.axis.w > 0. {
+        let t = tube(b, q);
+        // Two lengths meet with weights whose cubes add up to one, the
+        // measure the field uses for depth, so a joint never pinches.
+        return t.x * pow(t.y, 0.3333);
+    }
     if b.center.w == 0. {
         let local = q * b.motion.zzw;
         return max(0., 1. - dot(local, local));
@@ -194,7 +234,7 @@ fn sample_gas(p: vec3f, t: f32, run: Interval) -> Sample {
         torn += m * b.tint.w;
         s.size += m * min(b.shape.x, b.shape.y);
         let q = p - b.center.xyz;
-        s.rise += m * (q.z * b.motion.w);
+        s.rise += m * ((q.z - b.axis.z * dot(q, b.axis.xyz)) * b.motion.w);
         if b.center.w > 0. {
             let across = length(q.xy);
             let offset = vec2f(across - b.center.w, q.z);
@@ -302,6 +342,14 @@ fn cast_light(p: vec3f, n: vec3f, ray: vec3f, tile: u32) -> vec4f {
         while bits != 0u {
             let b = bodies[word * 32u + countTrailingZeros(bits)];
             bits &= bits - 1u;
+            if b.axis.w > 0. {
+                let span = tube_span(b, p, gas.sun.xyz);
+                if span.y <= 0. || span.y <= span.x { continue; }
+                let at = max(0., 0.5 * (span.x + span.y));
+                let t = tube(b, p + gas.sun.xyz * at - b.center.xyz);
+                depth += b.shape.z * t.x * t.y * 0.67 * (span.y - max(span.x, 0.));
+                continue;
+            }
             let r = vec3f(vec2f(b.shape.x + b.center.w), b.shape.y);
             let o = (p - b.center.xyz) / r;
             let d = gas.sun.xyz / r;
@@ -364,24 +412,37 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
             let id = word * 32u + countTrailingZeros(bits);
             bits &= bits - 1u;
             let b = bodies[id];
-            let r = vec3f(vec2f(b.shape.x + b.center.w), b.shape.y);
-            let o = (eye - b.center.xyz) / r;
-            let d = ray / r;
-            let dd = dot(d, d);
-            let half_b = dot(o, d);
-            let disc = half_b * half_b - dd * (dot(o, o) - 1.);
-            if disc <= 0. { continue; }
-            let root = sqrt(disc);
-            let t0 = max(0., (-half_b - root) / dd);
-            let t1 = min(reach, (root - half_b) / dd);
+            var span: vec3f;
+            if b.axis.w > 0. {
+                span = tube_span(b, eye, ray);
+            } else {
+                let r = vec3f(vec2f(b.shape.x + b.center.w), b.shape.y);
+                let o = (eye - b.center.xyz) / r;
+                let d = ray / r;
+                let dd = dot(d, d);
+                let half_b = dot(o, d);
+                let disc = half_b * half_b - dd * (dot(o, o) - 1.);
+                if disc <= 0. { continue; }
+                let root = sqrt(disc);
+                span = vec3f((-half_b - root) / dd, (root - half_b) / dd, disc / dd);
+            }
+            let t0 = max(0., span.x);
+            let t1 = min(reach, span.y);
             if t1 <= t0 { continue; }
             // Bodies cross over between the two as they thin out.
             let solid = max(smoothstep(0.45, 1.1, b.shape.z * (t1 - t0)) * (1. - smoothstep(0.86, 0.93, b.tint.w)),
                 smoothstep(0.01, 0.03, b.shape.w));
             if solid < 1. {
                 let mid = 0.5 * (t0 + t1);
-                let q = o + d * mid;
-                let open = max(0., 1. - dot(q, q));
+                let q = eye + ray * mid - b.center.xyz;
+                var open: f32;
+                if b.axis.w > 0. {
+                    let t = tube(b, q);
+                    open = t.x * t.y;
+                } else {
+                    let e = q / vec3f(vec2f(b.shape.x + b.center.w), b.shape.y);
+                    open = max(0., 1. - dot(e, e));
+                }
                 let n = main_lobe(eye + ray * mid - vec3f(0., 0., gas.eye.w * 2.), 0., min(b.shape.x, b.shape.y));
                 let tau = (1. - solid) * b.shape.z * open * (t1 - t0) * 0.67 * smoothstep(0.10, 0.85, n + 0.35 * open);
                 veil += tau;
@@ -394,7 +455,7 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
             far_t = max(far_t, t1);
             finest = min(finest, min(b.shape.x, b.shape.y));
             active_bodies[active_count] = id;
-            active_span[active_count] = vec4f(t0, t1, smoothstep(0., 0.45, disc / dd), solid);
+            active_span[active_count] = vec4f(t0, t1, smoothstep(0., 0.45, span.z), solid);
             active_count++;
         }
     }

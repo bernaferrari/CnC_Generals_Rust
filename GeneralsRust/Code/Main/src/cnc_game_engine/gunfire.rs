@@ -5,7 +5,7 @@
 use crate::game_logic::{GameLogic, KindOf};
 use crate::game_logic::gunnery::{self, ROUND_TICKS, Round, noise};
 use crate::presentation_frame::PresentationFrame;
-use game_client::effects::particle_renderer::{Charge, ChargeKind, GunRound, Motor, SmokingHull};
+use game_client::effects::particle_renderer::{Charge, ChargeKind, GunRound, Motor, SmokingHull, Wake};
 use glam::Vec3Swizzles;
 
 /// Share of health at which the first wisp shows.
@@ -18,6 +18,7 @@ pub(crate) struct GunfireTracker {
     pub(crate) charges: Vec<Charge>,
     pub(crate) hulls: Vec<SmokingHull>,
     motors: Vec<Motor>,
+    wakes: Vec<Wake>,
 }
 
 impl GunfireTracker {
@@ -39,10 +40,15 @@ impl GunfireTracker {
         }));
         self.hulls.clear();
         self.motors.clear();
+        self.wakes.clear();
         if !world.motion_rules.enhanced() { return; }
         self.motors.extend(world.combat_system.projectiles_snapshot().into_iter()
             .filter(|p| !p.exhaust_name.is_empty() && !p.exhaust_name.eq_ignore_ascii_case("none") && seen(p.position))
-            .map(|p| Motor { at: p.position.xzy(), velocity: p.velocity.xzy(), damage: p.damage, seed: p.id.0.wrapping_mul(0x9E37_79B9) }));
+            .map(|p| Motor { at: p.position.lerp(gunnery::nozzle(&p.exhaust_name, p.position, p.velocity), 0.45).xzy(), velocity: p.velocity.xzy(), damage: p.damage, seed: p.id.0.wrapping_mul(0x9E37_79B9) }));
+        self.wakes.extend(world.wakes.iter().filter_map(|w| {
+            let points: Vec<_> = w.points.iter().filter(|(at, _)| seen(*at)).map(|(at, tick)| (at.xzy(), *tick as f32)).collect();
+            (points.len() > 1).then_some(Wake { points, size: w.size, seed: w.id.wrapping_mul(0x9E37_79B9) })
+        }));
         for row in &frame.objects {
             if self.hulls.len() >= MOST_HULLS { break; }
             if row.destroyed || row.health_max <= 0. || row.health_current <= 0. || row.health_current >= HURT * row.health_max { continue; }
@@ -61,7 +67,24 @@ impl GunfireTracker {
     }
 
     pub(crate) fn active(&self) -> bool {
-        !self.rounds.is_empty() || !self.hulls.is_empty() || !self.motors.is_empty()
+        !self.rounds.is_empty() || !self.hulls.is_empty() || !self.motors.is_empty() || !self.wakes.is_empty()
+    }
+
+    /// Trails up to where each missile is shown, `lag` ticks behind the world.
+    pub(crate) fn wakes(&self, now: u32, lag: f32) -> Vec<Wake> {
+        let now = now as f32 - lag.clamp(0., 1.);
+        self.wakes.iter().map(|wake| {
+            let mut wake = wake.clone();
+            while let [.., before, last] = wake.points[..] && last.1 > now {
+                wake.points.pop();
+                if before.1 < now {
+                    let t = (now - before.1) / (last.1 - before.1);
+                    wake.points.push((before.0.lerp(last.0, t), now));
+                    break;
+                }
+            }
+            wake
+        }).collect()
     }
 
     pub(crate) fn motors(&self, lag: f32) -> Vec<Motor> {

@@ -150,6 +150,14 @@ impl VolumeCoverage {
         self.rows
     }
 
+    pub(super) fn tube_rows(&mut self, from: Vec3, to: Vec3, radius: f32) -> [u32; 32] {
+        let (a, b) = (self.clip * from.extend(1.), self.clip * to.extend(1.));
+        let extent = self.ellipsoid_extent(Vec2::splat(radius));
+        self.rows.fill(0);
+        self.cover(a.min(b) - extent, a.max(b) + extent);
+        self.rows
+    }
+
     pub(super) fn include(&mut self, v: &ParticleVertex, field: FieldShader, soil: bool) {
         let center = self.clip * Vec3::from(v.position).extend(1.);
         // vs_plume expands authored smoke by at most 1 + .16 + .38 + .19.

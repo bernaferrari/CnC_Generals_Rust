@@ -8,9 +8,13 @@
 //! simulated, no random stream is touched and skipped frames agree.
 use super::super::gas_volume::{GasBody, GasFrame, smooth};
 use super::*;
+use super::field::Taint;
 use generals_particles::{EmissionVelocity, EmissionVolume, ParticleSystemInfo};
 use glam::Vec2;
 use std::f32::consts::TAU;
+
+#[path = "particle_great_blast.rs"]
+mod great_blast;
 
 const TICKS_PER_SECOND: f32 = 30.;
 /// Ticks until the last soot of the largest burst is gone.
@@ -25,11 +29,15 @@ pub enum BurstKind {
     /// Fuel and explosive burning in the open.
     Blast,
     /// Poison thrown out by a small charge.
-    Toxic { strong: bool },
+    Toxic(Taint),
     /// Propellant leaving a barrel or a launch tube.
     Muzzle,
     /// A round striking armour or flesh.
     Hit,
+    /// Fuel air bombs and blockbusters.
+    Great,
+    /// A small atomic shell.
+    Atomic,
 }
 
 /// One event, Z up.
@@ -52,6 +60,7 @@ impl BurstKind {
         if has(&["muzzle", "backblast"]) || (name.contains("gattling") && name.contains("lenz")) {
             return Some(Self::Muzzle);
         }
+        if name.contains("nukecannonmushroomexplosion") { return Some(Self::Atomic); }
         // These are fields, solids and long events with their own rules.
         if has(&[
             "nuke", "neutron", "emp", "laser", "particle", "moab", "daisy", "aurora", "debris", "spray",
@@ -67,7 +76,7 @@ impl BurstKind {
             return None;
         }
         Some(if has(&["toxi", "anthrax", "bio", "chem"]) {
-            Self::Toxic { strong: has(&["gamma", "upgraded"]) }
+            Self::Toxic(Taint::of(&name).unwrap_or(Taint::Toxin))
         } else {
             Self::Blast
         })
@@ -78,10 +87,11 @@ impl BurstKind {
         let slow = (size / 15.).sqrt().clamp(0.5, 1.8);
         match self {
             Self::Blast => 3.4 * slow,
-            Self::Toxic { .. } => 4.2 * slow,
+            Self::Toxic(_) => 5.4 * slow,
             Self::Muzzle if size < SMALL_ARMS => 0.14,
             Self::Muzzle => 1.5 * slow,
             Self::Hit => 1.1 * slow,
+            Self::Great | Self::Atomic => 7.8,
         }
     }
 }
@@ -123,13 +133,38 @@ impl Charge {
         let muzzle = burst.kind == BurstKind::Muzzle;
         // Machine guns stay a flash without a cloud.
         muzzle == (self.kind != ChargeKind::Blast) && !(muzzle && burst.size < SMALL_ARMS)
-            && burst.kind != BurstKind::Hit
+            && matches!(burst.kind, BurstKind::Muzzle | BurstKind::Blast | BurstKind::Toxic(_))
             && self.tick.abs_diff(burst.tick) <= 3
             && self.at.distance_squared(burst.at) < 26. * 26.
     }
 }
 
-pub(super) fn weigh(bursts: &mut [Burst], charges: &[Charge]) {
+/// Authored parts of the great bombs. The cloud stands in for all of them.
+fn great_part(name: &str) -> bool {
+    let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
+    has(&["moab", "daisy", "aurorabomb", "auroradust", "nukecannon"])
+        && !has(&["gas", "muzzle", "contamination", "transition", "exhaust"])
+}
+
+pub(super) fn weigh(bursts: &mut Vec<Burst>, charges: &[Charge]) {
+    let atomic: Vec<_> = bursts.iter().filter(|b| b.kind == BurstKind::Atomic).copied().collect();
+    let mut great: Vec<Burst> = Vec::new();
+    for charge in charges.iter().filter(|c| c.kind == ChargeKind::Blast && c.damage >= 800. && c.reach >= 60.) {
+        // Stages of one bomb are one cloud, and a warhead has its own.
+        if atomic.iter().chain(&great).any(|b| {
+            charge.tick.abs_diff(b.tick) <= 8 && charge.at.distance_squared(b.at) < charge.reach * charge.reach
+        }) { continue; }
+        great.push(Burst {
+            kind: BurstKind::Great, at: charge.at, along: Vec3::Z, tick: charge.tick,
+            size: (2.6 * charge.damage.cbrt() + 0.33 * charge.reach).clamp(48., 92.),
+        });
+    }
+    if !great.is_empty() || !atomic.is_empty() {
+        bursts.retain(|b| b.kind != BurstKind::Blast || !great.iter().chain(&atomic).any(|g| {
+            g.tick.abs_diff(b.tick) <= 3 && g.at.distance_squared(b.at) < g.size * g.size
+        }));
+        bursts.extend(great);
+    }
     for burst in bursts {
         let near = charges.iter().filter(|c| c.feeds(burst))
             .min_by(|a, b| a.at.distance_squared(burst.at).total_cmp(&b.at.distance_squared(burst.at)));
@@ -187,7 +222,7 @@ pub(super) fn replaces(system: &ParticleSystem) -> bool {
     if system.is_system_forever() { return false; }
     // Hulls burn as long as their fuel lasts, wherever they come to rest.
     if name.eq_ignore_ascii_case("TankFire") || name.eq_ignore_ascii_case("BuggyFire") { return true; }
-    BurstKind::of(name).is_some() || system.is_burst_part() && {
+    BurstKind::of(name).is_some() || great_part(&name.to_ascii_lowercase()) || system.is_burst_part() && {
         let name = name.to_ascii_lowercase();
         ["bombtruck", "scudmissle", "napalmexplosion"].iter().any(|w| name.contains(w))
     }
@@ -238,7 +273,7 @@ impl Burst {
             kind,
             at: system.position(),
             along: (frame.x_axis * forward).try_normalize().unwrap_or(Vec3::X),
-            size: authored_size(name, system.info()).min(56.),
+            size: if kind == BurstKind::Atomic { 60. } else { authored_size(name, system.info()).min(56.) },
             tick,
         };
         (burst.at.is_finite() && burst.along.is_finite()).then_some(burst)
@@ -336,7 +371,11 @@ pub(super) fn add(
                     1.1 * (-t / 0.07).exp(),
                 );
             }
-            BurstKind::Blast | BurstKind::Toxic { .. } => {
+            BurstKind::Great | BurstKind::Atomic => {
+                great_blast::add(burst, burst.kind == BurstKind::Atomic, t, life, wind, pickup, transmission, &mut put)
+            }
+            BurstKind::Toxic(taint) => toxic(burst, taint, t, life, wind, pickup, transmission, &mut put),
+            BurstKind::Blast => {
                 fireball(burst, t, life, wind, crowded, pickup, transmission, &mut put)
             }
         }
@@ -398,6 +437,54 @@ fn muzzle(
     }
 }
 
+/// Poison is heavier than air. The charge throws it up once, then it falls
+/// back, pours outward along the ground, pools in hollows and stops at walls.
+#[allow(clippy::too_many_arguments)]
+fn toxic(
+    burst: &Burst, taint: Taint, t: f32, life: f32, wind: Vec3,
+    pickup: &impl Fn(Vec3) -> (f32, PickupSurface),
+    transmission: &impl Fn(Vec3, Vec3) -> f32,
+    put: &mut Puffs<'_>,
+) {
+    let size = burst.size.max(5.);
+    let foot = burst.at.with_z(pickup(burst.at).0);
+    let age = t / life;
+    let (dense, thin) = taint.colors();
+    let fade = (1. - smooth(0.4, 1., age)) * (1. - 0.3 * age);
+    // The gush: up at once, over, and down into the carpet.
+    let top = size * (1.5 * settle(t, 0.22) - 1.25 * smooth(0.25, 1.7, t));
+    for i in 0..4 {
+        let turn = (i as f32 + burst.chance(i, 1)) / 4. * TAU;
+        let grown = size * (0.16 + 0.20 * settle(t, 0.4)) * (0.8 + 0.4 * burst.chance(i, 2));
+        let out = size * 0.42 * settle(t, 0.6) * burst.chance(i, 3);
+        let up = (top * (0.55 + 0.5 * burst.chance(i, 4))).max(grown * 0.4);
+        put.ball(
+            foot + Vec2::from_angle(turn).extend(0.) * out + Vec3::Z * up, grown, grown * 1.15,
+            4.2 * (1. - smooth(0.7, 2., t)), dense.lerp(thin, 0.2 + 0.4 * burst.chance(i, 5)), 0.22 + 0.2 * t, 0.5 * (-t / 0.09).exp(),
+        );
+    }
+    // The carpet, one billow per direction, each following the ground.
+    let reach = size * (0.18 + 1.05 * settle(t, 1.3));
+    let grow = smooth(0.12, 0.9, t);
+    for i in 0..11 {
+        let inner = i >= 8;
+        let turn = (i as f32 + 0.8 * burst.chance(i, 6)) / if inner { 3. } else { 8. } * TAU;
+        let far = reach * if inner { 0.38 } else { 0.78 + 0.34 * burst.chance(i, 7) };
+        let mut at = foot + Vec2::from_angle(turn).extend(0.) * far + wind * (0.55 * t * age.sqrt());
+        let clear = transmission(foot, at);
+        at = foot.lerp(at, 0.35 + 0.65 * clear);
+        // Low ground collects more of it.
+        let level = pickup(at).0;
+        let pool = ((foot.z - level) / size).clamp(-0.6, 0.8);
+        let wide = size * (0.20 + 0.34 * settle(t, 1.7)) * (0.82 + 0.4 * burst.chance(i, 8));
+        let high = wide * (0.40 + 0.16 * burst.chance(i, 9) + 0.12 * (1. - clear));
+        put.ball(
+            at.with_z(level + high * 0.45), wide, high, 2.6 * grow * fade * (1. + pool),
+            dense.lerp(thin, (0.25 + 0.5 * burst.chance(i, 10) + 0.3 * age).min(1.)), 0.16 + 0.55 * age, 0.,
+        );
+    }
+}
+
 /// Burning fuel swells fast, breaks into rolling lobes, cools from the
 /// outside in and rises as soot until it is too thin to see.
 #[allow(clippy::too_many_arguments)]
@@ -411,11 +498,7 @@ fn fireball(
     let slow = (size / 15.).sqrt().clamp(0.6, 1.8);
     let (floor, _) = pickup(burst.at);
     let origin = burst.at.with_z(burst.at.z.max(floor + 0.32 * size));
-    let (soot, burn) = match burst.kind {
-        BurstKind::Toxic { strong: false } => (Vec3::new(0.33, 0.52, 0.12), 0.45),
-        BurstKind::Toxic { strong: true } => (Vec3::new(0.42, 0.22, 0.55), 0.45),
-        _ => (Vec3::splat(0.12), 1.),
-    };
+    let (soot, burn) = (Vec3::splat(0.12), 1.);
     let age = t / life;
     let swell = 0.42 + 0.58 * settle(t, 0.09 * slow);
     let rise = Vec3::Z * (size * 1.5 * settle(t, 1.3 * slow)) + wind * (0.9 * t * age.sqrt());
@@ -470,6 +553,7 @@ pub(super) fn sparks(bursts: &[Burst], tick: u32, lag: f32, view: Mat4) -> Vec<P
         let (count, speed, longest) = match burst.kind {
             BurstKind::Hit => (9, 62., 0.42),
             BurstKind::Blast if burst.size >= 7. => ((5. + 0.5 * burst.size) as usize, 15. * burst.size.sqrt() + 40., 0.75),
+            BurstKind::Great | BurstKind::Atomic => (70, 22. * burst.size.sqrt(), 1.5),
             BurstKind::Muzzle if burst.size >= 9. => (5, 110., 0.16),
             _ => continue,
         };
@@ -502,6 +586,19 @@ pub(super) fn sparks(bursts: &[Burst], tick: u32, lag: f32, view: Mat4) -> Vec<P
 }
 
 impl ParticleRenderFrame {
+    pub(super) fn push_glow(&mut self, vertices: Vec<ParticleVertex>) {
+        if vertices.is_empty() { return; }
+        self.particles_rendered += vertices.len();
+        self.batches.push(PreparedParticleBatch {
+            heat: None, impact: None, plume_base: None, burst: false, exhaust: None, taint: None, emits_heat: false,
+            shader_type: ParticleShaderType::Additive,
+            field: FieldShader::Glow { motion: 1., density: 1. },
+            verify_artwork: false,
+            texture_name: "EXLnzFlar2.tga".into(),
+            vertices,
+        });
+    }
+
     pub(super) fn push_sparks(&mut self, vertices: Vec<ParticleVertex>) {
         if vertices.is_empty() { return; }
         self.particles_rendered += vertices.len();
@@ -509,7 +606,7 @@ impl ParticleRenderFrame {
             heat: None,
             impact: None,
             plume_base: None,
-            burst: false,
+            burst: false, exhaust: None, taint: None,
             emits_heat: false,
             shader_type: ParticleShaderType::Additive,
             field: FieldShader::Spark { motion: 1., density: 1. },
@@ -541,7 +638,7 @@ mod tests {
         assert_eq!(BurstKind::of("TankMuzzleFlashFlame"), Some(BurstKind::Muzzle));
         assert_eq!(BurstKind::of("GattlingCannonLenzflare"), Some(BurstKind::Muzzle));
         assert_eq!(BurstKind::of("MammothTankExplosionSmoke"), Some(BurstKind::Blast));
-        assert_eq!(BurstKind::of("AnthraxGammaBombExplosion"), Some(BurstKind::Toxic { strong: true }));
+        assert_eq!(BurstKind::of("AnthraxGammaBombExplosion"), Some(BurstKind::Toxic(Taint::Gamma)));
         assert_eq!(BurstKind::of("TankStruckSparks"), Some(BurstKind::Hit));
         for own_rules in ["NukeMushroomExplosion", "TankFire", "BuggyNewExplosionDebris2", "DaisyExplosionScatter"] {
             assert_eq!(BurstKind::of(own_rules), None, "{own_rules}");

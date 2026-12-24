@@ -614,7 +614,7 @@ impl ParticleRenderFrame {
                     FieldShader::Point { .. } => Some(PlumeBase::Surface(std::mem::take(&mut mote_floors))),
                     _ => None,
                 },
-                burst: false,
+                burst: false, exhaust: None, taint: None,
                 emits_heat: matches!(field, FieldShader::Flame { .. }),
                 shader_type: if matches!(field, FieldShader::Flame { .. } | FieldShader::Point { .. }) {
                     ParticleShaderType::Additive
@@ -703,7 +703,7 @@ impl ParticleRenderFrame {
             heat: None,
             impact: None,
             plume_base: None,
-            burst: false,
+            burst: false, exhaust: None, taint: None,
             emits_heat: false,
             shader_type: ParticleShaderType::Alpha,
             field: FieldShader::Plume { motion: 1., density: 1. },
@@ -745,7 +745,7 @@ mod tests {
             heat: None,
             impact,
             plume_base: None,
-            burst: false,
+            burst: false, exhaust: None, taint: None,
             emits_heat: false,
             shader_type: ParticleShaderType::Alpha,
             field: FieldShader::Plume { motion: 1., density: 1. },

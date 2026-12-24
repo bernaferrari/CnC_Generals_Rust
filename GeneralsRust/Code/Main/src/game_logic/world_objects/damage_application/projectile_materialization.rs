@@ -435,6 +435,9 @@ impl GameLogic {
                 ) {
                     (Some(profile), Some(transform), Some(projectile), Some(actor)) => {
                         let launch_target = projectile.flight_runtime.original_target_pos;
+                        let transform = if self.motion_rules.enhanced() {
+                            crate::game_logic::gunnery::scatter_launch(transform, launch_target, id.0 as u32)
+                        } else { transform };
                         crate::game_logic::combat::launch_missile_motion(
                             actor,
                             profile,
@@ -446,6 +449,9 @@ impl GameLogic {
                             self.frame,
                         )
                         .map(|launched| {
+                            if self.motion_rules.enhanced() {
+                                crate::game_logic::gunnery::sharpen_seeker(actor);
+                            }
                             // MissileAIUpdate.cpp:228-245 applies the motive
                             // force before installing the computed launch
                             // transform. The force direction is already fixed

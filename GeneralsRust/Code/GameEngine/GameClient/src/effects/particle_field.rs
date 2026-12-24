@@ -1,0 +1,201 @@
+//! Poisoned and irradiated ground. The authored effects stack glowing discs on
+//! the dirt. Here the emitters only say where the field is and how strong, and
+//! one low bank of vapour is drawn there: it clings to the ground, pools in
+//! hollows, churns slowly and carries motes that climb out of it.
+use super::super::gas_volume::{GasBody, GasFrame, smooth};
+use super::*;
+use glam::Vec2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Taint {
+    Toxin,
+    Anthrax,
+    Gamma,
+    Radiation,
+}
+
+/// One bank, Z up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Field {
+    pub taint: Taint,
+    pub at: Vec3,
+    pub radius: f32,
+    /// Grows without limit as sources stack. The look saturates.
+    pub load: f32,
+}
+
+impl Taint {
+    pub(super) fn of(name: &str) -> Option<Self> {
+        let name = name.to_ascii_lowercase();
+        let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
+        if has(&["radiation", "nuke"]) { return Some(Self::Radiation); }
+        if name.contains("gamma") { return Some(Self::Gamma); }
+        if has(&["anthrax", "upgraded"]) { return Some(Self::Anthrax); }
+        has(&["poison", "toxi", "bio", "chem", "scudmissle"]).then_some(Self::Toxin)
+    }
+
+    /// Thick and thinned-out colour of the vapour.
+    pub(super) fn colors(self) -> (Vec3, Vec3) {
+        let c = |a: [f32; 3], b: [f32; 3]| (a.into(), b.into());
+        match self {
+            Self::Toxin => c([0.47, 0.55, 0.11], [0.86, 0.90, 0.42]),
+            Self::Anthrax => c([0.16, 0.38, 0.50], [0.52, 0.78, 0.86]),
+            Self::Gamma => c([0.38, 0.18, 0.48], [0.76, 0.52, 0.86]),
+            // Fallout is ash. The sickness is in its colour, not its glow.
+            Self::Radiation => c([0.42, 0.40, 0.27], [0.66, 0.66, 0.44]),
+        }
+    }
+
+    fn mote(self) -> Vec3 {
+        match self {
+            Self::Toxin => Vec3::new(0.75, 1., 0.18),
+            Self::Anthrax => Vec3::new(0.25, 0.8, 1.),
+            Self::Gamma => Vec3::new(0.85, 0.35, 1.),
+            Self::Radiation => Vec3::new(0.72, 1., 0.30),
+        }
+    }
+}
+
+impl Field {
+    /// What one emitter still adds, if it marks tainted ground.
+    pub(super) fn of(system: &ParticleSystem) -> Option<Self> {
+        let name = system.template().name().to_ascii_lowercase();
+        if !(name.contains("field") || name.contains("contamination") || name.contains("puddlecontinuous")) { return None; }
+        let taint = Taint::of(&name)?;
+        let info = system.info();
+        let spread = match info.emission_volume {
+            generals_particles::EmissionVolume::Cylinder { radius, .. }
+            | generals_particles::EmissionVolume::Sphere { radius } => radius,
+            _ => 0.,
+        };
+        let radius = (spread + info.start_size.max * 0.5).clamp(6., 150.);
+        let load = system.particles().iter().map(|p| {
+            let u = 1. - p.lifetime_left as f32 / p.lifetime.max(1) as f32;
+            smooth(0., 0.3, u) * (1. - smooth(0.6, 1., u)) * p.size * p.size
+        }).sum::<f32>() * 3. / (radius * radius);
+        let at = system.position();
+        at.is_finite().then_some(Self { taint, at, radius, load })
+    }
+
+    /// Pulses of one weapon land on the same spot and are one bank.
+    pub(super) fn join(self, fields: &mut Vec<Self>) {
+        match fields.iter_mut().find(|f| {
+            f.taint == self.taint && f.at.distance_squared(self.at) < (0.45 * f.radius.max(self.radius)).powi(2)
+        }) {
+            Some(same) => {
+                same.radius = same.radius.max(self.radius);
+                same.load += self.load;
+            }
+            None => fields.push(self),
+        }
+    }
+
+    fn strength(&self) -> f32 { 1. - (-1.6 * self.load).exp() }
+
+    fn chance(&self, i: usize, lane: u32) -> f32 {
+        let mut h = self.at.x.to_bits() ^ self.at.y.to_bits().rotate_left(13)
+            ^ (i as u32).wrapping_mul(0x9e37_79b9) ^ lane.wrapping_mul(0x85eb_ca6b);
+        h = (h ^ (h >> 15)).wrapping_mul(0x2c1b_3c6d);
+        h = (h ^ (h >> 12)).wrapping_mul(0x297a_2d39);
+        (h ^ (h >> 15)) as f32 / u32::MAX as f32
+    }
+}
+
+pub(super) fn add(
+    gas: &mut GasFrame, fields: &[Field], time: f32, wind: Vec2,
+    pickup: &impl Fn(Vec3) -> (f32, PickupSurface),
+    transmission: &impl Fn(Vec3, Vec3) -> f32,
+) {
+    for field in fields {
+        let strength = field.strength();
+        if strength < 0.03 { continue; }
+        let (dense, thin) = field.taint.colors();
+        let center = field.at.with_z(pickup(field.at).0);
+        let count = (5. + field.radius * 0.13).clamp(5., 17.) as usize;
+        let each = field.radius * 1.55 / (count as f32).sqrt();
+        for i in 0..count {
+            let out = field.radius * 0.92 * ((i as f32 + 0.35) / count as f32).sqrt();
+            let turn = i as f32 * 2.39996 + 6.28 * field.chance(0, 1);
+            // Slow, unrelated drifts. The bank churns without going anywhere.
+            let (a, b) = (field.chance(i, 2) * 6.28, field.chance(i, 3) * 6.28);
+            let sway = Vec2::new((time * 0.23 + a).sin(), (time * 0.19 + b).cos()) * each * 0.30
+                + wind.clamp_length_max(10.) * (0.10 * each / 10.);
+            let mut at = center + (Vec2::from_angle(turn) * out + sway).extend(0.);
+            let clear = transmission(center + Vec3::Z * 4., at + Vec3::Z * 4.);
+            at = center.lerp(at, 0.3 + 0.7 * clear);
+            let level = pickup(at).0;
+            if (level - center.z).abs() > 0.5 * field.radius + 8. { continue; }
+            // Vapour is heavy. It leaves rises and collects below them.
+            let pool = ((center.z - level) / 14.).clamp(-0.7, 0.7);
+            let wide = each * (0.85 + 0.35 * field.chance(i, 4)) * (1. + 0.06 * (time * 0.4 + b).sin());
+            let high = (2.6 + 0.10 * field.radius.min(60.)) * (0.7 + 0.6 * field.chance(i, 5)) * (1. + 0.4 * pool);
+            let edge = 1. - 0.55 * smooth(0.45, 1., out / field.radius);
+            let tau = 1.25 * strength * edge * (1. + pool);
+            gas.bodies.push(GasBody {
+                density: tau / (2. * high),
+                tint: dense.lerp(thin, 0.35 + 0.5 * field.chance(i, 6)).to_array(),
+                torn: 0.50 + 0.2 * (1. - edge),
+                carry: 0.,
+                ..GasBody::ball(at.with_z(level + 0.35 * high), wide, high)
+            });
+        }
+    }
+}
+
+/// Specks that lift out of the bank, drift and wink out.
+pub(super) fn motes(fields: &[Field], time: f32, wind: Vec2, pickup: &impl Fn(Vec3) -> (f32, PickupSurface)) -> Vec<ParticleVertex> {
+    let mut out = Vec::new();
+    for field in fields {
+        let strength = field.strength();
+        if strength < 0.1 { continue; }
+        let color = field.taint.mote();
+        for i in 0..(4. + field.radius * 0.30).min(34.) as usize {
+            let life = 2.4 + 2.2 * field.chance(i, 11);
+            let clock = time / life + field.chance(i, 12);
+            let (turn, u) = (clock.floor() as usize, clock.fract());
+            // A new place each time round.
+            let pick = |lane| field.chance(i + 97 * (turn % 512), lane);
+            let place = Vec2::from_angle(6.28 * pick(13)) * field.radius * 0.9 * pick(14).sqrt();
+            let curl = Vec2::new((time * 1.1 + 9. * pick(15)).sin(), (time * 0.9 + 9. * pick(16)).cos()) * 1.6;
+            let at = field.at + (place + curl + wind.clamp_length_max(10.) * (0.25 * u * life)).extend(0.);
+            let level = pickup(at).0;
+            let show = strength * smooth(0., 0.15, u) * (1. - smooth(0.55, 1., u)) * (0.75 + 0.25 * (time * 7. + 20. * pick(17)).sin());
+            let size = 1.5 + 1.3 * pick(18);
+            out.push(ParticleVertex {
+                position: at.with_z(level + 2. + u * (9. + 12. * pick(19))).into(),
+                size: [size; 2],
+                color: (color * 1.5).extend(1.).to_array(),
+                uv_rect: [0.5, 0.5, 0.3, 1.],
+                alpha: show,
+                billboard: 1.,
+                ..Default::default()
+            });
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_tell_the_poison() {
+        assert_eq!(Taint::of("PoisonFieldLarge"), Some(Taint::Toxin));
+        assert_eq!(Taint::of("AnthraxFieldLarge"), Some(Taint::Anthrax));
+        assert_eq!(Taint::of("GC_Chem_AnthraxGammaFieldMedium"), Some(Taint::Gamma));
+        assert_eq!(Taint::of("NukeCannonContamination"), Some(Taint::Radiation));
+        assert_eq!(Taint::of("MineField"), None);
+    }
+
+    #[test]
+    fn pulses_on_one_spot_are_one_bank() {
+        let one = Field { taint: Taint::Toxin, at: Vec3::ZERO, radius: 50., load: 0.3 };
+        let mut kept = Vec::new();
+        one.join(&mut kept);
+        Field { at: Vec3::X * 5., ..one }.join(&mut kept);
+        Field { taint: Taint::Radiation, ..one }.join(&mut kept);
+        assert_eq!(kept.len(), 2);
+        assert!((kept[0].load - 0.6).abs() < 1e-4);
+    }
+}

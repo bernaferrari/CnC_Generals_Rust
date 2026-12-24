@@ -44,8 +44,59 @@ pub(crate) struct Charge {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChargeKind { Gun, Rocket, Blast }
 
+/// Ticks a point of a trail is remembered.
+const WAKE_TICKS: u32 = 170;
+const MOST_WAKES: usize = 90;
+
+/// How big a motor is, 1 for a shoulder-fired rocket. None without a motor.
+pub(crate) fn motor_size(exhaust: &str, damage: f32) -> Option<f32> {
+    if exhaust.is_empty() || exhaust.eq_ignore_ascii_case("none") { return None; }
+    let name = exhaust.to_ascii_lowercase();
+    // Strategic missiles carry their damage in what they turn into.
+    let damage = if name.contains("neutron") { 2200. } else if name.contains("scud") { damage.max(600.) } else { damage };
+    Some((damage.max(1.).cbrt() / 3.4).clamp(0.75, 3.8))
+}
+
+/// Where the nozzle is. Cruise and ballistic missiles are long, and their
+/// position is the middle of the body.
+pub(crate) fn nozzle(exhaust: &str, at: Vec3, velocity: Vec3) -> Vec3 {
+    let name = exhaust.to_ascii_lowercase();
+    let half = if name.contains("tomahawk") || name.contains("scud") { 11.5 } else { 0. };
+    at - velocity.normalize_or_zero() * half
+}
+
+/// Rockets leave their tubes a little apart and climbing, then bend onto the
+/// target. Point-blank shots and big missiles, which climb anyway, go straight.
+pub(crate) fn scatter_launch(pose: glam::Mat4, target: Vec3, id: u32) -> glam::Mat4 {
+    let from = pose.w_axis.truncate();
+    let room = ((from.distance(target) - 45.) / 90.).clamp(0., 1.);
+    let forward = pose.x_axis.truncate();
+    if room <= 0. || forward.y.abs() > 0.5 { return pose; }
+    let Some(side) = forward.cross(Vec3::Y).try_normalize() else { return pose };
+    let yaw = (noise(id, 41) - 0.5) * 0.62 * room;
+    let climb = (0.10 + 0.26 * noise(id, 42)) * room;
+    let turn = glam::Quat::from_rotation_y(yaw) * glam::Quat::from_axis_angle(side, climb);
+    glam::Mat4::from_translation(from) * glam::Mat4::from_quat(turn) * glam::Mat4::from_translation(-from) * pose
+}
+
+/// Wide arcs need a seeker that can close them.
+pub(crate) fn sharpen_seeker(missile: &mut Object) {
+    let least = 230f32.to_radians();
+    let m = &mut missile.movement;
+    m.turn_rate = m.turn_rate.max(least);
+    m.turn_rate_damaged = m.turn_rate_damaged.max(least);
+}
+
 /// Ticks a charge is remembered: as long as its cloud can hang.
 pub(crate) const CHARGE_TICKS: u32 = 240;
+
+/// Where a rocket motor has been, for the smoke it leaves.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Flown {
+    pub id: u32,
+    pub size: f32,
+    pub points: Vec<(Vec3, u32)>,
+}
 
 /// Fixed character of one man, 0 to 1. Shared by the rules and the picture.
 pub(crate) fn noise(id: u32, salt: u32) -> f32 {
@@ -131,6 +182,27 @@ impl GameLogic {
         self.charges.retain(|c| now < c.tick + CHARGE_TICKS);
         if self.charges.len() >= 480 { self.charges.drain(..120); }
         self.charges.push(Charge { at, tick: now, damage, reach, kind });
+    }
+
+    /// Note where every burning motor is, once per tick.
+    pub(in crate::game_logic) fn trace_motors(&mut self) {
+        if !self.motion_rules.enhanced() { return; }
+        let now = self.frame;
+        for wake in &mut self.wakes { wake.points.retain(|(_, tick)| now < tick + WAKE_TICKS); }
+        self.wakes.retain(|wake| !wake.points.is_empty());
+        for p in self.combat_system.projectiles_snapshot() {
+            let Some(size) = motor_size(&p.exhaust_name, p.damage) else { continue };
+            if !p.position.is_finite() { continue; }
+            let at_nozzle = nozzle(&p.exhaust_name, p.position, p.velocity);
+            let id = p.id.0 as u32;
+            if let Some(wake) = self.wakes.iter_mut().find(|w| w.id == id) {
+                if wake.points.last().is_none_or(|(at, _)| at.distance_squared(at_nozzle) > 0.25) {
+                    wake.points.push((at_nozzle, now));
+                }
+            } else if self.wakes.len() < MOST_WAKES {
+                self.wakes.push(Flown { id, size, points: vec![(at_nozzle, now)] });
+            }
+        }
     }
 
     /// A gun or launcher that is not drawn as bullets.

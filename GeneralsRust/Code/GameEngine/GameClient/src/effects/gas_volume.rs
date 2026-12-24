@@ -108,12 +108,24 @@ pub(super) struct GasBody {
     pub carry: f32,
     /// Filled after merging, just before uploading the ray inputs.
     pub inverse_radius_height: [f32; 2],
+    /// Unit axis and half length of one piece of a smoke trail. A half length
+    /// of zero is an ellipsoid or a torus.
+    pub axis: [f32; 4],
 }
 
 impl GasBody {
     pub(super) fn ball(center: Vec3, radius: f32, height: f32) -> Self {
         Self { center: center.to_array(), radius, height, ..Self::zeroed() }
     }
+
+    /// Smoke along a path. Neighbours that share an end blend into one trail.
+    pub(super) fn tube(from: Vec3, to: Vec3, radius: f32) -> Self {
+        let half = 0.5 * (to - from);
+        let long = half.length().max(0.05);
+        Self { axis: (half / long).extend(long).to_array(), ..Self::ball(0.5 * (from + to), radius, radius) }
+    }
+
+    fn is_tube(&self) -> bool { self.axis[3] > 0. }
 
     fn visible(&self) -> bool {
         Vec3::from(self.center).is_finite()
@@ -124,6 +136,7 @@ impl GasBody {
     }
 
     fn bound(&self) -> f32 {
+        if self.is_tube() { return self.radius + self.axis[3]; }
         (self.radius + self.ring).max(self.height)
     }
 
@@ -289,7 +302,7 @@ pub(super) fn join_cells(bodies: &[GasBody], cell: f32, small: impl Fn(&GasBody)
 fn fit(bodies: &mut Vec<GasBody>) {
     let mut cell = 10.;
     while bodies.len() > MAX_BODIES {
-        *bodies = join_cells(bodies, cell, |b| b.ring == 0. && b.bound() <= cell * 2.5);
+        *bodies = join_cells(bodies, cell, |b| b.ring == 0. && !b.is_tube() && b.bound() <= cell * 2.5);
         cell *= 1.6;
         if cell > 400. {
             bodies.sort_by(|a, b| b.mass().total_cmp(&a.mass()));
@@ -401,20 +414,26 @@ impl GasPlan {
         // Use the same envelope as the view-ray intersection. A low dust
         // sheet should not put a sphere of bodies in every tile above it.
         let envelope = |b: &GasBody| Vec2::new(b.radius + b.ring, b.height);
-        let mut touch = |center: Vec3, radii: Vec2| coverage.ellipsoid_rows(center, radii);
+        // A trail spans the box between its two ends.
+        let view_rows = |b: &GasBody, coverage: &mut VolumeCoverage| {
+            let center = Vec3::from(b.center);
+            if !b.is_tube() { return coverage.ellipsoid_rows(center, envelope(b)); }
+            let arm = Vec3::from_slice(&b.axis) * b.axis[3];
+            coverage.tube_rows(center - arm, center + arm, 2. * b.radius)
+        };
         // A shadow lands down-sun of its body. Low suns stop at a fixed reach.
-        let shadow = |b: &GasBody, touch: &mut dyn FnMut(Vec3, Vec2) -> [u32; 32]| {
+        let shadow = |b: &GasBody, coverage: &mut VolumeCoverage| {
             let center = Vec3::from(b.center);
             let drop = (center.z + b.height).clamp(0., 320.) / sun.z.max(0.30);
             let mut rows = [0; 32];
             for i in 1..=4 {
-                let r = touch(center - sun * (drop * i as f32 / 4.), Vec2::splat(b.bound()));
+                let r = coverage.ellipsoid_rows(center - sun * (drop * i as f32 / 4.), Vec2::splat(b.bound()));
                 for (row, add) in rows.iter_mut().zip(r) { *row |= add; }
             }
             rows
         };
         bodies.retain(|b| {
-            touch(Vec3::from(b.center), envelope(b)) != [0; 32] || shadow(b, &mut touch) != [0; 32]
+            view_rows(b, &mut coverage) != [0; 32] || shadow(b, &mut coverage) != [0; 32]
         });
         if bodies.is_empty() { return None; }
         fit(&mut bodies);
@@ -425,13 +444,13 @@ impl GasPlan {
         for (lamp, fire) in lamps.iter_mut().zip(&glowing) {
             *lamp = *fire;
             // Everything its light can reach is drawn, gas or not.
-            let lit = touch(Vec3::from(fire.center), Vec2::splat(fire.reach));
+            let lit = coverage.ellipsoid_rows(Vec3::from(fire.center), Vec2::splat(fire.reach));
             for (row, add) in rows.iter_mut().zip(lit) { *row |= add; }
         }
         for (id, b) in bodies.iter_mut().enumerate() {
             b.inverse_radius_height = [b.radius.recip(), b.height.recip()];
-            let gas = touch(Vec3::from(b.center), envelope(b));
-            let shade = shadow(b, &mut touch);
+            let gas = view_rows(b, &mut coverage);
+            let shade = shadow(b, &mut coverage);
             for (half, mask) in [gas, shade].into_iter().enumerate() {
                 for (y, bits) in mask.into_iter().enumerate() {
                     rows[y] |= bits;

@@ -29,7 +29,7 @@ enum BuildPlacement<'p> {
 impl<'a> CommandExecutor<'a> {
     // === Construction Commands ===
 
-    pub(super) fn execute_build(
+    pub(crate) fn execute_build(
         &mut self,
         units: &[ObjectId],
         template_name: &str,
