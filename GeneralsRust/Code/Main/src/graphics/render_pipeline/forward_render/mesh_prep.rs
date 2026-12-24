@@ -368,7 +368,7 @@ impl ForwardPass {
         };
 
         let cache_key = self.mesh_cache_key.clone();
-        if item.field_skin && let Some(Replacement { mesh: skin, distant, palette }) =
+        if item.field_skin && let Some(Replacement { mesh: skin, distant, palette, rows }) =
             self.field_models.replacement(mesh, item.house_color, w3d_model.hierarchy_for_sampled_hlod_or_legacy())
         {
             let Some(pixels) = palette else {
@@ -378,7 +378,7 @@ impl ForwardPass {
             };
             let label = format!("field-{:08x}.rgba", crc32fast::hash(&pixels));
             let mut texture = TextureClass::with_format(
-                &label, (pixels.len() / 4) as u32, 1, TextureFormat::Rgba8Unorm,
+                &label, (pixels.len() / 4) as u32 / rows, rows, TextureFormat::Rgba8Unorm,
             );
             if texture.replace_pixels(pixels).is_ok() {
                 self.texture_cache.insert(label.to_ascii_lowercase(), Arc::new(texture));

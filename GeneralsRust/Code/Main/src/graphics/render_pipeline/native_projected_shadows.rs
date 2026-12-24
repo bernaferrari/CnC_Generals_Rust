@@ -115,6 +115,7 @@ impl RenderPipeline {
         }
         let poses = &mut self.native_draw_world.drawable_visual_states;
         let interpolation = &self.interpolation;
+        let soldiers = &self.soldiers;
         terrain.resolve_posed_shadow_casters(|shadow, retail_infantry| {
             let item = visible.get(&(shadow.object_id, shadow.module_index))?;
             // The displayed model owns camouflage, material and retirement fades.
@@ -140,7 +141,8 @@ impl RenderPipeline {
             let contacts = if shadow.infantry_height.is_some()
                 || (retail_infantry && shadow.offset == Vec2::ZERO)
             {
-                pose.infantry_contacts(world)
+                soldiers.contacts((ObjectID(shadow.object_id), module_index))
+                    .or_else(|| pose.infantry_contacts(world))
             } else {
                 None
             };

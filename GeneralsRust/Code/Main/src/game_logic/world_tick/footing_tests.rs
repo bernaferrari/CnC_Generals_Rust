@@ -40,7 +40,9 @@ fn enhanced_infantry_slow_in_mud_and_snow_and_classic_keeps_the_authored_pace() 
     let classic = walk(MotionRules::Classic, Material::Concrete, legs);
     assert!(classic > 10., "the witness must actually walk, {classic}");
     assert_eq!(walk(MotionRules::Classic, Material::Mud, legs), classic);
-    assert_eq!(walk(MotionRules::Enhanced, Material::Concrete, legs), classic);
+    // No two men keep the same step, and none leaves at full speed.
+    let paved = walk(MotionRules::Enhanced, Material::Concrete, legs);
+    assert!((0.7 * classic..1.05 * classic).contains(&paved), "{paved} of {classic}");
     let sand = walk(MotionRules::Enhanced, Material::Sand, legs);
     let snow = walk(MotionRules::Enhanced, Material::Snow, legs);
     let mud = walk(MotionRules::Enhanced, Material::Mud, legs);
@@ -48,8 +50,10 @@ fn enhanced_infantry_slow_in_mud_and_snow_and_classic_keeps_the_authored_pace() 
     assert!(mud > 0.5 * classic, "mud slows, it never strands: {mud} of {classic}");
     // Footing is for feet: wheels keep their own grip model.
     let wheels = "Appearance = FOUR_WHEELS";
-    assert_eq!(
-        walk(MotionRules::Enhanced, Material::Concrete, wheels),
-        walk(MotionRules::Classic, Material::Concrete, wheels)
-    );
+    // Weight: tracks and wheels gather speed instead of jumping to it.
+    let authored = walk(MotionRules::Classic, Material::Concrete, wheels);
+    for appearance in [wheels, "Appearance = TREADS"] {
+        let covered = walk(MotionRules::Enhanced, Material::Concrete, appearance);
+        assert!((0.5 * authored..0.9 * authored).contains(&covered), "{appearance}: {covered} of {authored}");
+    }
 }

@@ -234,6 +234,7 @@ impl GameLogic {
             Some(&rates),
         );
         if let Some((slot, target, name)) = committed {
+            self.vary_cadence(attacker_id, slot);
             self.record_owned_weapon_shot(attacker_id, slot, target, name.as_deref());
             if blow_defector_cover
                 && let Some(attacker) = self.objects.get_mut(&attacker_id).filter(|attacker| {

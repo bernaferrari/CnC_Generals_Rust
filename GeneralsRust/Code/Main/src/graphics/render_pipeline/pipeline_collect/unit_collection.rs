@@ -61,6 +61,7 @@ impl RenderPipeline {
         let trace_costs = log::log_enabled!(log::Level::Debug);
         let collect_started = trace_costs.then(Instant::now);
         self.wheels.begin_draw();
+        self.soldiers.begin_draw();
         let mut frame_poses = std::mem::take(&mut self.frame_poses);
         frame_poses.begin_collection();
 
@@ -889,7 +890,16 @@ impl RenderPipeline {
                                 .use_replacements(u.enhanced_models);
                             let first_part = self.render_items.len();
                             let mut chassis = None;
+                            let outfit = use_field_replacements
+                                .then(|| w3d_model.meshes.iter().find_map(|mesh| self.forward_pass.field_models.outfit(mesh)))
+                                .flatten();
+                            let mut dressed = false;
                             for (mesh_idx, mesh) in w3d_model.meshes.iter().enumerate() {
+                                // One body per man. Retail flashes and props
+                                // hang on bones that this body does not have.
+                                if outfit.is_some() && (dressed || mesh.vertex_influences.is_none()) {
+                                    continue;
+                                }
                                 // Run all cheap visibility, LOD, headlight, and transform
                                 // guards BEFORE cloning materials or touching asset caches.
                                 let Some((mesh_local_transform, animation_visible)) =
@@ -1090,7 +1100,22 @@ impl RenderPipeline {
                                 render_item.apply_house_color_livery(&mesh.name);
                                 render_item.animation_frame = anim_frame;
                                 render_item.animation_binding = animation_binding.clone();
-                                if matches!(render_item.bone_palette_source,
+                                if let Some(outfit) = &outfit {
+                                    let Some(palette) = self.soldiers.follow(
+                                        (object_id, draw_module_index), outfit, u, animation_object,
+                                        presentation.as_deref(), shots.get(&object_id).map_or(&[], Vec::as_slice),
+                                        self.interpolation.shown_tick(u.logic_frame), self.interpolation.projected_shadow_world(object_id, world_matrix),
+                                        #[cfg(feature = "game_client")]
+                                        self.native_terrain.as_ref(),
+                                        #[cfg(feature = "game_client")]
+                                        crate::presentation_frame::relief_grounding::drawn_relief(
+                                            self.native_terrain.as_ref().is_some_and(|t| t.surface_detail_enabled()),
+                                            native_receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
+                                        ),
+                                    ) else { continue };
+                                    render_item.admitted_skin = Some(crate::graphics::render_item::AdmittedSkin::Pose(palette));
+                                    dressed = true;
+                                } else if matches!(render_item.bone_palette_source,
                                     crate::graphics::render_item::RenderItemBonePaletteSource::HierarchyBindPose)
                                     && render_item.capture_bone_controls.is_empty()
                                 {

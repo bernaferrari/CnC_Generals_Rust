@@ -13,6 +13,17 @@ The game embeds both GLBs at build time. Regenerate them together to keep joints
 
 Players do not need Blender. To preview an alternate skin without rebuilding, set `GENERALS_MODEL_LIBRARY` to an absolute directory, place the replacement at `fork/AIRNGR_SKN.AIRNGR-SKN.glb` inside it, and restart. The directory is read once when the forward renderer starts. A matching file takes precedence over the bundled skin. Rejected geometry falls back to the existing W3D mesh. Remove the file to use the bundled Ranger again.
 
+## The soldier
+
+With the Wild look every infantryman is one modelled body with interchangeable gear, so an army is drawn from two small meshes. `soldier.py` sculpts it and `render_pipeline/soldier` picks the kit, aims the rifle, plants the feet and takes over as a ragdoll when he falls. Regenerate both levels together:
+
+```sh
+blender --background --factory-startup --python soldier.py
+blender --background --factory-startup --python soldier.py -- --distant
+```
+
+`-- --preview out.png` renders a look at it. The muzzle position is shared with the rules through `gunnery::stance`, and a test fails if the two drift apart.
+
 ## Choosing models and presentation
 
 The default is Enhanced. Set these environment variables before launch. Restart after changing a model or option.

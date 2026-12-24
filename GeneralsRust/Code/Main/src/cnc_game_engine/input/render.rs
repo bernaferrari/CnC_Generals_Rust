@@ -676,6 +676,7 @@ impl CnCGameEngine {
                 || !surface_fx.ground_effects.is_empty()
                 || !self.world_environment.surfaces.replaced_clouds.is_empty()
                 || !self.world_environment.blasts.is_empty()
+                || self.gunfire.active()
                 || has_air)
         {
             let min_height = self.last_presentation_frame.as_ref()
@@ -747,7 +748,8 @@ impl CnCGameEngine {
                     let barriers = self.world_environment.surfaces.shelters.pressure_barriers(from, to);
                     ridge * crate::game_logic::GameLogic::wall_transmission(reach, barriers)
                 };
-                if let Some(scene) = self.last_presentation_frame.as_deref().filter(|_| has_air || !replaced.is_empty() || !blasts.is_empty() || frame.has_bursts()) {
+                if let Some(scene) = self.last_presentation_frame.as_deref().filter(|_| has_air || !replaced.is_empty() || !blasts.is_empty() || frame.has_bursts() || self.gunfire.active()) {
+                    frame.weigh(&self.gunfire.charges, &self.gunfire.hulls, scene, interpolation_alpha.map_or(0., |a| 1. - a));
                     let reach = crate::game_logic::GameLogic::neutron_reach();
                     frame.add_airborne_effects(
                         scene, step_fx.as_deref(), draw_tick, replaced, blasts, interpolation_alpha.map_or(0., |a| 1. - a), style == 1 || reduced_surface_motion,
@@ -829,6 +831,10 @@ impl CnCGameEngine {
                             );
                             let lag = interpolation_alpha.map_or(0., |a| 1. - a);
                             frame.add_crash_breakup(&self.crash_breakup.sources(draw_tick, lag), &sample);
+                            frame.add_gunfire(
+                                &self.gunfire.sources(draw_tick, lag), &self.gunfire.motors(lag),
+                                (draw_tick as f32 - lag) * generals_sim::time::LOGIC_FRAME_TIMESTEP, &sample,
+                            );
                         }
                     }
                 }

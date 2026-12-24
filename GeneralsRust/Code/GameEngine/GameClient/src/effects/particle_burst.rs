@@ -86,6 +86,100 @@ impl BurstKind {
     }
 }
 
+/// What set an effect off, Z up. Smoke, fire and dust follow the energy of the
+/// weapon, not the size its sprites happened to be drawn at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Charge {
+    pub kind: ChargeKind,
+    pub at: Vec3,
+    pub tick: u32,
+    pub damage: f32,
+    /// Radius the damage reaches.
+    pub reach: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChargeKind {
+    /// Propellant leaving a gun barrel.
+    Gun,
+    /// A rocket motor lighting. Most of its gas is spent along the way.
+    Rocket,
+    Blast,
+}
+
+impl Charge {
+    /// Clouds grow with the cube root of what feeds them: eight times the
+    /// damage is twice the size. Big weapons impress, small ones stay clear.
+    fn size(&self) -> f32 {
+        let root = self.damage.max(1.).cbrt();
+        match self.kind {
+            ChargeKind::Gun => (3.8 * root).clamp(5., 34.),
+            ChargeKind::Rocket => (1.9 * root).clamp(5., 18.),
+            ChargeKind::Blast => (2.6 * root + 0.33 * self.reach).clamp(4., 56.),
+        }
+    }
+
+    fn feeds(&self, burst: &Burst) -> bool {
+        let muzzle = burst.kind == BurstKind::Muzzle;
+        // Machine guns stay a flash without a cloud.
+        muzzle == (self.kind != ChargeKind::Blast) && !(muzzle && burst.size < SMALL_ARMS)
+            && burst.kind != BurstKind::Hit
+            && self.tick.abs_diff(burst.tick) <= 3
+            && self.at.distance_squared(burst.at) < 26. * 26.
+    }
+}
+
+pub(super) fn weigh(bursts: &mut [Burst], charges: &[Charge]) {
+    for burst in bursts {
+        let near = charges.iter().filter(|c| c.feeds(burst))
+            .min_by(|a, b| a.at.distance_squared(burst.at).total_cmp(&b.at.distance_squared(burst.at)));
+        if let Some(charge) = near { burst.size = charge.size(); }
+    }
+}
+
+/// A damaged machine that is still running, Z up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SmokingHull {
+    /// Top of the engine deck.
+    pub at: Vec3,
+    pub velocity: Vec3,
+    /// Hull radius.
+    pub size: f32,
+    /// 0 when the first wisp shows, 1 when it is about to die.
+    pub loss: f32,
+    pub seed: u32,
+}
+
+/// Smoke thickens and darkens with damage, so a hull shows its own health. Each
+/// puff keeps its birthplace: a moving hull trails a plume, a parked one
+/// stands under a column. A function of time alone, with nothing stored.
+pub(super) fn hulls(gas: &mut GasFrame, hulls: &[SmokingHull], tick: u32, lag: f32, wind: Vec2) {
+    const PUFFS: u32 = 6;
+    let wind = wind.clamp_length_max(12.).extend(0.);
+    let mut put = Puffs(gas);
+    for hull in hulls {
+        let life = 1.5 + 1.3 * hull.loss;
+        let clock = (tick as f32 - lag) / TICKS_PER_SECOND / life + (hull.seed % 97) as f32 / 97.;
+        let at = hull.at - hull.velocity * (lag / TICKS_PER_SECOND);
+        for i in 0..PUFFS {
+            let turn = clock + i as f32 / PUFFS as f32;
+            let u = turn.fract();
+            let t = u * life;
+            let mut h = hull.seed ^ (turn.floor() as u32).wrapping_mul(0x9e37_79b9) ^ i.wrapping_mul(0x85eb_ca6b);
+            h = (h ^ (h >> 15)).wrapping_mul(0x2c1b_3c6d);
+            let r = |s: u32| ((h >> s) & 0xFF) as f32 / 255.;
+            let radius = hull.size * (0.14 + 0.10 * hull.loss) * (0.8 + 0.5 * r(4)) * (1. + 2.4 * u);
+            let drift = Vec3::new(r(12) - 0.5, r(20) - 0.5, 0.) * hull.size * (0.2 + 0.5 * u);
+            let rise = Vec3::Z * ((6.5 + 4. * hull.loss) * settle(t, 1.6) * 1.6);
+            let thick = (0.35 + 2.6 * hull.loss) * smooth(0., 0.12, u) * (1. - u).powf(1.4);
+            // Burning oil is black. Steam and dust are pale.
+            let tint = Vec3::splat(0.55 - 0.45 * hull.loss.sqrt() + 0.12 * u);
+            let glow = if hull.loss > 0.6 { (hull.loss - 0.6) * 2. * (-t / 0.14).exp() } else { 0. };
+            put.ball(at - hull.velocity * t + wind * (0.8 * t) + drift + rise, radius, radius, thick, tint, 0.3 + 0.5 * u, glow);
+        }
+    }
+}
+
 /// True for sprites that only exist to show a burst, including the smoke its
 /// flying sparks used to drag along.
 pub(super) fn replaces(system: &ParticleSystem) -> bool {
@@ -114,6 +208,10 @@ fn authored_size(name: &str, info: &ParticleSystemInfo) -> f32 {
     } else if name.contains("lenz") || name.contains("flare") {
         // A glare is drawn far larger than what glares.
         0.19 * reach
+    } else if name.contains("backblast") {
+        // Authored as sprites that swell for a second. The gas itself is a
+        // short jet that must not hide the crew.
+        (0.5 * reach).min(7.)
     } else {
         let spread = match info.emission_volume {
             EmissionVolume::Cylinder { radius, .. } | EmissionVolume::Sphere { radius } => radius,
@@ -478,5 +576,30 @@ mod tests {
         assert!(gun.iter().any(|b| b.center[0] > 14.) && gun.iter().all(|b| b.center[0] > -14.));
         assert!(gun.iter().any(|b| b.heat == 0. && b.center[2] < 6.), "dust under the barrel");
         assert!(draw(&[burst(BurstKind::Muzzle, 3., 0)], 6).is_empty());
+    }
+
+    #[test]
+    fn clouds_follow_energy_by_its_cube_root() {
+        let charge = |kind, damage| Charge { kind, at: Vec3::ZERO, tick: 10, damage, reach: 0. };
+        let gun = |damage| charge(ChargeKind::Gun, damage).size();
+        assert!((gun(320.) / gun(40.) - 2.).abs() < 0.01);
+        assert!(charge(ChargeKind::Rocket, 40.).size() < gun(40.), "a rocket leaves a short jet");
+        let mut bursts = [Burst { kind: BurstKind::Muzzle, at: Vec3::X, along: Vec3::X, size: 28., tick: 11 }];
+        weigh(&mut bursts, &[charge(ChargeKind::Blast, 900.), charge(ChargeKind::Rocket, 40.)]);
+        assert_eq!(bursts[0].size, charge(ChargeKind::Rocket, 40.).size());
+    }
+
+    #[test]
+    fn a_hull_smokes_thicker_and_darker_as_it_fails() {
+        let smoke = |loss| {
+            let mut gas = GasFrame { light: GasLight { to_sun: Vec3::Z, time: 0., night: false }, bodies: Vec::new() };
+            let hull = SmokingHull { at: Vec3::Z * 10., velocity: Vec3::X * 30., size: 12., loss, seed: 7 };
+            hulls(&mut gas, &[hull], 500, 0., Vec2::ZERO);
+            assert!(gas.bodies.iter().all(|b| b.density.is_finite()));
+            (gas.bodies.iter().map(|b| b.density).sum::<f32>(), gas.bodies.iter().map(|b| b.tint[0]).fold(0., f32::max))
+        };
+        let (faint, pale) = smoke(0.1);
+        let (thick, dark) = smoke(0.9);
+        assert!(thick > 2. * faint && dark < pale);
     }
 }

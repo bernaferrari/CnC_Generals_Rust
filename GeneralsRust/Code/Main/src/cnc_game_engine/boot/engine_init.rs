@@ -962,6 +962,8 @@ impl CnCGameEngine {
             collapse_dust: Default::default(),
             #[cfg(feature = "game_client")]
             crash_breakup: Default::default(),
+            #[cfg(feature = "game_client")]
+            gunfire: Default::default(),
             presentation_defer: PresentationDefer::default(),
             host_direct_visual_world_epoch: 1,
             #[cfg(feature = "game_client")]

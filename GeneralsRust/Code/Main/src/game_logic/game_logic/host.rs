@@ -276,6 +276,10 @@ pub struct GameLogic {
     /// baselines, while pre-save transient cues must not replay after load.
     pub(super) weapon_discharge_log:
         crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeLog,
+    /// Bullets still in the air or in the dust. Shown, never saved.
+    pub(crate) rounds: Vec<crate::game_logic::gunnery::Round>,
+    /// Recent muzzle and warhead energy, for the renderer.
+    pub(crate) charges: Vec<crate::game_logic::gunnery::Charge>,
     /// Runtime-only world identity so recycled ObjectIds cannot inherit a stale plan.
     pub(in crate::game_logic) visual_world_epoch: u64,
     pub(super) next_visual_object_generation: u64,

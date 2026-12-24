@@ -160,6 +160,33 @@ impl NativeParticleFrame {
         self.scene.add_crash_breakup(self.mirror.as_mut(), sources, sample);
     }
 
+    /// Enhanced only: smoke follows energy and damage.
+    pub(crate) fn weigh(
+        &mut self,
+        charges: &[game_client::effects::particle_renderer::Charge],
+        hulls: &[game_client::effects::particle_renderer::SmokingHull],
+        scene: &crate::presentation_frame::PresentationFrame,
+        lag: f32,
+    ) {
+        if self.enhance_scene {
+            self.scene.weigh_bursts(charges);
+            self.scene.add_hull_smoke(hulls, scene.frame.0, lag, scene.world_env.terrain_motion.wind());
+        }
+    }
+
+    /// Enhanced only: every bullet from its flash to its dust.
+    pub(crate) fn add_gunfire(
+        &mut self,
+        rounds: &[game_client::effects::particle_renderer::GunRound],
+        motors: &[game_client::effects::particle_renderer::Motor],
+        time: f32,
+        sample: impl Fn(glam::Vec3) -> generals_sim::environment::EnvSample,
+    ) {
+        if self.enhance_scene {
+            self.scene.add_gunfire(self.mirror.as_mut(), rounds, motors, time, sample);
+        }
+    }
+
     pub(crate) fn apply_sprite_preferences(&mut self, original: bool, gentle: bool) {
         self.enhance_scene = !original && !gentle;
         self.scene.apply_sprite_preferences(original, gentle);

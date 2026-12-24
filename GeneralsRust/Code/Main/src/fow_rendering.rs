@@ -43,6 +43,7 @@ pub(crate) struct ObjectShroudFrame<'a> {
     player_id: u32,
     has_membership: bool,
     visibility_active: bool,
+    keep_fallen: bool,
 }
 
 impl<'a> ObjectShroudFrame<'a> {
@@ -56,7 +57,13 @@ impl<'a> ObjectShroudFrame<'a> {
             has_membership,
             visibility_active: has_membership
                 && shroud.is_some_and(ShroudManager::host_vision_ready),
+            keep_fallen: false,
         }
+    }
+
+    /// Enhanced rules: fallen soldiers stay in view as wrecks do.
+    pub(crate) fn keeping_fallen(self, keep_fallen: bool) -> Self {
+        Self { keep_fallen, ..self }
     }
 
     /// Generic visibility stays clear until the host's first vision pass.
@@ -81,21 +88,26 @@ impl<'a> ObjectShroudFrame<'a> {
         }
     }
 
-    /// A wreck belongs to the ground it lies on. Once that has been seen it
-    /// stays in view under the fog, like a tree or a wall.
+    /// Wrecks and the fallen belong to the ground they lie on. Once that has
+    /// been seen they stay in view under the fog, like a tree or a wall.
     pub(crate) fn object_status(&self, object: &crate::game_logic::Object) -> ObjectShroudStatus {
         match self.status(object.id) {
             ObjectShroudStatus::Fogged | ObjectShroudStatus::Shrouded
-                if object.loose.is_some() && object.is_kind_of(crate::game_logic::KindOf::Hulk)
-                    && self.shroud.is_some_and(|s| {
-                        let p = object.get_position();
-                        s.is_position_explored(self.player_id, &glam::Vec3::new(p.x, p.z, 0.))
-                    }) =>
+                if (object.loose.is_some() && object.is_kind_of(crate::game_logic::KindOf::Hulk)
+                    || self.keep_fallen && object.is_kind_of(crate::game_logic::KindOf::Infantry) && !object.is_alive())
+                    && self.explored_at(object) =>
             {
                 ObjectShroudStatus::PartialClear
             }
             status => status,
         }
+    }
+
+    pub(crate) fn explored_at(&self, object: &crate::game_logic::Object) -> bool {
+        self.shroud.is_some_and(|s| {
+            let p = object.get_position();
+            s.is_position_explored(self.player_id, &glam::Vec3::new(p.x, p.z, 0.))
+        })
     }
 
     pub(crate) fn visibility(&self, object_id: ObjectID) -> ObjectVisibility {

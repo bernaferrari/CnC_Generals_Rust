@@ -183,6 +183,7 @@ pub(crate) mod ground_surface;
 mod atmosphere;
 mod landscape;
 mod reactions;
+pub(crate) mod gunnery;
 mod physical_consequences;
 pub(crate) mod crash_skid;
 mod falling_tree;

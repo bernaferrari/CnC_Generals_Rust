@@ -272,7 +272,17 @@ impl GameLogic {
         if self.aidata_attack_ignore_insignificant_buildings() {
             flags |= IGNORE_INSIGNIFICANT_BUILDINGS;
         }
-        self.scan_enemy(unit_id, range, flags, volley, snapshot)
+        let found = self.scan_enemy(unit_id, range, flags, volley, snapshot);
+        if found.is_some() || flags & WITHIN_ATTACK_RANGE == 0 {
+            return found;
+        }
+        // Nobody stands and watches his squad fight from ten paces back.
+        let me = self.objects.get(&unit_id)?;
+        let reach = me.weapon_slot(me.selected_weapon_slot()?)?.range * 1.4;
+        if !self.called_to_fight(me) {
+            return None;
+        }
+        self.scan_enemy(unit_id, reach.min(range.max(reach)), flags & !WITHIN_ATTACK_RANGE, volley, snapshot)
     }
 
     /// C++ `TheAI->getAiData()->m_attackIgnoreInsignificantBuildings`.
@@ -340,6 +350,7 @@ impl GameLogic {
         if self.attack_state_enter_with_effects(unit_id, victim, presentation_effects)?
             == AttackMachineResult::Continue
         {
+            self.take_aim(unit_id);
             Ok(Some(victim))
         } else {
             Ok(None)

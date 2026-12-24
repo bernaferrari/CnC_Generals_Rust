@@ -105,6 +105,7 @@ pub(crate) mod ini_crc_boot;
 mod input;
 pub(crate) mod collapse_dust;
 pub(crate) mod crash_breakup;
+pub(crate) mod gunfire;
 pub(crate) mod slide_spray;
 mod receiving_menu_bridge;
 #[cfg(feature = "game_client")]

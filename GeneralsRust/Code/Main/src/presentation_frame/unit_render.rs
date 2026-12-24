@@ -1153,6 +1153,11 @@ impl PresentationFrame {
     /// Sample client tint once after all object/authority overlays are complete.
     fn freeze_drawable_status_tints(&mut self, owner: &mut crate::game_logic::DrawableTintEnvelopes) {
         for ro in &mut self.objects {
+            // A fallen soldier keeps his colours. He is no scorched machine.
+            if ro.destroyed && ro.stride_from_speed && matches!(ro.object_type, PresentationObjectType::Infantry) {
+                ro.status_tint = [0.; 3];
+                continue;
+            }
             ro.status_tint = owner.sample(
                 ro.id.0,
                 self.frame.0,

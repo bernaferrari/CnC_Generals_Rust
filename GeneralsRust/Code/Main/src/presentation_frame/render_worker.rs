@@ -60,7 +60,7 @@ impl WorldStep {
         changes.clear();
         let mut effects = super::StepEffects::capture(logic, base);
         let shroud = logic.world_services.shroud().lock().ok();
-        let visibility = ObjectShroudFrame::new(shroud.as_deref(), base.local_player_id);
+        let visibility = ObjectShroudFrame::new(shroud.as_deref(), base.local_player_id).keeping_fallen(logic.motion_rules.enhanced());
         for (&id, obj) in logic.host_objects().awake() {
             let Some(row) = base.objects.by_id(id) else { continue };
             if row.drawable_hidden || row.contained_by.is_some() { continue; }

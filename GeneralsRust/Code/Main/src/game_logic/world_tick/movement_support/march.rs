@@ -615,7 +615,9 @@ impl GameLogic {
                     let reach = obj.geometry_info().major_radius.max(1.);
                     dt * (dist / reach).clamp(0.25, 1.)
                 } else {
-                    dt
+                    let bearing = (-(rotate_goal.z - current_pos.z)).atan2(rotate_goal.x - current_pos.x);
+                    let left = (bearing - current_angle + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+                    dt * obj.swing(self.motion_rules, left)
                 };
                 let _ = obj;
                 if self
@@ -640,7 +642,7 @@ impl GameLogic {
             };
 
             let signed_speed = if move_backwards { -speed } else { speed };
-            let accel = obj.effective_acceleration() * grip * traction;
+            let accel = obj.heft(self.motion_rules).0 * grip * traction;
             let rates = generals_sim::object::locomotor_motion::LocomotorForceFacts {
                 appearance: obj.loco_appearance,
                 signed_goal_speed: signed_speed,
@@ -1083,7 +1085,7 @@ impl GameLogic {
         }
         let grip = obj.ground_grip(self.motion_rules, self.ground_surface.as_ref(), goal.ground_y);
         let tracked = obj.loco_appearance == LocomotorAppearance::Treads;
-        let braking = obj.braking * crate::game_logic::ground_surface::braking_bite(grip, tracked);
+        let braking = obj.heft(self.motion_rules).1 * crate::game_logic::ground_surface::braking_bite(grip, tracked);
         let sides = obj.side_grip(self.motion_rules, self.ground_surface.as_ref(), goal.ground_y);
         let rates = DriveRates {
             grip,
@@ -1106,7 +1108,11 @@ impl GameLogic {
         // (Locomotor.cpp:932). Maintain-hover is the zero-delta arm.
         obj.maintain_pos_valid = false;
 
-        let speed = goal.requested_speed(obj, outcome) * footing;
+        // Every man has his own pace.
+        let pace = if self.motion_rules.enhanced() && obj.loco_appearance == LocomotorAppearance::LegsTwo {
+            0.95 + 0.1 * crate::game_logic::gunnery::noise(id.0, 32)
+        } else { 1. };
+        let speed = goal.requested_speed(obj, outcome) * footing * pace;
         if outcome.blocked {
             return self.hold_blocked(id, &goal, flat_target, speed, outcome, effects);
         }

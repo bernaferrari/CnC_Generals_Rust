@@ -165,6 +165,7 @@ impl CnCGameEngine {
         {
             self.collapse_dust.observe(&frame, &self.game_logic);
             self.crash_breakup.observe(&frame, &self.game_logic);
+            self.gunfire.observe(&frame, &self.game_logic);
             // Initial observation or a rewind can reset the environment.
             let surfaces = &mut self.world_environment.surfaces;
             surfaces.capture(&frame, &self.game_logic);

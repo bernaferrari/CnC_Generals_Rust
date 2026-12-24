@@ -17,6 +17,7 @@ impl GameLogic {
         // team whose prototype disables common attacks may skip the lookup.
         let mut independent_team = None;
         for &id in object_ids {
+            self.stay_alert(id);
             let do_check = {
                 let Some(o) = self.objects.get(&id) else {
                     continue;
@@ -45,6 +46,9 @@ impl GameLogic {
             if do_check {
                 if scan_snapshot.is_none() {
                     scan_snapshot = Some(super::super::mood::MoodScanSnapshot::build(self));
+                    if let Some(volley) = volley.as_mut() {
+                        volley.note_engaged(self);
+                    }
                 }
                 // C++ AutoAcquireEnemiesWhenIdle applies to player and AI units.
                 if let Some(target) = self.acquire_for_volley(

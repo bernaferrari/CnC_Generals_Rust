@@ -10,6 +10,7 @@
 //! `GENERALS_GOLDEN_VIEW=<x>,<z>[,<zoom>]` uncovers the map and looks there.
 //! `GENERALS_GOLDEN_STRIKES=<weapon>@<x>,<z>@<frame>[;...]` fires real weapons
 //! (`+Unit` and `-Unit` place one for the local player or an opponent first,
+//! `move` and `attack` order all local units there as one group,
 //! `nuke` is the strategic warhead, `...FX_...` an effect list) so a capture can show a blast at any age.
 //! `GENERALS_GOLDEN_STATE=menu` freezes the shell map instead of a match.
 //!
@@ -229,6 +230,24 @@ impl super::CnCGameEngine {
                         .min().ok_or("no such player to own it")?;
                     return world.create_object_for_player_with_effects(name, owner, at, None, effects)
                         .map(|_| ()).ok_or_else(|| "the unit was not created".into());
+                }
+                if strike.weapon == "move" || strike.weapon == "attack" {
+                    // Order everything the local player can move, as one group.
+                    let mut group: Vec<_> = world.get_objects().registered_values()
+                        .filter(|o| o.owner_player_id == player && o.is_alive() && o.is_mobile()
+                            && !o.is_kind_of(crate::game_logic::KindOf::Structure))
+                        .map(|o| o.id).collect();
+                    group.sort_unstable_by_key(|id| id.0);
+                    let mut to = glam::Vec3::new(strike.at[0], 0., strike.at[1]);
+                    to.y = world.terrain_ground_height_at(to).unwrap_or_default();
+                    if strike.weapon == "attack" {
+                        for id in group {
+                            world.unit_command_attack_move_to_with_effects(id, to, effects);
+                        }
+                        return Ok(());
+                    }
+                    return crate::command_executor::CommandExecutor::new(world, player.unwrap_or(0))
+                        .execute_move(&group, to).map(|_| ()).map_err(|error| error.to_string());
                 }
                 let source = world
                     .get_objects()

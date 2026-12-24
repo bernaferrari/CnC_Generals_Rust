@@ -101,6 +101,8 @@ pub(in crate::cnc_game_engine) struct SimPublishPayload {
     #[cfg(feature = "game_client")]
     pub crash_breakup: super::crash_breakup::CrashBreakupTracker,
     #[cfg(feature = "game_client")]
+    pub gunfire: super::gunfire::GunfireTracker,
+    #[cfg(feature = "game_client")]
     pub surfaces: crate::presentation_frame::SurfaceDrawInputs,
 }
 
@@ -498,6 +500,7 @@ fn execute_tick_and_publish_job(
                         );
                         payload.collapse_dust.observe(&frame, &payload.game_logic);
                         payload.crash_breakup.observe(&frame, &payload.game_logic);
+                        payload.gunfire.observe(&frame, &payload.game_logic);
                         payload.surfaces.capture(&frame, &payload.game_logic);
                         crate::cnc_game_engine::slide_spray::capture(
                             &frame,
@@ -856,6 +859,8 @@ impl SimWorker {
                 #[cfg(feature = "game_client")]
                 crash_breakup: Default::default(),
                 #[cfg(feature = "game_client")]
+                gunfire: Default::default(),
+                #[cfg(feature = "game_client")]
                 surfaces: Default::default(),
             })
     }
@@ -995,6 +1000,7 @@ impl super::CnCGameEngine {
                         &mut self.crash_breakup,
                         job.payload.crash_breakup,
                     ),
+                    gunfire: std::mem::replace(&mut self.gunfire, job.payload.gunfire),
                     surfaces: std::mem::replace(
                         &mut self.world_environment.surfaces,
                         job.payload.surfaces,

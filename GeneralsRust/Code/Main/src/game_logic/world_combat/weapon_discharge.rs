@@ -240,6 +240,14 @@ impl GameLogic {
         } else {
             bone.map_or(source_pos, |matrix| matrix.w_axis.truncate())
         };
+        if !capture.is_contact_weapon
+            && self.show_round(source, capture, bone.map(|matrix| matrix.w_axis.truncate()), target_pos)
+        {
+            return;
+        }
+        if !capture.is_contact_weapon {
+            self.note_muzzle(source, capture.weapon_slot as u8, where_pos);
+        }
         let matrix = bone.or_else(|| self.objects.get(&source).map(|o| o.get_transform_matrix()));
         let _ = self.spawn_receiving_weapon_fire_fx_with_effects(
             where_pos,

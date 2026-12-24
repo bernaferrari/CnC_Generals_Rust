@@ -281,6 +281,14 @@ impl RenderInterpolation {
         self.corrections.get(&InterpKey::Object(object_id)).copied()
     }
 
+    /// Simulation ticks shown on screen: motion solved for drawing follows
+    /// this clock, so pause, slow motion and dropped frames stay coherent.
+    pub(super) fn shown_tick(&self, logic_frame: u32) -> f64 {
+        let ahead = self.alpha.filter(|_| self.enabled && self.held.is_none())
+            .map_or(0., |alpha| (1. - alpha.clamp(0., 1.)) * self.span_ticks.max(1) as f32);
+        f64::from(logic_frame) - f64::from(ahead)
+    }
+
     /// A decal follows the draw module's render object, including any local
     /// offset. Its installed pose is the unblended logic pose, whereas mesh
     /// items have already been corrected in `apply_to_items`.

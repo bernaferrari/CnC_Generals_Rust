@@ -70,6 +70,11 @@ pub(super) fn actor_attitude(
     };
     let computed_local_lean = if enhanced && is_infantry && is_alive && obj.contained_by.is_none() {
         infantry_combat_lean(logic, obj)
+    } else if enhanced && is_infantry && !is_alive {
+        // The falling body only wants to know where the last blow came from.
+        obj.last_damage_source.and_then(|id| logic.host_object(id)).map_or([0.; 2], |source| {
+            impact_axes(source.get_position() - obj.get_position(), obj.get_orientation(), 0.1)
+        })
     } else {
         obj.presentation_collapse_lean()
     };
@@ -695,7 +700,7 @@ impl PresentationFrame {
                 local_player_id,
                 fow_shell_bypass,
             );
-            let facts = ObjectShroudFrame::new(manager.as_deref(), local_player_id);
+            let facts = ObjectShroudFrame::new(manager.as_deref(), local_player_id).keeping_fallen(enhanced);
             let visibility_active = facts.visibility_active();
             let mut objects = Vec::with_capacity(registered_len);
             for (serial, obj) in logic.host_objects().presentation_order() {

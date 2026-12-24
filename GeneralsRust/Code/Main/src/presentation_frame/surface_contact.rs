@@ -142,7 +142,7 @@ impl TravelHistory {
             use crate::game_logic::host_enum_table_residual::{aflame_model_bit, smoldering_model_bit};
             let team = super::live_draw_source::receiving_local_team(world, player);
             let shroud = world.world_services.shroud().lock().ok();
-            let visibility = ObjectShroudFrame::new(shroud.as_deref(), player);
+            let visibility = ObjectShroudFrame::new(shroud.as_deref(), player).keeping_fallen(world.motion_rules.enhanced());
             let shell = world.isInShellGame();
             let seen = |obj: &crate::game_logic::Object| {
                 let (visible, status) =

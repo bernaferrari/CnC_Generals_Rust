@@ -6,9 +6,22 @@ use std::collections::HashMap;
 #[derive(Default)]
 pub(in super::super) struct Volley {
     damage: HashMap<(u32, ObjectId), f32>,
+    /// Men already shooting at each enemy soldier.
+    crowd: HashMap<(u32, ObjectId), u32>,
 }
 
 impl Volley {
+    /// Count who is engaged before anyone new chooses.
+    pub(in super::super) fn note_engaged(&mut self, world: &GameLogic) {
+        for (_, unit) in world.objects.registered() {
+            if let (Some(owner), Some(target)) = (unit.owner_player_id, unit.target)
+                && unit.is_alive() && unit.is_kind_of(super::KindOf::Infantry)
+            {
+                *self.crowd.entry((owner, target)).or_default() += 1;
+            }
+        }
+    }
+
     pub(in super::super) fn commit(
         &mut self,
         world: &GameLogic,
@@ -24,6 +37,7 @@ impl Volley {
         let Some(victim) = world.host_object(target) else {
             return;
         };
+        *self.crowd.entry((owner, target)).or_default() += 1;
         let Some(slot) = unit.selected_weapon_slot() else {
             return;
         };
@@ -52,6 +66,13 @@ impl Volley {
                 .is_some_and(|&d| d >= victim.health.current)
         {
             return distance + 24.;
+        }
+        // Each rifle already on him makes the next man worth a few more steps.
+        if victim.is_kind_of(super::KindOf::Infantry) && unit.is_kind_of(super::KindOf::Infantry)
+            && let Some(owner) = unit.owner_player_id
+        {
+            let taken = self.crowd.get(&(owner, victim.id)).copied().unwrap_or(0);
+            return distance + 8. * taken.min(3) as f32;
         }
         distance
     }

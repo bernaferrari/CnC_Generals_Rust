@@ -4,12 +4,12 @@
 use crate::assets::models::{ModelSource, W3DMesh, W3DVertex};
 use serde_json::Value;
 pub(super) mod missile;
-mod rig;
-use rig::Rig;
+use super::soldier::kit::{Outfit, SHADES};
 use ww3d_core::w3d_format::W3dVertInfStruct;
 
-const DISTANT: &[u8] = include_bytes!("../../../../Tools/field_models/ranger-distant.glb");
-pub(super) const RANGER: &[u8] = include_bytes!("../../../../Tools/field_models/ranger.glb");
+/// Sample of the GLB profile that disk replacements follow.
+#[cfg(test)]
+const RANGER: &[u8] = include_bytes!("../../../../Tools/field_models/ranger.glb");
 
 fn word(b: &[u8], i: usize) -> Option<usize> {
     Some(u32::from_le_bytes(b.get(i..i + 4)?.try_into().ok()?) as usize)
@@ -74,39 +74,6 @@ fn vector(b: &[u8]) -> Option<[f32; 3]> {
 }
 
 fn load(bytes: &[u8], source: &W3DMesh, team: [f32; 4]) -> Option<(W3DMesh, Vec<u8>)> {
-    decode(bytes, source, team, Binding::Authored)
-}
-
-// Short skeletons animate the ankle directly under the thigh. Bind the
-// two upper rings of the trouser tube to the knee and the cuff to the
-// ankle, so the intervening triangles span the joints even in a fall.
-// The 6.84-unit bind length comes from the field model's hip and ankle.
-fn compact_shin(thigh: u16, foot: u16, mut p: [f32; 3]) -> (u16, [f32; 3]) {
-    if p[0] < -1.5 {
-        p[0] += 6.84;
-        (thigh, p)
-    } else {
-        (foot, p)
-    }
-}
-
-#[derive(Clone, Copy)]
-enum Binding<'a> {
-    Authored,
-    Ranger,
-    Adapted(&'a Rig),
-}
-
-fn decode(
-    bytes: &[u8],
-    source: &W3DMesh,
-    team: [f32; 4],
-    binding: Binding<'_>,
-) -> Option<(W3DMesh, Vec<u8>)> {
-    let rig = match binding {
-        Binding::Adapted(rig) => Some(rig),
-        _ => None,
-    };
     let scene = Scene::open(bytes)?;
     let joints = source.vertex_influences.as_ref()?;
     let mut mesh = W3DMesh::new(source.name.clone());
@@ -123,10 +90,6 @@ fn decode(
             pixels.extend(livery(team).to_le_bytes());
             continue;
         }
-        if let Some(c) = rig.and_then(|r| r.tint(color["name"].as_str()?)) {
-            pixels.extend(c);
-            continue;
-        }
         let rgb = color["pbrMetallicRoughness"]["baseColorFactor"].as_array()?;
         for channel in rgb.get(..3)? {
             pixels.push((channel.as_f64()?.clamp(0., 1.).powf(1. / 2.2) * 255.).round() as u8);
@@ -135,10 +98,7 @@ fn decode(
     }
     for node in scene.json["nodes"].as_array()? {
         let joint = u16::try_from(index(&node["extras"]["joint"])?).ok()?;
-        if rig.is_some() && joint == 14 {
-            continue;
-        }
-        if rig.is_none() && !joints.iter().any(|j| j.bone_idx == joint) {
+        if !joints.iter().any(|j| j.bone_idx == joint) {
             return None;
         }
         let part = scene.json["meshes"].get(index(&node["mesh"])?)?;
@@ -150,9 +110,7 @@ fn decode(
             let positions = scene.data(&p["attributes"]["POSITION"], "VEC3", 5126, 12)?;
             let normals = scene.data(&p["attributes"]["NORMAL"], "VEC3", 5126, 12)?;
             let triangles = scene.data(&p["indices"], "SCALAR", 5123, 2)?;
-            let material = colors[slot]["name"].as_str().unwrap_or_default();
-            let second = rig.is_some_and(|r| r.has_elbow(joint as usize)) && material == "fatigues";
-            for forearm in [false, true].into_iter().take(if second { 2 } else { 1 }) {
+            {
                 let base = mesh.vertices.len();
                 let count = positions.len() / 12;
                 if normals.len() != positions.len()
@@ -162,22 +120,14 @@ fn decode(
                     return None;
                 }
                 for (pos, n) in positions.chunks_exact(12).zip(normals.chunks_exact(12)) {
-                    let position = vector(pos)?;
-                    let (bone_idx, position) = match binding {
-                        Binding::Adapted(r) => r.part(joint as usize, material, position, forearm)?,
-                        Binding::Ranger if matches!(joint, 11 | 13) && material == "fatigues" => {
-                            compact_shin(joint - 1, joint, position)
-                        }
-                        _ => (joint, position),
-                    };
                     mesh.vertices.push(W3DVertex {
-                        position,
+                        position: vector(pos)?,
                         normal: vector(n)?,
                         uv: [(slot as f32 + 0.5) / colors.len() as f32, 0.5],
                         color: [1.; 4],
                     });
                     influences.push(W3dVertInfStruct {
-                        bone_idx,
+                        bone_idx: joint,
                         pad: [0; 6],
                     });
                 }
@@ -192,15 +142,6 @@ fn decode(
                 }
             }
         }
-    }
-    if let Some(r) = rig {
-        let steel = colors.iter().position(|m| m["name"] == "steel")?;
-        r.equipment(
-            source,
-            &mut mesh,
-            &mut influences,
-            [(steel as f32 + 0.5) / colors.len() as f32, 0.5],
-        )?;
     }
     mesh.vertex_influences = Some(influences);
     (!mesh.indices.is_empty()).then_some((mesh, pixels))
@@ -224,6 +165,8 @@ pub(in crate::graphics) struct Replacement {
     pub mesh: W3DMesh,
     pub distant: Option<Box<W3DMesh>>,
     pub palette: Option<Vec<u8>>,
+    /// Shades of the palette strip, top to bottom.
+    pub rows: u32,
 }
 
 impl Library {
@@ -234,9 +177,9 @@ impl Library {
         if self.originals_only { return None; }
         if super::wheel_motion::tire(&source.name)
             && let Some(mesh) = super::wheel_mesh::rounded(source, tree) {
-            return Some(Replacement { mesh, distant: None, palette: None });
+            return Some(Replacement { mesh, distant: None, palette: None, rows: 1 });
         }
-        let single = |(mesh, pixels)| Replacement { mesh, distant: None, palette: Some(pixels) };
+        let single = |(mesh, pixels)| Replacement { mesh, distant: None, palette: Some(pixels), rows: 1 };
         if source.vertex_influences.is_none() {
             return missile::build(source).map(single);
         }
@@ -244,18 +187,18 @@ impl Library {
         if let Some(data) = self.skins.get(&key) {
             return load(data, source, team).map(single);
         }
-        let rig;
-        let binding = if key == "AIRNGR_SKN.AIRNGR-SKN" {
-            Binding::Ranger
-        } else {
-            rig = Rig::fit(source, tree?)?;
-            Binding::Adapted(&rig)
-        };
-        let (mesh, pixels) = decode(RANGER, source, team, binding)?;
-        let distant = decode(DISTANT, source, team, binding)
-            .filter(|(lod, strip)| strip == &pixels && lod.indices.len() < mesh.indices.len())
-            .map(|(lod, _)| Box::new(lod));
-        Some(Replacement { mesh, distant, palette: Some(pixels) })
+        let (mesh, distant, pixels) = self.outfit(source)?.dress(source, livery(team).to_le_bytes())?;
+        Some(Replacement { mesh, distant: Some(Box::new(distant)), palette: Some(pixels), rows: SHADES as u32 })
+    }
+
+    /// The clothes of an infantry skin, unless a disk model replaces it.
+    pub(super) fn outfit(&self, source: &W3DMesh) -> Option<Outfit> {
+        source.vertex_influences.as_ref()?;
+        if !self.skins.is_empty()
+            && self.skins.contains_key(&format!("{}.{}", source.container_name, source.name).to_ascii_uppercase()) {
+            return None;
+        }
+        Outfit::of(&source.container_name)
     }
 
     pub(super) fn use_replacements(&self, enhanced: bool) -> bool {
@@ -319,30 +262,12 @@ fn ranger_requires_compatible_palette_and_complete_binary() {
     assert!(library.replacement(&source, [1.; 4], None).is_none());
     source.name = "AIRNGR-SKN".into();
     source.container_name = "AIRNGR_SKN".into();
-    let replacement = library.replacement(&source, [1.; 4], None).unwrap();
-    let far = replacement.distant.as_ref().expect("matching distant palette");
-    assert!(far.indices.len() * 4 < replacement.mesh.indices.len() * 3);
-    assert!(far.vertices.len() * 3 < replacement.mesh.vertices.len());
-    for bound in [&replacement.mesh, far] {
-        assert!(bound.indices.iter().all(|&i| (i as usize) < bound.vertices.len()));
-        let weights = bound.vertex_influences.as_ref().unwrap();
-        for thigh in [10, 12] {
-            let spans_ankle = bound.indices.chunks_exact(3).any(|tri| {
-                let touches = |joint| tri.iter().any(|&i| weights[i as usize].bone_idx == joint);
-                touches(thigh) && touches(thigh + 1)
-            });
-            assert!(spans_ankle, "missing knee-to-ankle triangles");
-        }
-    }
+    let near = library.replacement(&source, [1.; 4], None).unwrap();
+    assert!(near.distant.is_some());
+    let colors = near.palette.unwrap();
     let blue = library.replacement(&source, [0., 0., 1., 1.], None).unwrap().palette.unwrap();
-    assert_eq!(
-        colors
-            .chunks_exact(4)
-            .zip(blue.chunks_exact(4))
-            .filter(|(a, b)| a != b)
-            .count(),
-        1
-    );
+    let changed = colors.chunks_exact(4).zip(blue.chunks_exact(4)).filter(|(a, b)| a != b).count();
+    assert_eq!(changed, SHADES, "only the band carries the side's colour");
     library.skins.insert("AIRNGR_SKN.AIRNGR-SKN".into(), vec![]);
     assert!(library.replacement(&source, [1.; 4], None).is_none());
 }

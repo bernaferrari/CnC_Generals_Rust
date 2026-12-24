@@ -62,7 +62,7 @@ impl GameLogic {
         &mut self,
         slot: u8,
         mut shot: crate::game_logic::combat::PendingProjectile,
-        capture: Option<super::weapon_visual_capture::PendingWeaponVisualDispatchCapture>,
+        mut capture: Option<super::weapon_visual_capture::PendingWeaponVisualDispatchCapture>,
         explicit_rule: Option<std::sync::Arc<generals_sim::weapon::WeaponDefinition>>,
         ignore_ranges: bool,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -81,6 +81,7 @@ impl GameLogic {
         if !ignore_ranges && !self.fire_time_range_allows(slot, &shot, stream_rule.as_deref()) {
             return Ok(false);
         }
+        self.spread_round(stream_rule.as_deref(), &mut shot, capture.as_mut());
         if shot.stream_binding.is_none() {
             shot.stream_binding = stream_rule.as_ref().map(|rule| {
                 crate::game_logic::combat::ProjectileStreamBinding {
@@ -131,6 +132,12 @@ impl GameLogic {
                 context.launch_transform = source.projectile_launch_transform(
                     slot, fired_barrel, presentation_effects.pristine_bones,
                 );
+                if self.motion_rules.enhanced() && source.is_kind_of(KindOf::Infantry) && source.contained_by.is_none()
+                    && let Some(to) = shot.target_id.and_then(|id| self.objects.get(&id)).map(Object::get_position).or(shot.target_pos)
+                    && let Some(launch) = context.launch_transform.as_mut()
+                {
+                    launch.w_axis = source.tube_mouth(to).extend(1.);
+                }
                 context.source_velocity = source.movement.velocity;
                 context.launcher_bonus_mask = source.projectile_launch_bonus_mask();
             }

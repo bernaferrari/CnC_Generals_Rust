@@ -27,6 +27,36 @@ impl Object {
         max_turn
     }
 
+    /// How fast this body gets going and stops, per second squared. Authored
+    /// rates move forty tons from rest to full speed in one tick. Heavy
+    /// hulls take about a second, trucks less, and no two men step off alike.
+    pub(in crate::game_logic) fn heft(&self, rules: MotionRules) -> (f32, f32) {
+        let authored = (self.effective_acceleration(), self.braking);
+        if !rules.enhanced() || self.ultra_accurate || self.contained_by.is_some() {
+            return authored;
+        }
+        let size = (self.geometry_info().major_radius / 14.).clamp(0.7, 1.5);
+        let (start, stop) = match self.loco_appearance {
+            LocomotorAppearance::Treads => (0.75 * size, 0.38 * size),
+            LocomotorAppearance::WheelsFour => (0.6 * size, 0.4 * size),
+            LocomotorAppearance::Motorcycle => (0.5, 0.35),
+            LocomotorAppearance::LegsTwo => (0.22 + 0.28 * crate::game_logic::gunnery::noise(self.id.0, 31), 0.22),
+            _ => return authored,
+        };
+        let top = self.movement.max_speed;
+        (authored.0.min(top / start), authored.1.min(top / stop))
+    }
+
+    /// Share of the authored turn rate for a turn of `left` radians: a tracked
+    /// hull swings slower than its tracks could and settles onto its heading.
+    pub(in crate::game_logic) fn swing(&self, rules: MotionRules, left: f32) -> f32 {
+        let rate = self.effective_turn_rate();
+        if !rules.enhanced() || self.ultra_accurate || rate <= 0. || self.loco_appearance != LocomotorAppearance::Treads {
+            return 1.;
+        }
+        (2.5f32.min(rate).min((9. * left.abs()).max(0.6)) / rate).min(1.)
+    }
+
     /// C++ `Locomotor::setUltraAccurate` + `setPhysicsOptions`.
     pub fn set_ultra_accurate(&mut self, ultra: bool) {
         if self.ultra_accurate == ultra {

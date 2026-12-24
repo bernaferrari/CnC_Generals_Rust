@@ -13,6 +13,9 @@ pub use ground_memory::{CollapseDust, COLLAPSE_DUST_SECONDS, collapse_jets};
 #[path = "particle_crash_breakup.rs"]
 mod crash_breakup;
 pub use crash_breakup::{CrashBreakup, CRASH_BREAKUP_SECONDS};
+#[path = "particle_gunfire.rs"]
+mod gunfire;
+pub use gunfire::{GunRound, Motor};
 #[path = "particle_nuclear.rs"]
 mod nuclear;
 pub use nuclear::{CLOUD_TICKS, GroundBlast, NuclearBurst};
@@ -22,7 +25,7 @@ pub use slide_spray::{SlideSpray, SprayKind, slide_spray_puffs};
 use impact::Impact;
 #[path = "particle_burst.rs"]
 mod burst;
-pub use burst::{Burst, BurstKind};
+pub use burst::{Burst, BurstKind, Charge, ChargeKind, SmokingHull};
 
 // Authored systems have one source. Transport batches span independent
 // floors and bridge decks. These elevations stay on the CPU.
@@ -78,6 +81,16 @@ impl ParticleRenderFrame {
 
     pub fn has_bursts(&self) -> bool {
         self.gas.is_some() && !self.bursts.is_empty()
+    }
+
+    /// Size this frame's bursts by the weapons that caused them.
+    pub fn weigh_bursts(&mut self, charges: &[Charge]) {
+        burst::weigh(&mut self.bursts, charges);
+    }
+
+    /// Smoke from damaged machines joins the shared medium.
+    pub fn add_hull_smoke(&mut self, hulls: &[SmokingHull], tick: u32, lag: f32, wind: glam::Vec2) {
+        if let Some(gas) = self.gas.as_mut() { burst::hulls(gas, hulls, tick, lag, wind); }
     }
 
     pub(crate) fn with_bursts(mut self, bursts: &[Burst]) -> Self {
