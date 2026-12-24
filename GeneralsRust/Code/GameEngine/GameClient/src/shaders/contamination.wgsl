@@ -19,24 +19,6 @@ fn taint_drift(p: vec2f) -> vec2f {
     return p + 30. * vec2f(surface_noise(p * 0.035 + 5.1), surface_noise(p * 0.035 + 71.7));
 }
 
-// How far the nearest crack of a random tiling lies (x), and a seed that is
-// constant over each tile (y).
-fn taint_cracks(p: vec2f) -> vec2f {
-    let i = floor(p);
-    let f = p - i;
-    var near = vec2f(8.);
-    var seed = 0.;
-    for (var k = 0; k < 9; k++) {
-        let o = vec2f(f32(k % 3), f32(k / 3)) - 1.;
-        let h = taint_hash(i + o);
-        let r = o + 0.12 + 0.76 * h - f;
-        let d = dot(r, r);
-        if d < near.x { near = vec2f(d, near.x); seed = h.x; } else { near.y = min(near.y, d); }
-    }
-    let d = sqrt(near);
-    return vec2f(0.5 * (d.y - d.x), seed);
-}
-
 // `taint.x` is fallout, `taint.y` toxin, both 0..1.
 fn contaminate(base: vec3f, p: vec2f, taint: vec2f, footprint: f32) -> Contaminated {
     var out = Contaminated(base, vec3f(0.));
@@ -45,25 +27,14 @@ fn contaminate(base: vec3f, p: vec2f, taint: vec2f, footprint: f32) -> Contamina
     let fine = surface_noise(p * 0.83) * (1. - smoothstep(0.5, 1.6, footprint));
     let value = dot(base, vec3f(0.30, 0.56, 0.14));
     if taint.x > 0.004 {
-        let load = taint.x + (0.42 * broad + 0.26 * mid + 0.12 * fine) * smoothstep(0., 0.25, taint.x);
-        let crust = smoothstep(0.10, 0.52, load);
-        // Heat fused the grains into a dull, pale glass.
-        let glass = vec3f(0.50, 0.52, 0.41) * (0.30 + 0.78 * value) * (1. + 0.34 * fine + 0.22 * mid);
-        out.albedo = mix(base, glass, mix(0.55, 0.88, smoothstep(0.35, 0.9, load)) * crust);
-        if crust > 0.02 {
-            let warp = vec2f(mid, broad) * 0.42;
-            let crack = taint_cracks(p * 0.095 + warp + 0.05 * fine);
-            let width = 0.012 + 0.030 * smoothstep(0.4, 0.95, load) * (0.75 + mid);
-            let soft = 0.075 * footprint;
-            let line = (1. - smoothstep(width, width + 0.022 + soft, crack.x)) * width / (width + 0.4 * soft);
-            let halo = exp(-11. * crack.x);
-            out.albedo *= 1. - 0.45 * line * crust;
-            // Slow waves of light wander through the cracks.
-            let wave = sin(camera.time * 0.8 + 11. * broad + 6.3 * crack.y);
-            let breath = 0.60 + 0.28 * wave + 0.12 * sin(camera.time * 2.1 + 9. * mid);
-            let live = smoothstep(0.32, 0.88, load) * smoothstep(-0.20, 0.26, broad + 0.6 * mid);
-            out.glow = (vec3f(0.50, 0.66, 0.20) * line + vec3f(0.17, 0.26, 0.05) * halo) * live * breath;
-        }
+        // Fallout is fine ash. It settles soft and even over whatever was
+        // there and catches the light of the curtains standing on it.
+        let ash = smoothstep(0.03, 0.85, taint.x * (1. + 0.30 * broad));
+        let bed = vec3f(0.27, 0.26, 0.25) * (0.40 + 1.15 * value) * (1. + 0.22 * mid + 0.22 * fine);
+        out.albedo = mix(base, bed, 0.70 * ash);
+        let cool = mix(vec3f(0.03, 0.26, 0.15), vec3f(0.05, 0.20, 0.24), smoothstep(0.35, 0.97, taint.x));
+        let drift = surface_noise(p * 0.021 + vec2f(0.05, -0.04) * camera.time);
+        out.glow = cool * ash * (0.06 + 0.34 * smoothstep(-0.15, 0.5, drift));
     }
     if taint.y > 0.004 {
         // Liquid pools in the hollows of the noise and beads at its rim.

@@ -41,17 +41,17 @@ impl Taint {
             Self::Toxin => c([0.44, 0.64, 0.13], [0.70, 0.90, 0.40]),
             Self::Anthrax => c([0.16, 0.38, 0.50], [0.52, 0.78, 0.86]),
             Self::Gamma => c([0.38, 0.18, 0.48], [0.76, 0.52, 0.86]),
-            // Fallout is ash. The sickness is in its colour, not its glow.
-            Self::Radiation => c([0.50, 0.47, 0.33], [0.74, 0.71, 0.52]),
+            Self::Radiation => c([0.44, 0.54, 0.50], [0.66, 0.80, 0.76]),
         }
     }
+
 
     fn mote(self) -> Vec3 {
         match self {
             Self::Toxin => Vec3::new(0.75, 1., 0.18),
             Self::Anthrax => Vec3::new(0.25, 0.8, 1.),
             Self::Gamma => Vec3::new(0.85, 0.35, 1.),
-            Self::Radiation => Vec3::new(0.72, 1., 0.30),
+            Self::Radiation => Vec3::new(0.42, 1., 1.05),
         }
     }
 }
@@ -108,7 +108,8 @@ pub(super) fn add(
 ) {
     for field in fields {
         let strength = field.strength();
-        if strength < 0.03 { continue; }
+        // Fallout has settled. Its aurora stands on the ground, not in a bank.
+        if strength < 0.03 || field.taint == Taint::Radiation { continue; }
         let (dense, thin) = field.taint.colors();
         let center = field.at.with_z(pickup(field.at).0);
         let count = (5. + field.radius * 0.13).clamp(5., 17.) as usize;

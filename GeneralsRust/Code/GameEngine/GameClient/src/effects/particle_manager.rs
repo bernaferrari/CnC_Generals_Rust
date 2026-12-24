@@ -137,6 +137,8 @@ pub(crate) enum FieldShader {
     Auto,
     Classic,
     Trail,
+    /// A standing curtain of light over contaminated ground.
+    Aurora,
     VolumeGlow,
     Mist { motion: f32, density: f32 },
     Radiance { motion: f32, density: f32 },
@@ -169,7 +171,7 @@ pub(crate) enum FieldShader {
 
 impl FieldShader {
     pub(super) fn is_analytic(self) -> bool {
-        matches!(self, Self::Point { .. } | Self::Puff { .. } | Self::Beacon { .. })
+        matches!(self, Self::Aurora | Self::Point { .. } | Self::Puff { .. } | Self::Beacon { .. })
     }
 
     fn parse(value: &str) -> Result<Self, String> {

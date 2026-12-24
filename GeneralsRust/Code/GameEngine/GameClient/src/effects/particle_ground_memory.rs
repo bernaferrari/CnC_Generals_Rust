@@ -172,6 +172,7 @@ impl ParticleRenderFrame {
         {
             return;
         }
+        self.add_aurora(mirror.as_deref_mut(), cells, &visible);
         let mut film = Vec::new();
         let mut fragments = Vec::new();
         let mut foam = Vec::new();
@@ -340,49 +341,38 @@ impl ParticleRenderFrame {
                     });
                 }
             }
-            // Dust carries the fallout warning. Wet soil traps it. Combine
-            // soot, gas and entrained dust into one parcel per visible cell
-            // before the common wind, wall, washout and lighting passes.
-            let dry = if c.material == generals_sim::material::Material::Water {
-                0.
-            } else {
-                1. - c.saturation()
-            };
             let agitation = (c.pressure + c.wind.length() * 0.08 + c.gust.length() * 0.12).min(1.);
-            let fallout = (c.fallout - 0.1).max(0.).sqrt() * dry * (0.78 + 0.52 * agitation);
-            if c.smoke > 0.1 || c.gas > 0.08 || fallout > 0.06 {
-                let load = c.smoke + c.gas + fallout;
+            if c.smoke > 0.1 || c.gas > 0.08 {
+                let load = c.smoke + c.gas;
                 // Soot where something burned, otherwise the ground's own dust.
                 let burned = (3. * c.heat + 4. * c.spent + 2. * c.embers).min(1.);
                 let soil = Vec3::from(c.material.props().albedo) * 0.85;
                 let haze = soil.lerp(Vec3::new(0.22, 0.21, 0.20), burned);
-                let pigment = (haze * c.smoke
-                    + Vec3::new(0.54, 0.72, 0.19) * c.gas
-                    + Vec3::new(0.70, 0.69, 0.47) * fallout) / load;
+                let pigment = (haze * c.smoke + Vec3::new(0.54, 0.72, 0.19) * c.gas) / load;
                 let age = (self.uniforms.time * (0.21 + 0.06 * seed) + seed).rem_euclid(1.);
-                let dust = fallout.min(1.);
-                let lift = 6. + 6. * seed + 8. * agitation + 4. * c.heat.min(1.) + 3. * dust;
-                let envelope = 4. * age * (1. - age);
+                let lift = 6. + 6. * seed + 8. * agitation + 4. * c.heat.min(1.);
                 let mut parcel = mark(
-                    2. + lift * age, [21. + age * 13. + 12. * dust, 11. + lift * 0.7],
-                    pigment.to_array(), (0.61 * load + 0.10 * dust).min(1.1) * envelope, 1.,
+                    2. + lift * age, [21. + age * 13., 11. + lift * 0.7],
+                    pigment.to_array(), (0.61 * load).min(1.1) * 4. * age * (1. - age), 1.,
                 );
                 parcel.uv_rect[2] = age;
                 plume_at(c.height, parcel);
-                // A few suspended grains keep the warning legible over
-                // scorched dirt. Reuse the point pass and the air sweep.
-                if fallout > 0.12 && seed < 0.77 {
-                    let t = (self.uniforms.time * (0.32 + 0.13 * seed) + seed * 13.).rem_euclid(1.);
-                    let phase = seed * 35. + t * 4.;
-                    let (sin, cos) = phase.sin_cos();
-                    let fade = 4. * t * (1. - t);
-                    let size = 1.6 + 1.5 * seed;
-                    let mut grain = mark(
-                        1. + (lift + 3.) * fade, [size, size], [1.46, 1.61, 0.37],
-                        (1.5 * fallout).min(1.) * fade, 1.,
-                    );
-                    grain.position[0] += cos * 5.;
-                    grain.position[1] += sin * 4.;
+            }
+            // Charged grains let go of the ground and wink out as they climb.
+            let charged = if c.material == generals_sim::material::Material::Water { 0. } else { (c.fallout - 0.3).max(0.).sqrt() * (1. - c.saturation()) };
+            if charged > 0.1 {
+                let clock = self.uniforms.time * (0.12 + 0.07 * seed) + seed * 13.;
+                let (turn, t) = (clock.floor(), clock.rem_euclid(1.));
+                // A new place and a new moment each time round.
+                let place = (turn * 0.618 + seed * 7.).fract();
+                if place < 0.55 {
+                    let danger = ((c.fallout - 0.6) / 2.).clamp(0., 1.);
+                    let hue = Vec3::new(0.45, 1.6, 0.8).lerp(Vec3::new(0.75, 0.95, 2.0), danger);
+                    let size = 2.4 + 3. * place;
+                    let mut grain = mark(1. + (16. + 18. * danger) * t, [size, size], hue.to_array(), charged.min(1.) * 4. * t * (1. - t), 1.);
+                    let way = Vec2::from_angle(place * 40. + 2.2 * t) * (3. + 9. * place);
+                    grain.position[0] += way.x;
+                    grain.position[1] += way.y;
                     grain.uv_rect = [seed, 0.8, t, 1.];
                     motes.push(grain);
                     mote_floors.push(c.height);
@@ -911,33 +901,25 @@ mod tests {
     }
 
     #[test]
-    fn fallout_uses_one_airborne_mixture_and_settles_in_water() {
+    fn fallout_raises_sparks_but_no_smoke_and_settles_in_water() {
         use generals_sim::environment::landscape::Cell;
-        let prepare = |cell: Cell, time: f32, visible: bool| {
+        let draw = |cell: Cell, time: f32, visible: bool| {
             let mut f = frame(vec![]);
             f.uniforms.source_z_up = 1;
             f.uniforms.time = time;
             f.add_surface_transport(None, &[], &[], &[(Vec2::ZERO, cell)], |_| visible);
-            f.batches.into_iter().flat_map(|b| b.vertices).collect::<Vec<_>>()
+            f.batches
         };
-        let dust = Cell { fallout: 1., height: 3., ..Default::default() };
-        // Grains, then the plume. The ground shader draws the settled dust.
-        let dry = prepare(dust, 0., true);
-        assert_eq!(dry.len(), 2);
-        assert_eq!(dry, prepare(dust, 0., true));
-        assert!(prepare(dust, 0., false).is_empty());
-        assert!(dry.iter().all(|v| v.billboard == 1. && v.alpha > 0.));
-        let later = prepare(dust, 0.5, true);
-        assert_ne!(later[0].position, dry[0].position);
-        assert!(later[1].position[2] > dry[1].position[2]);
-        let mixed = prepare(Cell { gas: 0.7, smoke: 0.3, pressure: 1., ..dust }, 0., true);
-        assert_eq!(mixed.len(), 2);
-        assert!(mixed[1].position[2] > dry[1].position[2]);
-        assert_ne!(mixed[1].color, dry[1].color);
-        // Wet soil traps the dust. Only the puddle itself is left to draw.
-        let wet = prepare(Cell { water: 1., ..dust }, 0., true);
-        assert_eq!(wet.len(), 1);
-        assert_eq!(wet[0].billboard, 0.);
+        let count = |cell: Cell, kind: fn(&FieldShader) -> bool| (0..80)
+            .flat_map(|i| draw(cell, i as f32 * 0.5, true)).filter(|b| kind(&b.field)).count();
+        let dust = Cell { fallout: 2., height: 3., ..Default::default() };
+        assert!(count(dust, |f| matches!(f, FieldShader::Point { .. })) > 0);
+        assert!(count(dust, |f| *f == FieldShader::Aurora) > 0);
+        assert_eq!(count(dust, |f| matches!(f, FieldShader::Plume { .. })), 0);
+        assert!(count(Cell { gas: 0.7, ..dust }, |f| matches!(f, FieldShader::Plume { .. })) > 0);
+        assert!(draw(dust, 0., false).is_empty());
+        // Water traps it. Only the puddle itself is left to draw.
+        assert_eq!(count(Cell { water: 1., ..dust }, |f| *f == FieldShader::Aurora), 0);
     }
 
     #[test]
@@ -946,7 +928,7 @@ mod tests {
         use crate::effects::particle_manager::DeckHit;
         let mut f = frame(vec![]);
         f.uniforms.source_z_up = 1;
-        let bottom = Cell { fallout: 1., ..Default::default() };
+        let bottom = Cell { smoke: 1., ..Default::default() };
         f.add_surface_transport(None, &[], &[], &[
             (Vec2::ZERO, bottom), (Vec2::ZERO, Cell { height: 10., ..bottom }),
         ], |_| true);
