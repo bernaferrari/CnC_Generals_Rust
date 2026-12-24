@@ -290,7 +290,7 @@ impl TravelPass {
             .divert_flight(o, to, velocity)
             .unwrap_or_else(|| {
                 if world.sweeps_actor(o) {
-                    world.sweep_geometry_in_pass(o, to, velocity, world.flight_owner(o), Some(&mut self.walker_cells))
+                    world.sweep_geometry_in_pass(o, to, velocity, world.flight_owner(o), Some(&mut self.walker_cells), false)
                 } else {
                     TravelStep::free(to, velocity)
                 }
@@ -631,6 +631,15 @@ impl GameLogic {
         self.sweep_geometry(o, to, velocity, self.flight_owner(o))
     }
 
+    /// A crowd coming apart. Friends in it all give way in the same tick, so
+    /// they must not hold each other in place. Walls and enemies still do.
+    pub(super) fn sweep_shove(&self, o: &Object, to: Vec3) -> TravelStep {
+        if !self.sweeps_actor(o) {
+            return TravelStep::free(to, Vec3::ZERO);
+        }
+        self.sweep_geometry_in_pass(o, to, Vec3::ZERO, self.flight_owner(o), None, true)
+    }
+
     pub(super) fn sweep_geometry(
         &self,
         o: &Object,
@@ -638,7 +647,7 @@ impl GameLogic {
         velocity: Vec3,
         owner: Option<ObjectId>,
     ) -> TravelStep {
-        self.sweep_geometry_in_pass(o, to, velocity, owner, None)
+        self.sweep_geometry_in_pass(o, to, velocity, owner, None, false)
     }
 
     fn sweep_geometry_in_pass(
@@ -648,6 +657,7 @@ impl GameLogic {
         velocity: Vec3,
         owner: Option<ObjectId>,
         cells: Option<&mut WalkerCells>,
+        shoved: bool,
     ) -> TravelStep {
         let from = o.get_position();
         let travel = to - from;
@@ -732,6 +742,10 @@ impl GameLogic {
                 return;
             };
             if !bounds.may_touch(other) {
+                return;
+            }
+            if shoved && other.is_alive() && other.owner_player_id == o.owner_player_id
+                && GroundRole::active(other) == Some(GroundRole::Vehicle) {
                 return;
             }
             let wreck = ground.and_then(|_| super::contact_policy::wreck_response(o, other));
@@ -1177,6 +1191,27 @@ mod tests {
         assert_eq!(w.objects[&ObjectId(2)].get_position(), wall);
         let x = w.objects[&ObjectId(1)].get_position().x;
         assert!((x - 99.6).abs() < 0.001, "tank stopped at {x}");
+    }
+
+    #[test]
+    fn a_heap_of_friends_makes_room_and_then_rests() {
+        // Dropped almost on top of each other. The middle ones must get out too.
+        let rows: Vec<_> = (0..4).map(|i| (i + 1, 190. + 4. * i as f32, 0.)).collect();
+        let mut w = parked_tanks(&rows);
+        for id in 1..=4 { w.objects.get_mut(&ObjectId(id)).unwrap().owner_player_id = Some(1); }
+        let hull = |w: &GameLogic, id| Hull::of(&w.objects[&ObjectId(id)]);
+        for _ in 0..240 { w.update_owned_partition_with_effects(&mut Default::default()).unwrap(); }
+        for a in 1..=4u32 {
+            for b in a + 1..=4 {
+                let (p, q) = (hull(&w, a), hull(&w, b));
+                assert_eq!(p.separation(q, q.center - p.center), Vec3::ZERO, "{a} and {b} still overlap");
+            }
+        }
+        let rest: Vec<_> = (1..=4).map(|id| w.objects[&ObjectId(id)].get_position()).collect();
+        for _ in 0..30 { w.update_owned_partition_with_effects(&mut Default::default()).unwrap(); }
+        for (i, at) in rest.iter().enumerate() {
+            assert!(w.objects[&ObjectId(i as u32 + 1)].get_position().distance(*at) < 0.6, "still drifting");
+        }
     }
 
     #[test]

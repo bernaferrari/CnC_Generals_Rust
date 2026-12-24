@@ -16,7 +16,7 @@ pub(in crate::graphics) mod kit;
 mod fall;
 mod follow;
 use fall::Fall;
-use kit::{Hold, Outfit, JOINTS};
+use kit::{Hold, Outfit, Stance, JOINTS};
 
 const THIGH: f32 = 3.5;
 const SHIN: f32 = 3.42;
@@ -175,6 +175,7 @@ impl Soldiers {
             return None;
         }
         let id = key.0 .0;
+        let drive = &Drive { scale: drive.scale * outfit.figure.tall, ..*drive };
         let fresh = |b: &Body| b.generation != drive.generation || b.root.distance_squared(drive.root) > 3600.;
         let stranger = self.bodies.get(&key).is_none_or(fresh);
         if stranger {
@@ -182,7 +183,7 @@ impl Soldiers {
         }
         let body = self.bodies.get_mut(&key)?;
         body.unseen = 0;
-        body.advance(id, outfit.hold, drive, stranger);
+        body.advance(id, outfit, drive, stranger);
         // Render space swaps Y and Z on both sides of every matrix.
         let swap = Mat4::from_cols_array(&[1., 0., 0., 0., 0., 0., 1., 0., 0., 1., 0., 0., 0., 0., 0., 1.]);
         let back = world.inverse() * swap;
@@ -191,18 +192,18 @@ impl Soldiers {
         }
         // Small differences in build keep a squad from looking stamped.
         let build = drive.scale * (1.06 + 0.08 * noise(id, 1));
-        let girth = drive.scale * (1.08 + 0.1 * noise(id, 2));
+        let girth = drive.scale * (1.08 + 0.1 * noise(id, 2)) * outfit.figure.wide;
         let matrix = |i: usize, size: Vec3| {
             let (p, r) = body.frames[i];
             let basis = r * Mat3::from_diagonal(size);
             back * Mat4::from_mat3_translation(basis, p) * swap
         };
         let mut palette = Vec::with_capacity(outfit.slots());
-        let gun = if matches!(outfit.hold, Hold::Shoulder | Hold::Heavy) { 0.8 } else { 0.78 };
+        let gun = if matches!(outfit.hold, Hold::Shoulder | Hold::Heavy) { 0.88 } else { 0.85 } * outfit.figure.gun;
         for i in 0..JOINTS {
             let size = match i {
                 15 => Vec3::splat(gun * drive.scale),
-                2 => Vec3::splat(build),
+                2 => Vec3::splat(build * 1.12 * outfit.figure.head),
                 0 => Vec3::new(girth, girth, build),
                 _ => Vec3::new(build, girth, girth),
             };
@@ -269,13 +270,14 @@ impl Body {
         }
     }
 
-    fn advance(&mut self, id: u32, hold: Hold, drive: &Drive<'_>, stranger: bool) {
+    fn advance(&mut self, id: u32, outfit: &Outfit, drive: &Drive<'_>, stranger: bool) {
+        let hold = outfit.hold;
         let dt = ((drive.tick - self.tick) / 30.).clamp(0., 0.4) as f32;
         self.tick = drive.tick;
         if drive.dead {
             if self.fall.is_none() {
                 // Someone first seen dead still needs a body to fall with.
-                self.stand(id, hold, drive);
+                self.stand(id, outfit, drive);
                 let shove = Quat::from_rotation_z(self.yaw) * Vec3::new(-drive.shove[0], -drive.shove[1], 0.);
                 self.fall = Some(Box::new(Fall::new(&self.frames, drive, self.travel * self.speed, shove, id, hold)));
             }
@@ -290,7 +292,7 @@ impl Body {
         }
         self.fall = None;
         self.sense(id, dt, hold, drive);
-        self.stand(id, hold, drive);
+        self.stand(id, outfit, drive);
     }
 
     /// Turn what the game reports into smooth intentions.
@@ -384,7 +386,8 @@ impl Body {
     }
 
     /// Compose the pose from the current intentions.
-    fn stand(&mut self, id: u32, hold: Hold, drive: &Drive<'_>) {
+    fn stand(&mut self, id: u32, outfit: &Outfit, drive: &Drive<'_>) {
+        let (hold, stance) = (outfit.hold, outfit.stance);
         let t = self.clock;
         let w = self.walk;
         let run = ease((self.speed - 7.) / 9.);
@@ -401,13 +404,23 @@ impl Body {
         let bounce = (2. * TAU * (self.phase - duty * 0.5)).cos() * mix(0.16, -0.3, run) * w;
         let weight = slow(0.37, 8) * (1. - w) * (1. - low) * (1. - aim);
         let mut hips = Vec3::new(0., weight * 0.28, mix(7.36, mix(7.2, 6.9, run), w) - aim * 0.18 * (1. - w) + bounce);
+        // His own way of standing gives way to any real work.
+        let calm = (1. - aim) * (1. - act) * (1. - low) * (1. - flat) * f32::from(!drive.panic && !drive.loaded);
+        let (dip, stoop) = match stance {
+            Stance::Stalk => (1.5, 0.42),
+            Stance::Hunch => (0.45, 0.34),
+            Stance::Type => (0.1, 0.16),
+            Stance::Swagger | Stance::Attention => (0., -0.07),
+            Stance::Easy => (0., 0.),
+        };
+        hips.z -= dip * calm;
         hips = hips.lerp(Vec3::new(-0.75, -0.05, 3.3), low);
         hips = hips.lerp(Vec3::new(-2.6, 0., 1.15), flat);
         // Stand side on behind a rifle. A tube or a minigun faces forward.
         let blade = match hold { Hold::Rifle => 0.62, Hold::Pistol => 0.15, _ => 0.32 } * aim;
         let twist = self.aim_yaw * aim;
         let hip_yaw = -0.17 * beat * w + mix(1., 0.35, w) * (twist * 0.35 - blade * 0.55);
-        let lean = mix(0.02 + 0.05 * weary, mix(0.07, 0.24, run) + 0.05 * weary, w) + aim * 0.09 + low * 0.16 + self.sway.x;
+        let lean = mix(0.02 + 0.05 * weary, mix(0.07, 0.24, run) + 0.05 * weary, w) + aim * 0.09 + low * 0.16 + self.sway.x + stoop * calm;
         let bank = (self.turn * self.speed * 0.0035).clamp(-0.22, 0.22) + weight * 0.035;
         let mut pelvis = Quat::from_rotation_z(hip_yaw) * Quat::from_rotation_y(lean * 0.45) * Quat::from_rotation_x(bank * 0.6 + 0.05 * beat * w);
         let breath = (t * mix(1.5, 3.2, w)).sin();
@@ -444,6 +457,13 @@ impl Body {
             Hold::Tool | Hold::Empty => (Vec3::new(1., -1.8, -3.3), Vec3::new(0.4, 0., -1.), Vec3::new(2.2, -1.2, 0.6)),
             Hold::Rifle => (Vec3::new(1.35, -0.85, -2.05), rest, Vec3::new(2.45, -0.92, 0.18)),
         };
+        let parade = calm * (1. - w);
+        let (rest_at, rest_dir) = match (stance, hold) {
+            (Stance::Swagger, Hold::Rifle) => (rest_at.lerp(Vec3::new(1.15, -1.45, -1.1), parade), rest_dir.lerp(Vec3::new(-0.62, 0.05, 0.8), parade)),
+            // Holstered.
+            (Stance::Attention | Stance::Swagger | Stance::Stalk, Hold::Pistol) => (Vec3::new(0.1, -1.6, -3.1), Vec3::new(0.15, 0., -1.)),
+            _ => (rest_at, rest_dir),
+        };
         // The stock follows the aim itself, so the barrel never leaves the target.
         let square = Quat::from_rotation_z(self.aim_yaw + if hold == Hold::Rifle { -0.1 } else { 0. }) * Quat::from_rotation_y(-self.aim_pitch);
         let held = yoke + torso * (rest_at + bob);
@@ -467,6 +487,17 @@ impl Body {
         };
         if hold == Hold::Pistol {
             hands[0] = hang(1.).lerp(hands[0], aim);
+            if stance != Stance::Easy { hands[1] = hang(-1.).lerp(hands[1], aim); }
+        }
+        let at = |x: f32, y: f32, z: f32| yoke + torso * Vec3::new(x, y, z);
+        match stance {
+            Stance::Attention => for (hand, s) in hands.iter_mut().zip([1., -1.]) { *hand = hand.lerp(at(-1.25, s * 0.3, -3.1), parade); },
+            Stance::Type => for (i, s) in [1., -1.].into_iter().enumerate() {
+                hands[i] = hands[i].lerp(at(2.1, s * 0.6, -1.75 + 0.12 * (t * 13. + s * 2.).sin()), calm);
+            },
+            Stance::Swagger => hands[0] = hands[0].lerp(at(0.15, 2.0, -3.0), parade),
+            Stance::Hunch if !two => for (hand, s) in hands.iter_mut().zip([1., -1.]) { *hand = hand.lerp(at(1.5, s * 0.9, -1.9), 0.7 * parade); },
+            _ => {}
         }
         if !two && aim > 0.01 {
             // Rocks, charges and bare fists: wind up and throw from the shoulder.

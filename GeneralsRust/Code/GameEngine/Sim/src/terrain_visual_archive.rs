@@ -71,6 +71,7 @@ pub fn prepare_terrain_visual_archive(
         let f = tree.foliage;
         !(0. ..=2.).contains(&f.heat)
             || !(0. ..=1.).contains(&f.charred)
+            || !(0. ..=1.).contains(&f.ash)
             || [f.scorch_from, f.stripped]
                 .iter()
                 .any(|v| !v.is_finite() || v.length_squared() > 1.00001)
@@ -138,6 +139,7 @@ mod tests {
                 scorch_from: glam::Vec2::X,
                 stripped: -glam::Vec2::Y * 0.65,
                 burning: true,
+                ash: 0.4,
             },
         };
         let marks = [ScorchMark {

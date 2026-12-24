@@ -200,7 +200,8 @@ impl SpriteStackRenderer {
         if self.gpu.has_strip(&key) {
             return self.queue_strip(&key, item, world, false);
         }
-        let skinned = mesh.vertex_influences.is_some();
+        let skinned = mesh.vertex_influences.is_some()
+            || (item.field_skin && super::render_pipeline::soldier::kit::is_body(mesh));
         if skinned && pose.is_none() {
             return false;
         }

@@ -95,6 +95,7 @@ pub(crate) const CHARGE_TICKS: u32 = 240;
 pub(crate) struct Flown {
     pub id: u32,
     pub size: f32,
+    pub kind: Option<super::rocket::Rocket>,
     pub points: Vec<(Vec3, u32)>,
 }
 
@@ -130,7 +131,7 @@ fn fires_bullets(rule: &WeaponDefinition) -> bool {
 /// The renderer poses its rifles to match; a test holds the two together.
 pub(crate) fn stance(id: u32, heavy: bool, prone: bool) -> [f32; 3] {
     if prone { [10.4, 2.5, 1.2] }
-        else if heavy { [8.5, 8.3, 1.2] }
+        else if heavy { [8.7, 9.6, 1.45] }
         else if kneels(id) { [9.7, 7., 1.6] }
         else { [10., 11., 1.3] }
 }
@@ -240,7 +241,7 @@ impl GameLogic {
                     wake.points.push((at_nozzle, now));
                 }
             } else if self.wakes.len() < MOST_WAKES {
-                self.wakes.push(Flown { id, size, points: vec![(at_nozzle, now)] });
+                self.wakes.push(Flown { id, size, kind: super::rocket::Rocket::of(&p.projectile_object_name), points: vec![(at_nozzle, now)] });
             }
         }
     }
@@ -275,7 +276,7 @@ impl GameLogic {
         if let Some(wake) = self.wakes.iter_mut().find(|w| w.id == id) {
             wake.points.push((at, now));
         } else if self.wakes.len() < MOST_WAKES {
-            self.wakes.push(Flown { id, size, points: vec![(at, now)] });
+            self.wakes.push(Flown { id, size, kind: Some(super::rocket::Rocket::Maverick), points: vec![(at, now)] });
         }
     }
 

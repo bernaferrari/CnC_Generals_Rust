@@ -6,6 +6,9 @@ use super::contact_policy::{GroundRole, collidable, pair_allowed, separate_traff
 use super::movement_support::valid_movement_terrain_at;
 use generals_sim::pathfinding::PathfindLayerEnum;
 
+/// World units per tick that crowded friends drift apart.
+const ELBOW: f32 = 0.3;
+
 #[derive(Default)]
 pub(super) struct WorldContacts {
     changes: std::collections::BTreeMap<u32, Correction>,
@@ -305,6 +308,14 @@ impl WorldContacts {
                 };
                 let push = shape.attachment_push(peer);
                 if push == Vec3::ZERO {
+                    // Friends ease apart, parked or jammed, until each has
+                    // room to turn. Never pushes harder than a slow crawl.
+                    if yields && a.owner_player_id == b.owner_player_id && a.owner_player_id.is_some() {
+                        let ease = shape.elbow_push(peer).clamp_length_max(ELBOW);
+                        let share = generals_sim::material::mobile_yield_share(a.physics_get_mass(), b.physics_get_mass());
+                        self.add(a, -ease * share, 0.8);
+                        self.add(b, ease * (1. - share), 0.8);
+                    }
                     return;
                 }
                 if yields {
@@ -456,7 +467,11 @@ impl GameLogic {
     // Publish the real pose so the partition, model, and shadow move together.
     fn correction_endpoint(&self, o: &Object, correction: Vec3, flying: bool) -> Vec3 {
         let p = o.get_position();
-        let end = self.sweep_travel(o, p + correction, Vec3::ZERO).end;
+        let end = if GroundRole::of(o) == Some(GroundRole::Vehicle) {
+            self.sweep_shove(o, p + correction)
+        } else {
+            self.sweep_travel(o, p + correction, Vec3::ZERO)
+        }.end;
         if !flying && o.pathfind_layer == PathfindLayerEnum::Ground as u8 {
             let grid = &self.pathfinding_system.grid;
             if let Some((stop, _)) = grid.ground_contact(o, p, end, true) {

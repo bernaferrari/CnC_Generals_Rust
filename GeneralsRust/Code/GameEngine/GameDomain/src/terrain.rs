@@ -40,6 +40,10 @@ pub struct FoliageHeat {
     /// Direction and severity of the deepest mechanical break.
     pub stripped: glam::Vec2,
     pub burning: bool,
+    /// Zero for wood. Past that the tree is ash: it stands at first, then
+    /// blows away until one. Ash is lost downwind of `scorch_from`.
+    #[serde(default)]
+    pub ash: f32,
 }
 
 /// Snapshot record order used by C++ `W3DTreeBuffer::xfer`.

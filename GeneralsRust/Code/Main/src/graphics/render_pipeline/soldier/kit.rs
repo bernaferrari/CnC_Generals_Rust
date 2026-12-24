@@ -23,8 +23,35 @@ pub(in crate::graphics) enum Hold {
     Empty,
 }
 
+/// How a man carries himself when nobody shoots at him.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::graphics) enum Stance {
+    Easy,
+    /// Rifle on the shoulder, fist on the hip.
+    Swagger,
+    /// Straight, hands behind the back.
+    Attention,
+    /// Bent under a load or a secret.
+    Hunch,
+    /// Low, wherever he goes.
+    Stalk,
+    /// Both hands on a keyboard.
+    Type,
+}
+
+/// Proportions. At fifty pixels a man is known by his outline.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Figure {
+    pub tall: f32,
+    pub wide: f32,
+    pub head: f32,
+    pub gun: f32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::graphics) struct Outfit {
+    pub(super) figure: Figure,
+    pub(super) stance: Stance,
     /// Heads share the mesh. Each man shows one, picked by his identity.
     pub heads: &'static [&'static str],
     gear: &'static [&'static str],
@@ -52,6 +79,8 @@ struct Dye {
     pack: Rgb,
     skin: Rgb,
     glass: Rgb,
+    /// Second colour of a checkered scarf.
+    check: Rgb,
 }
 
 type Rgb = [u8; 3];
@@ -64,30 +93,66 @@ const LENS: Rgb = [44, 78, 96];
 /// The plain uniform of each side. Every trade starts from one and departs from it.
 const USA: Dye = Dye {
     cloth: [156, 144, 108], legs: [146, 134, 100], arms: [156, 144, 108], cloth2: [136, 126, 92], armor: [104, 114, 84], web: [162, 144, 102],
-    glove: [70, 68, 60], head: [142, 146, 106], scarf: [184, 170, 132], pack: [122, 116, 82], skin: FAIR, glass: LENS,
+    glove: [70, 68, 60], head: [142, 146, 106], scarf: [184, 170, 132], pack: [122, 116, 82], skin: FAIR, glass: LENS, check: [38, 38, 42],
 };
 const CHINA: Dye = Dye {
     cloth: [122, 146, 84], legs: [108, 130, 76], arms: [122, 146, 84], cloth2: [104, 124, 72], armor: [82, 100, 62], web: [160, 138, 88],
-    glove: [58, 56, 48], head: [112, 134, 74], scarf: [150, 150, 100], pack: [106, 114, 72], skin: EAST, glass: LENS,
+    glove: [58, 56, 48], head: [112, 134, 74], scarf: [150, 150, 100], pack: [106, 114, 72], skin: EAST, glass: LENS, check: [38, 38, 42],
 };
 const GLA: Dye = Dye {
     cloth: [172, 142, 104], legs: [104, 98, 92], arms: [172, 142, 104], cloth2: [96, 102, 114], armor: [134, 104, 72], web: [112, 84, 56],
-    glove: TAN, head: [136, 116, 86], scarf: [196, 178, 140], pack: [138, 106, 70], skin: TAN, glass: LENS,
+    glove: TAN, head: [136, 116, 86], scarf: [196, 178, 140], pack: [138, 106, 70], skin: TAN, glass: LENS, check: [38, 38, 42],
 };
 
+/// Whether a source mesh is a man's body, to be replaced by ours. The secret
+/// police shipped as an unrigged statue in six rigid pieces; the largest one
+/// stands for him and the rest are dropped with every other retail prop.
+pub(in crate::graphics) fn is_body(mesh: &W3DMesh) -> bool {
+    mesh.vertex_influences.is_some()
+        || (mesh.container_name.eq_ignore_ascii_case("NIHACKER") && mesh.name.eq_ignore_ascii_case("HACKER"))
+}
+
 impl Outfit {
+    /// Height, girth, head and weapon against the common man, and his bearing.
+    fn figure(name: &str) -> ((f32, f32, f32, f32), Stance) {
+        use Stance::*;
+        let has = |keys: &[&str]| keys.iter().any(|k| name.starts_with(k));
+        if has(&["AIHERO"]) { ((1.07, 1.3, 1.04, 1.2), Swagger) }
+        else if has(&["NICNSCI"]) { ((1.17, 1.38, 1.02, 1.22), Easy) }
+        else if has(&["NIMSST"]) { ((0.98, 1.24, 1.12, 1.12), Easy) }
+        else if has(&["NITHNT"]) { ((1.03, 1.14, 1.02, 1.12), Easy) }
+        else if has(&["AIPFDR"]) { ((1., 1.1, 1.1, 1.2), Stalk) }
+        else if has(&["UIHERO"]) { ((1.06, 0.92, 1.04, 1.25), Easy) }
+        else if has(&["AITECH"]) { ((1.02, 1.28, 1.14, 1.), Easy) }
+        else if has(&["NIHERO"]) { ((1.02, 0.82, 0.98, 1.), Easy) }
+        else if has(&["AIOFCR", "NIOFCR", "AISSRV"]) { ((1.06, 1.06, 1.06, 1.), Attention) }
+        else if has(&["NIHACKER"]) { ((1.06, 1.02, 1.12, 1.15), Attention) }
+        else if has(&["NIHCKR", "NIHACK"]) { ((0.96, 0.94, 1.12, 1.), Type) }
+        else if has(&["NIAMB"]) { ((0.94, 1.38, 1.02, 1.), Attention) }
+        else if has(&["UIWRKR"]) { ((0.94, 0.94, 1.04, 1.1), Hunch) }
+        else if has(&["UITRST"]) { ((0.98, 1.16, 1., 1.), Hunch) }
+        else if has(&["UISABOT"]) { ((0.98, 0.95, 1.02, 1.1), Stalk) }
+        else if has(&["UIHJCK"]) { ((1.02, 1.1, 1.04, 1.2), Swagger) }
+        else if has(&["UITUNF"]) { ((1.02, 0.96, 1.1, 1.2), Easy) }
+        else if has(&["UISMSD"]) { ((1.02, 1.16, 1.02, 1.08), Easy) }
+        else if has(&["CI"]) { ((0.97, 0.95, 1., 1.), Easy) }
+        else { ((1., 1., 1.04, 1.06), Easy) }
+    }
+
     /// None for animals and anything that is not a man on foot.
     pub(in crate::graphics) fn of(container: &str) -> Option<Self> {
         use Hold::*;
         let name = container.to_ascii_uppercase();
         let has = |keys: &[&str]| keys.iter().any(|k| name.starts_with(k));
-        let make = |heads, gear, weapon, hold, dye| Self { heads, gear, weapon, load: None, hold, dye };
+        let ((tall, wide, head, gun), stance) = Self::figure(&name);
+        let figure = Figure { tall, wide, head, gun };
+        let make = |heads, gear, weapon, hold, dye| Self { figure, stance, heads, gear, weapon, load: None, hold, dye };
         // ---- America: clean kit, hard edges, tan and olive.
         Some(if has(&["AIRNGR"]) {
             make(&["helmet"], &["vest", "pack"], "carbine", Rifle, USA)
         } else if has(&["NITHNT"]) {
             make(&["headset"], &["vest", "rockets"], "javelin", Shoulder, Dye {
-                cloth: [118, 128, 92], arms: [118, 128, 92], legs: [152, 138, 104], armor: [150, 134, 98], head: [118, 128, 92], ..USA })
+                cloth: [74, 92, 70], arms: [74, 92, 70], legs: [82, 98, 74], armor: [58, 72, 58], head: [62, 78, 60], web: [120, 116, 88], ..USA })
         } else if has(&["AIPFDR"]) {
             make(&["leaves"], &["ghillie"], "sniper", Rifle, Dye {
                 cloth: [84, 98, 62], legs: [92, 100, 66], arms: [84, 98, 62], head: [88, 110, 58], scarf: [146, 150, 86], pack: [112, 98, 62], ..USA })
@@ -97,7 +162,7 @@ impl Outfit {
                 cloth: [50, 52, 54], arms: FAIR, legs: [98, 108, 78], web: [84, 68, 50], ..USA })
         } else if has(&["AIRPLT"]) {
             make(&["flight"], &["harness"], "pistol", Pistol, Dye {
-                cloth: [96, 116, 86], arms: [96, 116, 86], legs: [96, 116, 86], head: [226, 226, 218], web: [206, 112, 44], glass: [34, 38, 46], ..USA })
+                cloth: [226, 112, 40], arms: [226, 112, 40], legs: [226, 112, 40], head: [240, 240, 234], web: [70, 74, 66], glass: [34, 38, 46], ..USA })
         } else if has(&["AITECH"]) {
             let suit = [228, 190, 58];
             make(&["hazmat"], &["tanks"], "pistol", Empty, Dye {
@@ -106,54 +171,57 @@ impl Outfit {
             make(&["shades"], &["suit"], "pistol", Pistol, Dye {
                 cloth: [40, 42, 50], arms: [40, 42, 50], legs: [36, 38, 46], cloth2: [44, 46, 55], scarf: [232, 230, 224], glove: FAIR, ..USA })
         } else if has(&["AICIA", "NIAGNT"]) {
-            make(&["shades"], &["coat"], "pistol", Pistol, Dye {
-                cloth: [184, 158, 116], arms: [184, 158, 116], legs: [60, 60, 66], cloth2: [184, 158, 116], scarf: [166, 140, 100], web: [116, 86, 58], glove: FAIR, ..USA })
+            make(&["shades"], &["coat", "satchel"], "pistol", Pistol, Dye {
+                cloth: [214, 188, 142], arms: [214, 188, 142], legs: [60, 60, 66], cloth2: [214, 188, 142], scarf: [166, 140, 100], web: [116, 86, 58], glove: FAIR, ..USA })
         } else if has(&["AIOFCR"]) {
-            make(&["peaked"], &["suit", "harness"], "pistol", Pistol, Dye {
-                cloth: [128, 124, 92], cloth2: [128, 124, 92], legs: [168, 154, 118], scarf: [206, 196, 160], head: [120, 118, 86], glove: FAIR, ..USA })
+            make(&["peaked"], &["suit", "banner"], "pistol", Pistol, Dye {
+                cloth: [92, 96, 70], arms: [92, 96, 70], cloth2: [92, 96, 70], legs: [196, 180, 140], scarf: [226, 218, 186], head: [84, 88, 64], glove: FAIR, ..USA })
         } else if has(&["CIUNSL"]) {
             make(&["helmet"], &["vest"], "carbine", Rifle, Dye {
                 head: [92, 156, 214], armor: [92, 146, 200], cloth: [186, 178, 152], arms: [186, 178, 152], legs: [164, 156, 130], ..USA })
         // ---- China: heavy, padded, moss green and brass.
         } else if has(&["NIMSST"]) {
             make(&["ushanka"], &["rig", "rockets"], "launcher", Shoulder, Dye {
-                cloth: [112, 104, 74], arms: [112, 104, 74], head: [104, 80, 58], scarf: [150, 118, 84], ..CHINA })
+                cloth: [128, 84, 54], arms: [128, 84, 54], legs: [96, 78, 56], head: [92, 62, 44], scarf: [196, 158, 108], armor: [166, 46, 36], ..CHINA })
         } else if has(&["NICNSCI"]) {
             make(&["welder"], &["vest", "drum"], "minigun", Heavy, Dye {
-                cloth: [84, 100, 66], arms: [84, 100, 66], armor: [98, 104, 96], head: [82, 92, 74], glass: [232, 168, 62], ..CHINA })
+                cloth: [66, 76, 66], arms: [66, 76, 66], legs: [60, 70, 58], armor: [122, 130, 130], head: [96, 104, 104], glass: [232, 168, 62], ..CHINA })
         } else if has(&["NIHACKER"]) {
-            make(&["peaked"], &["suit"], "pistol", Pistol, Dye {
-                cloth: [52, 62, 58], arms: [44, 52, 50], legs: [40, 46, 46], cloth2: [44, 52, 50], head: [44, 52, 50], scarf: [130, 36, 36], ..CHINA })
+            // Long black leather and a red armband.
+            make(&["peaked"], &["coat", "armband"], "pistol", Pistol, Dye {
+                cloth: [40, 42, 46], arms: [40, 42, 46], legs: [36, 38, 42], cloth2: [46, 47, 52], head: [46, 47, 52], scarf: [204, 38, 34], web: [92, 62, 42], ..CHINA })
         } else if has(&["NIOFCR"]) {
-            make(&["peaked"], &["coat"], "pistol", Pistol, Dye {
-                cloth2: [116, 134, 80], head: [106, 124, 72], scarf: [178, 44, 38], legs: [84, 98, 62], ..CHINA })
+            make(&["peaked"], &["mantle", "banner"], "pistol", Pistol, Dye {
+                cloth: [150, 164, 104], arms: [150, 164, 104], cloth2: [96, 116, 66], head: [96, 116, 66], scarf: [198, 44, 38], legs: [84, 98, 62], ..CHINA })
         } else if has(&["NICNSC"]) {
-            make(&["round"], &["rig", "pack"], "ak", Rifle, CHINA)
+            make(&["round"], &["rig", "bedroll"], "ak", Rifle, Dye { scarf: [186, 164, 110], ..CHINA })
         } else if has(&["NIHERO"]) {
             // Black silk and a red sash.
-            make(&["tail"], &["sash"], "pistol", Empty, Dye {
-                cloth: [44, 42, 50], arms: [44, 42, 50], legs: [38, 36, 44], scarf: [196, 40, 50], glove: EAST, web: [60, 48, 46], ..CHINA })
+            make(&["tail"], &["sash", "streamer"], "pistol", Empty, Dye {
+                cloth: [44, 42, 50], arms: [44, 42, 50], legs: [38, 36, 44], scarf: [220, 34, 48], glove: EAST, web: [60, 48, 46], ..CHINA })
         } else if has(&["NIHCKR", "NIHACK"]) {
-            make(&["headset", "shades"], &["terminal"], "pistol", Empty, Dye {
-                cloth: [70, 84, 104], arms: [70, 84, 104], legs: [120, 108, 82], head: [178, 60, 46], pack: [64, 66, 70], glove: EAST, glass: [96, 232, 214], ..CHINA })
+            make(&["headset", "shades"], &["terminal", "dish"], "pistol", Empty, Dye {
+                cloth: [50, 148, 152], arms: [50, 148, 152], legs: [70, 74, 88], armor: [228, 230, 226], head: [240, 178, 52], pack: [64, 66, 70], glove: EAST, glass: [96, 232, 214], ..CHINA })
         } else if has(&["NIAMB"]) {
             make(&["bare"], &["suit"], "pistol", Empty, Dye {
-                cloth: [74, 66, 62], arms: [74, 66, 62], legs: [66, 58, 56], cloth2: [74, 66, 62], scarf: [232, 230, 224], glove: EAST, ..CHINA })
+                cloth: [96, 70, 92], arms: [96, 70, 92], legs: [74, 56, 74], cloth2: [96, 70, 92], scarf: [232, 230, 224], glove: EAST, ..CHINA })
         // ---- GLA: whatever was at hand.
         } else if has(&["UIHERO"]) {
             make(&["hood"], &["cape"], "sniper", Rifle, Dye {
-                cloth: [118, 96, 74], arms: [118, 96, 74], legs: [86, 74, 64], head: [186, 160, 118], scarf: [186, 160, 118], ..GLA })
+                cloth: [70, 52, 52], arms: [70, 52, 52], legs: [60, 50, 50], head: [120, 34, 38], scarf: [120, 34, 38], ..GLA })
         } else if has(&["UITUNF"]) && !name.contains("TOX") {
-            make(&["turban"], &["rig", "rockets"], "rpg", Shoulder, Dye {
-                cloth: [150, 78, 56], arms: [150, 78, 56], legs: [150, 128, 96], scarf: [214, 198, 164], armor: [96, 104, 70], ..GLA })
+            // Red checks, a long shirt and a frame full of rounds.
+            make(&["draped", "keffiyeh"], &["robe", "rockets", "bandolier"], "rpg", Shoulder, Dye {
+                cloth: [188, 160, 112], arms: [188, 160, 112], legs: [150, 128, 96], scarf: [232, 224, 206], check: [188, 40, 38], armor: [96, 104, 70], ..GLA })
         } else if has(&["UISMSD"]) {
-            make(&["pakol"], &["jacket", "rockets"], "launcher", Shoulder, Dye {
-                cloth: [98, 104, 78], arms: [98, 104, 78], cloth2: [104, 108, 82], head: [146, 122, 92], scarf: [164, 140, 106], ..GLA })
+            // Leftover regulars: a beret and brown on sand camouflage.
+            make(&["beret"], &["camo", "vest", "rockets"], "launcher", Shoulder, Dye {
+                cloth: [206, 180, 132], arms: [206, 180, 132], cloth2: [126, 88, 58], legs: [206, 180, 132], armor: [98, 104, 70], head: [122, 34, 36], scarf: [164, 140, 106], ..GLA })
         } else if has(&["UITRST"]) {
             make(&["ski", "bandana"], &["bomb"], "pistol", Empty, Dye {
-                cloth: [222, 212, 188], arms: [222, 212, 188], legs: [74, 82, 104], head: [48, 46, 46], ..GLA })
+                cloth: [238, 232, 214], arms: [238, 232, 214], legs: [238, 232, 214], head: [48, 46, 46], ..GLA })
         } else if has(&["UIWRKR"]) {
-            Self { load: Some("crate"), ..make(&["veil", "bare", "pakol"], &["apron"], "tool", Tool, Dye {
+            Self { load: Some("crate"), ..make(&["veil", "bare", "pakol"], &["apron", "basket"], "tool", Tool, Dye {
                 cloth: [198, 184, 156], arms: TAN, legs: [120, 100, 80], armor: [136, 96, 62], scarf: [206, 188, 150], ..GLA }) }
         } else if has(&["UIRGRDTOX", "UITUNFTOX"]) {
             let suit = [142, 156, 70];
@@ -163,8 +231,8 @@ impl Outfit {
             make(&["goggles"], &["jacket", "satchel"], "pistol", Pistol, Dye {
                 cloth: [70, 60, 54], arms: [96, 66, 46], cloth2: [96, 66, 46], legs: [62, 66, 78], head: [74, 62, 54], scarf: [188, 60, 44], glass: [238, 176, 66], ..GLA })
         } else if has(&["UISABOT"]) {
-            make(&["ski"], &["satchel", "bouncer"], "pistol", Pistol, Dye {
-                cloth: [58, 62, 72], arms: [58, 62, 72], legs: [50, 54, 62], head: [44, 46, 54], armor: [70, 74, 84], glove: [40, 40, 44], ..GLA })
+            make(&["ski"], &["satchel", "tanks"], "pistol", Pistol, Dye {
+                cloth: [62, 58, 84], arms: [62, 58, 84], legs: [48, 48, 64], head: [40, 40, 54], pack: [222, 140, 40], armor: [70, 74, 84], glove: [40, 40, 44], ..GLA })
         } else if has(&["UIMOB02", "UIMOB04"]) {
             make(&["bare", "bandana", "turban"], &[], "tool", Tool, Dye {
                 cloth: [190, 88, 54], arms: TAN, legs: [82, 92, 116], ..GLA })
@@ -178,7 +246,9 @@ impl Outfit {
             make(&["pakol", "bare", "ski"], &["coat"], "ak", Rifle, Dye {
                 cloth2: [104, 88, 70], arms: [104, 88, 70], legs: [80, 80, 76], ..GLA })
         } else if has(&["UIRGRD"]) {
-            make(&["turban", "bandana", "goggles"], &["rig"], "ak", Rifle, Dye { head: [120, 100, 74], ..GLA })
+            // Black checks over an olive field jacket and somebody else's trousers.
+            make(&["keffiyeh", "draped", "turban"], &["shawl", "bandolier", "camo"], "ak", Rifle, Dye {
+                cloth: [120, 124, 78], arms: [120, 124, 78], cloth2: [84, 78, 50], legs: [186, 162, 116], scarf: [230, 226, 212], check: [38, 38, 42], ..GLA })
         // ---- Everyone else, unarmed.
         } else if has(&["CIEFMR"]) {
             make(&["hard"], &["harness"], "tool", Empty, Dye {
@@ -226,6 +296,7 @@ impl Outfit {
         match material {
             "steel" => [74, 79, 86],
             "grip" => [37, 40, 44],
+            "check" => d.check,
             "hair" => [44, 34, 28],
             "boot" => [66, 52, 42],
             "bomb" => [196, 64, 40],
@@ -333,9 +404,11 @@ fn every_outfit_is_sewn_from_complete_parts_within_its_palette() {
             assert_ne!(*look, outfit, "{name} {other}");
             assert!(name.starts_with("CI") || other.starts_with("CI") || (look.heads, look.gear, look.weapon) != (outfit.heads, outfit.gear, outfit.weapon), "{name} {other}");
         }
+        // A head listed twice would leave some men without one.
+        assert!((1..outfit.heads.len()).all(|i| !outfit.heads[..i].contains(&outfit.heads[i])), "{name}");
         looks.push((name, outfit));
         let (near, far, pixels) = outfit.dress(&source, [200, 20, 20, 255]).unwrap();
-        assert_eq!(pixels.len(), 18 * SHADES * 4);
+        assert_eq!(pixels.len(), 19 * SHADES * 4);
         assert!((1500..14000).contains(&(near.indices.len() / 3)), "{name}");
         assert!(far.indices.len() * 2 < near.indices.len(), "{name}");
         for mesh in [&near, &far] {
@@ -348,6 +421,12 @@ fn every_outfit_is_sewn_from_complete_parts_within_its_palette() {
         for joint in 0..15 {
             assert!(near.vertex_influences.as_ref().unwrap().iter().any(|j| j.bone_idx == joint), "{name} {joint}");
         }
+    }
+    // The one man without a skeleton still gets a body, once.
+    source.container_name = "NIHACKER".into();
+    for (piece, body) in [("HACKER", true), ("SUITCASE", false), ("ANTENNA 1", false)] {
+        source.name = piece.into();
+        assert_eq!(is_body(&source), body, "{piece}");
     }
     assert!(Outfit::of("CIVMAN_SKN").is_none());
     assert!(Outfit::of("AVTANK").is_none());

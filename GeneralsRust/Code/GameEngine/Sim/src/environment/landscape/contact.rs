@@ -438,6 +438,71 @@ pub fn heat_foliage(
     consumed
 }
 
+/// Ash keeps the shape of the tree up to here, unless something touches it.
+pub const ASH_STANDS: f32 = 0.25;
+const ASH_FALLS_ALONE: f32 = ASH_STANDS / 100.;
+
+/// Heat a tree receives from the light of a nuclear flash. One turns it to
+/// ash on the spot. The light spreads with distance and outruns the shock.
+pub fn thermal_dose(core: f32, distance: f32) -> f32 {
+    (core * 0.62 / distance.max(1.)).powi(2)
+}
+
+/// Inside the fireball nothing waits for the wind.
+pub fn ash_after(dose: f32) -> f32 {
+    if dose >= 3.5 { ASH_STANDS } else { ASH_FALLS_ALONE }
+}
+
+/// `toward` points at the flash. Only what faces it is scorched.
+pub fn flash_foliage(
+    tree: &mut generals_game_domain::terrain::FoliageHeat, dose: f32, wet: f32, toward: glam::Vec2,
+) {
+    let dose = dose * (1. - 0.6 * wet.clamp(0., 1.));
+    if !dose.is_finite() || dose < SINGE_HEAT || tree.ash > 0. {
+        return;
+    }
+    let toward = toward.normalize_or_zero();
+    if dose >= 1. {
+        tree.charred = 1.;
+        tree.heat = 0.;
+        tree.burning = false;
+        tree.ash = ash_after(dose);
+        tree.scorch_from = toward;
+        return;
+    }
+    let scorched = 0.9 * dose.powf(0.7);
+    if scorched > tree.charred {
+        tree.scorch_from = toward.lerp(tree.scorch_from, tree.charred / scorched);
+        tree.charred = scorched;
+    }
+    tree.heat = tree.heat.max((2.2 * dose).min(2.));
+    tree.burning = tree.heat > IGNITION_HEAT && tree.charred < 1.;
+}
+
+/// One logic tick of an ash tree coming apart.
+pub fn crumble(ash: f32) -> f32 {
+    if ash <= 0. { 0. }
+    else if ash < ASH_STANDS { ash + ASH_FALLS_ALONE }
+    else { (ash + 0.05).min(1.) }
+}
+
+#[test]
+fn a_flash_leaves_ash_near_fire_further_out_and_a_scorched_side_beyond() {
+    let lit = |distance: f32| {
+        let mut tree = generals_game_domain::terrain::FoliageHeat::default();
+        flash_foliage(&mut tree, thermal_dose(200., distance), 0., glam::Vec2::X);
+        tree
+    };
+    let (near, mid, far, safe) = (lit(90.), lit(170.), lit(300.), lit(600.));
+    assert!(near.ash > 0. && near.charred == 1. && !near.burning);
+    assert!(mid.ash == 0. && mid.burning && mid.charred < 1.);
+    assert!(!far.burning && far.charred > 0. && far.charred < mid.charred);
+    assert_eq!(safe, Default::default());
+    let ticks = |mut ash: f32| (0..).find(|_| { ash = crumble(ash); ash >= 1. }).unwrap();
+    assert!(ticks(ASH_STANDS) < 18, "a gust takes it in half a second");
+    assert!((90..140).contains(&ticks(near.ash)), "left alone it stands for some seconds");
+}
+
 #[test]
 fn foliage_remembers_exposure_and_can_only_consume_its_fuel_once() {
     let mut dry = Default::default();

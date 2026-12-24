@@ -1,6 +1,8 @@
 //! Rigid flight skins. Keep the W3D pivot, subobject transforms and FX bones.
 //! Build once on a mesh cache miss, sharing one material across the whole body.
 use super::{W3DMesh, W3DVertex};
+use crate::game_logic::rocket::Rocket;
+use crate::graphics::render_item::RenderItem;
 use glam::Vec3;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -37,13 +39,27 @@ const PAINT: usize = 1;
 const BAND: usize = 2;
 const GRAPHITE: usize = 3;
 const BORE: usize = 4;
-const COLORS: [[u8; 4]; 5] = [
+const COLORS: [[u8; 4]; 12] = [
     [115, 128, 142, 255],
     [231, 229, 212, 255],
     [237, 93, 32, 255],
     [49, 60, 71, 255],
     [28, 24, 23, 255],
+    [96, 108, 62, 255],
+    [206, 40, 32, 255],
+    [236, 184, 62, 255],
+    [214, 186, 128, 255],
+    [134, 78, 48, 255],
+    [92, 168, 206, 255],
+    [240, 120, 34, 255],
 ];
+const OLIVE: usize = 5;
+const RED: usize = 6;
+const GOLD: usize = 7;
+const SAND: usize = 8;
+const RUST: usize = 9;
+const LENS: usize = 10;
+const FIRE: usize = 11;
 
 fn vertex(position: Vec3, normal: Vec3, paint: usize) -> W3DVertex {
     W3DVertex {
@@ -95,6 +111,61 @@ fn fins(mesh: &mut W3DMesh, start: f32, chord: f32, radius: f32, span: f32, pain
         mesh.indices
             .extend([0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6].map(|i| base + i));
     }
+}
+
+/// Bodies of our own, one mesh for each kind of rocket.
+pub(in crate::graphics::render_pipeline) const MODEL: &str = "@rocket";
+
+/// Draw `kind` in place of whatever mesh the weapon came with.
+pub(in crate::graphics::render_pipeline) fn fly(item: &mut RenderItem, kind: Rocket) {
+    item.model_name = MODEL.into();
+    item.material_key = MODEL.into();
+    item.mesh_index = kind as usize;
+    item.material = Default::default();
+    item.field_skin = true;
+    item.set_mesh_local_transform(glam::Mat4::IDENTITY);
+}
+
+/// Nose along +X, in world units. Bigger than life: a rocket is twenty pixels
+/// long, so its outline and one strong colour have to tell it from the next.
+pub(in crate::graphics::render_pipeline) fn rocket(index: usize) -> Option<(W3DMesh, Vec<u8>)> {
+    let kind = *Rocket::ALL.get(index)?;
+    let mut mesh = W3DMesh::new("ROCKET".into());
+    mesh.vertices_in_render_space = true;
+    // Stations as (x, radius, paint of the skin that ends there), then fins as
+    // (start, chord, body radius, span in radii, paint).
+    type Fin = (f32, f32, f32, f32, usize);
+    let (body, wings): (&[(f32, f32, usize)], &[Fin]) = match kind {
+        Rocket::Rpg => (&[(-4.6, 0., BORE), (-4.8, 0.3, BORE), (-4.2, 0.34, STEEL), (0.6, 0.34, RUST), (1.3, 0.62, GRAPHITE), (2.0, 1.25, OLIVE),
+            (2.5, 1.3, OLIVE), (2.8, 1.2, GOLD), (4.7, 0.34, OLIVE), (5.2, 0., STEEL)], &[(-4.6, 1.5, 0.34, 4.6, STEEL)]),
+        Rocket::RedArrow => (&[(-4.2, 0., BORE), (-4.4, 0.6, BORE), (-4.0, 0.78, GRAPHITE), (-1.8, 0.82, RED), (-1.3, 0.82, GOLD), (2.0, 0.82, RED),
+            (2.5, 0.82, GOLD), (3.2, 0.74, RED), (4.6, 0.32, GOLD), (5.4, 0., GOLD)], &[(-4.1, 2.2, 0.8, 2.7, GOLD)]),
+        Rocket::Javelin => (&[(-3.6, 0., BORE), (-3.8, 0.5, BORE), (-3.4, 0.66, STEEL), (0.8, 0.7, GRAPHITE), (1.2, 0.74, PAINT), (2.9, 0.74, GRAPHITE),
+            (3.5, 0.62, LENS), (4.0, 0., LENS)], &[(-0.9, 1.9, 0.7, 2.7, STEEL), (-3.5, 0.9, 0.66, 2.3, PAINT)]),
+        Rocket::Stinger => (&[(-4.9, 0., BORE), (-5.1, 0.34, BORE), (-4.7, 0.42, GRAPHITE), (1.6, 0.42, SAND), (2.0, 0.42, BAND), (4.2, 0.42, SAND),
+            (5.4, 0.2, STEEL), (5.8, 0., LENS)], &[(-4.8, 1.3, 0.42, 2.9, SAND), (2.8, 0.8, 0.42, 2.6, GRAPHITE)]),
+        Rocket::Tow => (&[(-2.9, 0., BORE), (-3.0, 0.7, BORE), (-2.6, 0.95, GRAPHITE), (1.2, 0.95, SAND), (1.6, 0.95, GRAPHITE), (2.2, 0.8, SAND),
+            (2.5, 0.3, STEEL), (4.1, 0.24, STEEL), (4.3, 0., STEEL)], &[(-1.2, 1.7, 0.95, 3.0, OLIVE), (-2.8, 0.8, 0.95, 2.3, GRAPHITE)]),
+        Rocket::Hellfire => (&[(-4.0, 0., BORE), (-4.2, 0.6, BORE), (-3.8, 0.8, STEEL), (-0.8, 0.84, GRAPHITE), (-0.4, 0.84, GOLD), (2.4, 0.84, GRAPHITE),
+            (2.8, 0.84, GOLD), (3.6, 0.7, GRAPHITE), (4.3, 0., LENS)], &[(-3.8, 2.6, 0.84, 2.3, GRAPHITE), (1.0, 0.9, 0.84, 1.8, GOLD)]),
+        Rocket::Hydra => (&[(-2.6, 0., BORE), (-2.7, 0.3, BORE), (-2.4, 0.4, STEEL), (1.0, 0.42, PAINT), (1.4, 0.42, BAND), (2.4, 0.3, OLIVE),
+            (3.0, 0., OLIVE)], &[(-2.8, 1.0, 0.4, 3.0, GRAPHITE)]),
+        Rocket::Scrap => (&[(-4.4, 0., BORE), (-4.6, 0.82, BORE), (-4.0, 0.6, RUST), (-2.4, 0.78, RUST), (-2.1, 0.9, STEEL), (0.6, 0.78, OLIVE),
+            (0.9, 0.92, RUST), (2.6, 0.78, PAINT), (2.9, 1.0, RUST), (4.2, 0.5, BAND), (4.8, 0., GRAPHITE)], &[(-4.3, 2.8, 0.7, 3.1, RUST)]),
+        Rocket::Patriot => (&[(-6.6, 0., BORE), (-6.9, 0.8, BORE), (-6.4, 1.0, STEEL), (-2.2, 1.0, PAINT), (-1.6, 1.0, GRAPHITE), (2.6, 1.0, PAINT),
+            (3.1, 1.0, LENS), (5.0, 0.66, PAINT), (6.8, 0.2, GRAPHITE), (7.4, 0., GRAPHITE)], &[(-6.5, 2.4, 1.0, 2.3, GRAPHITE)]),
+        Rocket::Falcon => (&[(-4.8, 0., BORE), (-5.0, 0.42, BORE), (-4.6, 0.54, STEEL), (-0.6, 0.54, PAINT), (-0.2, 0.54, LENS), (3.0, 0.54, PAINT),
+            (4.4, 0.34, STEEL), (5.6, 0., STEEL)], &[(-4.7, 1.3, 0.54, 3.0, STEEL), (-0.8, 1.8, 0.54, 2.8, LENS)]),
+        Rocket::Napalm => (&[(-4.2, 0., BORE), (-4.4, 0.5, BORE), (-3.8, 0.7, GRAPHITE), (-2.6, 1.2, FIRE), (-0.4, 1.32, FIRE), (0.2, 1.32, GRAPHITE),
+            (2.4, 1.24, FIRE), (4.0, 0.6, FIRE), (4.7, 0., GRAPHITE)], &[(-4.3, 1.7, 0.8, 2.6, GRAPHITE)]),
+        Rocket::Maverick => (&[(-4.4, 0., BORE), (-4.6, 0.8, BORE), (-4.0, 1.1, STEEL), (1.9, 1.1, OLIVE), (2.4, 1.1, PAINT), (3.4, 0.96, OLIVE),
+            (3.9, 0.76, LENS), (4.4, 0., LENS)], &[(-3.8, 4.2, 1.1, 1.95, OLIVE)]),
+    };
+    revolve(&mut mesh, body);
+    for &(start, chord, radius, span, paint) in wings {
+        fins(&mut mesh, start, chord, radius, span, paint);
+    }
+    Some((mesh, COLORS.concat()))
 }
 
 pub(super) fn build(source: &W3DMesh) -> Option<(W3DMesh, Vec<u8>)> {
@@ -165,6 +236,26 @@ pub(super) fn build(source: &W3DMesh) -> Option<(W3DMesh, Vec<u8>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_rocket_has_its_own_closed_body() {
+        let mut seen: Vec<Vec<[f32; 3]>> = Vec::new();
+        for (i, kind) in Rocket::ALL.into_iter().enumerate() {
+            assert_eq!(kind as usize, i);
+            let (mesh, pixels) = rocket(i).unwrap();
+            assert_eq!(pixels.len(), COLORS.len() * 4);
+            assert!((120..=420).contains(&(mesh.indices.len() / 3)), "{kind:?}");
+            for tri in mesh.indices.chunks_exact(3) {
+                let [a, b, c] = [0, 1, 2].map(|i| &mesh.vertices[tri[i] as usize]);
+                let [p, q, r] = [a, b, c].map(|v| Vec3::from_array(v.position));
+                assert!((q - p).cross(r - p).dot(Vec3::from_array(a.normal)) > 0., "{kind:?}");
+            }
+            let shape: Vec<_> = mesh.vertices.iter().map(|v| v.position).collect();
+            assert!(!seen.contains(&shape), "{kind:?}");
+            seen.push(shape);
+        }
+        assert!(rocket(Rocket::ALL.len()).is_none());
+    }
 
     #[test]
     fn missile_profiles_fit_the_source_and_face_outward() {

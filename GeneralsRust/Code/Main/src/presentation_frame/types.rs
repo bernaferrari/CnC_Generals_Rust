@@ -344,6 +344,8 @@ pub struct RenderableObjectData {
     /// C++ ToppleUpdate lean residual (radians fallen about fall axis).
     #[serde(default)]
     pub topple_lean_radians: f32,
+    /// Share of a tree turned to ash that has blown away.
+    pub ash: f32,
     /// C++ `m_toppleDirection.x` (host X).
     #[serde(default)]
     pub topple_dir_x: f32,

@@ -995,7 +995,7 @@ mod pipeline_minimap;
 mod pipeline_prewarm;
 mod render_interpolation;
 pub(in crate::graphics) mod ruins;
-mod soldier;
+pub(in crate::graphics) mod soldier;
 mod wheel_motion;
 pub(super) mod wheel_mesh;
 

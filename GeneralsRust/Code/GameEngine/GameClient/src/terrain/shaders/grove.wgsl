@@ -32,6 +32,7 @@ struct Stem {
     @location(10) tint_charred: vec4f,
     @location(11) bark_lost: vec4f,
     @location(12) state: vec4f, // snow, burning, sway, down
+    @location(13) ash: vec4f, // way it blows, share gone
 }
 
 struct Shown {
@@ -45,6 +46,8 @@ struct Shown {
     @location(5) state: vec4f,
     // brightness of the leaf face, light through it, snow, hue
     @location(6) look: vec4f,
+    // is it ash, share of this flake gone, glow
+    @location(7) ash: vec3f,
 }
 
 fn turned(q: vec4f, v: vec3f) -> vec3f {
@@ -81,7 +84,8 @@ fn vs_tree(leaf: Leaf, stem: Stem) -> Shown {
     let fire = stem.torn_scorch.zw;
     let shade = saturate((length(fire) - dot(face, fire)) * 0.5);
     let lost = stem.bark_lost.w;
-    let charred = stem.tint_charred.w * (1. - shade * (1. - lost));
+    let ashen = step(1e-5, stem.ash.z);
+    let charred = mix(stem.tint_charred.w * (1. - shade * (1. - lost)), 1., ashen);
     let torn = max(dot(face, stem.torn_scorch.xy), 0.) * 1.15 + length(stem.torn_scorch.xy) * 0.12;
     let loss = saturate(lost * 1.04 + torn);
     let gone = select(smoothstep(leaf.hold * 0.88 - 0.10, leaf.hold * 0.88 + 0.12, loss), 0., wood);
@@ -112,6 +116,23 @@ fn vs_tree(leaf: Leaf, stem: Stem) -> Shown {
             }
         }
     }
+
+    // Ash stands as the tree did. A gust takes the near side and the top first.
+    let blown = saturate((stem.ash.z - 0.25) / 0.75);
+    let when = 0.34 * leaf.look.z + 0.22 * (0.5 + 0.5 * dot(face, stem.ash.xy)) + 0.16 * (1. - along);
+    var adrift = select(0., saturate((blown - when) / 0.30), blown > 0.);
+    if (ashen > 0. && blown > 0.) {
+        if (wood) {
+            // The trunk crumbles down to what the ground still holds.
+            adrift = blown;
+            let cut = height * mix(1.05, 0.07 + 0.05 * fract(root.x * 0.37), smoothstep(0.10, 0.75, blown));
+            if (p.z > cut) { p = vec3f(p.xy * 0.12, cut); }
+        } else {
+            let far = adrift * (0.6 + 0.8 * leaf.look.w);
+            p += vec3f(stem.ash.xy * (height * 1.5 * far * far + height * 0.35 * far), height * 0.28 * sin(far * 2.6) * leaf.look.z);
+        }
+    }
+    let glowing = ashen * (saturate(1. - stem.ash.z / 0.055) + 0.55 * smoothstep(0., 0.15, adrift) * (1. - smoothstep(0.3, 0.8, adrift)));
 
     var at = (root + p).xzy;
     var normal = n.xzy;
@@ -154,11 +175,11 @@ fn vs_tree(leaf: Leaf, stem: Stem) -> Shown {
     let eye = vec3f(camera.view[0].z, camera.view[1].z, camera.view[2].z);
     let spin = flutter * 0.10;
     let corner = vec2f(leaf.corner_uv.x - leaf.corner_uv.y * spin, leaf.corner_uv.y + leaf.corner_uv.x * spin);
-    let size = reach * (1. - 0.75 * gone);
+    let size = reach * (1. - 0.75 * gone) * (1. + 0.9 * adrift * f32(!wood));
     at += (right * corner.x + top * corner.y) * size;
     if (contact > 0. && !wood) { at.y = max(at.y, root.z + 0.15); }
     // A bough is cut in the fragment stage: its ends rarely fail together.
-    if (gone > 0.995 && any(leaf.corner_uv.xy != vec2f(0.))) { at = vec3f(0., -1e5, 0.); }
+    if ((gone > 0.995 || (adrift > 0.99 && !wood)) && any(leaf.corner_uv.xy != vec2f(0.))) { at = vec3f(0., -1e5, 0.); }
 
     let sun = normalize(air.sun.xyz).xzy;
     if (!wood) { normal = normalize(mix(normal, vec3f(normal.x * 0.4, 1., normal.z * 0.4), 0.7 * contact)); }
@@ -175,6 +196,7 @@ fn vs_tree(leaf: Leaf, stem: Stem) -> Shown {
     out.ground = at.xz;
     out.state = vec4f(leaf.hold, loss, charred, stem.state.y);
     out.look = vec4f(leaf.flex, along, stem.state.x * smoothstep(-0.15, 0.55, normal.y) * (1. - loss), leaf.look.w);
+    out.ash = vec3f(ashen, adrift, glowing);
     return out;
 }
 
@@ -202,10 +224,16 @@ fn fs_tree(in: Shown) -> @location(0) vec4f {
         bark = mix(bark, vec3f(0.78, 0.60, 0.38) * (0.9 + 0.1 * ring), heart);
         color = mix(bark, vec3f(0.055, 0.050, 0.048) * (1. + 0.4 * plate), char_ * 0.95);
         glow = embers(in.uv * vec2f(4., 30.), char_) * in.state.w * 0.8;
+        color = mix(color, vec3f(0.20, 0.19, 0.18) * (1. + 0.5 * plate), in.ash.x * 0.6);
     } else {
         let hot = smoothstep(in.state.x * 0.88 - 0.30, in.state.x * 0.88 + 0.05, in.state.y);
         let gone = smoothstep(in.state.x * 0.88 - 0.10, in.state.x * 0.88 + 0.12, in.state.y);
-        if (sheet.a < 0.45 + 0.35 * hot * select(0., 1., char_ > 0.02) + 0.6 * gone) { discard; }
+        // The flakes get finer as they thin out.
+        if (in.ash.y > 0.) {
+            let flake = min(hash(floor(in.uv * 22.)), hash(floor(in.uv * 57.) + 9.) + 0.25);
+            if (flake < 0.30 + 1.1 * in.ash.y || sheet.a < 0.45) { discard; }
+        }
+        if (sheet.a < 0.45 + 0.35 * hot * select(0., 1. - in.ash.x, char_ > 0.02) + 0.6 * gone) { discard; }
         let face = sheet.r * 1.25;
         let hue = sheet.b - 0.5;
         let leaf = in.tint * (0.52 + 0.62 * face) * (1. + vec3f(0.22, 0.05, -0.12) * hue);
@@ -217,7 +245,10 @@ fn fs_tree(in: Shown) -> @location(0) vec4f {
         color = mix(color, dry, smoothstep(0.04, 0.42, char_));
         color = mix(color, coal, smoothstep(0.30, 0.90, char_));
         glow = embers(in.uv * 14., char_ * hot) * in.state.w * 1.3;
+        // Pale flakes over black, white hot for the first half second.
+        color = mix(color, mix(vec3f(0.10, 0.095, 0.09), vec3f(0.46, 0.44, 0.42), face * 0.9), in.ash.x);
     }
+    glow += vec3f(1.5, 0.62, 0.16) * (in.ash.z * (0.35 + 0.65 * smoothstep(0.35, 0.8, sheet.r)));
     return vec4f((color * in.light + glow) * fog, 1.);
 }
 

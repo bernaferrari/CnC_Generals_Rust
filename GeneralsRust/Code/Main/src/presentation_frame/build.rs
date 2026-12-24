@@ -1358,6 +1358,7 @@ impl PresentationFrame {
             let computed_float_sink_since = obj.presentation_slow_death_began();
             let computed_float_sink_until = obj.presentation_removal_frame();
             let computed_topple_lean = obj.presentation_topple_lean_radians();
+            let computed_ash = obj.presentation_ash();
             let computed_decal_opacity = obj.presentation_terrain_decal_opacity();
             let computed_guard_target = obj.active_guard_target();
             let computed_remote_charge_planter = obj.remote_charge_planter();
@@ -1555,6 +1556,7 @@ impl PresentationFrame {
                     float_sink_since,
                     float_sink_until,
                     topple_lean_radians,
+                    ash: old_ash,
                     topple_dir_x: old_topple_dir_x,
                     topple_dir_y: old_topple_dir_y,
                     local_lean: _,
@@ -1871,6 +1873,7 @@ impl PresentationFrame {
                     && *float_sink_since == computed_float_sink_since
                     && *float_sink_until == computed_float_sink_until
                     && *topple_lean_radians == computed_topple_lean
+                    && *old_ash == computed_ash
                     && *old_topple_dir_x == topple_dir_x
                     && *old_topple_dir_y == topple_dir_y
                     && *shadows_enabled == computed_shadows_enabled
@@ -2228,6 +2231,7 @@ impl PresentationFrame {
                     float_sink_since: computed_float_sink_since,
                     float_sink_until: computed_float_sink_until,
                     topple_lean_radians: computed_topple_lean,
+                    ash: computed_ash,
                     topple_dir_x,
                     local_lean: computed_local_lean,
                     topple_dir_y,

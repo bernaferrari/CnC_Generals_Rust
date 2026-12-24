@@ -39,6 +39,8 @@ pub struct Motor {
     /// World units per second.
     pub velocity: Vec3,
     pub damage: f32,
+    /// Colour of the outer flame.
+    pub flame: Vec3,
     pub seed: u32,
 }
 
@@ -50,11 +52,11 @@ fn flame(motor: &Motor, time: f32, out: &mut Sprites) {
     let flicker = 0.85 + 0.3 * chance(motor.seed, (time * 40.) as u32);
     let tail = motor.at - way * (3.2 * size);
     let long = (5. + 0.018 * motor.velocity.length().min(400.)) * size * flicker;
-    out.streaks.push(streak(tail - way * long, tail, 2.2 * size, Vec3::new(1.9, 1.7, 1.25), Vec3::new(1.2, 0.36, 0.07), 1.));
+    out.streaks.push(streak(tail - way * long, tail, 2.2 * size, Vec3::new(1.9, 1.7, 1.25), motor.flame, 1.));
     out.glows.push(ParticleVertex {
         position: (tail - way * size).into(),
         size: [(9. * size).min(13.) * flicker; 2],
-        color: [1.5, 0.95, 0.45, 1.],
+        color: (motor.flame * 0.6 + Vec3::new(0.8, 0.72, 0.4)).extend(1.).into(),
         uv_rect: [chance(motor.seed, 1), 0.5, time.fract(), 1.],
         alpha: 0.8,
         ..Default::default()

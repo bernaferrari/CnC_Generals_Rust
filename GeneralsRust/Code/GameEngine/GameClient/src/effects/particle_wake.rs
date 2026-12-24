@@ -17,6 +17,10 @@ pub struct Wake {
     pub points: Vec<(Vec3, f32)>,
     /// 1 for a shoulder-fired rocket.
     pub size: f32,
+    pub smoke: Vec3,
+    /// Share of the usual density, and of the usual swirl.
+    pub thick: f32,
+    pub coil: f32,
     pub seed: u32,
 }
 
@@ -33,7 +37,7 @@ impl Wake {
         // Hot gas climbs a little and curls, the same way for its neighbours.
         let phase = at.dot(Vec3::new(0.050, 0.043, 0.061)) / self.size.sqrt() + (self.seed % 61) as f32;
         let curl = Vec3::new(phase.sin(), (phase * 1.31 + 2.).cos(), 0.7 * (phase * 0.83).sin());
-        let loose = self.size * 1.5 * (1. - (-t / 1.1).exp());
+        let loose = self.size * 1.5 * self.coil * (1. - (-t / 1.1).exp());
         (at + wind * (0.8 * t) + curl * loose + Vec3::Z * (1.6 * t), t)
     }
 }
@@ -70,12 +74,12 @@ pub(super) fn add(gas: &mut GasFrame, wakes: &[Wake], now: f32, wind: Vec2) {
             if long < 0.4 { continue; }
             heading = step / long;
             last = Some((at, t));
-            let thick = (1.0 + 2.0 * (-mid / 0.5).exp()) * (1. - u).powf(1.3) * smooth(0., 0.05, mid) * size.sqrt().min(1.5);
+            let thick = (1.0 + 2.0 * (-mid / 0.5).exp()) * (1. - u).powf(1.3) * smooth(0., 0.05, mid) * wake.thick * size.sqrt().min(1.5);
             if thick < 0.02 { continue; }
             pieces.push((thick * radius, GasBody {
                 density: thick / (2. * radius),
                 heat: 0.85 * (-mid / 0.05).exp(),
-                tint: Vec3::splat(0.80 - 0.16 * u).to_array(),
+                tint: (wake.smoke * (1. - 0.2 * u)).to_array(),
                 torn: 0.12 + 0.72 * u,
                 ..GasBody::tube(from, at, radius)
             }));

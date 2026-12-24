@@ -12,7 +12,10 @@ use std::collections::BTreeMap;
 
 mod contact;
 mod reaction;
-pub use contact::{Coating, Contact, IGNITION_HEAT, MAX_SINGE, SINGE_HEAT, heat_foliage};
+pub use contact::{
+    ASH_STANDS, Coating, Contact, IGNITION_HEAT, MAX_SINGE, SINGE_HEAT, ash_after, crumble, flash_foliage,
+    heat_foliage, thermal_dose,
+};
 pub use reaction::Flash;
 
 /// Angular speed at the point where crown loading breaks the root hinge.

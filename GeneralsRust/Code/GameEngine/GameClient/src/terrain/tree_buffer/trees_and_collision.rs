@@ -310,6 +310,48 @@ impl TreeStand {
     }
 
     /// Every force on a standing tree arrives here.
+    /// Whatever touches an ash tree carries it off.
+    pub(super) fn scatter_ash(&mut self, index: usize, away: Vec2) {
+        use generals_sim::environment::landscape::ASH_STANDS;
+        let foliage = &mut self.trees[index].foliage;
+        if foliage.ash < ASH_STANDS {
+            foliage.ash = ASH_STANDS;
+            if away != Vec2::ZERO {
+                foliage.scorch_from = -away.normalize();
+            }
+            foliage.burning = false;
+            let away = -foliage.scorch_from;
+            let tree = &self.trees[index];
+            if self.scattered.len() < 24 {
+                self.scattered.push((tree.location + Vec3::Z * tree.bounds.radius, away, tree.bounds.radius));
+            }
+        }
+        self.motion_trees.insert(index);
+        self.any_push_changed = true;
+    }
+
+    /// The light of a nuclear flash. `dose_at` answers for a crown center.
+    pub fn flash_foliage(&mut self, origin: Vec3, reach: f32, mut dose_at: impl FnMut(Vec3) -> (f32, f32)) {
+        self.visit_tree_buckets(origin, reach, |this, index| {
+            let tree = &mut this.trees[index];
+            if tree.tree_type < 0 {
+                return;
+            }
+            let (dose, wet) = dose_at(tree.location + Vec3::Z * tree.bounds.radius);
+            let before = tree.foliage;
+            let toward = (origin - tree.location).truncate();
+            generals_sim::environment::landscape::flash_foliage(&mut tree.foliage, dose, wet, toward);
+            if tree.foliage != before {
+                tree.mark_pose(index, &mut this.pending_poses);
+                this.any_push_changed = true;
+                this.heated_trees.insert(index);
+                if tree.foliage.ash > 0. {
+                    this.motion_trees.insert(index);
+                }
+            }
+        });
+    }
+
     fn load_column(&mut self, index: usize, strain: Vec2) {
         let tree = &mut self.trees[index];
         let height = tree.height();
@@ -565,6 +607,10 @@ impl TreeStand {
             };
             // Branches fail before the trunk hinge. Record only new loss,
             // and only on rigid trees (grass and reeds flex instead).
+            if tree.foliage.ash > 0. {
+                this.scatter_ash(index, away.truncate());
+                return;
+            }
             let (away, strain) = match &load {
                 CrownLoad::Bend(v) => (v.normalize_or_zero(), v.length()),
                 CrownLoad::Topple { direction, speed } => (

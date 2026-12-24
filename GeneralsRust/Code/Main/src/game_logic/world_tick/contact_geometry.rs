@@ -190,6 +190,16 @@ impl TrafficShape {
         push
     }
 
+    /// Sideways room a crew likes between its hull and the next: enough to
+    /// open a hatch and to tell two tanks apart.
+    pub(super) fn elbow_push(self, peer: Self) -> Vec3 {
+        let narrow = |h: Hull| h.half.x.min(h.half.z);
+        let mut wide = self.body;
+        let room = 0.34 * (narrow(self.body) + narrow(peer.body));
+        wide.half += Vec3::new(room, 0., room);
+        wide.separation(peer.body, peer.body.center - self.body.center)
+    }
+
     pub(super) fn obstacle_hit(self, obstacle: Hull, travel: Vec3) -> Option<(f32, Vec3)> {
         self.parts()
             .filter_map(|part| part.chassis_hit(obstacle, travel))

@@ -131,6 +131,8 @@ pub struct Stem {
     pub burning: f32,
     pub sway: f32,
     pub down: f32,
+    /// Way the ash goes, how much of it has gone, and a spare.
+    pub ash: [f32; 4],
 }
 
 impl Stem {
@@ -159,6 +161,19 @@ impl Stem {
             burning: 0.,
             sway: 1. + (grain.abs() * 97.).floor() % 10.,
             down: 0.,
+            ash: [0.; 4],
+        }
+    }
+
+    /// Ash keeps every leaf where it was, until it blows away.
+    pub fn turn_to_ash(&mut self, away: Vec2, amount: f32) {
+        if amount > 0. {
+            self.ash = [away.x, away.y, amount, 0.];
+            self.charred = 1.;
+            self.lost = 0.;
+            self.torn = [0.; 2];
+            self.burning = 0.;
+            self.snow = 0.;
         }
     }
 
@@ -189,6 +204,7 @@ struct Seen {
     torn: f32,
     down: f32,
     up: f32,
+    ash: f32,
     next: f32,
     visit: u32,
 }
@@ -260,7 +276,7 @@ impl Grove {
             let bend = Vec2::from_array(stem.bend);
             let torn = Vec2::from_array(stem.torn).length();
             let up = (Quat::from_array(stem.lean) * Vec3::Z).z;
-            let was = self.seen.insert(*id, Seen { bend, torn, down: stem.down, up, next: 0., visit: self.visit });
+            let was = self.seen.insert(*id, Seen { bend, torn, down: stem.down, up, ash: stem.ash[2], next: 0., visit: self.visit });
             let Some(was) = was else { continue };
             let entry = self.seen.get_mut(id).expect("just inserted");
             entry.next = was.next;
@@ -274,6 +290,12 @@ impl Grove {
                 share = share.max(0.45);
             }
             share *= 1. - stem.lost;
+            // Flakes of an ash tree fly on long after its shape has gone.
+            let ashen = stem.ash[2] > 0.;
+            if ashen {
+                let scattered = generals_sim::environment::landscape::ASH_STANDS;
+                share = f32::from(was.ash < scattered && stem.ash[2] >= scattered);
+            }
             if species.habit == Habit::Bare {
                 share *= stem.snow * 0.6;
             }
@@ -282,7 +304,7 @@ impl Grove {
             }
             entry.next = now + 0.3;
             let lift = if landed { 9. } else { 5. + 16. * share.min(1.) };
-            let push = jolt * stem.height * 22.;
+            let push = if ashen { Vec2::new(stem.ash[0], stem.ash[1]) * 60. } else { jolt * stem.height * 22. };
             let root = Vec3::from_array(stem.root);
             // Falling trees shed along the crown, wherever it is by now.
             let at = root.lerp(stem.tip(), 0.62);
@@ -298,7 +320,7 @@ impl Grove {
                 speed: (push.clamp_length_max(70.)).extend(lift).to_array(),
                 spread: stem.reach * 0.8,
                 tint: std::array::from_fn(|c| {
-                    let green = stem.tint[c] * (1. - burnt) + 0.10 * burnt;
+                    let green = if ashen { [0.30, 0.285, 0.27][c] } else { stem.tint[c] * (1. - burnt) + 0.10 * burnt };
                     green * (1. - snow) + 0.92 * snow
                 }),
                 count: (share.min(1.) * FLURRY_LEAVES as f32).ceil(),
@@ -529,7 +551,7 @@ impl super::TerrainVisualImpl {
         ];
         let stem = wgpu::vertex_attr_array![
             6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x4,
-            11 => Float32x4, 12 => Float32x4
+            11 => Float32x4, 12 => Float32x4, 13 => Float32x4
         ];
         let flurry = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
         let pipeline = |label, vs, fs, buffers: &[Option<wgpu::VertexBufferLayout>]| {

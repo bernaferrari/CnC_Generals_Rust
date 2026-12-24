@@ -14,7 +14,7 @@ from pathlib import Path
 FAR = "--distant" in sys.argv
 bpy.ops.wm.read_factory_settings(use_empty=True)
 MATERIALS = ["cloth", "cloth2", "armor", "web", "skin", "boot", "glove", "steel",
-             "grip", "glass", "band", "head", "scarf", "hair", "pack", "bomb"]
+             "grip", "glass", "band", "head", "scarf", "hair", "pack", "bomb", "check"]
 PELVIS, CHEST, HEAD, UPPER_L, FORE_L, HAND_L, UPPER_R, FORE_R, HAND_R, \
     THIGH_L, SHIN_L, FOOT_L, THIGH_R, SHIN_R, FOOT_R, GUN = range(16)
 X, Y, Z = Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))
@@ -101,7 +101,7 @@ def box(joint, color, at, size, kit="body", bevel=.12, turn=None, detail=False):
     if turn:
         m = Matrix.Rotation(math.radians(turn[1]), 4, turn[0]) @ m
     bmesh.ops.transform(bm, matrix=Matrix.Translation(at) @ m, verts=bm.verts)
-    if not FAR:
+    if not FAR and bevel:
         bmesh.ops.bevel(bm, geom=bm.edges[:], offset=min(bevel, .42*min(size)), segments=2, affect="EDGES", profile=.6)
     mesh_from(bm, color, joint, kit, 50)
 
@@ -250,9 +250,9 @@ for u in (UPPER_L, UPPER_R):
 
 K = "rockets"   # Three spare rounds in a frame.
 box(CHEST, "web", (-.2, -1.35, 0), (2.3, .3, 1.7), K, bevel=.08)
-for z, h in ((-.62, .35), (0, .75), (.62, .35)):
-    loft(CHEST, "armor", [(-1.8, .24, .24, -1.75, z), (1.5 + h, .24, .24, -1.75, z)], K, sides=9, round_ends=(False, False))
-    loft(CHEST, "bomb", [(1.5 + h, .36, .36, -1.75, z), (2.0 + h, .34, .34, -1.75, z), (2.7 + h, .07, .07, -1.75, z)], K, sides=10)
+for z, h in ((-.8, .5), (0, 1.2), (.8, .5)):
+    loft(CHEST, "armor", [(-1.8, .3, .3, -1.75, z), (1.5 + h, .3, .3, -1.75, z)], K, sides=9, round_ends=(False, False))
+    loft(CHEST, "bomb", [(1.5 + h, .52, .52, -1.75, z), (2.1 + h, .5, .5, -1.75, z), (3.2 + h, .07, .07, -1.75, z)], K, sides=10)
     for t in (0, 1):
         box(CHEST, "steel", (-1.7, -1.75, z), (.5, (.8, .06)[t], (.06, .8)[t]), K, bevel=.02, detail=True)
 
@@ -323,6 +323,81 @@ for s in (-1, 1):
 box(CHEST, "bomb", (.1, 1.05, 0), (.5, .3, 1.7), K, bevel=.1)
 loft(CHEST, "bomb", [(.9, .3, .52, .75), (1.75, .34, .62, .55)], K, sides=12)
 
+# ---- one big thing to know a man by from the air ------------------------
+K = "dish"   # A satellite dish on a folding mast.
+box(CHEST, "grip", (0, -1.6, 0), (2.3, .9, 2.0), K, bevel=.16)
+loft(CHEST, "steel", [(1.0, .13, .13, -1.7), (3.3, .11, .11, -2.0)], K, sides=7)
+loft(CHEST, "armor", [(-.1, .25, .25), (.12, 1.0, 1.0), (.5, 1.75, 1.75), (.95, 2.25, 2.25)], K, sides=18, round_ends=(False, False))
+pieces[-1][0].transform(Matrix.Translation((3.5, -2.0, 0)) @ Matrix.Rotation(math.radians(42), 4, "Z"))
+loft(CHEST, "bomb", [(.9, .1, .1), (1.7, .2, .2)], K, sides=7)
+pieces[-1][0].transform(Matrix.Translation((3.5, -2.0, 0)) @ Matrix.Rotation(math.radians(42), 4, "Z"))
+
+K = "bedroll"   # Blanket slung from the right shoulder to the left hip.
+for i in range(BEADS := 9 if FAR else 18):
+    a = i*math.tau/BEADS
+    ball(CHEST, "scarf", (-.05 - 1.55*math.cos(a), 1.42*math.sin(a), 1.62*math.cos(a)), .62 if FAR else .5, K, u=8, v=6)
+
+K = "robe"   # A long shirt that swings with the legs.
+loft(CHEST, "cloth", [(-2.3, 1.12, 1.4), (-1.2, 1.06, 1.32), (-.2, 1.04, 1.32)], K, fold=.07, sides=16, round_ends=(False, False))
+loft(CHEST, "scarf", [(-1.5, 1.14, 1.42), (-1.05, 1.13, 1.4)], K, sides=16, round_ends=(False, False))
+skirt(K, "cloth", 3.7, 1.12, .1)
+
+K = "basket"   # Everything the family owns.
+loft(CHEST, "pack", [(-1.9, 1.1, 1.3, -2.15), (0, 1.3, 1.6, -2.2), (1.7, 1.45, 1.85, -2.2)], K, sides=12, square=2.6, round_ends=(True, False))
+for x in (-1.2, .3, 1.6):
+    loft(CHEST, "web", [(x - .14, 1.36 + .06*x, 1.66 + .1*x, -2.18), (x + .14, 1.38 + .06*x, 1.68 + .1*x, -2.18)], K, sides=12, square=2.6, round_ends=(False, False))
+for x, y, z, r, c in ((2.0, -2.0, .8, .8, "scarf"), (2.1, -2.6, -.5, .95, "cloth"), (2.2, -1.6, -.4, .65, "bomb")):
+    ball(CHEST, c, (x, y, z), r, K, u=9, v=6, fold=.06)
+
+K = "streamer"   # Scarf ends that fly behind.
+loft(CHEST, "scarf", [(1.35, .86, .98), (2.1, .82, .88)], K, fold=.05, sides=14)
+for s, long, down in ((-1, 4.6, 24), (1, 3.4, 44)):
+    d = math.radians(down)
+    box(CHEST, "scarf", (1.6 - .5*long*math.sin(d), -.7 - .5*long*math.cos(d), .3*s), (.85, long, .22), K, bevel=.08, turn=("Z", down))
+
+K = "mantle"   # Greatcoat worn over the shoulders, sleeves empty.
+loft(CHEST, "cloth2", [(-5.0, .5, 1.9, -1.5), (-2.6, .62, 1.95, -1.2), (.2, .8, 2.05, -.75), (1.25, .98, 2.05, -.25), (1.75, .8, 1.3, -.05)], K, fold=.07, sides=18, square=2.8, round_ends=(False, False))
+loft(CHEST, "scarf", [(1.5, .86, .98), (2.1, .98, 1.1)], K, round_ends=(False, False), sides=14)
+for s in (-1, 1):
+    box(CHEST, "bomb", (1.5, -.2, s*1.65), (.2, 1.0, .8), K, bevel=.08)
+
+K = "banner"   # The unit's colours on a pole.
+loft(CHEST, "steel", [(-1.5, .2, .2, -1.5, -.4), (6.4, .17, .17, -1.72, -.4)], K, sides=6)
+for i in range(3):
+    box(CHEST, "band", (5.35, -2.2 - .95*i, -.4 + (.1, -.1, .1)[i]), (1.9 - .22*i, 1.1, .16), K, bevel=.04, turn=("X", (-9, 9, -9)[i]))
+
+K = "armband"   # Red over a black sleeve.
+for u in (UPPER_L, UPPER_R):
+    loft(u, "scarf", [(.42, .74, .72), (1.35, .68, .66)], K, round_ends=(False, False), sides=12)
+box(CHEST, "web", (.1, 1.16, 0), (.3, .14, 3.2), K, bevel=.05, turn=("Y", 48))
+
+K = "bandolier"   # Two belts of rounds over the shoulders, a pouch on each hip.
+for s in (-1, 1):
+    for i in range(5 if FAR else 9):
+        f = (i/(4 if FAR else 8))*2 - 1
+        box(CHEST, "bomb", (.1 + 1.2*f*s, 1.34 - .2*f*f, 1.12*f), (.5, .36, .34) if not FAR else (.56, .56, .6), K, bevel=0, turn=("Y", -46*s))
+    box(CHEST, "web", (.1, -1.2, 0), (.34, .16, 3.3), K, bevel=.05, turn=("Y", 46*s))
+    box(CHEST, "web", (-1.75, .25, s*1.36), (1.0, 1.1, .5), K, bevel=.12)
+
+K = "shawl"   # Checkered scarf spread over the shoulders, one corner down the back.
+loft(CHEST, "scarf", [(.35, 1.2, 1.72, -.05), (1.0, 1.2, 1.76, -.03), (1.55, .98, 1.3, 0), (2.0, .84, .92, .02)], K, fold=.06, sides=16, round_ends=(False, False))
+box(CHEST, "scarf", (-.35, -1.32, 0), (1.9, .2, 1.7), K, bevel=.08)
+box(CHEST, "scarf", (-1.3, -1.36, 0), (.9, .18, .9), K, bevel=.08)
+for i in range(28):
+    a = i*math.tau/28
+    box(CHEST, "check", (.62 + .4*(i % 2), 1.2*math.sin(a) - .04, 1.74*math.cos(a)), (.24, .24, .28), K, bevel=0)
+for x in (-.9, .1):
+    for z in (-.5, .5):
+        box(CHEST, "check", (x + .45*(z > 0), -1.44, z), (.42, .1, .46), K, bevel=0, detail=True)
+
+K = "camo"   # Broad patches of leftover army issue.
+_r.seed(11)
+for joint, r, lo, hi, n in ((CHEST, 1.06, -1.2, 1.1, 7), (THIGH_L, .74, .3, 3.0, 5), (THIGH_R, .74, .3, 3.0, 5), (UPPER_L, .5, 1.1, 1.8, 2), (UPPER_R, .5, 1.1, 1.8, 2)):
+    for i in range((n + 1)//2 if FAR else n):
+        a, x = i*2.4 + _r.uniform(-.3, .3), _r.uniform(lo, hi)
+        w = 1.3 if joint == CHEST else 1.
+        ball(joint, "cloth2", (x, .82*r*math.sin(a), .82*r*w*math.cos(a)), .42*(r + .35), K, squash=(1., .62, .8), u=7, v=5)
+
 K = "bouncer"   # Shoulder plates and a high collar.
 loft(CHEST, "armor", [(1.3, 1.0, 1.15), (2.15, 1.05, 1.15)], K, round_ends=(False, False), sides=16)
 for u in (UPPER_L, UPPER_R):
@@ -380,6 +455,36 @@ ball(HEAD, "band", (1.3, -.06, 0), .95, K, squash=(.92, 1.05, 1), cut=1.24, u=14
 box(HEAD, "band", (1.05, -1.05, .2), (.8, .12, .3), K, turn=("Z", 25))
 ball(HEAD, "hair", (.98, -.42, 0), .72, K, squash=(.8, .8, 1))
 
+K = "keffiyeh"   # Wrapped round head and face, eyes only.
+ball(HEAD, "scarf", (1.12, -.06, 0), 1.16, K, squash=(1.02, 1.04, 1), fold=.05, cut=.3, u=16, v=10)
+loft(HEAD, "scarf", [(-.5, 1.08, 1.3, 0), (.1, 1.0, 1.05, .06), (.8, 1.06, .98, .1)], K, fold=.06, sides=14, round_ends=(False, False))
+box(HEAD, "skin", (1.18, 1.02, 0), (.42, .3, 1.24), K, bevel=.08)
+for s in (-1, 1):
+    ball(HEAD, "grip", (1.2, 1.18, s*.3), .11, K, u=6, v=4)
+for x, n, r in ((.3, 13, 1.13), (.72, 13, 1.13), (1.5, 13, 1.12), (1.86, 9, .9), (2.16, 5, .5)):
+    for i in range(n):
+        a = i*math.tau/n + x
+        box(HEAD, "check", (x, r*math.sin(a) - .04, r*math.cos(a)), (.2, .2, .24), K, bevel=0)
+box(HEAD, "scarf", (-.3, -1.1, -.3), (1.6, .2, .9), K, bevel=.07, turn=("Z", 14))
+
+K = "draped"   # Headcloth hanging free under a black cord.
+ball(HEAD, "scarf", (1.2, -.06, 0), 1.12, K, squash=(1, 1.04, 1), fold=.03, cut=1.0, u=16, v=10)
+loft(HEAD, "scarf", [(-1.2, .55, 1.62, -1.0), (0, .72, 1.34, -.66), (1.15, .98, 1.14, -.2)], K, fold=.06, sides=14, round_ends=(False, False))
+for x in (1.56, 1.8):
+    loft(HEAD, "grip", [(x - .1, 1.14, 1.1, -.06), (x + .1, 1.12, 1.08, -.06)], K, sides=14, round_ends=(False, False))
+for x, r in ((.5, 1.3), (.05, 1.42), (-.4, 1.52), (-.85, 1.62)):
+    for i in range(8):
+        a = -math.pi/2 + (i - 3.5)*.32
+        box(HEAD, "check", (x + .22*(i % 2), .62*math.sin(a)*1.12 - .72, r*math.cos(a)), (.22, .2, .26), K, bevel=0)
+loft(HEAD, "hair", [(-.05, .3, .42, .68), (.5, .4, .66, .5)], K, fold=.05, sides=10)
+
+K = "beret"   # Pulled hard to one side, moustache under it.
+ball(HEAD, "head", (1.72, -.08, .22), 1.18, K, squash=(.42, 1.08, 1.1), u=16, v=8)
+loft(HEAD, "head", [(1.3, 1.02, .97, -.05), (1.62, 1.06, 1.01, -.05)], K, sides=16, round_ends=(False, False))
+ball(HEAD, "bomb", (1.72, .98, -.42), .2, K, squash=(1.1, .5, 1), u=7, v=5)
+ball(HEAD, "hair", (.95, -.42, 0), .74, K, squash=(.8, .8, 1))
+box(HEAD, "hair", (.66, .86, 0), (.2, .24, .86), K, bevel=.06)
+
 K = "mask"
 loft(HEAD, "grip", [(.35, .34, .4, .98), (.78, .5, .6, .72)], K, sides=12)
 for s in (-1, 1):
@@ -404,7 +509,7 @@ for s in (-1, 1):
 ball(HEAD, "bomb", (1.62, 1.18, 0), .2, K, squash=(1, .5, 1), u=7, v=5)
 
 K = "peaked"
-loft(HEAD, "head", [(1.2, 1.0, .95, -.05), (1.6, 1.05, 1.0, -.05), (1.95, 1.36, 1.3, .02), (2.12, 1.2, 1.15, -.08)], K, sides=16)
+loft(HEAD, "head", [(1.15, .98, .93, -.05), (1.5, 1.0, .95, -.05), (1.86, 1.42, 1.32, .08), (2.0, 1.36, 1.27, .06), (2.08, .9, .85, 0)], K, sides=16, round_ends=(False, False))
 loft(HEAD, "band", [(1.24, 1.08, 1.03, -.05), (1.56, 1.1, 1.05, -.05)], K, round_ends=(False, False), sides=16)
 box(HEAD, "grip", (1.2, 1.16, 0), (.12, .7, 1.35), K, bevel=.05, turn=("Z", -20))
 ball(HEAD, "bomb", (1.8, 1.22, 0), .17, K, u=7, v=5)

@@ -139,6 +139,7 @@ impl GameLogic {
             };
             let active_topple = obj.topple_data.as_ref().is_some_and(|td| {
                 td.state != crate::game_logic::host_topple::HostToppleState::Upright
+                    || (td.ash > 0. && td.ash < 1.)
                     || !td.pending_stump_name.is_empty()
                     || !td.pending_topple_fx.is_empty()
             });
@@ -550,6 +551,9 @@ impl GameLogic {
                         continue;
                     };
                     obj = revealed;
+                }
+                if let Some(td) = obj.topple_data.as_mut() {
+                    td.ash = generals_sim::environment::landscape::crumble(td.ash);
                 }
                 // Advance the receiving object's topple state before height death.
                 if obj.topple_data.is_some() {

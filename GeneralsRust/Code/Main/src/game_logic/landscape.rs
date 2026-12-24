@@ -857,7 +857,7 @@ impl GameLogic {
                 o.model_condition_bits |=
                     1u128 << generals_sim::special_power_strikes::MC_BIT_BURNED;
             }
-            if !hot && heat > IGNITION_HEAT && o.fire_spread.is_some() {
+            if !hot && heat > IGNITION_HEAT && o.fire_spread.is_some() && o.presentation_ash() == 0. {
                 self.ignite_object_fire_spread(id, ui);
             }
             use DamageType::*;

@@ -124,6 +124,15 @@ impl TreeStand {
             self.motion_trees.remove(&index);
             return false;
         }
+        if tree.foliage.ash > 0. {
+            tree.foliage.ash = generals_sim::environment::landscape::crumble(tree.foliage.ash);
+            tree.bend *= 0.8;
+            self.casters.pose_changed(tree.visible);
+            if tree.foliage.ash >= 1. {
+                self.motion_trees.remove(&index);
+            }
+            return true;
+        }
         let data = &self.tree_types[tree.tree_type as usize].data;
         match tree.topple_state {
             W3DToppleState::Falling | W3DToppleState::Fogged => return false,
@@ -615,7 +624,7 @@ impl W3DTreeBuffer {
             tree.angular_velocity = record.angular_velocity;
             tree.topple_direction = record.topple_direction;
             tree.topple_state = record.topple_state;
-            if tree.topple_state != W3DToppleState::Upright {
+            if tree.topple_state != W3DToppleState::Upright || (0.001..1.).contains(&record.foliage.ash) {
                 stand.motion_trees.insert(index);
             }
             tree.options = record.options;

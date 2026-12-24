@@ -57,6 +57,9 @@ pub struct HostToppleData {
     pub options: u32,
     pub kill_when_toppled: bool,
     pub kill_when_start_toppled: bool,
+    /// Share of a tree turned to ash that has blown away. Zero is wood.
+    #[serde(default)]
+    pub ash: f32,
     /// Column height when the shared body rules move this fall. Zero keeps
     /// the original constant acceleration.
     #[serde(default)]
@@ -98,6 +101,7 @@ impl Default for HostToppleData {
             options: TOPPLE_OPTIONS_NONE,
             kill_when_toppled: true,
             kill_when_start_toppled: false,
+            ash: 0.0,
             lean_radians: 0.0,
             column_height: 0.0,
             stump_name: String::new(),
@@ -127,6 +131,16 @@ impl HostToppleData {
         options: u32,
     ) -> bool {
         if self.state != HostToppleState::Upright {
+            return false;
+        }
+        if self.ash > 0. {
+            // No trunk is left to fall. Whatever hit it carries the ash off.
+            let stands = generals_sim::environment::landscape::ASH_STANDS;
+            if self.ash < stands {
+                self.ash = stands;
+                let away = glam::Vec2::new(dir_x, dir_y).normalize_or(glam::Vec2::X);
+                (self.dir_x, self.dir_y) = away.into();
+            }
             return false;
         }
         if self.kill_when_start_toppled {

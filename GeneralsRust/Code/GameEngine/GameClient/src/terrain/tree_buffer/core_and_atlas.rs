@@ -13,6 +13,7 @@ impl Default for TreeStand {
             motion_trees: Default::default(),
             active_falls: Vec::new(),
             heated_trees: Default::default(),
+            scattered: Vec::new(),
             max_crown: 0.,
             pending_poses: Vec::new(),
             pending_fx_events: Vec::new(),
@@ -117,7 +118,7 @@ impl W3DTreeBuffer {
         let count = visible.map_or(self.stand.trees.len(), <[usize]>::len);
         (0..count).filter_map(move |i| {
             let tree = &self.stand.trees[visible.map_or(i, |indices| indices[i])];
-            if !tree.visible {
+            if !tree.visible || tree.foliage.ash > 0.6 {
                 return None;
             }
             let tree_type = self.stand.tree_types.get(usize::try_from(tree.tree_type).ok()?)?;

@@ -1369,6 +1369,10 @@ impl Object {
         }
     }
 
+    pub fn presentation_ash(&self) -> f32 {
+        self.topple_data.as_ref().map_or(0., |t| t.ash)
+    }
+
     pub fn presentation_topple_dir(&self) -> (f32, f32) {
         self.topple_data
             .as_ref()
@@ -1442,7 +1446,7 @@ impl Object {
         let topple = self
             .topple_data
             .as_ref()
-            .map(|t| t.shadows_enabled)
+            .map(|t| t.shadows_enabled && t.ash < 0.6)
             .unwrap_or(true);
         if !topple {
             return false;

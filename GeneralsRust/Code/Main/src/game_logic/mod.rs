@@ -186,6 +186,7 @@ mod reactions;
 pub(crate) mod crew;
 pub(crate) mod fieldcraft;
 pub(crate) mod gunnery;
+pub(crate) mod rocket;
 mod physical_consequences;
 pub(crate) mod crash_skid;
 mod falling_tree;

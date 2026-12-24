@@ -5,7 +5,7 @@ use crate::assets::models::{ModelSource, W3DMesh, W3DVertex};
 use serde_json::Value;
 pub(super) mod crane;
 pub(super) mod missile;
-use super::soldier::kit::{Outfit, SHADES};
+use super::soldier::kit::{is_body, Outfit, SHADES};
 use ww3d_core::w3d_format::W3dVertInfStruct;
 
 /// Sample of the GLB profile that disk replacements follow.
@@ -181,7 +181,7 @@ impl Library {
             return Some(Replacement { mesh, distant: None, palette: None, rows: 1 });
         }
         let single = |(mesh, pixels)| Replacement { mesh, distant: None, palette: Some(pixels), rows: 1 };
-        if source.vertex_influences.is_none() {
+        if !is_body(source) {
             return missile::build(source).map(single);
         }
         let key = format!("{}.{}", source.container_name, source.name).to_ascii_uppercase();
@@ -194,7 +194,9 @@ impl Library {
 
     /// The clothes of an infantry skin, unless a disk model replaces it.
     pub(super) fn outfit(&self, source: &W3DMesh) -> Option<Outfit> {
-        source.vertex_influences.as_ref()?;
+        if !is_body(source) {
+            return None;
+        }
         if !self.skins.is_empty()
             && self.skins.contains_key(&format!("{}.{}", source.container_name, source.name).to_ascii_uppercase()) {
             return None;

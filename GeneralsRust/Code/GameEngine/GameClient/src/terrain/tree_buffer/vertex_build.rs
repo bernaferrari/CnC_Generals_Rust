@@ -404,6 +404,11 @@ impl TreeStand {
         if self.trees[index].topple_state != W3DToppleState::Upright {
             return None;
         }
+        // Burnt right through, there is no trunk left to swing on a hinge.
+        if self.trees[index].foliage.charred >= 1. {
+            self.scatter_ash(index, topple_direction.truncate());
+            return None;
+        }
         let tree_type = self.trees[index].tree_type as usize;
         let data = &self.tree_types[tree_type].data;
         if topple_speed < data.minimum_topple_speed {
@@ -510,6 +515,7 @@ impl W3DTreeBuffer {
             stem.charred = stem.charred.max(heat.charred);
             stem.lost = stem.lost.max(generals_sim::environment::landscape::foliage_loss(heat.charred));
             stem.burning = f32::from(heat.burning);
+            stem.turn_to_ash(-heat.scorch_from, heat.ash);
             stem.sway = tree.sway_type as f32;
             if tree.topple_state != W3DToppleState::Upright {
                 stem.lean = glam::Quat::from_mat4(&tree.matrix).normalize().to_array();

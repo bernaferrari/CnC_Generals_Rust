@@ -28,6 +28,7 @@ fn rooted_stem(
         stem.charred = stem.charred.max(0.55);
         stem.lost = stem.lost.max(0.25);
     }
+    stem.turn_to_ash(glam::Vec2::new(unit.topple_dir_x, unit.topple_dir_y), unit.ash);
     stem
 }
 
@@ -957,10 +958,12 @@ impl RenderPipeline {
                                 .then(|| w3d_model.meshes.iter().find_map(|mesh| self.forward_pass.field_models.outfit(mesh)))
                                 .flatten();
                             let mut dressed = false;
+                            let rocket = use_field_replacements
+                                .then(|| crate::game_logic::rocket::Rocket::of(template_name)).flatten();
                             for (mesh_idx, mesh) in w3d_model.meshes.iter().enumerate() {
                                 // One body per man. Retail flashes and props
                                 // hang on bones that this body does not have.
-                                if outfit.is_some() && (dressed || mesh.vertex_influences.is_none()) {
+                                if outfit.is_some() && (dressed || !super::super::soldier::kit::is_body(mesh)) {
                                     continue;
                                 }
                                 // Run all cheap visibility, LOD, headlight, and transform
@@ -1142,7 +1145,7 @@ impl RenderPipeline {
                                 render_item.set_mesh_local_transform(local);
                                 stamp_skinned_hierarchy_bind_pose(&mut render_item, mesh);
                                 render_item.field_skin = use_field_replacements
-                                    && (mesh.vertex_influences.is_some()
+                                    && (super::super::soldier::kit::is_body(mesh)
                                         || is_tire
                                         || field_model::missile::supported(mesh));
                                 render_item.distance = distance_to_camera;
@@ -1197,6 +1200,8 @@ impl RenderPipeline {
                                         ),
                                     ) else { continue };
                                     render_item.admitted_skin = Some(crate::graphics::render_item::AdmittedSkin::Pose(palette));
+                                    // The pose already says where every joint is.
+                                    render_item.set_mesh_local_transform(Mat4::IDENTITY);
                                     dressed = true;
                                 } else if matches!(render_item.bone_palette_source,
                                     crate::graphics::render_item::RenderItemBonePaletteSource::HierarchyBindPose)
@@ -1214,6 +1219,11 @@ impl RenderPipeline {
                                     }
                                 }
 
+                                if let Some(kind) = rocket {
+                                    field_model::missile::fly(&mut render_item, kind);
+                                    self.render_items.push(render_item);
+                                    break;
+                                }
                                 self.render_items.push(render_item);
                             }
 
@@ -1546,6 +1556,14 @@ impl RenderPipeline {
                                     && field_model::missile::supported(mesh);
                             }
                             render_item.set_mesh_local_transform(mesh_local_transform);
+                            #[cfg(feature = "game_client")]
+                            if enhanced_projectile_models
+                                && let Some(kind) = crate::game_logic::rocket::Rocket::of(template_name)
+                            {
+                                field_model::missile::fly(&mut render_item, kind);
+                                self.render_items.push(render_item);
+                                break;
+                            }
                             stamp_skinned_hierarchy_bind_pose(&mut render_item, mesh);
                             self.render_items.push(render_item);
                         }

@@ -521,6 +521,9 @@ pub struct TreeStand {
     motion_trees: std::collections::BTreeSet<usize>,
     active_falls: Vec<usize>,
     heated_trees: std::collections::BTreeSet<usize>,
+    /// Ash trees that came apart since the world last looked: middle of the
+    /// crown, way it blows and crown radius.
+    pub scattered: Vec<(Vec3, Vec2, f32)>,
     max_crown: f32,
     pending_poses: Vec<usize>,
     pending_fx_events: Vec<TreeFxEvent>,

@@ -167,6 +167,8 @@ pub struct UnitRenderInput {
     pub float_sink_until: Option<u32>,
     /// C++ ToppleUpdate lean residual for mesh tilt.
     pub topple_lean_radians: f32,
+    /// Share of a tree turned to ash that has blown away.
+    pub ash: f32,
     /// C++ `m_toppleDirection.x` (host X).
     pub topple_dir_x: f32,
     /// C++ `m_toppleDirection.y` (host Z).
@@ -652,6 +654,7 @@ impl UnitRenderInput {
             float_sink_since: ro.float_sink_since,
             float_sink_until: ro.float_sink_until,
             topple_lean_radians: ro.topple_lean_radians,
+            ash: ro.ash,
             topple_dir_x: ro.topple_dir_x,
             topple_dir_y: ro.topple_dir_y,
             local_lean: ro.local_lean,

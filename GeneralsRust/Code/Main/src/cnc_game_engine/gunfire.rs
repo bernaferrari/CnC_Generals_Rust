@@ -3,6 +3,7 @@
 //! Presentation-only state owned by this engine instance.
 #![cfg(feature = "game_client")]
 use crate::game_logic::{GameLogic, KindOf};
+use crate::game_logic::rocket::Rocket;
 use crate::game_logic::gunnery::{self, ROUND_TICKS, Round, noise};
 use crate::presentation_frame::PresentationFrame;
 use game_client::effects::particle_renderer::{Charge, ChargeKind, GunRound, Motor, SCAR_SECONDS, SkyBeam, SmokingHull, Wake, Worksite};
@@ -88,19 +89,20 @@ impl GunfireTracker {
         }
         self.motors.extend(world.combat_system.projectiles_snapshot().into_iter()
             .filter(|p| !p.exhaust_name.is_empty() && !p.exhaust_name.eq_ignore_ascii_case("none") && seen(p.position))
-            .map(|p| Motor { at: p.position.lerp(gunnery::nozzle(&p.exhaust_name, p.position, p.velocity), 0.45).xzy(), velocity: p.velocity.xzy(), damage: p.damage, seed: p.id.0.wrapping_mul(0x9E37_79B9) }));
+            .map(|p| Motor { at: p.position.lerp(gunnery::nozzle(&p.exhaust_name, p.position, p.velocity), 0.45).xzy(), velocity: p.velocity.xzy(), damage: p.damage, flame: Rocket::plume(Rocket::of(&p.projectile_object_name)).flame.into(), seed: p.id.0.wrapping_mul(0x9E37_79B9) }));
         // Missiles of an air strike fly outside the projectile system.
         let known: Vec<_> = self.motors.iter().map(|m| m.seed).collect();
         self.motors.extend(world.wakes.iter().filter_map(|w| {
             let [.., (from, before), (at, tick)] = w.points[..] else { return None };
             let seed = w.id.wrapping_mul(0x9E37_79B9);
             (tick == world.frame && before + 1 == tick && seen(at) && !known.contains(&seed)).then(|| Motor {
-                at: at.xzy(), velocity: ((at - from) * generals_sim::time::LOGIC_FRAMES_PER_SECOND as f32).xzy(), damage: 200., seed,
+                at: at.xzy(), velocity: ((at - from) * generals_sim::time::LOGIC_FRAMES_PER_SECOND as f32).xzy(), damage: 200., flame: Rocket::plume(w.kind).flame.into(), seed,
             })
         }));
         self.wakes.extend(world.wakes.iter().filter_map(|w| {
             let points: Vec<_> = w.points.iter().filter(|(at, _)| seen(*at)).map(|(at, tick)| (at.xzy(), *tick as f32)).collect();
-            (points.len() > 1).then_some(Wake { points, size: w.size, seed: w.id.wrapping_mul(0x9E37_79B9) })
+            let plume = Rocket::plume(w.kind);
+            (points.len() > 1).then_some(Wake { points, size: w.size, smoke: plume.smoke.into(), thick: plume.thick, coil: plume.coil, seed: w.id.wrapping_mul(0x9E37_79B9) })
         }));
         // Fires left in the rubble burn down slowly, each at its own pace.
         for fall in world.falls.iter().rev().take(12).filter(|f| found(f.at)) {

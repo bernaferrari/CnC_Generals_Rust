@@ -208,8 +208,14 @@ impl GameLogic {
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let mut ids = Vec::new();
+        let mut flashed = Vec::new();
         let fronts = self.atmosphere.fronts();
         for (index, front) in fronts.iter().enumerate() {
+            // Light arrives before the wave has gone anywhere. A hill or a
+            // building between keeps a tree green until the wind gets there.
+            if front.nuclear && front.age == 1 {
+                self.flash_canopies(front, &mut flashed, effects);
+            }
             let radius = front.radius.min(front.reach());
             if radius <= 0. {
                 continue;
@@ -264,6 +270,9 @@ impl GameLogic {
                 },
             );
         }
+        for (id, dose, origin) in flashed {
+            self.flash_tree(id, dose, origin, effects);
+        }
         ids.sort_unstable_by_key(|id| id.0);
         ids.dedup();
         for id in ids {
@@ -291,6 +300,71 @@ impl GameLogic {
             }
         }
         Ok(())
+    }
+
+    fn flash_canopies(
+        &self,
+        front: &generals_sim::environment::atmosphere::PressureFront,
+        objects: &mut Vec<(ObjectId, f32, Vec3)>,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) {
+        use generals_sim::environment::landscape::{SINGE_HEAT, thermal_dose};
+        use glam::Vec3Swizzles;
+        let reach = front.core * 0.62 / SINGE_HEAT.sqrt();
+        // The fireball stands well clear of the ground it rises from.
+        let source = front.origin + Vec3::Y * 30.;
+        let rain = self.weather_state().rain_intensity();
+        let terrain = crate::read_or_recover(self.world_services.terrain());
+        let lit = |at: Vec3, own: Option<ObjectId>| {
+            let dose = thermal_dose(front.core, at.distance(source));
+            if dose < SINGE_HEAT
+                || !self.airflow_clear(source, at, |id| Some(id) != own && id.0 != front.owner)
+                || self.transmission_over_ground(terrain.geometry(), source, at, 0.) < 0.45
+            {
+                return (0., 0.);
+            }
+            (dose, rain.max(self.landscape.ground.sample(at.xz()).saturation()))
+        };
+        #[cfg(feature = "game_client")]
+        if let Some(trees) = effects.terrain.as_deref_mut().and_then(|t| t.simulation_trees()) {
+            trees.flash_foliage(swap(front.origin), reach, |crown| lit(swap(crown), None));
+        }
+        #[cfg(not(feature = "game_client"))]
+        let _ = effects;
+        let pad = Vec3::splat(reach);
+        self.partition_manager.visit_distinct_sweep_candidates(front.origin - pad, front.origin + pad, |raw| {
+            let id = ObjectId(raw);
+            let Some(tree) = self.objects.get(&id).filter(|o| {
+                o.is_kind_of(KindOf::Shrubbery) && o.is_alive() && !o.is_kind_of(KindOf::Structure)
+            }) else { return };
+            let height = tree.physical_profile(self.ground_surface.as_ref(), self.frame).height;
+            let (dose, wet) = lit(tree.get_position() + Vec3::Y * (0.5 * height), Some(id));
+            if dose > 0. {
+                objects.push((id, dose * (1. - 0.6 * wet), front.origin));
+            }
+        });
+    }
+
+    fn flash_tree(
+        &mut self, id: ObjectId, dose: f32, origin: Vec3, effects: &mut ScriptPresentationEffects<'_>,
+    ) {
+        use generals_sim::environment::landscape::{IGNITION_HEAT, ash_after};
+        let Some(tree) = self.objects.get_mut(&id) else { return };
+        tree.ensure_topple_data();
+        if dose >= 1. {
+            let away = tree.get_position() - origin;
+            if let Some(td) = tree.topple_data.as_mut().filter(|t| t.is_able_to_be_toppled() && t.ash == 0.) {
+                td.ash = ash_after(dose);
+                (td.dir_x, td.dir_y) = glam::Vec2::new(away.x, away.z).normalize_or(glam::Vec2::X).into();
+                return;
+            }
+        }
+        if dose > 0.45 {
+            tree.model_condition_bits |= 1u128 << generals_sim::special_power_strikes::MC_BIT_BURNED;
+        }
+        if 2.2 * dose > IGNITION_HEAT && tree.fire_spread.is_some() {
+            self.ignite_object_fire_spread(id, effects);
+        }
     }
 
     pub(crate) fn burning_crowns(&self) -> impl ExactSizeIterator<Item = generals_sim::environment::landscape::AttachedFire> + '_ {
@@ -397,6 +471,18 @@ impl GameLogic {
                     .advance(self, &mut falls)
                 });
             self.follow_burning_crowns(terrain);
+            // What was a tree hangs in the air for a moment as fine dust.
+            for (at, away, crown) in terrain.scattered.drain(..) {
+                self.atmosphere.emit(generals_sim::environment::atmosphere::Parcel {
+                    center: swap(at),
+                    velocity: Vec3::new(away.x, 0.15, away.y) * 26.,
+                    radius: (crown * 0.8).clamp(3., 11.),
+                    heat: 0.,
+                    vapor: 0.,
+                    smoke: 0.34,
+                    ceiling: None,
+                });
+            }
         }
         let mut ids = Vec::new();
         for fall in falls {
@@ -790,7 +876,54 @@ mod tests {
 
     #[cfg(feature = "game_client")]
     #[test]
-    fn low_brush_recovers_from_wind_but_flattens_under_the_neutron_front() {
+    fn a_nuclear_flash_ashes_what_it_sees_and_the_wave_carries_it_off() {
+        use game_client::terrain::{TreeModuleData, TreeRegion2D, TreeSphere, W3DToppleState};
+        let mut w = world(MotionRules::Enhanced);
+        spawn(&mut w, "Shelter", -Vec3::X * 50.);
+        let object = spawn(&mut w, "Tree", Vec3::Z * 90.);
+        w.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        let mut visual = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
+        let trees = visual.tree_buffer_mut();
+        trees.set_bounds(TreeRegion2D::new(glam::Vec2::ZERO, glam::Vec2::splat(500.)));
+        for (i, x) in [90., -56., 170.].into_iter().enumerate() {
+            trees.add_tree(
+                i as u32 + 300, swap(CENTER + Vec3::X * x), 1., 0., 0.,
+                TreeModuleData {
+                    model_name: "Pine".into(), texture_name: "PineT".into(), do_topple: true, ..Default::default()
+                },
+                TreeSphere { center: Vec3::ZERO, radius: 1.5 },
+            ).unwrap();
+        }
+        w.atmosphere.release_pressure(CENTER, 0, 210., 55., true);
+        let mut gone = 0;
+        for tick in 1..=90 {
+            w.frame = tick;
+            w.advance_atmosphere(tick, 0.);
+            w.update_ai(&[object], 1. / 30.).unwrap();
+            w.resolve_tree_falls(
+                vec![],
+                &mut ScriptPresentationEffects { terrain: Some(&mut visual), ..Default::default() },
+            ).unwrap();
+            let trees = visual.tree_buffer_mut().trees();
+            if tick == 1 {
+                assert!(trees[0].foliage.ash > 0. && trees[0].foliage.charred == 1., "at once");
+                assert_eq!(trees[1].foliage, Default::default(), "in the shadow of a wall");
+                assert!(trees[2].foliage.burning && trees[2].foliage.ash == 0., "out of reach");
+                assert!(w.objects[&object].presentation_ash() > 0.);
+            }
+            if gone == 0 && trees[0].foliage.ash >= 1. {
+                gone = tick;
+                assert!(trees[0].foliage.scorch_from.x < -0.9, "it blows away from the blast");
+            }
+        }
+        assert!((15..60).contains(&gone), "blown apart at {gone}");
+        assert_eq!(visual.tree_buffer_mut().trees()[0].topple_state, W3DToppleState::Upright);
+        assert_eq!(w.objects[&object].presentation_ash(), 1.);
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn low_brush_recovers_from_wind_but_is_ash_under_the_neutron_front() {
         use game_client::terrain::{TreeModuleData, TreeRegion2D, TreeSphere, W3DToppleState};
         let mut w = world(MotionRules::Enhanced);
         let mut visual = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
@@ -838,8 +971,8 @@ mod tests {
             bent |= visual.tree_buffer_mut().trees()[0].bend != glam::Vec2::ZERO;
         }
         let brush = &visual.tree_buffer_mut().trees()[0];
-        assert_eq!(brush.topple_state, W3DToppleState::Down);
-        assert!(brush.topple_direction.x > 0.99);
+        assert_eq!(brush.topple_state, W3DToppleState::Upright);
+        assert!(brush.foliage.ash >= 1. && brush.foliage.scorch_from.x < -0.99);
     }
 
     #[test]
