@@ -788,6 +788,8 @@ impl TerrainVisualImpl {
     ) -> TerrainResult<()> {
         self.impact_road_segments = road_segments.to_vec();
         self.refresh_road_impact_surfaces();
+        // Grass leaves room for the roads.
+        self.chunk_meshes.clear();
         self.road_system.clear();
         self.road_meshes.clear();
         self.bridge_meshes.clear();

@@ -1,106 +1,133 @@
-// The input is immutable for the lifetime of a terrain chunk. Only visible
-// patches acquire output storage. Streaming the chunk out releases both.
-const BLADE_BYTES: u64 = 4 * 16;
-const BLADES_PER_PATCH: u32 = 12;
+// Turf triangles never change while their chunk is resident. Every frame the
+// GPU grows blades from the ones in view into one buffer that all chunks
+// share, and draws it with a single indirect call.
+const BLADE_BYTES: u64 = 48;
+/// About twice what a screen full of grass needs at the usual height.
+const MAX_BLADES: u64 = 300_000;
 
 struct MeadowPatches {
-    buffer: Buffer,
+    corners: Buffer,
     count: u32,
-    work: std::sync::OnceLock<MeadowWork>,
+    group: std::sync::OnceLock<BindGroup>,
 }
 
-struct MeadowWork {
-    blades: Buffer,
-    group: BindGroup,
-}
-
-struct MeadowCompute {
+struct Meadow {
     layout: BindGroupLayout,
-    prepare: wgpu::ComputePipeline,
+    grow: wgpu::ComputePipeline,
+    count: wgpu::ComputePipeline,
     draw: wgpu::RenderPipeline,
+    blades: Buffer,
+    stand: Buffer,
+    /// `stand` before anything has grown.
+    bare: Buffer,
 }
 
-impl MeadowCompute {
+impl Meadow {
     fn new(
-        device: &wgpu::Device,
-        shader: &wgpu::ShaderModule,
-        camera: &BindGroupLayout,
-        ground: &BindGroupLayout,
-        draw: wgpu::RenderPipeline,
+        device: &wgpu::Device, shader: &wgpu::ShaderModule, camera: &BindGroupLayout,
+        quilt: &BindGroupLayout, ground: &BindGroupLayout,
     ) -> Self {
         let storage = |binding, read_only| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
             ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Storage { read_only },
-                has_dynamic_offset: false,
-                min_binding_size: None,
+                ty: wgpu::BufferBindingType::Storage { read_only }, has_dynamic_offset: false, min_binding_size: None,
             },
             count: None,
         };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("Meadow patches and blade poses"),
-            entries: &[storage(0, true), storage(1, false)],
+            label: Some("Meadow"),
+            entries: &[storage(0, true), storage(1, false), storage(2, false)],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Meadow motion"),
-            bind_group_layouts: &[Some(camera), None, Some(ground), Some(&layout)],
+        let compute_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("Meadow growth"),
+            bind_group_layouts: &[Some(camera), Some(quilt), Some(ground), Some(&layout)],
             immediate_size: 0,
         });
-        let prepare = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("Meadow motion"),
-            layout: Some(&pipeline_layout),
-            module: shader,
-            entry_point: Some("prepare_meadow"),
-            compilation_options: Default::default(),
+        let compute = |entry| device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(entry), layout: Some(&compute_layout), module: shader, entry_point: Some(entry),
+            compilation_options: Default::default(), cache: None,
+        });
+        let shroud = TerrainVisualImpl::shroud_layout(device);
+        let draw_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("Meadow blades"),
+            bind_group_layouts: &[Some(camera), Some(&shroud)],
+            immediate_size: 0,
+        });
+        let attributes = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Unorm8x4, 3 => Unorm8x4, 4 => Unorm8x4];
+        let draw = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("Meadow blades"),
+            layout: Some(&draw_layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some("vs_meadow"),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: BLADE_BYTES, step_mode: wgpu::VertexStepMode::Instance, attributes: &attributes,
+                })],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("fs_meadow"),
+                targets: &[Some(wgpu::TextureFormat::Bgra8Unorm.into())],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: TERRAIN_PIPELINES_DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
             cache: None,
         });
+        use wgpu::BufferUsages as Usage;
+        let bare: [u32; 4] = [5, 0, 0, 0];
         Self {
+            grow: compute("grow_meadow"),
+            count: compute("count_meadow"),
             layout,
-            prepare,
             draw,
+            blades: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Meadow blades"), size: MAX_BLADES * BLADE_BYTES,
+                usage: Usage::STORAGE | Usage::VERTEX, mapped_at_creation: false,
+            }),
+            stand: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Meadow draw"), size: 16,
+                usage: Usage::STORAGE | Usage::INDIRECT | Usage::COPY_DST | Usage::COPY_SRC, mapped_at_creation: false,
+            }),
+            bare: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Bare meadow"), contents: cast_slice(&bare), usage: Usage::COPY_SRC,
+            }),
         }
     }
 
-    fn work(&self, device: &wgpu::Device, patches: &MeadowPatches) -> MeadowWork {
-        let blades = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Visible meadow blade poses"),
-            size: u64::from(patches.count * BLADES_PER_PATCH) * BLADE_BYTES,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX,
-            mapped_at_creation: false,
-        });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    fn group<'a>(&self, device: &wgpu::Device, patches: &'a MeadowPatches) -> &'a BindGroup {
+        patches.group.get_or_init(|| device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Meadow chunk"),
             layout: &self.layout,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: patches.buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: blades.as_entire_binding(),
-                },
+                wgpu::BindGroupEntry { binding: 0, resource: patches.corners.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: self.blades.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: self.stand.as_entire_binding() },
             ],
-        });
-        MeadowWork { blades, group }
+        }))
     }
 }
 
 pub struct PreparedGround {
     visible: Vec<ChunkId>,
     meadow: Vec<ChunkId>,
-    blades: bool,
+    grown: bool,
 }
 
 impl TerrainVisualImpl {
     fn visible_ground(&self) -> PreparedGround {
         let mut visible = self.chunk_ids_for_gpu_draw();
-        let camera = self
-            .terrain_uniforms_uploaded
-            .as_ref()
-            .map(|u| Mat4::from_cols_array_2d(&u.view_proj));
-        let detail = self.meadow_pipeline.is_some();
+        let camera = self.terrain_uniforms_uploaded.as_ref().map(|u| Mat4::from_cols_array_2d(&u.view_proj));
         let mut meadow = Vec::new();
         visible.retain(|id| {
             let Some(mesh) = self.chunk_meshes.get(id) else { return false };
@@ -111,57 +138,55 @@ impl TerrainVisualImpl {
                 }
                 _ => f32::INFINITY,
             };
-            // meadow_blade fades to zero at 0.0011. Leave a small margin
-            // for CPU/GPU rounding. Keep the terrain and its canopy intact.
-            if detail && mesh.meadow.is_some() && scale >= 0.00109 {
-                meadow.push(*id);
-            }
+            // `grow_meadow` stops at 0.0011. Leave a margin for rounding.
+            if mesh.meadow.is_some() && scale >= 0.00109 { meadow.push(*id); }
             true
         });
-        PreparedGround {
-            visible,
-            meadow,
-            blades: false,
-        }
+        PreparedGround { visible, meadow, grown: false }
     }
 
-    /// Record into the scene encoder, before opening the terrain pass. No
-    /// readback, second queue submission or simulation mutation is required.
+    /// Grow the grass in view. Recorded into the scene encoder before the
+    /// terrain pass opens: no readback and no second submission.
     pub fn prepare_native_ground(&self, encoder: &mut wgpu::CommandEncoder) -> PreparedGround {
-        self.prepare_ground(encoder, None)
-    }
-
-    fn prepare_ground(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        timestamp_writes: Option<wgpu::ComputePassTimestampWrites<'_>>,
-    ) -> PreparedGround {
         let mut frame = self.visible_ground();
-        if !self.enabled || frame.meadow.is_empty() {
-            return frame;
-        }
-        let (Some(device), Some(compute), Some(camera), Some(memory)) = (
-            &self.device,
-            &self.meadow_compute,
-            &self.terrain_camera_bind_group,
-            self.ground_memory_binding(),
+        if !self.enabled || frame.meadow.is_empty() { return frame; }
+        let (Some(device), Some(meadow), Some(camera), Some(memory), Some(quilt)) = (
+            &self.device, &self.meadow, &self.terrain_camera_bind_group, self.ground_memory_binding(),
+            self.quilt.as_ref().and_then(|q| q.bind_group.as_ref()),
         ) else {
             return frame;
         };
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("Meadow response to ground and airflow"),
-            timestamp_writes,
-        });
-        pass.set_pipeline(&compute.prepare);
+        encoder.copy_buffer_to_buffer(&meadow.bare, 0, &meadow.stand, 0, 16);
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("Grow meadow"), timestamp_writes: None });
         pass.set_bind_group(0, camera, &[]);
+        pass.set_bind_group(1, quilt, &[]);
         pass.set_bind_group(2, memory, &[]);
+        pass.set_pipeline(&meadow.grow);
         for id in &frame.meadow {
-            let patch = self.chunk_meshes[id].meadow.as_ref().expect("visible meadow");
-            let work = patch.work.get_or_init(|| compute.work(device, patch));
-            pass.set_bind_group(3, &work.group, &[]);
-            pass.dispatch_workgroups((patch.count * BLADES_PER_PATCH).div_ceil(64), 1, 1);
+            let patches = self.chunk_meshes[id].meadow.as_ref().expect("visible meadow");
+            pass.set_bind_group(3, meadow.group(device, patches), &[]);
+            pass.dispatch_workgroups(patches.count, 1, 1);
         }
-        frame.blades = true;
+        pass.set_pipeline(&meadow.count);
+        pass.dispatch_workgroups(1, 1, 1);
+        frame.grown = true;
         frame
+    }
+
+    /// After roads, tracks and the shroud have settled on the ground, before
+    /// anything that stands in the grass.
+    fn record_meadow(&self, pass: &mut RenderPass<'_>) {
+        let (Some(meadow), Some(camera), Some(sight)) = (
+            &self.meadow, &self.terrain_camera_bind_group,
+            self.shroud_gpu.bind_group.as_ref().filter(|_| !self.overlay.shroud_cells.is_empty())
+                .or(self.shroud_gpu.neutral_bind_group.as_ref()),
+        ) else {
+            return;
+        };
+        pass.set_pipeline(&meadow.draw);
+        pass.set_bind_group(0, camera, &[]);
+        pass.set_bind_group(1, sight, &[]);
+        pass.set_vertex_buffer(0, meadow.blades.slice(..));
+        pass.draw_indirect(&meadow.stand, 0);
     }
 }

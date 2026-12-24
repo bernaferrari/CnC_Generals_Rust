@@ -24,7 +24,12 @@ struct ProjectedVertex {
 fn vs_main(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>,
            @location(2) lift: f32, @location(3) pose: u32, @location(4) opacity: f32) -> ProjectedVertex {
     let joints = poses[pose];
-    return ProjectedVertex(camera.view_proj * vec4<f32>(position, 1.0), uv, lift,
+    // Shade the grass standing on the receiver as well. Keep the picture and
+    // move only its depth toward the eye, by about the height of a blade.
+    var clip = camera.view_proj * vec4f(position, 1.0);
+    let raised = camera.view_proj * vec4f(position + 4.5 * normalize(camera.position.xyz - position), 1.0);
+    clip.z = raised.z / raised.w * clip.w;
+    return ProjectedVertex(clip, uv, lift,
                            position, joints.left, joints.right, joints.hip, joints.head, opacity);
 }
 

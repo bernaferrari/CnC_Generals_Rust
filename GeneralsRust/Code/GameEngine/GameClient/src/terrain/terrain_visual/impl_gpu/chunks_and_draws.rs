@@ -601,7 +601,7 @@ impl TerrainVisualImpl {
 
                 // Keep patch seeds in map order. Only the opaque ground index
                 // buffer is partitioned, once on mesh creation or revision.
-                let meadow = meadow_buffer(&device, &gpu_vertices, &chunk_indices, &static_colors);
+                let meadow = meadow_buffer(&device, &gpu_vertices, &chunk_indices, &static_colors, &self.impact_road_segments);
                 // Level cells first: they never need the side projections.
                 let level = partition_top_cells(&gpu_vertices, &mut chunk_indices);
                 let batches = [(true, 0..level), (false, level..chunk_indices.len() as u32)]
@@ -1408,11 +1408,11 @@ impl TerrainVisualImpl {
                 pass.set_bind_group(2, memory, &[]);
             }
 
-            let draw_ids = ground.visible;
+            let draw_ids = &ground.visible;
             let Some(quilt) = self.quilt.as_ref().and_then(|q| q.bind_group.as_ref()) else { return };
             pass.set_bind_group(1, quilt, &[]);
             let mut current = None;
-            for chunk_id in &draw_ids {
+            for chunk_id in draw_ids {
                 let mesh = &self.chunk_meshes[chunk_id];
                 let activity = self.ground_activity(mesh.light_bounds.as_ref());
                 let general = pipelines.for_activity(activity);
@@ -1429,25 +1429,6 @@ impl TerrainVisualImpl {
                     pass.draw_indexed(batch.indices.clone(), 0, 0..1);
                 }
             }
-            if !ground.meadow.is_empty() && let Some(pipeline) = &self.meadow_pipeline {
-                let compute = self.meadow_compute.as_ref().filter(|_| ground.blades);
-                pass.set_pipeline(compute.map_or(pipeline, |prepared| &prepared.draw));
-                if let Some(memory) = self.ground_memory_binding() {
-                    pass.set_bind_group(2, memory, &[]);
-                }
-                for id in ground.meadow {
-                    if let Some(patch) = &self.chunk_meshes[&id].meadow {
-                        if compute.is_some() {
-                            let work = patch.work.get().expect("prepared visible meadow");
-                            pass.set_vertex_buffer(0, work.blades.slice(..));
-                            pass.draw(0..3, 0..patch.count * BLADES_PER_PATCH);
-                        } else {
-                            pass.set_vertex_buffer(0, patch.buffer.slice(..));
-                            pass.draw(0..36, 0..patch.count);
-                        }
-                    }
-                }
-            }
         }
         // HeightMap.cpp draws feathered shorelines before the 3-way overlay.
         self.record_shoreline_draws(pass);
@@ -1457,6 +1438,7 @@ impl TerrainVisualImpl {
         // C++ HeightMap.cpp:2138-2144 replays terrain after roads and tracks
         // with W3DShroud's projected destination texture.
         self.record_shroud_ground_pass(pass);
+        if ground.grown { self.record_meadow(pass); }
         if inline_trees {
             self.record_tree_draws(pass);
         }

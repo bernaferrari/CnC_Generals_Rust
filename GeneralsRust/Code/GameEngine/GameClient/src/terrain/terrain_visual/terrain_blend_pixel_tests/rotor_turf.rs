@@ -47,47 +47,49 @@ fn meadow_follows_map_wind_and_respects_reduced_motion() {
     assert!(render(glam::Vec2::X, true) == render(glam::Vec2::Y, true));
 }
 
+/// Blades standing in view, read back from the indirect draw.
+fn blades(device: &wgpu::Device, queue: &wgpu::Queue, visual: &TerrainVisualImpl) -> u32 {
+    let read = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None, size: 16, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_buffer_to_buffer(&visual.meadow.as_ref().unwrap().stand, 0, &read, 0, 16);
+    queue.submit([encoder.finish()]);
+    read.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let words: Vec<u32> = bytemuck::cast_slice(&read.slice(..).get_mapped_range().unwrap()).to_vec();
+    words[1]
+}
+
 #[test]
 #[ignore = "requires a native GPU adapter"]
-fn meadow_geometry_has_depth_and_follows_wind_without_animating_reduced_motion() {
+fn grass_stands_on_turf_and_leaves_room_for_fire_craters_and_roads() {
+    use generals_sim::environment::EnvironmentField;
     let (device, queue) = terrain_pixel_device();
-    let classes = [(TerrainSourceTileClass {
-        first_tile: 0, num_tiles: 1, width: 1, name: "Grass".into(),
-    }, [70, 140, 55])];
-    let mut visual = live_terrain_visual(&device, &queue, &classes, HeightMap::new(8, 8, 0.0, 10.0), 1.0);
-    let mut oblique = top_down();
-    oblique.y_axis.y = 0.045;
-    let mut blades = |transform, time, reduced| {
-        visual.hold_still(reduced);
-        visual.time = time;
-        let render = |v: &mut TerrainVisualImpl| {
-            render_terrain_in_wind(&device, &queue, v, transform, 256, 256, [1., 0., 0.4, 0.18])
-        };
-        let canopy = render(&mut visual);
-        let pipeline = visual.meadow_pipeline.take();
-        let ground = render(&mut visual);
-        visual.meadow_pipeline = pipeline;
-        if transform == oblique && !reduced && time == 0.
-            && let Some(directory) = std::env::var_os("GENERALS_MEADOW_REVIEW_DIR")
-        {
-            let directory = std::path::PathBuf::from(directory);
-            std::fs::create_dir_all(&directory).unwrap();
-            write_bgra_png(&directory.join("canopy.png"), &canopy, 256, 256);
-            write_bgra_png(&directory.join("ground.png"), &ground, 256, 256);
+    let grow = |name: &str, color, field: Option<&EnvironmentField>, road: bool| {
+        let classes = [(TerrainSourceTileClass { first_tile: 0, num_tiles: 1, width: 1, name: name.into() }, color)];
+        let mut visual = live_terrain_visual(&device, &queue, &classes, HeightMap::new(8, 8, 0., 10.), 1.);
+        if road {
+            visual.set_runtime_map_road_segments(&[RuntimeRoadVisualSegment {
+                start: [0., 0., 40.], end: [80., 0., 40.], width: 30., template_name: String::new(), width_in_texture: 1.,
+                road_type_id: 1, start_is_angled: false, start_is_join: false, end_is_angled: false, end_is_join: false,
+                curve_radius: 0.,
+            }], &[]).unwrap();
         }
-        canopy.chunks_exact(4).zip(ground.chunks_exact(4))
-            .map(|(a, b)| a != b).collect::<Vec<_>>()
+        for _ in 0..=GROUND_MEMORY_UPLOAD_INTERVAL { visual.sync_ground_memory(field); }
+        let mut camera = top_down();
+        camera.y_axis.y = 0.045;
+        render_terrain_in_wind(&device, &queue, &mut visual, camera, 256, 256, [1., 0., 0.4, 0.18]);
+        blades(&device, &queue, &visual)
     };
-    let first = blades(oblique, 0., false);
-    assert!(first.iter().filter(|&&visible| visible).count() > 500);
-    assert_ne!(first, blades(oblique, 1., false));
-    let mut opposite = oblique;
-    opposite.y_axis.y *= -1.;
-    let reverse = blades(opposite, 0., false);
-    assert!(reverse.iter().filter(|&&visible| visible).count() > 500);
-    assert!(first != reverse, "raised tips must project across their roots");
-    assert_eq!(blades(oblique, 0., true), blades(oblique, 1., true));
-    assert!(!blades(top_down(), 0., false).contains(&true));
+    let green = [70, 140, 55];
+    let open = grow("Grass", green, None, false);
+    assert!((1_000..20_000).contains(&open), "{open} blades");
+    assert_eq!(grow("BeachSand", [200, 180, 120], None, false), 0);
+    assert!(grow("Grass", green, None, true) < open * 3 / 4);
+    let mut burnt = EnvironmentField::new(Vec2::ZERO, 80., 80.);
+    burnt.blast(Vec2::splat(40.), 60., 1.5);
+    assert!(grow("Grass", green, Some(&burnt), false) < open / 2);
 }
 
 #[test]

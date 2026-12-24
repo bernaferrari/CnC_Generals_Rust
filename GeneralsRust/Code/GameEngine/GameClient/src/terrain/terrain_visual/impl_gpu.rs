@@ -34,39 +34,55 @@ fn meadow_buffer(
     vertices: &[TerrainVertex],
     indices: &[u32],
     light: &[[f32; 4]],
+    roads: &[RuntimeRoadVisualSegment],
 ) -> Option<MeadowPatches> {
     use wgpu::util::DeviceExt;
-    // Shared corners must agree with grass_cover in terrain.wgsl. Calculate
-    // these once per mesh vertex instead of once per incident triangle.
+    // The shader finds the turf itself. This only decides which chunks have
+    // any, and where a slope or a road leaves no room for it.
     let smooth = |t: f32| {
         let t = t.clamp(0., 1.);
         t * t * (3. - 2. * t)
     };
+    let green = |v: &TerrainVertex| {
+        let [r, g, b, _] = v.meadow_edge.map(i32::from);
+        g - b > 5 && 10 * (g - r) > -g
+    };
+    if !vertices.iter().any(green) { return None; }
+    let (mut lo, mut hi) = (Vec2::INFINITY, Vec2::NEG_INFINITY);
+    for v in vertices {
+        let p = Vec2::new(v.position[0], v.position[2]);
+        (lo, hi) = (lo.min(p), hi.max(p));
+    }
+    let roads: Vec<_> = roads.iter().filter_map(|road| {
+        let share = if road.width_in_texture > 0. { road.width_in_texture.min(1.) } else { 1. };
+        let half = 0.5 * road.width * share;
+        let (a, b) = (Vec2::new(road.start[0], road.start[2]), Vec2::new(road.end[0], road.end[2]));
+        let reach = Vec2::splat(half + 8.);
+        (a.min(b) - reach).cmplt(hi).all().then_some(())?;
+        (a.max(b) + reach).cmpgt(lo).all().then_some((a, b - a, half))
+    }).collect();
     let corners: Vec<_> = vertices.iter().enumerate().map(|(i, v)| {
-        let [r, g, b, _] = v.meadow_edge.map(f32::from);
-        let earth = 1. - v.surface_cover.iter().map(|&w| f32::from(w)).sum::<f32>().min(255.) / 255.;
-        let leaf = (g - r.max(b)) / g.max(0.14 * 255.);
-        let cover = earth * smooth((leaf + 0.072) / 0.322)
-            * smooth(((g - b) / 255. - 0.023) / 0.097)
-            * ((v.normal[1].abs() - 0.72) / 0.22).clamp(0., 1.);
+        let p = Vec2::new(v.position[0], v.position[2]);
+        let verge = roads.iter().map(|&(a, along, half)| {
+            let t = ((p - a).dot(along) / along.length_squared().max(1e-6)).clamp(0., 1.);
+            p.distance(a + along * t) - half
+        }).fold(f32::INFINITY, f32::min);
+        let room = ((v.normal[1].abs() - 0.72) / 0.22).clamp(0., 1.) * smooth((verge + 1.) / 6.);
         let [red, green, blue, _] = light[i];
-        let tint = [red, green, blue, cover].map(|v| (255. * v).round() as u8);
+        let tint = [red, green, blue, room].map(|v| (255. * v).round() as u8);
         MeadowCorner { position: v.position, tint }
     }).collect();
-    let mut patches = Vec::new();
-    for face in indices.chunks_exact(3) {
-        let patch = [face[0], face[1], face[2]].map(|index| corners[index as usize]);
-        if patch.iter().any(|p| p.tint[3] != 0) {
-            patches.push(patch);
-        }
-    }
+    let patches: Vec<_> = indices.chunks_exact(3)
+        .map(|face| [face[0], face[1], face[2]].map(|index| corners[index as usize]))
+        .filter(|patch| patch.iter().any(|p| p.tint[3] != 0))
+        .collect();
     if patches.is_empty() { return None; }
-    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+    let corners = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("Meadow triangles"),
         contents: bytemuck::cast_slice(&patches),
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE,
+        usage: wgpu::BufferUsages::STORAGE,
     });
-    Some(MeadowPatches { buffer, count: patches.len() as u32, work: Default::default() })
+    Some(MeadowPatches { corners, count: patches.len() as u32, group: Default::default() })
 }
 
 impl TerrainVisualImpl {

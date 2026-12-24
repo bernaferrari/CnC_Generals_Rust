@@ -1053,9 +1053,6 @@ mod enhanced_relief;
 #[path = "terrain_blend_pixel_tests/rotor_turf.rs"]
 mod rotor_turf;
 
-#[cfg(not(target_arch = "wasm32"))]
-#[path = "terrain_blend_pixel_tests/meadow_bench.rs"]
-mod meadow_bench;
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]

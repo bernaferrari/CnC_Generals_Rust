@@ -21,6 +21,7 @@ const TERRAIN_SHADER: &str = concat!(
     include_str!("../shaders/surface_flow.wgsl"),
     include_str!("../../shaders/quilt.wgsl"),
     include_str!("../../shaders/terrain.wgsl"),
+    include_str!("../shaders/projected_shroud_sample.wgsl"),
     include_str!("../shaders/meadow.wgsl"),
 );
 
@@ -127,8 +128,6 @@ impl TerrainVisualImpl {
         self.terrain_pipeline = Some(variants(false));
         self.single_top_pipelines = Some(variants(true));
 
-        self.quilt = Some(quilt);
-
         let depth_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("Terrain Depth Pipeline Layout"),
@@ -137,56 +136,8 @@ impl TerrainVisualImpl {
                 immediate_size: 0,
             });
 
-        let meadow_pipeline = |entry, stride, attributes: &[wgpu::VertexAttribute]| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Rooted meadow tufts"),
-            layout: Some(&depth_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some(entry),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: stride,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes,
-                })],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_meadow"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Bgra8Unorm,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: TERRAIN_PIPELINES_DEPTH_FORMAT,
-                // Keep the underlying receiver for projected shadows and decals.
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-            })
-        };
-        self.meadow_pipeline = Some(meadow_pipeline("vs_meadow",
-            std::mem::size_of::<[MeadowCorner; 3]>() as u64,
-            &wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4, 2 => Float32x3,
-                3 => Unorm8x4, 4 => Float32x3, 5 => Unorm8x4]));
-        let prepared = meadow_pipeline("vs_prepared_meadow", BLADE_BYTES,
-            &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4]);
-        self.meadow_compute = Some(MeadowCompute::new(device, &shader, &camera_layout, &ground_memory_layout, prepared));
-        // Debug A/B captures retain the exact same ground material and simulation.
-        #[cfg(debug_assertions)]
-        if std::env::var_os("GENERALS_DISABLE_MEADOW_BLADES").is_some() {
-            self.meadow_pipeline = None;
-        }
+        self.meadow = Some(Meadow::new(device, &shader, &camera_layout, &quilt.layout, &ground_memory_layout));
+        self.quilt = Some(quilt);
 
         self.terrain_depth_pipeline = Some(device.create_render_pipeline(
             &wgpu::RenderPipelineDescriptor {

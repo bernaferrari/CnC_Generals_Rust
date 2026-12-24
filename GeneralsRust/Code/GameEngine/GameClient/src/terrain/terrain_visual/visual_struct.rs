@@ -231,8 +231,7 @@ pub struct TerrainVisualImpl {
     terrain_uniforms_uploaded: Option<TerrainUniforms>,
 
     /// Terrain shaders
-    meadow_pipeline: Option<wgpu::RenderPipeline>,
-    meadow_compute: Option<MeadowCompute>,
+    meadow: Option<Meadow>,
     terrain_pipeline: Option<GroundPipelines>,
     single_top_pipelines: Option<GroundPipelines>,
     terrain_depth_pipeline: Option<wgpu::RenderPipeline>,
