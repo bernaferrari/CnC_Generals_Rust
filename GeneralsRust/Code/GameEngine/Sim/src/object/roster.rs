@@ -92,12 +92,55 @@ struct ActivityBlock {
 
 #[derive(Debug, Default)]
 struct Activity {
+    // Slots recycle, registration order does not. Keep only occupied pages
+    // of the latter so even one wake in a huge army visits one page.
+    awake: std::collections::BTreeMap<u64, AwakePage>,
+    serials: Vec<u64>,
     blocks: Vec<ActivityBlock>,
     masks: Vec<u64>,
 }
 
+#[derive(Debug)]
+struct AwakePage {
+    lanes: u64,
+    slots: [usize; 64],
+}
+
+impl AwakePage {
+    fn insert(pages: &mut std::collections::BTreeMap<u64, Self>, serial: u64, slot: usize) {
+        let page = pages.entry(serial / 64).or_insert_with(|| Self { lanes: 0, slots: [0; 64] });
+        let lane = serial as usize % 64;
+        page.lanes |= 1 << lane;
+        page.slots[lane] = slot;
+    }
+
+    fn remove(pages: &mut std::collections::BTreeMap<u64, Self>, serial: u64) {
+        if let std::collections::btree_map::Entry::Occupied(mut entry) = pages.entry(serial / 64) {
+            entry.get_mut().lanes &= !(1 << (serial % 64));
+            if entry.get().lanes == 0 {
+                entry.remove();
+            }
+        }
+    }
+
+    fn slots(&self) -> impl Iterator<Item = usize> + '_ {
+        let mut bits = self.lanes;
+        std::iter::from_fn(move || {
+            if bits == 0 { return None; }
+            let lane = 63 - bits.leading_zeros() as usize;
+            bits ^= 1 << lane;
+            Some(self.slots[lane])
+        })
+    }
+}
+
 impl Activity {
-    fn register(&mut self, slot: usize) {
+    fn register(&mut self, slot: usize, serial: u64) {
+        if slot >= self.serials.len() {
+            self.serials.resize(slot + 1, 0);
+        }
+        self.serials[slot] = serial;
+        AwakePage::insert(&mut self.awake, serial, slot);
         if slot >= self.masks.len() {
             self.masks.resize(slot + 1, 0);
             self.blocks.resize_with(slot / 64 + 1, ActivityBlock::default);
@@ -114,12 +157,26 @@ impl Activity {
         // Unfinished constructors can be loaned before registration.
         if let Some(block) = self.blocks.get_mut(slot / 64) {
             let bit = 1 << (slot % 64);
-            block.resting &= !bit;
+            if block.resting & bit != 0 {
+                AwakePage::insert(&mut self.awake, self.serials[slot], slot);
+                block.resting &= !bit;
+            }
             block.touched |= bit;
         }
     }
 
+    fn wake_all(&mut self) {
+        for (i, block) in self.blocks.iter_mut().enumerate() {
+            while block.resting != 0 {
+                let slot = i * 64 + block.resting.trailing_zeros() as usize;
+                block.resting &= block.resting - 1;
+                AwakePage::insert(&mut self.awake, self.serials[slot], slot);
+            }
+        }
+    }
+
     fn touch_all(&mut self) {
+        self.wake_all();
         for block in &mut self.blocks {
             block.touched = block.registered;
             block.resting = 0;
@@ -129,6 +186,7 @@ impl Activity {
     fn retire(&mut self, slot: usize) {
         if let Some(block) = self.blocks.get_mut(slot / 64) {
             let bit = 1 << (slot % 64);
+            AwakePage::remove(&mut self.awake, self.serials[slot]);
             block.registered &= !bit;
             block.resting &= !bit;
             block.touched |= bit;
@@ -136,11 +194,6 @@ impl Activity {
                 *mask = 0;
             }
         }
-    }
-
-    #[inline]
-    fn resting(&self, slot: usize) -> bool {
-        self.blocks[slot / 64].resting & (1 << (slot % 64)) != 0
     }
 
     #[inline]
@@ -446,6 +499,9 @@ impl<T: RosterEntry> ObjectRoster<T> {
     /// At a completed step, only reconsider active rows. A mutable loan,
     /// removal or replacement always invalidates the previous rest decision.
     pub fn settle(&mut self, mut can_rest: impl FnMut(&T) -> bool, same: impl Fn(&T, &T) -> bool) {
+        if self.activity.awake.is_empty() {
+            return;
+        }
         for (i, block) in self.activity.blocks.iter_mut().enumerate() {
             let mut active = block.registered & !block.resting;
             while active != 0 {
@@ -462,6 +518,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
                         block.mixed = !same(self.slots[first].as_ref().unwrap().1.as_ref(), object);
                     }
                     block.resting |= 1 << lane;
+                    AwakePage::remove(&mut self.activity.awake, self.activity.serials[i * 64 + lane]);
                 }
             }
         }
@@ -481,20 +538,19 @@ impl<T: RosterEntry> ObjectRoster<T> {
     /// change a body's rest state or its presentation. Keep the mutable
     /// access bounded so it cannot overlap a gameplay callback.
     pub fn update_clock(&mut self, id: &ObjectId, update: impl FnOnce(&mut T)) {
-        let resting = self.is_resting(id);
-        if let Some(obj) = self.get_mut(id) {
-            update(obj);
-            if resting {
-                let slot = self.slot_for_id(id).expect("clock owner remains installed");
-                self.activity.blocks[slot / 64].resting |= 1 << (slot % 64);
+        self.mark_objects_mutably_accessed();
+        if let Some(slot) = self.slot_for_id(id) {
+            if let Some(block) = self.activity.blocks.get_mut(slot / 64) {
+                block.touched |= 1 << (slot % 64);
+            }
+            if let Some((_, obj)) = self.slots[slot].as_mut() {
+                update(obj);
             }
         }
     }
 
     pub fn wake_all(&mut self) {
-        for block in &mut self.activity.blocks {
-            block.resting = 0;
-        }
+        self.activity.wake_all();
     }
 
     /// Order-independent queries over the equivalence relation supplied to
@@ -531,22 +587,16 @@ impl<T: RosterEntry> ObjectRoster<T> {
     }
 
     pub fn awake(&self) -> impl Iterator<Item = (&ObjectId, &T)> {
-        self.registration_slots.iter().filter_map(|&slot| {
-            if self.activity.resting(slot) {
-                return None;
-            }
+        self.activity.awake.values().rev().flat_map(AwakePage::slots).map(|slot| {
             let (id, obj) = self.slots[slot].as_ref().expect("registered row");
-            Some((id, obj.as_ref()))
+            (id, obj.as_ref())
         })
     }
 
     pub fn for_each_awake_mut(&mut self, mut visit: impl FnMut(ObjectId, &mut T)) {
         self.mark_objects_mutably_accessed();
-        for &slot in &self.registration_slots {
-            if self.activity.resting(slot) {
-                continue;
-            }
-            self.activity.touch(slot);
+        for slot in self.activity.awake.values().rev().flat_map(AwakePage::slots) {
+            self.activity.blocks[slot / 64].touched |= 1 << (slot % 64);
             let (id, obj) = self.slots[slot].as_mut().expect("registered row");
             visit(*id, obj.as_mut());
         }
@@ -645,7 +695,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
     }
 
     fn prepend_registered(&mut self, id: ObjectId, slot: usize) {
-        self.activity.register(slot);
+        self.activity.register(slot, self.registration_serial + 1);
         let index = self.by_id.partition_point(|(key, _, _)| key.0 < id.0);
         self.registration_serial += 1;
         self.by_id.insert(index, (id, slot, self.registration_serial));
@@ -1327,6 +1377,28 @@ mod tests {
                 token: &self.token,
             }
         }
+    }
+
+    #[test]
+    fn sparse_wake_visits_only_live_registration_pages() {
+        let mut store = ObjectRoster::new();
+        for i in 1..=10_000 {
+            store.admit(ObjectId(i), Entry::new(ObjectId(i)));
+        }
+        store.settle(|_| true, |_, _| true);
+        store.update_clock(&ObjectId(95), |row| row.hits += 1);
+        assert!(store.activity.awake.is_empty());
+        store[&ObjectId(95)].hits += 1;
+        assert_eq!(store.activity.awake.len(), 1);
+        store.remove_owned(&ObjectId(95));
+        assert!(store.activity.awake.is_empty());
+        store.admit(ObjectId(95), Entry::new(ObjectId(95)));
+        store[&ObjectId(9999)].hits += 1;
+        let mut order = Vec::new();
+        store.for_each_awake_mut(|id, _| order.push(id.0));
+        assert_eq!(order, [95, 9999]);
+        store.clear();
+        assert_eq!(store.awake().count(), 0);
     }
 
     #[test]

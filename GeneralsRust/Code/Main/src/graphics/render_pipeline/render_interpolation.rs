@@ -85,11 +85,13 @@ pub(super) struct RenderInterpolation {
     // During a retained draw curr_roots stays at the collection pose.
     // Rotate only deviations from it, including returns to the anchor.
     held: Option<(u32, std::time::Instant)>,
+    #[cfg(feature = "game_client")]
+    effects: Option<std::sync::Arc<crate::presentation_frame::StepEffects>>,
     moved_items: usize,
     previous_displacements: FxHashMap<InterpKey, Mat4>,
     displacements: FxHashMap<InterpKey, Mat4>,
     // Only moving items need an extra matrix. Sorting can permute or drop items.
-    sources: Vec<(InterpKey, Mat4)>,
+    sources: Vec<(InterpKey, Mat4, f32)>,
 }
 
 impl RenderInterpolation {
@@ -150,6 +152,7 @@ impl RenderInterpolation {
         }
         let gap = step.frame - last;
         self.held = Some((step.base, step.completed));
+        self.effects = Some(step.effects.clone());
         self.curr_frame = Some(step.frame);
         // Zero means that there is no usable predecessor across this gap.
         self.span_ticks = if gap <= 3 { gap } else { 0 };
@@ -218,6 +221,8 @@ impl RenderInterpolation {
         // The full scene catches up to a pose that may already have been
         // displayed. Re-anchor it without moving the display clock backward.
         let replaced = self.held.take().is_some();
+        #[cfg(feature = "game_client")]
+        { self.effects = None; }
         let same_tick = self.curr_frame == Some(id) && self.world_epoch == epoch;
         if replaced {
             self.finish_retained(same_tick);
@@ -289,7 +294,7 @@ impl RenderInterpolation {
     /// Rotation and scale still use the exact CPU quaternion path above.
     pub(super) fn rigid_motion(&self, item: &RenderItem) -> Option<(Vec3, Vec3, f32)> {
         let index = item.interpolation_source?.get() as usize - 1;
-        let (key, original) = self.sources[index];
+        let (key, original, _) = self.sources[index];
         let alpha = self.alpha?;
         if !self.enabled || self.held.is_some() || !(0.0..1.0).contains(&alpha) {
             return None;
@@ -304,18 +309,35 @@ impl RenderInterpolation {
         Some((end, delta, (1. - alpha) / self.span_ticks.max(1) as f32))
     }
 
+    fn has_hidden(&self) -> bool {
+        #[cfg(feature = "game_client")]
+        if self.held.is_some() && self.effects.as_ref().is_some_and(|fx| !fx.hidden.is_empty()) {
+            return true;
+        }
+        false
+    }
+
+    fn hidden(&self, _key: InterpKey) -> bool {
+        #[cfg(feature = "game_client")]
+        if self.held.is_some() && self.effects.as_ref().is_some_and(|fx| fx.hidden.contains(&_key)) {
+            return true;
+        }
+        false
+    }
+
     /// Rebuild from the unblended tick pose on every display frame. Applying
     /// a second correction to the last render would accumulate translation.
     pub(super) fn refresh_retained(&mut self, items: &mut [RenderItem]) {
         self.moved_items = 0;
-        if self.sources.is_empty() && self.corrections.is_empty() {
+        if self.sources.is_empty() && self.corrections.is_empty() && !self.has_hidden() {
             return;
         }
         for item in items {
             // A stationary mesh can begin moving while the worker owns it.
             let before = item.world_matrix;
             if let Some(index) = item.interpolation_source {
-                let (key, original) = self.sources[index.get() as usize - 1];
+                let (key, original, opacity) = self.sources[index.get() as usize - 1];
+                item.presentation_opacity = if self.hidden(key) { 0. } else { opacity };
                 let matrix = self
                     .corrections
                     .get(&key)
@@ -335,7 +357,7 @@ impl RenderInterpolation {
     /// `C = blend(prev, curr, alpha) * curr.inverse()` maps the current root
     /// pose onto the blended pose while preserving each mesh's local offset.
     fn apply_to_items(&mut self, items: &mut [RenderItem]) {
-        if !self.enabled || self.corrections.is_empty() {
+        if !self.enabled || (self.corrections.is_empty() && !self.has_hidden()) {
             return;
         }
         for item in items {
@@ -344,12 +366,13 @@ impl RenderInterpolation {
                 RenderItemOwner::PresentationProjectile(id) => InterpKey::Projectile(id),
                 _ => continue,
             };
-            let Some(&correction) = self.corrections.get(&key) else {
-                continue;
-            };
-            self.sources.push((key, item.world_matrix));
+            let hidden = self.hidden(key);
+            let correction = self.corrections.get(&key);
+            if !hidden && correction.is_none() { continue; }
+            self.sources.push((key, item.world_matrix, item.presentation_opacity));
+            if hidden { item.presentation_opacity = 0.; }
             item.interpolation_source = std::num::NonZeroU32::new(self.sources.len() as u32);
-            item.set_world_matrix(correction * item.world_matrix);
+            if let Some(&c) = correction { item.set_world_matrix(c * item.world_matrix); }
             item.rigid_motion = self.rigid_motion(item);
         }
     }
@@ -391,6 +414,14 @@ impl super::RenderPipeline {
         step: &crate::presentation_frame::render_worker::WorldStep,
     ) {
         self.interpolation.advance_retained(step);
+    }
+
+    #[cfg(feature = "game_client")]
+    pub(crate) fn retained_effects(&self, base: u32, tick: u32)
+        -> Option<std::sync::Arc<crate::presentation_frame::StepEffects>>
+    {
+        let (current, _) = self.retained_step(base)?;
+        (tick == current).then(|| self.interpolation.effects.clone()).flatten()
     }
 
     pub(crate) fn moved_retained_items(&self) -> usize {
@@ -484,6 +515,32 @@ mod tests {
 
     #[cfg(feature = "game_client")]
     #[test]
+    fn retained_visibility_restores_original_opacity_and_rejects_stale_steps() {
+        use crate::presentation_frame::render_worker::WorldStep;
+        let root = Mat4::IDENTITY;
+        let mut items = [object_item(1, root)];
+        items[0].presentation_opacity = 0.6;
+        let mut interp = interp_with_roots(&[(1, root)], &[(1, root)], Some(1.));
+        let mut step = WorldStep {
+            effects: Default::default(), base: 2, epoch: 0, frame: 3,
+            completed: std::time::Instant::now(), changes: Vec::new(),
+        };
+        std::sync::Arc::get_mut(&mut step.effects).unwrap().hidden.insert(InterpKey::Object(ObjectId(1)));
+        interp.advance_retained(&step);
+        interp.refresh_retained(&mut items);
+        assert_eq!(items[0].presentation_opacity, 0.);
+        step.effects = Default::default();
+        interp.advance_retained(&step);
+        interp.refresh_retained(&mut items);
+        assert_eq!(items[0].presentation_opacity, 0.);
+        step.frame += 1;
+        interp.advance_retained(&step);
+        interp.refresh_retained(&mut items);
+        assert_eq!(items[0].presentation_opacity, 0.6);
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
     fn fresh_steps_move_previously_stationary_items_from_one_anchor() {
         use crate::presentation_frame::render_worker::WorldStep;
         let root = Mat4::from_translation(Vec3::X * 10.);
@@ -493,6 +550,7 @@ mod tests {
         interp.apply_to_items(&mut items);
         assert!(items[0].interpolation_source.is_none());
         let mut step = WorldStep {
+            effects: Default::default(),
             base: 2,
             epoch: 0,
             frame: 3,
@@ -540,6 +598,7 @@ mod tests {
         let key = InterpKey::Object(ObjectId(42));
         let delta = Mat4::from_translation(Vec3::X * 4.);
         let mut step = WorldStep {
+            effects: Default::default(),
             base: 2, epoch: 0, frame: 3, completed: std::time::Instant::now(), changes: Vec::new(),
         };
         interp.advance_retained(&step);
@@ -885,6 +944,7 @@ mod tests {
             interp.prepare(Some(&base));
             for tick in [3, 4] {
                 interp.advance_retained(&WorldStep {
+                    effects: Default::default(),
                     base: 2,
                     epoch: interp.world_epoch,
                     frame: tick,

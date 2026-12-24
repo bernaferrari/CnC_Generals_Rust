@@ -3645,29 +3645,9 @@ impl PresentationFrame {
             // Wave 563: freeze template name keys for presentation-owned contains residual.
             known_template_names: logic.presentation_known_template_names(),
             #[cfg(feature = "game_client")]
-            airborne: logic.motion_rules.enhanced().then(|| {
-                logic.atmosphere.visible_air(|p| {
-                    fow_grid.state_at_world_xy(p.x, p.z)
-                        == crate::fow_rendering::PresentationFowGrid::CELL_VISIBLE
-                })
-            }),
+            airborne: super::environment::visible_air(logic, &fow_grid),
             #[cfg(feature = "game_client")]
-            nuclear_bursts: logic.special_power_strikes.neutron_slow_death_fields().iter()
-                .zip(logic.special_power_strikes.neutron_slow_death_meta())
-                .filter_map(|(state, meta)| {
-                    let p = meta.position;
-                    let age = logic.get_frame().checked_sub(state.activation_frame)?;
-                    if !state.is_active() { return None; }
-                    if fow_grid.state_at_world_xy(p.x, p.z) != crate::fow_rendering::PresentationFowGrid::CELL_VISIBLE {
-                        return None;
-                    }
-                    Some(game_client::effects::particle_renderer::NuclearBurst {
-                        center: glam::Vec3::new(p.x, p.z, p.y),
-                        id: meta.id,
-                        elapsed_ticks: age,
-                        lifetime_ticks: state.destruction_frame().saturating_sub(state.activation_frame),
-                    })
-                }).collect(),
+            nuclear_bursts: super::environment::visible_bursts(logic, &fow_grid),
             fow_grid,
             projected_shroud,
             particle_systems,

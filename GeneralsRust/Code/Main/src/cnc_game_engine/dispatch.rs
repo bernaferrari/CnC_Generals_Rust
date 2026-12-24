@@ -1449,6 +1449,7 @@ impl CnCGameEngine {
             },
             radar_capture_reference: self.runtime_radar_capture_reference(),
             host_update_ms: 0.0,
+            worker_tick_ms: self.sim_worker.as_ref().map_or_else(Vec::new, |worker| worker.tick_histogram()),
             worker_ticks: self.sim_worker.as_ref().map_or(0, |worker| worker.completed_ticks),
             surface_world_steps: self.sim_worker.as_ref().map_or(0, |worker| worker.surface_steps),
             rendered_world_steps: self.sim_worker.as_ref().map_or(0, |worker| worker.rendered_steps),

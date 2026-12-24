@@ -92,7 +92,7 @@ impl MarchGoal {
         &self,
         obj: &mut Object,
         mut speed: f32,
-        direction: Vec3,
+        mut desired_angle: f32,
         dist: f32,
         departure: Option<HoverDeparture>,
         rates: DriveRates,
@@ -104,7 +104,6 @@ impl MarchGoal {
             ..
         } = *self;
         let current_pos = obj.get_position();
-        let mut desired_angle = (-direction.z).atan2(direction.x);
         // C++ moveTowardsPositionClimb (Locomotor.cpp:1704-1739) only if the blocked check did not return.
         if matches!(obj.loco_appearance, LocomotorAppearance::Climber) {
             // A blocked line-check returns the segment start,
@@ -490,6 +489,7 @@ impl GameLogic {
         goal: &MarchGoal,
         approach: Approach,
         aim: MarchAim,
+        travel_pass: &mut super::super::motion_sweep::TravelPass,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Step> {
         let MarchAim {
@@ -640,51 +640,58 @@ impl GameLogic {
             };
 
             let signed_speed = if move_backwards { -speed } else { speed };
-            let heading = if sliding {
-                glam::Vec3::new(direction.x, 0.0, direction.z)
-            } else {
-                glam::Vec3::new(new_angle.cos(), 0.0, -new_angle.sin())
-            };
-            // Resolve acceleration and braking along travel, keeping
-            // the hull and its turret frame facing forwards.
-            let heading = if back_into_post { -heading } else { heading };
-            if wheeled && self.motion_rules.enhanced() && !sliding
-                && !obj.is_significantly_above_terrain() && new_angle != current_angle
-            {
-                // Turn the rolling component with the tyres. Leave collision
-                // impulses and gravity in world space. Loose ground permits slip.
-                let old = Vec3::new(current_angle.cos(), 0., -current_angle.sin());
-                let v = obj.movement.velocity;
-                let rolling = v.dot(old);
-                let turned = (heading - old) * (rolling * grip.clamp(0., 1.));
-                let candidate = v + turned;
-                let speed2 = v.with_y(0.).length_squared();
-                let next2 = candidate.with_y(0.).length_squared();
-                let scale = if next2 > speed2 { (speed2 / next2).sqrt() } else { 1. };
-                obj.movement.velocity = (candidate * scale).with_y(v.y);
-            }
-            let force_direction = other_force_direction.unwrap_or(heading);
             let accel = obj.effective_acceleration() * grip * traction;
-            // Host speed is dist/sec. C++ speedDelta is dist/frame
-            // and m_vel += m_accel has no extra dt, so one host
-            // frame adds min(A*dt, gap) along the force direction.
-            let forward = legs_forward_speed
-                .or(other_forward_speed)
-                .unwrap_or_else(|| obj.movement.velocity.dot(heading));
-            let applied = generals_sim::object::locomotor_motion::evaluate_locomotor_force_step(
-                generals_sim::object::locomotor_motion::LocomotorForceFacts {
-                    appearance: obj.loco_appearance,
-                    signed_goal_speed: signed_speed,
-                    forward_speed: forward,
-                    acceleration: accel,
-                    braking,
-                    braking_factor: obj.braking_factor,
-                    move_backwards,
-                    dt,
-                },
-            );
-            if applied != 0.0 {
-                obj.movement.velocity += force_direction * applied;
+            let rates = generals_sim::object::locomotor_motion::LocomotorForceFacts {
+                appearance: obj.loco_appearance,
+                signed_goal_speed: signed_speed,
+                forward_speed: 0.,
+                acceleration: accel,
+                braking,
+                braking_factor: obj.braking_factor,
+                move_backwards,
+                dt,
+            };
+            let force = |forward_speed| generals_sim::object::locomotor_motion::LocomotorForceFacts {
+                forward_speed,
+                ..rates
+            };
+            if let Some(forward) = legs_forward_speed
+                && !sliding && !back_into_post
+            {
+                let impulse = travel_pass.walking_impulse(new_angle, force(forward));
+                if impulse != Vec3::ZERO {
+                    obj.movement.velocity += impulse;
+                }
+            } else {
+                let heading = if sliding {
+                    glam::Vec3::new(direction.x, 0.0, direction.z)
+                } else {
+                    glam::Vec3::new(new_angle.cos(), 0.0, -new_angle.sin())
+                };
+                // Resolve acceleration and braking along travel, keeping
+                // the hull and its turret frame facing forwards.
+                let heading = if back_into_post { -heading } else { heading };
+                if wheeled && self.motion_rules.enhanced() && !sliding
+                    && !obj.is_significantly_above_terrain() && new_angle != current_angle
+                {
+                    // Turn the rolling component with the tyres. Leave collision
+                    // impulses and gravity in world space. Loose ground permits slip.
+                    let old = Vec3::new(current_angle.cos(), 0., -current_angle.sin());
+                    let v = obj.movement.velocity;
+                    let rolling = v.dot(old);
+                    let turned = (heading - old) * (rolling * grip.clamp(0., 1.));
+                    let candidate = v + turned;
+                    let speed2 = v.with_y(0.).length_squared();
+                    let next2 = candidate.with_y(0.).length_squared();
+                    let scale = if next2 > speed2 { (speed2 / next2).sqrt() } else { 1. };
+                    obj.movement.velocity = (candidate * scale).with_y(v.y);
+                }
+                let forward = legs_forward_speed.or(other_forward_speed)
+                    .unwrap_or_else(|| obj.movement.velocity.dot(heading));
+                let applied = generals_sim::object::locomotor_motion::evaluate_locomotor_force_step(force(forward));
+                if applied != 0.0 {
+                    obj.movement.velocity += other_force_direction.unwrap_or(heading) * applied;
+                }
             }
             obj.invalidate_velocity_magnitude();
 
@@ -1069,7 +1076,7 @@ impl GameLogic {
         if let Some(slide) = departure {
             flat_target = slide.goal;
         }
-        let direction = (flat_target - current_pos).normalize_or_zero();
+        let (direction, dist, angle) = travel_pass.leg_geometry(flat_target - current_pos);
 
         if !(direction.length() > 0.) {
             return self.maintain_coincident_goal(id, &goal, outcome, travel_pass, effects);
@@ -1091,7 +1098,9 @@ impl GameLogic {
         } else {
             None
         };
-        let direction = traffic.as_ref().map_or(direction, |plan| plan.heading);
+        let (direction, angle) = traffic.as_ref().map_or((direction, angle), |plan| {
+            (plan.heading, (-plan.heading.z).atan2(plan.heading.x))
+        });
         let mut obj = self.objects.get_mut(&id).expect("checked above");
         // C++ locoUpdate_moveTowardsPosition clears this first
         // (Locomotor.cpp:932). Maintain-hover is the zero-delta arm.
@@ -1101,9 +1110,8 @@ impl GameLogic {
         if outcome.blocked {
             return self.hold_blocked(id, &goal, flat_target, speed, outcome, effects);
         }
-        let dist = horiz(current_pos, flat_target);
         let speed = traffic.as_ref().map_or(speed, |plan| speed.min(plan.speed_limit));
-        let approach = goal.approach(obj, speed, direction, dist, departure, rates);
+        let approach = goal.approach(obj, speed, angle, dist, departure, rates);
         // C++ moveTowardsPositionLegs returns without scrubbing
         // velocity. Wheels, treads, and other do not check this.
         let goal_y = raw_goal_y.unwrap_or(target_pos.y);
@@ -1175,7 +1183,7 @@ impl GameLogic {
             departure,
         };
         let was_braking = approach.was_braking;
-        let reached = match self.steer_chassis(id, &goal, approach, aim, effects)? {
+        let reached = match self.steer_chassis(id, &goal, approach, aim, travel_pass, effects)? {
             Step::Interrupted => return Ok(false),
             Step::Reached => true,
             Step::Travelling => false,

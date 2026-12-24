@@ -73,8 +73,9 @@ pub struct GroundRelief {
     /// Revision that last changed each row, for partial uploads.
     row_revision: Vec<u64>,
     revision: u64,
-    /// Inclusive rows that may hold ruts.
-    rut_rows: Option<(usize, usize)>,
+    /// One entry per nonzero depression. Widely separated convoys must
+    /// never schedule the untouched ground between their tracks.
+    active_ruts: Vec<usize>,
     relax_clock: f32,
 }
 
@@ -248,24 +249,22 @@ impl GroundRelief {
                 let r = self.rut[i];
                 let next = (r + 0.35 * amount * give * w * (1. - r / MAX_RUT)).clamp(0., MAX_RUT);
                 if next != r {
+                    if r == 0. {
+                        self.active_ruts.push(i);
+                    }
                     self.rut[i] = next;
                     changed = true;
                 }
             }
         }
         if changed {
-            self.rut_rows = Some(match self.rut_rows {
-                None => (r0, r1),
-                Some((a, b)) => (a.min(r0), b.max(r1)),
-            });
             self.stamp(r0, r1);
         }
     }
 
     /// Ruts relax slowly once traffic stops; craters keep their shape.
     pub fn advance(&mut self, dt: f32) {
-        let Some((r0, r1)) = self.rut_rows else { return };
-        if dt <= 0. || dt.is_nan() {
+        if self.active_ruts.is_empty() || dt <= 0. || dt.is_nan() {
             return;
         }
         self.relax_clock += dt;
@@ -274,23 +273,14 @@ impl GroundRelief {
         }
         let k = 0.5f32.powf(self.relax_clock / RUT_HALF_LIFE);
         self.relax_clock = 0.;
-        let mut live = None::<(usize, usize)>;
-        for row in r0..=r1 {
-            let cells = &mut self.rut[row * self.cols..(row + 1) * self.cols];
-            let mut any = false;
-            for r in cells.iter_mut().filter(|r| **r != 0.) {
-                *r *= k;
-                if *r < 1.0e-3 {
-                    *r = 0.;
-                }
-                any |= *r != 0.;
-            }
-            if any {
-                live = Some(live.map_or((row, row), |(a, _)| (a, row)));
-            }
-        }
-        self.stamp(r0, r1);
-        self.rut_rows = live;
+        self.revision += 1;
+        self.active_ruts.retain(|&i| {
+            self.row_revision[i / self.cols] = self.revision;
+            let depth = &mut self.rut[i];
+            *depth *= k;
+            if *depth < 1.0e-3 { *depth = 0.; }
+            *depth != 0.
+        });
     }
 
     /// Net height offset (bowl and rim minus rut) at a cell, clamped to the grid.
@@ -491,6 +481,27 @@ mod tests {
         let bowl = relief.height_at(Vec2::splat(40.));
         relief.advance(10. * RUT_HALF_LIFE);
         assert_eq!(relief.height_at(Vec2::splat(40.)), bowl);
+    }
+
+    #[test]
+    fn distant_convoys_do_not_wake_rows_between_them() {
+        let mut field = GroundRelief::new(Vec2::ZERO, 160., 4096.);
+        for _ in 0..3 {
+            for z in [32., 4000.] {
+                field.wear(Vec2::new(80., z), Vec2::X, 16., 1., |_| (Material::Soil, 0.));
+            }
+        }
+        assert_eq!(field.active_ruts.len(), field.rut.iter().filter(|&&r| r > 0.).count());
+        let before = field.revision();
+        field.advance(RUT_HALF_LIFE);
+        let rows = field.changed_rows(before);
+        assert!(rows.len() >= 2);
+        assert!(rows.iter().all(|&(a, b)| b < 20 || a > 770));
+        field.advance(30. * RUT_HALF_LIFE);
+        assert!(field.active_ruts.is_empty());
+        let quiet = field.revision();
+        field.advance(RUT_HALF_LIFE);
+        assert_eq!(quiet, field.revision());
     }
 
     #[test]

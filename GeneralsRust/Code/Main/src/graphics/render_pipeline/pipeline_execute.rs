@@ -150,6 +150,10 @@ impl RenderPipeline {
         #[cfg(feature = "game_client")]
         let mut prepared_particles = prepared_particles;
         #[cfg(feature = "game_client")]
+        let effect_tick = self.presentation_frame.as_ref().map_or(0, |frame| {
+            self.retained_step(frame.frame.0).map_or(frame.frame.0, |s| s.0)
+        });
+        #[cfg(feature = "game_client")]
         let accents = match (
             self.presentation_frame.as_ref(),
             prepared_particles.as_mut().filter(|p| p.enhance_scene),
@@ -159,7 +163,7 @@ impl RenderPipeline {
                 &mut particles.scene,
                 particles.mirror.as_mut(),
                 &frame.dynamic_lights,
-                frame.frame.0,
+                effect_tick,
                 particles.use_heat,
             ),
             _ => Vec::new(),
@@ -246,6 +250,13 @@ impl RenderPipeline {
             self.begin_item_collection();
         } else {
             self.interpolation.refresh_retained(&mut self.render_items);
+            // A retained camera draw can see a new flash or its extinction.
+            // Always replace the transient tail, even if no lights remain.
+            #[cfg(feature = "game_client")]
+            if let (Some(lighting), Some(frame)) = (&mut self.cached_lighting, &self.presentation_frame) {
+                lighting.dynamic_lights.clone_from(&frame.dynamic_lights);
+                lighting.dynamic_lights.extend_from_slice(&accents);
+            }
         }
 
         let render_world_scene = !skip_world_scene;
@@ -486,14 +497,12 @@ impl RenderPipeline {
             if !reuse_scene {
                 self.synchronize_native_projected_shadow_casters();
             }
-            let motion = self
-                .presentation_frame
-                .as_ref()
-                .ok_or_else(|| anyhow::anyhow!("native tree draw requires receiving frame"))?
-                .world_env
-                .terrain_motion
-                .native()
-                .map_err(anyhow::Error::msg)?;
+            let scene = self.presentation_frame.as_ref()
+                .ok_or_else(|| anyhow::anyhow!("native tree draw requires receiving frame"))?;
+            let motion = self.retained_step(scene.frame.0)
+                .and_then(|(tick, _)| self.retained_effects(scene.frame.0, tick))
+                .map_or(scene.world_env.terrain_motion, |fx| fx.motion)
+                .native().map_err(anyhow::Error::msg)?;
             if reuse_scene {
                 let min_height = self.presentation_frame.as_ref()
                     .and_then(|frame| frame.world_env.runtime_heightmap.as_ref())

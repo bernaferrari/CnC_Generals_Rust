@@ -742,7 +742,7 @@ End
             world.update();
             env.observe_travel_tick(&world, 0);
             env.observe_travel_tick(&world, 0);
-            assert_eq!(env.patches.len(), count);
+            assert_eq!(env.surface_fx.patches.len(), count);
             assert_eq!(world.landscape.transport.patches().len(), count);
         }
     }

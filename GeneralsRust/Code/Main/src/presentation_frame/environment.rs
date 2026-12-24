@@ -37,7 +37,7 @@ pub(crate) struct SurfaceDrawInputs {
 
 #[cfg(feature = "game_client")]
 impl SurfaceDrawInputs {
-    fn observe_clouds(&mut self, tick: u32, bursts: &[game_client::effects::particle_renderer::NuclearBurst]) {
+    pub(crate) fn observe_clouds(&mut self, tick: u32, bursts: &[game_client::effects::particle_renderer::NuclearBurst]) {
         // Retail NukeFlare emits for 50 ticks and lives another 700. A
         // finished 105-tick damage field must never uncover those sprites.
         self.replaced_clouds.retain(|&(_, end)| tick <= end);
@@ -75,6 +75,124 @@ impl SurfaceDrawInputs {
 }
 
 #[derive(Default)]
+pub(crate) struct SurfaceEffects {
+    #[cfg(feature = "game_client")]
+    pub(crate) patches: Vec<generals_sim::environment::transport::Patch>,
+    pub(crate) attached_fires: Vec<generals_sim::environment::landscape::AttachedFire>,
+    #[cfg(feature = "game_client")]
+    pub(crate) ground_effects: Vec<(Vec2, generals_sim::environment::landscape::Cell)>,
+}
+
+#[cfg(feature = "game_client")]
+impl SurfaceEffects {
+    fn capture(&mut self, world: &crate::game_logic::GameLogic,
+        mut remember: impl FnMut(Vec2, &generals_sim::environment::landscape::Cell)) {
+        self.patches.clear();
+        self.patches
+            .extend_from_slice(world.landscape.transport.patches());
+        self.attached_fires.clear();
+        self.attached_fires.extend(world.burning_crowns());
+        use generals_sim::environment::landscape::AttachedFire;
+        for (&id, skin) in &world.landscape.carried {
+            if !skin.burning() {
+                continue;
+            }
+            let Some(o) = world.objects.get(&crate::game_logic::ObjectId(id)) else {
+                continue;
+            };
+            if o.contained_by.is_some()
+                || o.drawable_is_effectively_hidden()
+                || o.is_effectively_stealthed()
+            {
+                continue;
+            }
+            // A hull burns along its length, whichever way up it lies.
+            let (lift, axis) = o.loose.as_deref().map_or((glam::Vec3::Y * 1.5, glam::Vec3::ZERO), |body| {
+                let turn = glam::Quat::from_mat4(&o.get_transform_matrix());
+                (turn * glam::Vec3::Y * body.half.y + glam::Vec3::Y, turn * glam::Vec3::X * (0.45 * body.half.x))
+            });
+            self.attached_fires.push(AttachedFire {
+                at: o.get_position() + lift,
+                axis,
+                radius: o.loose.as_deref().map_or(o.selection_radius.clamp(2., 6.), |b| (1.35 * b.half.z).clamp(4., 13.)),
+                intensity: skin.fuel.max(0.06),
+            });
+        }
+        self.ground_effects.clear();
+        self.ground_effects.extend(world.landscape.ground.iter().filter(|(p, c)| {
+            remember(*p, c);
+            c.water > 0.12 || c.smoke > 0.10 || c.gas > 0.08 || c.charge > 0.08
+                || c.fallout > 0.10 || c.dissolved > 0.08 || c.rubble > 1.
+                || c.ice > 0.04 || c.fuel > 0.02 || c.sediment > 0.015
+                || c.pressure > 0.16 || c.embers > 0.08
+        }));
+    }
+}
+
+#[cfg(feature = "game_client")]
+pub(super) fn visible_air(
+    logic: &crate::game_logic::GameLogic, fow_grid: &crate::fow_rendering::PresentationFowGrid,
+) -> Option<generals_sim::environment::atmosphere::Atmosphere> {
+    logic.motion_rules.enhanced().then(|| {
+        logic.atmosphere.visible_air(|p| {
+            fow_grid.state_at_world_xy(p.x, p.z)
+                == crate::fow_rendering::PresentationFowGrid::CELL_VISIBLE
+        })
+    })
+}
+
+#[cfg(feature = "game_client")]
+pub(super) fn visible_bursts(
+    logic: &crate::game_logic::GameLogic, fow_grid: &crate::fow_rendering::PresentationFowGrid,
+) -> Vec<game_client::effects::particle_renderer::NuclearBurst> {
+    logic.special_power_strikes.neutron_slow_death_fields().iter()
+        .zip(logic.special_power_strikes.neutron_slow_death_meta())
+        .filter_map(|(state, meta)| {
+            let p = meta.position;
+            let age = logic.get_frame().checked_sub(state.activation_frame)?;
+            if !state.is_active() { return None; }
+            if fow_grid.state_at_world_xy(p.x, p.z) != crate::fow_rendering::PresentationFowGrid::CELL_VISIBLE {
+                return None;
+            }
+            Some(game_client::effects::particle_renderer::NuclearBurst {
+                center: glam::Vec3::new(p.x, p.z, p.y),
+                id: meta.id,
+                elapsed_ticks: age,
+                lifetime_ticks: state.destruction_frame().saturating_sub(state.activation_frame),
+            })
+        }).collect()
+}
+
+/// Absolute visual state for a completed worker step. No event is consumed
+/// here. One-shot emissions and ground deposits still commit exactly once.
+#[cfg(feature = "game_client")]
+#[derive(Default)]
+pub(crate) struct StepEffects {
+    pub(crate) hidden: game_engine::common::fast_hash::FxHashSet<super::render_worker::InterpKey>,
+    pub(crate) surface: SurfaceEffects,
+    pub(crate) airborne: Option<generals_sim::environment::atmosphere::Atmosphere>,
+    pub(crate) bursts: Vec<game_client::effects::particle_renderer::NuclearBurst>,
+    pub(crate) motion: super::PresentationTerrainMotion,
+}
+
+#[cfg(feature = "game_client")]
+impl StepEffects {
+    pub(super) fn capture(world: &crate::game_logic::GameLogic, base: &PresentationFrame) -> Self {
+        let mut surface = SurfaceEffects::default();
+        if world.motion_rules.enhanced() {
+            surface.capture(world, |_, _| {});
+        }
+        Self {
+            surface,
+            hidden: Default::default(),
+            airborne: visible_air(world, &base.fow_grid),
+            bursts: visible_bursts(world, &base.fow_grid),
+            motion: super::PresentationTerrainMotion::from_logic(world),
+        }
+    }
+}
+
+#[derive(Default)]
 pub(crate) struct WorldEnvironment {
     #[cfg(feature = "game_client")]
     pub(crate) surfaces: SurfaceDrawInputs,
@@ -82,11 +200,7 @@ pub(crate) struct WorldEnvironment {
     /// Visible explosions whose thrown ground is still in the air.
     #[cfg(feature = "game_client")]
     pub(crate) blasts: Vec<game_client::effects::particle_renderer::GroundBlast>,
-    #[cfg(feature = "game_client")]
-    pub(crate) patches: Vec<generals_sim::environment::transport::Patch>,
-    pub(crate) attached_fires: Vec<generals_sim::environment::landscape::AttachedFire>,
-    #[cfg(feature = "game_client")]
-    pub(crate) ground_effects: Vec<(Vec2, generals_sim::environment::landscape::Cell)>,
+    pub(crate) surface_fx: SurfaceEffects,
     /// Ordered contacts from completed ticks, independent of visual snapshot replacement.
     #[cfg(feature = "game_client")]
     impacts: Vec<blast::SurfaceImpact>,
@@ -220,51 +334,15 @@ impl WorldEnvironment {
         player: u32,
         refresh: bool,
     ) {
-        self.patches.clear();
-        self.patches
-            .extend_from_slice(world.landscape.transport.patches());
-        self.attached_fires.clear();
-        self.attached_fires.extend(world.burning_crowns());
-        use generals_sim::environment::landscape::AttachedFire;
-        for (&id, skin) in &world.landscape.carried {
-            if !skin.burning() {
-                continue;
-            }
-            let Some(o) = world.objects.get(&crate::game_logic::ObjectId(id)) else {
-                continue;
-            };
-            if o.contained_by.is_some()
-                || o.drawable_is_effectively_hidden()
-                || o.is_effectively_stealthed()
-            {
-                continue;
-            }
-            // A hull burns along its length, whichever way up it lies.
-            let (lift, axis) = o.loose.as_deref().map_or((glam::Vec3::Y * 1.5, glam::Vec3::ZERO), |body| {
-                let turn = glam::Quat::from_mat4(&o.get_transform_matrix());
-                (turn * glam::Vec3::Y * body.half.y + glam::Vec3::Y, turn * glam::Vec3::X * (0.45 * body.half.x))
-            });
-            self.attached_fires.push(AttachedFire {
-                at: o.get_position() + lift,
-                axis,
-                radius: o.loose.as_deref().map_or(o.selection_radius.clamp(2., 6.), |b| (1.35 * b.half.z).clamp(4., 13.)),
-                intensity: skin.fuel.max(0.06),
-            });
-        }
-        self.ground_effects.clear();
-        self.ground_effects.extend(world.landscape.ground.iter().filter(|(p, c)| {
+        self.surface_fx.capture(world, |p, c| {
             if refresh && (c.spent + c.rubble + c.relief.abs() + c.compaction + c.water + c.damp
                 + c.pressure + c.sediment + c.fallout + c.dissolved > 0.02 || c.current.length_squared() > 0.01)
                 && (world.isInShellGame() || world.receiving_audio_cell_shroud_clear(
                     player as i32, glam::Vec3::new(p.x, c.height, p.y)))
             {
-                self.field.remember_ground(*p, c);
+                self.field.remember_ground(p, c);
             }
-            c.water > 0.12 || c.smoke > 0.10 || c.gas > 0.08 || c.charge > 0.08
-                || c.fallout > 0.10 || c.dissolved > 0.08 || c.rubble > 1.
-                || c.ice > 0.04 || c.fuel > 0.02 || c.sediment > 0.015
-                || c.pressure > 0.16 || c.embers > 0.08
-        }));
+        });
     }
 
     /// Consume each completed tick once even when the GPU skips a frame.

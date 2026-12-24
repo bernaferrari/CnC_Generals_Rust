@@ -40,6 +40,7 @@ fn render_roots(rows: &[UnitRenderInput], flights: &[ProjectileRenderInput]) -> 
 /// renderer can discard an older step without replaying it or losing motion.
 #[cfg(feature = "game_client")]
 pub(crate) struct WorldStep {
+    pub effects: std::sync::Arc<super::StepEffects>,
     pub base: u32,
     pub epoch: u64,
     pub frame: u32,
@@ -57,24 +58,28 @@ impl WorldStep {
         use crate::fow_rendering::ObjectShroudFrame;
         use generals_sim::object::ObjectShroudStatus;
         changes.clear();
+        let mut effects = super::StepEffects::capture(logic, base);
         let shroud = logic.world_services.shroud().lock().ok();
         let visibility = ObjectShroudFrame::new(shroud.as_deref(), base.local_player_id);
         for (&id, obj) in logic.host_objects().awake() {
             let Some(row) = base.objects.by_id(id) else { continue };
-            if obj.drawable_hidden || obj.contained_by.is_some()
-                || row.drawable_hidden || row.contained_by.is_some()
-                || !row.draw_playback_identity.as_ref()
-                    .is_some_and(|identity| logic.matches_live_draw_playback_identity(obj, identity))
-                || obj.template_name.eq_ignore_ascii_case("DockPieceStraightShort")
-            {
-                continue;
-            }
-            if obj.owner_player_id != Some(base.local_player_id)
+            if row.drawable_hidden || row.contained_by.is_some() { continue; }
+            let obscured = obj.owner_player_id != Some(base.local_player_id)
                 && ((visibility.visibility_active() && visibility.status(id) != ObjectShroudStatus::Clear)
-                    || (obj.status.stealthed && !obj.status.detected))
-            {
+                    || (obj.status.stealthed && !obj.status.detected));
+            if obj.drawable_hidden || obj.contained_by.is_some() || obscured {
+                effects.hidden.insert(InterpKey::Object(id));
                 continue;
             }
+            if let Some(identity) = &row.draw_playback_identity {
+                if !logic.matches_live_draw_playback_identity(obj, identity) {
+                    effects.hidden.insert(InterpKey::Object(id));
+                    continue;
+                }
+            } else {
+                continue;
+            }
+            if obj.template_name.eq_ignore_ascii_case("DockPieceStraightShort") { continue; }
             let delta = super::unit_render::MeshPose::step_delta(
                 logic, obj, row, base.object_poses.get(&id).copied(),
             );
@@ -85,12 +90,14 @@ impl WorldStep {
         drop(shroud);
         let flights = logic.combat_system().get_projectiles();
         for old in &base.projectiles {
-            let Some(shot) = flights.get(&old.id) else { continue };
-            if old.model_hidden || shot.missile_drawable_hidden()
-                || shot.shooter_id != old.shooter_id || shot.projectile_object_name != old.projectile_object_name
-            {
+            if old.model_hidden { continue; }
+            let Some(shot) = flights.get(&old.id).filter(|shot| {
+                !shot.missile_drawable_hidden() && shot.shooter_id == old.shooter_id
+                    && shot.projectile_object_name == old.projectile_object_name
+            }) else {
+                effects.hidden.insert(InterpKey::Projectile(old.id));
                 continue;
-            }
+            };
             let anchor = ProjectileRenderInput::flight_matrix(
                 old.position, old.velocity, old.target_position, 1.,
             );
@@ -102,6 +109,7 @@ impl WorldStep {
             }
         }
         Self {
+            effects: std::sync::Arc::new(effects),
             base: base.frame.0,
             epoch: logic.host_visual_world_epoch(),
             frame: logic.frame,
@@ -430,6 +438,11 @@ mod tests {
         assert_eq!(burst.id, id);
         assert_eq!(burst.elapsed_ticks, 0);
         assert_eq!(burst.lifetime_ticks, 105);
+        logic.frame = 3;
+        let step = WorldStep::capture(&logic, &first, Vec::new());
+        assert_eq!(step.effects.bursts[0].elapsed_ticks, 3);
+        assert_eq!(step.effects.motion.frame, step.frame);
+        assert_eq!(first.nuclear_bursts[0].elapsed_ticks, 0);
     }
 
     #[cfg(feature = "game_client")]

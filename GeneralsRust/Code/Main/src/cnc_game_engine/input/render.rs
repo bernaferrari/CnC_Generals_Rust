@@ -655,14 +655,28 @@ impl CnCGameEngine {
             captured
         };
         #[cfg(feature = "game_client")]
+        let step_fx = self.last_presentation_frame.as_ref()
+            .and_then(|base| self.render_pipeline.retained_effects(base.frame.0, draw_tick));
+        #[cfg(feature = "game_client")]
+        if let Some(fx) = &step_fx {
+            self.world_environment.surfaces.observe_clouds(draw_tick, &fx.bursts);
+        }
+        #[cfg(feature = "game_client")]
+        let surface_fx = step_fx.as_deref().map_or(&self.world_environment.surface_fx, |s| &s.surface);
+        #[cfg(feature = "game_client")]
+        let has_air = step_fx.as_deref().map_or_else(
+            || self.last_presentation_frame.as_ref().is_some_and(|s| s.has_airborne_effects()),
+            |s| !s.bursts.is_empty() || s.airborne.as_ref().is_some_and(|air| air.parcels().iter().any(|p| p.visible_cloud())),
+        );
+        #[cfg(feature = "game_client")]
         if prepared_particles.is_none()
             && (self.render_pipeline.native_terrain().is_some_and(|map| map.has_rotor_wash())
-                || !self.world_environment.patches.is_empty()
-                || !self.world_environment.attached_fires.is_empty()
-                || !self.world_environment.ground_effects.is_empty()
+                || !surface_fx.patches.is_empty()
+                || !surface_fx.attached_fires.is_empty()
+                || !surface_fx.ground_effects.is_empty()
                 || !self.world_environment.surfaces.replaced_clouds.is_empty()
                 || !self.world_environment.blasts.is_empty()
-                || self.last_presentation_frame.as_ref().is_some_and(|s| s.has_airborne_effects()))
+                || has_air)
         {
             let min_height = self.last_presentation_frame.as_ref()
                 .and_then(|scene| scene.world_env.runtime_heightmap.as_ref())
@@ -683,12 +697,13 @@ impl CnCGameEngine {
             .unwrap_or(&self.game_logic.pathfinding_system.grid);
         #[cfg(feature = "game_client")]
         if let Some(map) = self.render_pipeline.native_terrain_mut() {
-            let scene = self.last_presentation_frame.as_deref()
-                .filter(|s| !reduced_surface_motion && !s.nuclear_bursts.is_empty());
-            if let Some(scene) = scene && let Ok(terrain) = terrain_ref.read() {
+            let bursts = self.last_presentation_frame.as_deref()
+                .map(|scene| step_fx.as_deref().map_or(&scene.nuclear_bursts, |s| &s.bursts))
+                .filter(|b| !reduced_surface_motion && !b.is_empty());
+            if let Some(bursts) = bursts && let Ok(terrain) = terrain_ref.read() {
                 let grid = grid_ref;
                 let lag = interpolation_alpha.map_or(0., |a| 1. - a);
-                map.admit_water_bursts(scene.nuclear_bursts.iter().filter_map(|b| {
+                map.admit_water_bursts(bursts.iter().filter_map(|b| {
                     let water = grid.particle_contact(&terrain, b.center).plane.exposed_water()?;
                     let time = (b.elapsed_ticks as f32 - lag).max(0.) / generals_sim::special_power_strikes::NEUTRON_LOGIC_FPS;
                     ((water - b.center.z).abs() <= 6. && time < 3.15)
@@ -732,10 +747,10 @@ impl CnCGameEngine {
                     let barriers = self.world_environment.surfaces.shelters.pressure_barriers(from, to);
                     ridge * crate::game_logic::GameLogic::wall_transmission(reach, barriers)
                 };
-                if let Some(scene) = self.last_presentation_frame.as_deref().filter(|s| s.has_airborne_effects() || !replaced.is_empty() || !blasts.is_empty() || frame.has_bursts()) {
+                if let Some(scene) = self.last_presentation_frame.as_deref().filter(|_| has_air || !replaced.is_empty() || !blasts.is_empty() || frame.has_bursts()) {
                     let reach = crate::game_logic::GameLogic::neutron_reach();
                     frame.add_airborne_effects(
-                        scene, replaced, blasts, interpolation_alpha.map_or(0., |a| 1. - a), style == 1 || reduced_surface_motion,
+                        scene, step_fx.as_deref(), draw_tick, replaced, blasts, interpolation_alpha.map_or(0., |a| 1. - a), style == 1 || reduced_surface_motion,
                         |pos| contact(pos).pickup(|| surface(pos)),
                         // A blast throws up what was there before it, not its own crater.
                         |pos| contact(pos).pickup(|| map.map_or_else(Default::default, |m| m.impact_surface_at(pos.x, pos.y))),
@@ -754,7 +769,7 @@ impl CnCGameEngine {
                     if style == 2 && !reduced_surface_motion
                         && let Some(scene) = self.last_presentation_frame.as_ref()
                     {
-                        let wind = scene.world_env.terrain_motion.wind();
+                        let wind = step_fx.as_deref().map_or(scene.world_env.terrain_motion, |s| s.motion).wind();
                         let wall = |x, y| grid.is_point_on_wall(glam::Vec3::new(x, 0., y));
                         // Resolve every visible shelter hull once per frame;
                         // the per-particle probe then tests swept hulls
@@ -774,7 +789,7 @@ impl CnCGameEngine {
                                 let hit = contact(pos);
                                 Some((hit.receiver(), hit.plane.exposed_water().unwrap_or(hit.plane.height)))
                             }, |floor| clear(pos.with_z(floor), pos));
-                            if let Some(field) = &scene.airborne {
+                            if let Some(field) = step_fx.as_deref().map_or(&scene.airborne, |s| &s.airborne) {
                                 use generals_sim::environment::atmosphere::Atmosphere;
                                 let point = pos.xzy();
                                 let (heat, vapor, _) = Atmosphere::sample_exposed::<false>(
@@ -795,9 +810,9 @@ impl CnCGameEngine {
                         };
                         frame.add_surface_transport(
                             scene,
-                            &self.world_environment.patches,
-                            &self.world_environment.attached_fires,
-                            &self.world_environment.ground_effects,
+                            &surface_fx.patches,
+                            &surface_fx.attached_fires,
+                            &surface_fx.ground_effects,
                         );
                         frame.apply_airflow(&air, clear, thermal, |pos| {
                             if wall(pos.x, pos.y) { return None; }
@@ -809,11 +824,11 @@ impl CnCGameEngine {
                             frame.apply_ground_memory(
                                 &sample,
                                 rain,
-                                &self.collapse_dust.sources(scene.frame.0),
+                                &self.collapse_dust.sources(draw_tick),
                                 &surfaces.spray,
                             );
                             let lag = interpolation_alpha.map_or(0., |a| 1. - a);
-                            frame.add_crash_breakup(&self.crash_breakup.sources(scene.frame.0, lag), &sample);
+                            frame.add_crash_breakup(&self.crash_breakup.sources(draw_tick, lag), &sample);
                         }
                     }
                 }

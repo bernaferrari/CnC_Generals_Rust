@@ -3,7 +3,7 @@
 Run from GeneralsRust after building the play profile. Each JSON line is a
 complete result, so a later failure leaves earlier measurements intact.
 
-    python3 scripts/benchmark_world.py --min-fresh-hz 30 > world.jsonl
+    python3 scripts/benchmark_world.py --realtime > world.jsonl
     python3 scripts/benchmark_world.py --scene battle --scene march --baseline /tmp/old-generals --max-loss 5
 
 Both builds must support the selected fixtures. The two Lone Eagle scenes
@@ -16,7 +16,7 @@ import json
 import sys
 from pathlib import Path
 
-from sample_world_presentation import WORKLOADS, measure, parse_args
+from sample_world_presentation import CHECKPOINT_INTERVAL, WORKLOADS, measure, parse_args
 
 
 CROWDS = {name: ["--workload", name] for name in WORKLOADS}
@@ -66,6 +66,36 @@ def fresh_failures(report, minimum):
             yield f"run {index} delivered {hz:.3f} fresh Hz on the surface, below {minimum:g}"
 
 
+def realtime_failures(report):
+    """Check the 4K visible worker contract for every candidate repeat."""
+    runs = report.get("runs", [report])
+    if isinstance(runs, dict):
+        runs = runs["candidate"]
+    for index, run in enumerate(runs, 1):
+        start, end = run["ticks"]
+        steps = end - start
+        gaps = run.get("surface_gaps") or {}
+        if run.get("render_size") != "3840x2160":
+            yield f"run {index} did not render at 3840x2160"
+        if run.get("crowd"):
+            interval = CHECKPOINT_INTERVAL
+            expected = range(start + (-start % interval), end + 1, interval)
+            recorded = set(map(int, run.get("crowd_digests", {})))
+            missing = sorted(set(expected) - recorded)
+            if missing:
+                yield f"run {index} missing gameplay checksums at ticks {missing}"
+        if steps <= 0 or run.get("occlusion_fps") != 0 or run.get("fresh_surface_steps") != steps:
+            yield f"run {index} did not display every world step"
+        if run.get("fps", 0) < 60:
+            yield f"run {index} below 60 visible FPS"
+        if gaps.get("surface_gap_over_50ms") != 0:
+            yield f"run {index} missing or failed 50 ms surface gap check"
+        if (run.get("worker_timed_steps", 0) < steps - 1
+                or run.get("worker_step_p99_ms_upper") is None
+                or run["worker_step_p99_ms_upper"] > 25):
+            yield f"run {index} missing or failed worker p99 budget of 25 ms"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=Path("target/play/generals"))
@@ -78,7 +108,11 @@ def main():
     parser.add_argument("--max-loss", type=float, help="Maximum percent drop in either median rate")
     parser.add_argument("--min-fresh-hz", type=float,
                         help="Require this many distinct world steps per second on the visible surface in every run")
+    parser.add_argument("--realtime", action="store_true",
+                        help="Require 3840x2160, 30 fresh Hz, all steps, 60 FPS, p99 worker <=25 ms and no gap over 50 ms")
     options = parser.parse_args()
+    if options.realtime:
+        options.min_fresh_hz = max(30, options.min_fresh_hz or 0)
     if options.min_fresh_hz is not None and (options.offscreen_comparison or not options.min_fresh_hz > 0):
         parser.error("--min-fresh-hz requires visible measurements and a positive rate")
     scenes = options.scene or SCENES
@@ -96,6 +130,8 @@ def main():
         print(json.dumps({"scene": name, "report": report}), flush=True)
         if options.min_fresh_hz is not None:
             failures.extend(f"{name} {failure}" for failure in fresh_failures(report, options.min_fresh_hz))
+        if options.realtime:
+            failures.extend(f"{name} {failure}" for failure in realtime_failures(report))
         if args.baseline and options.max_loss is not None:
             failures.extend(f"{name} {loss}" for loss in losses(
                 report["summary"], args.offscreen_comparison, options.max_loss))

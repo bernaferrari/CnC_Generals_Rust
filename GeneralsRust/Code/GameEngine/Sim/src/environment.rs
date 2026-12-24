@@ -304,6 +304,9 @@ pub struct EnvironmentField {
     cols: usize,
     rows: usize,
     cells: Vec<EnvCell>,
+    // All undisturbed cells of one material follow the same rainfall and
+    // drying recurrence. Only local departures occupy the active frontier.
+    ambient: [EnvCell; Material::ALL.len()],
     materials: Vec<Material>,
     upper: Vec<FloorMemory>,
     active: Vec<usize>,
@@ -333,6 +336,7 @@ impl EnvironmentField {
             rows,
             source: RevisionSource::default(),
             cells: vec![EnvCell::default(); cols * rows],
+            ambient: Default::default(),
             materials: vec![Material::Soil; cols * rows],
             wind: Vec2::ZERO,
             rain: 0.,
@@ -389,7 +393,9 @@ impl EnvironmentField {
             let q = ((p - origin) / CELL).floor();
             let c = (q.x.max(0.) as usize).min(cols - 1);
             let r = (q.y.max(0.) as usize).min(rows - 1);
-            (m, cells[r * cols + c].wetness)
+            let i = r * cols + c;
+            let cell = if self.scheduled[i] { cells[i] } else { self.ambient[m as usize] };
+            (m, cell.wetness)
         });
     }
 
@@ -425,9 +431,15 @@ impl EnvironmentField {
                 let center = self.cell_center(col, row);
                 let m = material_at(center);
                 let i = row * self.cols + col;
+                let mut old = *self.cell(i);
                 self.materials[i] = m;
                 if m == Material::Water {
-                    self.cells[i].wetness = 1.;
+                    old.wetness = 1.;
+                    self.ambient[m as usize].wetness = 1.;
+                }
+                if self.scheduled[i] || old != self.ambient[m as usize] {
+                    self.cells[i] = old;
+                    self.schedule(i);
                 }
             }
         }
@@ -504,7 +516,7 @@ impl EnvironmentField {
         let r1 = r1.min(self.rows - 1);
         for row in r0..=r1 {
             for col in 0..self.cols {
-                let cell = self.cells[row * self.cols + col];
+                let cell = *self.cell(row * self.cols + col);
                 out.push(q(cell.heat) | q(cell.wetness) << 8 | q(cell.disturbance) << 16 | q(cell.scorch) << 24);
             }
         }
@@ -636,20 +648,17 @@ impl EnvironmentField {
             !floor.cells.is_empty()
         });
 
-        // Only precipitation can activate an untouched outdoor cell. Keep
-        // the frontier independent of the renderer consuming dirty regions.
-        if rain > 0. || !background.is_dry() {
-            let mut changed = false;
-            for i in 0..self.cells.len() {
-                if evolve(&mut self.cells[i], self.materials[i]) {
-                    self.schedule(i);
-                    changed = true;
-                }
-            }
-            if changed {
-                self.mark_all();
-            }
-            return;
+        let mut weather_changed = false;
+        for material in Material::ALL {
+            if material == Material::Water { continue; }
+            let cell = &mut self.ambient[material as usize];
+            let wet = next_wetness(cell.wetness, material, 0., rain, dt, drying)
+                .max(background.get(material));
+            weather_changed |= wet != cell.wetness;
+            cell.wetness = wet;
+        }
+        if weather_changed {
+            self.mark_all();
         }
         let mut n = 0;
         while n < self.active.len() {
@@ -660,16 +669,20 @@ impl EnvironmentField {
                 self.mark(x, z, x, z);
             }
             let c = self.cells[i];
-            if c.heat == 0. && c.disturbance == 0. && c.scorch == 0. && c.taint == Vec2::ZERO
-                && c.recoil == Vec2::ZERO && c.pressure == 0. && c.wind_impulse_x == 0. && c.wind_impulse_z == 0.
-                && (c.wetness == 0. || material == Material::Water)
-            {
+            if c == self.ambient[material as usize] {
+                // Subsequent rain and drying are shared with the substrate.
+                self.cells[i] = EnvCell::default();
                 self.scheduled[i] = false;
                 self.active.swap_remove(n);
             } else {
                 n += 1;
             }
         }
+    }
+
+    #[inline]
+    fn cell(&self, i: usize) -> &EnvCell {
+        if self.scheduled[i] { &self.cells[i] } else { &self.ambient[self.materials[i] as usize] }
     }
 
     fn schedule(&mut self, i: usize) {
@@ -754,7 +767,8 @@ impl EnvironmentField {
                 let i = row * self.cols + col;
                 match floor_index {
                     None => {
-                        let before = self.cells[i];
+                        let before = *self.cell(i);
+                        self.cells[i] = before;
                         f(&mut self.cells[i], self.materials[i], w, point);
                         if self.cells[i] != before {
                             self.schedule(i);
@@ -995,7 +1009,7 @@ impl EnvironmentField {
             return None;
         }
         let i = p.y as usize * self.cols + p.x as usize;
-        Some((&self.cells[i], self.materials[i]))
+        Some((self.cell(i), self.materials[i]))
     }
 
     /// Bilinear sample of every channel. Material comes from the nearest cell.
@@ -1027,7 +1041,7 @@ impl EnvironmentField {
             Receiver::Layer(id) => self.upper.iter().find(|floor| floor.layer == id),
         };
         let [a, b, c, d] = indices.map(|i| match receiver {
-            Receiver::Terrain => self.cells[i],
+            Receiver::Terrain => *self.cell(i),
             Receiver::Layer(_) => floor.and_then(|f| f.cells.get(&i)).copied().unwrap_or_default(),
         });
         let mix = |pick: fn(&EnvCell) -> f32| {
@@ -1111,7 +1125,7 @@ impl EnvironmentField {
         let mut out = Vec::with_capacity((c1 + 1 - c0) * (r1 + 1 - r0));
         for row in r0..=r1.min(self.rows.saturating_sub(1)) {
             for col in c0..=c1.min(self.cols.saturating_sub(1)) {
-                let cell = self.cells[row * self.cols + col];
+                let cell = *self.cell(row * self.cols + col);
                 out.push([q(cell.heat), q(cell.wetness), q(cell.disturbance), q(cell.scorch)]);
             }
         }
@@ -1204,6 +1218,36 @@ mod tests {
     }
 
     #[test]
+    fn converting_damp_ground_to_water_saturates_it_immediately() {
+        let mut field = EnvironmentField::new(Vec2::ZERO, 64., 64.);
+        let p = Vec2::splat(24.);
+        field.wet(p, 4., 0.5);
+        assert_eq!(field.active.len(), 1);
+        field.set_materials(|_| Material::Water);
+        assert_eq!(field.sample(p).wetness, 1.);
+        field.advance(0.1);
+        assert!(field.active.is_empty());
+    }
+
+    #[test]
+    fn rain_shares_one_history_per_substrate_until_disturbed() {
+        let mut field = beach();
+        let p = Vec2::splat(104.);
+        field.set_weather(Vec2::ZERO, 1.);
+        for _ in 0..60 { field.advance(0.1); }
+        let wet = field.sample(p).wetness;
+        assert!(wet > 0. && field.active.is_empty());
+        assert_eq!(field.sample(Vec2::splat(24.)).wetness, 1.);
+        field.disturb(p, 4., 1.);
+        assert_eq!(field.active.len(), 1);
+        assert_eq!(field.sample(p).wetness, wet);
+        field.set_weather(Vec2::ZERO, 0.);
+        field.advance(5000.);
+        assert!(field.active.is_empty());
+        assert_eq!(field.sample(p).wetness, 0.);
+    }
+
+    #[test]
     fn sparse_decay_matches_full_scan_after_rain_and_repeated_writes() {
         let mut field = EnvironmentField::new(Vec2::ZERO, 256., 256.);
         field.set_materials(|p| if p.x < 50. { Material::Water } else { Material::Sand });
@@ -1222,10 +1266,15 @@ mod tests {
                 f.set_weather(Vec2::ZERO, rain);
                 if tick == 60 { f.wet(Vec2::splat(120.), 40., 0.9); }
             }
-            for i in 0..dense.cells.len() { dense.schedule(i); }
+            for i in 0..dense.cells.len() {
+                dense.cells[i] = *dense.cell(i);
+                dense.schedule(i);
+            }
             field.advance(0.1);
             dense.advance(0.1);
-            assert_eq!(field.cells, dense.cells);
+            for i in 0..field.cells.len() {
+                assert_eq!(field.cell(i), dense.cell(i), "tick {tick}, cell {i}");
+            }
         }
     }
 

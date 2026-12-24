@@ -96,6 +96,15 @@ pub(super) struct TrafficFrame {
     // snapshot. Pedestrians never reserve crossings against other walkers.
     vehicles: Vec<usize>,
     parked_reach: f32,
+    // A file of walkers shares the same nearby lane indices. Store only
+    // XZ and a row index here, keeping full chassis out of the query loop.
+    ranks: game_engine::common::fast_hash::FxHashMap<(i32, i32), Vec<Neighbor>>,
+}
+
+struct Neighbor {
+    x: f32,
+    z: f32,
+    index: usize,
 }
 
 struct Lane {
@@ -142,7 +151,31 @@ impl TrafficFrame {
         let vehicles = lanes.iter().enumerate()
             .filter_map(|(i, lane)| (!lane.walking).then_some(i))
             .collect();
-        Self { lanes, vehicles, parked_reach }
+        let mut frame = Self { lanes, vehicles, parked_reach, ..Self::default() };
+        frame.index_ranks();
+        frame
+    }
+
+    fn rank(p: Vec3) -> (i32, i32) {
+        ((p.x / 48.).floor() as i32, (p.z / 48.).floor() as i32)
+    }
+
+    fn index_ranks(&mut self) {
+        if self.lanes.len() < 96 { return; }
+        // Maximum stride 14 + walker radius 3 + peer radius 3.
+        // Register across seams once in lane order, including negative cells.
+        for (index, lane) in self.lanes.iter().enumerate() {
+            if !lane.walking { continue; }
+            let p = lane.approach.hull.center;
+            let reach = Vec3::splat(20.02);
+            let (x0, z0) = Self::rank(p - reach);
+            let (x1, z1) = Self::rank(p + reach);
+            for z in z0..=z1 {
+                for x in x0..=x1 {
+                    self.ranks.entry((x, z)).or_default().push(Neighbor { x: p.x, z: p.z, index });
+                }
+            }
+        }
     }
 
     fn nearby(&self, lo: Vec3, hi: Vec3) -> impl Iterator<Item = (usize, &Lane)> {
@@ -184,12 +217,25 @@ impl TrafficFrame {
         // Keep an outward rounding margin on the broad phase. The caller
         // still uses the original squared-distance and vertical tests.
         let near = Vec3::splat((stride + 0.01).min(chassis));
-        for (i, lane) in self.nearby(p - near, p + near) {
-            if !lane.walking { continue; }
+        let mut walker = |i: usize, lane: &Lane| {
             while let Some((_, truck)) = vehicles.next_if(|(index, _)| *index < i) {
                 visit(truck);
             }
             visit(lane);
+        };
+        let (lo, hi) = (p - near, p + near);
+        if self.ranks.is_empty() || near.x > 20.02 {
+            for (i, lane) in self.nearby(lo, hi) {
+                if lane.walking { walker(i, lane); }
+            }
+        } else if let Some(group) = self.ranks.get(&Self::rank(p)) {
+            let start = group.partition_point(|n| n.x < lo.x);
+            for n in &group[start..] {
+                if n.x > hi.x { break; }
+                if n.z >= lo.z && n.z <= hi.z {
+                    walker(n.index, &self.lanes[n.index]);
+                }
+            }
         }
         for (_, truck) in vehicles { visit(truck); }
     }
@@ -625,6 +671,11 @@ impl GameLogic {
         let body = Hull::of(o);
         let pos = o.get_position();
         let length = body.span(forward);
+        // Walkers reserve crossings only against vehicles. An all-infantry
+        // formation can go straight to its local stride test.
+        if walking && lanes.vehicles.is_empty() {
+            return self.walking_plan(lanes, o, goal, forward, braking, f32::INFINITY);
+        }
         let (nearest, mut room) = self.traffic_clearance(lanes, o, body, forward, walking);
         let mut speed_limit = stopping_speed(braking, room);
         if walking {
@@ -791,7 +842,7 @@ fn traffic_queries_match_full_roster_with_parked_and_crossing_vehicles() {
     let mut frame = TrafficFrame::default();
     for i in 0..151 {
         let mut hull = Hull::of(&actor);
-        hull.center = Vec3::new((i / 3) as f32, 0., ((i * 23) % 43) as f32);
+        hull.center = Vec3::new((i / 3) as f32 - 23., 0., ((i * 23) % 103) as f32 - 50.);
         let axis = if i % 2 == 0 { Vec3::ZERO } else { Vec3::X };
         let walking = i % 5 != 0;
         if !walking { frame.vehicles.push(i as usize); }
@@ -801,8 +852,10 @@ fn traffic_queries_match_full_roster_with_parked_and_crossing_vehicles() {
             layer: 0,
         });
     }
+    frame.index_ranks();
+    assert!(!frame.ranks.is_empty());
     for x in 0..56 {
-        let p = Vec3::new(x as f32, 0., 19.);
+        let p = Vec3::new(x as f32 - 25., 0., (x * 31 % 111) as f32 - 55.);
         let margin = Vec3::splat(24.);
         let within = |lane: &Lane| (lane.approach.hull.center - p).abs().max_element() <= margin.x;
         for pedestrian in [false, true] {

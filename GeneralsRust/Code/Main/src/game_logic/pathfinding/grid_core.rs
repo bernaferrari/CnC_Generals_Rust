@@ -7,6 +7,17 @@ use super::*;
 pub(super) struct ExposureMap {
     index: game_engine::common::fast_hash::FxHashMap<(i32, i32), usize>,
     pages: Vec<ExposurePage>,
+    occupied: usize,
+    hazardous: usize,
+    observer: Observer,
+}
+
+// A cloned grid cannot acknowledge changes on behalf of its source.
+#[derive(Debug, Default)]
+struct Observer(std::sync::Arc<()>);
+
+impl Clone for Observer {
+    fn clone(&self) -> Self { Self::default() }
 }
 
 #[derive(Clone, Debug)]
@@ -19,10 +30,12 @@ struct ExposurePage {
 impl ExposureMap {
     fn clear(&mut self) {
         self.index.clear();
+        self.occupied = 0;
+        self.hazardous = 0;
     }
 
     fn is_empty(&self) -> bool {
-        self.index.is_empty()
+        self.occupied == 0
     }
 
     fn slot(x: i32, z: i32) -> usize {
@@ -42,7 +55,16 @@ impl ExposureMap {
         let page = &mut self.pages[page];
         let slot = Self::slot(x, z);
         let bit = 1 << slot;
-        page.present |= bit;
+        // Track the last live cost and hazard without rescanning old pages.
+        self.occupied -= usize::from(page.present & bit != 0);
+        self.hazardous -= usize::from((page.harmful[0] | page.harmful[1]) & bit != 0);
+        if costs != [0; 3] {
+            self.occupied += 1;
+            page.present |= bit;
+        } else {
+            page.present &= !bit;
+        }
+        self.hazardous += usize::from(costs[0] != 0 || costs[1] != 0);
         for (mask, cost) in page.harmful.iter_mut().zip(costs) {
             if cost != 0 {
                 *mask |= bit;
@@ -92,6 +114,31 @@ impl ExposureMap {
 
 #[cfg(test)]
 #[test]
+fn exposure_pages_follow_local_changes_and_observer_replacement() {
+    use generals_sim::environment::landscape::Ground;
+    let mut field = Ground::default();
+    let mut grid = PathfindingGrid::new(512., 512., 8.);
+    let p = glam::Vec2::splat(24.);
+    grid.refresh_landscape(&mut field);
+    field.wet(p, 1.);
+    field.wet(p, 1.);
+    grid.refresh_landscape(&mut field);
+    assert!(grid.has_hazards());
+    let mut other = grid.clone();
+    field.evaporate(p, 100.);
+    other.refresh_landscape(&mut field);
+    assert!(!other.has_hazards());
+    grid.refresh_landscape(&mut field);
+    assert!(!grid.has_hazards());
+    field.burn(p, 2.);
+    grid.refresh_landscape(&mut field);
+    assert!(grid.has_hazards());
+    grid.refresh_landscape(&mut Ground::default());
+    assert!(!grid.has_hazards());
+}
+
+#[cfg(test)]
+#[test]
 fn exposure_pages_cover_signed_edges_and_clear_reused_costs() {
     let mut pages = ExposureMap::default();
     for x in -9..=9 {
@@ -106,6 +153,13 @@ fn exposure_pages_cover_signed_edges_and_clear_reused_costs() {
                 assert!(!pages.may_cross(here - offset, here + offset, false));
             }
             assert!(!pages.may_cross(here + glam::IVec2::X, here + glam::IVec2::ONE, true));
+            pages.insert((x, z), [7, 11, 3]);
+            assert_eq!(pages.hazardous, 1);
+            pages.insert((x, z), [0, 0, 3]);
+            assert_eq!(pages.hazardous, 0);
+            assert!(!pages.is_empty());
+            pages.insert((x, z), [0; 3]);
+            assert!(pages.is_empty());
         }
     }
 }
@@ -1758,6 +1812,41 @@ impl PathfindingGrid {
 }
 
 impl PathfindingGrid {
+    /// Route cost, cover and hazard checks share the same local changes.
+    /// Rebuild packed obstacle bits only on a possible topology change.
+    pub(crate) fn refresh_landscape(
+        &mut self,
+        ground: &mut generals_sim::environment::landscape::Ground,
+    ) {
+        use generals_sim::environment::landscape::SPAN;
+        let observer = self.exposure.observer.0.clone();
+        let mut rebuild = false;
+        let incremental = ground.changes_since_observation(&observer, |p, c| {
+            if c.blocks_road() || self.blocked_piles.contains(&p) {
+                rebuild = true;
+                return;
+            }
+            let k = (p / SPAN).floor().as_ivec2();
+            let costs = Self::surface_costs(c);
+            if self.exposure.get(k.x, k.y) == costs { return; }
+            self.exposure.insert((k.x, k.y), costs);
+            if costs[0] != 0 || costs[1] != 0 {
+                let (lo, hi) = self.exposure_bounds.get_or_insert((p, p));
+                *lo = lo.min(p);
+                *hi = hi.max(p);
+            }
+        });
+        if !incremental || rebuild || self.exposure.index.len() > 1536 {
+            self.observe_landscape(ground);
+        } else if self.exposure.hazardous == 0 {
+            self.exposure_bounds = None;
+        }
+    }
+
+    fn surface_costs(c: generals_sim::environment::landscape::Cell) -> [u16; 3] {
+        [c.crossing_cost(false), c.crossing_cost(true), (c.cover() * 2.).min(8.) as u16]
+    }
+
     pub(crate) fn observe_landscape(
         &mut self,
         ground: &generals_sim::environment::landscape::Ground,
@@ -1780,11 +1869,7 @@ impl PathfindingGrid {
                 }
                 n += 1;
             }
-            let costs = [
-                c.crossing_cost(false),
-                c.crossing_cost(true),
-                (c.cover() * 2.).min(8.) as u16,
-            ];
+            let costs = Self::surface_costs(c);
             if costs != [0; 3] {
                 let k = (p / SPAN).floor();
                 self.exposure.insert((k.x as i32, k.y as i32), costs);

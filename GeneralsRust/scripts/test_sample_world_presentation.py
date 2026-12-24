@@ -154,6 +154,28 @@ class CameraDragTest(unittest.TestCase):
 
 
 class BattleWindowTest(unittest.TestCase):
+    def test_realtime_gate_uses_worker_window_and_visible_stalls(self):
+        import json
+        from benchmark_world import realtime_failures
+        from sample_world_presentation import worker_times
+        def values(slow):
+            return {"worker_tick_ms": json.dumps([0] * 12 + [100 - slow] + [0] * 13 + [slow])}
+        start = {"worker_tick_ms": json.dumps([0] * 27)}
+        sample = dict(ticks=[50, 150], render_size="3840x2160", fps=60, fresh_surface_steps=100, occlusion_fps=0,
+                      surface_gaps={"surface_gap_over_50ms": 0}, **worker_times(start, values(1)))
+        self.assertEqual(list(realtime_failures(sample)), [])
+        self.assertEqual(worker_times(values(1), values(1)), {})
+        self.assertTrue(list(realtime_failures(dict(sample, **worker_times(start, values(2))))))
+        for count in (99, 101, None):
+            self.assertTrue(list(realtime_failures(dict(sample, fresh_surface_steps=count))))
+        crowd = dict(sample, crowd="march", crowd_digests={str(i): "ok" for i in (60, 90, 120, 150)})
+        self.assertEqual(list(realtime_failures(crowd)), [])
+        del crowd["crowd_digests"]["90"]
+        self.assertTrue(list(realtime_failures(crowd)))
+        self.assertTrue(list(realtime_failures(dict(sample, surface_gaps={"surface_gap_over_50ms": 1}))))
+        self.assertTrue(list(realtime_failures(dict(sample, fps=59))))
+        self.assertTrue(list(realtime_failures(dict(sample, render_size="1920x1080"))))
+
     def test_fresh_gate_requires_every_visible_run_and_ignores_paired_baseline(self):
         from benchmark_world import fresh_failures
         good = dict(fps=120, logic_hz=30, fresh_world_hz=30, fresh_surface_hz=30, occlusion_fps=0)

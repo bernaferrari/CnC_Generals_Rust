@@ -209,6 +209,9 @@ enum WorkerMsg {
 #[cfg(feature = "game_client")]
 #[derive(Default)]
 struct StepExchange {
+    // Cumulative, not a sampled last-frame cost. Bucket n ends at n ms.
+    // The final bucket represents anything over 100 ms.
+    tick_ms: Vec<u64>,
     drain_until: Option<Instant>,
     pending: std::collections::VecDeque<crate::presentation_frame::render_worker::WorldStep>,
     spare: Vec<
@@ -395,6 +398,7 @@ fn execute_tick_and_publish_job(
                 && dt == generals_sim::time::LOGIC_FRAME_TIMESTEP;
             let mut batch_steps = 0;
             let progress = loop {
+                let started = Instant::now();
                 let frame = logic.frame;
                 let letterbox = logic.cinematic_letterbox();
                 let result = logic.begin_native_logic_tick(
@@ -419,7 +423,11 @@ fn execute_tick_and_publish_job(
                     let step = crate::presentation_frame::render_worker::WorldStep::capture(
                         logic, base, vacant,
                     );
-                    steps.lock().publish(step);
+                    let mut exchange = steps.lock();
+                    let ms = started.elapsed().as_nanos().div_ceil(1_000_000).min(101) as usize;
+                    if exchange.tick_ms.is_empty() { exchange.tick_ms.resize(102, 0); }
+                    exchange.tick_ms[ms] += 1;
+                    exchange.publish(step);
                 }
                 batch_steps += 1;
                 if !can_batch
@@ -885,6 +893,13 @@ impl SimWorker {
     #[cfg(feature = "game_client")]
     pub(super) fn recycle_step(&self, step: crate::presentation_frame::render_worker::WorldStep) {
         self.steps.lock().spare.push(step.changes);
+    }
+
+    pub(super) fn tick_histogram(&self) -> Vec<u64> {
+        #[cfg(feature = "game_client")]
+        { self.steps.lock().tick_ms.clone() }
+        #[cfg(not(feature = "game_client"))]
+        { Vec::new() }
     }
 
     pub(super) fn record_rendered_step(&mut self, epoch: u64, tick: u32, surface: bool) {
@@ -1675,6 +1690,7 @@ mod tests {
     fn fresh_steps_bound_backlog_and_never_count_interpolated_draws() {
         let mut worker = SimWorker::spawn().unwrap();
         let step = |frame| crate::presentation_frame::render_worker::WorldStep {
+            effects: Default::default(),
             frame,
             epoch: 1,
             base: 0,

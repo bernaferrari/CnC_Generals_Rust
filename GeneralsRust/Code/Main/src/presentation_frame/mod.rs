@@ -75,6 +75,8 @@ mod world_env;
 pub use terrain_motion::PresentationTerrainMotion;
 pub(crate) use environment::WorldEnvironment;
 #[cfg(feature = "game_client")]
+pub(crate) use environment::StepEffects;
+#[cfg(feature = "game_client")]
 pub(crate) use environment::{SurfaceDrawInputs, material_of};
 
 #[cfg(test)]

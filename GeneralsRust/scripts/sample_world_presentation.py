@@ -206,6 +206,23 @@ def check_drag_motion(motion, require_worker):
     return None
 
 
+def worker_times(first, last):
+    """Subtract endpoint histograms so repeated host polls never double count."""
+    if not first.get("worker_tick_ms") or not last.get("worker_tick_ms"):
+        return {}
+    start, end = (json.loads(row["worker_tick_ms"]) for row in (first, last))
+    counts = [b - a for a, b in zip(start, end, strict=True)]
+    total = sum(counts)
+    if total <= 0 or min(counts) < 0:
+        return {}
+    seen = 0
+    for ms, count in enumerate(counts):
+        seen += count
+        if seen * 100 >= 99 * total:
+            return {"worker_timed_steps": total, "worker_step_p99_ms_upper": ms if ms < 101 else None,
+                    "worker_steps_over_25ms": sum(counts[26:])}
+
+
 def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=False, limit=60, end_tick=None, require_visible=False):
     deadline = time.monotonic() + 90 + warmup / 30
     first = None
@@ -377,6 +394,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         "ticks": [int(s["logic_frame"]) for s in (first, last)],
         "fps": rate("windowed_surface_presents"),
         "gpu_output_fps": rate("windowed_presented_frames"),
+        **worker_times(first, last),
         "worker_ticks": (int(last["worker_ticks"]) - int(first["worker_ticks"])
                          if "worker_ticks" in first and "worker_ticks" in last else None),
         "occlusion_fps": rate("windowed_occlusion_frames"),

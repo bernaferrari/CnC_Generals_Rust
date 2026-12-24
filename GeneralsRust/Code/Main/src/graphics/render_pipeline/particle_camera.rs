@@ -42,6 +42,8 @@ impl NativeParticleFrame {
     pub(crate) fn add_airborne_effects(
         &mut self,
         scene: &crate::presentation_frame::PresentationFrame,
+        step: Option<&crate::presentation_frame::StepEffects>,
+        tick: u32,
         replaced: &[(Vec3, u32)],
         blasts: &[game_client::effects::particle_renderer::GroundBlast],
         lag: f32,
@@ -51,8 +53,9 @@ impl NativeParticleFrame {
         transmission: impl Fn(Vec3, Vec3) -> f32,
     ) {
         self.scene.add_airborne_effects(
-            self.mirror.as_mut(), &scene.nuclear_bursts, scene.airborne.as_ref(), replaced, blasts, scene.frame.0, lag,
-            scene.world_env.terrain_motion.wind(), gentle, pickup, undisturbed, transmission,
+            self.mirror.as_mut(), step.map_or(&scene.nuclear_bursts, |s| &s.bursts),
+            step.map_or(&scene.airborne, |s| &s.airborne).as_ref(), replaced, blasts, tick, lag,
+            step.map_or(scene.world_env.terrain_motion, |s| s.motion).wind(), gentle, pickup, undisturbed, transmission,
         );
     }
 

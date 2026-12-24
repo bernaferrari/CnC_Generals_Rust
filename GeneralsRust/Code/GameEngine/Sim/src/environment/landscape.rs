@@ -252,8 +252,34 @@ impl Landscape {
     }
 }
 
+// Derived, single-consumer terrain changes. A restored world, observer
+// switch or overflow asks for a complete observation. Never serialized.
+#[derive(Debug, Default)]
+struct GroundChanges {
+    observer: std::sync::Weak<()>,
+    cells: Vec<Key>,
+}
+
+impl Clone for GroundChanges {
+    fn clone(&self) -> Self { Self::default() }
+}
+
+impl PartialEq for GroundChanges {
+    fn eq(&self, _: &Self) -> bool { true }
+}
+
+impl GroundChanges {
+    fn mark(&mut self, k: Key) {
+        if self.cells.len() <= LIMIT && self.cells.last() != Some(&k) {
+            self.cells.push(k);
+        }
+    }
+}
+
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Ground {
+    #[serde(skip)]
+    changes: GroundChanges,
     cells: BTreeMap<Key, Cell>,
     /// Vapour that went off in the last step, until bodies have felt it.
     #[serde(default)]
@@ -382,6 +408,29 @@ pub enum Deposit {
 }
 
 impl Ground {
+    /// Return false when this observer needs to rebuild. Duplicate writes
+    /// are delivered once, in spatial order, with the final cell value.
+    pub fn changes_since_observation(
+        &mut self,
+        observer: &std::sync::Arc<()>,
+        mut visit: impl FnMut(Vec2, Cell),
+    ) -> bool {
+        let changes = &mut self.changes;
+        let incremental = changes.observer.as_ptr() == std::sync::Arc::as_ptr(observer)
+            && changes.cells.len() <= (self.cells.len() / 3).max(8);
+        if incremental {
+            changes.cells.sort_unstable();
+            changes.cells.dedup();
+            for k in changes.cells.drain(..) {
+                visit(center(k), self.cells.get(&k).copied().unwrap_or_default());
+            }
+        } else {
+            changes.observer = std::sync::Arc::downgrade(observer);
+            changes.cells.clear();
+        }
+        incremental
+    }
+
     pub fn is_empty(&self) -> bool {
         self.cells.is_empty()
     }
@@ -436,8 +485,10 @@ impl Ground {
                 .iter()
                 .find(|(_, c)| !c.active())
                 .map(|(&k, _)| k)?;
+            self.changes.mark(old);
             self.cells.remove(&old);
         }
+        self.changes.mark(k);
         Some(self.cells.entry(k).or_default())
     }
     pub fn level(&self, p: Vec2, bed: Bed) -> Bed {
@@ -655,6 +706,7 @@ impl Ground {
         let Some(c) = self.cells.get_mut(&key(p)) else {
             return 0.;
         };
+        self.changes.mark(key(p));
         let amount = c.water.min(energy.max(0.) * 0.65);
         c.height -= amount;
         c.water -= amount;
@@ -906,6 +958,7 @@ impl Ground {
         }
         self.flashes.clear();
         for &(k, i) in &work.dirty {
+            self.changes.mark(k);
             let d = work.changes[i];
             let Some(a) = work.sites[i] else {
                 self.cells.remove(&k);
@@ -1025,7 +1078,7 @@ impl Ground {
             let smolder = rekindle * c.spent * (1. - wet);
             c.smoke = ((c.smoke + d.smoke + smolder) * 0.94).clamp(0., 8.);
         }
-        self.cells.retain(|_, c| {
+        self.cells.retain(|&k, c| {
             if c.active() {
                 return true;
             }
@@ -1035,6 +1088,7 @@ impl Ground {
                 && c.melted < 0.01
                 && c.compaction < 0.01
             {
+                self.changes.mark(k);
                 return false;
             }
             c.wind = Vec2::ZERO;

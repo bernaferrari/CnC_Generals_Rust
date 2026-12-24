@@ -119,6 +119,7 @@ pub(super) struct RuntimeHostSnapshot {
     /// CPU-side wall times from the event-loop driver, including its waits.
     pub(super) host_update_ms: f32,
     pub(super) worker_ticks: u64,
+    pub(super) worker_tick_ms: Vec<u64>,
     pub(super) rendered_world_steps: u64,
     pub(super) surface_world_steps: u64,
     pub(super) retained_motion_steps: u64,
@@ -478,6 +479,7 @@ impl RuntimeHostBridge {
             radar_capture_reference: String::new(),
             host_update_ms: 0.0,
             worker_ticks: 0,
+            worker_tick_ms: Vec::new(),
             rendered_world_steps: 0,
             surface_world_steps: 0,
             retained_motion_steps: 0,
@@ -716,6 +718,9 @@ impl RuntimeHostBridge {
         payload.push_str(&format!("radar_pixels={}\n", snapshot.radar_pixels));
         payload.push_str(&format!("radar_capture_reference={}\n", snapshot.radar_capture_reference));
         payload.push_str(&format!("worker_ticks={}\n", snapshot.worker_ticks));
+        if !snapshot.worker_tick_ms.is_empty() {
+            payload.push_str(&format!("worker_tick_ms={:?}\n", snapshot.worker_tick_ms));
+        }
         payload.push_str(&format!(
             "rendered_world_steps={}\n",
             snapshot.rendered_world_steps

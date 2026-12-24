@@ -128,6 +128,10 @@ impl TravelStep {
 pub(super) struct TravelPass {
     pub(super) lanes: super::street_traffic::TrafficFrame,
     walker_cells: WalkerCells,
+    // Consecutive ranks with identical remaining displacement share the
+    // exact leg geometry. No position, collision or arrival is inherited.
+    leg: Option<(Vec3, Vec3, f32, f32)>,
+    stride: Option<Stride>,
     bands: std::collections::BTreeMap<i32, Vec<SegmentBounds>>,
     segments: Vec<Segment>,
     // Only vehicles need the additional turret hulls.
@@ -191,7 +195,50 @@ struct Segment {
     end: Vec3,
 }
 
+struct Stride {
+    angle: f32,
+    rates: generals_sim::object::locomotor_motion::LocomotorForceFacts,
+    impulse: Vec3,
+}
+
 impl TravelPass {
+    /// A rank with equal bearing, footing, speed and acceleration has
+    /// exactly one velocity increment. A collision, slope or change of
+    /// orders changes the key immediately. No unit borrows a peer's pose.
+    pub(super) fn walking_impulse(
+        &mut self,
+        angle: f32,
+        rates: generals_sim::object::locomotor_motion::LocomotorForceFacts,
+    ) -> Vec3 {
+        if rates.signed_goal_speed == rates.forward_speed {
+            return Vec3::ZERO;
+        }
+        if let Some(stride) = &self.stride
+            && stride.angle.to_bits() == angle.to_bits() && stride.rates == rates
+        {
+            return stride.impulse;
+        }
+        let applied = generals_sim::object::locomotor_motion::evaluate_locomotor_force_step(rates);
+        let impulse = if applied == 0. { Vec3::ZERO } else {
+            Vec3::new(angle.cos(), 0., -angle.sin()) * applied
+        };
+        self.stride = Some(Stride { angle, rates, impulse });
+        impulse
+    }
+
+    pub(super) fn leg_geometry(&mut self, offset: Vec3) -> (Vec3, f32, f32) {
+        if let Some((key, direction, distance, angle)) = self.leg
+            && key.to_array().map(f32::to_bits) == offset.to_array().map(f32::to_bits)
+        {
+            return (direction, distance, angle);
+        }
+        let direction = offset.normalize_or_zero();
+        let distance = (offset.x * offset.x + offset.z * offset.z).sqrt();
+        let angle = (-direction.z).atan2(direction.x);
+        self.leg = Some((offset, direction, distance, angle));
+        (direction, distance, angle)
+    }
+
     pub(super) fn for_movers(count: usize) -> Self {
         Self {
             segments: Vec::with_capacity(count),
@@ -948,6 +995,25 @@ impl ContactBounds {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stride_rejoins_after_braking_turns_and_uneven_footing() {
+        use generals_sim::object::locomotor_motion::{LocomotorForceFacts, evaluate_locomotor_force_step};
+        let mut pass = TravelPass::for_movers(2000);
+        let base = LocomotorForceFacts {
+            appearance: crate::game_logic::LocomotorAppearance::LegsTwo,
+            signed_goal_speed: 20., forward_speed: 10., acceleration: 14.,
+            braking: 5., braking_factor: 1., move_backwards: false, dt: 1. / 30.,
+        };
+        for (angle, facts) in [
+            (0.5f32, base), (0.5, base), (0.5, LocomotorForceFacts { forward_speed: 25., ..base }),
+            (1., base), (1., LocomotorForceFacts { acceleration: 8., ..base }),
+            (0.5, base), (0.5, LocomotorForceFacts { forward_speed: 20., ..base }),
+        ] {
+            let expected = Vec3::new(angle.cos(), 0., -angle.sin()) * evaluate_locomotor_force_step(facts);
+            assert_eq!(pass.walking_impulse(angle, facts), expected);
+        }
+    }
 
     fn actor(id: u32, kind: KindOf, pos: Vec3) -> Object {
         let mut t = ThingTemplate::new("SweepProbe");

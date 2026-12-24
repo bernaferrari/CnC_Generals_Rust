@@ -127,7 +127,32 @@ fn main_lobe(at: vec3f, grain: f32, size: f32) -> f32 {
     return smoothstep(0.20, 0.80, n.r * 0.64 + n.g * 0.36);
 }
 
-fn sample_gas(p: vec3f, t: f32) -> Sample {
+// Between two depth crossings the same bodies contribute. Preserve the
+// original summation order. Refinement may step backwards, even past the
+// last entry plane, so the cached interval has a lower bound too.
+struct Interval {
+    lo: f32,
+    hi: f32,
+    next: f32,
+    bits: vec2u,
+};
+
+fn interval_at(t: f32) -> Interval {
+    var run = Interval(t, 1e6, 1e6, vec2u(0u));
+    for (var i = 0u; i < active_count; i++) {
+        let span = active_span[i];
+        if t < span.x {
+            run.next = min(run.next, span.x);
+        } else if t <= span.y {
+            run.hi = min(run.hi, span.y);
+            run.bits[i >> 5u] |= 1u << (i & 31u);
+        }
+    }
+    run.hi = min(run.hi, run.next);
+    return run;
+}
+
+fn sample_gas(p: vec3f, t: f32, run: Interval) -> Sample {
     var s: Sample;
     s.next = 1e6;
     var torn = 0.;
@@ -135,10 +160,22 @@ fn sample_gas(p: vec3f, t: f32) -> Sample {
     var mass = 0.;
     var lead = 0.;
     var carry = vec3f(0.);
-    for (var k = 0u; k < active_count; k++) {
+    var bits = run.bits;
+    let grouped = active_count >= 8u;
+    if grouped { s.next = run.next; }
+    for (var lane = 0u; lane < active_count; lane++) {
+        var k = lane;
+        if grouped {
+            if (bits.x | bits.y) == 0u { break; }
+            let word = select(0u, 1u, bits.x == 0u);
+            k = word * 32u + countTrailingZeros(bits[word]);
+            bits[word] &= bits[word] - 1u;
+        }
         let span = active_span[k];
-        if t < span.x { s.next = min(s.next, span.x); continue; }
-        if t > span.y { continue; }
+        if !grouped {
+            if t < span.x { s.next = min(s.next, span.x); continue; }
+            if t > span.y { continue; }
+        }
         let b = bodies[active_bodies[k]];
         let w = falloff(b, p) * span.w;
         if w <= 0. { continue; }
@@ -382,9 +419,13 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
         var t = near_t + stride * offset;
         var close = 0;
         var taken = stride;
+        var run: Interval;
         for (var i = 0; i < 32 && t < far_t; i++) {
             let p = eye + ray * t;
-            let s = sample_gas(p, t);
+            if active_count >= 8u && (t < run.lo || t >= run.hi) {
+                run = interval_at(t);
+            }
+            let s = sample_gas(p, t, run);
             // Hurry as steps run out, so no ray ends inside a cloud.
             if s.fill > 0.01 { stride = clamp(s.size * pace, span / 50., span / 6.) * (1. + 0.05 * f32(i)); }
             let fine = stride * 0.36;
