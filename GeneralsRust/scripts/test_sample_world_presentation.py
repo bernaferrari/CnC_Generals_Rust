@@ -26,7 +26,7 @@ class BenchmarkSuiteTest(unittest.TestCase):
     def test_suite_keeps_presentation_checks_separate_from_paired_workloads(self):
         from benchmark_world import CROWDS, SCENES, scene_args
         options = Mock(binary=Path("/build"), baseline=Path("/old"), offscreen_comparison=True,
-                       repeats=2, check_scene_clock=False)
+                       repeats=2, check_scene_clock=False, cold_start=False)
         self.assertEqual(len(set(SCENES)), 10)
         for name in SCENES:
             with self.subTest(name=name):
@@ -45,6 +45,73 @@ class BenchmarkSuiteTest(unittest.TestCase):
         camera = scene_args("camera", options)
         self.assertTrue(camera.drive)
         self.assertEqual(camera.check_presentation, "scene")
+
+    def test_one_launch_per_build_even_with_camera_first_and_repeats(self):
+        from benchmark_world import scene_args
+        from sample_world_presentation import measure_suite
+
+        options = Mock(binary=Path("new"), baseline=Path("old"), offscreen_comparison=False,
+                       repeats=2, check_scene_clock=False, cold_start=False)
+        cases = [(name, scene_args(name, options)) for name in ("camera", "march", "chain")]
+        commands = []
+        def match(args, process, directory, timing_log, log, sequence):
+            commands.append((directory / "control.txt").read_text().splitlines())
+            return {"render_size": "3840x2160", "ticks": [30, 180], "fps": 60,
+                    "camera_targets": ["1,2,3"] * 2,
+                    "crowd_digests": {str(t): args.workload for t in range(30, 181, 30)}}
+
+        with patch("sample_world_presentation.subprocess.Popen") as popen, \
+                patch("sample_world_presentation.shutil.copy2", side_effect=lambda src, dst: dst.touch()), \
+                patch("sample_world_presentation.measure_match", side_effect=match), patch("builtins.print"):
+            popen.return_value.__enter__.side_effect = [Mock(pid=10), Mock(pid=20)]
+            results = list(measure_suite(cases))
+        self.assertEqual(popen.call_count, 2)
+        self.assertTrue(all(c.kwargs["env"]["GENERALS_CROWD_4K"] == "1" for c in popen.call_args_list))
+        self.assertEqual(commands[0], [])
+        self.assertEqual(commands[4], [])
+        self.assertEqual(commands[5], ["probe_next|1|Heartland Shield|march|24"])
+        self.assertEqual(commands[-1][-1], "probe_next|4|Heartland Shield|chain|24")
+        runs = results[-1][2]["runs"]
+        self.assertEqual([(r["process_id"], r["match_index"]) for group in runs.values() for r in group],
+                         [(10, 2), (10, 3), (20, 3), (20, 4)])
+
+    def test_wait_for_new_match_rejects_stale_and_incomplete_status(self):
+        from sample_world_presentation import wait_for_match
+
+        process = Mock()
+        process.poll.return_value = None
+        statuses = [{"state": "InGame", "probe_sequence": "0"}, {"state": "InGame"},
+                    {"state": "Loading", "probe_sequence": "1"}, {"state": "InGame", "probe_sequence": "1"}]
+        with patch("sample_world_presentation.read_status", side_effect=statuses) as read, \
+                patch("sample_world_presentation.time.sleep"):
+            wait_for_match(process, Path("."), 1, "Lone Eagle")
+        self.assertEqual(read.call_count, len(statuses))
+        with patch("sample_world_presentation.read_status", return_value={"probe_error": "bad fixture"}):
+            with self.assertRaisesRegex(RuntimeError, "bad fixture"):
+                wait_for_match(process, Path("."), 1, "Lone Eagle")
+
+    def test_direct_repeats_share_process_unless_cold_requested(self):
+        from sample_world_presentation import measure, parse_args
+
+        for cold in (False, True):
+            args = parse_args(["--workload", "march", "--repeats", "2"] + (["--cold-start"] if cold else []))
+            with patch("sample_world_presentation.subprocess.Popen") as popen, \
+                    patch("sample_world_presentation.measure_match", side_effect=lambda *_: {"fps": 60}), \
+                    patch("builtins.print"):
+                result = measure(args)
+            self.assertEqual(popen.call_count, 2 if cold else 1)
+            self.assertEqual([r["match_index"] for r in result["runs"]], [0, 0 if cold else 1])
+
+    def test_reference_requires_all_checkpoints_in_every_repeat(self):
+        from benchmark_world import check_reference
+        old = {"ticks": [30, 60], "crowd_digests": {"30": "spawn", "60": "impact"}}
+        self.assertEqual(check_reference("chain", {"runs": [old, old]}, old), [30, 60])
+        partial = dict(old, crowd_digests={"30": "spawn"})
+        with self.assertRaisesRegex(RuntimeError, "missing reference checkpoints"):
+            check_reference("chain", {"runs": [old, partial]}, old)
+        partial["crowd_digests"]["60"] = "drift"
+        with self.assertRaisesRegex(RuntimeError, "diverged"):
+            check_reference("chain", {"runs": [old, partial]}, old)
 
     def test_rates_gate_independently_and_use_the_measured_output(self):
         from benchmark_world import losses
@@ -108,6 +175,8 @@ class PresentationClockTest(unittest.TestCase):
         def verify(extra):
             check_presentation(["[TRACE presentation_clock] " + row for row in rows + extra], 9, True)
         verify([])
+        with self.assertRaisesRegex(RuntimeError, "No follow HUD draws"):
+            check_presentation(["[TRACE presentation_clock] " + row for row in rows[:2]], 9, True)
         for row in ["dock tick=9 keys=3", "groups tick=9 actions=0", "hud tick=9 shortcuts=0"]:
             with self.assertRaisesRegex(RuntimeError, "Unstable"):
                 verify([row])

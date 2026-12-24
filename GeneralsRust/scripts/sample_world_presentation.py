@@ -6,9 +6,10 @@ use the play profile and the same simulation window for each build.
     cargo build --profile play --locked -p generals_main --bin generals --features gpui-menu,network
     python3 scripts/sample_world_presentation.py --binary target/play/generals --direct --heartland-shield --extreme-crowd --crowd-4k --no-vsync --gpu-timings --end-tick 300 --repeats 2 --verify-digest --require-visible
 
-Add --baseline /path/to/saved/generals to alternate builds in pairs.
-Each pair uses one executable location, a fresh profile per launch and
-shared simulation checkpoints. With two repeats the order is ABBA.
+Direct skirmishes reuse the game process. Each build gets a private profile.
+With --baseline the baseline finishes before the candidate takes the same
+executable location. Use --cold-start to restart per trial and alternate
+builds (ABBA with two repeats), including when comparing old binaries.
 Paired runs require a visible window by default. --offscreen-comparison
 accepts only runs where every frame used the occluded GPU path. It does
 not change window visibility or establish a visible frame rate.
@@ -28,7 +29,7 @@ span covers the first through last measured pass, excluding presentation.
 The end advance measures how much later the pass finished than all earlier
 measured passes in the frame. It is not the saving from removing a pass.
 """
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import sys
 import argparse
 import json
@@ -494,6 +495,9 @@ def check_presentation(lines, start_tick, follow=False):
         raise RuntimeError("Missing consecutive presentation_clock scene records")
     # The Lone Eagle follow fixture keeps a single friendly unit selected,
     # without changing the dock, assigning a group or using its satellite.
+    if follow and not (dock_keys or actions or shortcuts):
+        raise RuntimeError("No follow HUD draws recorded. Keep the window visible for the HUD check "
+                           "or use --check-scene-clock for an unattended scene-only run.")
     if follow and (len(dock_keys) != 1 or not actions or 0 in actions or not shortcuts or 0 in shortcuts):
         raise RuntimeError(f"Unstable follow HUD: keys={dock_keys}, actions={actions}, shortcuts={shortcuts}")
     return dict(draws=draws, worker_draws=busy, repeated_ticks=repeats, deadline_rewinds=wraps,
@@ -810,7 +814,31 @@ def format_summary(repeats, summary, budget_table, digest_verification):
     return "\n".join(lines)
 
 
-def run_once(args):
+def fixture_name(args):
+    if args.workload:
+        return args.workload
+    for flag, name in (("shore_strike", "shore"), ("town_strike", "town"),
+                       ("meadow", "meadow"), ("extreme_crowd", "extreme"),
+                       ("nuclear_crowd", "nuclear"), ("crowd", "crowd")):
+        if getattr(args, flag):
+            return name
+    return "scene"
+
+
+def wait_for_match(process, directory, sequence, scene):
+    def admitted():
+        status = read_status(directory / "status.txt")
+        if status.get("probe_error"):
+            raise RuntimeError(status["probe_error"])
+        if status.get("state") != "InGame":
+            return False
+        return status.get("probe_sequence", "0") == str(sequence)
+    wait_for(process, admitted, 90, f"{scene} match {sequence + 1}")
+
+
+@contextmanager
+def game_session(args, *, reuse=False, trace=False):
+    """One window and GPU device. Only match-owned state changes between samples."""
     with tempfile.TemporaryDirectory(prefix="world-sample-") as temp:
         directory = Path(temp)
         user = directory / "user"
@@ -835,7 +863,7 @@ def run_once(args):
         if args.hud_backend:
             command.append(f"-hud_backend={args.hud_backend}")
         env = dict(os.environ, GENERALS_RUNTIME_HOST_WND="0", RUST_LOG="error")
-        if args.check_presentation:
+        if trace or args.check_presentation:
             env["RUST_LOG"] = "error,presentation_clock=trace"
         for key, enabled in [("GENERALS_MEADOW_PROBE", args.meadow),
                              ("GENERALS_SHORE_PROBE", args.shore_strike),
@@ -853,106 +881,45 @@ def run_once(args):
         env.pop("GENERALS_CROWD_4K", None)
         if args.crowd_4k:
             env["GENERALS_CROWD_4K"] = "1"
-        if args.crowd:
+        env.pop("GENERALS_CROWD_AUTO_TRIGGER", None)
+        if args.crowd or reuse:
             env["GENERALS_CROWD_PROBE"] = "1"
             env["GENERALS_CROWD_SEED"] = "1234"
+        if args.crowd:
             if args.extreme_crowd:
-                crowd_cmd, count = "probe_extreme_crowd", 1024
+                crowd_cmd = "probe_extreme_crowd"
             elif args.nuclear_crowd or args.meadow:
-                crowd_cmd, count = "probe_nuclear_crowd", 1 if args.meadow else 268
+                crowd_cmd = "probe_nuclear_crowd"
             else:
-                crowd_cmd, count = "probe_skirmish_crowd", 128
-            if args.workload:
-                infantry, tanks, _, missiles = WORKLOADS[args.workload]
-                count = infantry + tanks
+                crowd_cmd = "probe_skirmish_crowd"
             env["GENERALS_CROWD_AUTO_TRIGGER"] = f"{crowd_cmd}@{args.warmup}"
         timing_log = directory / "gpu.log"
         if args.gpu_timings:
             env["GENERALS_GPU_TIMINGS"] = "1"
-        with (timing_log.open("wb") if args.gpu_timings or args.require_worker or args.check_presentation else nullcontext()) as log, subprocess.Popen(
+        capture_log = trace or args.gpu_timings or args.require_worker or args.check_presentation
+        with (timing_log.open("wb") if capture_log else nullcontext()) as log, subprocess.Popen(
             command, stdout=subprocess.DEVNULL, stderr=log, env=env
         ) as process:
             try:
-                if args.direct:
-                    wait_for(process, lambda: read_status(directory / "status.txt").get("state") == "InGame",
-                             90, args.scene)
-                elif args.scene:
-                    start_skirmish(process, directory, args.scene)
-                if args.drive:
-                    follow_unit(process, directory)
-                if args.crowd:
-                    crowd, admission_ms = wait_for_crowd(process, directory, args.warmup, count, args.workload)
-                if args.crowd_4k:
-                    wait_for(process, lambda: read_status(directory / "status.txt").get("render_size") == "3840x2160",
-                             10, "3840x2160 crowd surface")
-                states = ("InGame",) if args.scene else MENU
-                if log:
-                    # Use a separate reader so sampling never seeks the child's output descriptor.
-                    offset = timing_log.stat().st_size
-                # An interpolated frame can still show the pre-spawn camera
-                # immediately after admission. Use the same tick range on both
-                # builds without changing when the fixture issues its orders.
-                report = sample(process, directory, args.seconds, args.warmup + args.settle_ticks,
-                                states, args.memory,
-                                args.pan, args.limit, args.end_tick, require_visible=args.require_visible)
-                if log:
-                    with timing_log.open("rb") as reader:
-                        reader.seek(offset)
-                        lines = reader.read().decode(errors="replace").splitlines()
-                    failure = next((line for line in lines if "Engine render failed:" in line), None)
-                    if failure:
-                        raise RuntimeError(f"Invalid frame timing after a render failure: {failure}")
-                    if args.check_presentation:
-                        require_hud = args.drive and args.check_presentation == "full"
-                        report["presentation"] = check_presentation(
-                            lines, args.warmup + args.settle_ticks, require_hud)
-                        report["presentation"]["follow_hud_checked"] = require_hud
-                    if args.gpu_timings:
-                        report["gpu_pass_intervals"] = gpu_pass_summary(lines)
-                    if args.gpu_timings and not report["gpu_pass_intervals"]:
-                        report["gpu_warning"] = "No GPU timestamps received during sample"
-                if args.baseline:
-                    collect_final_checkpoint(process, directory, report)
-                if args.crowd and not report.get("crowd_digests"):
-                    tick, digest = request_crowd_digest(process, directory)
-                    report["crowd_digests"] = {str(tick): digest}
-                if args.crowd:
-                    report["crowd"] = crowd
-                    report["crowd_admission_ms"] = round(admission_ms, 2)
-                    if args.workload:
-                        report["workload"] = dict(name=args.workload, infantry=infantry, tanks=tanks,
-                                                  armed_missiles=missiles)
-                        report["nuclear_crowd"] = missiles > 0
-                    elif args.extreme_crowd:
-                        report["extreme_crowd"] = dict(infantry=1008, tanks=16, armed_missiles=3)
-                    report["meadow"] = args.meadow
-                    if args.town_strike:
-                        report["town_strike"] = True
-                    if args.shore_strike:
-                        report["shore_strike"] = True
-                    if not args.workload:
-                        report["nuclear_crowd"] = args.nuclear_crowd or args.extreme_crowd
-                report["blades_disabled_requested"] = args.no_blades
-                if args.pan:
-                    warning = check_drag_motion(report["displayed_camera_motion"], args.require_worker)
-                    if warning:
-                        report["pan_warning"] = warning
-                    report["order"] = "gpui_pointer right drag"
-                report["direct"] = args.direct
-                report["scene"] = args.scene or "Menu"
-                report["hud_backend_requested"] = args.hud_backend or "default"
-                if args.drive:
-                    report["order"] = "move_selected|x=1000|y=0|z=1000"
-                if args.require_worker:
-                    verify_worker_ticks(report)
-                if args.capture:
-                    capture(process, directory, args.capture)
-                    report["capture"] = str(args.capture)
-                return dict(report, requested_limit=args.limit, vsync_requested=not args.no_vsync,
-                            surface=args.surface, particles=args.particles)
+                sequence = 0
+
+                def trial(current):
+                    nonlocal sequence
+                    if sequence:
+                        if not reuse:
+                            raise RuntimeError("Cold session cannot be reused")
+                        send(directory, f"probe_next|{sequence}|{current.scene}|{fixture_name(current)}|{current.warmup}")
+                    result = measure_match(current, process, directory, timing_log, log, sequence)
+                    result.update(process_id=process.pid, match_index=sequence)
+                    sequence += 1
+                    return result
+
+                yield trial
             except Exception:
                 if log:
-                    print(timing_log.read_text(errors="replace")[-2500:], file=sys.stderr)
+                    with timing_log.open("rb") as reader:
+                        reader.seek(max(0, timing_log.stat().st_size - 2500))
+                        print(reader.read().decode(errors="replace"), file=sys.stderr)
                 raise
             finally:
                 send(directory, "exit")
@@ -966,13 +933,103 @@ def run_once(args):
                         process.kill()
 
 
+def run_once(args):
+    with game_session(args) as trial:
+        return trial(args)
+
+
+def measure_match(args, process, directory, timing_log, log, sequence):
+    if args.direct:
+        wait_for_match(process, directory, sequence, args.scene)
+    elif args.scene:
+        start_skirmish(process, directory, args.scene)
+    if args.drive:
+        follow_unit(process, directory)
+    if args.crowd:
+        if args.workload:
+            infantry, tanks, _, missiles = WORKLOADS[args.workload]
+            count = infantry + tanks
+        elif args.meadow:
+            count = 1
+        else:
+            count = 1024 if args.extreme_crowd else 268 if args.nuclear_crowd else 128
+        crowd, admission_ms = wait_for_crowd(process, directory, args.warmup, count, args.workload)
+    if args.crowd_4k:
+        wait_for(process, lambda: read_status(directory / "status.txt").get("render_size") == "3840x2160",
+                 10, "3840x2160 crowd surface")
+    states = ("InGame",) if args.scene else MENU
+    if log:
+        # Use a separate reader so sampling never seeks the child's output descriptor.
+        offset = timing_log.stat().st_size
+    # An interpolated frame can still show the pre-spawn camera
+    # immediately after admission. Use the same tick range on both
+    # builds without changing when the fixture issues its orders.
+    report = sample(process, directory, args.seconds, args.warmup + args.settle_ticks,
+                    states, args.memory,
+                    args.pan, args.limit, args.end_tick, require_visible=args.require_visible)
+    if log:
+        with timing_log.open("rb") as reader:
+            reader.seek(offset)
+            lines = reader.read().decode(errors="replace").splitlines()
+        failure = next((line for line in lines if "Engine render failed:" in line), None)
+        if failure:
+            raise RuntimeError(f"Invalid frame timing after a render failure: {failure}")
+        if args.check_presentation:
+            require_hud = args.drive and args.check_presentation == "full"
+            report["presentation"] = check_presentation(
+                lines, args.warmup + args.settle_ticks, require_hud)
+            report["presentation"]["follow_hud_checked"] = require_hud
+        if args.gpu_timings:
+            report["gpu_pass_intervals"] = gpu_pass_summary(lines)
+        if args.gpu_timings and not report["gpu_pass_intervals"]:
+            report["gpu_warning"] = "No GPU timestamps received during sample"
+    if args.baseline or (args.verify_digest and args.end_tick):
+        collect_final_checkpoint(process, directory, report)
+    if args.crowd and not report.get("crowd_digests"):
+        tick, digest = request_crowd_digest(process, directory)
+        report["crowd_digests"] = {str(tick): digest}
+    if args.crowd:
+        report["crowd"] = crowd
+        report["crowd_admission_ms"] = round(admission_ms, 2)
+        if args.workload:
+            report["workload"] = dict(name=args.workload, infantry=infantry, tanks=tanks,
+                                      armed_missiles=missiles)
+            report["nuclear_crowd"] = missiles > 0
+        elif args.extreme_crowd:
+            report["extreme_crowd"] = dict(infantry=1008, tanks=16, armed_missiles=3)
+        report["meadow"] = args.meadow
+        if args.town_strike:
+            report["town_strike"] = True
+        if args.shore_strike:
+            report["shore_strike"] = True
+        if not args.workload:
+            report["nuclear_crowd"] = args.nuclear_crowd or args.extreme_crowd
+    report["blades_disabled_requested"] = args.no_blades
+    if args.pan:
+        warning = check_drag_motion(report["displayed_camera_motion"], args.require_worker)
+        if warning:
+            report["pan_warning"] = warning
+        report["order"] = "gpui_pointer right drag"
+    report["direct"] = args.direct
+    report["scene"] = args.scene or "Menu"
+    report["hud_backend_requested"] = args.hud_backend or "default"
+    if args.drive:
+        report["order"] = "move_selected|x=1000|y=0|z=1000"
+    if args.require_worker:
+        verify_worker_ticks(report)
+    if args.capture:
+        capture(process, directory, args.capture)
+        report["capture"] = str(args.capture)
+    return dict(report, requested_limit=args.limit, vsync_requested=not args.no_vsync,
+                surface=args.surface, particles=args.particles)
+
+
 def compare_builds(args):
     """Run matched crowd trials. Alternate which build gets the first launch."""
     offscreen = args.offscreen_comparison
     builds = {"baseline": args.baseline, "candidate": args.binary}
     runs = {key: [] for key in builds}
     order = []
-    origin = None
     with tempfile.TemporaryDirectory(prefix="world-ab-") as temp:
         # Keep path-dependent asset lookup and process identity the same.
         executable = Path(temp) / ("generals.exe" if os.name == "nt" else "generals")
@@ -987,25 +1044,33 @@ def compare_builds(args):
                 print(f"Pair {pair + 1}/{args.repeats} {key}", file=sys.stderr)
                 launch.require_worker = args.require_worker and key == "candidate"
                 result = run_once(launch)
-                if offscreen and (result["fps"] != 0 or result["occlusion_fps"] <= 0
-                                  or result["occlusion_fps"] != result["gpu_output_fps"]):
-                    raise RuntimeError(f"{key} requires exclusively offscreen GPU output")
-                if result["ticks"][1] < args.end_tick:
-                    raise RuntimeError(f"{key} stopped before tick {args.end_tick}")
-                # crowd_probe spawns relative to the camera. Equal seeds alone
-                # cannot guarantee equal spawn positions or visible geometry.
-                start, end = result["camera_targets"]
-                if not start or not end:
-                    raise RuntimeError(f"{key} missing camera target")
-                if origin is None:
-                    origin = start
-                if start != origin:
-                    raise RuntimeError(f"{key} camera origin changed from {origin} to {start}")
-                if not args.pan and (start != end or result.get("camera_change_tick") is not None):
-                    raise RuntimeError(f"{key} camera moved during a stationary comparison "
-                                       f"at tick {result.get('camera_change_tick')}")
                 runs[key].append(result)
                 order.append(key)
+    return paired_report(args, runs, order)
+
+
+def paired_report(args, runs, order):
+    offscreen = args.offscreen_comparison
+    origin = None
+    for key, group in runs.items():
+        for result in group:
+            if offscreen and (result["fps"] != 0 or result["occlusion_fps"] <= 0
+                              or result["occlusion_fps"] != result["gpu_output_fps"]):
+                raise RuntimeError(f"{key} requires exclusively offscreen GPU output")
+            if result["ticks"][1] < args.end_tick:
+                raise RuntimeError(f"{key} stopped before tick {args.end_tick}")
+            # crowd_probe spawns relative to the camera. Equal seeds alone
+            # cannot guarantee equal spawn positions or visible geometry.
+            start, end = result["camera_targets"]
+            if not start or not end:
+                raise RuntimeError(f"{key} missing camera target")
+            if origin is None:
+                origin = start
+            if start != origin:
+                raise RuntimeError(f"{key} camera origin changed from {origin} to {start}")
+            if not args.pan and (start != end or result.get("camera_change_tick") is not None):
+                raise RuntimeError(f"{key} camera moved during a stationary comparison "
+                                   f"at tick {result.get('camera_change_tick')}")
     all_runs = runs["baseline"] + runs["candidate"]
     if len({run["render_size"] for run in all_runs}) != 1:
         raise RuntimeError("Cannot compare different render sizes")
@@ -1057,7 +1122,8 @@ def parse_args(argv=None):
     parser.add_argument("--gpu-timings", action="store_true",
                         help="Sample overlapping GPU pass intervals. Span excludes unmeasured work. Requires timestamp queries.")
     parser.add_argument("--baseline", type=Path,
-                        help="Compare against a saved executable with alternating crowd runs. Requires visibility by default.")
+                        help="Compare against a saved executable. Requires visibility by default.")
+    parser.add_argument("--cold-start", action="store_true", help="Launch a new process per trial")
     parser.add_argument("--binary", type=Path, default=Path("target/debug/generals"))
     parser.add_argument("--limit", type=int, choices=[60, 120, 144], help="default 120 for extreme, 60 otherwise")
     parser.add_argument("--seconds", type=int, default=60)
@@ -1110,7 +1176,7 @@ def parse_args(argv=None):
                         help="require the simulation worker to complete every measured tick")
     parser.add_argument("--capture", type=Path, help="save a new PNG after the timed interval")
     parser.add_argument("--repeats", type=int, default=1,
-                        help="number of isolated benchmark runs to execute (default 1)")
+                        help="number of benchmark matches to execute (default 1)")
     parser.add_argument("--verify-digest", action="store_true",
                         help="fail loudly if repeated runs diverge in crowd_digest at any matched logic tick")
     args = parser.parse_args(argv)
@@ -1165,14 +1231,20 @@ def parse_args(argv=None):
 
 
 def measure(args):
+    if args.direct and not args.cold_start and (args.repeats > 1 or args.baseline):
+        (_, _, report), = measure_suite([("sample", args)])
+        return report
     if args.baseline:
         return compare_builds(args)
+    return run_trials(args, run_once)
+
+
+def run_trials(args, trial):
+    runs = [trial(args) for _ in range(args.repeats)]
     if args.repeats == 1:
-        report = run_once(args)
         if args.verify_digest:
-            verify_digests([report], require_match=True)
-        return report
-    runs = [run_once(args) for _ in range(args.repeats)]
+            verify_digests(runs, require_match=True)
+        return runs[0]
     digest_verification = verify_digests(runs, require_match=args.verify_digest)
     summary = summarize_runs(runs)
     budget_table = build_budget_table(summary)
@@ -1185,6 +1257,54 @@ def measure(args):
         "budget_table": budget_table,
         "runs": runs,
     }
+
+
+def measure_suite(cases):
+    """Run direct skirmishes in order. Never leave a second renderer competing for the GPU."""
+    if cases[0][1].cold_start:
+        for name, args in cases:
+            yield name, args, measure(args)
+        return
+    first = cases[0][1]
+    paired = [(i, args) for i, (_, args) in enumerate(cases) if args.baseline]
+    trace = any(args.check_presentation for _, args in cases)
+    baseline = {}
+    with tempfile.TemporaryDirectory(prefix="world-suite-") as temp:
+        def stage(binary):
+            if not paired:
+                return binary
+            path = Path(temp) / ("generals.exe" if os.name == "nt" else "generals")
+            staged = path.with_name("next")
+            shutil.copy2(binary, staged)
+            staged.replace(path)
+            return path
+
+        if paired:
+            options = argparse.Namespace(**vars(paired[0][1]))
+            options.binary = stage(options.baseline)
+            options.require_worker = False
+            with game_session(options, reuse=True, trace=trace) as trial:
+                for index, args in paired:
+                    print(f"Baseline {cases[index][0]}", file=sys.stderr)
+                    launch = argparse.Namespace(**vars(args))
+                    launch.require_worker = False
+                    launch.require_visible = not args.offscreen_comparison
+                    baseline[index] = [trial(launch) for _ in range(args.repeats)]
+
+        options = argparse.Namespace(**vars(first))
+        options.binary = stage(first.binary)
+        options.crowd_4k = any(args.crowd_4k for _, args in cases)
+        with game_session(options, reuse=True, trace=trace) as trial:
+            for index, (name, args) in enumerate(cases):
+                print(f"Measuring {name}", file=sys.stderr)
+                if index in baseline:
+                    launch = argparse.Namespace(**vars(args))
+                    launch.require_visible = not args.offscreen_comparison
+                    runs = {"baseline": baseline[index], "candidate": [trial(launch) for _ in range(args.repeats)]}
+                    report = paired_report(args, runs, ["baseline"] * args.repeats + ["candidate"] * args.repeats)
+                else:
+                    report = run_trials(args, trial)
+                yield name, args, report
 
 
 def main():

@@ -6,6 +6,8 @@ complete result, so a later failure leaves earlier measurements intact.
     python3 scripts/benchmark_world.py --realtime > world.jsonl
     python3 scripts/benchmark_world.py --scene battle --scene march --baseline /tmp/old-generals --max-loss 5
 
+Each build launches once and resets the match between trials. Use --cold-start
+for separate launches or when comparing against a build without probe_next.
 Both builds must support the selected fixtures. The two Lone Eagle scenes
 check presentation order on the new build and have no paired speed gate.
 Use --check-scene-clock for unattended runs without visible GPUI draws.
@@ -16,7 +18,9 @@ import json
 import sys
 from pathlib import Path
 
-from sample_world_presentation import CHECKPOINT_INTERVAL, WORKLOADS, measure, parse_args
+from sample_world_presentation import (
+    CHECKPOINT_INTERVAL, WORKLOADS, measure_suite, parse_args, verify_digests,
+)
 
 
 CROWDS = {name: ["--workload", name] for name in WORKLOADS}
@@ -40,6 +44,8 @@ def scene_args(name, options):
                  "--end-tick", "242"]
         if name == "camera":
             args.append("--drive")
+    if options.cold_start:
+        args.append("--cold-start")
     return parse_args(args)
 
 
@@ -53,11 +59,30 @@ def losses(summary, offscreen, tolerance):
             yield f"{metric} fell by {100 * (1 - after / before):.1f}%"
 
 
-def fresh_failures(report, minimum):
-    """Gate each visible run, including a candidate paired with an older build."""
+def candidate_runs(report):
     runs = report.get("runs", [report])
     if isinstance(runs, dict):
         runs = runs["candidate"]
+    return runs
+
+
+def check_reference(name, report, reference):
+    """Compare all crowd checkpoints without starting a second copy of the game."""
+    runs = candidate_runs(reference) + candidate_runs(report)
+    verification = verify_digests(runs, require_match=True)
+    start, end = runs[0]["ticks"]
+    if any(run["ticks"] != [start, end] for run in runs):
+        raise RuntimeError(f"{name} reference uses a different tick interval")
+    expected = range(start + (-start % CHECKPOINT_INTERVAL), end + 1, CHECKPOINT_INTERVAL)
+    missing = sorted(set(expected) - set(verification["matched_ticks"]))
+    if missing:
+        raise RuntimeError(f"{name} missing reference checkpoints at {missing}")
+    return verification["matched_ticks"]
+
+
+def fresh_failures(report, minimum):
+    """Gate each visible run, including a candidate paired with an older build."""
+    runs = candidate_runs(report)
     for index, run in enumerate(runs, 1):
         hz = run.get("fresh_surface_hz")
         if run.get("occlusion_fps") != 0 or hz is None:
@@ -68,9 +93,7 @@ def fresh_failures(report, minimum):
 
 def realtime_failures(report):
     """Check the 4K visible worker contract for every candidate repeat."""
-    runs = report.get("runs", [report])
-    if isinstance(runs, dict):
-        runs = runs["candidate"]
+    runs = candidate_runs(report)
     for index, run in enumerate(runs, 1):
         start, end = run["ticks"]
         steps = end - start
@@ -98,6 +121,9 @@ def realtime_failures(report):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cold-start", action="store_true", help="Restart per scene and repeat for isolation checks")
+    parser.add_argument("--verify-against", type=Path, metavar="JSONL",
+                        help="Check crowd matches against a saved suite, e.g. one run with --cold-start")
     parser.add_argument("--binary", type=Path, default=Path("target/play/generals"))
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--scene", action="append", choices=SCENES, help="Repeat to select scenes")
@@ -122,11 +148,20 @@ def main():
         parser.error("--offscreen-comparison needs --baseline")
     if options.max_loss is not None and (not options.baseline or not 0 <= options.max_loss < 100):
         parser.error("--max-loss needs --baseline and a percentage from 0 up to 100 exclusive")
+    references = {}
+    if options.verify_against:
+        with options.verify_against.open() as stream:
+            for line in stream:
+                entry = json.loads(line)
+                references[entry["scene"]] = entry["report"]
+        missing = (set(scenes) & CROWDS.keys()) - references.keys()
+        if missing:
+            parser.error(f"missing crowd references for {sorted(missing)}")
     failures = []
-    for name in scenes:
-        print(f"Measuring {name}", file=sys.stderr)
-        args = scene_args(name, options)
-        report = measure(args)
+    cases = [(name, scene_args(name, options)) for name in scenes]
+    for name, args, report in measure_suite(cases):
+        if options.verify_against and name in CROWDS:
+            report["reference_matched_ticks"] = check_reference(name, report, references[name])
         print(json.dumps({"scene": name, "report": report}), flush=True)
         if options.min_fresh_hz is not None:
             failures.extend(f"{name} {failure}" for failure in fresh_failures(report, options.min_fresh_hz))

@@ -289,12 +289,30 @@ impl GeneralsGpuiHostView {
                     // are active in both debug and release builds only when
                     // GENERALS_CROWD_PROBE is set for a local skirmish.
                     if let Some(probe) = self.crowd_probe.as_mut() {
+                        if let Some(request) = command.strip_prefix("probe_next|") {
+                            probe.next_match(engine, request);
+                            self.last_frame_start = None;
+                            self.budget_monitor.reset();
+                            self.crowd_probe_4k = false;
+                            self.deployment_paint = None;
+                            self.radar = Default::default();
+                            self.dock = Default::default();
+                            self.housing = Default::default();
+                            self.factory_tools = Default::default();
+                            self.economy = Default::default();
+                            self.hovered_order = None;
+                            self.cancelled_site = None;
+                            bridge.publish_status(&engine.runtime_host_status_snapshot());
+                            probe.append_status(None);
+                            cx.notify();
+                            return true;
+                        }
                         if matches!(
                             command.as_str(),
                             "probe_skirmish_crowd" | "probe_nuclear_crowd" | "probe_extreme_crowd"
                         ) {
                             let _ = engine.sync_sim_worker();
-                            engine.runtime_host_last_gameplay_cmd = crowd_probe::crowd_probe(engine, &command);
+                            engine.runtime_host_last_gameplay_cmd = crowd_probe::crowd_probe(engine, &command, probe);
                             if engine.runtime_host_last_gameplay_cmd.starts_with("crowd_ready:") {
                                 let digest = crowd_probe::crowd_battle_digest_from_engine(engine);
                                 probe.activate(digest);
@@ -601,7 +619,7 @@ impl GeneralsGpuiHostView {
                         && engine.host_game_logic().get_frame() >= *trigger_frame
                         && let Some((_, command)) = probe.auto_trigger.take()
                     {
-                        engine.runtime_host_last_gameplay_cmd = crowd_probe::crowd_probe(engine, &command);
+                        engine.runtime_host_last_gameplay_cmd = crowd_probe::crowd_probe(engine, &command, probe);
                         if engine.runtime_host_last_gameplay_cmd.starts_with("crowd_ready:") {
                             let digest = crowd_probe::crowd_battle_digest_from_engine(engine);
                             probe.activate(digest);

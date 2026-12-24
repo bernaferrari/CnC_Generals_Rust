@@ -119,6 +119,9 @@ fn crowd_probe_next_checkpoint(frame: u32) -> u32 {
 pub(super) struct CrowdProbeState {
     status_path: std::path::PathBuf,
     pub(super) active: bool,
+    sequence: u32,
+    fixture: String,
+    failure: Option<String>,
     pub(super) auto_trigger: Option<(u32, String)>,
     pub(super) next_checkpoint_frame: u32,
     last_status_suffix: String,
@@ -162,11 +165,61 @@ impl CrowdProbeState {
             .and_then(|raw| parse_crowd_auto_trigger(&raw));
         Self {
             status_path,
+            sequence: 0,
+            fixture: std::env::var("GENERALS_CROWD_WORKLOAD").ok().unwrap_or_else(|| {
+                for (key, name) in [("GENERALS_SHORE_PROBE", "shore"), ("GENERALS_TOWN_PROBE", "town"),
+                                    ("GENERALS_MEADOW_PROBE", "meadow")] {
+                    if std::env::var_os(key).is_some() { return name.into(); }
+                }
+                String::new()
+            }),
+            failure: None,
             active: false,
             auto_trigger,
             next_checkpoint_frame: 0,
             last_status_suffix: String::new(),
         }
+    }
+
+    // Only the private local benchmark host owns a probe. Retire the
+    // previous world through the same checked boundary as the game menu.
+    pub(super) fn next_match(&mut self, engine: &mut CnCGameEngine, request: &str) {
+        if let Err(error) = self.begin_match(engine, request) {
+            self.failure = Some(error.replace(['\n', '\r'], " "));
+        }
+    }
+
+    fn begin_match(&mut self, engine: &mut CnCGameEngine, request: &str) -> Result<(), String> {
+        let [seq, map, fixture, tick] = request.split('|').collect::<Vec<_>>()
+            .try_into().map_err(|_| "invalid benchmark request")?;
+        let seq = seq.parse::<u32>().map_err(|_| "invalid benchmark sequence")?;
+        let tick = tick.parse::<u32>().map_err(|_| "invalid trigger frame")?;
+        if self.sequence.checked_add(1) != Some(seq)
+            || !matches!(map, "Heartland Shield" | "Lone Eagle" | "Heartland")
+            || !crowd_probe_allowed(engine)
+        {
+            return Err("benchmark restart requires a local skirmish and the next sequence".into());
+        }
+        let trigger = match fixture {
+            "scene" => None,
+            "crowd" => Some("probe_skirmish_crowd"),
+            "nuclear" | "shore" | "town" | "meadow" | "forest" => Some("probe_nuclear_crowd"),
+            "extreme" | "march" | "chain" | "battle" | "idle" => Some("probe_extreme_crowd"),
+            _ => return Err("unknown benchmark fixture".into()),
+        };
+        engine.sync_sim_worker()?;
+        engine.observe_sim_frame = None;
+        engine.return_to_main_menu_after_match()?;
+        engine.runtime_host_last_gameplay_cmd.clear();
+        self.active = false;
+        self.next_checkpoint_frame = 0;
+        self.last_status_suffix.clear();
+        self.auto_trigger = trigger.map(|command| (tick, command.to_owned()));
+        self.fixture = fixture.to_owned();
+        self.sequence = seq;
+        engine.apply_runtime_host_command(&format!(
+            "queue_new_game|mode=skirmish|faction=USA|map=Maps/{map}/{map}.map"
+        ))
     }
 
     pub(super) fn activate(&mut self, digest: CrowdDigest) {
@@ -209,15 +262,18 @@ impl CrowdProbeState {
 
     pub(super) fn append_status(&self, budget: Option<&BudgetReport>) {
         let suffix = self.format_status_suffix(budget);
-        if suffix.is_empty() {
-            return;
-        }
+
         use std::io::Write;
         if let Ok(mut file) = std::fs::OpenOptions::new()
             .append(true)
             .open(&self.status_path)
         {
+            if let Some(error) = &self.failure {
+                let _ = writeln!(file, "probe_error={error}");
+            }
             let _ = file.write_all(suffix.as_bytes());
+            // Publish last so a poll cannot admit a stale or partial match.
+            let _ = writeln!(file, "probe_sequence={}", self.sequence);
         }
     }
 }
@@ -241,11 +297,15 @@ pub(super) fn crowd_probe_allowed(engine: &CnCGameEngine) -> bool {
         && !engine.presentation_or_boot_in_replay_game()
 }
 
-pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str) -> String {
+pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str, probe: &CrowdProbeState) -> String {
     if std::env::var_os("GENERALS_CROWD_PROBE").is_none() {
         return "crowd_probe_disabled".into();
     }
-    let workload = std::env::var("GENERALS_CROWD_WORKLOAD").unwrap_or_default();
+    let fixture = probe.fixture.as_str();
+    let workload = match fixture {
+        "idle" | "march" | "battle" | "chain" | "forest" => fixture,
+        _ => "",
+    };
     let extreme = command == "probe_extreme_crowd";
     let nuclear = extreme || command == "probe_nuclear_crowd";
     use crate::game_logic::Team;
@@ -337,7 +397,7 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str) -> String {
         center.y = world.raw_terrain_ground_height_at(center);
         world.session_view.target = center;
         // Isolate track contact and moving foliage from weapon effects.
-        if !extreme && nuclear && std::env::var_os("GENERALS_MEADOW_PROBE").is_some() {
+        if !extreme && nuclear && fixture == "meadow" {
             let mut start = center - glam::Vec3::X * 142.;
             let mut goal = center + glam::Vec3::X * 142.;
             start.y = world.raw_terrain_ground_height_at(start);
@@ -457,7 +517,7 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str) -> String {
                                 }
                                 #[cfg(not(feature = "game_client"))]
                                 return "crowd_no_tree_stand".into();
-                            } else if !extreme && std::env::var_os("GENERALS_SHORE_PROBE").is_some() {
+                            } else if !extreme && fixture == "shore" {
                                 let shore = (1..=180).find_map(|r| (0..128).find_map(|i| {
                                     let dir = glam::Vec2::from_angle(i as f32 * std::f32::consts::TAU / 128.);
                                     let p = center + glam::Vec3::new(dir.x, 0., dir.y) * (r as f32 * 10.);
@@ -468,7 +528,7 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str) -> String {
                                 }));
                                 let Some(wet) = shore else { return "crowd_no_shore".into() };
                                 target = wet;
-                            } else if !extreme && std::env::var_os("GENERALS_TOWN_PROBE").is_some() {
+                            } else if !extreme && fixture == "town" {
                                 // Prefer a tall civilian building with a real collapse module.
                                 // The original missile, damage path and simulation clock drive the fall.
                                 let building = world.host_objects().registered_values()
@@ -518,7 +578,7 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str) -> String {
                 }
             }
         }
-        let expected = match workload.as_str() {
+        let expected = match workload {
             "chain" => 10,
             "march" | "battle" => 0,
             _ if extreme => 3,
@@ -536,7 +596,7 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str) -> String {
         let mut result = format!("crowd_ready:{}:{ordered}", units.len());
         if !workload.is_empty() {
             result.push(':');
-            result.push_str(&workload);
+            result.push_str(workload);
         }
         result
     });
