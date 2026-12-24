@@ -147,6 +147,32 @@ impl<'a> CommandExecutor<'a> {
         group_movement::clamp_group_waypoint_position(pos, &facts, world_min, world_max)
     }
 
+    /// Ground of his own for every member the player sends somewhere, under
+    /// enhanced rules. Aircraft keep their places in the air.
+    fn own_ground(&self, units: &[ObjectId], destination: Vec3) -> Option<Vec<(ObjectId, Vec3)>> {
+        if units.len() < 2 || !self.game_logic.motion_rules.enhanced() {
+            return None;
+        }
+        let (ground, air): (Vec<_>, Vec<_>) = self
+            .group_movement_facts(units)
+            .into_iter()
+            .filter(|m| m.alive && !m.held_or_contained && !m.structure && !m.immobile)
+            .partition(|m| m.doing_ground_movement && !m.aircraft);
+        let grid = &self.game_logic.pathfinding_system.grid;
+        let mut goals = group_movement::plan_own_ground(&ground, destination, |id, at| {
+            let cell = grid.world_to_grid(at);
+            let surfaces = self
+                .game_logic
+                .host_object(id)
+                .map(|unit| unit.locomotor_surfaces)
+                .filter(|&surfaces| surfaces != 0)
+                .unwrap_or(generals_sim::pathfinding::SURFACE_GROUND);
+            grid.is_valid_pos(cell) && grid.cell_passable_for(cell, surfaces, false)
+        });
+        goals.extend(group_movement::plan_free_move_destinations(&air, destination));
+        Some(goals)
+    }
+
     pub(crate) fn execute_move(
         &mut self,
         units: &[ObjectId],
@@ -221,7 +247,11 @@ impl<'a> CommandExecutor<'a> {
             None
         };
         let keep_spacing = translated.is_some();
-        let goals = translated.unwrap_or_else(|| self.group_move_destinations(units, destination));
+        let goals = from_player
+            .then(|| self.own_ground(units, destination))
+            .flatten()
+            .or(translated)
+            .unwrap_or_else(|| self.group_move_destinations(units, destination));
         // C++ free-move loop: setFormationID(NO_FORMATION_ID) (AIGroup.cpp:1681).
         let free_ids: Vec<ObjectId> = goals.iter().map(|(id, _)| *id).collect();
         self.dissolve_free_move_formation_stamps(&free_ids);
@@ -413,8 +443,12 @@ impl<'a> CommandExecutor<'a> {
             return self.execute_tighten_to_position(units, destination);
         }
         self.apply_group_desired_speed(units, self.group_is_stamped_formation(units));
-        let goals = self.group_move_destinations(units, destination);
-        if !self.group_is_stamped_formation(units) {
+        let stamped = self.group_is_stamped_formation(units);
+        let goals = (!stamped)
+            .then(|| self.own_ground(units, destination))
+            .flatten()
+            .unwrap_or_else(|| self.group_move_destinations(units, destination));
+        if !stamped {
             let free_ids: Vec<ObjectId> = goals.iter().map(|(id, _)| *id).collect();
             self.dissolve_free_move_formation_stamps(&free_ids);
         }
@@ -494,7 +528,8 @@ impl<'a> CommandExecutor<'a> {
 
     /// Host adapter for sim gather-target admission (`AIGroup.cpp:1559-1608`).
     pub(crate) fn should_tighten_group_move(&self, units: &[ObjectId], destination: Vec3) -> bool {
-        if units.len() < 2 {
+        // Enhanced groups never pile up on one point: see `own_ground`.
+        if units.len() < 2 || self.game_logic.motion_rules.enhanced() {
             return false;
         }
         let facts = self.group_movement_facts(units);
@@ -638,8 +673,14 @@ impl<'a> CommandExecutor<'a> {
                 crate::game_logic::WeaponLockType::LockedTemporarily,
             );
         }
+        let own: HashMap<_, _> = self
+            .own_ground(units, destination)
+            .into_iter()
+            .flatten()
+            .collect();
         let mut any = false;
         for &unit_id in units {
+            let destination = own.get(&unit_id).copied().unwrap_or(destination);
             if self
                 .game_logic
                 .host_object(unit_id)
@@ -702,8 +743,12 @@ impl<'a> CommandExecutor<'a> {
             return self.execute_tighten_to_position(units, destination);
         }
         self.apply_group_desired_speed(units, self.group_is_stamped_formation(units));
-        let goals = self.group_move_destinations(units, destination);
-        if !self.group_is_stamped_formation(units) {
+        let stamped = self.group_is_stamped_formation(units);
+        let goals = (!stamped)
+            .then(|| self.own_ground(units, destination))
+            .flatten()
+            .unwrap_or_else(|| self.group_move_destinations(units, destination));
+        if !stamped {
             let free_ids: Vec<ObjectId> = goals.iter().map(|(id, _)| *id).collect();
             self.dissolve_free_move_formation_stamps(&free_ids);
         }
@@ -746,7 +791,9 @@ impl<'a> CommandExecutor<'a> {
                 crate::game_logic::WeaponLockType::LockedTemporarily,
             );
         }
-        let goals = self.group_add_waypoint_destinations(units, destination);
+        let goals = self
+            .own_ground(units, destination)
+            .unwrap_or_else(|| self.group_add_waypoint_destinations(units, destination));
         let mut moved: Vec<ObjectId> = Vec::new();
 
         for (unit_id, goal) in goals {

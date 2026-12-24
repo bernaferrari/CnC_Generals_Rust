@@ -896,7 +896,6 @@ fn tighten_paths_all_units_to_same_point() {
     let dest = Vec3::new(20.0, 0.0, 0.0);
     {
         let mut exec = CommandExecutor::new(&mut logic, 0);
-        assert!(exec.should_tighten_group_move(&[a, b], dest));
         assert!(exec.execute_tighten_to_position(&[a, b], dest) == CommandResult::Success);
     }
     // The command goal is exact; the route is quantized to its cell.
