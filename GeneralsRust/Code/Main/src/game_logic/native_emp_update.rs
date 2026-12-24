@@ -1,7 +1,7 @@
 //! The authored EMPUpdate runs on its receiving Object during the logic step.
 use super::host_emp_pulse::emp_intended_victim_near_miss_disables;
 use super::native_lifecycle::NativeLifecycleState;
-use super::native_lifecycle_definition::EmpUpdateDefinition;
+use super::native_lifecycle_definition::{EmpUpdateDefinition, NativeLifecycleKind};
 use super::partition_geometry::origin_in_bounding_geometry_range;
 use super::{GameLogic, KindOf, ObjectId, ScriptPresentationEffects};
 use game_engine::common::game_common::Relationship;
@@ -10,6 +10,20 @@ use std::sync::Arc;
 enum EmpContact {
     Kill,
     Disable,
+}
+
+impl super::Object {
+    /// How far a running electromagnetic pulse shows, if this is one.
+    #[cfg(feature = "game_client")]
+    pub(crate) fn pulse_reach(&self) -> Option<f32> {
+        let runtime = self.native_lifecycle.as_ref()?;
+        runtime.states.iter().zip(runtime.definitions.iter()).find_map(|(state, definition)| match (state, &definition.kind) {
+            (NativeLifecycleState::Emp(emp), NativeLifecycleKind::Emp(rules)) => Some(
+                if rules.radius > 0. { rules.radius.max(24.) } else { self.geometry_info().major_radius * emp.target_scale },
+            ),
+            _ => None,
+        })
+    }
 }
 
 impl GameLogic {
@@ -22,6 +36,7 @@ impl GameLogic {
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let frame = self.frame;
+        let enhanced = self.motion_rules.enhanced();
         let (fade_frame, die_frame, scale) = {
             let Some(object) = self.objects.get_mut(&id) else {
                 return Ok(());
@@ -40,6 +55,8 @@ impl GameLogic {
             // scale. The partition and the physical footprint stay fixed.
             emp.current_scale += (emp.target_scale - emp.current_scale) * 0.05;
             object.drawable_instance_scale = emp.current_scale;
+            // The wave is drawn from the pulse itself, not from a ball.
+            object.drawable_hidden |= enhanced;
             object.visual_draw_state_revision = object.visual_draw_state_revision.wrapping_add(1);
             emp.active = frame < emp.die_frame;
             (emp.fade_frame, emp.die_frame, emp.current_scale)

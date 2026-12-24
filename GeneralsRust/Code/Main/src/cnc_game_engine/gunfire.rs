@@ -6,7 +6,7 @@ use crate::game_logic::{GameLogic, KindOf};
 use crate::game_logic::rocket::Rocket;
 use crate::game_logic::gunnery::{self, ROUND_TICKS, Round, noise};
 use crate::presentation_frame::PresentationFrame;
-use game_client::effects::particle_renderer::{Charge, ChargeKind, GunRound, Motor, SCAR_SECONDS, SkyBeam, SmokingHull, Wake, Worksite};
+use game_client::effects::particle_renderer::{Charge, ChargeKind, GunRound, Motor, SCAR_SECONDS, SkyBeam, SmokingHull, Wake, Worksite, Zone, ZoneKind};
 use glam::Vec3Swizzles;
 
 /// Share of health at which the first wisp shows.
@@ -22,11 +22,68 @@ pub(crate) struct GunfireTracker {
     wakes: Vec<Wake>,
     sites: Vec<Worksite>,
     beams: Vec<(u32, SkyBeam)>,
+    zones: Vec<Standing>,
     pub(crate) falls: Vec<gunnery::Fall>,
     pub(crate) knocks: Vec<gunnery::Knock>,
 }
 
+/// Something that stands on a spot, from its first tick until it has faded.
+#[derive(Clone, Debug)]
+struct Standing {
+    id: u32,
+    born: u32,
+    last: u32,
+    zone: Zone,
+}
+
+/// Radius of a grown fire whirl.
+const WHIRL: f32 = 52.;
+/// Seconds an ended zone takes to fade.
+const ZONE_FADE: f32 = 1.4;
+
 impl GunfireTracker {
+    fn watch_zones(&mut self, world: &GameLogic, seen: &impl Fn(glam::Vec3) -> bool) {
+        for o in world.get_objects().registered_values() {
+            let name = &o.template_name;
+            let reach = o.geometry_info().major_radius;
+            let (kind, radius) = if let Some(reach) = o.pulse_reach() {
+                (ZoneKind::Pulse, reach)
+            } else if name.contains("Firestorm") && !name.contains("Test") {
+                (ZoneKind::Whirl, WHIRL)
+            } else if o.inferno_fire_field || name.starts_with("FireField") {
+                (ZoneKind::Fire, 19.)
+            } else if name.starts_with("FireWallSegment") {
+                (ZoneKind::Fire, 11.)
+            } else {
+                continue;
+            };
+            let at = o.get_position();
+            if !seen(at) { continue; }
+            let id = o.id.0;
+            let slot = self.zones.iter().position(|z| z.id == id).unwrap_or_else(|| {
+                self.zones.push(Standing { id, born: world.frame, last: world.frame, zone: Zone {
+                    kind, at: at.xzy(), radius, age: 0., left: 0., seed: id.wrapping_mul(0x9E37_79B9),
+                } });
+                self.zones.len() - 1
+            });
+            let standing = &mut self.zones[slot];
+            standing.last = world.frame;
+            (standing.zone.at, standing.zone.radius) = (at.xzy(), radius);
+        }
+        let ticks = (ZONE_FADE / generals_sim::time::LOGIC_FRAME_TIMESTEP) as u32;
+        self.zones.retain(|z| z.born <= world.frame && world.frame - z.last < ticks);
+    }
+
+    pub(crate) fn zones(&self, now: u32, lag: f32) -> Vec<Zone> {
+        let step = generals_sim::time::LOGIC_FRAME_TIMESTEP;
+        self.zones.iter().map(|z| {
+            let age = ((now as f32 - z.born as f32 - lag) * step).max(0.);
+            // A whirl opens over three seconds, then the air runs out.
+            let open = if z.zone.kind == ZoneKind::Whirl { 0.14 + 0.86 * (age / 3.2).min(1.).powf(1.4) } else { 1. };
+            Zone { age, left: ZONE_FADE - (now as f32 - lag - z.last as f32).max(0.) * step, radius: z.zone.radius * open, ..z.zone }
+        }).collect()
+    }
+
     pub(crate) fn observe(&mut self, frame: &PresentationFrame, world: &GameLogic) {
         let seen = |p: glam::Vec3| {
             frame.fow_shell_bypass
@@ -54,7 +111,8 @@ impl GunfireTracker {
         self.motors.clear();
         self.wakes.clear();
         let before = std::mem::take(&mut self.sites);
-        if !world.motion_rules.enhanced() { self.beams.clear(); return; }
+        if !world.motion_rules.enhanced() { self.beams.clear(); self.zones.clear(); return; }
+        self.watch_zones(world, &seen);
         let now = world.frame as f32 * generals_sim::time::LOGIC_FRAME_TIMESTEP;
         for (_, beam) in &mut self.beams {
             beam.power = 0.;
@@ -136,7 +194,7 @@ impl GunfireTracker {
     }
 
     pub(crate) fn active(&self) -> bool {
-        !self.rounds.is_empty() || !self.hulls.is_empty() || !self.motors.is_empty() || !self.wakes.is_empty() || !self.sites.is_empty() || !self.beams.is_empty()
+        !self.rounds.is_empty() || !self.hulls.is_empty() || !self.motors.is_empty() || !self.wakes.is_empty() || !self.sites.is_empty() || !self.beams.is_empty() || !self.zones.is_empty()
     }
 
     /// Trails up to where each missile is shown, `lag` ticks behind the world.

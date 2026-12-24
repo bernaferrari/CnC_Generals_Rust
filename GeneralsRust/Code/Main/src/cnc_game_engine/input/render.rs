@@ -751,6 +751,12 @@ impl CnCGameEngine {
                         scene.world_env.terrain_motion.wind(),
                         |pos| contact(pos).pickup(|| map.map_or_else(Default::default, |m| m.impact_surface_at(pos.x, pos.y))).1,
                     );
+                    frame.add_zones(
+                        &self.gunfire.zones(scene.frame.0, lag),
+                        (scene.frame.0 as f32 - lag) * generals_sim::time::LOGIC_FRAME_TIMESTEP,
+                        scene.world_env.terrain_motion.wind(),
+                        |pos| contact(pos).pickup(|| Default::default()).0,
+                    );
                     frame.add_sky_beams(
                         &self.gunfire.beams(scene.frame.0, lag),
                         (scene.frame.0 as f32 - lag) * generals_sim::time::LOGIC_FRAME_TIMESTEP,

@@ -119,7 +119,7 @@ fn grow_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index
         let memory = ground_memory_at(ground + 9. * (random.xy - 0.5));
         heat = memory.r;
         wet = memory.g;
-        burnt = smoothstep(0.06, 0.5, max(memory.a, memory.r) + 0.25 * (random.w - 0.5));
+        burnt = smoothstep(0.06, 0.5, max(memory.a, memory.r) + 0.10 * (random.w - 0.5));
         trodden = 0.75 * smoothstep(0.12, 0.8, memory.b + 0.2 * (random.w - 0.5));
     }
     if relief_enabled() {

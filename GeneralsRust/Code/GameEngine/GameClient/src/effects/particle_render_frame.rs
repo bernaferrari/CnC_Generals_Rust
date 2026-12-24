@@ -29,6 +29,9 @@ pub use worksite::Worksite;
 #[path = "particle_sky_beam.rs"]
 mod sky_beam;
 pub use sky_beam::{SCAR_SECONDS, SkyBeam};
+#[path = "particle_zone.rs"]
+mod zone;
+pub use zone::{Zone, ZoneKind};
 #[path = "particle_nuclear.rs"]
 mod nuclear;
 pub use nuclear::{CLOUD_TICKS, GroundBlast, NuclearBurst};
@@ -132,6 +135,10 @@ impl ParticleRenderFrame {
         let [streaks, glows, sparks] = sky_beam::shine(beams, &nodes, time, Mat4::from_cols_array_2d(&self.uniforms.view_matrix));
         self.push_glow(glows);
         self.push_sparks(sparks);
+        self.push_streaks(streaks);
+    }
+
+    fn push_streaks(&mut self, streaks: Vec<ParticleVertex>) {
         if streaks.is_empty() { return; }
         self.particles_rendered += streaks.len();
         self.batches.push(PreparedParticleBatch {
@@ -139,6 +146,25 @@ impl ParticleRenderFrame {
             shader_type: ParticleShaderType::Additive, field: FieldShader::Trail, verify_artwork: false,
             texture_name: "EXContrail.tga".into(), vertices: streaks,
         });
+    }
+
+    /// Pulses, burning ground and fire whirls.
+    pub fn add_zones(&mut self, zones: &[Zone], time: f32, wind: glam::Vec2, floor: impl Fn(Vec3) -> f32) {
+        if zones.is_empty() || self.uniforms.source_z_up == 0 { return; }
+        if let Some(gas) = self.gas.as_mut() { zone::burn(gas, zones, time, wind, &floor); }
+        let flames = zone::flames(zones, time, wind, &floor);
+        if !flames.is_empty() {
+            self.particles_rendered += flames.len();
+            self.batches.push(PreparedParticleBatch {
+                heat: None, impact: None, plume_base: None, burst: false, exhaust: None, taint: None, emits_heat: false,
+                shader_type: ParticleShaderType::Additive, field: FieldShader::Flame { motion: 1., density: 1. },
+                verify_artwork: false, texture_name: "EXFire01.tga".into(), vertices: flames,
+            });
+        }
+        let [streaks, glows, sparks] = zone::shine(zones, time, &floor);
+        self.push_glow(glows);
+        self.push_sparks(sparks);
+        self.push_streaks(streaks);
     }
 
     /// Trails of everything that flies on a rocket motor. They replace the

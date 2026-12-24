@@ -186,6 +186,15 @@ impl NativeParticleFrame {
         if self.enhance_scene { self.scene.add_worksites(sites, time, wind, ground); }
     }
 
+    /// Enhanced only: pulses, burning ground and fire whirls.
+    pub(crate) fn add_zones(
+        &mut self,
+        zones: &[game_client::effects::particle_renderer::Zone],
+        time: f32, wind: glam::Vec2, floor: impl Fn(glam::Vec3) -> f32,
+    ) {
+        if self.enhance_scene { self.scene.add_zones(zones, time, wind, floor); }
+    }
+
     /// Enhanced only: beams from orbit.
     pub(crate) fn add_sky_beams(
         &mut self,

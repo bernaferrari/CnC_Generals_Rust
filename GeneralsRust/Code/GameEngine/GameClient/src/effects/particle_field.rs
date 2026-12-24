@@ -129,7 +129,7 @@ pub(super) fn add(
             // Vapour is heavy. It leaves rises and collects below them.
             let pool = ((center.z - level) / 14.).clamp(-0.7, 0.7);
             let wide = each * (0.85 + 0.35 * field.chance(i, 4)) * (1. + 0.06 * (time * 0.4 + b).sin());
-            let high = (2.4 + 0.07 * field.radius.min(60.)) * (0.7 + 0.6 * field.chance(i, 5)) * (1. + 0.4 * pool);
+            let high = (5. + 0.13 * field.radius.min(60.)) * (0.7 + 0.6 * field.chance(i, 5)) * (1. + 0.4 * pool);
             let edge = 1. - 0.55 * smooth(0.45, 1., out / field.radius);
             let tau = 1.7 * strength * edge * (1. + pool);
             gas.bodies.push(GasBody {
@@ -137,7 +137,7 @@ pub(super) fn add(
                 tint: dense.lerp(thin, 0.35 + 0.5 * field.chance(i, 6)).to_array(),
                 torn: 2.,
                 carry: 0.,
-                ..GasBody::ball(at.with_z(level + 0.35 * high), wide, high)
+                ..GasBody::ball(at.with_z(level + 0.55 * high), wide, high)
             });
         }
     }
