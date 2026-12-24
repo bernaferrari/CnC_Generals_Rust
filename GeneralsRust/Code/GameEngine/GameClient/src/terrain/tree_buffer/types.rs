@@ -468,7 +468,6 @@ pub struct TreeMoveCursor {
 
 #[derive(Debug, Clone, Copy)]
 struct NativeTreeView {
-    enhanced: bool,
     view: Mat4,
     projection: Mat4,
 }

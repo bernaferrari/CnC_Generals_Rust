@@ -451,7 +451,9 @@ mod tests {
             let tank = logic.objects.get_mut(id).unwrap();
             tank.owner_player_id = Some(1);
             tank.movement.max_speed = 30.;
-            tank.set_geometry_shape(crate::game_logic::host_mines::HostGeometryInfo::cylinder(12.));
+            let mut shape = *tank.geometry_info();
+            shape.major_radius = 12.;
+            tank.set_geometry_info_with_partition_owner(shape.to_host_geometry(), &mut logic.partition_manager);
             let (id, at) = (id.0, tank.get_position());
             logic.partition_manager.register_object_at(id, at.x, at.z);
         }

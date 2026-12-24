@@ -137,12 +137,6 @@ const SETTINGS: &[Choice] = &[
         labels: &["Enhanced", "Gentle", "Original"],
     },
     Choice {
-        key: "SurfaceDetail",
-        title: "Surface detail",
-        values: &[1, 0, 2, 3],
-        labels: &["Enhanced", "Original", "Ultra", "Wild"],
-    },
-    Choice {
         key: "SceneAA",
         title: "Anti-aliasing",
         values: &[-1, 0, 1, 2],
@@ -481,19 +475,15 @@ impl PlayOptions {
             if matches!(s.key, "HudPosition" | "ModernBuildGrid" | "ModernPlanReserve") && !native_hud {
                 continue;
             }
-            if matches!(s.key, "ParticleEffects" | "SurfaceDetail" | "SceneAA" | "SceneOcclusion" | "SceneBloom" | "HudPosition") {
+            if matches!(s.key, "ParticleEffects" | "SceneAA" | "SceneOcclusion" | "SceneBloom" | "HudPosition") {
                 if let Some(display) = sections.iter_mut().find(|section| section.area == OptionsArea::Display) {
                     let hint = match (s.key, self.value(s.key)) {
-                        ("SurfaceDetail", 0) => "Keep the original surfaces and lighting.",
-                        ("SurfaceDetail", 2) => "Enable footprints, temporal anti-aliasing, ambient occlusion and bloom. Individual settings override this preset.",
-                        ("SurfaceDetail", 3) => "Everything in Ultra, plus smoke and fire as one 3D cloud that merges, casts shadows and lights the ground, drifting cloud shadows, sun shafts, valley mist, wind-swept grass and soft two-tone shading.",
-                        ("SceneAA", -1) => "Ultra and Wild use temporal smoothing. Other presets leave edges unfiltered.",
+                        ("SceneAA", -1) => "Temporal smoothing, the look the game is made for.",
                         ("SceneAA", _) => "FXAA smooths one frame. Temporal combines frames to reduce shimmer in motion.",
-                        ("SceneOcclusion", -1) => "Enhanced adds light contact shading and Ultra and Wild medium shading where surfaces meet. Original leaves it off.",
+                        ("SceneOcclusion", -1) => "Medium shading where surfaces meet, the look the game is made for.",
                         ("SceneOcclusion", _) => "Darken corners and contact points using scene depth.",
-                        ("SceneBloom", -1) => "Ultra and Wild add medium bloom. Other presets leave it off.",
+                        ("SceneBloom", -1) => "Medium bloom, the look the game is made for.",
                         ("SceneBloom", _) => "Spread light from bright highlights at the full display resolution.",
-                        ("SurfaceDetail", _) => "Enhance vehicle and building lighting, terrain, foliage, water, contact shadows and shadow edges.",
                         ("HudPosition", _) => "Dock the radar and commands along the bottom or either side of the battlefield.",
                         (_, 0) => "Use the original images for smoke, fire, spray and ground effects.",
                         (_, 1) => "Keep the soft edges with less movement inside each effect.",
@@ -638,14 +628,7 @@ mod tests {
             assert!(host.select_option("GPUI:Play:ParticleEffects", 2, &mut 60));
             assert_eq!(host.draft.value("ParticleEffects"), 0);
             assert_eq!(host.play.value("ParticleEffects"), 2);
-            assert_eq!(host.play.value("SurfaceDetail"), 1);
-            assert!(host.select_option("GPUI:Play:SurfaceDetail", 1, &mut 60));
             let mut profile = UserPreferences::new();
-            host.draft.save(&mut profile);
-            assert_eq!(PlayOptions::read(&profile).value("SurfaceDetail"), 0);
-            assert!(host.select_option("GPUI:Play:SurfaceDetail", 2, &mut 60));
-            host.draft.save(&mut profile);
-            assert_eq!(PlayOptions::read(&profile).value("SurfaceDetail"), 2);
             for (key, index) in [("SceneAA", 3), ("SceneOcclusion", 1), ("SceneBloom", 4)] {
                 assert_eq!(host.play.value(key), -1);
                 assert!(host.select_option(&format!("GPUI:Play:{key}"), index, &mut 60));

@@ -370,7 +370,7 @@ impl TerrainVisualImpl {
             if enabled { 1.0 } else { 0.0 },
             w as f32,
             h as f32,
-            if self.surface_detail_enabled() { 1.0 } else { 0.0 },
+            1.0,
             0.0,
             tint[0],
             tint[1],
@@ -410,7 +410,7 @@ impl TerrainVisualImpl {
             return false;
         };
         let gpu = &mut self.shroud_gpu;
-        if !shroud_fade::wanted(enabled, self.surface_detail_flags) {
+        if !enabled {
             gpu.fade_texture = None;
             gpu.fade_view = None;
             gpu.field = Default::default();

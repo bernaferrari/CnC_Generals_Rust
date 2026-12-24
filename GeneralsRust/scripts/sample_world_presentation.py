@@ -851,7 +851,7 @@ def game_session(args, *, reuse=False, trace=False):
         directory = Path(temp)
         user = directory / "user"
         user.mkdir()
-        (user / "Options.ini").write_text(f"SurfaceDetail = {args.surface}\nParticleEffects = {args.particles}\n")
+        (user / "Options.ini").write_text(f"ParticleEffects = {args.particles}\n")
         (user / "RenderLimit.txt").write_text(str(args.limit))
         control = directory / "control.txt"
         control.touch()
@@ -1035,7 +1035,7 @@ def measure_match(args, process, directory, timing_log, log, sequence):
         capture(process, directory, args.capture)
         report["capture"] = str(args.capture)
     return dict(report, requested_limit=args.limit, vsync_requested=not args.no_vsync,
-                surface=args.surface, particles=args.particles)
+                particles=args.particles)
 
 
 def compare_builds(args):
@@ -1148,7 +1148,6 @@ def parse_args(argv=None):
     parser.add_argument("--warmup", type=int, help="first eligible game tick (24 for extreme, 300 otherwise)")
     parser.add_argument("--settle-ticks", type=int, default=0,
                         help="wait this many ticks after fixture admission before timing")
-    parser.add_argument("--surface", type=int, choices=[0, 1, 2, 3], default=2)
     parser.add_argument("--particles", type=int, choices=[0, 1, 2], default=2)
     maps = parser.add_mutually_exclusive_group()
     maps.add_argument("--lone-eagle", dest="scene", action="store_const", const="Lone Eagle")

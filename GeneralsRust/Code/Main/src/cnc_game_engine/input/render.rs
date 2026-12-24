@@ -569,34 +569,24 @@ impl CnCGameEngine {
         let projection_matrix = {
             use ww3d_renderer_3d::rendering::post_process::SceneEffects;
             #[cfg(gpui_menu_native)]
-            let (detail, effects) = self.gpui_menu.as_ref().filter(|host| host.in_process_mode)
-                .map_or_else(|| {
-                    let detail = self.golden_capture.as_ref().map_or(0, |golden| golden.surface);
-                    (detail, SceneEffects::from_options(detail, -1, -1, -1))
-                }, |host| {
-                    let detail = host.play_value("SurfaceDetail");
-                    (detail, SceneEffects::from_options(
-                        detail, host.play_value("SceneAA"),
-                        host.play_value("SceneOcclusion"), host.play_value("SceneBloom"),
-                    ))
-                });
+            let effects = self.gpui_menu.as_ref().filter(|host| host.in_process_mode)
+                .map_or_else(|| SceneEffects::from_options(-1, -1, -1), |host| SceneEffects::from_options(
+                    host.play_value("SceneAA"), host.play_value("SceneOcclusion"), host.play_value("SceneBloom"),
+                ));
             #[cfg(not(gpui_menu_native))]
-            let (detail, effects) = (0, SceneEffects::default());
+            let effects = SceneEffects::from_options(-1, -1, -1);
             let view_projection = projection_matrix * view_matrix;
             let scene = self.last_presentation_frame.as_ref();
-            let surfaces = scene.filter(|_| detail != 0);
             let view = game_client::terrain::terrain_visual::SurfaceView::new(view_projection);
-            let motion = surfaces.filter(|_| !reduced_surface_motion);
+            let motion = scene.filter(|_| !reduced_surface_motion);
             let wakes = view.select(motion.into_iter().flat_map(|frame| frame.surface_motion.live.iter().copied())
                 .map(|(id, [x, y, z, radius])| {
                     let p = self.render_pipeline.interpolate_object_point(id, glam::Vec3::new(x, y, z));
                     [p.x, p.y, p.z, radius]
                 }));
             if let Some(terrain) = self.render_pipeline.native_terrain_mut() {
-                terrain.set_surface_detail(detail != 0, reduced_surface_motion);
-                terrain.set_ultra_surfaces(detail >= 2);
-                terrain.set_painted_surfaces(detail == 3);
-                terrain.admit_coastal_rocks(surfaces.into_iter().flat_map(|f| f.visible_coastal_rocks(view_projection)));
+                terrain.hold_still(reduced_surface_motion);
+                terrain.admit_coastal_rocks(scene.into_iter().flat_map(|f| f.visible_coastal_rocks(view_projection)));
                 if let Some(frame) = motion {
                     let flow = &frame.surface_motion;
                     terrain.present_surface_wakes(view, wakes, interpolation_alpha, &flow.deposits);
@@ -614,7 +604,7 @@ impl CnCGameEngine {
                 } else {
                     terrain.clear_surface_motion();
                     if !self.sim_worker_owns_scene
-                        && let Some(frame) = surfaces
+                        && let Some(frame) = scene
                     {
                         terrain.set_foundations(frame.world_env.terrain_motion.frame,
                             self.world_environment.surfaces.shelters.obstacles());
@@ -729,11 +719,11 @@ impl CnCGameEngine {
             #[cfg(not(gpui_menu_native))]
             let style = 2;
             frame.apply_sprite_preferences(style == 0, style == 1 || reduced_surface_motion);
-            if style != 0 && let Some(map) = self.render_pipeline.native_terrain().filter(|map| map.painted_surfaces()) {
+            if style != 0 && let Some(map) = self.render_pipeline.native_terrain() {
                 use glam::Vec3Swizzles;
                 let (to_sun, time, _) = map.sky_state();
                 frame.use_gas(game_client::effects::particle_renderer::GasLight {
-                    to_sun: to_sun.xzy(), time, night: map.night_surface_detail(),
+                    to_sun: to_sun.xzy(), time, night: map.night(),
                 });
             }
             if style != 0 && let Ok(terrain) = terrain_ref.read() {

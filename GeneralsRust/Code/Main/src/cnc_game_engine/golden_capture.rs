@@ -6,7 +6,6 @@
 //! that logic frame's time, and after `GENERALS_GOLDEN_SETTLE_FRAMES` frozen
 //! presents (default 4) the next present is captured to `<out.png>`. The last
 //! frame's counters go to `<out>.stats.txt`, then the engine exits.
-//! `GENERALS_GOLDEN_SURFACE=<0..3>` picks the surface preset, and
 //! `GENERALS_GOLDEN_VIEW=<x>,<z>[,<zoom>]` uncovers the map and looks there.
 //! `GENERALS_GOLDEN_STRIKES=<weapon>@<x>,<z>@<frame>[;...]` fires real weapons
 //! (`+Unit` and `-Unit*25` place some for the local player or an opponent first,
@@ -44,8 +43,6 @@ pub(crate) struct GoldenCapture {
     in_shell: bool,
     freeze_logic_frame: u32,
     settle_presents: u32,
-    /// `SurfaceDetail` value to draw with; headless runs have no options menu.
-    pub(crate) surface: i32,
     /// Ground position and zoom to look at, until it has been applied.
     view: Option<[f32; 3]>,
     /// First frame that must already see the scene: an impact or the freeze.
@@ -110,7 +107,6 @@ impl GoldenCapture {
             in_shell,
             freeze_logic_frame,
             settle_presents: number("GENERALS_GOLDEN_SETTLE_FRAMES", 4),
-            surface: number("GENERALS_GOLDEN_SURFACE", 0).min(3) as i32,
             view: std::env::var("GENERALS_GOLDEN_VIEW").ok().and_then(|text| parse_view(&text)),
             strikes,
             phase: Phase::Running,
@@ -441,7 +437,6 @@ mod tests {
             in_shell: false,
             freeze_logic_frame: freeze,
             settle_presents: settle,
-            surface: 0,
             view: None,
             view_needed: freeze,
             strikes: Vec::new(),

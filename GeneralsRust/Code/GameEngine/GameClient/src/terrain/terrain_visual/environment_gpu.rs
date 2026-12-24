@@ -265,10 +265,10 @@ impl TerrainVisualImpl {
         })
     }
 
-    /// Mirror the shared ground memory for enhanced surface detail. Classic,
-    /// a missing field or a missing device leaves the neutral group bound.
+    /// Mirror the shared ground memory for the shaders. A
+    /// missing field or a missing device leaves the neutral group bound.
     pub fn sync_ground_memory(&mut self, ground: Option<&generals_sim::environment::EnvironmentField>) {
-        let ground = ground.filter(|g| !g.is_empty() && self.surface_detail_enabled());
+        let ground = ground.filter(|g| !g.is_empty());
         let (Some(ground), Some(device), Some(queue)) =
             (ground, self.device.clone(), self.queue.clone())
         else {
@@ -425,7 +425,7 @@ mod ground_memory_gpu_tests {
         assert!(visual.ground_memory_gpu.bind_group.is_none(), "Classic never binds the field");
         assert!(visual.ground_memory_binding().is_some(), "the zero texel keeps group 2 valid");
 
-        visual.set_surface_detail(true, false);
+        visual.hold_still(false);
         visual.sync_ground_memory(Some(&field));
         assert_eq!(
             visual.ground_memory_gpu.key,
@@ -454,21 +454,8 @@ mod ground_memory_gpu_tests {
         assert_eq!(toward_sun(Vec3::ZERO), [0., 1., 0., 0.]);
     }
 
-    /// Every relief read in the terrain shader sits behind the Enhanced
-    /// surface bit, so Classic draws never touch group 2's relief.
     #[test]
-    fn classic_terrain_never_reads_the_relief() {
-        let terrain = include_str!("../../shaders/terrain.wgsl");
-        let calls: Vec<_> = terrain.match_indices("relief_").map(|(i, _)| i).collect();
-        assert!(calls.len() >= 4, "{calls:?}");
-        for i in calls {
-            let head = &terrain[..i];
-            let guard = head.rfind("& 4").expect("Enhanced guard");
-            let opened = head[guard..].matches('{').count();
-            let closed = head[guard..].matches('}').count();
-            let same_condition = !head[guard..].contains(['{', '}', ';']);
-            assert!(opened > closed || same_condition, "relief read outside the Enhanced guard at {i}");
-        }
+    fn relief_shader_shares_the_simulation_ranges() {
         let relief = include_str!("../../shaders/ground_relief.wgsl");
         for (name, value) in [
             ("RELIEF_CELL", generals_sim::environment::relief::RELIEF_CELL),
@@ -572,7 +559,7 @@ mod ground_memory_gpu_tests {
 
         let mut field = EnvironmentField::new(Vec2::splat(-64.), 128., 128.);
         field.set_materials(|_| Material::Snow);
-        visual.set_surface_detail(true, false);
+        visual.hold_still(false);
         field.wet(Vec2::ZERO, 60., 0.8);
         visual.sync_ground_memory(Some(&field));
         let slush = centre_pixel(&visual, &device, &queue, 4.);

@@ -69,7 +69,7 @@ The building shelter run passed 316 Main tests, 85 client tests, one shared airf
 
 ## Lone Eagle skirmish timing
 
-Run `python3 scripts/sample_world_presentation.py --lone-eagle --drive --limit 60 --warmup 90 --seconds 60 --memory`. Add `--surface 0 --particles 0` for Classic graphics. Neither preset overrides simulation rules. These 3840 × 2160 samples follow the first available USA mobile unit. The routes began at different positions, so the timing difference cannot be attributed to the graphics settings.
+Run `python3 scripts/sample_world_presentation.py --lone-eagle --drive --limit 60 --warmup 90 --seconds 60 --memory`. These 3840 × 2160 samples follow the first available USA mobile unit. The routes began at different positions, so the timing difference cannot be attributed to the graphics settings.
 
 | Graphics | FPS | Simulation Hz | Sampled p95 (ms) | Tracked camera X/Z at end |
 |---|---:|---:|---:|---|

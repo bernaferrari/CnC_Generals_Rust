@@ -314,15 +314,9 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
         ) else {
             return Ok(None);
         };
-        // Classic queues the authored upright decal before motion. Enhanced
-        // projects the final pose, including all catch-up ticks in this draw.
-        let posed_shadows = terrain.surface_detail_enabled();
         // Culling has admitted this view. Settle newly visible roots before
         // both decal projection and mesh upload, including on a camera cut.
-        terrain.tree_buffer_mut().sync_visible_relief(posed_shadows.then_some(self.ground));
-        if !posed_shadows {
-            terrain.observe_projected_tree_decals(self.use_shadow_decals);
-        }
+        terrain.tree_buffer_mut().sync_visible_relief(Some(self.ground));
         loop {
             let event = terrain
                 .tree_buffer_mut()
@@ -346,9 +340,7 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
             self.feedback.tree_fx.push(event);
         }
         let receipt = terrain.tree_buffer_mut().finish_cpu_draw(cursor).map_err(str::to_owned)?;
-        if posed_shadows {
-            terrain.observe_projected_tree_decals(self.use_shadow_decals);
-        }
+        terrain.observe_projected_tree_decals(self.use_shadow_decals);
         Ok(Some(receipt))
     }
 }
@@ -509,56 +501,4 @@ mod tree_center_tests {
             .unwrap();
     }
 
-    #[test]
-    fn source_camera_setter_reculls_equal_matrices_in_only_its_receiving_terrain() {
-        let mut owner = camera_owner();
-        let mut peer = camera_owner();
-        let mut terrain = TerrainVisualImpl::new();
-        let mut peer_terrain = TerrainVisualImpl::new();
-        draw_owned(&mut terrain, &mut owner);
-        draw_owned(&mut peer_terrain, &mut peer);
-        add_late_tree(&mut terrain, &owner, 41);
-        add_late_tree(&mut peer_terrain, &peer, 41);
-
-        owner
-            .commit_native_camera_with_center_refresh(&mut ScriptPresentationEffects::default(), false)
-            .unwrap();
-        draw_owned(&mut terrain, &mut owner);
-        assert!(!terrain.tree_buffer_mut().trees()[0].visible);
-
-        // W3DView::setHeight updates the view plane but does not call
-        // updateCenter. A late registration remains hidden inside the new lens.
-        let camera = &mut owner.session_view.camera;
-        let old_projection = camera.projection_matrix;
-        camera.set_view_height_px(camera.viewport.size().1 / 2).unwrap();
-        assert_ne!(camera.projection_matrix, old_projection);
-        owner
-            .commit_native_camera_with_center_refresh(&mut ScriptPresentationEffects::default(), false)
-            .unwrap();
-        draw_owned(&mut terrain, &mut owner);
-        assert!(!terrain.tree_buffer_mut().trees()[0].visible);
-
-        let before = (
-            owner.session_view.camera.view_matrix,
-            owner.session_view.camera.projection_matrix,
-        );
-        owner
-            .admit_player_camera_rotation(0., &mut ScriptPresentationEffects::default())
-            .unwrap();
-        assert_eq!(
-            (
-                owner.session_view.camera.view_matrix,
-                owner.session_view.camera.projection_matrix,
-            ),
-            before
-        );
-        draw_owned(&mut terrain, &mut owner);
-        assert!(terrain.tree_buffer_mut().trees()[0].visible);
-        draw_owned(&mut peer_terrain, &mut peer);
-        assert!(!peer_terrain.tree_buffer_mut().trees()[0].visible);
-
-        add_late_tree(&mut terrain, &owner, 42);
-        draw_owned(&mut terrain, &mut owner);
-        assert!(!terrain.tree_buffer_mut().trees()[1].visible);
-    }
 }

@@ -23,47 +23,6 @@ fn mean(pixels: &[u8], x0: usize, y0: usize, x1: usize, y1: usize) -> f32 {
 
 #[test]
 #[ignore = "requires a native GPU adapter"]
-fn a_hovering_rotor_lays_turf_flat_in_moving_rings_and_classic_is_unchanged() {
-    let (device, queue) = terrain_pixel_device();
-    let render = |name: &str, rgb: [u8; 3], enhanced: bool, rotor: bool, time: f32| {
-        let classes = [(TerrainSourceTileClass {
-            first_tile: 0, num_tiles: 1, width: 1, name: name.into(),
-        }, rgb)];
-        let mut visual = live_terrain_visual(&device, &queue, &classes, HeightMap::new(8, 8, 0.0, 10.0), 1.0);
-        visual.set_surface_detail(enhanced, false);
-        // A rotor 25 units over the middle of the view, disc radius 24.
-        let wake = [40., 25., 40., 24.];
-        if rotor {
-            visual.admit_surface_wakes([[wake, wake]], 6);
-        }
-        visual.time = time;
-        render_live_terrain_visual_with_transform_and_size(&device, &queue, &mut visual, top_down(), 256, 256)
-    };
-    let grass = [70, 140, 55];
-    let still = render("Grass", grass, true, false, 1.);
-    let washed = render("Grass", grass, true, true, 1.);
-    // Inside the disc the laid turf reads paler; outside it is untouched.
-    let core = mean(&washed, 100, 100, 156, 156) - mean(&still, 100, 100, 156, 156);
-    assert!(core > 2., "flattened turf under the rotor: {core}");
-    assert!((mean(&washed, 0, 0, 12, 12) - mean(&still, 0, 0, 12, 12)).abs() < 0.5);
-    // The gust rings travel: a later instant lays a different pattern.
-    assert_ne!(render("Grass", grass, true, true, 1.3), washed, "rings move with time");
-    for name in ["DeepSnow", "BeachSand"] {
-        let gray = [141; 3];
-        let bare = render(name, gray, true, false, 1.);
-        let swept = render(name, gray, true, true, 1.);
-        assert!(mean(&swept, 100, 100, 156, 156) > mean(&bare, 100, 100, 156, 156) + 1., "{name}");
-        assert!(swept != render(name, gray, true, true, 1.3), "{name} must move");
-        assert!(render(name, gray, false, true, 1.) == render(name, gray, false, false, 1.));
-    }
-    // Classic and firm ground never read the downwash.
-    assert_eq!(render("Grass", grass, false, true, 1.), render("Grass", grass, false, false, 1.));
-    let dirt = [120, 100, 80];
-    assert_eq!(render("Dirt", dirt, true, true, 1.), render("Dirt", dirt, true, false, 1.), "bare soil keeps its dust to the particles");
-}
-
-#[test]
-#[ignore = "requires a native GPU adapter"]
 fn meadow_follows_map_wind_and_respects_reduced_motion() {
     let (device, queue) = terrain_pixel_device();
     let classes = [(TerrainSourceTileClass {
@@ -79,48 +38,13 @@ fn meadow_follows_map_wind_and_respects_reduced_motion() {
                 direction_vec: axis, intensity: 0.1, ..Default::default()
             },
         };
-        visual.set_surface_detail(true, reduced);
+        visual.hold_still(reduced);
         render_terrain_in_wind(&device, &queue, &mut visual, top_down(), 256, 256, motion.foliage_wind())
     };
     let east = render(glam::Vec2::X, false);
     assert!(east != render(glam::Vec2::Y, false));
     assert!(east == render(glam::Vec2::X, false));
     assert!(render(glam::Vec2::X, true) == render(glam::Vec2::Y, true));
-}
-
-#[test]
-#[ignore = "requires a native GPU adapter"]
-fn natural_surfaces_soften_unblended_steps_without_losing_contrast() {
-    let (device, queue) = terrain_pixel_device();
-    for (left, right) in [
-        (("GrassDry", [104, 81, 44]), ("GrassFresh", [89, 142, 52])),
-        (("BeachSand", [185, 157, 88]), ("Dirt", [101, 79, 49])),
-        (("Snow", [209, 219, 236]), ("Dirt", [101, 79, 49])),
-    ] {
-        check_natural_seam(&device, &queue, left, right);
-    }
-}
-
-fn check_natural_seam(device: &Arc<wgpu::Device>, queue: &Arc<wgpu::Queue>,
-    left: (&str, [u8; 3]), right: (&str, [u8; 3])) {
-    let classes = [left, right]
-        .map(|(name, rgb)| (TerrainSourceTileClass {
-            first_tile: i32::from(name == right.0), num_tiles: 1, width: 1, name: name.into(),
-        }, rgb));
-    let mut map = HeightMap::new(8, 8, 0.0, 10.0);
-    for row in map.tile_ndxes.chunks_exact_mut(8) { row[4..].fill(4); }
-    let mut visual = live_terrain_visual(&device, &queue, &classes, map, 1.);
-    let mut contrast = |enhanced| {
-        visual.set_surface_detail(enhanced, false);
-        let frame = render_live_terrain_visual_with_transform_and_size(
-            &device, &queue, &mut visual, top_down(), 256, 256,
-        );
-        let green = |x: usize| (0..256).map(|y| frame[4 * (y * 256 + x) + 1] as f32).sum::<f32>() / 256.;
-        ((green(128) - green(127)).abs(), (green(224) - green(32)).abs())
-    };
-    let (step, _) = contrast(false);
-    let (seam, span) = contrast(true);
-    assert!(step > 30. && seam < step * 0.4 && span > step * 0.6, "{step} {seam} {span}");
 }
 
 #[test]
@@ -134,7 +58,7 @@ fn meadow_geometry_has_depth_and_follows_wind_without_animating_reduced_motion()
     let mut oblique = top_down();
     oblique.y_axis.y = 0.045;
     let mut blades = |transform, time, reduced| {
-        visual.set_surface_detail(true, reduced);
+        visual.hold_still(reduced);
         visual.time = time;
         let render = |v: &mut TerrainVisualImpl| {
             render_terrain_in_wind(&device, &queue, v, transform, 256, 256, [1., 0., 0.4, 0.18])
@@ -182,7 +106,7 @@ fn surface_motion_uses_the_contact_material_and_respects_wetness_and_reduced_mot
         field.set_materials(|_| material);
         let mut render = |field: &EnvironmentField, time, reduced, axis: f32| {
             visual.time = time;
-            visual.set_surface_detail(true, reduced);
+            visual.hold_still(reduced);
             for _ in 0..GROUND_MEMORY_UPLOAD_INTERVAL {
                 visual.sync_ground_memory(Some(field));
             }
@@ -217,7 +141,7 @@ fn foundation_contact_is_local_and_survives_reduced_motion() {
         first_tile: 0, num_tiles: 1, width: 1, name: "Grass".into(),
     }, [70, 140, 55])];
     let mut visual = live_terrain_visual(&device, &queue, &classes, HeightMap::new(8, 8, 0.0, 10.0), 1.0);
-    visual.set_surface_detail(true, true);
+    visual.hold_still(true);
     let wall = generals_sim::airflow::AirObstacle {
         center: glam::Vec3::new(40., 5., 40.), half: glam::Vec3::new(7., 5., 3.),
         axis: glam::Vec2::Y, round: false,

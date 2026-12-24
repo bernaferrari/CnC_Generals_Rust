@@ -501,20 +501,6 @@ impl W3DTreeBuffer {
         Some(self.sway_uniform())
     }
 
-    /// Advance the C++ `drawTrees` phase once and return its ten interpolated
-    /// sway vectors for the receiving tree shader's compact uniform.
-    pub(super) fn advance_classic_sway(&mut self) -> TreeSwayGpuUniform {
-        self.last_sway_frame = None;
-        let period = (NUM_SWAY_ENTRIES - 1) as f32;
-        for (offset, step) in self.cur_sway_offset.iter_mut().zip(self.cur_sway_step) {
-            *offset += step;
-            if *offset > period {
-                *offset -= period;
-            }
-        }
-        self.sway_uniform()
-    }
-
     pub(super) fn sway_uniform(&self) -> TreeSwayGpuUniform {
         let mut factors = [[0.0; 4]; MAX_SWAY_TYPES];
         for (index, factor) in factors.iter_mut().enumerate() {

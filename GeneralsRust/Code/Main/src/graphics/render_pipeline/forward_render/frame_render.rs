@@ -249,16 +249,13 @@ impl ForwardPass {
             #[cfg(feature = "game_client")]
             {
                 self.camera.set_surface_detail(
-                    native_terrain.is_some_and(|terrain| terrain.surface_detail_enabled()),
-                );
-                self.camera.set_painted(
-                    native_terrain.is_some_and(|terrain| terrain.painted_surfaces()),
+                    native_terrain.is_some(),
                 );
                 self.camera.set_reef_waterlines(
                     native_terrain.map_or([[0.; 4]; 8], |terrain| terrain.reef_waterlines()),
                 );
                 self.camera.set_night_lighting(
-                    native_terrain.is_some_and(|terrain| terrain.night_surface_detail()),
+                    native_terrain.is_some_and(|terrain| terrain.night()),
                 );
             }
             self.camera.set_position(camera_position);
@@ -571,7 +568,7 @@ impl ForwardPass {
                 to_sun,
                 time,
                 floor,
-                night: terrain.night_surface_detail(),
+                night: terrain.night(),
                 cover: terrain.sky.cover,
                 rain: terrain.sky.rain,
                 snow: terrain.sky.snow,

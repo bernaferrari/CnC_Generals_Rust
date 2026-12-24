@@ -374,23 +374,16 @@ fn instances(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
 impl super::TerrainVisualImpl {
     /// Trees of ours stand wherever the painted ground does.
     pub fn grove(&mut self) -> Option<&mut Grove> {
-        self.painted_surfaces().then_some(&mut self.grove)
+        Some(&mut self.grove)
     }
 
     pub fn draws_species(&self, model: &str) -> Option<Species> {
-        if self.painted_surfaces() { species(model) } else { None }
+        species(model)
     }
 
     /// Bring the trees to this frame's pose. A camera-only frame may arrive
     /// while a worker holds the stand; the last poses then stay as they are.
     pub fn sync_grove(&mut self) {
-        if !self.painted_surfaces() {
-            self.grove.batches = [(0, 0); KINDS];
-            if self.tree_buffer.stand.available() {
-                self.tree_buffer.set_grown(false);
-            }
-            return;
-        }
         let (Some(device), Some(queue)) = (self.device.clone(), self.queue.clone()) else {
             return;
         };

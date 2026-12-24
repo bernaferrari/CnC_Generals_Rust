@@ -73,112 +73,34 @@ fn vs_main(vertex: WaterVertex) -> VertexOutput {
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    let frame_a = i32(sea.bump_frame % 32u);
-    let frame_b = i32((sea.bump_frame + 11u) % 32u);
-
-    // Continuous world-space UVs eliminate per-patch tile borders completely.
-    // Two incommensurate scrolling ripple layers break up grid repetition while
-    // staying driven by the 32-frame animated bump array.
-    let drift_a = vec2<f32>(camera.time * 0.014, camera.time * 0.009);
-    let drift_b = vec2<f32>(-camera.time * 0.010, camera.time * 0.015);
     let flags = i32(camera.position.w);
-    let enhanced = (flags & 4) != 0;
     var swell = vec3f(0.0);
     var flow = vec3f(0.);
-    var bump_uv_a = in.world_position.xz * 0.0115 + drift_a;
-    var bump_uv_b = in.world_position.xz * 0.0067 + drift_b;
     var col = vec4f(in.depth, 0., 1., 0.);
-    if (enhanced) {
-        col = flash_column(in.world_position, in.depth);
-        swell = water_swell(in.world_position.xz, select(0.0, camera.time, (flags & 8) != 0));
-        flow = water_flow(in.world_position, col.x, swell);
-        swell = vec3f(swell.xy - 0.047 * flow.xy, swell.z);
-        bump_uv_a += swell.xy;
-        bump_uv_b -= swell.yx;
+    col = flash_column(in.world_position, in.depth);
+    swell = water_swell(in.world_position.xz, select(0.0, camera.time, (flags & 8) != 0));
+    flow = water_flow(in.world_position, col.x, swell);
+    swell = vec3f(swell.xy - 0.047 * flow.xy, swell.z);
+    let t = select(0.0, camera.time, (flags & 8) != 0);
+    let p = in.world_position.xz;
+    var surface = wind_sea(p, t, swell, flow);
+    var churn = 0.0;
+    if (ground_memory_params.size.x > 0.0) {
+        churn = ground_memory_at(p).b;
+        surface.slope += 0.6 * churn * vec2f(sin(dot(p, vec2f(0.41, 0.23)) - t * 5.3),
+                                             sin(dot(p, vec2f(-0.19, 0.47)) - t * 4.1));
     }
-    if (enhanced) {
-        let t = select(0.0, camera.time, (flags & 8) != 0);
-        let p = in.world_position.xz;
-        var surface = wind_sea(p, t, swell, flow);
-        var churn = 0.0;
-        if (ground_memory_params.size.x > 0.0) {
-            churn = ground_memory_at(p).b;
-            surface.slope += 0.6 * churn * vec2f(sin(dot(p, vec2f(0.41, 0.23)) - t * 5.3),
-                                                 sin(dot(p, vec2f(-0.19, 0.47)) - t * 4.1));
-        }
-        let bent = water_refracted_depth(col.x, in.world_position, surface.slope);
-        var water = living_water(WaterPoint(in.world_position, in.color, col.x, bent,
-            water_bank(in.world_position, col.x), saturate(churn + 0.6 * flow.z), t), surface);
-        // Ships and shore mirrored in the swell.
-        let at = in.proj_clip.xy / max(abs(in.proj_clip.w), 1e-4);
-        let uv = vec2f(at.x * 0.5 + 0.5, 0.5 + at.y * 0.5) + surface.slope * vec2f(0.05, -0.05);
-        let margin = min(uv, 1.0 - uv);
-        let mirror = textureSample(mirror_texture, reflection_sampler, saturate(uv))
-                   * smoothstep(0.0, 0.04, min(margin.x, margin.y));
-        water = vec4f(mix(water.rgb, mirror.rgb, 0.42 * mirror.a), water.a);
-        var rgb = flash_water(water.rgb, col);
-        if (camera.fog_range.y > camera.fog_range.x) { rgb = mix(rgb, camera.fog_color.rgb, in.fog_factor); }
-        return vec4f(rgb, water.a * col.z);
-    }
-    let bump_a = textureSample(bump_texture, water_sampler, bump_uv_a, frame_a);
-    let bump_b = textureSample(bump_texture, water_sampler, bump_uv_b, frame_b);
-    let bump_rg = mix(bump_a.rg, bump_b.rg, 0.45);
-    let bump_h = mix(bump_a.b, bump_b.b, 0.45);
-    let duv = (bump_rg * 2.0 - vec2<f32>(1.0, 1.0)) * sea.bump_scale;
-
-    // Stage 0: seamless world-space standing water albedo + gentle ripple relief
-    // modulated by baked terrain-light vertex diffuse.
-    let albedo_uv = in.world_position.xz * 0.0085 + drift_a * 0.35 + duv * 0.55;
-    var base: vec4f;
-    base = textureSample(water_texture, water_sampler, albedo_uv);
-    let bump_luma = mix(0.92, 1.08, bump_h);
-    let stage0 = in.color * base.rgb * bump_luma;
-
-    // Stage 1: C++ CV_TEXPROJ_0 screen-space projected reflection perturbed by
-    // the animated wave normal (seamless across the whole water surface).
-    let inv_w = 1.0 / max(abs(in.proj_clip.w), 1e-4);
-    let ndc = in.proj_clip.xy * inv_w;
-    let proj_uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-    // Ease distortion towards the screen boundary instead of stretching a
-    // fixed strip of reflected scenery as the camera pans along a shoreline.
-    let margin = min(proj_uv, vec2<f32>(1.0) - proj_uv);
-    let ripple = duv * 1.15 * smoothstep(vec2<f32>(0.0), vec2<f32>(0.08), margin);
-    let refl_uv = saturate(proj_uv + ripple);
-    let sky = textureSample(reflection_texture, reflection_sampler, refl_uv);
-    // The mirror pass negates clip Y to preserve the material winding.
-    // Undo that flip after perturbation. The transparent clear exposes sky.
-    let mirror_uv = vec2<f32>(refl_uv.x, 1.0 - refl_uv.y);
-    let edge = smoothstep(0.0, 0.04, min(margin.x, margin.y));
-    let mirror = textureSample(mirror_texture, reflection_sampler, mirror_uv) * edge;
-    let refl = mirror + sky * (1.0 - mirror.a);
-
-    // Subtle grazing-angle Fresnel weighting + soft wave specular glint.
-    let view_dir = normalize(camera.position.xyz - in.world_position);
-    let wave_normal = normalize(vec3<f32>(duv.x * 4.0, 1.0, duv.y * 4.0));
-    let ndotv = clamp(dot(wave_normal, view_dir), 0.0, 1.0);
-    let fresnel = mix(0.28, 0.78, pow(1.0 - ndotv, 3.0));
-    let sun_dir = normalize(vec3<f32>(0.45, 0.78, 0.42));
-    let half_vec = normalize(sun_dir + view_dir);
-    // Break the broad reflection into small glints where crossing waves
-    // steepen. Fade the narrow lobe once a pixel spans several bump texels.
-    let crossing = bump_a.rg - bump_b.rg;
-    let facet = normalize(wave_normal + vec3f(crossing.x, 0.0, crossing.y) * 0.24);
-    let footprint = fwidth(bump_uv_a) * vec2f(textureDimensions(bump_texture));
-    let detail = 1.0 - smoothstep(1.0, 4.0, max(footprint.x, footprint.y));
-    let broad = pow(saturate(dot(wave_normal, half_vec)), 48.0);
-    let glint = pow(saturate(dot(facet, half_vec)), 180.0);
-    let spec = 0.18 * broad + 0.38 * glint * detail;
-    let crest = smoothstep(0.12, 0.48, dot(crossing, crossing)) * detail;
-
-    let refl_blend = clamp(sea.reflection_strength * (0.65 + fresnel), 0.0, 0.85);
-    var rgb = mix(stage0, mix(stage0 * refl.rgb * 1.35, refl.rgb, 0.42), refl_blend)
-        + refl.rgb * spec
-        + in.color * (vec3f(0.06, 0.105, 0.12) * crest * bump_h);
-
-    let fog_span = camera.fog_range.y - camera.fog_range.x;
-    if (fog_span > 0.0) {
-        rgb = mix(rgb, camera.fog_color.rgb, in.fog_factor);
-    }
-    let alpha = saturate(base.a * in.alpha);
-    return vec4<f32>(rgb, alpha);
+    let bent = water_refracted_depth(col.x, in.world_position, surface.slope);
+    var water = living_water(WaterPoint(in.world_position, in.color, col.x, bent,
+        water_bank(in.world_position, col.x), saturate(churn + 0.6 * flow.z), t), surface);
+    // Ships and shore mirrored in the swell.
+    let at = in.proj_clip.xy / max(abs(in.proj_clip.w), 1e-4);
+    let uv = vec2f(at.x * 0.5 + 0.5, 0.5 + at.y * 0.5) + surface.slope * vec2f(0.05, -0.05);
+    let margin = min(uv, 1.0 - uv);
+    let mirror = textureSample(mirror_texture, reflection_sampler, saturate(uv))
+               * smoothstep(0.0, 0.04, min(margin.x, margin.y));
+    water = vec4f(mix(water.rgb, mirror.rgb, 0.42 * mirror.a), water.a);
+    var rgb = flash_water(water.rgb, col);
+    if (camera.fog_range.y > camera.fog_range.x) { rgb = mix(rgb, camera.fog_color.rgb, in.fog_factor); }
+    return vec4f(rgb, water.a * col.z);
 }

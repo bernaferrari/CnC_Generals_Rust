@@ -453,8 +453,7 @@ impl RenderPipeline {
             let drawable_world_matrix = u.relief_grounded(
                 drawable_world_matrix,
                 crate::presentation_frame::relief_grounding::drawn_relief(
-                    self.native_terrain()
-                        .is_some_and(|t| t.surface_detail_enabled()),
+                    self.native_terrain.is_some(),
                     native_receiver
                         .as_deref()
                         .and_then(|receiver| receiver.ground_conditions()),
@@ -558,7 +557,7 @@ impl RenderPipeline {
                 }
                 // Our own frame and cladding stand in for the authored scaffolds.
                 let framed = u.under_construction && u.enhanced_models
-                    && self.native_terrain.as_ref().is_some_and(|t| t.painted_surfaces());
+                    && self.native_terrain.as_ref().is_some();
                 if framed && !draw_model.rises_with_construction() { continue; }
                 expected_ghost_models += 1;
                 // A queued v4 visual record is a one-shot candidate. Remove
@@ -1134,7 +1133,7 @@ impl RenderPipeline {
                                             grounded: u.rests_on_ground,
                                             #[cfg(feature = "game_client")]
                                             relief: crate::presentation_frame::relief_grounding::drawn_relief(
-                                                self.native_terrain.as_ref().is_some_and(|t| t.surface_detail_enabled()),
+                                                self.native_terrain.as_ref().is_some(),
                                                 native_receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
                                             ),
                                             #[cfg(not(feature = "game_client"))]
@@ -1195,7 +1194,7 @@ impl RenderPipeline {
                                         self.native_terrain.as_ref(),
                                         #[cfg(feature = "game_client")]
                                         crate::presentation_frame::relief_grounding::drawn_relief(
-                                            self.native_terrain.as_ref().is_some_and(|t| t.surface_detail_enabled()),
+                                            self.native_terrain.as_ref().is_some(),
                                             native_receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
                                         ),
                                     ) else { continue };
@@ -1492,7 +1491,7 @@ impl RenderPipeline {
         self.collect_ruins(graphics_system, presentation.as_deref(), &unit_inputs, &frustum_planes, camera_position, bypass_fow,
             #[cfg(feature = "game_client")]
             crate::presentation_frame::relief_grounding::drawn_relief(
-                self.native_terrain.as_ref().is_some_and(|t| t.surface_detail_enabled()),
+                self.native_terrain.as_ref().is_some(),
                 native_receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
             ),
         );

@@ -28,28 +28,6 @@ fn vs_main(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>,
                            position, joints.left, joints.right, joints.hip, joints.head, opacity);
 }
 
-// Contact occlusion along a bone projected onto the receiving terrain.
-// The penumbra grows and weakens as each end lifts from the sand.
-fn contact(p: vec3f, a: vec3f, b: vec3f, radius: f32) -> f32 {
-    // A nearly upright leg projects to a point. Using only XZ can select
-    // the raised hip instead of the grounded foot on half of that point.
-    let axis = b - a;
-    let weighted = axis * vec3f(1., 0.25, 1.);
-    let t = clamp(dot(p - a, weighted) / max(dot(axis, weighted), 0.0001), 0., 1.);
-    let closest = mix(a, b, t);
-    let signed_height = (closest.y - p.y) / radius;
-    // Pivots are inside the mesh. The underside reaches the ground
-    // before the bone does and remains visible as the pivot sinks.
-    let h = max(0., signed_height - 0.72);
-    let exposed = smoothstep(-1.10, -0.32, signed_height);
-    let delta = (p.xz - closest.xz) / radius;
-    let d2 = dot(delta, delta);
-    let blur = 1. + 0.23 * h;
-    let falloff = exp2(-1.18 * d2 / (blur * blur) - 0.43 * h - 0.40 * max(h - 1.5, 0.));
-    // Fade to neutral before the pose-dependent receiver grid ends.
-    return exposed * falloff * (1. - smoothstep(2.5 * 2.5, 3.25 * 3.25, d2));
-}
-
 // Projected joints already carry their sun displacement. Evaluate one
 // tapered, soft segment in receiver space without normalizing its axis.
 fn cast_segment(p: vec3f, a: vec3f, b: vec3f, width: f32, pixel: f32) -> f32 {
@@ -79,7 +57,6 @@ fn fs_main(in: ProjectedVertex) -> @location(0) vec4<f32> {
     let size = vec2<f32>(dimensions);
     let dx = dpdx(in.uv) * size;
     let dy = dpdy(in.uv) * size;
-    let enhanced = (u32(camera.position.w) & 4u) != 0u;
     let pixel = length(fwidth(in.receiver.xz));
     if in.left.w < -1.5 {
         // Work in the light-aligned receiver plane, with the trunk at zero.
@@ -126,22 +103,13 @@ fn fs_main(in: ProjectedVertex) -> @location(0) vec4<f32> {
         let p = in.receiver;
         let spine = in.head.xyz - in.hip.xyz;
         let shoulders = in.hip.xyz + spine * 0.76;
-        if enhanced {
-            let legs = max(cast_segment(p, in.left.xyz, in.hip.xyz, in.left.w, pixel),
-                           cast_segment(p, in.right.xyz, in.hip.xyz, in.left.w, pixel));
-            let torso = cast_segment(p, in.hip.xyz, shoulders, in.hip.w, pixel);
-            let helmet = cast_segment(p, shoulders, in.head.xyz + spine * 0.16, in.head.w, pixel);
-            let silhouette = max(max(legs, torso), helmet);
-            let strength = (0.49 + 0.055 * in.right.w) * in.opacity;
-            return vec4f(vec3f(1.) - vec3f(1., 0.965, 0.87) * silhouette * strength, 1.);
-        }
-        let legs = max(contact(p, in.left.xyz, in.hip.xyz, in.left.w),
-                       contact(p, in.right.xyz, in.hip.xyz, in.left.w));
-        let body = contact(p, in.hip.xyz, shoulders, in.hip.w);
-        let head = contact(p, shoulders, in.head.xyz + spine * 0.16, in.head.w);
-        let silhouette = max(max(legs, body), head);
-        let opacity = (0.48 + 0.14 * in.right.w) * silhouette + 0.06 * min(legs, body);
-        return vec4f(vec3f(1. - in.opacity * opacity), 1.);
+        let legs = max(cast_segment(p, in.left.xyz, in.hip.xyz, in.left.w, pixel),
+                       cast_segment(p, in.right.xyz, in.hip.xyz, in.left.w, pixel));
+        let torso = cast_segment(p, in.hip.xyz, shoulders, in.hip.w, pixel);
+        let helmet = cast_segment(p, shoulders, in.head.xyz + spine * 0.16, in.head.w, pixel);
+        let silhouette = max(max(legs, torso), helmet);
+        let strength = (0.49 + 0.055 * in.right.w) * in.opacity;
+        return vec4f(vec3f(1.) - vec3f(1., 0.965, 0.87) * silhouette * strength, 1.);
     }
     let lift = max(in.lift - 0.12, 0.0);
     let spread = lift / (lift + 2.0);
@@ -153,36 +121,34 @@ fn fs_main(in: ProjectedVertex) -> @location(0) vec4<f32> {
     if all(dimensions == vec2<u32>(1u)) {
         return sample_color; // WW3D's solid missing-texture diagnostic
     }
-    if enhanced {
-        // The long footprint axis blurs first on a grazing receiver. Sample
-        // along that axis while retaining detail across the narrow one.
-        let axis = select(dy, dx, dot(dx, dx) > dot(dy, dy));
-        let offset = axis / size * 0.31;
-        let lod = max(0.0, level - 0.45);
-        let lo = 0.5 / size;
-        let hi = 1. - lo;
-        let pair = textureSampleLevel(shadow, shadow_sampler, clamp(in.uv + offset, lo, hi), lod)
-                 + textureSampleLevel(shadow, shadow_sampler, clamp(in.uv - offset, lo, hi), lod);
-        sample_color = sample_color * 0.4 + pair * 0.3;
-        // Widen the penumbra in both texture axes as the caster lifts.
-        // Clamp the taps inside the projected decal, even with a wrapping sampler.
-        if spread > 0.025 {
-            // Rotate the quadrature off the texel axes. Match the mip to
-            // tap spacing so lifted silhouettes never split into four copies.
-            let reach = 0.041 * spread;
-            let u = vec2f(0.924, 0.383) * reach;
-            let v = vec2f(-u.y, u.x);
-            let penumbra = max(level, log2(max(1., reach * min(size.x, size.y) * 1.25)));
-            let soft = textureSampleLevel(shadow, shadow_sampler, clamp(in.uv + u, lo, hi), penumbra)
-                     + textureSampleLevel(shadow, shadow_sampler, clamp(in.uv - u, lo, hi), penumbra)
-                     + textureSampleLevel(shadow, shadow_sampler, clamp(in.uv + v, lo, hi), penumbra)
-                     + textureSampleLevel(shadow, shadow_sampler, clamp(in.uv - v, lo, hi), penumbra);
-            sample_color = mix(sample_color, 0.25 * soft, 0.71 * spread);
-        }
-        let grounded = (1.0 - spread) * (1.0 - smoothstep(0.4, 1.8, pixel));
-        let strength = sample_color.rgb * (1.0 - sample_color.rgb);
-        sample_color = vec4f(sample_color.rgb - strength * (0.32 * grounded), sample_color.a);
+    // The long footprint axis blurs first on a grazing receiver. Sample
+    // along that axis while retaining detail across the narrow one.
+    let axis = select(dy, dx, dot(dx, dx) > dot(dy, dy));
+    let offset = axis / size * 0.31;
+    let lod = max(0.0, level - 0.45);
+    let lo = 0.5 / size;
+    let hi = 1. - lo;
+    let pair = textureSampleLevel(shadow, shadow_sampler, clamp(in.uv + offset, lo, hi), lod)
+             + textureSampleLevel(shadow, shadow_sampler, clamp(in.uv - offset, lo, hi), lod);
+    sample_color = sample_color * 0.4 + pair * 0.3;
+    // Widen the penumbra in both texture axes as the caster lifts.
+    // Clamp the taps inside the projected decal, even with a wrapping sampler.
+    if spread > 0.025 {
+        // Rotate the quadrature off the texel axes. Match the mip to
+        // tap spacing so lifted silhouettes never split into four copies.
+        let reach = 0.041 * spread;
+        let u = vec2f(0.924, 0.383) * reach;
+        let v = vec2f(-u.y, u.x);
+        let penumbra = max(level, log2(max(1., reach * min(size.x, size.y) * 1.25)));
+        let soft = textureSampleLevel(shadow, shadow_sampler, clamp(in.uv + u, lo, hi), penumbra)
+                 + textureSampleLevel(shadow, shadow_sampler, clamp(in.uv - u, lo, hi), penumbra)
+                 + textureSampleLevel(shadow, shadow_sampler, clamp(in.uv + v, lo, hi), penumbra)
+                 + textureSampleLevel(shadow, shadow_sampler, clamp(in.uv - v, lo, hi), penumbra);
+        sample_color = mix(sample_color, 0.25 * soft, 0.71 * spread);
     }
+    let grounded = (1.0 - spread) * (1.0 - smoothstep(0.4, 1.8, pixel));
+    let strength = sample_color.rgb * (1.0 - sample_color.rgb);
+    sample_color = vec4f(sample_color.rgb - strength * (0.32 * grounded), sample_color.a);
     let edge = min(in.uv, vec2<f32>(1.0) - in.uv);
     let texels = edge * size;
     let coverage = smoothstep(0.0, 0.5 * radius, min(texels.x, texels.y))

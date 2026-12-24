@@ -61,8 +61,7 @@ impl TerrainVisualImpl {
     }
 
     fn water_bed(&self, device: &wgpu::Device) -> Option<&HeightMap> {
-        if !self.surface_detail_enabled()
-            || !self.water_rules.show_soft_water_edge
+        if !self.water_rules.show_soft_water_edge
             || self.water_presentation.transparent_water_depth <= 0.
             || (self.overlay.water_areas.is_empty() && !self.water_grid_enabled)
         {

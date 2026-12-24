@@ -49,7 +49,7 @@ impl SinkingHulls {
         camera: glam::Vec3,
     ) -> Option<glam::Mat4> {
         use game_client::terrain::water_buoyancy::{kept_instance_yaw, sink_phase, HullSpan};
-        let Some(terrain) = terrain.filter(|t| t.surface_detail_enabled()) else {
+        let Some(terrain) = terrain else {
             return instance;
         };
         if !u.is_sinking_wreck() {

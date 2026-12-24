@@ -407,7 +407,7 @@ mod tests {
     #[test]
     fn a_pan_recovers_offscreen_history_even_after_the_view_budget_is_full() {
         let mut map = TerrainVisualImpl::new();
-        map.set_surface_detail(true, false);
+        map.hold_still(false);
         let view = |x: f32| {
             SurfaceView::new(
                 glam::Mat4::from_scale(glam::Vec3::splat(0.01))
@@ -445,7 +445,7 @@ mod tests {
     #[test]
     fn rotor_dust_stays_at_pickup_and_clears_after_departure_or_rewind() {
         let mut map = TerrainVisualImpl::new();
-        map.set_surface_detail(true, false);
+        map.hold_still(false);
         let rotor = [10., 34., 20., 30.];
         let moved = [300., 34., 20., 30.];
         let sources = |r| [[r, r]];
@@ -478,7 +478,7 @@ mod tests {
     #[test]
     fn wake_stays_at_the_departure_point_then_decays() {
         let mut map = TerrainVisualImpl::new();
-        map.set_surface_detail(true, false);
+        map.hold_still(false);
         let rotor = [10., 34., 20., 30.];
         map.admit_surface_wakes([[rotor, rotor]], 6);
         let wind = Vec2::new(0., 0.05);
@@ -506,7 +506,7 @@ mod tests {
     #[test]
     fn display_phase_advances_wash_smoothly_through_the_retiring_tick() {
         let mut map = TerrainVisualImpl::new();
-        map.set_surface_detail(true, false);
+        map.hold_still(false);
         let view = SurfaceView::new(glam::Mat4::IDENTITY);
         let rotor = [0., 24., 0., 40.];
         // At this tick a float frame counter cannot represent quarter frames.

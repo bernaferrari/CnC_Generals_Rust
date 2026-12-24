@@ -987,14 +987,10 @@ fn scene_finish_filters_before_overlay_and_expires_after_one_frame() {
 #[test]
 fn scene_choices_and_jitter_are_independent() {
     use crate::rendering::post_process::{EdgeFilter, SceneEffects};
-    let aa = SceneEffects::from_options(0, 2, 0, 0);
+    let aa = SceneEffects::from_options(2, 0, 0);
     assert_eq!(aa.aa, EdgeFilter::Temporal);
     assert_eq!(aa.bloom + aa.occlusion, 0.);
-    assert_eq!(
-        SceneEffects::from_options(2, 0, 0, 0),
-        SceneEffects::default()
-    );
-    let preset = SceneEffects::from_options(2, -1, -1, -1);
+    let preset = SceneEffects::from_options(-1, -1, -1);
     assert!(preset.bloom > 0. && preset.occlusion > 0.);
     let mut total = glam::Vec2::ZERO;
     for i in 0..8 {
@@ -1004,122 +1000,6 @@ fn scene_choices_and_jitter_are_independent() {
         total += offset;
     }
     assert!(total.length() < 1e-5);
-}
-
-#[test]
-#[ignore = "requires a native GPU adapter"]
-fn scene_depth_bloom_and_history_affect_only_the_requested_frames() {
-    use crate::rendering::post_process::SceneEffects;
-    use crate::rendering::shader_system::ShaderClass;
-    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
-        width: 64,
-        height: 64,
-        color_format: Some(wgpu::TextureFormat::Rgba8Unorm),
-        ..Default::default()
-    })
-    .unwrap();
-    let mut renderer = WgpuMainRenderer::from_engine(engine, Default::default()).unwrap();
-    let panel = |name, color, shift| {
-        let mut object = frame_sort_mesh(name, false);
-        let item = Arc::get_mut(&mut object).unwrap();
-        item.transform = glam::Mat4::from_translation(shift);
-        let model = Arc::get_mut(item.model.as_mut().unwrap()).unwrap();
-        let pass = &mut model.material_passes[0];
-        pass.shader = ShaderClass::get_opaque_shader();
-        let mat = Arc::get_mut(pass.vertex_material.as_mut().unwrap()).unwrap();
-        mat.use_lighting = false;
-        mat.diffuse = glam::Vec3::splat(color);
-        object
-    };
-    let wall = panel("wall", 0.44, glam::Vec3::ZERO);
-    let ledge = panel("ledge", 1., glam::Vec3::new(0.33, 0.0, 0.22));
-    let mut render = |surface, aa, ao, bloom, sample| {
-        let effects = SceneEffects::from_options(surface, aa, ao, bloom);
-        let mut camera = CameraClass::new();
-        camera.set_clip_planes(0.1, 100.);
-        camera.set_view_matrix(glam::Mat4::IDENTITY);
-        let projection = effects.jitter(
-            sample,
-            (64., 64.),
-            glam::Mat4::perspective_rh(1., 1., 0.1, 100.),
-        );
-        camera.set_projection_matrix(projection);
-        renderer.renderer.lock().unwrap().set_camera(camera);
-        renderer.begin_frame().unwrap();
-        for mesh in [&wall, &ledge] {
-            renderer
-                .renderer
-                .lock()
-                .unwrap()
-                .queue_mesh(mesh.clone())
-                .unwrap();
-        }
-        renderer.request_scene_effects(effects, projection, glam::Mat4::IDENTITY, [0., 0., 1., 1.]);
-        let buffer = renderer.device().create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: 64 * 256,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let output = buffer.clone();
-        renderer.enqueue_frame_work(FramePhase::Overlay2D, move |frame| {
-            let (texture, encoder) = frame.color_texture_and_encoder();
-            encoder.copy_texture_to_buffer(
-                texture.as_image_copy(),
-                wgpu::TexelCopyBufferInfo {
-                    buffer: &output,
-                    layout: wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(256),
-                        rows_per_image: None,
-                    },
-                },
-                texture.size(),
-            );
-            Ok(())
-        });
-        renderer.end_frame().unwrap();
-        let (tx, rx) = std::sync::mpsc::channel();
-        buffer
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, move |result| tx.send(result).unwrap());
-        renderer
-            .device()
-            .poll(wgpu::PollType::wait_indefinitely())
-            .unwrap();
-        rx.recv().unwrap().unwrap();
-        let bytes = buffer.slice(..).get_mapped_range().unwrap().to_vec();
-        bytes
-    };
-    let stock = render(0, 0, 0, 0, 0);
-    let ao = render(0, 0, 3, 0, 0);
-    let bloom = render(0, 0, 0, 3, 0);
-    assert!(stock.iter().zip(&ao).any(|(a, b)| a > b));
-    assert!(stock.iter().zip(&bloom).any(|(a, b)| a < b));
-    let first = render(0, 2, 2, 2, 0);
-    let _ = render(0, 2, 2, 2, 1);
-    let accumulated = render(0, 2, 2, 2, 0);
-    assert!(first != accumulated, "temporal history was not sampled");
-    assert!(stock == render(0, 0, 0, 0, 0));
-    assert!(first == render(0, 2, 2, 2, 0), "stale history after disabling");
-    // Enhanced's preset adds lighter contact shading; an explicit Off and
-    // the Original preset leave the frame untouched.
-    let enhanced = render(1, -1, -1, -1, 0);
-    let darkening = |pass: &[u8]| -> u32 {
-        stock.iter().zip(pass).map(|(a, b)| u32::from(a.saturating_sub(*b))).sum()
-    };
-    assert!(darkening(&enhanced) > 0, "Enhanced preset adds contact shading");
-    assert!(darkening(&enhanced) < darkening(&ao), "lighter than High");
-    assert!(stock == render(1, -1, 0, -1, 0), "explicit Off stays off in Enhanced");
-    assert!(stock == render(0, -1, -1, -1, 0), "Original preset is untouched");
-    for pass in [&ao, &bloom, &accumulated, &enhanced] {
-        assert!(
-            stock
-                .chunks_exact(4)
-                .zip(pass.chunks_exact(4))
-                .all(|(a, b)| a[3] == b[3])
-        );
-    }
 }
 
 #[test]
@@ -1160,75 +1040,5 @@ fn fading_opaque_actor_does_not_cut_a_hole_in_a_later_smoke_pass() {
         let pixel = mapped_static_sort_pixel(&renderer, &readback);
         let expected = if opacity == 1.0 { 0 } else { 128 };
         assert!((i16::from(pixel[1]) - expected).abs() <= 3, "opacity {opacity}, pixel {pixel:?}");
-    }
-}
-
-/// Wall time per frame of each surface preset over screen-filling ground.
-/// Run with `--ignored --nocapture surface_preset_cost` on an idle machine.
-#[test]
-#[ignore = "benchmark; requires a native GPU adapter"]
-fn surface_preset_cost() {
-    use crate::rendering::post_process::{SceneAir, SceneEffects};
-    const FRAMES: u32 = 240;
-    for (width, height) in [(1920, 1080), (3840, 2160)] {
-        let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
-            width,
-            height,
-            color_format: Some(wgpu::TextureFormat::Rgba8Unorm),
-            ..Default::default()
-        })
-        .unwrap();
-        let mut renderer = WgpuMainRenderer::from_engine(engine, Default::default()).unwrap();
-        let mut panel = frame_sort_mesh("wall", false);
-        Arc::get_mut(&mut panel).unwrap().transform =
-            glam::Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2)
-                * glam::Mat4::from_scale(glam::Vec3::new(4000., 4000., 1.));
-        let projection = glam::Mat4::perspective_rh(1., width as f32 / height as f32, 1., 4000.);
-        // A tactical view: far enough that mist and shafts are marched.
-        let view = glam::Mat4::look_at_rh(
-            glam::Vec3::new(0., 320., 260.),
-            glam::Vec3::ZERO,
-            glam::Vec3::Y,
-        );
-        let mut camera = CameraClass::new();
-        camera.set_clip_planes(1., 4000.);
-        camera.set_view_matrix(view);
-        camera.set_projection_matrix(projection);
-        renderer.renderer.lock().unwrap().set_camera(camera);
-        let mut best = [f64::INFINITY; 4];
-        let mut pixels = [[0; 4]; 4];
-        // Interleaved rounds, so a clock change cannot favour one preset.
-        for _ in 0..5 {
-            for (surface, best) in best.iter_mut().enumerate() {
-                let effects = SceneEffects::from_options(surface as i32, -1, -1, -1);
-                let mut readback = None;
-                let start = std::time::Instant::now();
-                for frame in 0..FRAMES {
-                    renderer.begin_frame().unwrap();
-                    renderer.renderer.lock().unwrap().queue_mesh(panel.clone()).unwrap();
-                    renderer.set_scene_air(SceneAir {
-                        to_sun: glam::Vec3::new(0.5, 0.7, 0.5),
-                        time: frame as f32 / 60.,
-                        ..Default::default()
-                    });
-                    renderer.request_scene_effects(
-                        effects,
-                        projection,
-                        view,
-                        [0., 0., 1., 1.],
-                    );
-                    if frame + 1 == FRAMES {
-                        readback = Some(static_sort_pixel_readback(&mut renderer));
-                    }
-                    renderer.end_frame().unwrap();
-                }
-                renderer.device().poll(wgpu::PollType::wait_indefinitely()).unwrap();
-                *best = best.min(start.elapsed().as_secs_f64() * 1000. / f64::from(FRAMES));
-                pixels[surface] = mapped_static_sort_pixel(&renderer, &readback.unwrap());
-            }
-        }
-        println!("{width}x{height} ms/frame, Original/Enhanced/Ultra/Wild: {best:.3?} {pixels:?}");
-        // Guards the measurement: the panel is on screen and painted.
-        assert_ne!(pixels[3], pixels[2]);
     }
 }

@@ -278,7 +278,7 @@ impl DecalMeshCache {
 #[derive(Default)]
 struct TreeProjectedDecals {
     ready: bool,
-    observed: Option<(std::sync::Arc<()>, u64, bool)>,
+    observed: Option<(std::sync::Arc<()>, u64)>,
     casters: Vec<(TreeDecalCaster, Vec3)>,
     sun_slope: Option<Vec2>,
     geometry_draw_window: Option<([i32; 2], [i32; 2])>,
@@ -330,9 +330,9 @@ struct Footprints {
 }
 
 impl Footprints {
-    fn advance(&mut self, now: f32, enabled: bool) -> bool {
+    fn advance(&mut self, now: f32) -> bool {
         let before = self.marks.len();
-        if !enabled || self.last_time.is_some_and(|t| now < t) {
+        if self.last_time.is_some_and(|t| now < t) {
             self.walkers.clear();
             self.marks.clear();
         }
@@ -692,7 +692,6 @@ impl TerrainVisualImpl {
     /// cull, then queues the decal before any push, topple or sink changes.
     /// The receiver is already shrouded; queueDecal has no extra shroud test.
     pub fn observe_projected_tree_decals(&mut self, enabled: bool) {
-        let enhanced = self.surface_detail_enabled();
         let Some(decals) = self.projected_shadow_gpu.as_mut().map(|gpu| &mut gpu.tree_decals)
         else {
             return;
@@ -702,13 +701,13 @@ impl TerrainVisualImpl {
         let active = enabled && decals.ready;
         if active {
             let (source, revision) = self.tree_buffer.caster_stamp();
-            if let Some((previous, pose, mode)) = &decals.observed
+            if let Some((previous, pose)) = &decals.observed
                 && std::sync::Arc::ptr_eq(previous, source)
-                && *pose == revision && *mode == enhanced
+                && *pose == revision
             {
                 return;
             }
-            decals.observed = Some((source.clone(), revision, enhanced));
+            decals.observed = Some((source.clone(), revision));
         } else {
             decals.observed = None;
         }
@@ -716,9 +715,9 @@ impl TerrainVisualImpl {
         // Map makers stack trees on one spot. Their shadow falls there once.
         let mut shaded = HashSet::new();
         if active {
-            for caster in self.tree_buffer.posed_decal_casters(enhanced) {
+            for caster in self.tree_buffer.posed_decal_casters() {
                 let spot = (caster.0.position.truncate() / 6.).round().as_ivec2();
-                if enhanced && !shaded.insert(spot) { continue; }
+                if !shaded.insert(spot) { continue; }
                 match decals.casters.get_mut(count) {
                     Some(previous) if *previous == caster => {}
                     Some(previous) => {
@@ -828,12 +827,11 @@ impl TerrainVisualImpl {
             gpu.inputs = inputs;
             gpu.geometry_draw_window = None;
         }
-        let trails_enabled = self.surface_detail_flags & 32 != 0;
-        if gpu.footprints.advance(self.time, trails_enabled) {
+        if gpu.footprints.advance(self.time) {
             gpu.geometry_draw_window = None;
         }
         let draw_window = shadow_receiver_bounds(map);
-        let slope = projected_sun_slope(self.sun_direction, self.surface_detail_flags);
+        let slope = Some(shadow_slope(self.sun_direction));
         if gpu.geometry_draw_window == Some(draw_window) && gpu.sun_slope == slope {
             return 0;
         }
@@ -877,7 +875,7 @@ impl TerrainVisualImpl {
                 shadow.opacity.clamp(0., 1.),
             );
             let key = (shadow.object_id, shadow.module_index);
-            if trails_enabled && !shadow.contact_only && shadow.layer_height.is_none()
+            if !shadow.contact_only && shadow.layer_height.is_none()
                 && contacts[1][3] < 0.25 && let Some(joints) = points
             {
                 let center = shadow.transform.w_axis;
@@ -975,7 +973,7 @@ impl TerrainVisualImpl {
         };
         let tree = &mut gpu.tree_decals;
         let window = shadow_receiver_bounds(map);
-        let slope = projected_sun_slope(self.sun_direction, self.surface_detail_flags);
+        let slope = Some(shadow_slope(self.sun_direction));
         if tree.geometry_draw_window == Some(window) && tree.sun_slope == slope {
             return 0;
         }
@@ -1106,10 +1104,6 @@ impl TerrainVisualImpl {
 }
 
 // Same Y-up light and grazing-angle limit for trees and moving bodies.
-fn projected_sun_slope(sun: Vec3, flags: u8) -> Option<Vec2> {
-    (flags & 4 != 0).then(|| shadow_slope(sun))
-}
-
 /// Horizontal displacement per unit of caster height.
 pub fn shadow_slope(sun: Vec3) -> Vec2 {
     (Vec2::new(sun.x, sun.z) / sun.y.abs().max(0.01)).clamp_length_max(1.6)
@@ -1349,15 +1343,15 @@ mod projected_unit_shadow_tests {
         let mut prints = Footprints::default();
         for i in 0..160 {
             let born = i as f32 / 100.;
-            prints.advance(born, true);
+            prints.advance(born);
             prints.deposit(Footprint { foot: Vec3::ZERO, direction: Vec2::X, born });
         }
         assert_eq!(prints.marks.len(), 128);
         assert_eq!(prints.marks.front().unwrap().born, 0.32);
-        assert!(!prints.advance(1.59, true));
-        assert!(prints.advance(5.5, true));
+        assert!(!prints.advance(1.59));
+        assert!(prints.advance(5.5));
         assert!(prints.marks.front().unwrap().born > 0.5);
-        assert!(prints.advance(0., true));
+        assert!(prints.advance(0.));
         assert!(prints.marks.is_empty());
     }
 
@@ -1389,7 +1383,7 @@ mod projected_unit_shadow_tests {
             Vec3::new(1., 24., 3.),
             Vec3::new(1., 28., 3.),
         ];
-        let slope = projected_sun_slope(Vec3::new(1., -2., -1.), 4).unwrap();
+        let slope = shadow_slope(Vec3::new(1., -2., -1.));
         let pose = posed_contact_grid(&mut projection, points, Some((slope, 20.)));
         assert_eq!(&pose[0][..3], &[1., 20., 3.]);
         assert_eq!(&pose[3][..3], &[5., 28., -1.]);
@@ -1400,8 +1394,7 @@ mod projected_unit_shadow_tests {
         );
         assert_eq!(&airborne[0][..3], &[7., 32., -3.]);
         assert_eq!(airborne[1][3], pose[1][3]);
-        assert!(projected_sun_slope(Vec3::X, 4).unwrap().length() <= 1.601);
-        assert_eq!(projected_sun_slope(Vec3::X, 0), None);
+        assert!(shadow_slope(Vec3::X).length() <= 1.601);
     }
 
     #[test]

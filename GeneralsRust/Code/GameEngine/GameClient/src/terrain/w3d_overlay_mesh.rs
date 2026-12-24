@@ -1353,8 +1353,8 @@ mod tests {
         );
         assert!(
             include_str!("shaders/terrain_camera.wgsl")
-                .contains("if (u32(camera.position.w + 0.5) & 144u) != 128u { return light; }"),
-            "only the painted preset, by day, may change the vertex color"
+                .contains("if (u32(camera.position.w + 0.5) & 16u) != 0u { return light; }"),
+            "only daylight may change the vertex color"
         );
         assert!(
             shader.contains("in.color * tex.rgb"),

@@ -304,10 +304,7 @@ mod tests {
                     ..Default::default() },
                 TreeSphere { center: Vec3::ZERO, radius: 0.25 }).unwrap();
         }
-        buffer.observe_native_view(Mat4::IDENTITY, Mat4::IDENTITY, false);
-        buffer.cull_pending_native_view();
-        assert!(!buffer.stand.trees[0].visible);
-        buffer.observe_native_view(Mat4::IDENTITY, Mat4::IDENTITY, true);
+        buffer.observe_native_view(Mat4::IDENTITY, Mat4::IDENTITY);
         buffer.cull_pending_native_view();
         assert!(buffer.stand.trees[0].visible);
         assert!(!buffer.stand.trees[1].visible);
@@ -592,8 +589,7 @@ mod tests {
                 buffer.finish_cpu_draw(cursor).unwrap();
             }
             if frame == landed {
-                assert!(buffer.visible_decal_casters().next().is_none());
-                let (caster, axis) = buffer.posed_decal_casters(true).next().unwrap();
+                let (caster, axis) = buffer.posed_decal_casters().next().unwrap();
                 assert_eq!(caster.position, root);
                 assert!(axis.y > 0.99 && axis.z.abs() < 0.06);
             }
@@ -623,22 +619,6 @@ mod tests {
         assert_eq!(buffer.cur_sway_offset[0], 3.);
         buffer.sway_at_frame(192, false).unwrap();
         assert_eq!(buffer.cur_sway_offset[0], 0.);
-    }
-
-    #[test]
-    fn tree_sway_uniform_advances_once_and_retains_phase_while_paused() {
-        let mut buffer = W3DTreeBuffer::new();
-        buffer.sway_offsets[0] = Vec3::new(0.0, 0.0, 0.0);
-        buffer.sway_offsets[1] = Vec3::new(4.0, -2.0, 1.0);
-        buffer.cur_sway_offset[0] = 0.0;
-        buffer.cur_sway_step[0] = 0.25;
-        buffer.cur_sway_factor[0] = 1.0;
-        let sample = buffer.advance_classic_sway();
-        assert_eq!(sample.factors[0], [1.0, -0.5, 0.25, 0.0]);
-        assert_eq!(buffer.cur_sway_offset[0], 0.25);
-        let paused = buffer.sway_uniform();
-        assert_eq!(buffer.cur_sway_offset[0], 0.25);
-        assert_eq!(paused.factors[0], sample.factors[0]);
     }
 
     #[test]

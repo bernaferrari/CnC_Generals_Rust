@@ -105,44 +105,42 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
     var churn = 0.0;
     var rings = vec2f(0.0);
     var wave_uv_b = in.tex_coords * 0.73 + vec2f(river.river_v_origin * -0.18, river.river_v_origin * 0.22);
-    if ((flags & 4) != 0) {
-        let time = select(0.0, camera.time, (flags & 8) != 0);
-        let p = in.world_position.xz;
-        churn = water_churn(p);
-        rings = vec2f(sin(dot(p, vec2f(0.37, 0.29)) - time * 4.7),
-                      sin(dot(p, vec2f(-0.23, 0.44)) - time * 3.9));
-        swell = water_swell(in.world_position.xz, time);
-        var depth = in.depth;
-        var coverage = in.alpha;
-        var bank = vec2f(0.);
-        if (river.is_trapezoid > 0.5 && river.bed.x > 0. && river.shore.x > 0.) {
-            let column = water_column(in.world_position);
-            depth = column.z;
-            bank = column.xy;
-            coverage = river.shore.y * smoothstep(0., river.shore.x, depth);
-        }
-        col = flash_column(in.world_position, depth);
-        depth = col.x;
-        let flow = water_flow(in.world_position, depth, swell);
-        swell = vec3f(swell.xy - 0.047 * flow.xy + 0.03 * churn * rings, swell.z);
-        if (river.is_trapezoid > 0.5) {
-            var surface = wind_sea(in.world_position.xz, time, swell, flow);
-            surface.slope += 0.6 * churn * rings;
-            // With the bed bound, look up where the bent view ray lands.
-            var bent = water_refracted_depth(depth, in.world_position, surface.slope);
-            if (river.bed.x > 0. && river.shore.x > 0.) {
-                let offset = water_refraction_offset(surface.slope, depth);
-                bent = water_column(in.world_position + vec3f(offset.x, 0., offset.y)).z;
-                if (col.w > 0.) { bent = max(0., bent - col.w); }
-            }
-            let water = living_water(WaterPoint(in.world_position, in.color, depth, bent, bank,
-                saturate(churn + 0.6 * flow.z), time), surface);
-            return vec4f(flash_water(water.rgb, col), water.a * col.z);
-        }
-        uv += swell.xy;
-        weight = swell.z;
-        wave_uv_b -= swell.yx;
+    let time = select(0.0, camera.time, (flags & 8) != 0);
+    let p = in.world_position.xz;
+    churn = water_churn(p);
+    rings = vec2f(sin(dot(p, vec2f(0.37, 0.29)) - time * 4.7),
+                  sin(dot(p, vec2f(-0.23, 0.44)) - time * 3.9));
+    swell = water_swell(in.world_position.xz, time);
+    var depth = in.depth;
+    var coverage = in.alpha;
+    var bank = vec2f(0.);
+    if (river.is_trapezoid > 0.5 && river.bed.x > 0. && river.shore.x > 0.) {
+        let column = water_column(in.world_position);
+        depth = column.z;
+        bank = column.xy;
+        coverage = river.shore.y * smoothstep(0., river.shore.x, depth);
     }
+    col = flash_column(in.world_position, depth);
+    depth = col.x;
+    let flow = water_flow(in.world_position, depth, swell);
+    swell = vec3f(swell.xy - 0.047 * flow.xy + 0.03 * churn * rings, swell.z);
+    if (river.is_trapezoid > 0.5) {
+        var surface = wind_sea(in.world_position.xz, time, swell, flow);
+        surface.slope += 0.6 * churn * rings;
+        // With the bed bound, look up where the bent view ray lands.
+        var bent = water_refracted_depth(depth, in.world_position, surface.slope);
+        if (river.bed.x > 0. && river.shore.x > 0.) {
+            let offset = water_refraction_offset(surface.slope, depth);
+            bent = water_column(in.world_position + vec3f(offset.x, 0., offset.y)).z;
+            if (col.w > 0.) { bent = max(0., bent - col.w); }
+        }
+        let water = living_water(WaterPoint(in.world_position, in.color, depth, bent, bank,
+            saturate(churn + 0.6 * flow.z), time), surface);
+        return vec4f(flash_water(water.rgb, col), water.a * col.z);
+    }
+    uv += swell.xy;
+    weight = swell.z;
+    wave_uv_b -= swell.yx;
     let t0_a = textureSample(river_texture, river_sampler, uv);
     let t0_b = textureSample(river_texture, river_sampler, wave_uv_b);
     let t0 = mix(t0_a, t0_b, weight);
@@ -175,18 +173,16 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
         rgb = rgb + sparkle;
     }
 
-    if ((i32(camera.position.w) & 4) != 0) {
-        rgb = surface_response(rgb, in.world_position, t2.r - 0.5, col.x);
-        let facets = dot(t1.rgb * t2.rgb, vec3f(0.3333));
-        let glint = smoothstep(0.37, 0.72, facets);
-        rgb += in.color * (0.21 * glint + 0.23 * fringe * smoothstep(0.4, 0.72, t2.r));
-        let churned = smoothstep(0.15, 0.8, churn) * (0.45 + 0.55 * facets);
-        let foam = in.color * vec3f(0.84, 0.93, 0.95) * select(1., 0.28, (flags & 16) != 0);
-        rgb = mix(rgb, foam, 0.32 * churned);
-        alpha += (1. - alpha) * 0.16 * churned;
-        rgb = flash_water(rgb, col);
-        alpha *= col.z;
-    }
+    rgb = surface_response(rgb, in.world_position, t2.r - 0.5, col.x);
+    let facets = dot(t1.rgb * t2.rgb, vec3f(0.3333));
+    let glint = smoothstep(0.37, 0.72, facets);
+    rgb += in.color * (0.21 * glint + 0.23 * fringe * smoothstep(0.4, 0.72, t2.r));
+    let churned = smoothstep(0.15, 0.8, churn) * (0.45 + 0.55 * facets);
+    let foam = in.color * vec3f(0.84, 0.93, 0.95) * select(1., 0.28, (flags & 16) != 0);
+    rgb = mix(rgb, foam, 0.32 * churned);
+    alpha += (1. - alpha) * 0.16 * churned;
+    rgb = flash_water(rgb, col);
+    alpha *= col.z;
     return vec4<f32>(rgb, alpha);
 }
 
