@@ -182,11 +182,17 @@ pub struct TreeTypeInfo {
 struct TreeGeometry {
     mesh: Option<TreeTypeMesh>,
     crown: Option<crown::Crown>,
+    species: Option<super::grove::Species>,
+    /// Authored height and crown radius, before the tree's own scale.
+    extent: Vec2,
 }
 
 impl TreeGeometry {
     fn install_mesh(&mut self, mesh: TreeTypeMesh) {
         self.crown = crown::Crown::build(&mesh);
+        self.extent = mesh.positions.iter().fold(Vec2::ZERO, |e, p| {
+            e.max(Vec2::new(p[2], Vec2::new(p[0], p[1]).length()))
+        });
         self.mesh = Some(mesh);
     }
 
@@ -552,5 +558,7 @@ pub struct W3DTreeBuffer {
     atlas_mips: Vec<Vec<u8>>,
     atlas_lod: i32,
     cpu_draw_generation: u64,
+    /// Known species are drawn by the grove.
+    grown: bool,
     birth: TreeBufferBirth,
 }

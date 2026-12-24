@@ -34,6 +34,7 @@ impl W3DTreeBuffer {
                 tree.buffer_ndx = -1;
                 if tree.visible
                     && let Some(src) = self.geometry.get(tree.tree_type as usize)
+                        .filter(|info| !(self.grown && info.species.is_some()))
                         .and_then(|info| info.mesh.as_ref())
                 {
                     spare_vertices = spare_vertices.saturating_sub(src.positions.len());
@@ -66,6 +67,10 @@ impl W3DTreeBuffer {
                     continue;
                 };
                 let geometry = &self.geometry[type_idx];
+                if self.grown && geometry.species.is_some() {
+                    slot += 1;
+                    continue;
+                }
                 let detailed = enhanced && geometry.crown.as_ref().is_some_and(|crown| {
                     let Some(base) = &geometry.mesh else { return false };
                     let extra_v = crown.mesh.positions.len() - base.positions.len();
@@ -468,5 +473,49 @@ impl TreeStand {
             ((y / (self.bounds.hi.y - self.bounds.lo.y)) * (PARTITION_WIDTH_HEIGHT as f32 - 0.1))
                 .ceil() as i32,
         )
+    }
+}
+
+impl W3DTreeBuffer {
+    /// Leave known species to the grove. Their motion still lives here.
+    pub(super) fn set_grown(&mut self, grown: bool) {
+        if self.grown != grown {
+            self.grown = grown;
+            self.stand.anything_changed = true;
+        }
+    }
+
+    pub(super) fn grown_trees(
+        &self,
+    ) -> impl Iterator<Item = (u32, super::grove::Species, super::grove::Stem)> + '_ {
+        let visible = self.visible_trees.as_deref();
+        let count = visible.map_or(self.stand.trees.len(), <[usize]>::len);
+        (0..count).filter_map(move |i| {
+            let tree = &self.stand.trees[visible.map_or(i, |indices| indices[i])];
+            let kind = usize::try_from(tree.tree_type).ok().filter(|_| tree.visible)?;
+            let geometry = self.geometry.get(kind)?;
+            let species = geometry.species?;
+            let size = geometry.extent * tree.scale;
+            let mut stem = super::grove::Stem::new(
+                &species,
+                tree.location + Vec3::Z * tree.relief_sink,
+                tree.sin.atan2(tree.cos),
+                size.x,
+                size.y,
+            );
+            let heat = &tree.foliage;
+            stem.bend = tree.bend.to_array();
+            stem.torn = heat.stripped.to_array();
+            stem.scorch_from = heat.scorch_from.to_array();
+            stem.charred = stem.charred.max(heat.charred);
+            stem.lost = stem.lost.max(generals_sim::environment::landscape::foliage_loss(heat.charred));
+            stem.burning = f32::from(heat.burning);
+            stem.sway = tree.sway_type as f32;
+            if tree.topple_state != W3DToppleState::Upright {
+                stem.lean = glam::Quat::from_mat4(&tree.matrix).normalize().to_array();
+            }
+            stem.down = f32::from(tree.topple_state == W3DToppleState::Down);
+            Some((tree.drawable_id, species, stem))
+        })
     }
 }

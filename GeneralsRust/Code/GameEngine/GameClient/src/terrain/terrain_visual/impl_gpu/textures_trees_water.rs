@@ -702,12 +702,18 @@ impl TerrainVisualImpl {
     /// W3DScene::Flush calls DoTrees after opaque/occluded meshes. Its decal
     /// multiplies the receiver before any tree vertices enter this pass.
     pub fn has_native_tree_scene_draws(&self) -> bool {
-        self.enabled && (!self.tree_meshes.is_empty() || self.has_projected_tree_decals())
+        self.enabled && (!self.tree_meshes.is_empty() || !self.grove.is_empty() || self.has_projected_tree_decals())
     }
 
     pub fn record_native_tree_scene(&self, pass: &mut RenderPass<'_>) {
         if self.enabled {
             self.record_projected_tree_decals(pass);
+            if let (Some(camera), Some(shroud)) = (
+                self.terrain_camera_bind_group.as_ref(),
+                self.shroud_gpu.bind_group.as_ref().or(self.shroud_gpu.neutral_bind_group.as_ref()),
+            ) {
+                self.record_grove(pass, camera, shroud);
+            }
             self.record_tree_draws(pass);
         }
     }

@@ -363,6 +363,7 @@ pub struct TerrainVisualImpl {
 
     /// C++ `W3DTreeBuffer` owned by the shipped wgpu terrain visual.
     tree_buffer: W3DTreeBuffer,
+    grove: grove::Grove,
     /// Last CPU→GPU tree VB filled with `doLighting` (every draw/update).
     last_tree_gpu_vertices: Vec<TreeGpuVertex>,
     /// Cached GPU meshes for W3D trees.

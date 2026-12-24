@@ -64,6 +64,7 @@ impl W3DTreeBuffer {
             atlas_mips: Vec::new(),
             atlas_lod: 0,
             cpu_draw_generation: 0,
+            grown: false,
             birth: TreeBufferBirth::default(),
         };
         buffer.clear_all_trees();

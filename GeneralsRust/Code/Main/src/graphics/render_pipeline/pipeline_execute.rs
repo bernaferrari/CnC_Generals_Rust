@@ -535,7 +535,8 @@ impl RenderPipeline {
 
             // Scoped draws are consumed on submission. Even when reusing the
             // simulation snapshot, each new target needs its own ground and trees.
-            if let Some(terrain) = &self.native_terrain {
+            if let Some(terrain) = &mut self.native_terrain {
+                terrain.sync_grove();
                 use ww3d_renderer_3d::rendering::wgpu_main_renderer::{FramePhase, ScopedNativePass};
                 let renderer = &mut self.forward_pass.renderer;
                 renderer.enqueue_scoped_native_pass(FramePhase::Terrain, ScopedNativePass::TerrainGround);

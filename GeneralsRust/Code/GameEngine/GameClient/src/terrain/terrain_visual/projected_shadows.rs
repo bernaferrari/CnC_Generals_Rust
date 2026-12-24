@@ -713,8 +713,12 @@ impl TerrainVisualImpl {
             decals.observed = None;
         }
         let mut count = 0;
+        // Map makers stack trees on one spot. Their shadow falls there once.
+        let mut shaded = HashSet::new();
         if active {
             for caster in self.tree_buffer.posed_decal_casters(enhanced) {
+                let spot = (caster.0.position.truncate() / 6.).round().as_ivec2();
+                if enhanced && !shaded.insert(spot) { continue; }
                 match decals.casters.get_mut(count) {
                     Some(previous) if *previous == caster => {}
                     Some(previous) => {

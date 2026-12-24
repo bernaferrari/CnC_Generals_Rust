@@ -56,6 +56,7 @@ pub mod terrain_background;
 pub mod terrain_roads;
 pub mod terrain_tracks;
 pub mod terrain_visual;
+pub use terrain_visual::grove;
 pub mod terrain_visual_archive;
 pub mod textures;
 pub mod tree_buffer;

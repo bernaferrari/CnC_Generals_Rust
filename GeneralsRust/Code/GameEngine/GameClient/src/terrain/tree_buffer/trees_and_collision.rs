@@ -56,7 +56,8 @@ impl W3DTreeBuffer {
             return Some(0);
         }
         self.need_to_update_texture = true;
-        self.geometry.push(TreeGeometry::default());
+        let species = super::grove::species(&data.model_name);
+        self.geometry.push(TreeGeometry { species, ..Default::default() });
         self.stand.tree_types
             .push(TreeTypeInfo::from_module(data, bounds));
         Some(self.stand.tree_types.len() - 1)

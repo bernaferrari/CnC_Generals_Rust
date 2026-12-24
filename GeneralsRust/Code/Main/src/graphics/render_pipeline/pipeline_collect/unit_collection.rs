@@ -3,6 +3,34 @@ use super::{
     real_w3d_name_resolved, selected_draw_models_for_collection, stamp_skinned_hierarchy_bind_pose,
 };
 
+/// Where and how a tree object stands, from the matrix its model would use.
+#[cfg(feature = "game_client")]
+fn rooted_stem(
+    species: &game_client::terrain::grove::Species,
+    model: &crate::assets::W3DModel,
+    unit: &crate::presentation_frame::UnitRenderInput,
+    world: Mat4,
+) -> game_client::terrain::grove::Stem {
+    use glam::Vec3Swizzles;
+    use game_client::terrain::grove::Stem;
+    let (low, high) = (model.bounding_box_min, model.bounding_box_max);
+    let scale = world.y_axis.truncate().length();
+    let up = world.y_axis.truncate().normalize_or(Vec3::Y).xzy();
+    let lean = glam::Quat::from_rotation_arc(Vec3::Z, up);
+    let ahead = lean.inverse() * world.x_axis.truncate().xzy();
+    let reach = (high.x - low.x).max(high.z - low.z) * 0.5;
+    let root = world.w_axis.truncate().xzy();
+    let mut stem = Stem::new(species, root, ahead.y.atan2(ahead.x), high.y * scale, reach * scale);
+    stem.lean = lean.to_array();
+    stem.down = f32::from(up.z < 0.12);
+    if unit.model_condition_bits >> crate::game_logic::host_enum_table_residual::aflame_model_bit() & 1 != 0 {
+        stem.burning = 1.;
+        stem.charred = stem.charred.max(0.55);
+        stem.lost = stem.lost.max(0.25);
+    }
+    stem
+}
+
 impl RenderPipeline {
     /// Collect render items from game objects - equivalent to C++ RenderPipeline::CollectRenderItems()
     /// Integrates FOW visibility filtering.
@@ -62,6 +90,10 @@ impl RenderPipeline {
         let collect_started = trace_costs.then(Instant::now);
         self.wheels.begin_draw();
         self.soldiers.begin_draw();
+        #[cfg(feature = "game_client")]
+        if let Some(grove) = self.native_terrain.as_mut().and_then(|t| t.grove()) {
+            grove.clear_guests();
+        }
         let mut frame_poses = std::mem::take(&mut self.frame_poses);
         frame_poses.begin_collection();
 
@@ -620,6 +652,19 @@ impl RenderPipeline {
                     deferred_model_load_budget,
                 );
                 if let Some(start) = model_load_started { render_model_load_elapsed += start.elapsed(); }
+
+                // Palms and reeds grow from our own fronds. The object keeps
+                // deciding how they lean, burn and fall.
+                #[cfg(feature = "game_client")]
+                if !mirror_only && let Some(species) = self.native_terrain().and_then(|t| t.draws_species(model_name)) {
+                    if let RenderModelLoadResult::Ready(model) = &render_model_load_result {
+                        let stem = rooted_stem(&species, model, u, world_matrix);
+                        if let Some(grove) = self.native_terrain.as_mut().and_then(|t| t.grove()) {
+                            grove.plant(object_id.0, species, stem);
+                        }
+                    }
+                    continue;
+                }
 
                 let render_item_build_started = trace_costs.then(Instant::now);
                 match render_model_load_result {

@@ -225,7 +225,8 @@ pub(super) fn replaces(system: &ParticleSystem) -> bool {
     if system.is_system_forever() { return false; }
     // Hulls burn as long as their fuel lasts, wherever they come to rest.
     if name.eq_ignore_ascii_case("TankFire") || name.eq_ignore_ascii_case("BuggyFire") { return true; }
-    BurstKind::of(name).is_some() || great_part(&name.to_ascii_lowercase()) || system.is_burst_part() && {
+    // A falling tree sheds real leaves (terrain::grove) instead.
+    name.eq_ignore_ascii_case("TreeBounceDust") || BurstKind::of(name).is_some() || great_part(&name.to_ascii_lowercase()) || system.is_burst_part() && {
         let name = name.to_ascii_lowercase();
         ["bombtruck", "scudmissle", "napalmexplosion"].iter().any(|w| name.contains(w))
     }

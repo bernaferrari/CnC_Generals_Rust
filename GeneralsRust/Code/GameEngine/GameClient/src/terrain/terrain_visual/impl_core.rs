@@ -290,6 +290,7 @@ impl TerrainVisualImpl {
             overlay_gpu_meshes_dirty: true,
 
             tree_buffer: W3DTreeBuffer::new(),
+            grove: Default::default(),
             last_tree_gpu_vertices: Vec::new(),
             tree_meshes: Vec::new(),
             tree_atlas_texture: None,
