@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 mod contact;
+mod reaction;
 pub use contact::{Coating, Contact, IGNITION_HEAT, MAX_SINGE, SINGE_HEAT, heat_foliage};
+pub use reaction::Flash;
 
 /// Angular speed at the point where crown loading breaks the root hinge.
 pub const ROOT_FAILURE_SPEED: f32 = 0.28;
@@ -69,6 +71,8 @@ pub struct Cell {
     pub gust: Vec2,
     pub front: Vec2,
     pub surge: f32,
+    /// Loose ground on its way downhill.
+    pub slide: f32,
 }
 impl Cell {
     pub fn saturation(self) -> f32 {
@@ -110,7 +114,7 @@ impl Cell {
     pub fn concentration(self) -> f32 {
         self.dissolved / (0.5 + self.water)
     }
-    fn values(self) -> [f32; 33] {
+    fn values(self) -> [f32; 34] {
         [
             self.height,
             self.water,
@@ -145,6 +149,7 @@ impl Cell {
             self.front.x,
             self.front.y,
             self.surge,
+            self.slide,
         ]
     }
     pub fn carries_material(self) -> bool {
@@ -170,6 +175,7 @@ impl Cell {
             + self.ice
             + self.sediment
             + self.surge
+            + self.slide
             > 0.001
             || self.current.length_squared()
                 + self.impulse.length_squared()
@@ -199,6 +205,8 @@ impl Landscape {
         self.transport.valid()
             && self.carried.values().all(Coating::valid)
             && self.ground.cells.len() <= LIMIT
+            && self.ground.flashes.len() <= LIMIT
+            && self.ground.flashes.iter().all(Flash::valid)
             && self.ground.cells.iter().all(|(&(x, z), c)| {
                 x.unsigned_abs() <= 1_000_000
                     && z.unsigned_abs() <= 1_000_000
@@ -212,7 +220,7 @@ impl Landscape {
                         .all(|v| (0. ..=1.).contains(v))
                     && [
                         c.ice, c.sediment, c.embers, c.fuel, c.surge, c.smoke, c.pressure,
-                        c.fallout,
+                        c.fallout, c.slide,
                     ]
                     .iter()
                     .all(|v| (0. ..=128.).contains(v))
@@ -225,6 +233,12 @@ impl Landscape {
             put(id);
             for v in c.values() {
                 put(v.to_bits())
+            }
+        }
+        put(self.ground.flashes.len() as u32);
+        for f in &self.ground.flashes {
+            for v in [f.at.x, f.at.y, f.at.z, f.energy] {
+                put(v.to_bits());
             }
         }
         put(self.ground.cells.len() as u32);
@@ -241,6 +255,9 @@ impl Landscape {
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Ground {
     cells: BTreeMap<Key, Cell>,
+    /// Vapour that went off in the last step, until bodies have felt it.
+    #[serde(default)]
+    flashes: Vec<Flash>,
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -264,6 +281,10 @@ struct Delta {
     ventilation: f32,
     sediment: f32,
     surge: f32,
+    slide: f32,
+    shove: Vec2,
+    /// Falling flame from a neighbour whose vapour just went off.
+    lick: f32,
 }
 
 /// Fire bound to a body. Axis points from the fuel's root to its center
@@ -705,6 +726,7 @@ impl Ground {
                 + c.embers
                 + c.fuel
                 + c.surge
+                + c.slide
                 < 0.002
             {
                 work.mark(k, i);
@@ -717,6 +739,8 @@ impl Ground {
             // turns back along the same edge. Opposing fronts cancel momentum.
             let bias = heading.abs().element_sum();
             let mut seaward = 0.;
+            let mut downhill = (0., 0, Vec2::ZERO, (0, 0));
+            let flash = c.flashes();
             for (side, (dx, dz)) in [(1, 0), (0, 1), (-1, 0), (0, -1)].into_iter().enumerate() {
                 let next = (k.0 + dx, k.1 + dz);
                 let q = center(next);
@@ -733,6 +757,15 @@ impl Ground {
                 };
                 if pass == 0. {
                     shelter += dir.abs() * 0.5;
+                }
+                if pass > 0.2 && h - nh > downhill.0 {
+                    downhill = (h - nh, j, dir, next);
+                }
+                // One step of the front per cell, and only where there is
+                // more vapour for it to eat.
+                if flash && pass > 0. && n.vapour() {
+                    work.mark(next, j);
+                    work.changes[j].lick += 0.12 * pass;
                 }
                 let along = heading.dot(dir).max(0.);
                 let pulse = c.pressure * (0.16 + 0.84 * along) / (0.64 + 0.84 * bias);
@@ -830,8 +863,24 @@ impl Ground {
                 d.pressure += incoming;
                 d.impulse += dir * incoming * 14.;
             }
+            let (moved, shove) = c.slides(a.material, wet, downhill.0);
+            if moved > 0. {
+                let (_, j, dir, next) = downhill;
+                let room = work.changes[j].dirty || work.changes[j].resident || available > 0;
+                if room {
+                    if !work.changes[j].dirty && !work.changes[j].resident {
+                        available -= 1;
+                    }
+                    work.mark(next, j);
+                    let d = &mut work.changes[j];
+                    d.slide += moved;
+                    d.shove += dir * shove;
+                    out.slide -= moved;
+                }
+            }
             work.mark(k, i);
             let d = &mut work.changes[i];
+            d.slide += out.slide;
             d.front += out.front;
             d.surge -= seaward;
             d.ventilation = out.ventilation;
@@ -855,6 +904,7 @@ impl Ground {
             // Only the local deviation is stored. The map owns the base wind.
             d.draft += guided;
         }
+        self.flashes.clear();
         for &(k, i) in &work.dirty {
             let d = work.changes[i];
             let Some(a) = work.sites[i] else {
@@ -951,6 +1001,14 @@ impl Ground {
                 c.stale_air = (c.stale_air + (burn + oil) * 2.).min(1.);
                 c.spent += burn;
             }
+            if let Some(energy) = c.flash() {
+                let height = c.level(a.bed).height;
+                self.flashes.push(Flash { at: glam::Vec3::new(p.x, height, p.y), energy });
+            } else {
+                // Lit now, burns next step, so each cell can light the next.
+                c.embers += d.lick;
+            }
+            c.settle_slide(a.material, d.slide, d.shove);
             let steam = c.water.min(c.heat * 0.04);
             c.water -= steam;
             c.heat -= steam;

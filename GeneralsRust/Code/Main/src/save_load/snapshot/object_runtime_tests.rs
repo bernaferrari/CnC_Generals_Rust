@@ -705,6 +705,7 @@ fn owned_runtime_round_trips_health_box_last_fire_recruit_ignore() {
 #[test]
 fn direct_object_runtime_preserves_exact_float_bits() {
     let object = ObjectRuntimeSnapshot {
+        loose: None,
         vision_range: -0.0,
         close_enough_dist: Some(f32::MIN_POSITIVE),
         health_box_offset: [1.0e-42, -0.0, 2.5],

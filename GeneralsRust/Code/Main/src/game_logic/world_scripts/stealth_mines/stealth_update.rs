@@ -155,6 +155,10 @@ impl GameLogic {
                 return Ok(());
             }
         }
+        if !obj.status.detected && self.gives_itself_away(obj) {
+            self.mark_stealth_detected(id, 45);
+            return Ok(());
+        }
         if runs {
         // Temporary grants count awake updates, not elapsed world frames.
         let revoke = self.objects.get_mut(&id).is_some_and(|obj| {

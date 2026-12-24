@@ -174,6 +174,7 @@ impl GameLogic {
                 continue;
             }
             let Some(object) = self.objects.get_mut(&id) else { continue };
+            object.arm_wreck(damage * near);
             let speed = body::blast_speed(damage * near, object.physics_get_mass());
             if speed > 5. {
                 object.throw_loose(away, speed);

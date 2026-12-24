@@ -501,16 +501,28 @@ impl GameLogic {
         if clearance <= 0. {
             return Vec3::ZERO;
         }
+        let canopy = o.under_canopy();
         let coupling = match o.aircraft_coupling() {
+            _ if canopy => 1.6,
             Some(Coupling::Rotor) => 1.,
             Some(Coupling::Wing) => 0.78,
             _ => return Vec3::ZERO,
         };
+        let mut drift = Vec3::ZERO;
+        if canopy {
+            // A canopy goes where the wind goes, against its pilot's wishes.
+            let wind = self.prevailing_wind(self.frame) / 30.;
+            let slip = wind - o.movement.velocity.xz();
+            if wind != Vec2::ZERO {
+                drift = Vec3::new(slip.x, 0., slip.y) * (0.05 * clearance);
+            }
+        }
         let mut force = Vec3::ZERO;
         if !self.atmosphere.fronts().is_empty() {
             let inertia = o.physics_get_mass().max(1.).sqrt().clamp(1., 4.);
             force = self.pressure_at(p, Some(o.id)) * (0.006 * clearance * coupling / inertia);
         }
+        force += drift;
         let air = &self.atmosphere;
         if air.parcels().is_empty() {
             return force;

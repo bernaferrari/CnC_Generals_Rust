@@ -125,6 +125,9 @@ pub mod loose {
         /// Share of its fuel still burning inside.
         #[serde(default)]
         pub fuel: f32,
+        /// Exchanges left until that fuel goes up at once. Zero is unlit.
+        #[serde(default)]
+        pub fuse: u8,
         quiet: u8,
     }
 
@@ -150,7 +153,12 @@ pub mod loose {
 
     impl Loose {
         pub fn new(half: Vec3) -> Self {
-            Self { velocity: Vec3::ZERO, spin: Vec3::ZERO, half: half.max(Vec3::splat(0.4)), fuel: 0., quiet: 0 }
+            Self { velocity: Vec3::ZERO, spin: Vec3::ZERO, half: half.max(Vec3::splat(0.4)), fuel: 0., fuse: 0, quiet: 0 }
+        }
+
+        pub fn valid(&self) -> bool {
+            self.velocity.is_finite() && self.spin.is_finite() && self.half.is_finite()
+                && self.half.min_element() > 0. && (0. ..=4.).contains(&self.fuel)
         }
 
         pub fn asleep(&self) -> bool {

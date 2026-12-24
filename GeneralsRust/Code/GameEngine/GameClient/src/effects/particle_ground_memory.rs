@@ -175,6 +175,7 @@ impl ParticleRenderFrame {
         let mut film = Vec::new();
         let mut fragments = Vec::new();
         let mut foam = Vec::new();
+        let mut powder = Vec::new();
         let mut fire = Vec::new();
         let mut smoke = Vec::new();
         let mut floors = Vec::new();
@@ -319,6 +320,26 @@ impl ParticleRenderFrame {
             if c.charge > 0.08 {
                 film.push(mark(1., [1.5, 8. + seed * 6.], [0.51, 1.35, 2.3], c.charge.sqrt(), 1.));
             }
+            // A slide pushes a wall of its own dust ahead of it.
+            if c.slide > 0.06 {
+                let push = c.impulse.normalize_or_zero();
+                let load = c.slide.min(4.).sqrt();
+                let tint = c.material.props().albedo.map(|v| 0.16 + 0.84 * v);
+                for i in 0..2 {
+                    let turn = seed * 6.28 + i as f32 * 2.6;
+                    let at = p + push * (4. + 9. * i as f32) + Vec2::from_angle(turn) * 4.;
+                    let radius = (10. + 7. * load) * (1. - 0.22 * i as f32);
+                    powder.push(super::super::gas_volume::GasBody {
+                        density: 0.10 * load / (1. + 0.3 * i as f32),
+                        tint,
+                        torn: 0.35,
+                        carry: 0.35,
+                        ..super::super::gas_volume::GasBody::ball(
+                            Vec3::new(at.x, at.y, c.height + 0.45 * radius), radius, 0.62 * radius,
+                        )
+                    });
+                }
+            }
             // Dust carries the fallout warning. Wet soil traps it. Combine
             // soot, gas and entrained dust into one parcel per visible cell
             // before the common wind, wall, washout and lighting passes.
@@ -331,7 +352,11 @@ impl ParticleRenderFrame {
             let fallout = (c.fallout - 0.1).max(0.).sqrt() * dry * (0.78 + 0.52 * agitation);
             if c.smoke > 0.1 || c.gas > 0.08 || fallout > 0.06 {
                 let load = c.smoke + c.gas + fallout;
-                let pigment = (Vec3::new(0.22, 0.21, 0.20) * c.smoke
+                // Soot where something burned, otherwise the ground's own dust.
+                let burned = (3. * c.heat + 4. * c.spent + 2. * c.embers).min(1.);
+                let soil = Vec3::from(c.material.props().albedo) * 0.85;
+                let haze = soil.lerp(Vec3::new(0.22, 0.21, 0.20), burned);
+                let pigment = (haze * c.smoke
                     + Vec3::new(0.54, 0.72, 0.19) * c.gas
                     + Vec3::new(1.20, 1.48, 0.35) * fallout) / load;
                 let age = (self.uniforms.time * (0.21 + 0.06 * seed) + seed).rem_euclid(1.);
@@ -523,6 +548,7 @@ impl ParticleRenderFrame {
             }
         }
         if let Some(gas) = &mut self.gas {
+            gas.bodies.append(&mut powder);
             // Crests and pressure edges roll as low foam or dust. As flat
             // cards they would pile up into scales where they start.
             gas.bodies.extend(foam.drain(..).filter(|v| v.alpha > 0.03).map(|v| {
@@ -799,7 +825,8 @@ mod tests {
         };
         let upright = project(Vec3::Y * 18., 10., false);
         let down = project(Vec3::X * 18., 10., false);
-        assert_eq!((down.batches.len(), down.particles_rendered), (2, 7));
+        // Three tongues and one plume. The soot column needs the gas volume.
+        assert_eq!((down.batches.len(), down.particles_rendered), (2, 4));
         let flames = &down.batches[0];
         assert_eq!(flames.texture_name, "EXFire01.tga");
         assert_eq!(down.batches[1].texture_name, "EXSmokePuff.tga");
@@ -892,21 +919,20 @@ mod tests {
             f.batches.into_iter().flat_map(|b| b.vertices).collect::<Vec<_>>()
         };
         let dust = Cell { fallout: 1., height: 3., ..Default::default() };
+        // Grains, then the plume. The ground shader draws the settled dust.
         let dry = prepare(dust, 0., true);
-        assert_eq!(dry.len(), 3);
+        assert_eq!(dry.len(), 2);
         assert_eq!(dry, prepare(dust, 0., true));
         assert!(prepare(dust, 0., false).is_empty());
-        assert_eq!(dry[0].billboard, 0.);
-        assert_eq!(dry[1].billboard, 1.);
-        assert!(dry[1].alpha > 0. && dry[2].alpha > 0.);
+        assert!(dry.iter().all(|v| v.billboard == 1. && v.alpha > 0.));
         let later = prepare(dust, 0.5, true);
-        assert_eq!(later[0], dry[0]);
-        assert_ne!(later[1].position, dry[1].position);
-        assert!(later[2].position[2] > dry[2].position[2]);
+        assert_ne!(later[0].position, dry[0].position);
+        assert!(later[1].position[2] > dry[1].position[2]);
         let mixed = prepare(Cell { gas: 0.7, smoke: 0.3, pressure: 1., ..dust }, 0., true);
-        assert_eq!(mixed.len(), 3);
-        assert!(mixed[2].position[2] > dry[2].position[2]);
-        assert_ne!(mixed[2].color, dry[2].color);
+        assert_eq!(mixed.len(), 2);
+        assert!(mixed[1].position[2] > dry[1].position[2]);
+        assert_ne!(mixed[1].color, dry[1].color);
+        // Wet soil traps the dust. Only the puddle itself is left to draw.
         let wet = prepare(Cell { water: 1., ..dust }, 0., true);
         assert_eq!(wet.len(), 1);
         assert_eq!(wet[0].billboard, 0.);

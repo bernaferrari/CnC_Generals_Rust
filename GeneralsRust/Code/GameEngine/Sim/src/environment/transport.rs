@@ -121,6 +121,21 @@ impl Transport {
         });
     }
 
+    /// Rocks and clods riding a slide. They roll on after it has stopped.
+    pub fn tumble(&mut self, at: Vec3, velocity: Vec2, material: Material, size: f32) {
+        if self.patches.len() < LIMIT * 3 / 4 && at.is_finite() && velocity.is_finite() {
+            self.put(Patch {
+                at,
+                velocity: velocity.clamp_length_max(45.),
+                load: Load::Fragment(material),
+                radius: size.clamp(0.8, 4.),
+                amount: 1.,
+                burning: false,
+                age: 0.,
+            });
+        }
+    }
+
     pub fn shed_branches(&mut self, branches: Vec<(Vec3, Vec2, f32)>) {
         for (p, velocity, loss) in branches {
             self.shed(Vec3::new(p.x, p.z, p.y), velocity, Material::Foliage, loss);
@@ -350,16 +365,28 @@ impl Transport {
                     }
                     Load::Fragment(m) => {
                         if !here.water {
-                            field.land_debris(xy, bed(xy), m, p.amount * 0.42);
-                            return false;
+                            // It rolls as long as the ground falls away, and
+                            // lies where the slope runs out.
+                            let mut fall = |axis: Vec2| {
+                                (bed(xy - axis * 4.).height - bed(xy + axis * 4.).height) / 8.
+                            };
+                            let grade = Vec2::new(fall(Vec2::X), fall(Vec2::Y)).clamp_length_max(1.5);
+                            p.velocity = (p.velocity * 0.84 + grade * 6.).clamp_length_max(45.);
+                            if grade.length_squared() < 0.03 && p.velocity.length_squared() < 64.
+                                || p.age > 8.
+                            {
+                                field.land_debris(xy, bed(xy), m, p.amount * 0.42);
+                                return false;
+                            }
+                        } else {
+                            let density = m.props().density;
+                            sink = (density - Material::Water.props().density).max(0.) * p.age * 5.;
+                            if sink > 4. {
+                                return false;
+                            }
+                            p.velocity = p.velocity.lerp(current, 0.18);
+                            p.amount -= STEP * 0.09;
                         }
-                        let density = m.props().density;
-                        sink = (density - Material::Water.props().density).max(0.) * p.age * 5.;
-                        if sink > 4. {
-                            return false;
-                        }
-                        p.velocity = p.velocity.lerp(current, 0.18);
-                        p.amount -= STEP * 0.09;
                     }
                     Load::Fuel => {
                         let grade = if here.water {
@@ -635,7 +662,7 @@ mod tests {
             f.burn(p.at.xz(), 2.);
         }
         t.advance(STEP, &mut f, 0., Vec2::ZERO, slope, |_, _| true, |_| 0.);
-        assert!(t.patches().iter().all(|p| p.burning));
+        assert!(t.patches().iter().all(|p| p.burning == (p.load == Load::Fuel)));
         for _ in 0..50 {
             t.displace(e.at, 30., 1.);
         }

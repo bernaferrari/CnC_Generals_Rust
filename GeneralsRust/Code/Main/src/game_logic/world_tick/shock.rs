@@ -222,7 +222,7 @@ impl GameLogic {
                 {
                     sprays.push(spray);
                 }
-                if sample_air && o.is_kind_of(KindOf::Aircraft) {
+                if (sample_air && o.is_kind_of(KindOf::Aircraft)) || (enhanced && o.under_canopy()) {
                     aircraft.push(ground_heights.len());
                 }
                 ground_heights.push((

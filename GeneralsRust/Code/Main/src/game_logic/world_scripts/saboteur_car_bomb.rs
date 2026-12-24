@@ -292,8 +292,7 @@ impl GameLogic {
             return Ok(());
         }
 
-        // Host residual ground height 0 (flat terrain residual; not full TerrainLogic).
-        let ground = 0.0_f32;
+        let ground = self.terrain_ground_height_at(pos).unwrap_or(0.);
         // OpenDist residual: freefall until fallen ≥ 100, then open chute.
         let mut just_opened = false;
         let mut open = chute_open;

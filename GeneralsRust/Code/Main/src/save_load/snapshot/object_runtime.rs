@@ -66,6 +66,9 @@ pub struct ObjectRuntimeSnapshot {
     script_targetable: bool,
     masked: bool,
     structure_topple: Option<StructureToppleSnapshot>,
+    /// A wreck or piece under rigid physics.
+    #[serde(default)]
+    loose: Option<generals_sim::body::loose::Loose>,
     open_contain_rally: Option<glam::Vec3>,
     passengers_allowed_to_fire: bool,
     aiming_weapon: bool,
@@ -174,6 +177,7 @@ impl ObjectRuntimeSnapshot {
                     runtime: runtime.clone(),
                 }
             }),
+            loose: object.loose.as_deref().copied(),
             open_contain_rally: object.open_contain_rally_point,
             passengers_allowed_to_fire: object.passengers_allowed_to_fire,
             aiming_weapon: object.status.is_aiming_weapon,
@@ -311,6 +315,9 @@ impl ObjectRuntimeSnapshot {
             ));
         }
         self.body.validate()?;
+        if self.loose.as_ref().is_some_and(|body| !body.valid()) {
+            return Err(SaveLoadError::Corrupted("invalid saved rigid body".into()));
+        }
         if let Some(topple) = &self.structure_topple {
             topple.validate()?;
         }
@@ -466,6 +473,8 @@ pub(super) fn apply(snapshot: &WorldSnapshot, game_logic: &mut GameLogic) -> Sav
                 .expect("validated saved Object owner")
                 .structure_topple_data = None;
         }
+        game_logic.objects.get_mut(id).expect("validated saved Object owner").loose =
+            saved.loose.map(Box::new);
     }
     for id in ids {
         apply_clocks(game_logic, id, &snapshot.objects[&id].lifecycle.runtime);

@@ -729,6 +729,7 @@ impl GameLogic {
                 || flood > 2.
                 || force.length_squared() > 1.
                 || (cell.rubble > 3. && force.length_squared() > 0.01)
+                || cell.slide > 0.2
             {
                 hits.push((
                     o.id,
@@ -740,7 +741,7 @@ impl GameLogic {
                     fatigue,
                     flood,
                     force,
-                    cell.rubble,
+                    (cell.rubble - 3.).max(0.) * force.length() * 0.12 + cell.slide * 5.,
                 ));
             }
         }
@@ -838,7 +839,7 @@ impl GameLogic {
             }
         }
         hits.sort_by_key(|h| h.0.0);
-        for (id, hot, electric, chemical, heat, fallout, fatigue, flood, force, rubble) in hits {
+        for (id, hot, electric, chemical, heat, fallout, fatigue, flood, force, crush) in hits {
             let Some(o) = self.objects.get_mut(&id) else {
                 continue;
             };
@@ -875,11 +876,7 @@ impl GameLogic {
                 (Water, (flood - 2.) * 0.65),
                 (
                     Crush,
-                    if structure || fatigue > 0. {
-                        fatigue
-                    } else {
-                        (rubble - 3.) * force.length() * 0.12
-                    },
+                    if structure || fatigue > 0. { fatigue } else { crush },
                 ),
             ] {
                 if amount <= 0.05 {
