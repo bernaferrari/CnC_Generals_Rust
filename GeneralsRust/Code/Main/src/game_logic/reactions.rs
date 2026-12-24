@@ -116,7 +116,7 @@ impl GameLogic {
                 let kind = DamageType::HazardCleanup;
                 let Some(o) = self.objects.get(&id) else { continue };
                 let away = o.get_position().xz().distance(at.xz());
-                let loss = if away < 20. { 45. + 90. * energy } else { 0. }
+                let loss = if away < 20. { 6. + 8. * energy } else { 0. }
                     .max(0.002 * (1. + energy) * o.health.maximum);
                 let context = super::object::DamageHitContext::new(None, None, kind);
                 self.apply_owned_damage_with_effects(
