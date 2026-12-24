@@ -314,7 +314,7 @@ impl GameLogic {
         // What a hit gives back makes up for distance only. Hugging the
         // ground, cover and a frightened marksman really do save lives.
         let low = if victim.prone_timer > 0. { 0.25 } else { 0. };
-        let cover = 0.6 * self.fieldcraft.cover_from(victim.id, -away.normalize_or_zero());
+        let cover = 0.6 * self.fieldcraft.cover_from(victim.id, -away.normalize_or_zero()).max(self.hidden_by_grass(victim));
         let shaky = 0.3 * self.fieldcraft.fear(source.id, self.frame).min(1.);
         if random(0., 1.) < (1. - miss) * (1. - low) * (1. - cover) * (1. - shaky) {
             // No two wounds are alike.

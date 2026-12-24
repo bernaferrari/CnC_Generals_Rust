@@ -130,7 +130,8 @@ impl GameLogic {
         let now = self.frame;
         if now.is_multiple_of(8) { self.survey(); }
         if now % 16 == 5 { self.make_room(); }
-        if self.fieldcraft.contacts.is_empty() && self.fieldcraft.men.is_empty() { return Ok(()); }
+        let foul = !self.landscape.ground.is_empty();
+        if !foul && self.fieldcraft.contacts.is_empty() && self.fieldcraft.men.is_empty() { return Ok(()); }
         self.keep_posts();
         for id in std::mem::take(&mut self.fieldcraft.halt) { self.enter_base_ai_idle_owned(id, effects)?; }
         let roster = std::mem::take(&mut self.fieldcraft.roster);
@@ -139,7 +140,7 @@ impl GameLogic {
         for &id in ids {
             if routes == 0 { break; }
             if !(id.0.wrapping_mul(7).wrapping_add(now)).is_multiple_of(THINKS) { continue; }
-            if self.decide(id, effects)? { routes -= 1; }
+            if foul && self.step_out(id) || self.decide(id, effects)? { routes -= 1; }
         }
         self.fieldcraft.roster = roster;
         Ok(())
@@ -268,6 +269,21 @@ impl GameLogic {
         self.fieldcraft.men = men;
     }
 
+    /// Out of the fire first, whatever else he was doing. True when he runs.
+    fn step_out(&mut self, id: ObjectId) -> bool {
+        let Some(o) = self.objects.get(&id).filter(|o| Self::fends(o) && Self::minds_peril(o)) else { return false };
+        let Some(to) = self.way_out(o) else { return false };
+        let (at, target) = (o.get_position(), o.target);
+        if !self.unit_command_script_move_to(id, to) { return false; }
+        let now = self.frame;
+        let owner = self.objects.get(&id).and_then(|o| o.owner_player_id).unwrap_or_default();
+        let man = self.fieldcraft.men.entry(id).or_default();
+        man.order = man.order.or(Some(target.map_or(Order::Hold(at), Order::Attack)));
+        (man.post, man.prey, man.set, man.contact, man.cover) = (Some(to), target, now, now, 0.);
+        *self.fieldcraft.crowd.entry(patch(owner, to.xz())).or_default() += 1;
+        true
+    }
+
     /// True when it cost a route.
     fn decide(&mut self, id: ObjectId, effects: &mut ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<bool> {
         let now = self.frame;
@@ -288,6 +304,8 @@ impl GameLogic {
         let Some((foe, far)) = near else {
             // Quiet again: back to the order he had.
             if busy || man.order.is_none() || now < man.contact + CALM + id.0 % 40 { return Ok(false); }
+            // Not while the place he left still burns.
+            if let Some(Order::Hold(to)) = man.order && self.peril(to.xz()) > 0.04 { return Ok(false); }
             self.fieldcraft.men.remove(&id);
             return match man.order {
                 Some(Order::March(to)) => self.unit_command_script_attack_move_to_with_effects(id, to, effects),
@@ -360,7 +378,7 @@ impl GameLogic {
                     else { d.dot(to) > 0. && d.length() < s.radius + 9. && d.perp_dot(to).abs() < s.radius + 1.5 };
                 if hit { best = best.max(s.worth); }
             }
-            best.max(((ground(p + to * 9.) - ground(p)) * 0.2).clamp(0., 0.6))
+            best.max(((ground(p + to * 9.) - ground(p)) * 0.2).clamp(0., 0.6)).max(0.4 * self.grass_at(p))
         };
         // Attackers close in with every bound. Defenders use the reach they have.
         let mut spots: Vec<(Vec2, f32)> = Vec::with_capacity(96);
@@ -398,7 +416,7 @@ impl GameLogic {
             let blocked = self.fieldcraft.at(owner, p + to * ROOM) + 0.6 * self.fieldcraft.at(owner, p + to * ROOM * 2.);
             let cover = shielded(p);
             let high = ((ground(p) - foe.y) * 0.05).clamp(-0.4, 0.8);
-            Some((cost + walk * 0.8 + 60. * crowd.max(0.) + 13. * blocked.min(3.) - cover * (38. + 60. * fear) - 14. * high
+            Some((cost + walk * 0.8 + 60. * crowd.max(0.) + 13. * blocked.min(3.) - cover * (38. + 60. * fear) - 14. * high + 200. * self.peril(p).min(2.)
                 + 9. * noise(id.0 ^ (p.x as i32 as u32), p.y as i32 as u32), p, cover))
         }).collect();
         ranked.sort_by(|a, b| a.0.total_cmp(&b.0));

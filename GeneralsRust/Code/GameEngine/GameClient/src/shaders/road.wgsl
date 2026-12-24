@@ -89,6 +89,60 @@ fn overlay_light(world: vec3f, albedo: vec3f, lit: vec3f) -> vec3f {
     return ground_light(world, up * inverseSqrt(max(dot(up, up), 1e-16)), albedo, lit);
 }
 
+// A road is driven in, not printed. The authored strip says where the lanes
+// run and what they are made of; ruts, stones and frayed verges come from the
+// ground itself, so they stay sharp at any zoom and never repeat.
+fn worked_road(in: VertexOutput) -> vec4f {
+    // Bridge decks carry no ground of their own.
+    if ground_memory_params.size.x <= 0. { return fs_texture_diffuse_color(in); }
+    let p = in.world.xz;
+    let scale = length(fwidth(p));
+    let near = 1. - smoothstep(0.5, 1.7, scale);
+    let bend = vec2f(surface_noise(p * 0.071), surface_noise(p * 0.071 + 37.));
+    let small = surface_noise(p * 0.31 + 5.);
+    // Steer the lanes a little off the ruler.
+    let warp = 0.016 * bend + 0.006 * small;
+    let source = textureSample(road_texture, road_sampler, in.tex_coords + warp);
+    let straight = textureSample(road_texture, road_sampler, in.tex_coords);
+    let tex = vec4f(source.rgb, mix(straight.a, source.a, 0.8));
+    let value = dot(tex.rgb, vec3f(0.2126, 0.7152, 0.0722));
+    let earth = smoothstep(0.05, 0.16, tex.r - tex.b);
+    // Wheel ruts are the dark lines of the strip. Light their walls.
+    let sun = ground_memory_params.light.xz;
+    let gx = dpdx(in.world);
+    let gy = dpdy(in.world);
+    let det = gx.x * gy.z - gx.z * gy.x;
+    let inv = 1. / select(det, 1e-6, abs(det) < 1e-6);
+    let step = sun * 0.9;
+    let a = (step.x * gy.z - step.y * gy.x) * inv;
+    let b = (step.y * gx.x - step.x * gx.z) * inv;
+    let ahead = textureSample(road_texture, road_sampler,
+        in.tex_coords + warp + dpdx(in.tex_coords) * a + dpdy(in.tex_coords) * b);
+    let wall = clamp((value - dot(ahead.rgb, vec3f(0.2126, 0.7152, 0.0722))) * 1.5, -0.13, 0.13);
+    let pale = mix(vec3f(value), tex.rgb, 0.78) * 1.13;
+    let worn = mix(vec3f(value), tex.rgb, 0.55) * vec3f(1.06, 1.0, 0.93);
+    let banks = smoothstep(-0.24, 0.30, bend.x + 0.5 * small);
+    var base = mix(tex.rgb, mix(worn * 0.86, pale, banks), 0.75 * earth);
+    base *= 1. + wall * near * (0.35 + 0.65 * earth);
+    // Clods and gravel thrown clear of the lanes, thickest along the verge.
+    if near > 0. && earth > 0.1 {
+        let verge = 1. - smoothstep(0.35, 0.95, tex.a * in.road_width);
+        let share = (0.10 + 0.34 * verge + 0.20 * saturate(value - 0.42) + 0.22 * bend.y) * earth;
+        let big = pebbles(p * 0.21, sun, share * 0.8, scale * 0.21);
+        let fine = pebbles(p * 0.5 + 13., sun, share * 1.5, scale * 0.5);
+        let grit = max(big.x, fine.x * (1. - smoothstep(0.6, 1.6, scale))) * near;
+        let lit = select(fine.y, big.y, big.x >= fine.x);
+        base *= 1. - 0.38 * max(big.z, fine.z) * near;
+        base = mix(base, mix(vec3f(value), base, 0.45) * lit * 1.12, 0.85 * grit);
+    }
+    // The verge frays: earth breaks away in tongues, paving in chips.
+    let coverage = tex.a * clamp(in.road_width, 0., 1.);
+    let fray = (0.75 * small + 0.55 * surface_noise(p * 0.83)) * mix(0.35, 0.8, earth);
+    let edge = coverage * (1. - coverage) * 4.;
+    let alpha = saturate(coverage + fray * edge);
+    return vec4f(in.color * base, alpha);
+}
+
 // Fixed world coordinates keep the aggregate continuous across road bends.
 fn road_detail(color: vec4f, world: vec3f) -> vec4f {
     let p = world.xz;
@@ -439,7 +493,7 @@ fn fs_texture_diffuse(in: VertexOutput) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_texture_diffuse_placement(in: VertexOutput) -> @location(0) vec4<f32> {
-    return apply_placement(road_detail(fs_texture_diffuse_color(in), in.world), in.world.xz);
+    return apply_placement(road_detail(worked_road(in), in.world), in.world.xz);
 }
 
 // Preserve the original track sequence, UV direction and clock-driven fade.

@@ -184,6 +184,7 @@ mod atmosphere;
 mod landscape;
 mod reactions;
 pub(crate) mod crew;
+pub(crate) mod elements;
 pub(crate) mod fieldcraft;
 pub(crate) mod gunnery;
 pub(crate) mod rocket;

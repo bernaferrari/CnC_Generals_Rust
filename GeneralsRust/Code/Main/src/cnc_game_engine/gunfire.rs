@@ -36,8 +36,6 @@ struct Standing {
     zone: Zone,
 }
 
-/// Radius of a grown fire whirl.
-const WHIRL: f32 = 52.;
 /// Seconds an ended zone takes to fade.
 const ZONE_FADE: f32 = 1.4;
 
@@ -48,8 +46,8 @@ impl GunfireTracker {
             let reach = o.geometry_info().major_radius;
             let (kind, radius) = if let Some(reach) = o.pulse_reach() {
                 (ZoneKind::Pulse, reach)
-            } else if name.contains("Firestorm") && !name.contains("Test") {
-                (ZoneKind::Whirl, WHIRL)
+            } else if crate::game_logic::elements::whirls(o) {
+                (ZoneKind::Whirl, crate::game_logic::elements::WHIRL)
             } else if o.inferno_fire_field || name.starts_with("FireField") {
                 (ZoneKind::Fire, 19.)
             } else if name.starts_with("FireWallSegment") {

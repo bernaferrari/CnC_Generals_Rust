@@ -302,23 +302,24 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
     let damp = smoothstep(-0.06, 0.36, pocket) * (1.0 - slope) * (1. - hard)
         * (1.0 - snow) * (1.0 - sand) * (0.45 + 0.55 * variation);
     var stone = a * (vec3f(1.) - damp * vec3f(0.14, 0.105, 0.069));
-    // Intersect two irregular joint sets in world space. Wider ledges
-    // survive a zoom out, while narrow fissures fade before they alias.
+    // Cliffs are cut in stone, not wallpapered: beds of uneven height, each
+    // broken into blocks of its own, lit along their upper lips.
     let face = smoothstep(0.035, 0.25, 1.0 - abs(in.normal.y));
-    let outcrop = face * rock * near;
+    let outcrop = face * rock * (1. - smoothstep(1.4, 4.5, footprint));
     // Single-top cells have normal.y >= 0.97 at every corner, so face is zero.
     if (!single_top && outcrop > 0.001) {
         let p = in.world_position;
-        let bedding = dot(p, vec3f(0.013, 0.081, -0.022));
-        let along = dot(p, vec3f(0.042, -0.007, 0.029));
-        let seams = surface_noise(vec2f(along, bedding) + 0.16 * pocket);
-        let fracture = surface_noise(vec2f(p.x * 0.079 - p.z * 0.054,
-            bedding * 0.51 + along * 0.46) + 0.21 * seams);
-        let joint = min(abs(seams + 0.065 * mottle), abs(fracture) + 0.021);
-        let split = 1. - smoothstep(0.0, 0.063, joint);
-        let ledge = smoothstep(-0.055, 0.075, seams) - 0.5;
-        let block = 0.29 * ledge + 0.27 * fracture - 0.36 * split * fine;
-        stone *= 1. + outcrop * block;
+        let sides = axes.x + axes.z;
+        var cut = vec3f(0.);
+        if axes.x > 0.02 { cut += axes.x * cliff_cut(vec2f(p.z, p.y + 0.10 * p.x), footprint); }
+        if axes.z > 0.02 { cut += axes.z * cliff_cut(vec2f(p.x + 41., p.y - 0.07 * p.z), footprint); }
+        cut /= max(sides, 0.02);
+        let level = dot(stone, vec3f(0.25, 0.63, 0.12));
+        // Keep the hue of this map's rock, drop the smear of its photograph.
+        let hue = mix(vec3f(1.04, 1., 0.93), stone / max(level, 0.05), 0.42);
+        let body = hue * (0.17 + 0.62 * level) * (1. + 0.42 * cut.x);
+        let hewn = body * (1. + 0.62 * cut.y) * (1. - 0.72 * cut.z);
+        stone = mix(stone, hewn, outcrop * 0.85 * smoothstep(0.02, 0.22, sides));
     }
     if (in.coastal_exposure.x > 0.0) {
         // Break up the bright stretched cliff texture. Keep the dry sand,
@@ -427,8 +428,21 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
             grain = surface_noise(ground * 1.6);
         }
     }
+    // Stones lie where nothing grows, in drifts between bare patches.
+    let bare = (1. - green) * (1. - turf) * (1. - hard) * (1. - 0.85 * snow) * (1. - slope) * near;
+    if bare > 0.05 && in.coastal_exposure.y < 0.4 {
+        let drift = smoothstep(-0.05, 0.42, pocket + 0.5 * mottle);
+        let share = bare * (0.02 + 0.20 * drift) * mix(1., 0.6, sand);
+        let sun = ground_memory_params.light.xz;
+        let big = pebbles(ground * 0.13 + 5., sun, share * 0.4, footprint * 0.13);
+        let small = pebbles(ground * 0.34, sun, share * 1.3, footprint * 0.34);
+        let pick = select(small, big, big.x > 0.);
+        let level = dot(stone, vec3f(0.25, 0.63, 0.12));
+        stone *= 1. - 0.36 * max(big.z, small.z) * near;
+        stone = mix(stone, mix(vec3f(level), stone, 0.5) * pick.y * vec3f(0.98, 0.95, 0.92), pick.x * 0.9 * near);
+    }
     let relief = fine * (grain * (0.06 + 0.10 * rock) + 0.23 * green * blades)
-        + near * (0.08 * mottle + 0.058 * sand * ripples * fine + 0.19 * slope * strata);
+        + near * (0.08 * mottle + 0.058 * sand * ripples * fine + 0.10 * slope * strata);
     // Wind combs loose snow into soft ridges. Reuse the filtered ground
     // detail so the crystals resolve into a broad drift at a distance.
     var crystals = 0.0;
@@ -552,6 +566,37 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
     }
     if !local_effects { return lit_color; }
     return apply_placement(lit_color, in.world_position.xz);
+}
+
+// A cliff face at (along, up). x: tone of this block, y: light on its lips
+// and slopes, z: depth of the crack at its edge.
+fn cliff_cut(at: vec2f, footprint: f32) -> vec3f {
+    let sway = surface_noise(at * vec2f(0.023, 0.031));
+    let rough = surface_noise(at * vec2f(0.13, 0.19) + 7.);
+    let fine = surface_noise(at * vec2f(0.41, 0.55) + 31.) * (1. - smoothstep(0.35, 1.3, footprint));
+    // Faults come first. Each slab between two of them has slipped, so no bed
+    // runs on across the whole face.
+    let across = at.x * 0.034 + 0.9 * sway + 0.24 * rough + 0.012 * at.y;
+    let slab = floor(across);
+    let u = across - slab;
+    let own = surface_corners(vec2f(slab, 11.));
+    // Beds dip one way in this slab and are thick or thin by turns.
+    let bed = at.y * (0.05 + 0.055 * own.x) + own.y * 9. + (own.z - 0.5) * 1.3 * u + 0.55 * sway + 0.30 * rough + 0.10 * fine;
+    let row = floor(bed);
+    let v = bed - row;
+    let block = surface_corners(vec2f(slab * 3. + 5., row + 57.));
+    let fade = 1. - smoothstep(0.7, 2.6, footprint);
+    // Weather has closed most joints. The rest open and die out again.
+    let worn = smoothstep(-0.12, 0.34, surface_noise(at * 0.057 + 19.) + 0.5 * fine);
+    let gap = 0.035 + 0.03 * footprint + 0.05 * abs(fine);
+    let under = (1. - smoothstep(0., gap * 2.6, v)) * (0.25 + 0.75 * worn);
+    let side = (1. - smoothstep(0., gap * 0.9, min(u, 1. - u))) * worn;
+    // A bed juts out: its brow takes the light, its foot lies in shade.
+    let jut = 0.35 + 0.65 * block.w;
+    let brow = (smoothstep(0.35, 0.92, v) - 1.1 * (1. - smoothstep(0.05, 0.42, v))) * jut;
+    let tilt = (own.w - 0.5) * 1.1 + (u - 0.5) * (own.x - 0.5) * 1.3;
+    return vec3f((block.x - 0.5) * 0.55 + 0.8 * rough + 0.45 * sway,
+        0.5 * brow + 0.55 * tilt + 0.9 * fine, max(under, side) * fade * 0.85);
 }
 
 // Gusts carry fine grains over fixed ridges. A bounded local phase

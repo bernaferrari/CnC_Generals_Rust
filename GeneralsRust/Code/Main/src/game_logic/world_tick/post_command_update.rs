@@ -1091,6 +1091,7 @@ impl GameLogic {
             self.update_tensile_formations_with_effects(ui);
         }
         self.release_stored_energy(ui)?;
+        self.turn_whirls();
         self.exchange_with_bodies(ui)?;
         if has_active!(BIT_FIRE_SPREAD) {
             self.update_fire_spread_with_effects(ui)?;

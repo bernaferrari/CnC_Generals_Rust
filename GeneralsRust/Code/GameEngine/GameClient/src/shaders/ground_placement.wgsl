@@ -116,3 +116,22 @@ fn surface_noise(p: vec2f) -> f32 {
     let row = mix(h.xz, h.yw, t.x);
     return mix(row.x, row.y, t.y) - 0.5;
 }
+
+// Loose stones lying on open ground, one at most per cell. x: how much of
+// this point a stone covers, y: its shade under a sun along `sun`, z: the
+// shadow it drops beside itself.
+fn pebbles(p: vec2f, sun: vec2f, share: f32, pixel: f32) -> vec3f {
+    let i = floor(p);
+    let r = surface_corners(i);
+    if r.x > share { return vec3f(0., 1., 0.); }
+    let size = 0.16 + 0.22 * r.y;
+    let q = p - i - 0.5 - (vec2f(r.z, r.w) - 0.5) * (0.9 - 2. * size);
+    let lean = vec2f(q.x + 0.5 * (r.w - 0.5) * q.y, q.y * (1. + 0.7 * r.z));
+    // Broken stone has corners.
+    let d = mix(length(lean), max(abs(lean.x), abs(lean.y)) + 0.3 * min(abs(lean.x), abs(lean.y)), 0.6);
+    let soft = 0.02 + 0.7 * pixel;
+    let body = 1. - smoothstep(size - soft, size + soft, d);
+    let lit = 1. + 0.55 * clamp(dot(q, sun) / size, -1., 1.) + 0.3 * (r.w - 0.5);
+    let shade = (1. - smoothstep(size * 0.7, size * 1.25 + soft, length(q + sun * size * 0.65))) * (1. - body);
+    return vec3f(body, lit, shade);
+}

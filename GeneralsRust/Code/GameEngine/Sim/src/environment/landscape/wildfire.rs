@@ -31,6 +31,12 @@ impl Cell {
         self.blaze > GUTTERS
     }
 
+    /// Blades still standing where turf grows, whatever they would burn like.
+    pub fn grass(&self) -> f32 {
+        ((1. - self.spent) * (1. - self.compaction) * (1. - 0.4 * self.rubble - 0.5 * self.relief.abs())
+            * (1. - self.water - 2. * self.ice)).clamp(0., 1.)
+    }
+
     /// Flame handed to a neighbour, and the heat that comes with it.
     pub(super) fn spreads(&self, n: &Cell, b: Site, along: f32, climb: f32) -> (f32, f32) {
         if !self.ablaze() || n.ablaze() {
