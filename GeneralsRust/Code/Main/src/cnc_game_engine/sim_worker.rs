@@ -945,7 +945,15 @@ impl SimWorker {
     pub(super) fn next_world_step(
         &self,
     ) -> Option<crate::presentation_frame::render_worker::WorldStep> {
-        self.steps.lock().pending.pop_front()
+        let mut exchange = self.steps.lock();
+        let step = exchange.pending.pop_front()?;
+        // A new step can arrive before the next host poll. Once this draw
+        // has consumed all predecessors, the next backlog needs its own
+        // deadline. Otherwise an expired timer discards a fresh pose.
+        if exchange.pending.len() < 2 {
+            exchange.drain_until = None;
+        }
+        Some(step)
     }
 
     #[cfg(feature = "game_client")]
@@ -1795,8 +1803,14 @@ mod tests {
         worker.steps.lock().publish(step(6));
         assert!(worker.steps.lock().draw_before_handoff(now + STEP * MAX_BATCH));
         assert_eq!(worker.next_world_step().unwrap().frame, 5);
-        assert!(!worker.steps.lock().draw_before_handoff(now + STEP * MAX_BATCH));
+        // A two-step queue emptied down to one, then filled again without a
+        // poll in between. It must not inherit the first queue's timeout.
+        worker.steps.lock().publish(step(7));
+        let later = now + STEP * (MAX_BATCH * 2);
+        assert!(worker.steps.lock().draw_before_handoff(later));
         assert_eq!(worker.next_world_step().unwrap().frame, 6);
+        assert!(!worker.steps.lock().draw_before_handoff(later));
+        assert_eq!(worker.next_world_step().unwrap().frame, 7);
         for tick in [5, 5, 6, 6, 3, 6] {
             worker.record_rendered_step(1, tick, false);
         }
