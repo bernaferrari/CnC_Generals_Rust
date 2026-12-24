@@ -579,7 +579,7 @@ impl GameLogic {
             if !self.set_owned_object_position_with_effects(id, p, self.frame, presentation_effects) {
                 continue;
             }
-            if p.y <= 5.0 {
+            if self.struck_ground(p).is_some() {
                 destroy.push(id);
             }
         }
@@ -842,7 +842,7 @@ impl GameLogic {
                 let is_moab = o.template_name == "MOAB" || o.template_name.contains("MOAB");
                 (p, o.producer_id, o.team, is_moab)
             };
-            if pos.y <= 5.0 {
+            if let Some(impact) = self.struck_ground(pos) {
                 let tier = if is_moab {
                     DaisyFlightPayloadTier::Moab
                 } else {
@@ -852,7 +852,7 @@ impl GameLogic {
                     id,
                     producer,
                     team,
-                    Vec3::new(pos.x, 0.0, pos.z),
+                    impact,
                     tier.primary_damage(),
                     tier.primary_radius(),
                     DamageType::Explosive,

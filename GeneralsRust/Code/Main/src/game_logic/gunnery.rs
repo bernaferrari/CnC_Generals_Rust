@@ -232,6 +232,40 @@ impl GameLogic {
         }
     }
 
+    /// Bend an air strike's missile onto its target. Each one picks its own
+    /// spot, so a salvo walks over the target instead of one hole.
+    pub(in crate::game_logic) fn steer_strike_missile(&mut self, id: ObjectId, aim: Vec3, effects: &mut super::ScriptPresentationEffects<'_>) {
+        let r = |salt| noise(id.0 as u32, salt);
+        let spot = Vec2::from_angle(std::f32::consts::TAU * r(51)) * (22. * r(52).sqrt());
+        let mut aim = aim + Vec3::new(spot.x, 0., spot.y);
+        aim.y = self.terrain_ground_height_at(aim).unwrap_or(aim.y);
+        let Some(o) = self.objects.get_mut(&id) else { return };
+        let at = o.get_position();
+        let speed = o.movement.velocity.length().clamp(26., 46.);
+        let now = o.movement.velocity.normalize_or(Vec3::NEG_Y);
+        let left = aim - at;
+        // The turn tightens as it closes in.
+        let grip = (0.22 + 14. / left.length().max(1.)).min(1.);
+        let way = now.lerp(left.normalize_or(Vec3::NEG_Y), grip).normalize_or(Vec3::NEG_Y);
+        o.movement.velocity = way * speed.min(left.length().max(6.));
+        let side = way.cross(Vec3::Y).normalize_or(Vec3::Z);
+        let up = side.cross(way);
+        let pose = glam::Mat4::from_cols(way.extend(0.), up.extend(0.), side.extend(0.), at.extend(1.));
+        o.set_transform_matrix_with_partition_owner(pose, self.frame, effects, &mut self.partition_manager);
+    }
+
+    /// The same for a missile that flies outside the projectile system.
+    pub(in crate::game_logic) fn trace_rocket(&mut self, id: u32, at: Vec3, damage: f32) {
+        if !self.motion_rules.enhanced() { return; }
+        let Some(size) = motor_size("MissileExhaust", damage) else { return };
+        let now = self.frame;
+        if let Some(wake) = self.wakes.iter_mut().find(|w| w.id == id) {
+            wake.points.push((at, now));
+        } else if self.wakes.len() < MOST_WAKES {
+            self.wakes.push(Flown { id, size, points: vec![(at, now)] });
+        }
+    }
+
     /// A gun or launcher that is not drawn as bullets.
     pub(in crate::game_logic) fn note_muzzle(&mut self, source: ObjectId, slot: u8, at: Vec3) {
         let Some((kind, damage)) = self.objects.get(&source).and_then(|o| o.selected_native_weapon_rule(slot)).map(|rule| {

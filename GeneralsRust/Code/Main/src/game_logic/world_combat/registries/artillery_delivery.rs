@@ -918,7 +918,7 @@ impl GameLogic {
                 };
                 (p, o.producer_id, o.team)
             };
-            if pos.y <= 5.0 {
+            if let Some(impact) = self.struck_ground(pos) {
                 if let Some(object) = self.objects.get_mut(&id) {
                     object.artillery_barrage_shell = false;
                 }
@@ -926,12 +926,13 @@ impl GameLogic {
                     id,
                     producer,
                     team,
-                    Vec3::new(pos.x, 0.0, pos.z),
+                    impact,
                     ARTILLERY_BARRAGE_DAMAGE,
                     ARTILLERY_BARRAGE_RADIUS,
                     DamageType::Explosive,
                     presentation_effects,
                 )?;
+                let _ = self.dispatch_fx_list_at_host_position_with_effects("FX_ArtilleryBarrage", impact, presentation_effects);
                 let _ = self.combat_particles.spawn(
                     CombatParticleKind::DeathExplosion,
                     pos,

@@ -15,10 +15,12 @@ use std::f32::consts::TAU;
 
 #[path = "particle_great_blast.rs"]
 mod great_blast;
+#[path = "particle_napalm.rs"]
+mod napalm;
 
 const TICKS_PER_SECOND: f32 = 30.;
 /// Ticks until the last soot of the largest burst is gone.
-const LONGEST: u32 = 240;
+const LONGEST: u32 = 340;
 /// Bursts kept at once. The newest win.
 const MOST: usize = 48;
 /// More than this many at once are drawn with fewer bodies each.
@@ -38,6 +40,8 @@ pub enum BurstKind {
     Great,
     /// A small atomic shell.
     Atomic,
+    /// Jellied fuel that sticks where it lands and goes on burning.
+    Napalm,
 }
 
 /// One event, Z up.
@@ -61,6 +65,9 @@ impl BurstKind {
             return Some(Self::Muzzle);
         }
         if name.contains("nukecannonmushroomexplosion") { return Some(Self::Atomic); }
+        if (name.contains("napalmexplosion") || name == "blacknapalm") && !has(&["smoke", "sparks"]) { return Some(Self::Napalm); }
+        // A mine is a small charge under a thin lid of earth.
+        if name == "mineflash" { return Some(Self::Blast); }
         // These are fields, solids and long events with their own rules.
         if has(&[
             "nuke", "neutron", "emp", "laser", "particle", "moab", "daisy", "aurora", "debris", "spray",
@@ -92,6 +99,7 @@ impl BurstKind {
             Self::Muzzle => 1.5 * slow,
             Self::Hit => 1.1 * slow,
             Self::Great | Self::Atomic => 7.8,
+            Self::Napalm => 11. * (size / 40.).sqrt().clamp(0.35, 1.),
         }
     }
 }
@@ -133,7 +141,7 @@ impl Charge {
         let muzzle = burst.kind == BurstKind::Muzzle;
         // Machine guns stay a flash without a cloud.
         muzzle == (self.kind != ChargeKind::Blast) && !(muzzle && burst.size < SMALL_ARMS)
-            && matches!(burst.kind, BurstKind::Muzzle | BurstKind::Blast | BurstKind::Toxic(_))
+            && matches!(burst.kind, BurstKind::Muzzle | BurstKind::Blast | BurstKind::Toxic(_) | BurstKind::Napalm)
             && self.tick.abs_diff(burst.tick) <= 3
             && self.at.distance_squared(burst.at) < 26. * 26.
     }
@@ -146,8 +154,13 @@ fn great_part(name: &str) -> bool {
         && !has(&["gas", "muzzle", "contamination", "transition", "exhaust"])
 }
 
+/// Authored parts of a fuel bomb, all drawn as one.
+fn napalm_part(name: &str) -> bool {
+    ["napalmexplosion", "blacknapalm", "napalmfire", "firestormmainembersupgraded"].iter().any(|w| name.contains(w))
+}
+
 pub(super) fn weigh(bursts: &mut Vec<Burst>, charges: &[Charge]) {
-    let atomic: Vec<_> = bursts.iter().filter(|b| b.kind == BurstKind::Atomic).copied().collect();
+    let atomic: Vec<_> = bursts.iter().filter(|b| matches!(b.kind, BurstKind::Atomic | BurstKind::Napalm)).copied().collect();
     let mut great: Vec<Burst> = Vec::new();
     for charge in charges.iter().filter(|c| c.kind == ChargeKind::Blast && c.damage >= 800. && c.reach >= 60.) {
         // Stages of one bomb are one cloud, and a warhead has its own.
@@ -168,7 +181,10 @@ pub(super) fn weigh(bursts: &mut Vec<Burst>, charges: &[Charge]) {
     for burst in bursts {
         let near = charges.iter().filter(|c| c.feeds(burst))
             .min_by(|a, b| a.at.distance_squared(burst.at).total_cmp(&b.at.distance_squared(burst.at)));
-        if let Some(charge) = near { burst.size = charge.size(); }
+        if let Some(charge) = near {
+            // Napalm spreads far for the little pressure it makes.
+            burst.size = if burst.kind == BurstKind::Napalm { (1.6 * charge.size()).max(burst.size) } else { charge.size() };
+        }
     }
 }
 
@@ -182,6 +198,8 @@ pub struct SmokingHull {
     pub size: f32,
     /// 0 when the first wisp shows, 1 when it is about to die.
     pub loss: f32,
+    /// 0 for an engine deck, 1 for a fire deep in rubble: slow, tall and wide.
+    pub column: f32,
     pub seed: u32,
 }
 
@@ -189,28 +207,28 @@ pub struct SmokingHull {
 /// puff keeps its birthplace: a moving hull trails a plume, a parked one
 /// stands under a column. A function of time alone, with nothing stored.
 pub(super) fn hulls(gas: &mut GasFrame, hulls: &[SmokingHull], tick: u32, lag: f32, wind: Vec2) {
-    const PUFFS: u32 = 6;
     let wind = wind.clamp_length_max(12.).extend(0.);
     let mut put = Puffs(gas);
     for hull in hulls {
-        let life = 1.5 + 1.3 * hull.loss;
+        let life = (1.5 + 1.3 * hull.loss) * (1. + 1.9 * hull.column);
+        let puffs = 6 + (4. * hull.column) as u32;
         let clock = (tick as f32 - lag) / TICKS_PER_SECOND / life + (hull.seed % 97) as f32 / 97.;
         let at = hull.at - hull.velocity * (lag / TICKS_PER_SECOND);
-        for i in 0..PUFFS {
-            let turn = clock + i as f32 / PUFFS as f32;
+        for i in 0..puffs {
+            let turn = clock + i as f32 / puffs as f32;
             let u = turn.fract();
             let t = u * life;
             let mut h = hull.seed ^ (turn.floor() as u32).wrapping_mul(0x9e37_79b9) ^ i.wrapping_mul(0x85eb_ca6b);
             h = (h ^ (h >> 15)).wrapping_mul(0x2c1b_3c6d);
             let r = |s: u32| ((h >> s) & 0xFF) as f32 / 255.;
-            let radius = hull.size * (0.14 + 0.10 * hull.loss) * (0.8 + 0.5 * r(4)) * (1. + 2.4 * u);
+            let radius = hull.size * (0.14 + 0.10 * hull.loss) * (0.8 + 0.5 * r(4)) * (1. + 2.4 * u) * (1. + 0.7 * hull.column);
             let drift = Vec3::new(r(12) - 0.5, r(20) - 0.5, 0.) * hull.size * (0.2 + 0.5 * u);
-            let rise = Vec3::Z * ((6.5 + 4. * hull.loss) * settle(t, 1.6) * 1.6);
-            let thick = (0.35 + 2.6 * hull.loss) * smooth(0., 0.12, u) * (1. - u).powf(1.4);
+            let rise = Vec3::Z * ((6.5 + 4. * hull.loss) * settle(t, 1.6) * 1.6 + hull.column * 7.5 * t);
+            let thick = (0.35 + 2.6 * hull.loss + (2.4 + 4. * hull.loss) * hull.column) * smooth(0., 0.12, u) * (1. - u).powf(1.4 - 0.3 * hull.column);
             // Burning oil is black. Steam and dust are pale.
-            let tint = Vec3::splat(0.55 - 0.45 * hull.loss.sqrt() + 0.12 * u);
+            let tint = Vec3::splat(0.55 - 0.45 * hull.loss.sqrt() + (0.12 + 0.16 * hull.column) * u);
             let glow = if hull.loss > 0.6 { (hull.loss - 0.6) * 2. * (-t / 0.14).exp() } else { 0. };
-            put.ball(at - hull.velocity * t + wind * (0.8 * t) + drift + rise, radius, radius, thick, tint, 0.3 + 0.5 * u, glow);
+            put.ball(at - hull.velocity * t + wind * (0.8 * t) + drift + rise, radius, radius, thick, tint, 0.3 + (0.5 - 0.2 * hull.column) * u, glow);
         }
     }
 }
@@ -222,13 +240,14 @@ pub(super) fn replaces(system: &ParticleSystem) -> bool {
     // Smoke of a warhead outlives the spark that dragged it.
     let low = name.to_ascii_lowercase();
     if (low.contains("smoke") || low.contains("trail")) && ["scudmissle", "bombtruck", "anthraxbomb", "toxicexplosion"].iter().any(|w| low.contains(w)) { return true; }
+    if napalm_part(&low) || sky_beam::Node::owns(&low) { return true; }
     if system.is_system_forever() { return false; }
     // Hulls burn as long as their fuel lasts, wherever they come to rest.
     if name.eq_ignore_ascii_case("TankFire") || name.eq_ignore_ascii_case("BuggyFire") { return true; }
     // A falling tree sheds real leaves (terrain::grove) instead.
     name.eq_ignore_ascii_case("TreeBounceDust") || BurstKind::of(name).is_some() || great_part(&name.to_ascii_lowercase()) || system.is_burst_part() && {
         let name = name.to_ascii_lowercase();
-        ["bombtruck", "scudmissle", "napalmexplosion"].iter().any(|w| name.contains(w))
+        ["bombtruck", "scudmissle"].iter().any(|w| name.contains(w))
     }
 }
 
@@ -379,6 +398,7 @@ pub(super) fn add(
                 great_blast::add(burst, burst.kind == BurstKind::Atomic, t, life, wind, pickup, transmission, &mut put)
             }
             BurstKind::Toxic(taint) => toxic(burst, taint, t, life, wind, pickup, transmission, &mut put),
+            BurstKind::Napalm => napalm::add(burst, t, life, wind, crowded, pickup, transmission, &mut put),
             BurstKind::Blast => {
                 fireball(burst, t, life, wind, crowded, pickup, transmission, &mut put)
             }
@@ -558,6 +578,7 @@ pub(super) fn sparks(bursts: &[Burst], tick: u32, lag: f32, view: Mat4) -> Vec<P
             BurstKind::Hit => (9, 62., 0.42),
             BurstKind::Blast if burst.size >= 7. => ((5. + 0.5 * burst.size) as usize, 15. * burst.size.sqrt() + 40., 0.75),
             BurstKind::Great | BurstKind::Atomic => (70, 22. * burst.size.sqrt(), 1.5),
+            BurstKind::Napalm => (40, 16. * burst.size.sqrt(), 1.3),
             BurstKind::Muzzle if burst.size >= 9. => (5, 110., 0.16),
             _ => continue,
         };
@@ -694,7 +715,7 @@ mod tests {
     fn a_hull_smokes_thicker_and_darker_as_it_fails() {
         let smoke = |loss| {
             let mut gas = GasFrame { light: GasLight { to_sun: Vec3::Z, time: 0., night: false }, bodies: Vec::new() };
-            let hull = SmokingHull { at: Vec3::Z * 10., velocity: Vec3::X * 30., size: 12., loss, seed: 7 };
+            let hull = SmokingHull { at: Vec3::Z * 10., velocity: Vec3::X * 30., size: 12., loss, column: 0., seed: 7 };
             hulls(&mut gas, &[hull], 500, 0., Vec2::ZERO);
             assert!(gas.bodies.iter().all(|b| b.density.is_finite()));
             (gas.bodies.iter().map(|b| b.density).sum::<f32>(), gas.bodies.iter().map(|b| b.tint[0]).fold(0., f32::max))

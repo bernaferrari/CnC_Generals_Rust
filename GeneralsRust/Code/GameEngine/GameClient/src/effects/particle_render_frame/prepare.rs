@@ -188,6 +188,7 @@ impl ParticleRenderFrame {
             gas: None,
             bursts: Vec::new(),
             fields: Vec::new(),
+            nodes: Vec::new(),
         };
         for system in systems {
             let info = system.info();
@@ -265,6 +266,7 @@ impl ParticleRenderFrame {
             gas: None,
             bursts: Vec::new(),
             fields: Vec::new(),
+            nodes: Vec::new(),
         };
         for system in systems {
             frame.collect_system_particles_with_smudge_manager(
@@ -756,6 +758,7 @@ impl ParticleRenderFrame {
             } else {
                 None
             };
+            self.nodes.extend(sky_beam::Node::of(system));
             self.batches.push(PreparedParticleBatch {
                 heat: HeatSource::from_system(system),
                 plume_base: matches!(field, FieldShader::Plume { .. })

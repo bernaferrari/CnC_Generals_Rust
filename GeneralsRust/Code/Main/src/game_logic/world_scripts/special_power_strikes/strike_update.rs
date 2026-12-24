@@ -128,6 +128,13 @@ impl GameLogic {
                     .is_some_and(|s| s.live_anthrax_delivery);
             if !skip_registry_nuke_blast && !skip_a10_consolidated_blast && !skip_anthrax_live_blast
             {
+                if plan.kind == HostSuperweaponKind::NapalmStrike {
+                    let mut at = plan.target_position;
+                    at.y = self.terrain_ground_height_at(at).unwrap_or(at.y);
+                    for fx in ["WeaponFX_BlackNapalmExplosion", "FX_FireStorm"] {
+                        let _ = self.dispatch_fx_list_at_host_position_with_effects(fx, at, effects);
+                    }
+                }
                 // Impact feedback residual: explosion particle + audio at epicenter.
                 let _ = self.combat_particles.spawn(
                     CombatParticleKind::DeathExplosion,

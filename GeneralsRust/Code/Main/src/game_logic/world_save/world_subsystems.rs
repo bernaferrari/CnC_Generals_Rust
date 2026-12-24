@@ -691,6 +691,12 @@ if let Ok(mut list) = __arc_bind.write() {
         self.terrain_ground_with_height_map(world_pos, terrain.height_map())
     }
 
+    /// The ground under something that falls, once it has come down to it.
+    pub(crate) fn struck_ground(&self, at: Vec3) -> Option<Vec3> {
+        let ground = self.terrain_ground_height_at(at).unwrap_or(0.);
+        (at.y <= ground + 5.).then_some(at.with_y(ground))
+    }
+
     pub(crate) fn terrain_ground_with_height_map(
         &self,
         world_pos: Vec3,

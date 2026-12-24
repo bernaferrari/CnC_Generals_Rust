@@ -375,6 +375,7 @@ impl GameLogic {
                     plan.target_position,
                     effects,
                 );
+                let _ = self.dispatch_fx_list_at_host_position_with_effects("AirF_FX_AuroraBombExplode", plan.target_position, effects);
                 // Impact cue residual (bomb shell break / ignite path).
                 let _ = self.combat_particles.spawn(
                     CombatParticleKind::DeathExplosion,
@@ -445,6 +446,8 @@ impl GameLogic {
                 let _ = self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects);
             }
 
+            // AuroraBombWeapon ProjectileDetonationFX.
+            let _ = self.dispatch_fx_list_at_host_position_with_effects("FX_AuroraBombDetonate", plan.target_position, effects);
             // Impact feedback residual: explosion particle + audio at epicenter.
             let _ = self.combat_particles.spawn(
                 CombatParticleKind::DeathExplosion,

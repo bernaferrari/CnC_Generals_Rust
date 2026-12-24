@@ -208,7 +208,10 @@ impl GameLogic {
                     }
                     if data.is_armed
                         && (matches!(data.phase, NeutronMissileFlightPhase::Dead)
-                            || new_pos.y <= terrain_y)
+                            // It starts at the mouth of its silo, level with the ground.
+                            || new_pos.y <= terrain_y && (data.reached_intermediate
+                                || !self.motion_rules.enhanced()
+                                || (new_pos - data.launch_pos).with_y(0.).length_squared() > 60. * 60.))
                     {
                         data.phase = NeutronMissileFlightPhase::Dead;
                         detonate = true;

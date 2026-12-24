@@ -53,7 +53,7 @@ fn flame(motor: &Motor, time: f32, out: &mut Sprites) {
     out.streaks.push(streak(tail - way * long, tail, 2.2 * size, Vec3::new(1.9, 1.7, 1.25), Vec3::new(1.2, 0.36, 0.07), 1.));
     out.glows.push(ParticleVertex {
         position: (tail - way * size).into(),
-        size: [9. * size * flicker; 2],
+        size: [(9. * size).min(13.) * flicker; 2],
         color: [1.5, 0.95, 0.45, 1.],
         uv_rect: [chance(motor.seed, 1), 0.5, time.fract(), 1.],
         alpha: 0.8,
@@ -78,7 +78,7 @@ fn chance(seed: u32, lane: u32) -> f32 {
 }
 
 /// A hot line from `tail` to `head`, thin behind and bright in front.
-fn streak(tail: Vec3, head: Vec3, width: f32, front: Vec3, back: Vec3, alpha: f32) -> ParticleVertex {
+pub(super) fn streak(tail: Vec3, head: Vec3, width: f32, front: Vec3, back: Vec3, alpha: f32) -> ParticleVertex {
     let d = head - tail;
     ParticleVertex {
         position: ((tail + head) * 0.5).into(),

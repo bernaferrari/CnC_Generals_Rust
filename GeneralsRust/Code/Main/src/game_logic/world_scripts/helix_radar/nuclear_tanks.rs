@@ -104,6 +104,12 @@ impl GameLogic {
                 .with_position(tank_pos)
                 .with_priority(140),
         );
+        self.prepare_radial_impact(
+            tank_pos, max_radius, crate::game_logic::armor::damage_type_from_legacy_name(NUCLEAR_TANK_DAMAGE_TYPE),
+            nuclear_tank_death_damage_at(0., nuke_general), tank_id, std::iter::empty(), effects,
+        );
+        let fx = if nuke_general { "Nuke_WeaponFX_NapalmMissileDetonation" } else { "WeaponFX_NapalmMissileDetonation" };
+        let _ = self.dispatch_fx_list_at_host_position_with_effects(fx, tank_pos, effects);
         let _ = self.combat_particles.spawn(
             CombatParticleKind::WeaponImpact,
             tank_pos,

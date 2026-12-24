@@ -280,6 +280,11 @@ impl GameLogic {
                 .a10_strike_flight_reg
                 .delivery_for_missile(id)
                 .expect("admitted A10 missile has a receiving delivery");
+            let aim = self.a10_strike_flight_reg.delivery_strike_id(delivery)
+                .and_then(|strike| self.special_power_strikes.get(strike)).map(|strike| strike.target_position);
+            if let Some(aim) = aim.filter(|_| self.motion_rules.enhanced()) {
+                self.steer_strike_missile(id, aim, presentation_effects);
+            }
             let Some(position) = self.objects.get(&id)
                 .filter(|object| same_actor(object) && object.a10_strike_missile && object.is_alive())
                 .map(|object| object.get_position() + object.movement.velocity)
@@ -289,8 +294,14 @@ impl GameLogic {
             if !self.set_owned_object_position_with_effects(id, position, self.frame, presentation_effects) {
                 continue;
             }
-            if position.y <= 5.0 {
-                let epicenter = Vec3::new(position.x, 0.0, position.z);
+            self.trace_rocket(id.0 as u32, position, A10_MISSILE_PRIMARY_DAMAGE);
+            if let Some(mut epicenter) = self.struck_ground(position) {
+                // Where it met the ground, not where the tick ended.
+                let step = self.objects.get(&id).map_or(Vec3::ZERO, |o| o.movement.velocity);
+                if step.y < 0. {
+                    let past = ((position.y - epicenter.y) / step.y).clamp(0., 1.);
+                    epicenter = (position - step * past).with_y(epicenter.y);
+                }
                 let (damage, hits, destroyed) = self.apply_radius_damage_from_source_with_effects(
                     id,
                     None,
@@ -300,6 +311,7 @@ impl GameLogic {
                     DamageType::Explosive,
                     presentation_effects,
                 )?;
+                let _ = self.dispatch_fx_list_at_host_position_with_effects("FX_A10ThunderboltMissileExplosion", epicenter, presentation_effects);
                 let _ = self.combat_particles.spawn(
                     CombatParticleKind::DeathExplosion,
                     position,

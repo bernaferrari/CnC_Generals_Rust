@@ -418,7 +418,10 @@ impl GameLogic {
                     {
                         pre_loco_ids.push(id);
                     }
-                    if !obj.is_kind_of(KindOf::Immobile)
+                    // The strike flies its own missiles. A second hand on the
+                    // same missile throws it off the map.
+                    if obj.a10_strike_missile {
+                    } else if !obj.is_kind_of(KindOf::Immobile)
                         || obj.transport_movement().state.is_some()
                         || obj.pending_quick_path_goal
                         || obj.movement_goal_object().is_some()

@@ -295,6 +295,12 @@ impl GameLogic {
                 .with_position(target_position)
                 .with_priority(140),
         );
+        self.prepare_radial_impact(
+            target_position, 60.,
+            crate::game_logic::armor::damage_type_from_legacy_name(crate::game_logic::host_helix_napalm::HELIX_NAPALM_DAMAGE_TYPE),
+            400., source_object, std::iter::empty(), effects,
+        );
+        let _ = self.dispatch_fx_list_at_host_position_with_effects("WeaponFX_BlackNapalmExplosion", target_position, effects);
         let _ = self.combat_particles.spawn(
             CombatParticleKind::WeaponImpact,
             target_position,

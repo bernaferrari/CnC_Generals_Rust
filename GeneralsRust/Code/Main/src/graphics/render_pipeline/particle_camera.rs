@@ -186,6 +186,16 @@ impl NativeParticleFrame {
         if self.enhance_scene { self.scene.add_worksites(sites, time, wind, ground); }
     }
 
+    /// Enhanced only: beams from orbit.
+    pub(crate) fn add_sky_beams(
+        &mut self,
+        beams: &[game_client::effects::particle_renderer::SkyBeam],
+        time: f32, wind: glam::Vec2,
+        ground: impl Fn(glam::Vec3) -> game_client::effects::particle_renderer::PickupSurface,
+    ) {
+        if self.enhance_scene { self.scene.add_sky_beams(beams, time, wind, ground); }
+    }
+
     /// Enhanced only: every bullet from its flash to its dust.
     pub(crate) fn add_gunfire(
         &mut self,

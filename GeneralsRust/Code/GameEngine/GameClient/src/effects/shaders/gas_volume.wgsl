@@ -310,6 +310,14 @@ fn firelight(p: vec3f) -> Glow {
     return g;
 }
 
+// Many fires at once warm a cloud, they do not bleach it: each one adds less
+// than the last, and what is already bright has little room left.
+fn warmed(unlit: vec3f, added: vec3f) -> vec3f {
+    let peak = max(added.r, max(added.g, 0.0001));
+    let room = 1. - 0.65 * saturate(max(unlit.r, unlit.g));
+    return unlit + added * (0.85 * (1. - exp(-peak / 0.85)) / peak * room);
+}
+
 // Air between the eye and `far` lit by each fire. A point light in thin haze
 // has a closed-form integral, so the halo costs no march.
 fn halo(eye: vec3f, ray: vec3f, far: f32, front: f32, clear: f32) -> vec3f {
@@ -553,7 +561,7 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
                 let nearer = main_lobe(s.at + way * mix(min(2.6, 0.5 * s.size), 7.5, grain), grain, s.size);
                 let side = smoothstep(-0.6, 0.6, s.lobe - nearer);
                 let reachable = max(exp(-0.9 * h * optical.y), 0.22);
-                glow += (0.10 + 0.90 * s.tint) * g.rgb * (reachable * mix(0.22, 1.35, side) * (1. - s.heat / 0.6));
+                glow = warmed(glow, (0.10 + 0.90 * s.tint) * g.rgb * (reachable * mix(0.22, 1.35, side) * (1. - s.heat / 0.6)));
             }
             let absorb = 1. - exp(-s.sigma * s.density * step);
             light += clear * absorb * glow;
@@ -565,7 +573,7 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     if veil > 0.002 {
         let absorb = 1. - exp(-veil);
         var fall = sun_light * 0.55 + sky_light * 0.6;
-        if lit_by_fire { fall += 0.8 * firelight(eye + ray * (veil_t / veil)).rgb; }
+        if lit_by_fire { fall = warmed(fall, 0.8 * firelight(eye + ray * (veil_t / veil)).rgb); }
         let glow = absorb * veil_tint / veil * fall;
         let ahead = smoothstep(-20., 20., hit_t - veil_t / veil);
         light = mix(light + clear * glow, glow + (1. - absorb) * light, ahead);

@@ -5,7 +5,7 @@
 use crate::game_logic::{GameLogic, KindOf};
 use crate::game_logic::gunnery::{self, ROUND_TICKS, Round, noise};
 use crate::presentation_frame::PresentationFrame;
-use game_client::effects::particle_renderer::{Charge, ChargeKind, GunRound, Motor, SmokingHull, Wake, Worksite};
+use game_client::effects::particle_renderer::{Charge, ChargeKind, GunRound, Motor, SCAR_SECONDS, SkyBeam, SmokingHull, Wake, Worksite};
 use glam::Vec3Swizzles;
 
 /// Share of health at which the first wisp shows.
@@ -20,6 +20,7 @@ pub(crate) struct GunfireTracker {
     motors: Vec<Motor>,
     wakes: Vec<Wake>,
     sites: Vec<Worksite>,
+    beams: Vec<(u32, SkyBeam)>,
     pub(crate) falls: Vec<gunnery::Fall>,
 }
 
@@ -28,6 +29,11 @@ impl GunfireTracker {
         let seen = |p: glam::Vec3| {
             frame.fow_shell_bypass
                 || frame.fow_grid.state_at_world_xy(p.x, p.z) == crate::fow_rendering::PresentationFowGrid::CELL_VISIBLE
+        };
+        // A ruin stays on show once found, and so does its smoke.
+        let found = |p: glam::Vec3| {
+            frame.fow_shell_bypass
+                || frame.fow_grid.state_at_world_xy(p.x, p.z) != crate::fow_rendering::PresentationFowGrid::CELL_HIDDEN
         };
         self.rounds.clear();
         self.rounds.extend(world.rounds.iter().filter(|r| world.frame < r.tick + ROUND_TICKS && (seen(r.from) || seen(r.to))));
@@ -45,7 +51,25 @@ impl GunfireTracker {
         self.motors.clear();
         self.wakes.clear();
         let before = std::mem::take(&mut self.sites);
-        if !world.motion_rules.enhanced() { return; }
+        if !world.motion_rules.enhanced() { self.beams.clear(); return; }
+        let now = world.frame as f32 * generals_sim::time::LOGIC_FRAME_TIMESTEP;
+        for (_, beam) in &mut self.beams {
+            beam.power = 0.;
+            beam.path.retain(|(_, when)| *when <= now && now - when < SCAR_SECONDS);
+        }
+        for field in world.special_power_strikes().beam_fields().iter().filter(|f| world.frame < f.expires_frame && seen(f.current_target_position)) {
+            let at = field.current_target_position.xzy();
+            let uplink = world.host_object(field.source_object).filter(|o| seen(o.get_position()))
+                .map(|o| (o.get_position() + glam::Vec3::Y * o.geometry_info().height).xzy());
+            let slot = self.beams.iter().position(|(id, _)| *id == field.id).unwrap_or_else(|| {
+                self.beams.push((field.id, SkyBeam { path: Vec::new(), power: 0., uplink: None, seed: field.id.wrapping_mul(0x9E37_79B9) }));
+                self.beams.len() - 1
+            });
+            let beam = &mut self.beams[slot].1;
+            (beam.power, beam.uplink) = (field.width_scalar_at(world.frame).clamp(0., 1.), uplink);
+            if beam.path.last().is_none_or(|(_, when)| *when < now) { beam.path.push((at, now)); }
+        }
+        self.beams.retain(|(_, beam)| !beam.path.is_empty());
         for row in frame.objects.iter().filter(|row| row.under_construction && !row.destroyed && seen(row.position)) {
             let (seed, done) = (row.id.0.wrapping_mul(0x9E37_79B9), row.construction_percent);
             let old = before.iter().find(|s| s.seed == seed);
@@ -63,20 +87,29 @@ impl GunfireTracker {
         self.motors.extend(world.combat_system.projectiles_snapshot().into_iter()
             .filter(|p| !p.exhaust_name.is_empty() && !p.exhaust_name.eq_ignore_ascii_case("none") && seen(p.position))
             .map(|p| Motor { at: p.position.lerp(gunnery::nozzle(&p.exhaust_name, p.position, p.velocity), 0.45).xzy(), velocity: p.velocity.xzy(), damage: p.damage, seed: p.id.0.wrapping_mul(0x9E37_79B9) }));
+        // Missiles of an air strike fly outside the projectile system.
+        let known: Vec<_> = self.motors.iter().map(|m| m.seed).collect();
+        self.motors.extend(world.wakes.iter().filter_map(|w| {
+            let [.., (from, before), (at, tick)] = w.points[..] else { return None };
+            let seed = w.id.wrapping_mul(0x9E37_79B9);
+            (tick == world.frame && before + 1 == tick && seen(at) && !known.contains(&seed)).then(|| Motor {
+                at: at.xzy(), velocity: ((at - from) * generals_sim::time::LOGIC_FRAMES_PER_SECOND as f32).xzy(), damage: 200., seed,
+            })
+        }));
         self.wakes.extend(world.wakes.iter().filter_map(|w| {
             let points: Vec<_> = w.points.iter().filter(|(at, _)| seen(*at)).map(|(at, tick)| (at.xzy(), *tick as f32)).collect();
             (points.len() > 1).then_some(Wake { points, size: w.size, seed: w.id.wrapping_mul(0x9E37_79B9) })
         }));
         // Fires left in the rubble burn down slowly, each at its own pace.
-        for fall in world.falls.iter().rev().take(12).filter(|f| seen(f.at)) {
+        for fall in world.falls.iter().rev().take(12).filter(|f| found(f.at)) {
             for spot in 0..3u32 {
                 let r = |lane| noise(fall.id.0 as u32 ^ (spot * 977), lane);
                 let age = world.frame.saturating_sub(fall.tick) as f32 / gunnery::SMOULDER as f32;
                 let loss = (1. - age / (0.35 + 0.65 * r(1))).clamp(0., 1.);
                 if age < 0.02 || loss <= 0. { continue; }
-                let away = glam::Vec3::new(r(2) - 0.5, 0., r(3) - 0.5) * (1.1 * fall.radius);
+                let away = glam::Vec3::new(r(2) - 0.5, 0., r(3) - 0.5) * (0.9 * fall.radius);
                 self.hulls.push(SmokingHull {
-                    at: (fall.at + away + glam::Vec3::Y * 3.).xzy(), velocity: glam::Vec3::ZERO, size: 10. + 9. * r(4), loss,
+                    at: (fall.at + away + glam::Vec3::Y * 6.).xzy(), velocity: glam::Vec3::ZERO, size: 15. + 10. * r(4), loss, column: 1.,
                     seed: (fall.id.0 as u32).wrapping_mul(0x9E37_79B9) ^ spot,
                 });
             }
@@ -91,7 +124,7 @@ impl GunfireTracker {
             let back = o.get_transform_matrix().x_axis.truncate() * (-0.35 * size);
             let deck = (row.position + back + glam::Vec3::Y * (0.65 * shape.height.clamp(4., 20.))).xzy();
             self.hulls.push(SmokingHull {
-                at: deck, velocity: o.movement.velocity.xzy(), size,
+                at: deck, velocity: o.movement.velocity.xzy(), size, column: 0.,
                 loss: (1. - row.health_current / (HURT * row.health_max)).clamp(0., 1.),
                 seed: row.id.0.wrapping_mul(0x9E37_79B9),
             });
@@ -99,7 +132,7 @@ impl GunfireTracker {
     }
 
     pub(crate) fn active(&self) -> bool {
-        !self.rounds.is_empty() || !self.hulls.is_empty() || !self.motors.is_empty() || !self.wakes.is_empty() || !self.sites.is_empty()
+        !self.rounds.is_empty() || !self.hulls.is_empty() || !self.motors.is_empty() || !self.wakes.is_empty() || !self.sites.is_empty() || !self.beams.is_empty()
     }
 
     /// Trails up to where each missile is shown, `lag` ticks behind the world.
@@ -116,6 +149,18 @@ impl GunfireTracker {
                 }
             }
             wake
+        }).collect()
+    }
+
+    /// Beams with their feet where they are shown, `lag` ticks behind.
+    pub(crate) fn beams(&self, now: u32, lag: f32) -> Vec<SkyBeam> {
+        let now = (now as f32 - lag.clamp(0., 1.)) * generals_sim::time::LOGIC_FRAME_TIMESTEP;
+        self.beams.iter().map(|(_, beam)| {
+            let mut beam = beam.clone();
+            if let [.., before, last] = &mut beam.path[..] && last.1 > now && last.1 > before.1 {
+                *last = (before.0.lerp(last.0, ((now - before.1) / (last.1 - before.1)).clamp(0., 1.)), now);
+            }
+            beam
         }).collect()
     }
 

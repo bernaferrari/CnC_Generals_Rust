@@ -761,6 +761,12 @@ impl CnCGameEngine {
                         scene.world_env.terrain_motion.wind(),
                         |pos| contact(pos).pickup(|| map.map_or_else(Default::default, |m| m.impact_surface_at(pos.x, pos.y))).1,
                     );
+                    frame.add_sky_beams(
+                        &self.gunfire.beams(scene.frame.0, lag),
+                        (scene.frame.0 as f32 - lag) * generals_sim::time::LOGIC_FRAME_TIMESTEP,
+                        scene.world_env.terrain_motion.wind(),
+                        |pos| contact(pos).pickup(|| map.map_or_else(Default::default, |m| m.impact_surface_at(pos.x, pos.y))).1,
+                    );
                     let reach = crate::game_logic::GameLogic::neutron_reach();
                     frame.add_airborne_effects(
                         scene, step_fx.as_deref(), draw_tick, replaced, blasts, interpolation_alpha.map_or(0., |a| 1. - a), style == 1 || reduced_surface_motion,

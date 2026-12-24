@@ -242,7 +242,16 @@ impl super::CnCGameEngine {
                     let mut to = glam::Vec3::new(strike.at[0], 0., strike.at[1]);
                     to.y = world.terrain_ground_height_at(to).unwrap_or_default();
                     if strike.weapon == "attack" {
+                        // Someone else's building at that spot is the target itself.
+                        let target = world.get_objects().registered_values()
+                            .filter(|o| o.owner_player_id != player && o.is_alive() && o.is_kind_of(crate::game_logic::KindOf::Structure))
+                            .map(|o| (o.id, o.get_position().distance_squared(to))).filter(|(_, far)| *far < 1600.)
+                            .min_by(|a, b| a.1.total_cmp(&b.1)).map(|(id, _)| id);
                         for id in group {
+                            if let Some(target) = target {
+                                world.unit_command_attack_with_effects(id, target, effects).map_err(|error| error.to_string())?;
+                                continue;
+                            }
                             world.unit_command_attack_move_to_with_effects(id, to, effects)
                                 .map_err(|error| error.to_string())?;
                         }
@@ -281,6 +290,21 @@ impl super::CnCGameEngine {
                     .ok_or("the local player owns nothing to fire from")?;
                 let mut at = glam::Vec3::new(strike.at[0], 0., strike.at[1]);
                 at.y = world.terrain_ground_height_at(at).unwrap_or_default();
+                if let Some(name) = strike.weapon.strip_prefix("power:") {
+                    use crate::game_logic::special_power_strikes::HostSuperweaponKind as Kind;
+                    let power = [
+                        Kind::DaisyCutter, Kind::A10Strike, Kind::ScudStorm, Kind::ParticleCannon, Kind::NuclearMissile,
+                        Kind::AnthraxBomb, Kind::SpectreGunship, Kind::CarpetBomb, Kind::ArtilleryBarrage, Kind::CruiseMissile,
+                        Kind::NapalmStrike,
+                    ].into_iter().find(|kind| kind.label() == name).and_then(Kind::command_power_for_notify)
+                        .ok_or("no such power")?;
+                    // The newest building of ours: a staged command center of the right side.
+                    let source = world.get_objects().registered_values()
+                        .filter(|o| o.owner_player_id == player && o.is_kind_of(crate::game_logic::KindOf::Structure))
+                        .map(|o| o.id).max_by_key(|id| id.0).unwrap_or(source);
+                    return world.queue_special_power_strike_with_effects(&power, source, at, effects)
+                        .map(|_| ()).ok_or_else(|| "the power did not start".into());
+                }
                 if strike.weapon == "nuke" {
                     return world
                         .activate_baikonur_detonation_with_effects(source, at, effects)

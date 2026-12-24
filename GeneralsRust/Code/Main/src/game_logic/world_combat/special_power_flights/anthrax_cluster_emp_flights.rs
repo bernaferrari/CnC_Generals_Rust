@@ -134,8 +134,7 @@ impl GameLogic {
                 let Some(o) = self.objects.get(&id) else { continue };
                 (p, o.producer_id, o.team)
             };
-            if pos.y <= 5.0 {
-                let impact = Vec3::new(pos.x, 0.0, pos.z);
+            if let Some(impact) = self.struck_ground(pos) {
                 let _ = self.apply_fuel_air_radius_damage_with_effects(
                     id,
                     producer,
@@ -194,6 +193,8 @@ impl GameLogic {
                     .with_priority(150),
                 );
                 self.anthrax_bomb_flight_reg.record_toxin_field();
+                let gamma = self.objects.get(&id).is_some_and(|o| o.template_name.to_ascii_lowercase().contains("gamma"));
+                let _ = self.dispatch_fx_list_at_host_position_with_effects(if gamma { "FX_AnthraxGammaBomb" } else { "FX_AnthraxBomb" }, impact, presentation_effects);
                 let _ = self.combat_particles.spawn(
                     CombatParticleKind::DeathExplosion,
                     pos,
@@ -476,8 +477,7 @@ impl GameLogic {
                 let Some(o) = self.objects.get(&id) else { continue };
                 (p, o.team)
             };
-            if pos.y <= 5.0 {
-                let impact = Vec3::new(pos.x, 0.0, pos.z);
+            if let Some(impact) = self.struck_ground(pos) {
                 // C++ GenerateMinefieldBehavior::placeMines uses the behavior's
                 // own object (the bomb) both as producer and as the owner source:
                 // `obj->getControllingPlayer()->getDefaultTeam()`.  Keeping the
@@ -493,6 +493,7 @@ impl GameLogic {
 
                 self.cluster_mines_flight_reg
                     .record_minefield(mines.len() as u32);
+                let _ = self.dispatch_fx_list_at_host_position_with_effects("WeaponFX_ClusterMineImpact", impact, presentation_effects);
                 let _ = self.combat_particles.spawn(
                     CombatParticleKind::DeathExplosion,
                     pos,
@@ -938,8 +939,7 @@ impl GameLogic {
                 let Some(o) = self.objects.get(&id) else { continue };
                 (p, o.producer_id, o.team)
             };
-            if pos.y <= 5.0 {
-                let impact = Vec3::new(pos.x, 0.0, pos.z);
+            if let Some(impact) = self.struck_ground(pos) {
                 let player_id = producer
                     .and_then(|pid| self.objects.get(&pid))
                     .and_then(|o| {
@@ -956,6 +956,7 @@ impl GameLogic {
                     presentation_effects,
                 );
                 self.emp_pulse_flight_reg.record_detonation();
+                let _ = self.dispatch_fx_list_at_host_position_with_effects("WeaponFX_EMPPulseImpact", impact, presentation_effects);
                 let _ = self.combat_particles.spawn(
                     CombatParticleKind::DeathExplosion,
                     pos,

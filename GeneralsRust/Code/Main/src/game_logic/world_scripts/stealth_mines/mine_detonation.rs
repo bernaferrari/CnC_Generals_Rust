@@ -501,6 +501,7 @@ impl GameLogic {
             .is_some_and(|md| md.neutron_blast);
         if neutron_blast {
             let destroy_ids = self.apply_neutron_mine_blast(mine_id, blast_pos, mine_team);
+            let _ = self.dispatch_fx_list_at_host_position_with_effects("Neutron_WeaponFX_Mine", blast_pos, effects);
             self.queue_audio_event(
                 AudioEventRequest::new(kind.detonate_audio())
                     .with_object(mine_id)

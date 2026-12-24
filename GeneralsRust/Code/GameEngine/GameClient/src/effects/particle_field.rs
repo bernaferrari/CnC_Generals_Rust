@@ -38,7 +38,7 @@ impl Taint {
     pub(super) fn colors(self) -> (Vec3, Vec3) {
         let c = |a: [f32; 3], b: [f32; 3]| (a.into(), b.into());
         match self {
-            Self::Toxin => c([0.60, 0.72, 0.16], [0.86, 0.94, 0.48]),
+            Self::Toxin => c([0.44, 0.64, 0.13], [0.70, 0.90, 0.40]),
             Self::Anthrax => c([0.16, 0.38, 0.50], [0.52, 0.78, 0.86]),
             Self::Gamma => c([0.38, 0.18, 0.48], [0.76, 0.52, 0.86]),
             // Fallout is ash. The sickness is in its colour, not its glow.

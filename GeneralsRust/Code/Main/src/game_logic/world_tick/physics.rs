@@ -260,6 +260,11 @@ impl GameLogic {
             // RailroadBehavior itself supplies the collide interface, not PhysicsBehavior.
             return Ok(true);
         }
+        // A strike missile has no PhysicsBehavior. It resolves its own hits, and
+        // on the way up it brushes the silo it leaves.
+        if self.objects.neutron_missile_flight(a_id).is_some() || self.objects.neutron_missile_flight(b_id).is_some() {
+            return Ok(true);
+        }
         // A crate module may have consumed this actor. C++ Object::onCollide
         // then stops dispatching before Physics, which also skips containment pairs.
         if self

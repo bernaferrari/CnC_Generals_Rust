@@ -24,6 +24,9 @@ mod field;
 #[path = "particle_worksite.rs"]
 mod worksite;
 pub use worksite::Worksite;
+#[path = "particle_sky_beam.rs"]
+mod sky_beam;
+pub use sky_beam::{SCAR_SECONDS, SkyBeam};
 #[path = "particle_nuclear.rs"]
 mod nuclear;
 pub use nuclear::{CLOUD_TICKS, GroundBlast, NuclearBurst};
@@ -75,6 +78,8 @@ pub struct ParticleRenderFrame {
     heat_smudges: Vec<crate::effects::heat_haze::HeatHazeSmudge>,
     /// Soft effects draw as one lit medium instead of separate sprites.
     pub(super) gas: Option<super::gas_volume::GasFrame>,
+    /// Charged tips of particle uplinks.
+    nodes: Vec<sky_beam::Node>,
     bursts: Vec<Burst>,
     fields: Vec<field::Field>,
 }
@@ -95,7 +100,7 @@ impl ParticleRenderFrame {
     }
 
     pub fn has_bursts(&self) -> bool {
-        self.gas.is_some() && !(self.bursts.is_empty() && self.fields.is_empty())
+        self.gas.is_some() && !(self.bursts.is_empty() && self.fields.is_empty() && self.nodes.is_empty())
     }
 
     /// Size this frame's bursts by the weapons that caused them.
@@ -115,6 +120,23 @@ impl ParticleRenderFrame {
         let (glows, sparks) = worksite::torches(sites, time, Mat4::from_cols_array_2d(&self.uniforms.view_matrix));
         self.push_glow(glows);
         self.push_sparks(sparks);
+    }
+
+    /// Beams from orbit, the ground they boil and the line they leave.
+    pub fn add_sky_beams(&mut self, beams: &[SkyBeam], time: f32, wind: glam::Vec2, ground: impl Fn(Vec3) -> PickupSurface) {
+        let nodes = std::mem::take(&mut self.nodes);
+        if beams.is_empty() && nodes.is_empty() || self.uniforms.source_z_up == 0 { return; }
+        if let Some(gas) = self.gas.as_mut() { sky_beam::boil(gas, beams, time, wind, |at| nuclear::Ground::of(ground(at)).tint); }
+        let [streaks, glows, sparks] = sky_beam::shine(beams, &nodes, time, Mat4::from_cols_array_2d(&self.uniforms.view_matrix));
+        self.push_glow(glows);
+        self.push_sparks(sparks);
+        if streaks.is_empty() { return; }
+        self.particles_rendered += streaks.len();
+        self.batches.push(PreparedParticleBatch {
+            heat: None, impact: None, plume_base: None, burst: false, exhaust: None, taint: None, emits_heat: false,
+            shader_type: ParticleShaderType::Additive, field: FieldShader::Trail, verify_artwork: false,
+            texture_name: "EXContrail.tga".into(), vertices: streaks,
+        });
     }
 
     /// Trails of everything that flies on a rocket motor. They replace the
