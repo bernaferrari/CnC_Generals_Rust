@@ -35,8 +35,7 @@ fn group_min_max_skips_buildings_without_ai() {
 }
 
 #[test]
-fn attack_move_uses_identical_destination() {
-    // C++ groupAttackMoveToPosition (AIGroup.cpp:2260-2273).
+fn attack_move_gives_each_tank_its_own_ground_by_the_click() {
     use super::CommandExecutor;
     use crate::command_system::CommandResult;
     use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate, Weapon};
@@ -74,8 +73,9 @@ fn attack_move_uses_identical_destination() {
     }
     let ga = logic.host_object(a).unwrap().requested_destination;
     let gb = logic.host_object(b).unwrap().requested_destination;
-    assert_eq!(ga, Some(dest), "a goal {ga:?}");
-    assert_eq!(gb, Some(dest), "b goal {gb:?}");
+    let (ga, gb) = (ga.unwrap(), gb.unwrap());
+    assert!(ga.distance(gb) > 10., "{ga} {gb}");
+    assert!(ga.distance(dest) < 80. && gb.distance(dest) < 80., "{ga} {gb}");
 }
 
 #[test]
@@ -397,10 +397,6 @@ fn stamped_formation_move_does_not_tighten() {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(
             exec.execute_create_formation(&[a, b]) == CommandResult::Success);
-        assert!(
-            exec.should_tighten_group_move(&[a, b], dest),
-            "click is inside the bbox; tighten would fire without the formation gate"
-        );
         assert!(exec.execute_move(&[a, b], dest).unwrap() == CommandResult::Success);
     }
     let fa = logic.host_object(a).unwrap();

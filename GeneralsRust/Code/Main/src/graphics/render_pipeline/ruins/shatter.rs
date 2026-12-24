@@ -4,7 +4,7 @@
 //! Each piece is one bone of an ordinary skinned mesh.
 use crate::assets::models::{W3DMesh, W3DModel, W3DVertex};
 use crate::game_logic::gunnery::noise;
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3, Vec3Swizzles};
 use ww3d_core::w3d_format::{W3dRGBAStruct, W3dVertInfStruct};
 
 pub(in crate::graphics::render_pipeline) const MODEL: &str = "@ruin:";
@@ -12,8 +12,16 @@ const WALL: f32 = 1.3;
 const MOST: usize = 190;
 /// Loose crumbs of concrete that cover the floor.
 const CRUMBS: usize = 260;
-/// Colours of the bare insides: concrete, darker concrete, steel.
-const COLORS: [[u8; 4]; 4] = [[150, 144, 134, 255], [116, 111, 104, 255], [92, 58, 42, 255], [178, 170, 156, 255]];
+/// Colours of the insides: three of concrete with steel, then boards, tiles,
+/// plaster in three rooms' worth of paint, linen, red cloth, blue cloth, dark wood.
+const COLORS: [[u8; 4]; 12] = [
+    [150, 144, 134, 255], [116, 111, 104, 255], [92, 58, 42, 255], [178, 170, 156, 255],
+    [138, 98, 62, 255], [156, 150, 142, 255], [214, 196, 160, 255], [164, 186, 176, 255],
+    [206, 160, 132, 255], [226, 220, 206, 255], [156, 52, 44, 255], [70, 96, 132, 255],
+];
+/// Floor to floor, a man and a half tall, and the most rooms one model gets.
+const STOREY: f32 = 13.;
+const ROOMS: usize = 130;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Piece {
@@ -26,6 +34,8 @@ pub(super) struct Piece {
     pub crumb: bool,
     /// Part of the floor. It cracks and follows the ground.
     pub floor: bool,
+    /// A stretch of storey with what stands on it, seen once a wall is gone.
+    pub room: bool,
 }
 
 #[derive(Debug)]
@@ -218,6 +228,88 @@ fn lump(mesh: &mut W3DMesh, bones: &mut Vec<W3dVertInfStruct>, piece: &Piece, bo
     }
 }
 
+/// Distance along `way` to the nearest wall, if there is one.
+fn sight(walls: &[Panel], from: Vec3, way: Vec3) -> Option<f32> {
+    let mut near = f32::INFINITY;
+    for p in walls {
+        let c = &p.corners;
+        for k in 1..c.len() - 1 {
+            let (a, b) = (c[k].at - c[0].at, c[k + 1].at - c[0].at);
+            let h = way.cross(b);
+            let det = a.dot(h);
+            if det.abs() < 1e-5 { continue; }
+            let s = from - c[0].at;
+            let u = s.dot(h) / det;
+            let q = s.cross(a);
+            let v = way.dot(q) / det;
+            let t = b.dot(q) / det;
+            if u >= 0. && v >= 0. && u + v <= 1. && t > 0. { near = near.min(t); }
+        }
+    }
+    near.is_finite().then_some(near)
+}
+
+fn slab(mesh: &mut W3DMesh, bones: &mut Vec<W3dVertInfStruct>, bone: u16, low: Vec3, high: Vec3, top: usize, side: usize) {
+    if (high - low).min_element() <= 0.05 { return; }
+    let c = |i: u32| Vec3::new(if i & 1 > 0 { high.x } else { low.x }, if i & 2 > 0 { high.y } else { low.y }, if i & 4 > 0 { high.z } else { low.z });
+    for (f, paint) in [([1, 3, 7, 5], side), ([0, 4, 6, 2], side), ([2, 6, 7, 3], top), ([0, 1, 5, 4], side), ([4, 5, 7, 6], side), ([0, 2, 3, 1], side)] {
+        quad(mesh, bones, bone, f.map(c), paint);
+    }
+}
+
+/// Floors, inner walls and furniture wherever the model encloses space.
+fn furnish(walls: &[Panel], low: Vec3, high: Vec3, seed: u32, mesh: &mut W3DMesh, bones: &mut Vec<W3dVertInfStruct>, pieces: &mut Vec<Piece>) {
+    let span = high - low;
+    if span.x.min(span.z) < 14. || span.y < 9. { return; }
+    let storeys = ((span.y - 4.) / STOREY).ceil().clamp(1., 9.);
+    let tall = (span.y / storeys).max(STOREY);
+    let mut cell = 11f32;
+    while (span.x / cell).ceil() * (span.z / cell).ceil() * storeys > ROOMS as f32 * 1.6 { cell *= 1.12; }
+    let (nx, nz) = ((span.x / cell).ceil() as u32, (span.z / cell).ceil() as u32);
+    let step = Vec2::new(span.x / nx as f32, span.z / nz as f32);
+    let mut made = 0;
+    for level in 0..storeys as u32 {
+        for (i, k) in (0..nx).flat_map(|i| (0..nz).map(move |k| (i, k))) {
+            if made >= ROOMS { return; }
+            let base = low.y + level as f32 * tall;
+            let at = Vec3::new(low.x + (i as f32 + 0.5) * step.x, base + tall * 0.45, low.z + (k as f32 + 0.5) * step.y);
+            let Some(above) = sight(walls, at, Vec3::Y) else { continue };
+            // How far this stretch reaches before it meets the outer wall.
+            let ways = [Vec3::NEG_X, Vec3::X, Vec3::NEG_Z, Vec3::Z].map(|w| sight(walls, at, w));
+            let [Some(l), Some(r), Some(b), Some(f)] = ways else { continue };
+            let keep = |wall: f32, half: f32| (wall - WALL - 0.4).min(half);
+            let from = Vec3::new(at.x - keep(l, step.x * 0.5), base, at.z - keep(b, step.y * 0.5));
+            let to = Vec3::new(at.x + keep(r, step.x * 0.5), base, at.z + keep(f, step.y * 0.5));
+            let room = (to - from).xz();
+            if room.min_element() < 3. { continue; }
+            let clear = (above + tall * 0.45 - 1.5).min(tall - 1.2);
+            let r = |lane: u32| noise(seed ^ (i * 73 + k * 179 + level * 977), lane);
+            // Neighbours share their paint, three cells to a flat.
+            let flat = |lane| noise(seed ^ (i / 2 * 31 + k / 2 * 57 + level * 113), lane);
+            let bone = pieces.len() as u16;
+            let ground = level == 0;
+            slab(mesh, bones, bone, from - Vec3::Y * if ground { 0. } else { 1.1 }, to + Vec3::Y * 0.12, 4 + usize::from(flat(1) > 0.6), 3);
+            let paint = 6 + (flat(2) * 2.99) as usize;
+            if clear > 5. {
+                if r(3) < 0.42 && i + 1 < nx { slab(mesh, bones, bone, Vec3::new(to.x - 0.5, base, from.z), Vec3::new(to.x, base + clear, to.z - room.y * 0.3 * f32::from(u8::from(r(4) < 0.5))), paint, paint); }
+                if r(5) < 0.42 && k + 1 < nz { slab(mesh, bones, bone, Vec3::new(from.x + room.x * 0.3 * f32::from(u8::from(r(6) < 0.5)), base, to.z - 0.5), Vec3::new(to.x, base + clear, to.z), paint, paint); }
+                let spot = |w: f32, d: f32, lane| Vec3::new(from.x + 0.6 + (room.x - w - 1.8).max(0.) * r(lane), base + 0.12, from.z + 0.6 + (room.y - d - 1.8).max(0.) * r(lane + 1));
+                let mut put = |p: Vec3, w: f32, h: f32, d: f32, top: usize, side: usize| if w < room.x - 1. && d < room.y - 1. { slab(mesh, bones, bone, p, p + Vec3::new(w, h, d), top, side) };
+                match (r(7) * 5.) as u32 {
+                    0 => { let p = spot(3.4, 6.4, 10); put(p, 3.4, 1.5, 6.4, 9 + (r(8) * 2.99) as usize, 4); put(p + Vec3::new(0., 1.5, 0.), 3.4, 0.6, 1.4, 9, 9); }
+                    1 => { let p = spot(4.4, 3., 10); put(p + Vec3::Y * 2.2, 4.4, 0.35, 3., 4, 4); put(p + Vec3::new(1.7, 0., 1.), 1., 2.2, 1., 4, 4); }
+                    2 => { let p = spot(1.4, 5., 10); put(p, 1.4, clear.min(7.), 5., 4, 4); }
+                    3 => { let p = spot(6., 2.4, 10); let c = 10 + usize::from(r(8) > 0.5); put(p, 6., 1.4, 2.4, c, c); put(p + Vec3::Y * 1.4, 6., 1.6, 0.7, c, c); }
+                    _ => {}
+                }
+            }
+            let half = Vec3::new(room.x * 0.5, tall * 0.2, room.y * 0.5);
+            pieces.push(Piece { at: Vec3::new((from.x + to.x) * 0.5, base + half.y - 1.1, (from.z + to.z) * 0.5), half, solid: false, crumb: false, floor: false, room: true });
+            made += 1;
+        }
+    }
+}
+
 pub(in crate::graphics::render_pipeline) fn colors() -> Vec<u8> { COLORS.concat() }
 
 /// `pose` gives each mesh its place in the standing building.
@@ -247,8 +339,14 @@ pub(super) fn shatter(model: &W3DModel, axis: Mat4, pose: impl Fn(usize) -> Opti
     let seed = crc32fast::hash(model.name.as_bytes());
     let mut size = (span.x * span.y.max(8.) * span.z / 150.).cbrt().clamp(6.5, 30.) * 1.35;
     let mut parts = Vec::new();
+    // Roofs come in slabs of their own, small enough to go where their wall went.
+    let (lids, sides): (Vec<Panel>, Vec<Panel>) = walls.iter().cloned().partition(|p| {
+        let c = &p.corners;
+        (c[1].at - c[0].at).cross(c[2].at - c[0].at).normalize_or_zero().y.abs() > 0.8
+    });
     loop {
-        split(walls.clone(), size, seed, 0, &mut parts);
+        split(sides.clone(), size, seed, 0, &mut parts);
+        if !lids.is_empty() { split(lids.clone(), size * 0.8, seed ^ 3, 0, &mut parts); }
         if parts.len() <= MOST { break; }
         size *= 1.2;
         parts.clear();
@@ -257,7 +355,7 @@ pub(super) fn shatter(model: &W3DModel, axis: Mat4, pose: impl Fn(usize) -> Opti
     let first_tile = parts.len();
     split(slab, size * 1.25, seed ^ 5, 0, &mut parts);
     // Bone 0 never moves. It carries nothing.
-    let mut pieces = vec![Piece { at: Vec3::ZERO, half: Vec3::ONE, solid: false, crumb: false, floor: false }];
+    let mut pieces = vec![Piece { at: Vec3::ZERO, half: Vec3::ONE, solid: false, crumb: false, floor: false, room: false }];
     let mut core = W3DMesh::new("RUIN".into());
     core.vertices_in_render_space = true;
     let mut bones = Vec::new();
@@ -288,10 +386,11 @@ pub(super) fn shatter(model: &W3DModel, axis: Mat4, pose: impl Fn(usize) -> Opti
             }
         }
         let half = ((high - low) * 0.5).max(Vec3::splat(0.4));
-        let piece = Piece { at: (low + high) * 0.5, half, solid: !floor && area > 60. && half.min_element() > 0.9, crumb: false, floor };
+        let piece = Piece { at: (low + high) * 0.5, half, solid: !floor && area > 60. && half.min_element() > 0.9, crumb: false, floor, room: false };
         if piece.solid { lump(&mut core, &mut bones, &piece, bone, seed); }
         pieces.push(piece);
     }
+    furnish(&walls, low, high, seed, &mut core, &mut bones, &mut pieces);
     let solid: Vec<Piece> = pieces.iter().filter(|p| p.solid).copied().collect();
     let r = |i: usize, lane| noise(seed ^ (i as u32).wrapping_mul(0x9E37_79B9), lane);
     for i in 0..if solid.is_empty() { 0 } else { CRUMBS.min(solid.len() * 5) } {
@@ -299,7 +398,7 @@ pub(super) fn shatter(model: &W3DModel, axis: Mat4, pose: impl Fn(usize) -> Opti
         let size = 0.55 + 1.9 * r(i, 1).powi(3);
         let at = from.at + from.half * Vec3::new(r(i, 2) - 0.5, r(i, 3) - 0.5, r(i, 4) - 0.5) * 1.6;
         let half = Vec3::new(size * (0.7 + 0.8 * r(i, 5)), size * (0.5 + 0.4 * r(i, 6)), size * (0.7 + 0.8 * r(i, 7)));
-        let piece = Piece { at, half, solid: false, crumb: true, floor: false };
+        let piece = Piece { at, half, solid: false, crumb: true, floor: false, room: false };
         block(&mut core, &mut bones, &piece, 1., pieces.len() as u16, seed);
         pieces.push(piece);
     }
@@ -319,6 +418,28 @@ mod tests {
 
     fn area(c: &[Corner]) -> f32 {
         (1..c.len() - 1).map(|k| (c[k].at - c[0].at).cross(c[k + 1].at - c[0].at)).sum::<Vec3>().length() * 0.5
+    }
+
+    #[test]
+    fn a_closed_house_gets_storeys_inside_its_walls_and_an_open_shed_none() {
+        let side = |a: Vec3, b: Vec3, c: Vec3, d: Vec3| Panel { mesh: 0, face: 0, corners: [a, b, c, d].map(|at| Corner { at, mix: Vec3::X }).to_vec() };
+        let p = |x: f32, y: f32, z: f32| Vec3::new(x * 40., y * 27., z * 30.);
+        let mut walls = vec![
+            side(p(0., 0., 0.), p(1., 0., 0.), p(1., 1., 0.), p(0., 1., 0.)), side(p(0., 0., 1.), p(1., 0., 1.), p(1., 1., 1.), p(0., 1., 1.)),
+            side(p(0., 0., 0.), p(0., 0., 1.), p(0., 1., 1.), p(0., 1., 0.)), side(p(1., 0., 0.), p(1., 0., 1.), p(1., 1., 1.), p(1., 1., 0.)),
+            side(p(0., 1., 0.), p(1., 1., 0.), p(1., 1., 1.), p(0., 1., 1.)),
+        ];
+        let rooms = |walls: &[Panel]| {
+            let (mut mesh, mut bones, mut pieces) = (W3DMesh::new("t".into()), Vec::new(), Vec::new());
+            furnish(walls, Vec3::ZERO, p(1., 1., 1.), 3, &mut mesh, &mut bones, &mut pieces);
+            assert!(mesh.vertices.iter().all(|v| Vec3::from(v.position).cmpge(Vec3::new(0., -2., 0.)).all() && Vec3::from(v.position).cmple(p(1., 1., 1.)).all()));
+            pieces
+        };
+        let house = rooms(&walls);
+        assert!((16..=ROOMS).contains(&house.len()), "{}", house.len());
+        assert!(house.iter().any(|r| r.at.y > 10.));
+        walls.truncate(1);
+        assert!(rooms(&walls).is_empty());
     }
 
     #[test]

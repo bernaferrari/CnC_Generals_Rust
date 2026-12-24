@@ -129,6 +129,7 @@ impl GameLogic {
         if !self.motion_rules.enhanced() { return Ok(()); }
         let now = self.frame;
         if now.is_multiple_of(8) { self.survey(); }
+        if now % 16 == 5 { self.make_room(); }
         if self.fieldcraft.contacts.is_empty() && self.fieldcraft.men.is_empty() { return Ok(()); }
         self.keep_posts();
         for id in std::mem::take(&mut self.fieldcraft.halt) { self.enter_base_ai_idle_owned(id, effects)?; }
@@ -142,6 +143,38 @@ impl GameLogic {
         }
         self.fieldcraft.roster = roster;
         Ok(())
+    }
+
+    /// Vehicles left standing against each other shuffle apart, one per pair.
+    fn make_room(&mut self) {
+        let parked = |o: &Object| o.is_kind_of(KindOf::Vehicle) && !o.is_kind_of(KindOf::Aircraft) && !o.is_kind_of(KindOf::Immobile)
+            && o.is_alive() && !o.status.destroyed && o.contained_by.is_none() && !o.is_disabled() && o.owner_player_id.is_some()
+            && o.ai_state() == AIState::Idle && !o.status.using_ability && o.movement.velocity.xz().length_squared() < 1.;
+        let mut ids: Vec<_> = self.objects.registered().filter(|(_, o)| parked(o)).map(|(_, o)| o.id).collect();
+        ids.sort_unstable_by_key(|id| id.0);
+        let mut moves = Vec::new();
+        for &id in &ids {
+            let Some(o) = self.objects.get(&id).filter(|o| o.can_move()) else { continue };
+            let (at, radius) = (o.get_position(), o.geometry_info().bounding_circle_radius());
+            let mut push = Vec2::ZERO;
+            for other in self.partition_manager.ids_in_radius(at.x, at.z, 2. * radius + 20.).into_iter().map(ObjectId) {
+                // The one that was there first stays.
+                if other.0 >= id.0 { continue; }
+                let Some(b) = self.objects.get(&other).filter(|b| parked(b)) else { continue };
+                let away = (at - b.get_position()).xz();
+                let room = 0.8 * (radius + b.geometry_info().bounding_circle_radius()) - away.length();
+                if room > 1. { push += away.try_normalize().unwrap_or_else(|| Vec2::from_angle(id.0 as f32 * 2.4)) * (room + 8.); }
+            }
+            if push == Vec2::ZERO { continue; }
+            let grid = &self.pathfinding_system.grid;
+            let surfaces = if o.locomotor_surfaces == 0 { generals_sim::pathfinding::SURFACE_GROUND } else { o.locomotor_surfaces };
+            let to = [0., 0.8, -0.8, 1.6, -1.6].map(|a| at.xz() + Vec2::from_angle(a).rotate(push)).into_iter().find(|p| {
+                let cell = grid.world_to_grid(Vec3::new(p.x, at.y, p.y));
+                grid.is_valid_pos(cell) && grid.cell_passable_for(cell, surfaces, false)
+            });
+            if let Some(to) = to { moves.push((id, Vec3::new(to.x, at.y, to.y))); }
+        }
+        for (id, to) in moves.into_iter().take(ROUTES as usize) { self.unit_command_script_move_to(id, to); }
     }
 
     fn survey(&mut self) {
@@ -268,10 +301,12 @@ impl GameLogic {
             || o.last_command_source == super::host_command_button_hunt::HUNT_CMD_FROM_PLAYER));
         let fear = man.fear(now);
         let engaged = busy && far <= range;
-        let crowded = self.fieldcraft.at(owner, at.xz()) > 2.;
+        let crowded = self.fieldcraft.at(owner, at.xz()) > 1.;
+        // Two in one place: one of them looks for his own.
+        let yields = crowded && noise(id.0 ^ (now / THINKS), 65) < 0.4;
         if let Some(m) = self.fieldcraft.men.get_mut(&id) { m.contact = now; }
         // Shooting from a decent spot is reason enough to stay.
-        if engaged && now < man.next && !(fear > 0.45 && man.cover < 0.2 && now + 60 > man.next) { return Ok(false); }
+        if engaged && !yields && now < man.next && !(fear > 0.45 && man.cover < 0.2 && now + 60 > man.next) { return Ok(false); }
         if engaged && !crowded && man.cover > 0.25 && !marching { return Ok(false); }
         // An open flank is worth a run. Otherwise half of them keep the enemy busy.
         if engaged && !crowded && noise(id.0 ^ (now / THINKS), 64) < 0.5 { return Ok(false); }
@@ -401,6 +436,29 @@ mod tests {
             assert!(post.distance(foe) < 100., "{post}");
             post.xz()
         }).collect()
+    }
+
+    #[test]
+    fn parked_tanks_that_overlap_move_apart_and_then_rest() {
+        let mut logic = GameLogic::new();
+        logic.motion_rules = MotionRules::Enhanced;
+        logic.pathfinding_system.grid = crate::game_logic::PathfindingGrid::new(640., 640., 10.);
+        let mut tank = ThingTemplate::new("RoomTank");
+        tank.add_kind_of(KindOf::Vehicle).add_kind_of(KindOf::Selectable).set_health(400.);
+        logic.templates.insert("RoomTank".into(), tank);
+        let ids: Vec<_> = (0..4).map(|i| logic.create_object("RoomTank", Team::USA, Vec3::new(400. + 3. * i as f32, 0., 400.)).unwrap()).collect();
+        for id in &ids {
+            let tank = logic.objects.get_mut(id).unwrap();
+            tank.owner_player_id = Some(1);
+            tank.movement.max_speed = 30.;
+            tank.set_geometry_shape(crate::game_logic::host_mines::HostGeometryInfo::cylinder(12.));
+            let (id, at) = (id.0, tank.get_position());
+            logic.partition_manager.register_object_at(id, at.x, at.z);
+        }
+        logic.make_room();
+        let sent = ids.iter().filter(|id| logic.objects.get(id).unwrap().ai_state() == AIState::Moving).count();
+        assert!(sent >= 1 && logic.objects.get(&ids[0]).unwrap().ai_state() == AIState::Idle,
+            "{sent} sent, {} across", logic.objects.get(&ids[0]).unwrap().geometry_info().bounding_circle_radius());
     }
 
     #[test]

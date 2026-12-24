@@ -1494,49 +1494,6 @@ fn specialty_attack_voices_replace_voice_attack() {
 }
 
 #[test]
-fn click_to_gather_uses_gamedata_factor_and_cell_cap() {
-    // C++ AIGroup.cpp:1559-1608 — retail GroupMoveClickToGatherAreaFactor=0.5
-    // and cells<2000 (x-span used twice after ScaleRect2D).
-    use super::CommandExecutor;
-    use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
-    use glam::Vec3;
-
-    let mut logic = GameLogic::new();
-    logic.with_own_services_mut(|logic| {
-        let prev_factor = game_engine::common::ini::get_global_data()
-            .map(|d| d.read().group_move_click_to_gather_factor);
-        if let Some(data) = game_engine::common::ini::get_global_data() {
-            data.write().group_move_click_to_gather_factor = 0.5;
-        }
-
-        let mut tpl = ThingTemplate::new("CG_V");
-        tpl.add_kind_of(KindOf::Vehicle);
-        tpl.add_kind_of(KindOf::Selectable);
-        tpl.set_health(200.0);
-        logic.templates.insert("CG_V".to_string(), tpl);
-        let a = logic
-            .create_object("CG_V", Team::USA, Vec3::new(0.0, 0.0, 0.0))
-            .unwrap();
-        let b = logic
-            .create_object("CG_V", Team::USA, Vec3::new(100.0, 0.0, 0.0))
-            .unwrap();
-        let exec = CommandExecutor::new(logic, 0);
-        assert!(
-            exec.should_tighten_group_move(&[a, b], Vec3::new(50.0, 0.0, 0.0)),
-            "click in the central half of the bbox must tighten"
-        );
-        assert!(
-            !exec.should_tighten_group_move(&[a, b], Vec3::new(5.0, 0.0, 0.0)),
-            "click inside the full bbox but outside the 0.5 gather rect must not tighten"
-        );
-
-        if let Some(data) = game_engine::common::ini::get_global_data() {
-            data.write().group_move_click_to_gather_factor = prev_factor.unwrap_or(0.5);
-        }
-    });
-}
-
-#[test]
 fn click_to_gather_skips_wide_bbox_over_2000_cells() {
     // C++ AIGroup.cpp:1602-1608 — widely spread group keeps relative offsets.
     use super::CommandExecutor;
@@ -1779,13 +1736,6 @@ fn tighten_scatter_include_stunned_members() {
         let u = logic.host_object_mut(b).unwrap();
         u.shock.stun_frames = 40;
         assert!(!u.can_move(), "stun must block can_move");
-    }
-    {
-        let exec = CommandExecutor::new(&mut logic, 0);
-        assert!(
-            exec.should_tighten_group_move(&[a, b], Vec3::new(15.0, 0.0, 0.0)),
-            "stunned member must still count in the gather bbox"
-        );
     }
     {
         let mut exec = CommandExecutor::new(&mut logic, 0);

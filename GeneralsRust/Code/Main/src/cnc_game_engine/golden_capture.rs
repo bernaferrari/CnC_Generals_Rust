@@ -256,13 +256,12 @@ impl super::CnCGameEngine {
                             .filter(|o| o.owner_player_id != player && o.is_alive() && o.is_kind_of(crate::game_logic::KindOf::Structure))
                             .map(|o| (o.id, o.get_position().distance_squared(to))).filter(|(_, far)| *far < 1600.)
                             .min_by(|a, b| a.1.total_cmp(&b.1)).map(|(id, _)| id);
+                        let Some(target) = target else {
+                            return crate::command_executor::CommandExecutor::new(world, player.unwrap_or(0))
+                                .execute_attack_move(&group, to, i32::MAX).map(|_| ()).map_err(|error| error.to_string());
+                        };
                         for id in group {
-                            if let Some(target) = target {
-                                world.unit_command_attack_with_effects(id, target, effects).map_err(|error| error.to_string())?;
-                                continue;
-                            }
-                            world.unit_command_attack_move_to_with_effects(id, to, effects)
-                                .map_err(|error| error.to_string())?;
+                            world.unit_command_attack_with_effects(id, target, effects).map_err(|error| error.to_string())?;
                         }
                         return Ok(());
                     }
