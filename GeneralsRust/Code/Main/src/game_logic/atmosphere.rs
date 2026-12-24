@@ -2,7 +2,7 @@
 //! on an empty patch with no damage recipients or active presentation.
 use super::{GameLogic, Object, ObjectId};
 use generals_sim::airflow::{self, WingWake};
-use generals_sim::environment::atmosphere::{AirFootprints, Atmosphere, BREEZE_SPEED, Parcel, breeze};
+use generals_sim::environment::atmosphere::{AirFootprints, Atmosphere, BREEZE_SPEED, Parcel, prevailing};
 use generals_sim::surface_motion::{Coupling, Interaction, Motion, Phase, Pressure};
 use glam::{Vec2, Vec3, Vec3Swizzles};
 
@@ -152,7 +152,7 @@ impl GameLogic {
         self.script_interpreter().map_or(Vec2::ZERO, |i| {
             let f = i.frame();
             let b = &f.breeze_info;
-            breeze(
+            prevailing(
                 frame,
                 b.direction_vec.into(),
                 b.lean,

@@ -15,6 +15,14 @@ pub fn breeze(frame: u32, direction: Vec2, lean: f32, intensity: f32, period: u3
     direction.normalize_or_zero() * (lean + intensity * phase.cos()).sin()
 }
 
+/// The same breeze as moving air. Leaves sway about a rest pose, but air has
+/// to go somewhere: under the swing lies a steady stream that carries smoke,
+/// embers, gas and grass fires one way across the map.
+pub fn prevailing(frame: u32, direction: Vec2, lean: f32, intensity: f32, period: u32) -> Vec2 {
+    direction.normalize_or_zero() * (3. * (lean.abs() + intensity.abs())).min(1.2)
+        + breeze(frame, direction, lean, intensity, period)
+}
+
 /// Excess heat supplies lift. Moisture takes longer to disperse than heat.
 /// Repeated emissions into the same volume share velocity and temperature.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

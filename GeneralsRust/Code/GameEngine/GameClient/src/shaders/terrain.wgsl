@@ -185,7 +185,8 @@ fn meadow_motion_cached(bend: f32, flow: vec3f, gust: f32) -> vec3f {
 // and the raised blades share this phase, so light and motion arrive together.
 fn wind_crest(ground: vec2f) -> f32 {
     let wind = camera.foliage_wind;
-    let axis = select(vec2f(0.86, 0.51), wind.xy, dot(wind.xy, wind.xy) > 0.25);
+    let blows = dot(wind.xy, wind.xy) > 0.25 && (u32(camera.position.w) & 8u) != 0u;
+    let axis = select(vec2f(0.86, 0.51), wind.xy, blows);
     let along = dot(ground, axis);
     let across = dot(ground, vec2f(-axis.y, axis.x));
     let bend = surface_noise(ground * 0.0061) * 2.2;

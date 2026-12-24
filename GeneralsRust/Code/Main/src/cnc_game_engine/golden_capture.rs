@@ -268,6 +268,10 @@ impl super::CnCGameEngine {
                     world.strike_lightning_near(world.get_frame(), glam::Vec2::from(strike.at));
                     return Ok(());
                 }
+                if strike.weapon == "ignite" {
+                    world.landscape.ground.burn(strike.at.into(), 1.2);
+                    return Ok(());
+                }
                 // `sky:rain`, `sky:sandstorm`, `sky:dusk`.
                 if let Some(name) = strike.weapon.strip_prefix("sky:") {
                     world.set_weather_state(name, 1., 0., 0.);

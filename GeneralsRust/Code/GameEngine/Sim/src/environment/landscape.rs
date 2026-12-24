@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 
 mod contact;
 mod reaction;
+mod wildfire;
 pub use contact::{
     ASH_STANDS, Coating, Contact, IGNITION_HEAT, MAX_SINGE, SINGE_HEAT, ash_after, crumble, flash_foliage,
     heat_foliage, thermal_dose,
@@ -76,6 +77,8 @@ pub struct Cell {
     pub surge: f32,
     /// Loose ground on its way downhill.
     pub slide: f32,
+    /// Strength of the flame standing in this cell's grass.
+    pub blaze: f32,
 }
 impl Cell {
     pub fn saturation(self) -> f32 {
@@ -117,7 +120,7 @@ impl Cell {
     pub fn concentration(self) -> f32 {
         self.dissolved / (0.5 + self.water)
     }
-    fn values(self) -> [f32; 34] {
+    fn values(self) -> [f32; 35] {
         [
             self.height,
             self.water,
@@ -153,6 +156,7 @@ impl Cell {
             self.front.y,
             self.surge,
             self.slide,
+            self.blaze,
         ]
     }
     pub fn carries_material(self) -> bool {
@@ -179,6 +183,7 @@ impl Cell {
             + self.sediment
             + self.surge
             + self.slide
+            + self.blaze
             > 0.001
             || self.current.length_squared()
                 + self.impulse.length_squared()
@@ -223,7 +228,7 @@ impl Landscape {
                         .all(|v| (0. ..=1.).contains(v))
                     && [
                         c.ice, c.sediment, c.embers, c.fuel, c.surge, c.smoke, c.pressure,
-                        c.fallout, c.slide,
+                        c.fallout, c.slide, c.blaze,
                     ]
                     .iter()
                     .all(|v| (0. ..=128.).contains(v))
@@ -314,6 +319,8 @@ struct Delta {
     shove: Vec2,
     /// Falling flame from a neighbour whose vapour just went off.
     lick: f32,
+    /// Best flame offered by burning grass next door.
+    reach: f32,
 }
 
 /// Fire bound to a body. Axis points from the fuel's root to its center
@@ -700,6 +707,11 @@ impl Ground {
                         c.water += fracture;
                     }
                     c.heat = (c.heat + power * 0.34).min(3.);
+                    // A big fireball lights the grass around its crater. An
+                    // ordinary shell only scorches it.
+                    if material == Material::Turf {
+                        c.heat = (c.heat + 0.65 * (energy - 0.8).clamp(0., 1.) * (1. - t)).min(3.);
+                    }
                 }
             }
         }
@@ -838,6 +850,16 @@ impl Ground {
                 let charge = (c.charge - n.charge).max(0.) * 0.21 * contact * pass;
                 let breeze = wind + c.wind + c.gust;
                 let up = (breeze.dot(dir) * 0.002 + (nh - h) * 0.005).clamp(-0.014, 0.032);
+                let (reach, kindle) = c.spreads(&n, b, breeze.dot(dir), nh - h);
+                if reach > 0. && pass > 0.2 && (work.changes[j].dirty || work.changes[j].resident || available > 0) {
+                    if !work.changes[j].dirty && !work.changes[j].resident {
+                        available -= 1;
+                    }
+                    work.mark(next, j);
+                    let d = &mut work.changes[j];
+                    d.reach = d.reach.max(reach);
+                    d.heat += kindle * pass;
+                }
                 let heat = (c.heat - n.heat).max(0.) * (0.028 + 0.062 * contact + up) * pass;
                 let flow = (((h - nh) * 0.20 + c.current.dot(dir) * 0.018).max(0.) * pass)
                     .min(c.water * 0.245);
@@ -1057,6 +1079,7 @@ impl Ground {
                 c.stale_air = (c.stale_air + (burn + oil) * 2.).min(1.);
                 c.spent += burn;
             }
+            c.smoulder(a, d.reach, rain);
             if let Some(energy) = c.flash() {
                 let height = c.level(a.bed).height;
                 self.flashes.push(Flash { at: glam::Vec3::new(p.x, height, p.y), energy });
@@ -1070,7 +1093,8 @@ impl Ground {
             c.heat -= steam;
             c.height = c.level(a.bed).height;
             if c.heat > 0.25 || steam > 0.001 {
-                vapor(p, c.height, c.heat, steam);
+                // Green stalks boil off their sap as they burn.
+                vapor(p, c.height, c.heat, steam + 0.07 * c.blaze);
             }
             c.heat *= 1. - (0.036 + wet * 0.07 + rain * 0.055) / a.material.thermal_capacity();
             let gas = (c.gas + d.gas).max(0.);

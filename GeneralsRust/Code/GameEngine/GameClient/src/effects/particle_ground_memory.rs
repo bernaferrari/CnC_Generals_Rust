@@ -130,6 +130,51 @@ pub fn collapse_jets(
     vertices
 }
 
+fn tile(p: Vec2) -> (i32, i32) {
+    let v = (p / generals_sim::environment::landscape::SPAN).floor();
+    (v.x as i32, v.y as i32)
+}
+
+/// A line of flame crossing one cell, from the side that burnt first to the
+/// side that has not. Its tongues stand where the grass is still going.
+fn grass_flames(
+    fire: &mut Vec<ParticleVertex>, p: Vec2, c: &generals_sim::environment::landscape::Cell,
+    burnt: &std::collections::HashMap<(i32, i32), f32>, time: f32,
+) {
+    use generals_sim::environment::landscape::SPAN;
+    const TONGUES: u32 = 9;
+    let (x, z) = tile(p);
+    let ash = |dx: i32, dz: i32| burnt.get(&(x + dx, z + dz)).copied().unwrap_or(0.);
+    let ahead = Vec2::new(ash(-1, 0) - ash(1, 0), ash(0, -1) - ash(0, 1)).normalize_or_zero();
+    let vigor = c.blaze.min(1.).sqrt();
+    for i in 0..TONGUES {
+        let hash = |n: f32| ((x as f32 * 12.9898 + z as f32 * 78.233 + i as f32 * 37.719 + n).sin() * 43758.547).rem_euclid(1.);
+        let place = Vec2::new(
+            ((i % 3) as f32 + hash(1.)) / 3. - 0.5,
+            ((i / 3) as f32 + hash(2.)) / 3. - 0.5,
+        );
+        let turn = 0.5 + 0.42 * place.dot(ahead) + 0.16 * (hash(3.) - 0.5);
+        let here = 1. - ((c.spent - turn) / 0.36).abs();
+        if here <= 0. { continue; }
+        let phase = hash(4.) * std::f32::consts::TAU;
+        let flicker = (time * (8. + 3. * hash(5.)) + phase).sin();
+        let lick = (time * 4.1 + 2. * phase).sin();
+        let height = (7. + 10. * hash(6.)) * vigor * here.sqrt() * (1. + 0.24 * flicker + 0.14 * lick);
+        let at = p + place * SPAN * 1.08;
+        let lean = (c.wind + c.gust + ahead * 5.).clamp_length_max(12.) * (0.022 * height);
+        fire.push(ParticleVertex {
+            position: [at.x + lean.x, at.y + lean.y, c.height + 0.36 * height],
+            size: [(4.4 + 3.6 * hash(7.)) * (0.6 + 0.4 * here), height],
+            color: [2.4, 1.10 + 0.3 * here + 0.16 * flicker, 0.42, 1.],
+            alpha: (here * 1.6).min(1.) * vigor,
+            rotation: 0.16 * lick,
+            uv_rect: [phase * 0.16, 0.4, time * 2.3 + phase, 1.],
+            billboard: 1.,
+            ..Default::default()
+        });
+    }
+}
+
 impl ParticleRenderFrame {
     /// Scale impact dust by the ground it rose from, then let rain settle
     /// dust and shorten smoke. `sample` takes a Z-up point so stacked floors stay distinct.
@@ -186,6 +231,11 @@ impl ParticleRenderFrame {
             floors.push(floor);
             smoke.push(parcel);
         };
+        let burning: std::collections::HashMap<(i32, i32), f32> = if cells.iter().any(|(_, c)| c.blaze > 0.) {
+            cells.iter().filter(|(_, c)| c.spent > 0.02).map(|(p, c)| (tile(*p), c.spent)).collect()
+        } else {
+            Default::default()
+        };
         // Ground effects share the same batches and fog test as floating loads.
         // Their elevation already includes the water column and rubble pile.
         for &(p, c) in cells {
@@ -238,6 +288,9 @@ impl ParticleRenderFrame {
                     f.uv_rect[2] = self.uniforms.time * 1.6;
                     fire.push(f);
                 }
+            }
+            if c.blaze > 0. {
+                grass_flames(&mut fire, p, &c, &burning, self.uniforms.time);
             }
             if c.pressure > 0.16 && c.front.length_squared() > 0.01 {
                 // Follow the actual advancing pressure normal. Water breaks
@@ -347,7 +400,10 @@ impl ParticleRenderFrame {
                 // Soot where something burned, otherwise the ground's own dust.
                 let burned = (3. * c.heat + 4. * c.spent + 2. * c.embers).min(1.);
                 let soil = Vec3::from(c.material.props().albedo) * 0.85;
-                let haze = soil.lerp(Vec3::new(0.22, 0.21, 0.20), burned);
+                // Green stalks give pale smoke, oil and rubber a black one.
+                let grassy = c.material == generals_sim::material::Material::Turf && c.fuel < 0.02;
+                let soot = if grassy { Vec3::new(0.50, 0.49, 0.46) } else { Vec3::new(0.22, 0.21, 0.20) };
+                let haze = soil.lerp(soot, burned);
                 let pigment = (haze * c.smoke + Vec3::new(0.54, 0.72, 0.19) * c.gas) / load;
                 let age = (self.uniforms.time * (0.21 + 0.06 * seed) + seed).rem_euclid(1.);
                 let lift = 6. + 6. * seed + 8. * agitation + 4. * c.heat.min(1.);

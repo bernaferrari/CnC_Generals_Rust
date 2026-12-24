@@ -298,7 +298,7 @@ mod tests {
 #[cfg(feature = "game_client")]
 impl PresentationTerrainMotion {
     pub(crate) fn wind(self) -> glam::Vec2 {
-        self.native().map_or(glam::Vec2::ZERO, |motion| motion.wind())
+        self.native().map_or(glam::Vec2::ZERO, |motion| motion.air())
     }
 }
 

@@ -324,6 +324,9 @@ impl GameLogic {
     }
 
     pub(super) fn advance_landscape(&mut self, frame: u32, rain: f32) -> Option<super::atmosphere::AirScene> {
+        if frame.is_multiple_of(30) {
+            self.landscape.ground.regrow(rain);
+        }
         if !frame.is_multiple_of(3)
             || (self.landscape.transport.patches().is_empty()
                 && !self.landscape.ground.needs_step(rain))

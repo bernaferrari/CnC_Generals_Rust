@@ -614,6 +614,14 @@ impl TerrainVisualMotion {
         )
     }
 
+    /// What the same breeze does to anything loose in the air.
+    pub fn air(self) -> glam::Vec2 {
+        let b = self.breeze;
+        generals_sim::environment::atmosphere::prevailing(
+            self.frame, b.direction_vec, b.lean, b.intensity, b.breeze_period.max(1) as u32,
+        )
+    }
+
     fn foliage_wind(self) -> [f32; 4] {
         // Keep the phase axis stable when the instantaneous wind reverses.
         let axis = self.breeze.direction_vec.normalize_or_zero();

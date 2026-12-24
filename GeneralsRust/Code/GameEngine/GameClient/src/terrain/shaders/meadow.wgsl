@@ -168,7 +168,9 @@ fn grow_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index
     turf *= mix(vec3f(1.), vec3f(0.72, 0.76, 0.74), wet);
     // Bruised stems show their pale undersides.
     turf = mix(turf, turf * vec3f(1.12, 1.08, 0.86) + vec3f(0.03, 0.028, 0.005), 0.8 * trodden);
-    turf = mix(turf, vec3f(0.052, 0.046, 0.042) * (0.7 + 0.6 * random.w), burnt);
+    // Singed to straw first, then to charcoal.
+    turf = mix(turf, vec3f(0.40, 0.29, 0.13) * (0.75 + 0.5 * random.w), smoothstep(0., 0.35, burnt));
+    turf = mix(turf, vec3f(0.052, 0.046, 0.042) * (0.7 + 0.6 * random.w), smoothstep(0.25, 0.8, burnt));
     var glow = vec3f(0.);
     if ground_memory_params.light.w > 0. {
         let taint = ground_taint_at(taint_drift(ground));

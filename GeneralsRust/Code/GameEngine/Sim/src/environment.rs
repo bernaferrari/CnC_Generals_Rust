@@ -708,6 +708,7 @@ impl EnvironmentField {
                 if material != Material::Water {
                     cell.taint = cell.taint.max(w * taint);
                     cell.scorch = cell.scorch.max(w * char);
+                    cell.heat = cell.heat.max(w * c.blaze);
                     cell.wetness = cell.wetness.max(w * film);
                     cell.disturbance = cell.disturbance.max(w * bare);
                 } else {

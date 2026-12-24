@@ -124,7 +124,7 @@ impl SurfaceEffects {
             c.water > 0.12 || c.smoke > 0.10 || c.gas > 0.08 || c.charge > 0.08
                 || c.fallout > 0.10 || c.dissolved > 0.08 || c.rubble > 1.
                 || c.ice > 0.04 || c.fuel > 0.02 || c.sediment > 0.015
-                || c.pressure > 0.16 || c.embers > 0.08
+                || c.pressure > 0.16 || c.embers > 0.08 || c.blaze > 0.
         }));
     }
 }
@@ -336,7 +336,7 @@ impl WorldEnvironment {
     ) {
         self.surface_fx.capture(world, |p, c| {
             if refresh && (c.spent + c.rubble + c.relief.abs() + c.compaction + c.water + c.damp
-                + c.pressure + c.sediment + c.fallout + c.dissolved > 0.02 || c.current.length_squared() > 0.01)
+                + c.pressure + c.sediment + c.fallout + c.dissolved + c.blaze > 0.02 || c.current.length_squared() > 0.01)
                 && (world.isInShellGame() || world.receiving_audio_cell_shroud_clear(
                     player as i32, glam::Vec3::new(p.x, c.height, p.y)))
             {
