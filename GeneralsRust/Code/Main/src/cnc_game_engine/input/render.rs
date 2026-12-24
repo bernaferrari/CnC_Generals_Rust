@@ -87,7 +87,20 @@ impl CnCGameEngine {
         if let Some(frame) = &previous {
             frame.arm_render_memo();
         }
+        // A submitted Metal frame can hold the next drawable for most of
+        // a tick. Let the simulation populate the pose queue during that wait.
+        #[cfg(all(target_os = "macos", feature = "game_client"))]
+        let drawable_wait = self.sim_worker_owns_scene.then(|| {
+            let start = Instant::now();
+            self.ww3d.lock().reserve_window_drawable();
+            start.elapsed()
+        });
         let result = self.render_frozen_frame();
+        #[cfg(all(target_os = "macos", feature = "game_client"))]
+        if let Some(wait) = drawable_wait {
+            self.ww3d.lock().release_window_drawable();
+            self.render_pipeline.include_drawable_wait(wait);
+        }
         if let Some(frame) = &published {
             self.render_pipeline.finish_published_units(frame);
         }
@@ -283,7 +296,7 @@ impl CnCGameEngine {
                 .map(|meta| meta.completed_at);
             let (tick, time) = self.render_pipeline.retained_step(frame.frame.0)
                 .map_or((frame.frame.0, completed), |(tick, time)| (tick, Some(time)));
-            (tick, self.render_limit.published_alpha(tick, time))
+            (tick, self.render_limit.published_alpha(tick, time, Instant::now()))
         } else {
             (0, self.render_limit.alpha())
         };

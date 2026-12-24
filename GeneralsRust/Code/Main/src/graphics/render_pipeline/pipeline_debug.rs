@@ -136,6 +136,15 @@ impl RenderPipeline {
         self.debug_last_forward_ms
     }
 
+    /// Acquisition may precede pose selection on the retained Metal path.
+    #[cfg(all(target_os = "macos", feature = "game_client"))]
+    pub(crate) fn include_drawable_wait(&mut self, wait: std::time::Duration) {
+        let ms = wait.as_secs_f32() * 1000.;
+        self.forward_pass.begin_frame_ms += ms;
+        self.debug_last_forward_ms += ms;
+        self.debug_last_present_ms += ms;
+    }
+
     /// Wall times including surface backpressure. Finish includes encoding,
     /// overlays, queue submission and presentation, not GPU timestamp queries.
     pub fn debug_frame_phases_ms(&self) -> (f32, f32) {

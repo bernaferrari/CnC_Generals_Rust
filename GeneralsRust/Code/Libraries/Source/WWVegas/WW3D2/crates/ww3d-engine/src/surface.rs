@@ -12,6 +12,9 @@ pub(super) enum SurfaceMode {
 /// Swapchain-backed rendering surface.
 #[derive(Debug)]
 pub(super) struct WindowSurfaceState {
+    // Keep the exact acquisition result, even on timeout. Retrying in
+    // begin_render would block twice or bypass the occlusion fallback.
+    pub(super) reserved: Option<Result<wgpu::SurfaceTexture, ww3d_gpu::GpuError>>,
     pub(super) surface: wgpu::Surface<'static>,
     pub(super) config: wgpu::SurfaceConfiguration,
     depth: Option<DepthTarget>,
@@ -78,6 +81,7 @@ impl WindowSurfaceState {
         );
 
         Self {
+            reserved: None,
             surface,
             config: surface_config,
             depth,
@@ -96,6 +100,7 @@ impl WindowSurfaceState {
         };
         let mode = select_present_mode(&self.present_modes, Some(desired));
         if mode != self.config.present_mode {
+            self.reserved = None;
             self.config.present_mode = mode;
             self.surface.configure(device, &self.config);
             info!("WW3D swap interval {interval}: present_mode={mode:?}");
@@ -110,6 +115,7 @@ impl WindowSurfaceState {
             return;
         }
 
+        self.reserved = None;
         self.config.width = width;
         self.config.height = height;
         self.surface.configure(device, &self.config);

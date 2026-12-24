@@ -199,12 +199,19 @@ impl RenderLimit {
     /// Resolve the draw clock against the publication we are actually
     /// painting. Starting the next tick does not rewind this one. A worker
     /// can finish early, late, or take several display intervals to publish.
-    pub(super) fn published_alpha(&mut self, frame: u32, completed: Option<Instant>) -> Option<f32> {
+    /// The sample time comes after drawable acquisition. A worker step can
+    /// finish between the draw deadline and the actual pose selection.
+    pub(super) fn published_alpha(
+        &mut self,
+        frame: u32,
+        completed: Option<Instant>,
+        sampled_at: Instant,
+    ) -> Option<f32> {
         let scheduled = self.alpha()?;
         let (_, tick) = self.cadence?;
-        let mut phase = match (completed, self.last_draw) {
-            (Some(done), Some(draw)) if self.period().is_none_or(|p| p < tick) => {
-                (draw.saturating_duration_since(done).as_secs_f32() / tick.as_secs_f32()).min(1.)
+        let mut phase = match completed {
+            Some(done) if self.period().is_none_or(|p| p < tick) => {
+                (sampled_at.saturating_duration_since(done).as_secs_f32() / tick.as_secs_f32()).min(1.)
             }
             _ => scheduled,
         };
@@ -401,7 +408,7 @@ mod tests {
             let scheduled = limit.alpha().unwrap();
             if scheduled < raw { raw_rewinds += 1; }
             raw = scheduled;
-            let blend = limit.published_alpha(id, Some(completed)).unwrap();
+            let blend = limit.published_alpha(id, Some(completed), now).unwrap();
             let pose = (id - 17) as f32 + blend;
             assert!(pose >= last, "draw {n}: {last} -> {pose}");
             if n < 10 {
@@ -415,7 +422,21 @@ mod tests {
         // World changes may reuse an ID but never the previous phase.
         assert!(limit.begin(now, Some((8, tick))));
         assert!(limit.due(now));
-        assert_eq!(limit.published_alpha(18, Some(now)), Some(0.));
+        assert_eq!(limit.published_alpha(18, Some(now), now), Some(0.));
+    }
+
+    #[test]
+    fn step_completed_during_drawable_wait_uses_its_actual_age() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        limit.rate = 120;
+        let start = Instant::now();
+        let tick = Duration::from_secs_f64(1. / 30.);
+        limit.begin(start, Some((7, tick)));
+        assert!(limit.due(start));
+        let done = start + tick / 4;
+        let phase = limit.published_alpha(5, Some(done), done + tick / 2).unwrap();
+        assert!((phase - 0.5).abs() < 0.001);
+        assert_eq!(limit.last_draw, Some(start));
     }
 
     #[test]
@@ -428,7 +449,7 @@ mod tests {
             let now = start + tick * n / 2;
             limit.begin(now, Some((3, tick)));
             assert!(limit.due(now));
-            let phase = limit.published_alpha(id, None).unwrap();
+            let phase = limit.published_alpha(id, None, now).unwrap();
             assert!((phase - expected).abs() < 0.001, "draw {n}: {phase}");
         }
     }

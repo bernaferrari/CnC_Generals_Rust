@@ -301,6 +301,24 @@ impl Engine {
         }
     }
 
+    /// Wait for the window before sampling a retained scene. No render
+    /// clock, encoder or frame is opened until the normal begin_render call.
+    #[cfg(target_os = "macos")]
+    pub fn reserve_window_drawable(&mut self) {
+        self.wait_for_window_submit();
+        if !self.frame_active && let SurfaceMode::Windowed(window) = &mut self.surface {
+            window.reserved.get_or_insert_with(|| ww3d_gpu::acquire_surface_texture(&window.surface));
+        }
+    }
+
+    /// Abandon an unused reservation if frame preparation exited early.
+    #[cfg(target_os = "macos")]
+    pub fn release_window_drawable(&mut self) {
+        if let SurfaceMode::Windowed(window) = &mut self.surface {
+            window.reserved = None;
+        }
+    }
+
     /// Shared frame-submit bookkeeping (explicit ownership; no process bridge).
     pub fn frame_submit_state(&self) -> FrameSubmitHandle {
         Arc::clone(&self.frame_submit)
@@ -380,7 +398,9 @@ impl Engine {
 
         match &mut self.surface {
             SurfaceMode::Windowed(surface_state) => {
-                match ww3d_gpu::acquire_surface_texture(&surface_state.surface) {
+                let drawable = surface_state.reserved.take()
+                    .unwrap_or_else(|| ww3d_gpu::acquire_surface_texture(&surface_state.surface));
+                match drawable {
                     Ok(frame) => {
                         let view = Arc::new(
                             frame
