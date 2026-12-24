@@ -1238,7 +1238,7 @@ impl TerrainVisualImpl {
         mut marks: Vec<crate::terrain::scorch_mesh::ImpactFootprint>,
     ) {
         let mut old = std::mem::take(&mut self.imprints);
-        if !self.surface_detail_enabled() || marks.is_empty() { return; }
+        if marks.is_empty() { return; }
         let (Some(mesh), Some([bake, _]), Some(layout), Some(camera), Some(source),
              Some(sampler), Some(queue)) = (
             self.scorch_meshes.first(), &self.imprint_pipelines, &self.road_texture_bind_group_layout,
@@ -1635,7 +1635,7 @@ impl TerrainVisualImpl {
         {
             pass.set_bind_group(0, camera_bg, &[]);
             let (fallback, authored) = match &self.placement_road_pipelines {
-                Some([fallback, authored]) if self.build_grid[2] > 0.0 || self.surface_detail_flags != 0 => (fallback, authored),
+                Some([fallback, authored]) => (fallback, authored),
                 _ => (road_pipeline, self.terrain_alpha_pipeline.as_ref().unwrap_or(road_pipeline)),
             };
             let mut current_pipeline: Option<&wgpu::RenderPipeline> = None;
@@ -1648,9 +1648,7 @@ impl TerrainVisualImpl {
                 .map(|mesh| (&mesh.draw, false))
                 .chain(self.bridge_meshes.iter().map(|mesh| (mesh, true)))
             {
-                if bound_deck != Some(deck)
-                    && (self.build_grid[2] > 0.0 || self.surface_detail_flags != 0)
-                {
+                if bound_deck != Some(deck) {
                     let memory = if deck {
                         self.ground_memory_gpu.neutral.as_ref()
                     } else {
@@ -1704,7 +1702,7 @@ impl TerrainVisualImpl {
                         start = end;
                     }
                 };
-                if self.surface_detail_enabled() && let Some([_, lit]) = &self.imprint_pipelines {
+                if let Some([_, lit]) = &self.imprint_pipelines {
                     for imprint in &self.imprints {
                         draw(pipeline, scorch_bg, imprint.mark.indices.start);
                         draw(lit, &imprint.material, imprint.mark.indices.end);

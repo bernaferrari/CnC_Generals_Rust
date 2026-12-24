@@ -14,7 +14,7 @@ fn rotor_dust_tracks_clearance_material_shoreline_and_paused_time() {
         wakes[0] = [0., altitude, 0., 40.];
         wakes[1] = [0., 13., 0., -16.];
         let mut map = crate::terrain::terrain_visual::TerrainVisualImpl::new();
-        map.set_surface_detail(true, false);
+        map.hold_still(false);
         for frame in [tick - 12, tick - 6, tick] {
             map.admit_surface_wakes(wakes.map(|w| [w, w]), frame);
         }
@@ -48,7 +48,7 @@ fn rotor_dust_tracks_clearance_material_shoreline_and_paused_time() {
 fn rotor_disc_straddling_water_and_sand_keeps_the_same_budget() {
     use crate::terrain::{scorch_mesh::ImpactSurface::Sand, terrain_visual::TerrainVisualImpl};
     let mut map = TerrainVisualImpl::new();
-    map.set_surface_detail(true, false);
+    map.hold_still(false);
     let rotor = [0., 25., 0., 40.];
     for tick in [48, 54, 60] {
         map.admit_surface_wakes([[rotor, rotor]], tick);
@@ -80,7 +80,7 @@ fn rotor_disc_straddling_water_and_sand_keeps_the_same_budget() {
 fn rotor_dust_loses_momentum_at_a_bank_instead_of_crossing_or_climbing_it() {
     use crate::terrain::{scorch_mesh::ImpactSurface::Sand, terrain_visual::TerrainVisualImpl};
     let mut map = TerrainVisualImpl::new();
-    map.set_surface_detail(true, false);
+    map.hold_still(false);
     let rotor = [0., 25., 0., 40.];
     map.admit_surface_wakes([[rotor, rotor]], 60);
     map.admit_surface_wakes([[rotor, rotor]], 72);
@@ -233,7 +233,7 @@ fn a_rotor_over_a_burning_hull_bends_smoke_and_flame_then_settles() {
         FieldShader::Flame { motion: 1., density: 1. },
     );
     let mut map = TerrainVisualImpl::new();
-    map.set_surface_detail(true, false);
+    map.hold_still(false);
     let rotor = [10., 30., 20., 30.];
     map.admit_surface_wakes([[rotor, rotor]], 6);
     let wind = glam::Vec2::ZERO;

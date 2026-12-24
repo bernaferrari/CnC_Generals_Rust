@@ -1,40 +1,5 @@
-// Enhanced shallow-water optics shared by the sea, standing-water and
-// trapezoid passes. Every caller sits behind the surface-detail bit
-// (camera mode 4); Classic never reaches these functions. `depth` is the
-// water column above the bed. A negative column marks an unsampled plane.
-
-// Depth colour: a sunlit sandy bed lifts the first few units towards a pale
-// turquoise, then the column deepens to blue-green as red and green are
-// absorbed. Scale the lift by the baked water light so night stays dark.
-fn water_depth_colour(rgb: vec3f, tint: vec3f, depth: f32, night: bool) -> vec3f {
-    if (depth < 0.0) { return rgb; }
-    let day = select(1.0, 0.25, night);
-    if painted_ground() {
-        // Painted: one clean ramp from pale turquoise over the bed to deep
-        // teal. Waves keep their light as a gain on that ramp, not as grime.
-        let ramp = mix(vec3f(0.40, 0.77, 0.70), vec3f(0.06, 0.31, 0.44), 1.0 - exp(-0.13 * depth));
-        let luma = vec3f(0.25, 0.60, 0.15);
-        let gain = clamp(dot(rgb, luma) / max(dot(tint, luma), 0.05), 0.0, 1.6);
-        return mix(rgb, tint * ramp * day * (0.72 + 0.75 * gain), 0.78);
-    }
-    let shoal = 1.0 - smoothstep(0.0, 5.5, depth);
-    let lifted = mix(rgb, tint * vec3f(0.55, 0.86, 0.80) * day + rgb * 0.45, 0.32 * shoal * shoal);
-    let absorbed = exp(-max(depth - 4.0, 0.0) * vec3f(0.050, 0.020, 0.012));
-    let deep = smoothstep(6.0, 26.0, depth);
-    return mix(lifted, lifted * mix(vec3f(1.0), absorbed, 0.85), deep);
-}
-
-// Clear shallows: the column, not the painted coverage, decides how much of
-// the bed shows through. Never thins the dry boundary or deep water.
-fn water_depth_clarity(opacity: f32, depth: f32) -> f32 {
-    if (depth < 0.0) { return opacity; }
-    let clear = 1.0 - smoothstep(0.4, 4.5, depth);
-    if painted_ground() {
-        // Close over the bed, so turf painted under a lake never shows.
-        return max(opacity * (1.0 - 0.38 * clear), 0.97 * smoothstep(0.8, 6.5, depth));
-    }
-    return opacity * (1.0 - 0.38 * clear * smoothstep(0.0, 0.4, depth));
-}
+// Shallow-water optics shared by the sea, standing-water and trapezoid
+// passes. `depth` is the water column above the bed. A negative column marks an unsampled plane.
 
 // Shoreline foam band where the column runs out. The swell breathes the
 // run-up in and out; wakes, rotor wash and churned water widen it.

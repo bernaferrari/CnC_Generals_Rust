@@ -55,7 +55,7 @@ fn measure_meadow(comparison: Comparison) {
         HeightMap::new(64, 64, 0., 10.),
         0.7,
     );
-    visual.set_surface_detail(true, false);
+    visual.hold_still(false);
     let camera = Mat4::from_cols_array_2d(&[
         [1. / 240., 0., 0., 0.],
         [0., 0.005, -0.002, 0.],

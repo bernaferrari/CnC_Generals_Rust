@@ -54,48 +54,46 @@ fn vs_main(vertex: TreeVertex) -> VertexOutput {
     var leaf_light = 1.0;
     var flash = vec3f(0.);
     let mode = u32(camera.position.w);
-    if ((mode & 4u) != 0u) {
-        let crown = smoothstep(1.2, 10.0, height_above_base);
-        // Follow the script breeze. A stationary tree never invents wind.
-        if ((mode & 8u) != 0u) {
-            let phase = foliage_phase(vertex.position.xz);
-            let gust = foliage_gust(phase, crown);
-            let flutter = sin(5.7 * camera.time + phase * 3.0 + height_above_base * 0.72);
-            let limb = vec3f(-wave.z, 0.0, wave.x);
-            position += crown * height_above_base * (wave * (0.19 * gust) + limb * (0.08 * flutter));
-            leaf_light += (1. - vertex.fall.x) * 0.05 * crown * flutter * saturate(length(wave) * 12.0);
-        }
-        if (crown > 0.0) {
-            var bend = vec2f(0.0);
-            var mask = surface_mask(vertex.position);
-            while (mask != 0u) {
-                let i = countTrailingZeros(mask);
-                mask &= mask - 1u;
-                let pulse = camera.pulses.lights[i].center_inv_range.xzyw;
-                let delta = (vertex.position - pulse.xyz) * pulse.w;
-                let rgb = camera.pulses.lights[i].rgb.rgb;
-                let falloff = saturate(1. - dot(delta, delta));
-                flash += max(rgb, vec3f(0.)) * (falloff * falloff * crown);
-                bend += delta.xz * saturate(1.0 - length(delta)) * saturate(max(rgb.r, rgb.g)) * 0.24;
-            }
-            if ((mode & 8u) != 0u) {
-                // Canopies recover faster than water. The pressure peak
-                // pushes leaves down even directly under the rotor axis.
-                let flow = surface_flow(vertex.position, vertex.position, 0.38);
-                let response = flow / (1.0 + 0.55 * flow.z);
-                bend += response.xy * 0.115;
-                let flex = crown * height_above_base;
-                position.y -= flex * 0.052 * response.z;
-                position += vec3f(bend.x, 0.0, bend.y) * flex;
-            }
-        }
-        // Optical depth increases below the outer tips. Keep the same
-        // branch coordinates while the crown rotates into ground contact.
-        let exposure = smoothstep(0.10, 0.94, vertex.fall.y);
-        let standing = mix(0.77, 1.12, exposure);
-        let grounded = mix(0.67, 1.02, smoothstep(0., 2.8, height_above_base));
-        leaf_light *= mix(standing, grounded, vertex.fall.x);
+    let crown = smoothstep(1.2, 10.0, height_above_base);
+    // Follow the script breeze. A stationary tree never invents wind.
+    if ((mode & 8u) != 0u) {
+        let phase = foliage_phase(vertex.position.xz);
+        let gust = foliage_gust(phase, crown);
+        let flutter = sin(5.7 * camera.time + phase * 3.0 + height_above_base * 0.72);
+        let limb = vec3f(-wave.z, 0.0, wave.x);
+        position += crown * height_above_base * (wave * (0.19 * gust) + limb * (0.08 * flutter));
+        leaf_light += (1. - vertex.fall.x) * 0.05 * crown * flutter * saturate(length(wave) * 12.0);
     }
+    if (crown > 0.0) {
+        var bend = vec2f(0.0);
+        var mask = surface_mask(vertex.position);
+        while (mask != 0u) {
+            let i = countTrailingZeros(mask);
+            mask &= mask - 1u;
+            let pulse = camera.pulses.lights[i].center_inv_range.xzyw;
+            let delta = (vertex.position - pulse.xyz) * pulse.w;
+            let rgb = camera.pulses.lights[i].rgb.rgb;
+            let falloff = saturate(1. - dot(delta, delta));
+            flash += max(rgb, vec3f(0.)) * (falloff * falloff * crown);
+            bend += delta.xz * saturate(1.0 - length(delta)) * saturate(max(rgb.r, rgb.g)) * 0.24;
+        }
+        if ((mode & 8u) != 0u) {
+            // Canopies recover faster than water. The pressure peak
+            // pushes leaves down even directly under the rotor axis.
+            let flow = surface_flow(vertex.position, vertex.position, 0.38);
+            let response = flow / (1.0 + 0.55 * flow.z);
+            bend += response.xy * 0.115;
+            let flex = crown * height_above_base;
+            position.y -= flex * 0.052 * response.z;
+            position += vec3f(bend.x, 0.0, bend.y) * flex;
+        }
+    }
+    // Optical depth increases below the outer tips. Keep the same
+    // branch coordinates while the crown rotates into ground contact.
+    let exposure = smoothstep(0.10, 0.94, vertex.fall.y);
+    let standing = mix(0.77, 1.12, exposure);
+    let grounded = mix(0.67, 1.02, smoothstep(0., 2.8, height_above_base));
+    leaf_light *= mix(standing, grounded, vertex.fall.x);
     // Grounded branches stop moving with the breeze but still receive light.
     out.fall = vertex.fall;
     out.scorch = vertex.scorch;
@@ -122,16 +120,14 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         discard;
     }
     var albedo = tex.rgb;
-    if ((u32(camera.position.w) & 4u) != 0u) {
-        // Thin, backlit leaf edges transmit more gold than the cool,
-        // occluded interior. Leave snow, bare branches and bark neutral.
-        let green = smoothstep(0.008, 0.105, tex.g - max(tex.r, tex.b));
-        let leaf = green * smoothstep(0.12, 0.38, in.fall.y);
-        let fringe = 1. - smoothstep(0.38, 0.92, tex.a);
-        let sun = saturate(in.fall.y * 0.72 + fringe * 0.46);
-        let tint = mix(vec3f(0.81, 0.94, 1.09), vec3f(1.17, 1.08, 0.91), sun);
-        albedo *= mix(vec3f(1.), tint, leaf);
-    }
+    // Thin, backlit leaf edges transmit more gold than the cool,
+    // occluded interior. Leave snow, bare branches and bark neutral.
+    let green = smoothstep(0.008, 0.105, tex.g - max(tex.r, tex.b));
+    let leaf = green * smoothstep(0.12, 0.38, in.fall.y);
+    let fringe = 1. - smoothstep(0.38, 0.92, tex.a);
+    let sun = saturate(in.fall.y * 0.72 + fringe * 0.46);
+    let tint = mix(vec3f(0.81, 0.94, 1.09), vec3f(1.17, 1.08, 0.91), sun);
+    albedo *= mix(vec3f(1.), tint, leaf);
     if (in.fall.x > 0.) {
         // Anchor the fracture and bark to the mesh, so they follow the log
         // through a bounce. Keep the atlas alpha and snowy branch tips.

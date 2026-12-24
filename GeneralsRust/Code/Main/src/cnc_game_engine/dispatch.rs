@@ -1459,14 +1459,6 @@ impl CnCGameEngine {
             surface_step_ns: self.sim_worker.as_ref().map_or(0, |w| w.surface_elapsed.as_nanos()),
             skipped_surface_steps: self.sim_worker.as_ref().map_or(0, |w| w.skipped_surface_steps),
             worker_stages_ms: worker_sample.map_or((0., 0.), |sample| (sample.logic_ms, sample.pose_ms)),
-            #[cfg(feature = "game_client")]
-            terrain_preset: self.render_pipeline.native_terrain().map(|terrain| {
-                if terrain.painted_surfaces() { 3 }
-                else if terrain.ultra_surfaces() { 2 }
-                else { u8::from(terrain.surface_detail_enabled()) }
-            }),
-            #[cfg(not(feature = "game_client"))]
-            terrain_preset: None,
             surface_identity: self.sim_worker.as_ref().and_then(|worker| worker.last_surface_step),
             worker_sample,
             surface_world_steps: self.sim_worker.as_ref().map_or(0, |worker| worker.surface_steps),

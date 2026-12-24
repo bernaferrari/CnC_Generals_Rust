@@ -51,7 +51,6 @@ impl TerrainVisualImpl {
         ground: Option<&generals_sim::environment::EnvironmentField>,
         mut read_asset: impl FnMut(&str) -> Option<Vec<u8>>,
     ) {
-        let enhanced = self.surface_detail_enabled();
         let draws = &mut self.tank_track_draws;
         draws.bands.clear();
         let Some(map) = self.height_map.as_ref() else { return };
@@ -114,35 +113,31 @@ impl TerrainVisualImpl {
                 continue;
             };
             let base_vertex = draws.vertices.len() as i32;
-            if enhanced {
-                track.append_imprints(config, diffuse, &mut draws.vertices, |edge, alpha| {
-                    use crate::terrain::{scorch_mesh::ImpactSurface, terrain_tracks::TerrainTrackLayer};
-                    if alpha <= 0. { return (0., 1.); }
-                    let p = (edge.endpoint_pos[0] + edge.endpoint_pos[1]) * 0.5;
-                    let surface = match edge.layer {
-                        TerrainTrackLayer::Ground => self.road_impact_surfaces.at(p.x, p.y)
-                            .unwrap_or_else(|| surface_at(map, &self.source_surfaces, p.x, p.y)),
-                        TerrainTrackLayer::Other => ImpactSurface::Stone,
-                    };
-                    let (dry, softness) = match surface {
-                        ImpactSurface::Stone | ImpactSurface::Concrete => (0.42 * alpha * alpha, 0.),
-                        ImpactSurface::Turf => (0.68 * alpha, 0.35),
-                        ImpactSurface::Soil => (alpha, 0.7),
-                        ImpactSurface::Sand => (alpha * (1. + 0.38 * (1. - alpha)), 0.9),
-                        ImpactSurface::Snow => (alpha * (2. - alpha), 1.),
-                    };
-                    // Damp impressions keep contrast while the authored edge
-                    // fades. Never change its lifetime or restart transparency.
-                    // A road or bridge can cover wet sand. Its hard surface
-                    // must not inherit the buried material's track depth.
-                    let opacity = ground.filter(|_| softness > 0.).map_or(dry, |field| {
-                        field.sample(glam::Vec2::new(p.x, p.y)).track_opacity(dry)
-                    });
-                    crate::terrain::terrain_tracks::weighted_imprint(opacity, edge.weight, softness)
+            track.append_imprints(config, diffuse, &mut draws.vertices, |edge, alpha| {
+                use crate::terrain::{scorch_mesh::ImpactSurface, terrain_tracks::TerrainTrackLayer};
+                if alpha <= 0. { return (0., 1.); }
+                let p = (edge.endpoint_pos[0] + edge.endpoint_pos[1]) * 0.5;
+                let surface = match edge.layer {
+                    TerrainTrackLayer::Ground => self.road_impact_surfaces.at(p.x, p.y)
+                        .unwrap_or_else(|| surface_at(map, &self.source_surfaces, p.x, p.y)),
+                    TerrainTrackLayer::Other => ImpactSurface::Stone,
+                };
+                let (dry, softness) = match surface {
+                    ImpactSurface::Stone | ImpactSurface::Concrete => (0.42 * alpha * alpha, 0.),
+                    ImpactSurface::Turf => (0.68 * alpha, 0.35),
+                    ImpactSurface::Soil => (alpha, 0.7),
+                    ImpactSurface::Sand => (alpha * (1. + 0.38 * (1. - alpha)), 0.9),
+                    ImpactSurface::Snow => (alpha * (2. - alpha), 1.),
+                };
+                // Damp impressions keep contrast while the authored edge
+                // fades. Never change its lifetime or restart transparency.
+                // A road or bridge can cover wet sand. Its hard surface
+                // must not inherit the buried material's track depth.
+                let opacity = ground.filter(|_| softness > 0.).map_or(dry, |field| {
+                    field.sample(glam::Vec2::new(p.x, p.y)).track_opacity(dry)
                 });
-            } else {
-                track.append_draw_vertices(config, diffuse, &mut draws.vertices);
-            }
+                crate::terrain::terrain_tracks::weighted_imprint(opacity, edge.weight, softness)
+            });
             draws.bands.push(TankTrackBand {
                 base_vertex,
                 index_count: (track.active_edge_count() as u32 - 1) * 6,

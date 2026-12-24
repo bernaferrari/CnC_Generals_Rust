@@ -322,8 +322,6 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                 start = now
                 deadline = start + seconds + 5
             if first and (not last or status["windowed_presented_frames"] != last["windowed_presented_frames"]):
-                if status.get("terrain_preset") != first.get("terrain_preset"):
-                    raise RuntimeError("Terrain preset changed during sampling")
                 if status["render_size"] != first["render_size"] or (last and tick < int(last["logic_frame"])):
                     raise RuntimeError("Resolution or simulation clock changed during sampling")
                 # An occluded host still produces GPU frames but does not present
@@ -472,7 +470,6 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     surface_steps = delta("surface_world_steps")
     result = {
         "render_size": first["render_size"],
-        "terrain_preset": int(first["terrain_preset"]) if "terrain_preset" in first else None,
         "seconds": elapsed,
         "ticks": [int(s["logic_frame"]) for s in (first, last)],
         "fps": rate("windowed_surface_presents"),
@@ -933,7 +930,7 @@ def game_session(args, *, reuse=False, trace=False):
         directory = Path(temp)
         user = directory / "user"
         user.mkdir()
-        (user / "Options.ini").write_text(f"SurfaceDetail = {args.surface}\nParticleEffects = {args.particles}\n")
+        (user / "Options.ini").write_text(f"ParticleEffects = {args.particles}\n")
         (user / "RenderLimit.txt").write_text(str(args.limit))
         control = directory / "control.txt"
         control.touch()
@@ -1117,7 +1114,7 @@ def measure_match(args, process, directory, timing_log, log, sequence):
         capture(process, directory, args.capture)
         report["capture"] = str(args.capture)
     return dict(report, requested_limit=args.limit, vsync_requested=not args.no_vsync,
-                surface=args.surface, particles=args.particles)
+                particles=args.particles)
 
 
 def compare_builds(args):
@@ -1230,7 +1227,6 @@ def parse_args(argv=None):
     parser.add_argument("--warmup", type=int, help="first eligible game tick (24 for extreme, 300 otherwise)")
     parser.add_argument("--settle-ticks", type=int, default=0,
                         help="wait this many ticks after fixture admission before timing")
-    parser.add_argument("--surface", type=int, choices=[0, 1, 2, 3], default=3)
     parser.add_argument("--particles", type=int, choices=[0, 1, 2], default=2)
     maps = parser.add_mutually_exclusive_group()
     maps.add_argument("--lone-eagle", dest="scene", action="store_const", const="Lone Eagle")

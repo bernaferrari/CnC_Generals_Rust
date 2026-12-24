@@ -42,40 +42,26 @@ fn vs_main(vertex: WaterVertex) -> VertexOutput {
     return out;
 }
 
-// C++ flat/trapezoid water pixel shader (setupFlatWaterShader /
-// m_trapezoidWaterPixelShader, W3DWater.cpp): color = vertex diffuse * texture
-// RGB (plus sparkle*noise in the trapezoid shader, handled by water_river.wgsl);
-// alpha = vertex diffuse alpha * texture alpha. No fresnel, no alpha floor —
-// WaterTransparency opacity comes from the ini waterDiffuse alpha byte.
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    // C++ trapezoid pixel shader `mul r0, v0, t0`: vertex diffuse modulates
-    // the sampled water texture in rgb AND alpha. No shader-side fallback
-    // colour — a missing texture is a host binding decision, never a palette.
     let flags = i32(camera.position.w);
-    if ((flags & 4) != 0) {
-        let t = select(0.0, camera.time, (flags & 8) != 0);
-        let sea = water_swell(in.world_position.xz, t);
-        let col = flash_column(in.world_position, in.depth);
-        let flow = water_flow(in.world_position, col.x, sea);
-        // Ripples run out from water churned by blasts, rotors and hulls.
-        let p = in.world_position.xz;
-        let churn = water_churn(p);
-        let rings = vec2f(sin(dot(p, vec2f(0.37, 0.29)) - camera.time * 4.7),
-                          sin(dot(p, vec2f(-0.23, 0.44)) - camera.time * 3.9));
-        let swell = vec3f(sea.xy - 0.047 * flow.xy + 0.03 * churn * rings, sea.z);
-        var surface = wind_sea(p, t, swell, flow);
-        surface.slope += 0.6 * churn * rings;
-        // Shade the bed column the wave-bent view ray actually reaches.
-        let bent = water_refracted_depth(col.x, in.world_position, surface.slope);
-        let water = living_water(WaterPoint(in.world_position, in.color, col.x, bent,
-            water_bank(in.world_position, col.x), saturate(churn + 0.6 * flow.z), t), surface);
-        return vec4f(flash_water(water.rgb, col), water.a * col.z);
-    }
-    let tex = textureSample(water_texture, water_sampler, in.tex_coords);
-    let rgb = in.color * tex.rgb;
-    let alpha = clamp(tex.a * in.alpha, 0.0, 1.0);
-    return vec4<f32>(rgb, alpha);
+    let t = select(0.0, camera.time, (flags & 8) != 0);
+    let sea = water_swell(in.world_position.xz, t);
+    let col = flash_column(in.world_position, in.depth);
+    let flow = water_flow(in.world_position, col.x, sea);
+    // Ripples run out from water churned by blasts, rotors and hulls.
+    let p = in.world_position.xz;
+    let churn = water_churn(p);
+    let rings = vec2f(sin(dot(p, vec2f(0.37, 0.29)) - camera.time * 4.7),
+                      sin(dot(p, vec2f(-0.23, 0.44)) - camera.time * 3.9));
+    let swell = vec3f(sea.xy - 0.047 * flow.xy + 0.03 * churn * rings, sea.z);
+    var surface = wind_sea(p, t, swell, flow);
+    surface.slope += 0.6 * churn * rings;
+    // Shade the bed column the wave-bent view ray actually reaches.
+    let bent = water_refracted_depth(col.x, in.world_position, surface.slope);
+    let water = living_water(WaterPoint(in.world_position, in.color, col.x, bent,
+        water_bank(in.world_position, col.x), saturate(churn + 0.6 * flow.z), t), surface);
+    return vec4f(flash_water(water.rgb, col), water.a * col.z);
 }
 
 // C++ BaseHeightMap.cpp:2456 (`renderShoreLines`): writes ONLY to destination
@@ -91,20 +77,18 @@ fn fs_shoreline_alpha(in: VertexOutput) -> @location(0) vec4<f32> {
 fn wake_color(in: VertexOutput) -> vec4f {
     let tex = textureSample(water_texture, water_sampler, in.tex_coords);
     var coverage = tex.a;
-    if ((i32(camera.position.w) & 4) != 0) {
-        let t = select(0.0, camera.time, (i32(camera.position.w) & 8) != 0);
-        let swell = water_swell(in.world_position.xz * 3.1, t);
-        let p = in.world_position.xz;
-        let drift = p + 4.0 * swell.xy - t * vec2f(0.73, 0.39);
-        let gaps = sea_facets(p * 0.043 + swell.yx * 0.42);
-        let cells = sea_facets(drift * 0.31 + gaps * 0.62);
-        let fine = sea_facets(drift * 1.18 + cells * 0.54);
-        let resolve = 1.0 - smoothstep(0.32, 1.16, length(fwidth(drift)));
-        let lace = cells.x + 0.57 * fine.y * resolve;
-        let wash = smoothstep(-0.62, 0.55, gaps.x + 0.4 * cells.y);
-        coverage -= 0.64 * (1.0 - wash) * coverage * (1.0 - coverage);
-        coverage += 1.25 * lace * coverage * (1.0 - coverage);
-    }
+    let t = select(0.0, camera.time, (i32(camera.position.w) & 8) != 0);
+    let swell = water_swell(in.world_position.xz * 3.1, t);
+    let p = in.world_position.xz;
+    let drift = p + 4.0 * swell.xy - t * vec2f(0.73, 0.39);
+    let gaps = sea_facets(p * 0.043 + swell.yx * 0.42);
+    let cells = sea_facets(drift * 0.31 + gaps * 0.62);
+    let fine = sea_facets(drift * 1.18 + cells * 0.54);
+    let resolve = 1.0 - smoothstep(0.32, 1.16, length(fwidth(drift)));
+    let lace = cells.x + 0.57 * fine.y * resolve;
+    let wash = smoothstep(-0.62, 0.55, gaps.x + 0.4 * cells.y);
+    coverage -= 0.64 * (1.0 - wash) * coverage * (1.0 - coverage);
+    coverage += 1.25 * lace * coverage * (1.0 - coverage);
     return vec4<f32>(in.color * tex.rgb, clamp(coverage * in.alpha, 0.0, 1.0));
 }
 

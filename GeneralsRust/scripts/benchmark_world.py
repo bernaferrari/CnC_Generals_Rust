@@ -34,7 +34,6 @@ SCENES = [*CROWDS, "stationary", "camera"]
 def scene_args(name, options):
     args = ["--binary", str(options.binary), "--hud-backend", "gpui", "--limit", "120",
             "--seconds", "240", "--require-worker", "--no-vsync"]
-    args += ["--surface", str(vars(options).get("surface", 3))]
     if name in CROWDS:
         args += CROWDS[name] + ["--settle-ticks", "6", "--end-tick", "180",
                                 "--repeats", str(options.repeats), "--verify-digest"]
@@ -128,8 +127,6 @@ def surface_failures(report, *, expected_ticks=None):
         steps = end - start
         if expected_ticks and (start, end) != expected_ticks:
             yield f"run {index} measured {start}..{end}, expected {expected_ticks[0]}..{expected_ticks[1]}"
-        if "surface" in run and run.get("terrain_preset") != run["surface"]:
-            yield f"run {index} rendered preset {run.get('terrain_preset')}, requested {run['surface']}"
         if run.get("render_size") != "3840x2160":
             yield f"run {index} did not render at 3840x2160"
         if run.get("crowd"):
@@ -177,8 +174,6 @@ def main():
                         help="Reject missing draws, wrong intervals and incomplete checkpoints at any rate")
     parser.add_argument("--max-rss-growth-mib", type=float,
                         help="Maximum resident memory increase within each soak after asset warmup")
-    parser.add_argument("--surface", type=int, choices=range(4), default=3,
-                        help="0 Original, 1 Enhanced, 2 Ultra, 3 Wild (default)")
     parser.add_argument("--soak-minutes", type=int, help="Extend each chosen crowd match and sample process memory every 5s")
     parser.add_argument("--cold-start", action="store_true", help="Restart per scene and repeat for isolation checks")
     parser.add_argument("--verify-against", type=Path, metavar="JSONL",

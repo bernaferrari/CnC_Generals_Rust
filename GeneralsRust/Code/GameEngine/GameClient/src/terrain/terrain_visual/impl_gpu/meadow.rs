@@ -100,7 +100,7 @@ impl TerrainVisualImpl {
             .terrain_uniforms_uploaded
             .as_ref()
             .map(|u| Mat4::from_cols_array_2d(&u.view_proj));
-        let detail = self.meadow_pipeline.is_some() && self.surface_detail_enabled();
+        let detail = self.meadow_pipeline.is_some();
         let mut meadow = Vec::new();
         visible.retain(|id| {
             let Some(mesh) = self.chunk_meshes.get(id) else { return false };

@@ -5,7 +5,6 @@
 //! trees) sample this copy. The exact R8 mask stays in its own texture, which
 //! particles and object draws borrow through
 //! `matching_shroud_sampling_resources`, and gameplay never reads either.
-//! Classic never creates this state, so its binding stays the exact mask.
 //!
 //! Both directions fade. A moving unit reveals cells at its front and fogs
 //! them at its back on the same frames; with an instant re-fog the trailing
@@ -21,11 +20,6 @@ const MAX_FRAME_SECONDS: f32 = 1. / 30.;
 
 /// Inclusive-exclusive cell rectangle `[x0, y0, x1, y1]`.
 pub(super) type FadeRect = [u32; 4];
-
-/// Classic (no surface detail) and maps without a shroud bind the exact mask.
-pub(super) fn wanted(shroud_enabled: bool, surface_detail_flags: u8) -> bool {
-    shroud_enabled && surface_detail_flags != 0
-}
 
 // Only moving cells need fractional time. Keep both endpoints so switching
 // direction mid-fade starts from the exact byte currently on screen.
@@ -342,13 +336,6 @@ mod tests {
             assert!(t < 5., "fade never arrives");
         }
         t
-    }
-
-    #[test]
-    fn classic_and_unshrouded_maps_never_fade() {
-        assert!(!wanted(true, 0), "Classic keeps the exact, instant mask");
-        assert!(!wanted(false, 12));
-        assert!(wanted(true, 4) && wanted(true, 12), "Enhanced fades with or without reduced motion");
     }
 
     #[test]

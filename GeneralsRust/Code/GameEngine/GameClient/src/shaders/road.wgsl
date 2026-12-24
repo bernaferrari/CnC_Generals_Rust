@@ -93,7 +93,6 @@ fn overlay_light(world: vec3f, albedo: vec3f, lit: vec3f) -> vec3f {
 fn road_detail(color: vec4f, world: vec3f) -> vec4f {
     let p = world.xz;
     let scale = length(fwidth(p));
-    if ((u32(camera.position.w) & 4u) == 0u) { return color; }
     let grit = surface_noise(p * 2.1) * (1.0 - smoothstep(0.18, 0.52, scale));
     let wear = surface_noise(p * 0.28) * (1.0 - smoothstep(0.6, 2.0, scale));
     var tint = vec3f(1.0);
@@ -167,9 +166,6 @@ fn vs_imprint(vertex: RoadVertex) -> ScorchOutput {
 
 @fragment
 fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
-    if ((u32(camera.position.w) & 4u) == 0u) {
-        return textureSample(road_texture, road_sampler, in.tex_coords) * vec4f(in.color, 1.0);
-    }
     let mark = impact_material(in);
     return vec4f(overlay_light(in.world, mark.rgb, mark.rgb * in.color), mark.a);
 }
@@ -185,9 +181,6 @@ fn fs_imprint(in: ScorchOutput) -> @location(0) vec4f {
 fn fs_lit_imprint(in: ScorchOutput) -> @location(0) vec4f {
     let uv = in.unrotated + 0.5;
     let mark = textureSample(road_texture, road_sampler, clamp(uv, vec2f(0.), vec2f(1.)));
-    if ((u32(camera.position.w) & 4u) == 0u) {
-        return vec4f(0.);
-    }
     let pigment = mark.rgb / max(mark.a, 1. / 255.);
     return vec4f(overlay_light(in.world, pigment, pigment * in.color), mark.a);
 }
@@ -454,7 +447,6 @@ fn fs_texture_diffuse_placement(in: VertexOutput) -> @location(0) vec4<f32> {
 @fragment
 fn fs_track(in: VertexOutput) -> @location(0) vec4f {
     let mark = fs_texture_diffuse_color(in);
-    if ((u32(camera.position.w) & 4u) == 0u) { return mark; }
     let span = length(fwidth(in.world.xz));
     let soil = surface_noise(in.world.xz*1.7) * (1.0 - smoothstep(0.24,0.82,span));
     let across = abs(fract(in.tex_coords.x) - 0.5);
@@ -469,7 +461,6 @@ fn fs_track(in: VertexOutput) -> @location(0) vec4f {
 @fragment
 fn fs_snow(in: VertexOutput) -> @location(0) vec4f {
     let flake = fs_texture_diffuse_color(in);
-    if ((u32(camera.position.w) & 4u) == 0u) { return flake; }
     let p = in.tex_coords - 0.5;
     let pixel = max(0.001,length(fwidth(p)));
     let resolve = 1.0 - smoothstep(0.064,0.24,pixel);

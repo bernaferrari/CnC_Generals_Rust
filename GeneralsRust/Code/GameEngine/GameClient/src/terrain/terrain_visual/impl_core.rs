@@ -233,7 +233,7 @@ impl TerrainVisualImpl {
             scorch_pipeline: None,
             imprint_pipelines: None,
             imprints: Vec::new(),
-            surface_detail_flags: 0,
+            still: false,
             snow_pipeline: None,
             road_texture_bind_group_layout: None,
             road_texture: None,

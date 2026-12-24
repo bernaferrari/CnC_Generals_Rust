@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! golden_capture <out.png> [--scene shell|lone-eagle] [--frame N]
-//!                [--compare ref.png] [--timeout SECS] [--surface 0..3]
+//!                [--compare ref.png] [--timeout SECS]
 //!                [--strikes "nuke@x,z@frame;Weapon@x,z@frame"]
 //!                [--map "Name"] [--view x,z[,zoom]] [--size WxH]
 //! ```
@@ -33,8 +33,6 @@ struct Args {
     frame: u32,
     compare: Option<PathBuf>,
     timeout: Duration,
-    /// `SurfaceDetail`: 0 Original, 1 Enhanced, 2 Ultra, 3 Wild.
-    surface: u32,
     /// Installed skirmish map used by the lone-eagle scene.
     map: String,
     view: Option<String>,
@@ -51,7 +49,6 @@ fn parse_args() -> Option<Args> {
         frame: 60,
         compare: None,
         timeout: Duration::from_secs(900),
-        surface: 3,
         map: "Lone Eagle".into(),
         view: None,
         strikes: None,
@@ -70,7 +67,6 @@ fn parse_args() -> Option<Args> {
             "--frame" => args.frame = value.parse().ok()?,
             "--compare" => args.compare = Some(PathBuf::from(value)),
             "--timeout" => args.timeout = Duration::from_secs(value.parse().ok()?),
-            "--surface" => args.surface = value.parse().ok().filter(|v| *v <= 3)?,
             // The name lands in a control line whose fields are split on `|`.
             "--map" => args.map = Some(value).filter(|v| !v.contains(['|', '\n', '/']))?,
             "--strikes" => args.strikes = Some(value),
@@ -246,7 +242,6 @@ fn main() {
             },
         )
         .env("GENERALS_GOLDEN_LOGIC_FRAME", args.frame.to_string())
-        .env("GENERALS_GOLDEN_SURFACE", args.surface.to_string())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(stderr.map_or_else(Stdio::null, Stdio::from))

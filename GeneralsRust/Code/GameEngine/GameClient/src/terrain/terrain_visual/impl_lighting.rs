@@ -10,62 +10,19 @@ impl TerrainVisualImpl {
         }
     }
 
-    /// Bits 0 and 1 of the camera mode belong to the map's cloud and light maps.
-    /// Additional surface animation follows the terrain clock and motion preference.
-    pub fn set_surface_detail(&mut self, enabled: bool, reduce_motion: bool) {
-        if self.surface_detail_enabled() != enabled {
-            self.shroud_gpu.dirty = true;
-            self.imprints.clear();
-            self.scorches.scorches_in_buffer = 0;
-        }
-        self.surface_detail_flags = if !enabled { 0 } else if reduce_motion { 4 } else { 12 };
-    }
-
-    pub fn set_ultra_surfaces(&mut self, ultra: bool) {
-        if ultra && self.surface_detail_enabled() {
-            self.surface_detail_flags |= 32;
-        } else {
-            self.surface_detail_flags &= !32;
-        }
-    }
-
-    /// Painted ground, grass and water. Shares the camera mode with the map's
-    /// cloud (1), light (2), night (16) and rain (64) bits.
-    pub fn set_painted_surfaces(&mut self, painted: bool) {
-        if painted && self.surface_detail_enabled() {
-            self.surface_detail_flags |= 128;
-        } else {
-            self.surface_detail_flags &= !128;
-        }
-    }
-
-    pub fn painted_surfaces(&self) -> bool {
-        self.surface_detail_flags & 128 != 0
-    }
+    /// Reduced motion holds the water, grass and air still.
+    pub fn hold_still(&mut self, still: bool) { self.still = still; }
 
     /// Direction toward the sun, animation seconds and the lowest ground.
     /// Reduced motion holds the clock still.
     pub fn sky_state(&self) -> (Vec3, f32, f32) {
-        let time = if self.surface_detail_flags & 8 != 0 {
-            self.time
-        } else {
-            0.
-        };
+        let time = if self.still { 0. } else { self.time };
         let floor = self.height_map.as_ref().map_or(0., |map| map.min_height);
         (-self.sun_direction, time, floor)
     }
 
-    pub fn ultra_surfaces(&self) -> bool {
-        self.surface_detail_flags & 32 != 0
-    }
-
-    pub fn surface_detail_enabled(&self) -> bool {
-        self.surface_detail_flags != 0
-    }
-
     /// Enhanced render-side buoyancy for a FloatUpdate hull at `position`
-    /// with Y-up `heading`. `None` in Classic, which keeps the authored sway.
-    /// Uses the water shader's clock: frozen when motion is reduced.
+    /// with Y-up `heading`. Uses the water shader's clock: frozen when motion is reduced.
     pub fn float_pose(
         &self,
         position: Vec3,
@@ -74,10 +31,10 @@ impl TerrainVisualImpl {
         stir: f32,
     ) -> Option<crate::terrain::water_buoyancy::FloatPose> {
         use crate::terrain::water_buoyancy::{afloat_weight, float_pose, HullSpan};
-        if !self.surface_detail_enabled() || !position.is_finite() {
+        if !position.is_finite() {
             return None;
         }
-        let time = if self.surface_detail_flags & 8 != 0 { self.time } else { 0.0 };
+        let time = if self.still { 0. } else { self.time };
         let column = self
             .height_map
             .as_ref()
@@ -95,7 +52,7 @@ impl TerrainVisualImpl {
 
     /// Enhanced pose of a wreck taking on water: the swell pose fades while
     /// the hull lists toward bow or stern and settles below the surface,
-    /// no deeper than the bed. `None` in Classic.
+    /// no deeper than the bed.
     pub fn sinking_float_pose(
         &self,
         position: Vec3,
@@ -117,12 +74,9 @@ impl TerrainVisualImpl {
 
     /// Air escaping from up to eight sinking hulls, nearest first: per hull
     /// `[x, waterline, z, radius]` then `[flood seconds, release, seed, 0]`.
-    /// The water shader draws bubbles and widening rings. Classic clears it.
+    /// The water shader draws bubbles and widening rings.
     pub fn admit_sink_rings(&mut self, sources: impl IntoIterator<Item = [[f32; 4]; 2]>) {
         self.sink_rings.fill([0.; 4]);
-        if !self.surface_detail_enabled() {
-            return;
-        }
         let live = sources
             .into_iter()
             .filter(|[site, phase]| site[3] > 0. && phase[1] > 0. && site.iter().chain(phase).all(|v| v.is_finite()));
@@ -133,24 +87,23 @@ impl TerrainVisualImpl {
     }
 
     pub fn sink_ring_uniforms(&self) -> [[f32; 4]; 16] {
-        if self.surface_detail_enabled() { self.sink_rings } else { [[0.; 4]; 16] }
+        self.sink_rings
     }
 
-    pub fn night_surface_detail(&self) -> bool {
-        self.surface_detail_enabled()
-            && self.water_rules.time_of_day == game_engine::common::global_data::TimeOfDay::Night as u8
+    pub fn night(&self) -> bool {
+        self.water_rules.time_of_day == game_engine::common::global_data::TimeOfDay::Night as u8
     }
 
     fn terrain_detail_mode(&self) -> f32 {
-        f32::from(self.surface_detail_flags) + if self.night_surface_detail() { 16.0 } else { 0.0 }
-            + if self.sky.rain > 0.15 { 64.0 } else { 0.0 }
+        // Bits 0 and 1 are the map's cloud and light maps.
+        8. * f32::from(!self.still) + 16. * f32::from(self.night()) + 64. * f32::from(self.sky.rain > 0.15)
     }
 
     /// Resolve once for both the rock material and the water shader. Dry
     /// props must not evict a submerged cluster from the eight visible slots.
     pub fn admit_coastal_rocks(&mut self, sources: impl IntoIterator<Item = [f32; 4]>) {
         self.coastal_rocks.fill([0.; 4]);
-        if !self.surface_detail_enabled() || self.overlay.water_areas.is_empty() {
+        if self.overlay.water_areas.is_empty() {
             return;
         }
         let areas = &self.overlay.water_areas;
@@ -174,15 +127,11 @@ impl TerrainVisualImpl {
     }
 
     pub fn reef_waterlines(&self) -> [[f32; 4]; 8] {
-        if self.surface_detail_enabled() { self.coastal_rocks } else { [[0.; 4]; 8] }
+        self.coastal_rocks
     }
 
     fn surface_pulses(&self, eye: Vec3) -> SurfacePulses {
-        if self.surface_detail_enabled() {
-            SurfacePulses::collect(self.dynamic_lights.iter(), [eye.x, eye.z, eye.y])
-        } else {
-            SurfacePulses::default()
-        }
+        SurfacePulses::collect(self.dynamic_lights.iter(), [eye.x, eye.z, eye.y])
     }
 
     /// Admit the driving client's current lights at the presentation boundary.

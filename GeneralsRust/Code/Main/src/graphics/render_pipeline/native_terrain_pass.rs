@@ -49,12 +49,10 @@ pub(super) fn record(
 
             // Native WGPU resolves stencil volumes inside the opaque mesh
             // flush. Depth-writing cutouts must already be present to receive
-            // those shadows. The later tree slot remains the Classic route.
-            if terrain_visual.surface_detail_enabled() {
-                let render_pass = frame.scene_pass();
-                apply_viewport(render_pass);
-                terrain_visual.record_native_tree_scene(render_pass);
-            }
+            // those shadows.
+            let render_pass = frame.scene_pass();
+            apply_viewport(render_pass);
+            terrain_visual.record_native_tree_scene(render_pass);
             let terrain_draw_elapsed = terrain_draw_started.elapsed();
             if terrain_draw_elapsed >= PROFILE_STEP_LOG_THRESHOLD {
                 debug!(
@@ -65,13 +63,7 @@ pub(super) fn record(
 
             Ok(())
         }
-        ScopedNativePass::TerrainTrees if terrain_visual.surface_detail_enabled() => Ok(()),
-        ScopedNativePass::TerrainTrees => {
-            let render_pass = frame.scene_pass();
-            apply_viewport(render_pass);
-            terrain_visual.record_native_tree_scene(render_pass);
-            Ok(())
-        }
+        ScopedNativePass::TerrainTrees => Ok(()),
         ScopedNativePass::ProjectedDecalShadows => {
             let render_pass = frame.scene_pass();
             apply_viewport(render_pass);

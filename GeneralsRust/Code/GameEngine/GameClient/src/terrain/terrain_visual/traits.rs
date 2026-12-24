@@ -208,11 +208,11 @@ impl TerrainVisualImpl {
     }
     /// Observes the effective native Y-up camera before its terrain draw.
     pub fn observe_native_tree_view(&mut self, view: &Mat4, projection: &Mat4) {
-        self.tree_buffer.observe_native_view(*view, *projection, self.surface_detail_enabled());
+        self.tree_buffer.observe_native_view(*view, *projection);
     }
 
     pub fn uses_explored_relief(&self) -> bool {
-        self.surface_detail_enabled() && self.overlay.chart_unexplored_ground
+        self.overlay.chart_unexplored_ground
             && self.overlay.shroud_tint.unwrap_or([255; 3]) == [255; 3]
     }
 
@@ -232,11 +232,7 @@ impl TerrainVisualImpl {
         }
         self.advance_tree_sway_uniform_for_draw(motion);
         self.tree_buffer.cull_pending_native_view();
-        Some(if self.surface_detail_enabled() {
-            self.tree_buffer.begin_timed_cpu_draw(motion.frame, motion.paused)
-        } else {
-            self.tree_buffer.begin_cpu_draw(motion.paused)
-        })
+        Some(self.tree_buffer.begin_timed_cpu_draw(motion.frame, motion.paused))
     }
 
     /// Receiving standalone Client keeps its historical source-axis inference.

@@ -147,9 +147,7 @@ impl RenderPipeline {
         let use_shadow_volumes = game_engine::common::game_lod::use_shadow_volumes();
         let has_volume_casters = !volume_shadow_casters.is_empty();
         #[cfg(feature = "game_client")]
-        let remembered = self
-            .native_terrain()
-            .is_some_and(|terrain| terrain.surface_detail_enabled());
+        let remembered = self.native_terrain().is_some();
         #[cfg(not(feature = "game_client"))]
         let remembered = false;
         for item in &mut self.render_items {

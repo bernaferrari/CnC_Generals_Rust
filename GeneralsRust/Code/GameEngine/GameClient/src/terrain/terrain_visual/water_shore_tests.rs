@@ -81,46 +81,6 @@ fn production_water_modules_include_the_shore_optics() {
     assert_eq!(modules, 4, "standing, shrouded tracks, river and sea");
 }
 
-#[test]
-fn classic_sea_alpha_keeps_the_cpp_product() {
-    let sea = include_str!("../shaders/water_sea.wgsl");
-    assert!(sea.contains("let alpha = saturate(base.a * in.alpha);"));
-    let water = include_str!("../shaders/water.wgsl");
-    assert!(water.contains("let alpha = clamp(tex.a * in.alpha, 0.0, 1.0);"));
-}
-
-/// CPU mirrors of the shore optics. Keep in step with water_shore.wgsl.
-fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
-    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
-fn depth_clarity(opacity: f32, depth: f32) -> f32 {
-    if depth < 0.0 {
-        return opacity;
-    }
-    let clear = 1.0 - smoothstep(0.4, 4.5, depth);
-    opacity * (1.0 - 0.38 * clear * smoothstep(0.0, 0.4, depth))
-}
-
-#[test]
-fn shallows_are_clearer_than_deep_water_and_the_rim_is_untouched() {
-    let shader = include_str!("../shaders/water_shore.wgsl");
-    assert!(shader.contains("let clear = 1.0 - smoothstep(0.4, 4.5, depth);"));
-    assert!(shader.contains("return opacity * (1.0 - 0.38 * clear * smoothstep(0.0, 0.4, depth));"));
-    assert_eq!(depth_clarity(0.8, -1.0), 0.8, "unsampled planes keep their opacity");
-    assert_eq!(depth_clarity(0.8, 0.0), 0.8, "the dry rim is not thinned");
-    assert_eq!(depth_clarity(0.8, 9.0), 0.8, "deep water is not thinned");
-    let shallow = depth_clarity(0.8, 1.2);
-    assert!(shallow < 0.65 && shallow > 0.45, "{shallow}");
-    let mut last = depth_clarity(0.8, 1.0);
-    for step in 1..40 {
-        let next = depth_clarity(0.8, 1.0 + step as f32 * 0.1);
-        assert!(next >= last - 1e-6, "opacity grows with the column");
-        last = next;
-    }
-}
-
 /// Largest column the surf band can reach: base run-up, full swell surge
 /// and fully stirred water, plus the receding line's tail.
 fn foam_reach(surge: f32, stir: f32) -> f32 {
@@ -182,55 +142,4 @@ fn refraction_bends_the_column_along_the_seabed_slope() {
     assert!(river.contains("bent = water_column(in.world_position + vec3f(offset.x, 0., offset.y)).z;"));
     // Coverage at the rim keeps the exact, unbent column.
     assert!(river.contains("coverage = river.shore.y * smoothstep(0., river.shore.x, depth);"));
-}
-
-#[test]
-fn buoyancy_is_enhanced_only_settles_when_grounded_and_honours_reduced_motion() {
-    use super::TerrainVisualImpl;
-    use crate::terrain::HeightMap;
-    use glam::Vec3;
-    let mut visual = TerrainVisualImpl::new();
-    // Flat bed at height zero; a hull afloat ten units above it.
-    visual.height_map = Some(HeightMap::new(32, 32, 255.0, 10.0));
-    let afloat = Vec3::new(120.0, 10.0, 130.0);
-    visual.set_surface_detail(false, false);
-    assert!(visual.float_pose(afloat, 0.5, 25.0, 0.0).is_none(), "Classic keeps FloatUpdate");
-    visual.set_surface_detail(true, false);
-    visual.time = 3.0;
-    let riding = visual.float_pose(afloat, 0.5, 25.0, 0.0).expect("Enhanced floats");
-    assert!(riding.pitch != 0.0 || riding.roll != 0.0 || riding.heave != 0.0);
-    visual.time = 5.5;
-    assert_ne!(visual.float_pose(afloat, 0.5, 25.0, 0.0), Some(riding), "rides the moving swell");
-    // A wreck resting on the bed settles flat.
-    let grounded = visual.float_pose(Vec3::new(120.0, 0.1, 130.0), 0.5, 25.0, 1.0).unwrap();
-    assert_eq!(grounded, crate::terrain::water_buoyancy::FloatPose::default());
-    // Reduced motion freezes the swell clock, matching the water shader.
-    visual.set_surface_detail(true, true);
-    visual.time = 3.0;
-    let still = visual.float_pose(afloat, 0.5, 25.0, 0.0);
-    visual.time = 9.0;
-    assert_eq!(visual.float_pose(afloat, 0.5, 25.0, 0.0), still);
-    assert!(visual.float_pose(Vec3::NAN, 0.5, 25.0, 0.0).is_none());
-}
-
-#[test]
-fn sinking_hull_air_reaches_the_water_shader_only_with_surface_detail() {
-    let swell = include_str!("../shaders/water_swell.wgsl");
-    // Classic leaves every slot empty and the loop ends at the first one.
-    assert!(swell.contains("if (site.w <= 0.0) { break; }"));
-    assert!(swell.contains("foam += sink_air(p, detail, motion);"));
-    assert!(include_str!("../shaders/terrain_camera.wgsl").contains("sink_rings: array<vec4f, 16>,"));
-    let site = |x: f32, release: f32| [[x, 2.0, 5.0, 8.0], [3.0, release, 1.5, 0.0]];
-    let mut visual = super::TerrainVisualImpl::new();
-    visual.admit_sink_rings([site(1.0, 0.8)]);
-    assert_eq!(visual.sink_ring_uniforms(), [[0.0; 4]; 16], "Classic");
-    visual.set_surface_detail(true, false);
-    // Spent and non-finite sites are dropped; at most eight are kept.
-    let sources = (0..12).map(|i| site(i as f32, 0.5)).chain([site(f32::NAN, 1.0), site(99.0, 0.0)]);
-    visual.admit_sink_rings([site(-1.0, 0.0)].into_iter().chain(sources));
-    let rings = visual.sink_ring_uniforms();
-    assert_eq!(rings[0], [0.0, 2.0, 5.0, 8.0]);
-    assert_eq!(rings[14][0], 7.0);
-    visual.set_surface_detail(false, false);
-    assert_eq!(visual.sink_ring_uniforms(), [[0.0; 4]; 16]);
 }

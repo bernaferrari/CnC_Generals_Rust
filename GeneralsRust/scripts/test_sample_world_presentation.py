@@ -245,9 +245,7 @@ class BattleWindowTest(unittest.TestCase):
         self.assertEqual(list(surface_failures(report)), [])
         self.assertTrue(list(surface_failures(dict(report, surface_ticks=[29, 31]))))
         self.assertTrue(list(surface_failures(dict(report, surface_occlusions=1))))
-        self.assertTrue(list(surface_failures(dict(report, surface=3, terrain_preset=2))))
         self.assertTrue(list(surface_failures(dict(report, surface=3))))
-        self.assertEqual(list(surface_failures(dict(report, surface=3, terrain_preset=3))), [])
 
     def test_memory_growth_ignores_warmup_and_isolated_spikes(self):
         from benchmark_world import memory_summary

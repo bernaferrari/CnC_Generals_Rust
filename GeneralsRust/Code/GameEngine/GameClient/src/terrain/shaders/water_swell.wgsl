@@ -40,29 +40,6 @@ fn sea_facets(p: vec2f) -> vec2f {
     return mix(l, r, t.y) * 2.0 - 1.0;
 }
 
-// Retain the map palette and coverage. Warp the material in world space
-// independently of the moving normals so its painted marks never drive waves.
-fn sea_albedo(tex: texture_2d<f32>, samp: sampler, uv: vec2f, p: vec2f, swell: vec3f) -> vec4f {
-    let warp = sea_facets(p * 0.0097 + swell.xy * 0.18);
-    let q = uv + 0.31 * warp + 0.13 * swell.xy;
-    let r = q.x * vec2f(-0.39, 0.74) + q.y * vec2f(0.74, 0.39);
-    let a = textureSample(tex, samp, q);
-    let b = textureSample(tex, samp, r + vec2f(0.32, 0.72));
-    return mix(a, b, 0.5 + 0.31 * warp.x);
-}
-
-// Vertex opacity already includes the smooth water-depth ramp from the mesh.
-// Reduce seabed contrast offshore while preserving the dry boundary.
-fn sea_opacity(coverage: f32, material: f32, depth: f32) -> f32 {
-    let a = saturate(coverage * material);
-    let surface = a + (1.0 - a) * a * smoothstep(0.05, 0.9, coverage) * 0.87;
-    // The seabed is a second tiled material beneath the animated surface.
-    // Attenuate its contrast along the down-and-back light path. Preserve
-    // transparent texels, the first few units of surf and unsampled planes.
-    let path = max(depth - 3.0, 0.0) * smoothstep(0.0, 0.45, a);
-    return 1.0 - (1.0 - surface) * exp(-0.18 * path);
-}
-
 fn water_flow(p: vec3f, depth: f32, swell: vec3f) -> vec3f {
     if ((u32(camera.position.w) & 8u) == 0u) { return vec3f(0.); }
     let point = p + vec3f(swell.x, 0., swell.y) * 14.;
@@ -114,40 +91,6 @@ fn wind_sea(p: vec2f, time: f32, swell: vec3f, flow: vec3f) -> WindSea {
     return WindSea(tilt * (0.63 + 0.59 * wind) + rough + turbulence + flow.xy * 0.16,
                    height + compression, wind,
                    0.54 * chop.y + 0.46 * fine.x, 0.65 * shelf.x + 0.35 * shelf.y);
-}
-
-fn light_wind_sea(base: vec3f, tint: vec3f, eye: vec3f, surface: WindSea, depth: f32, night: bool) -> vec3f {
-    let v = eye * inverseSqrt(max(dot(eye, eye), 0.0001));
-    let n = normalize(vec3f(-surface.slope.x, 1.0, -surface.slope.y));
-    let facing = saturate(dot(v, n));
-    let fresnel = 0.035 + 0.61 * pow(1.0 - facing, 4.0);
-    let sky = mix(vec3f(0.10, 0.29, 0.46), vec3f(0.58, 0.78, 0.87), 1.0 - facing);
-    let day = select(1.0, 0.18, night);
-    let light = normalize(vec3f(0.45, 0.78, 0.42));
-    let halfway = normalize(light + v);
-    let align = saturate(dot(n, halfway));
-    let spec = 0.047 * pow(align, 44.0) + (0.17 + 0.34 * surface.wind) * pow(align, 470.0);
-    // Approximate the refracted light path. Water attenuates red first.
-    // A mesh without a terrain sample gets the open-water response.
-    let column = select(32.0, depth, depth >= 0.0);
-    let path = column * inverseSqrt(0.44 + 0.56 * facing * facing);
-    let through = exp(-path * vec3f(0.16, 0.059, 0.039));
-    let shelf = saturate(0.56 + surface.shelf_noise * 0.72);
-    let shoal = mix(vec3f(0.04, 0.52, 0.51), vec3f(0.19, 0.89, 0.79), shelf);
-    let deep = mix(vec3f(0.009, 0.085, 0.135), vec3f(0.023, 0.33, 0.42), shelf * shelf);
-    let scatter = mix(deep, shoal, through);
-    let breaking = 1.0 - smoothstep(2.0, 13.0, column);
-    let face = smoothstep(-0.55, 0.8, surface.crest + 0.26 * surface.detail);
-    // Leave only a trace of the painted diagonal grain in deep water.
-    let body = mix(base, tint * scatter * day, 0.76 + 0.20 * smoothstep(3.0, 19.0, column))
-             * (0.84 + 0.28 * face + 0.10 * surface.detail)
-             + tint * vec3f(0.0, 0.082, 0.072) * face * surface.wind * day;
-    let reflected = mix(body, sky * tint * day, fresnel);
-    let crest = surface.crest + 0.49 * surface.detail + 0.12 * surface.shelf_noise;
-    let cap = smoothstep(0.72 - 0.16 * breaking, 1.12, crest)
-            * (0.09 + 0.44 * surface.wind + 0.31 * breaking);
-    return mix(reflected, tint * vec3f(0.82, 0.96, 1.0) * day, cap)
-         + tint * vec3f(1.0, 0.97, 0.85) * spec * day;
 }
 
 // Air escaping from sinking hulls: a boil of popping bubbles over the hull

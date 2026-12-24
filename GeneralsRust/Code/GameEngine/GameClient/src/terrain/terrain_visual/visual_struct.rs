@@ -263,7 +263,7 @@ pub struct TerrainVisualImpl {
     scorch_pipeline: Option<wgpu::RenderPipeline>,
     imprint_pipelines: Option<[wgpu::RenderPipeline; 2]>,
     imprints: Vec<ScorchImprint>,
-    surface_detail_flags: u8,
+    still: bool,
     /// C++ W3DSnow _PresetAlphaShader DEPTH_WRITE_DISABLE.
     snow_pipeline: Option<wgpu::RenderPipeline>,
     /// Bind group 1: road albedo + repeat sampler (C++ RoadType::applyTexture).

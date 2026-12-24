@@ -102,18 +102,9 @@ impl W3DTreeBuffer {
         (&self.birth.0, self.stand.casters.0)
     }
 
-    /// The authored casters in admission order, after view cull and before
-    /// toppling/sinking. The caller owns decal readiness and display policy.
-    pub fn visible_decal_casters(&self) -> impl Iterator<Item = TreeDecalCaster> + '_ {
-        self.posed_decal_casters(false).map(|(caster, _)| caster)
-    }
-
     /// The crown follows the same root-relative basis as the drawn vertices.
     /// Return the local up axis in source (Z-up) coordinates.
-    pub(super) fn posed_decal_casters(
-        &self,
-        enhanced: bool,
-    ) -> impl Iterator<Item = (TreeDecalCaster, Vec3)> + '_ {
+    pub(super) fn posed_decal_casters(&self) -> impl Iterator<Item = (TreeDecalCaster, Vec3)> + '_ {
         let visible = self.visible_trees.as_deref();
         let count = visible.map_or(self.stand.trees.len(), <[usize]>::len);
         (0..count).filter_map(move |i| {
@@ -122,16 +113,13 @@ impl W3DTreeBuffer {
                 return None;
             }
             let tree_type = self.stand.tree_types.get(usize::try_from(tree.tree_type).ok()?)?;
-            // Many map trees opt out of the old circular blob. Enhanced
+            // Many map trees opt out of the old circular blob. This
             // projects the actual stem, including the resting pose.
-            if !tree_type.do_shadow && !(enhanced && tree_type.data.do_topple) {
+            if !tree_type.do_shadow && !tree_type.data.do_topple {
                 return None;
             }
             let tilted = matches!(tree.topple_state, W3DToppleState::Falling | W3DToppleState::Down)
-                || (enhanced && tree.topple_state == W3DToppleState::Fogged);
-            if tilted && !enhanced {
-                return None;
-            }
+                || tree.topple_state == W3DToppleState::Fogged;
             let mut height = (tree.bounds.center.z - tree.location.z + tree.bounds.radius).max(0.);
             let axis = if tilted {
                 let data = &tree_type.data;
@@ -583,16 +571,13 @@ impl W3DTreeBuffer {
         self.update_all_keys = true;
     }
 
-    pub(super) fn observe_native_view(&mut self, view: Mat4, projection: Mat4, enhanced: bool) {
-        if self.native_view.is_none_or(|old| {
-            old.enhanced != enhanced || (enhanced && (old.view != view || old.projection != projection))
-        })
-            || (enhanced && self.stand.anything_changed)
+    pub(super) fn observe_native_view(&mut self, view: Mat4, projection: Mat4) {
+        if self.native_view.is_none_or(|old| old.view != view || old.projection != projection)
+            || self.stand.anything_changed
         {
             self.do_full_update();
         }
-        // Classic keeps the original updateCenter refresh schedule.
-        self.native_view = Some(NativeTreeView { view, projection, enhanced });
+        self.native_view = Some(NativeTreeView { view, projection });
     }
 
     pub(super) fn has_native_view(&self) -> bool {
@@ -617,7 +602,7 @@ impl W3DTreeBuffer {
             // A fallen crown can be a full trunk length from its root,
             // and low sun projects an upright tree up to 1.6 heights away.
             // Keep the caster while either can still reach the viewport.
-            let radius = if camera.enhanced { 3.6 * sphere.radius } else { sphere.radius };
+            let radius = 3.6 * sphere.radius;
             !inward_planes.iter().any(|plane| plane.dot(center) < -radius)
         });
     }

@@ -281,8 +281,8 @@ fn generate_geometry_bakes_do_the_dynamic_light_into_vertex_color() {
     );
     assert!(
         include_str!("../shaders/terrain_camera.wgsl")
-            .contains("if (u32(camera.position.w + 0.5) & 144u) != 128u { return light; }"),
-        "only the painted preset, by day, may change the baked color"
+            .contains("if (u32(camera.position.w + 0.5) & 16u) != 0u { return light; }"),
+        "only daylight may change the baked color"
     );
     assert!(
         shader.contains("final_color.rgb * in.color.rgb"),
@@ -299,7 +299,6 @@ fn generate_geometry_bakes_do_the_dynamic_light_into_vertex_color() {
     assert!(sky.contains("smooth_fbm(") && sky.contains("smooth_value_noise("));
     assert!(!sky.contains("hash2("), "sky must use smooth interpolated noise");
     assert!(shader.contains("sky_modulation(world_position.xz, mode)"));
-    assert!(shader.contains("sky_modulation(in.world_position.xz, u32(mode))"));
     assert!(!shader.contains("final_color.rgb * cloud * noise"));
 
     let sea_shader = include_str!("../shaders/water_sea.wgsl");

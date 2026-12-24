@@ -7,12 +7,7 @@ const WIDTH: u32 = CELLS * PIXELS_PER_CELL;
 /// Draw flat ground across an 8-cell shroud whose left half is black and right
 /// half is clear, through the shipped ST_SHROUD terrain pipeline. Returns the
 /// red channel of one row (the pass multiplies a white target by the mask).
-fn shroud_row(enhanced: bool) -> Vec<u8> {
-    let (visual, device, queue) = shroud_visual(enhanced);
-    draw_shroud_row(&visual, &device, &queue)
-}
-
-fn shroud_visual(enhanced: bool) -> (TerrainVisualImpl, Arc<wgpu::Device>, Arc<wgpu::Queue>) {
+fn shroud_visual() -> (TerrainVisualImpl, Arc<wgpu::Device>, Arc<wgpu::Queue>) {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
@@ -22,7 +17,6 @@ fn shroud_visual(enhanced: bool) -> (TerrainVisualImpl, Arc<wgpu::Device>, Arc<w
     visual.queue = Some(Arc::clone(&queue));
     visual.create_terrain_pipeline(&device).unwrap();
     visual.create_shroud_overlay_pipelines(&device).unwrap();
-    visual.set_surface_detail(enhanced, false);
     visual.overlay.shroud_width = CELLS as i32;
     visual.overlay.shroud_height = CELLS as i32;
     visual.overlay.shroud_cell_size = 10.0;
@@ -115,17 +109,6 @@ fn draw_shroud_row(visual: &TerrainVisualImpl, device: &wgpu::Device, queue: &wg
     row
 }
 
-/// Classic row captured from the shipped shader before the Enhanced dusk ring.
-const CLASSIC_ROW: [u8; WIDTH as usize] = [
-    11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 12,
-    16, 19, 23, 27, 40, 60, 85, 112, 133, 142, 147, 163, 174, 176, 187, 200, 214, 230, 246, 255,
-    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-];
-
-fn transition_width(row: &[u8]) -> usize {
-    row.iter().filter(|&&v| v > row[0] && v < 255).count()
-}
-
 #[test]
 fn shroud_ground_shader_validates() {
     let source = concat!(
@@ -138,25 +121,8 @@ fn shroud_ground_shader_validates() {
         .expect("shroud overlay validates");
 }
 
-#[test]
-#[ignore = "requires native WGPU readback for the shroud ground pass"]
-fn enhanced_widens_the_sight_edge_and_classic_keeps_its_pixels() {
-    let classic = shroud_row(false);
-    for (x, (&got, &want)) in classic.iter().zip(&CLASSIC_ROW).enumerate() {
-        assert!(got.abs_diff(want) <= 1, "classic pixel {x}: {got} != {want}\n{classic:?}");
-    }
-    let enhanced = shroud_row(true);
-    // Same dark floor and clear plateau far from the boundary.
-    assert_eq!((enhanced[0], enhanced[WIDTH as usize - 1]), (classic[0], 255));
-    assert!(enhanced.windows(2).all(|w| w[0] <= w[1]), "monotone dusk: {enhanced:?}");
-    assert!(
-        transition_width(&enhanced) >= transition_width(&CLASSIC_ROW) + PIXELS_PER_CELL as usize,
-        "Enhanced edge should be clearly wider: {enhanced:?}"
-    );
-}
-
-/// Reveal the dark half. Classic and the particles' exact lookup switch at
-/// once; the Enhanced ground eases toward the same clear row by frame time.
+/// Reveal the dark half. The particles' exact lookup switches at once; the
+/// ground eases toward the same clear row by frame time.
 #[test]
 #[ignore = "requires native WGPU readback for the shroud ground pass"]
 fn enhanced_ground_fades_in_while_the_exact_mask_switches_at_once() {
@@ -165,13 +131,7 @@ fn enhanced_ground_fades_in_while_the_exact_mask_switches_at_once() {
         visual.set_projected_shroud_overlay_r8(CELLS as i32, CELLS as i32, 10.0, [0.; 2], [255; 3], &clear);
         visual.sync_shroud_dest_texture();
     };
-    let (mut classic, device, queue) = shroud_visual(false);
-    assert!(classic.shroud_gpu.fade_texture.is_none() && !classic.shroud_gpu.bound_faded);
-    reveal(&mut classic);
-    classic.advance_shroud_fade_by(1. / 60.);
-    assert!(draw_shroud_row(&classic, &device, &queue).iter().all(|&v| v == 255));
-
-    let (mut enhanced, device, queue) = shroud_visual(true);
+    let (mut enhanced, device, queue) = shroud_visual();
     assert!(enhanced.shroud_gpu.bound_faded);
     let before = draw_shroud_row(&enhanced, &device, &queue);
     reveal(&mut enhanced);

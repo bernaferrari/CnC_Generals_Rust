@@ -395,7 +395,7 @@ fn restore_drops_outgoing_wash_and_accepts_same_tick_incoming_sources() {
     let prepared = prepare_archive(&source, &archive).unwrap();
     let view = SurfaceView::new(Mat4::IDENTITY);
     let mut visual = TerrainVisualImpl::new();
-    visual.set_surface_detail(true, false);
+    visual.hold_still(false);
     let outgoing = [0., 30., 0., 24.];
     let mut history = SurfaceDeposits::default();
     history.advance(60).unwrap().push(outgoing);

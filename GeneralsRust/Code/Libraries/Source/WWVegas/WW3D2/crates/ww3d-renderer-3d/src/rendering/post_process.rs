@@ -560,7 +560,7 @@ pub struct SceneEffects {
     pub bloom: f32,
     /// Occlusion falloff in view units and sample stride; zero with no AO.
     pub occlusion_shape: OcclusionShape,
-    /// Cloud shadows, mist, sun shafts and the painted grade (Wild).
+    /// Cloud shadows, mist, sun shafts and the painted grade.
     pub painted: bool,
 }
 
@@ -605,45 +605,14 @@ pub struct OcclusionShape {
 impl OcclusionShape {
     /// The Low, Medium and High choices.
     pub const SCENE: Self = Self { near: 1.5, far: 7.0, stride: 5.0 };
-    /// The Enhanced preset: tight contact shading where units, buildings and
-    /// props meet the ground, without wide halos around silhouettes.
-    pub const CONTACT: Self = Self { near: 1.0, far: 4.5, stride: 3.5 };
 }
 
-/// Surface detail choice (`SurfaceDetail` option): 0 Original, 1 Enhanced,
-/// 2 Ultra, 3 Wild.
-pub const SURFACE_ORIGINAL: i32 = 0;
-pub const SURFACE_ENHANCED: i32 = 1;
-pub const SURFACE_ULTRA: i32 = 2;
-/// Ultra plus painted light: one sky lights terrain, units and buildings.
-pub const SURFACE_WILD: i32 = 3;
-
-/// Strength of the Enhanced contact preset (Low is 0.65).
-const CONTACT_OCCLUSION: f32 = 0.55;
-
 impl SceneEffects {
-    /// -1 follows the surface preset. Each explicit override works with any
-    /// surface style and means the same thing under every preset: 0 is off.
-    /// Original leaves every effect off. Enhanced adds only contact
-    /// occlusion. Ultra uses temporal smoothing, medium occlusion and bloom.
-    pub fn from_options(surface: i32, aa: i32, occlusion: i32, bloom: i32) -> Self {
-        let ultra = surface >= SURFACE_ULTRA;
-        let value = |v| {
-            if v == -1 {
-                if ultra { 2 } else { 0 }
-            } else {
-                v
-            }
-        };
-        let (occlusion, occlusion_shape) = match (occlusion, surface) {
-            (-1, SURFACE_ENHANCED) => (CONTACT_OCCLUSION, OcclusionShape::CONTACT),
-            (choice, _) => match value(choice) {
-                1 => (0.65, OcclusionShape::SCENE),
-                2 => (1.15, OcclusionShape::SCENE),
-                3 => (1.65, OcclusionShape::SCENE),
-                _ => (0.0, OcclusionShape::default()),
-            },
-        };
+    /// Each choice: -1 is the game's own look, 0 off, 1 to 3 how strong.
+    pub fn from_options(aa: i32, occlusion: i32, bloom: i32) -> Self {
+        let value = |v| if v == -1 { 2 } else { v };
+        let occlusion = [0., 0.65, 1.15, 1.65].get(value(occlusion) as usize).copied().unwrap_or(0.);
+        let occlusion_shape = if occlusion > 0. { OcclusionShape::SCENE } else { OcclusionShape::default() };
         Self {
             aa: match value(aa) {
                 1 => EdgeFilter::Fxaa,
@@ -658,7 +627,7 @@ impl SceneEffects {
                 _ => 0.0,
             },
             occlusion_shape,
-            painted: surface == SURFACE_WILD,
+            painted: true,
         }
     }
     pub fn jitter(self, sample: u32, size: (f32, f32), projection: glam::Mat4) -> glam::Mat4 {
@@ -1018,63 +987,15 @@ mod scene_preset_tests {
     const PRESET: i32 = -1;
 
     #[test]
-    fn original_surfaces_keep_every_scene_effect_off() {
-        // Classic never requests the scene finish (request_scene_effects
-        // skips default settings), so its frames stay untouched.
-        assert_eq!(
-            SceneEffects::from_options(SURFACE_ORIGINAL, PRESET, PRESET, PRESET),
-            SceneEffects::default()
-        );
-    }
-
-    #[test]
-    fn enhanced_preset_adds_only_contact_occlusion() {
-        let enhanced = SceneEffects::from_options(SURFACE_ENHANCED, PRESET, PRESET, PRESET);
-        assert!(enhanced.occlusion > 0.0);
-        assert!(enhanced.occlusion < SceneEffects::from_options(0, 0, 1, 0).occlusion);
-        assert_eq!(enhanced.occlusion_shape, OcclusionShape::CONTACT);
-        assert!(OcclusionShape::CONTACT.far < OcclusionShape::SCENE.far);
-        assert_eq!(enhanced.aa, EdgeFilter::Off);
-        assert_eq!(enhanced.bloom, 0.0);
-    }
-
-    #[test]
-    fn an_explicit_choice_means_the_same_under_every_preset() {
-        // Off stays off in Enhanced; Low/Medium/High keep their meaning.
-        assert_eq!(
-            SceneEffects::from_options(SURFACE_ENHANCED, PRESET, 0, PRESET),
-            SceneEffects::default()
-        );
-        for choice in 0..=3 {
-            let original = SceneEffects::from_options(SURFACE_ORIGINAL, 0, choice, 0);
-            for surface in [SURFACE_ENHANCED, SURFACE_ULTRA] {
-                assert_eq!(SceneEffects::from_options(surface, 0, choice, 0), original);
-            }
-            let expected = [0.0, 0.65, 1.15, 1.65][choice as usize];
-            assert_eq!(original.occlusion, expected);
-            let shape = if choice == 0 { OcclusionShape::default() } else { OcclusionShape::SCENE };
-            assert_eq!(original.occlusion_shape, shape);
+    fn the_look_is_the_middle_of_every_choice_and_each_can_be_turned_off() {
+        let look = SceneEffects::from_options(PRESET, PRESET, PRESET);
+        assert_eq!(look, SceneEffects::from_options(2, 2, 2));
+        assert_eq!((look.aa, look.occlusion, look.bloom, look.painted), (EdgeFilter::Temporal, 1.15, 0.26, true));
+        for (choice, strength) in [0.0, 0.65, 1.15, 1.65].into_iter().enumerate() {
+            assert_eq!(SceneEffects::from_options(0, choice as i32, 0).occlusion, strength);
         }
-    }
-
-    #[test]
-    fn ultra_preset_is_unchanged() {
-        let ultra = SceneEffects::from_options(SURFACE_ULTRA, PRESET, PRESET, PRESET);
-        assert_eq!(ultra, SceneEffects::from_options(SURFACE_ULTRA, 2, 2, 2));
-        assert_eq!(ultra.occlusion, 1.15);
-        assert_eq!(ultra.occlusion_shape, OcclusionShape::SCENE);
-        assert_eq!(ultra.aa, EdgeFilter::Temporal);
-    }
-
-    #[test]
-    fn wild_is_ultra_with_painted_light() {
-        let ultra = SceneEffects::from_options(SURFACE_ULTRA, PRESET, PRESET, PRESET);
-        let wild = SceneEffects::from_options(SURFACE_WILD, PRESET, PRESET, PRESET);
-        assert!(wild.painted && !ultra.painted);
-        assert_eq!(SceneEffects { painted: false, ..wild }, ultra);
-        // Every individual effect can be off and the painted pass still runs.
-        let bare = SceneEffects::from_options(SURFACE_WILD, 0, 0, 0);
-        assert_ne!(bare, SceneEffects::default());
+        // With everything off the light of the hour still runs.
+        assert_ne!(SceneEffects::from_options(0, 0, 0), SceneEffects::default());
     }
 
     #[test]
