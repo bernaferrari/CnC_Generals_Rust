@@ -22,6 +22,8 @@ blender --background --factory-startup --python soldier.py
 blender --background --factory-startup --python soldier.py -- --distant
 ```
 
+Every trade wears its own mix of head, gear, weapon and colours, listed in `Outfit::of`. A test fails when two armed trades share all but their colours.
+
 `-- --preview out.png` renders a look at it. The muzzle position is shared with the rules through `gunnery::stance`, and a test fails if the two drift apart.
 
 ## Choosing models and presentation

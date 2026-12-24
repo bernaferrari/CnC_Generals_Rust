@@ -50,6 +50,18 @@ impl GameLogic {
             return;
         }
         let center = o.get_position();
+        let (now, info) = (self.frame, o.geometry_info());
+        let (wide, left) = (info.bounding_circle_radius() * 0.8, o.health.current / o.health.maximum.max(1.));
+        let out = from - center;
+        let knock = super::gunnery::Knock {
+            id: victim, tick: now, left,
+            // Where the line from the shooter meets the wall, a little above the ground.
+            at: center + out.with_y(0.).clamp_length_max(wide) + Vec3::Y * (out.y.clamp(0., 60.) * (wide / out.length().max(1.)).min(1.) + 4.),
+        };
+        self.knocks.retain(|k| now < k.tick + 30 && (k.id != victim || k.tick != now));
+        self.knocks.push(knock);
+        self.alarm_crew(victim, from, left);
+        let Some(o) = self.objects.get_mut(&victim) else { return };
         if (from - center).with_y(0.).length_squared() < 0.0001 {
             // A centered detonation has no preferred side.
             for face in &mut o.section_damage {

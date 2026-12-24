@@ -7,6 +7,7 @@ use crate::game_logic::native_die_definition::{
     NativeDieDeclaration, NativeDieKind, NativeSlowDeath, NativeSlowDeathBase, NativeSlowFamily,
     SlowDeathEffectPhase, SlowDeathFlight, SlowDeathFling,
 };
+use crate::game_logic::host_usa_pilot::HostDeathType;
 use crate::game_logic::object::OnDieInput;
 
 impl GameLogic {
@@ -19,11 +20,16 @@ impl GameLogic {
     ) -> Option<(u32, &'a NativeSlowFamily, &'a HostSlowDeathIni)> {
         let object = self.objects.get(&id)?;
         let overkill = input.overkill_fraction(object.health.maximum);
+        // Gas and fire kill the man himself. The original swapped him for a
+        // glowing stand-in, which has neither his clothes nor his weight.
+        let name = input.death_type.as_name();
+        let death_type = if self.motion_rules.enhanced() && object.is_kind_of(KindOf::Infantry)
+            && (name.contains("POISONED") || name.contains("BURNED")) { HostDeathType::Normal } else { input.death_type };
         let applicable = declarations.iter().filter_map(|declaration| {
             let NativeDieKind::Slow { family, config } = &declaration.kind else {
                 return None;
             };
-            declaration.allows(object, input.death_type).then(|| {
+            declaration.allows(object, death_type).then(|| {
                 (
                     (declaration.source_index, family, config),
                     config.probability_modifier_for(overkill),

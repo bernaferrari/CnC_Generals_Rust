@@ -154,7 +154,7 @@ impl Object {
     }
 
     /// Not before `frame`. Never brings a shot forward.
-    fn hold_fire(&mut self, slot: u8, frame: u32) {
+    pub(super) fn hold_fire(&mut self, slot: u8, frame: u32) {
         if let Some(weapon) = self.weapon_slot_mut(slot)
             && weapon.next_fire_frame < frame
         {
@@ -183,6 +183,15 @@ pub(crate) struct Fall {
     pub tick: u32,
 }
 
+/// A hit that cost a standing building health: the point, and what is left.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Knock {
+    pub id: ObjectId,
+    pub at: Vec3,
+    pub tick: u32,
+    pub left: f32,
+}
+
 /// Ticks a heap of rubble keeps smouldering.
 pub(crate) const SMOULDER: u32 = 1100;
 
@@ -194,6 +203,9 @@ impl GameLogic {
         self.charges.retain(|c| now < c.tick + CHARGE_TICKS);
         if self.charges.len() >= 480 { self.charges.drain(..120); }
         self.charges.push(Charge { at, tick: now, damage, reach, kind });
+        if kind == ChargeKind::Blast && reach > 4. {
+            self.frighten(None, at, (reach * 1.8).min(260.), (0.25 + damage * 0.004).min(1.1));
+        }
     }
 
     /// A building that was killed leaves its own pieces behind.
@@ -209,6 +221,7 @@ impl GameLogic {
         let fall = Fall { id, at: o.get_position(), radius: o.geometry_info().bounding_circle_radius(), tick: now };
         self.falls.retain(|f| now < f.tick + SMOULDER);
         self.falls.push(fall);
+        self.bury_crew(id);
     }
 
     /// Note where every burning motor is, once per tick.
@@ -296,9 +309,13 @@ impl GameLogic {
             else if victim.is_kind_of(KindOf::Infantry) { 0.10 + 0.26 * far }
             else { 0.04 + 0.10 * far };
         if victim.movement.velocity.xz().length() > 8. { miss += 0.10; }
-        if victim.prone_timer > 0. { miss += 0.15; }
         miss *= 1. - 0.22 * source.experience.level as u32 as f32;
-        if random(0., 1.) >= miss {
+        // What a hit gives back makes up for distance only. Hugging the
+        // ground, cover and a frightened marksman really do save lives.
+        let low = if victim.prone_timer > 0. { 0.25 } else { 0. };
+        let cover = 0.6 * self.fieldcraft.cover_from(victim.id, -away.normalize_or_zero());
+        let shaky = 0.3 * self.fieldcraft.fear(source.id, self.frame).min(1.);
+        if random(0., 1.) < (1. - miss) * (1. - low) * (1. - cover) * (1. - shaky) {
             // No two wounds are alike.
             shot.damage *= random(0.72, 1.28) / (1. - miss);
             return;
@@ -351,6 +368,8 @@ impl GameLogic {
             struck: victim.map(Object::body_material),
         };
         let now = self.frame;
+        let (side, hit) = (o.owner_player_id, victim.is_some());
+        self.frighten(side, end, if heavy { 16. } else { 11. }, if hit { 0.13 } else { 0.09 } * if heavy { 1.8 } else { 1. });
         if self.rounds.len() >= MOST { self.rounds.drain(..MOST / 4); }
         self.rounds.retain(|r| now < r.tick + ROUND_TICKS);
         self.rounds.push(round);

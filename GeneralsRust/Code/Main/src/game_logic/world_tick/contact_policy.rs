@@ -36,6 +36,7 @@ pub(super) fn pair_allowed(o: &Object, other: &Object) -> bool {
         && other.ignored_obstacle_id != Some(o.id)
         && !o.is_ignoring_collisions_with(other.id)
         && !other.is_ignoring_collisions_with(o.id)
+        && !o.slips_past(other)
 }
 
 pub(super) fn mobile(o: &Object) -> bool {

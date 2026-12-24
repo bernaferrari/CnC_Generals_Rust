@@ -1103,6 +1103,8 @@ impl GameLogic {
         let (direction, angle) = traffic.as_ref().map_or((direction, angle), |plan| {
             (plan.heading, (-plan.heading.z).atan2(plan.heading.x))
         });
+        // Under fire a man runs from one spot to the next.
+        let dash = if self.fieldcraft.dashing(id) { 1.35 } else { 1. };
         let mut obj = self.objects.get_mut(&id).expect("checked above");
         // C++ locoUpdate_moveTowardsPosition clears this first
         // (Locomotor.cpp:932). Maintain-hover is the zero-delta arm.
@@ -1110,7 +1112,7 @@ impl GameLogic {
 
         // Every man has his own pace.
         let pace = if self.motion_rules.enhanced() && obj.loco_appearance == LocomotorAppearance::LegsTwo {
-            0.95 + 0.1 * crate::game_logic::gunnery::noise(id.0, 32)
+            dash * (0.95 + 0.1 * crate::game_logic::gunnery::noise(id.0, 32))
         } else { 1. };
         let speed = goal.requested_speed(obj, outcome) * footing * pace;
         if outcome.blocked {

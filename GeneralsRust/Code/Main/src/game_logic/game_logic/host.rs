@@ -276,12 +276,18 @@ pub struct GameLogic {
     /// baselines, while pre-save transient cues must not replay after load.
     pub(super) weapon_discharge_log:
         crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeLog,
+    /// People in and out of damaged buildings. Passing state, never saved.
+    pub(in crate::game_logic) crews: crate::game_logic::crew::Crews,
+    /// What each soldier in a fight is up to. Passing state, never saved.
+    pub(in crate::game_logic) fieldcraft: crate::game_logic::fieldcraft::Fieldcraft,
     /// Bullets still in the air or in the dust. Shown, never saved.
     pub(crate) rounds: Vec<crate::game_logic::gunnery::Round>,
     /// Recent muzzle and warhead energy, for the renderer.
     pub(crate) charges: Vec<crate::game_logic::gunnery::Charge>,
     /// Paths of rocket motors. Presentation only, never saved.
     pub(crate) wakes: Vec<crate::game_logic::gunnery::Flown>,
+    /// Hits on standing buildings in the last second. Presentation only, never saved.
+    pub(crate) knocks: Vec<crate::game_logic::gunnery::Knock>,
     /// Buildings that died and the tick they did. Presentation only, never saved.
     pub(crate) falls: Vec<crate::game_logic::gunnery::Fall>,
     /// Runtime-only world identity so recycled ObjectIds cannot inherit a stale plan.

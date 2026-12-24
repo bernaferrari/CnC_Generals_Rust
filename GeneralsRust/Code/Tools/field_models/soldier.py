@@ -210,6 +210,124 @@ for s in (-1, 1):
     loft(CHEST, "band", [(1.2, .55, .55, -2.05, s*.62), (1.5, .55, .55, -2.05, s*.62)], H, round_ends=(False, False), sides=12)
     ball((UPPER_L, UPPER_R)[s < 0], "armor", (.14, 0, 0), .86, H, squash=(.95, 1, 1))
 
+
+# ---- what sets one trade apart from another -----------------------------
+def skirt(kit, color, low, wide, fold=.08):
+    """Coat tails hang from the thighs, so they part with every stride."""
+    for t, s in ((THIGH_L, 1), (THIGH_R, -1)):
+        loft(t, color, [(-.4, 1.0, .9), (.8, 1.08*wide, .98*wide), (low, 1.2*wide, 1.05*wide)], kit, fold=fold, sides=14, round_ends=(True, False))
+
+K = "coat"
+loft(CHEST, "cloth2", [(-1.9, 1.05, 1.34), (-.6, 1.06, 1.38), (.5, 1.14, 1.55), (1.15, 1.03, 1.54), (1.6, .74, 1.05)], K, fold=.05, sides=18, round_ends=(False, True))
+loft(CHEST, "scarf", [(1.45, .8, .86), (1.98, .86, .9)], K, round_ends=(False, False))
+loft(CHEST, "web", [(-1.62, 1.12, 1.42), (-1.25, 1.12, 1.42)], K, round_ends=(False, False), sides=16)
+for x in (-.7, 0, .7):
+    for z in (-.36, .36):
+        ball(CHEST, "bomb", (x, 1.12, z), .1, K, u=6, v=4)
+skirt(K, "cloth2", 3.0, 1.)
+
+K = "suit"
+loft(CHEST, "cloth2", [(-2.2, 1.0, 1.28), (-.6, 1.0, 1.3), (.5, 1.09, 1.47), (1.15, .98, 1.46), (1.58, .7, 1.0)], K, sides=18, round_ends=(False, True))
+box(CHEST, "scarf", (.85, 1.02, 0), (1.5, .14, .62), K, bevel=.05)
+box(CHEST, "bomb", (.62, 1.1, 0), (1.7, .1, .2), K, bevel=.03)
+
+K = "cape"
+loft(CHEST, "scarf", [(-2.4, .5, 1.75, -1.0), (-.8, .62, 1.66, -.8), (.7, .8, 1.62, -.45), (1.35, .92, 1.42, -.1), (1.85, .72, .95, 0)], K, fold=.12, sides=16, round_ends=(False, False))
+
+K = "ghillie"
+import random as _r
+_r.seed(3)
+loft(CHEST, "head", [(-2.2, .72, 1.62, -.75), (-.6, .85, 1.62, -.6), (.8, 1.02, 1.62, -.25), (1.6, .9, 1.2, 0)], K, fold=.2, sides=16, round_ends=(False, False))
+for i in range(30):
+    a, x = _r.uniform(.25, math.tau - .25) - math.pi/2, _r.uniform(-2.2, 1.4)
+    y, z = math.sin(a), math.cos(a)
+    if y > .55: continue
+    box(CHEST, ("scarf", "pack", "head")[i % 3], (x, .98*y - .45, 1.6*z), (_r.uniform(.8, 1.3), .1, .3), K, bevel=.04, turn=("ZYX"[i % 3], _r.uniform(-32, 32)))
+for u in (UPPER_L, UPPER_R):
+    for i in range(5):
+        a = i*math.tau/5
+        box(u, ("scarf", "pack")[i % 2], (.6 + .16*i, .66*math.cos(a), .66*math.sin(a)), (1., .1, .28), K, bevel=.04, turn=("Z", 14*(-1)**i))
+
+K = "rockets"   # Three spare rounds in a frame.
+box(CHEST, "web", (-.2, -1.35, 0), (2.3, .3, 1.7), K, bevel=.08)
+for z, h in ((-.62, .35), (0, .75), (.62, .35)):
+    loft(CHEST, "armor", [(-1.8, .24, .24, -1.75, z), (1.5 + h, .24, .24, -1.75, z)], K, sides=9, round_ends=(False, False))
+    loft(CHEST, "bomb", [(1.5 + h, .36, .36, -1.75, z), (2.0 + h, .34, .34, -1.75, z), (2.7 + h, .07, .07, -1.75, z)], K, sides=10)
+    for t in (0, 1):
+        box(CHEST, "steel", (-1.7, -1.75, z), (.5, (.8, .06)[t], (.06, .8)[t]), K, bevel=.02, detail=True)
+
+K = "tanks"   # Pressure bottles with a hose to the front.
+for s in (-1, 1):
+    loft(CHEST, "band" if s > 0 else "bomb", [(-1.4, .55, .55, -1.72, s*.6), (1.3, .55, .55, -1.72, s*.6)], K, sides=12)
+    loft(CHEST, "steel", [(1.55, .16, .16, -1.72, s*.6), (2.1, .2, .2, -1.72, s*.6)], K, sides=8)
+box(CHEST, "steel", (2.0, -1.72, 0), (.16, .18, 1.3), K, bevel=.05)
+box(CHEST, "web", (0, -1.15, 0), (2.2, .26, 1.7), K, bevel=.08)
+loft(CHEST, "grip", [(-1.2, .13, .13, .6, 1.42), (.3, .13, .13, .8, 1.36), (1.5, .13, .13, -.5, 1.0)], K, sides=7)
+
+K = "drum"   # Ammunition for the big gun.
+loft(CHEST, "armor", [(-.62, 1.3, 1.3, 0, 0), (.62, 1.3, 1.3, 0, 0)], K, sides=18)
+pieces[-1][0].transform(Matrix.Translation((.1, -2.0, 0)) @ Matrix.Rotation(math.pi/2, 4, "Z"))
+loft(CHEST, "band", [(-.2, 1.36, 1.36, 0, 0), (.2, 1.36, 1.36, 0, 0)], K, sides=18, round_ends=(False, False))
+pieces[-1][0].transform(Matrix.Translation((.1, -2.0, 0)) @ Matrix.Rotation(math.pi/2, 4, "Z"))
+for i in range(7):   # The belt comes round the right hip.
+    a = -2.2 + i*.36
+    box(CHEST, "bomb", (-1.15 - .08*i, 1.55*math.sin(a) + .1, -1.66*math.cos(a)), (.62, .3, .3), K, bevel=.05)
+for u in (UPPER_L, UPPER_R):
+    ball(u, "armor", (.1, 0, 0), .95, K, squash=(1, 1, 1.05))
+    loft(u, "armor", [(.5, .74, .74), (1.5, .64, .64)], K, round_ends=(False, False), sides=12)
+
+K = "terminal"   # A computer worn on the chest, lid open.
+box(CHEST, "grip", (-.75, 1.95, 0), (.2, 1.5, 2.1), K, bevel=.06)
+box(CHEST, "grip", (-.1, 2.85, 0), (1.5, .16, 2.1), K, bevel=.06, turn=("Z", -18))
+box(CHEST, "glass", (-.08, 2.75, 0), (1.25, .1, 1.8), K, bevel=.03, turn=("Z", -18))
+for s in (-1, 1):
+    box(CHEST, "web", (.35, 1.1, s*.8), (2.1, .14, .18), K, bevel=.04)
+box(CHEST, "pack", (.1, -1.5, 0), (1.9, .8, 1.7), K, bevel=.2)
+loft(CHEST, "steel", [(1., .05, .05, -1.6, -.65), (4.6, .03, .03, -1.7, -.7)], K, sides=5)
+
+K = "sash"
+loft(CHEST, "scarf", [(-1.9, 1.0, 1.24), (-1.2, 1.0, 1.26)], K, sides=16, round_ends=(False, False))
+box(CHEST, "scarf", (.2, .92, 0), (.36, .3, 2.9), K, bevel=.08, turn=("Y", 48))
+box(THIGH_L, "scarf", (.9, .5, .85), (2.3, .7, .12), K, bevel=.05)
+for t in (THIGH_R,):
+    box(t, "grip", (1.3, .1, .8), (1.2, .6, .3), K, bevel=.1)
+
+K = "belts"   # Crossed ammunition belts over a bare chest.
+for s in (-1, 1):
+    for i in range(8):
+        f = i/7*2 - 1
+        box(CHEST, "bomb", (.25 + 1.05*f*s, 1.1 - .22*f*f, 1.02*f), (.3, .28, .34), K, bevel=.06, turn=("Y", -45*s))
+loft(CHEST, "web", [(-1.75, 1.0, 1.26), (-1.35, 1.0, 1.26)], K, sides=16, round_ends=(False, False))
+box(THIGH_R, "grip", (1.3, .1, .82), (1.3, .62, .34), K, bevel=.1)
+box(SHIN_L, "steel", (.9, -.1, .66), (1.3, .34, .14), K, bevel=.05)
+
+K = "satchel"
+box(CHEST, "pack", (-2.05, .1, 1.62), (1.35, 1.7, .62), K, bevel=.16)
+box(CHEST, "web", (-1.75, .1, 1.98), (.6, 1.5, .1), K, bevel=.04)
+box(CHEST, "web", (0, 1.05, 0), (.22, .16, 3.4), K, bevel=.05, turn=("Y", 50))
+box(CHEST, "web", (0, -1.05, 0), (.22, .16, 3.4), K, bevel=.05, turn=("Y", 50))
+loft(CHEST, "scarf", [(-.16, .55, .55, -1.35, -.5), (.16, .55, .55, -1.35, -.5)], K, sides=12)
+
+K = "apron"
+loft(CHEST, "armor", [(-1.8, 1.1, 1.16, .06), (.5, 1.12, 1.1, .08)], K, sides=16, square=2.6, round_ends=(False, False))
+for t in (THIGH_L, THIGH_R):
+    box(t, "armor", (1., .92, 0), (2.6, .14, 1.5), K, bevel=.06)
+box(CHEST, "steel", (-1.6, .2, 1.4), (.9, .3, .2), K, bevel=.06)
+box(CHEST, "web", (-1.45, 0, 0), (.36, 2.4, 2.8), K, bevel=.1)
+
+K = "harness"
+for s in (-1, 1):
+    box(CHEST, "web", (.1, 1.0, s*.72), (2.9, .2, .26), K, bevel=.06)
+    box(CHEST, "web", (.1, -1.0, s*.72), (2.9, .2, .26), K, bevel=.06)
+    box((THIGH_L, THIGH_R)[s < 0], "web", (.8, 0, 0), (.26, 1.75, 1.6), K, bevel=.08)
+box(CHEST, "bomb", (.1, 1.05, 0), (.5, .3, 1.7), K, bevel=.1)
+loft(CHEST, "bomb", [(.9, .3, .52, .75), (1.75, .34, .62, .55)], K, sides=12)
+
+K = "bouncer"   # Shoulder plates and a high collar.
+loft(CHEST, "armor", [(1.3, 1.0, 1.15), (2.15, 1.05, 1.15)], K, round_ends=(False, False), sides=16)
+for u in (UPPER_L, UPPER_R):
+    ball(u, "armor", (.08, 0, 0), .84, K, squash=(1, 1, 1))
+
 # ---- heads --------------------------------------------------------------
 K = "helmet"
 ball(HEAD, "head", (1.12, -.03, 0), 1.17, K, squash=(1.04, 1.1, 1.02), cut=.98, u=16, v=10)
@@ -268,6 +386,102 @@ for s in (-1, 1):
     ball(HEAD, "glass", (1.16, .76, s*.36), .27, K, squash=(1, .6, 1), u=9, v=6)
     loft(HEAD, "steel", [(.45, .24, .24, .86, s*.52), (.72, .24, .24, .86, s*.52)], K, sides=9)
 
+
+K = "headset"
+ball(HEAD, "head", (1.3, -.06, 0), 1.02, K, squash=(.9, 1.06, 1), cut=1.2, u=14, v=10)
+box(HEAD, "head", (1.3, -1.12, 0), (.14, .8, 1.2), K, bevel=.06, turn=("Z", 12))
+loft(HEAD, "band", [(1.24, 1.12, 1.05, -.06), (1.5, 1.1, 1.03, -.06)], K, round_ends=(False, False), sides=14)
+for s in (-1, 1):
+    ball(HEAD, "grip", (.98, -.05, s*.92), .42, K, squash=(1.1, 1, .55), u=9, v=6)
+box(HEAD, "grip", (2.0, -.05, 0), (.14, .3, 1.7), K, bevel=.05)
+box(HEAD, "grip", (.55, .72, .7), (.1, .9, .1), K, bevel=.03)
+
+K = "ushanka"
+loft(HEAD, "head", [(1.12, 1.06, 1.0, -.05), (2.15, 1.1, 1.04, -.05)], K, fold=.05, sides=16)
+loft(HEAD, "scarf", [(1.12, 1.22, 1.16, -.05), (1.62, 1.22, 1.16, -.05)], K, fold=.1, sides=16)
+for s in (-1, 1):
+    box(HEAD, "scarf", (.75, -.12, s*.98), (1.1, .9, .3), K, bevel=.12)
+ball(HEAD, "bomb", (1.62, 1.18, 0), .2, K, squash=(1, .5, 1), u=7, v=5)
+
+K = "peaked"
+loft(HEAD, "head", [(1.2, 1.0, .95, -.05), (1.6, 1.05, 1.0, -.05), (1.95, 1.36, 1.3, .02), (2.12, 1.2, 1.15, -.08)], K, sides=16)
+loft(HEAD, "band", [(1.24, 1.08, 1.03, -.05), (1.56, 1.1, 1.05, -.05)], K, round_ends=(False, False), sides=16)
+box(HEAD, "grip", (1.2, 1.16, 0), (.12, .7, 1.35), K, bevel=.05, turn=("Z", -20))
+ball(HEAD, "bomb", (1.8, 1.22, 0), .17, K, u=7, v=5)
+ball(HEAD, "hair", (.95, -.42, 0), .74, K, squash=(.8, .8, 1))
+
+K = "flight"
+ball(HEAD, "head", (1.12, -.05, 0), 1.24, K, squash=(1.02, 1.06, 1), cut=.5, u=16, v=10)
+ball(HEAD, "glass", (1.16, .28, 0), 1.06, K, squash=(.62, 1.04, .96), u=14, v=8)
+loft(HEAD, "grip", [(.3, .4, .42, .95), (.72, .46, .5, .85)], K, sides=10)
+box(HEAD, "band", (2.2, -.05, 0), (.34, 1.7, .4), K, bevel=.1)
+
+K = "hazmat"
+ball(HEAD, "head", (1.1, -.08, 0), 1.3, K, squash=(1.08, 1.02, 1), fold=.05, cut=.1, u=16, v=10)
+loft(HEAD, "head", [(-.6, 1.25, 1.55, -.05), (.3, 1.12, 1.14, -.05)], K, sides=16, round_ends=(False, False), fold=.05)
+box(HEAD, "glass", (1.12, 1.12, 0), (1.05, .34, 1.62), K, bevel=.14)
+loft(HEAD, "grip", [(.12, .26, .26, 1.1), (.46, .3, .3, 1.12)], K, sides=9)
+
+K = "shades"
+ball(HEAD, "hair", (1.3, -.14, 0), .98, K, squash=(.98, 1.02, .98), cut=1.26, u=14, v=10)
+ball(HEAD, "hair", (1.0, -.46, 0), .72, K, squash=(1, .8, 1))
+box(HEAD, "grip", (1.14, .82, 0), (.34, .16, 1.34), K, bevel=.06)
+for s in (-1, 1):
+    box(HEAD, "grip", (1.2, .2, s*.8), (.1, 1.2, .08), K, bevel=.02)
+
+K = "ski"
+ball(HEAD, "head", (1.02, -.02, 0), 1.02, K, squash=(1.12, 1, .94), fold=.03, u=14, v=10)
+loft(HEAD, "head", [(-.1, .62, .66, .06), (.5, .8, .78, .08)], K, sides=12)
+box(HEAD, "skin", (1.16, .93, 0), (.34, .16, 1.1), K, bevel=.06)
+for s in (-1, 1):
+    ball(HEAD, "grip", (1.16, 1.0, s*.3), .1, K, u=6, v=4)
+
+K = "goggles"
+ball(HEAD, "head", (1.02, -.02, 0), 1.02, K, squash=(1.12, 1, .94), fold=.03, u=14, v=10)
+loft(HEAD, "scarf", [(-.3, .95, 1.05, .05), (.2, .9, .94, .1), (.7, .95, .84, .07)], K, fold=.06, sides=14)
+loft(HEAD, "web", [(1.02, 1.06, 1.0, -.02), (1.24, 1.06, 1.0, -.02)], K, sides=14, round_ends=(False, False))
+for s in (-1, 1):
+    loft(HEAD, "glass", [(.9, .22, .28, 1.0, s*.36), (1.4, .22, .28, 1.0, s*.36)], K, sides=10)
+
+K = "welder"
+ball(HEAD, "head", (1.12, -.05, 0), 1.2, K, squash=(1.04, 1.05, 1), cut=.7, u=16, v=10)
+loft(HEAD, "armor", [(-.1, .62, .78, .6), (.7, .78, .98, .5), (1.75, .74, .96, .46)], K, sides=14, square=2.8)
+box(HEAD, "glass", (1.2, 1.24, 0), (.3, .16, 1.3), K, bevel=.05)
+loft(HEAD, "band", [(1.8, .96, .92, -.05), (2.05, .82, .78, -.05)], K, round_ends=(False, False), sides=14)
+
+K = "leaves"
+ball(HEAD, "head", (1.1, -.1, 0), 1.2, K, squash=(1.05, 1.04, 1), fold=.16, cut=.5, u=14, v=10)
+for i in range(16):
+    a, x = i*2.4, .5 + 1.6*(i/16)
+    r = 1.24*math.sqrt(max(.1, 1 - ((x - 1.1)/1.35)**2))
+    if math.sin(a) > .6 and x < 1.3: continue
+    box(HEAD, ("scarf", "pack", "head")[i % 3], (x, r*math.sin(a) - .1, r*math.cos(a)), (.75, .1, .28), K, bevel=.04, turn=("ZY"[i % 2], (-1)**i * 28))
+loft(HEAD, "scarf", [(.2, .5, .72, .6), (.66, .5, .74, .6)], K, sides=12)
+
+K = "hard"
+ball(HEAD, "head", (1.3, 0, 0), 1.1, K, squash=(.98, 1.08, 1), cut=1.25, u=16, v=10)
+loft(HEAD, "head", [(1.2, 1.4, 1.2, .1), (1.32, 1.3, 1.14, .08)], K, round_ends=(False, False), sides=18)
+box(HEAD, "head", (2.32, 0, 0), (.2, 1.5, .4), K, bevel=.08)
+ball(HEAD, "hair", (.95, -.42, 0), .74, K, squash=(.8, .8, 1))
+
+K = "tail"
+ball(HEAD, "hair", (1.22, -.12, 0), 1.0, K, squash=(1.04, 1.04, .99), cut=1.14, u=14, v=10)
+ball(HEAD, "hair", (1.0, -.48, 0), .74, K, squash=(1, .8, 1))
+ball(HEAD, "scarf", (1.45, -1.14, 0), .26, K, u=8, v=6)
+loft(HEAD, "hair", [(-1.3, .14, .14, -1.7), (-.2, .32, .3, -1.75), (.8, .34, .32, -1.55), (1.35, .22, .22, -1.2)], K, sides=9)
+box(HEAD, "bomb", (1.5, .78, 0), (.18, .2, 1.3), K, bevel=.05)
+
+K = "pakol"
+loft(HEAD, "head", [(1.2, 1.0, .96, -.05), (2.05, .9, .86, -.05)], K, sides=16)
+loft(HEAD, "scarf", [(1.15, 1.18, 1.13, -.05), (1.42, 1.18, 1.13, -.05)], K, sides=16)
+ball(HEAD, "hair", (.95, -.42, 0), .74, K, squash=(.8, .8, 1))
+loft(HEAD, "hair", [(-.05, .3, .4, .72), (.55, .4, .64, .5)], K, fold=.05, sides=10)
+
+K = "veil"
+ball(HEAD, "scarf", (1.1, -.1, 0), 1.08, K, squash=(1.08, 1.02, .98), fold=.04, cut=.2, u=14, v=10)
+loft(HEAD, "scarf", [(-.6, 1.05, 1.35, -.1), (.3, .92, .98, -.05)], K, fold=.07, sides=14, round_ends=(False, False))
+ball(HEAD, "skin", (1.02, .44, 0), .66, K, squash=(1.1, .9, .92))
+
 # ---- weapons, along local X from the grip pivot ---------------------------
 G = "carbine"
 box(GUN, "grip", (.35, -.02, 0), (2.5, .74, .42), G, bevel=.1)
@@ -310,6 +524,25 @@ box(GUN, "grip", (0, .3, 0), (.44, 1.0, .36), G, bevel=.1, turn=("Z", -14))
 box(GUN, "grip", (2.1, .2, 0), (.42, .9, .36), G, bevel=.1)
 box(GUN, "steel", (1.0, -1.35, .72), (1.5, .62, .5), G, bevel=.12)
 box(GUN, "glass", (1.8, -1.35, .72), (.12, .4, .34), G, bevel=.04, detail=True)
+
+
+G = "javelin"   # A square launch box with a big sight.
+box(GUN, "armor", (-.2, -.98, 0), (6.6, 1.15, 1.15), G, bevel=.24)
+for x in (-3.4, 3.2):
+    box(GUN, "grip", (x, -.98, 0), (.9, 1.5, 1.5), G, bevel=.3)
+box(GUN, "band", (1.7, -.98, 0), (.5, 1.2, 1.2), G, bevel=.2)
+box(GUN, "steel", (.7, -.7, 1.15), (1.7, 1.25, 1.1), G, bevel=.2)
+box(GUN, "glass", (1.6, -.7, 1.15), (.14, .8, .7), G, bevel=.05)
+along(GUN, "glass", [(3.6, .48, .48), (4.6, .4, .4)], G, 12, -.98)
+box(GUN, "grip", (0, .3, 0), (.44, 1.0, .36), G, bevel=.1, turn=("Z", -14))
+
+G = "rpg"   # Thin tube, wooden heat shield, fat pointed round.
+along(GUN, "steel", [(-4.6, .62, .62), (-3.8, .3, .3), (3.4, .3, .3)], G, 12, -.95, round_ends=(False, False))
+along(GUN, "pack", [(-2.2, .44, .44), (.9, .44, .44)], G, 12, -.95)
+along(GUN, "bomb", [(3.4, .24, .24), (3.9, .66, .66), (4.5, .62, .62), (5.9, .08, .08)], G, 12, -.95)
+box(GUN, "grip", (0, .15, 0), (.42, 1.3, .34), G, bevel=.1, turn=("Z", -14))
+box(GUN, "grip", (1.7, .1, 0), (.4, 1.2, .34), G, bevel=.1)
+box(GUN, "steel", (1.2, -1.5, .3), (.9, .4, .2), G, bevel=.06)
 
 G = "minigun"
 for i in range(6):

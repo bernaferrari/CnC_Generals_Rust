@@ -1379,6 +1379,8 @@ impl GameLogic {
             } else if !armed_ids.is_empty() {
                 self.tick_mood_auto_acquire_with_effects(&armed_ids, ui)?;
             }
+            self.tick_fieldcraft(ui)?;
+            self.tick_crews(ui)?;
             if !attack_persist_ids.is_empty() {
                 self.tick_attack_team_persist(&attack_persist_ids);
                 self.tick_attack_area_persist(&attack_persist_ids);

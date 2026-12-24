@@ -22,6 +22,7 @@ pub(crate) struct GunfireTracker {
     sites: Vec<Worksite>,
     beams: Vec<(u32, SkyBeam)>,
     pub(crate) falls: Vec<gunnery::Fall>,
+    pub(crate) knocks: Vec<gunnery::Knock>,
 }
 
 impl GunfireTracker {
@@ -47,6 +48,7 @@ impl GunfireTracker {
             at: c.at.xzy(), tick: c.tick, damage: c.damage, reach: c.reach,
         }));
         self.falls.clone_from(&world.falls);
+        self.knocks.clone_from(&world.knocks);
         self.hulls.clear();
         self.motors.clear();
         self.wakes.clear();

@@ -1,7 +1,9 @@
-//! What is left of a building. When one dies its own model breaks into solid
-//! pieces: the blow throws the nearest, the rest lose their footing in a wave
-//! and come down on each other, and the heap stays on the field. Later blasts
-//! throw it about again and vehicles plough through it.
+//! What becomes of a building. The first serious hit turns its own model into
+//! solid pieces that still stand on each other. Hits knock out the pieces they
+//! land on, and whatever no longer rests on something that reaches the ground
+//! comes down after them. Repairs put pieces back. When it dies the rest lose
+//! their footing in a wave and the heap stays on the field. Later blasts throw
+//! it about again and vehicles plough through it.
 //!
 //! Drawing only. The simulation has already opened the ground to traffic, so
 //! nothing here is saved or read back. A heap at rest costs one draw per
@@ -33,6 +35,15 @@ pub(crate) struct Blow {
     pub reach: f32,
 }
 
+/// A hit on a building that still stands: where, and the health it left.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Knock {
+    pub id: ObjectId,
+    pub at: Vec3,
+    pub tick: u32,
+    pub left: f32,
+}
+
 /// Something heavy on the move.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Mover {
@@ -42,7 +53,10 @@ pub(super) struct Mover {
 }
 
 /// How a building looked while it stood.
+#[derive(Clone)]
 pub(super) struct Standing {
+    /// Plain walls all the way: no turret, no second model on top.
+    pub breaks: bool,
     pub model: String,
     pub world: Mat4,
     pub team: [f32; 4],
@@ -63,7 +77,22 @@ struct Body {
     lies: Option<(usize, f32)>,
     solid: bool,
     crumb: bool,
+    floor: bool,
+    /// On its way back into the wall: from where, and how far along.
+    mend: Option<(Vec3, Quat, f32)>,
 }
+
+impl Body {
+    fn stands(&self) -> bool { self.lets_go.is_infinite() && self.mend.is_none() }
+}
+
+/// Health at which a building starts to come apart, and the share of its
+/// pieces that are gone when it is about to die.
+const CRACKS: f32 = 0.9;
+const HOLLOW: f32 = 0.5;
+/// How far a floor reaches sideways from its last support.
+const SPAN: f32 = 34.;
+const MENDS: f32 = 0.8;
 
 pub(super) struct Ruin {
     pub id: ObjectId,
@@ -76,6 +105,9 @@ pub(super) struct Ruin {
     shown: f64,
     owed: f32,
     bodies: Vec<Body>,
+    /// Pieces that touch, while the building still stands.
+    joints: Vec<(u16, u16)>,
+    pub(super) upright: bool,
     heap: Vec<f32>,
     awake: bool,
     /// Seconds spent sinking.
@@ -86,6 +118,8 @@ pub(super) struct Ruin {
     pub kept: bool,
     seen: bool,
     palette: Arc<Vec<Mat4>>,
+    /// The same for bare insides, which stay out of sight behind a sound wall.
+    inside: Arc<Vec<Mat4>>,
 }
 
 impl Ruin {
@@ -115,22 +149,174 @@ impl Ruin {
                 spin: (Vec3::Y.cross(v) * 0.05 + Vec3::new(r(7) - 0.5, r(8) - 0.5, r(9) - 0.5) * 2.4) * light.min(1.3) * if *floor { 0.1 } else { 1. },
                 half: *half * size, rest: *at,
                 lets_go: 0.03 + away.xz().length() / 150. + 0.24 * r(10) * (1. - near) + 0.10 * (1. - (place.y - root.y) / 60.).clamp(0., 1.),
-                still: 0., lies: None, solid: *solid, crumb: *crumb,
+                still: 0., lies: None, solid: *solid, crumb: *crumb, floor: *floor, mend: None,
             }
         }).collect();
         bodies[0].lets_go = f32::INFINITY;
         let mut ruin = Self {
             id, items, world, scale: size, reach, born: f64::from(tick), shown: f64::from(tick), owed: 0., bodies,
+            joints: Vec::new(), upright: false,
             heap: vec![0.; GRID * GRID], awake: true, gone: 0., felt: tick, kept: false, seen: false,
-            palette: Arc::default(),
+            palette: Arc::default(), inside: Arc::default(),
         };
         ruin.skin();
         ruin
     }
 
+    /// Still in one piece, but made of pieces.
+    fn cracked(id: ObjectId, items: Vec<RenderItem>, shape: &Shape, world: Mat4, tick: u32) -> Self {
+        let mut ruin = Self::new(id, items, shape, world, tick, &[]);
+        ruin.upright = true;
+        for b in &mut ruin.bodies { (b.lets_go, b.v, b.spin) = (f32::INFINITY, Vec3::ZERO, Vec3::ZERO); }
+        let near = 1.2 * ruin.scale;
+        let solid: Vec<usize> = (1..ruin.bodies.len()).filter(|&i| !ruin.bodies[i].crumb && !ruin.bodies[i].floor).collect();
+        for (k, &i) in solid.iter().enumerate() {
+            for &j in &solid[k + 1..] {
+                let (a, b) = (&ruin.bodies[i], &ruin.bodies[j]);
+                let gap = (a.at - b.at).abs() - a.half - b.half;
+                if gap.max_element() < near { ruin.joints.push((i as u16, j as u16)); }
+            }
+        }
+        ruin.awake = false;
+        ruin.skin();
+        ruin
+    }
+
+    /// Share of the walls that has come down.
+    fn lost(&self) -> f32 {
+        let (mut all, mut gone) = (0., 0.);
+        for b in self.bodies[1..].iter().filter(|b| !b.crumb && !b.floor) {
+            let size = b.half.x * b.half.y + b.half.y * b.half.z + b.half.x * b.half.z;
+            all += size;
+            if !b.stands() && b.mend.is_none() { gone += size; }
+        }
+        if all > 0. { gone / all } else { 0. }
+    }
+
+    fn drop_piece(&mut self, i: usize, delay: f32, v: Vec3) {
+        let age = self.age() - self.owed;
+        let b = &mut self.bodies[i];
+        let r = |lane| noise(i as u32 ^ self.felt, lane) - 0.5;
+        (b.lets_go, b.mend, b.lies, b.still) = (age + delay, None, None, 0.);
+        b.v = v + Vec3::new(r(3), 0.3 * r(4), r(5)) * 5.;
+        b.spin = Vec3::Y.cross(v) * 0.06 + Vec3::new(r(6), r(7), r(8)) * 2.;
+        let (at, reach) = (b.at, b.half.max_element() * 1.3);
+        // Some of the filling spills out with its wall.
+        for (k, c) in self.bodies.iter_mut().enumerate().filter(|(_, c)| c.crumb && c.lets_go.is_infinite()) {
+            if c.at.distance_squared(at) < reach * reach {
+                c.lets_go = age + delay + 0.1 * noise(k as u32, 9);
+                c.v = v * (0.7 + noise(k as u32, 10)) + Vec3::Y * 4. * noise(k as u32, 11);
+            }
+        }
+        self.awake = true;
+    }
+
+    /// A hit on the standing building. Takes out what it lands on until the
+    /// damage shows, then whatever that was holding up.
+    fn knock(&mut self, knock: &Knock) {
+        self.felt = knock.tick;
+        let goal = ((CRACKS - knock.left) / CRACKS).clamp(0., 1.) * HOLLOW;
+        let root = self.world.w_axis.truncate();
+        let inward = (root - knock.at).with_y(0.).normalize_or_zero();
+        let mut near: Vec<(f32, usize)> = self.bodies.iter().enumerate().skip(1)
+            .filter(|(_, b)| b.stands() && !b.crumb && !b.floor)
+            .map(|(i, b)| (b.at.distance(knock.at) * (0.75 + 0.5 * noise(i as u32, 21)), i)).collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (far, i) in near {
+            if self.lost() >= goal { break; }
+            let out = (self.bodies[i].at - knock.at).normalize_or(Vec3::Y) * 0.35 - inward * (0.4 + 0.5 * noise(i as u32, 22));
+            self.drop_piece(i, 0.004 * far, (out + Vec3::Y * 0.3) * (22. - 0.4 * far).max(5.));
+            self.undermine();
+        }
+    }
+
+    /// Everything must rest on something that reaches the ground, and not hang
+    /// out too far from it. The rest follows, later the further it is.
+    fn undermine(&mut self) {
+        let mut carry = vec![f32::INFINITY; self.bodies.len()];
+        let base = self.world.w_axis.y;
+        let mut open: Vec<usize> = Vec::new();
+        for (i, b) in self.bodies.iter().enumerate().skip(1) {
+            if b.stands() && !b.crumb && !b.floor && b.at.y - b.half.y < base + 5. * self.scale {
+                carry[i] = 0.;
+                open.push(i);
+            }
+        }
+        let mut beside = vec![Vec::new(); self.bodies.len()];
+        for &(a, b) in &self.joints {
+            if self.bodies[a as usize].stands() && self.bodies[b as usize].stands() {
+                beside[a as usize].push(b as usize);
+                beside[b as usize].push(a as usize);
+            }
+        }
+        while let Some(i) = open.pop() {
+            for &j in &beside[i] {
+                let (a, b) = (&self.bodies[i], &self.bodies[j]);
+                let aside = (a.at - b.at).xz().length();
+                // Resting on top costs little, hanging beside or below a lot.
+                let load = carry[i] + aside * if b.at.y > a.at.y + 0.4 * a.half.y { 0.35 } else if b.at.y < a.at.y - a.half.y { 1.6 } else { 1. };
+                if load < SPAN * self.scale && load + 0.01 < carry[j] {
+                    carry[j] = load;
+                    open.push(j);
+                }
+            }
+        }
+        for i in 1..self.bodies.len() {
+            let b = &self.bodies[i];
+            if b.stands() && !b.crumb && !b.floor && carry[i].is_infinite() {
+                self.drop_piece(i, 0.12 + 0.35 * noise(i as u32, 23), Vec3::ZERO);
+            }
+        }
+    }
+
+    /// Builders put back what the health says should be there.
+    fn repair(&mut self, left: f32) {
+        let goal = ((CRACKS - left) / CRACKS).clamp(0., 1.) * HOLLOW;
+        if self.bodies.iter().filter(|b| b.mend.is_some()).count() > 2 || self.lost() <= if goal > 0. { goal + 0.03 } else { 0. } { return; }
+        // From the ground up.
+        let next = (1..self.bodies.len()).filter(|&i| {
+            let b = &self.bodies[i];
+            !b.crumb && !b.floor && !b.stands() && b.lies.is_some()
+        }).min_by(|&a, &b| self.bodies[a].rest.y.total_cmp(&self.bodies[b].rest.y));
+        if let Some(i) = next { self.lift(i); }
+    }
+
+    fn lift(&mut self, i: usize) {
+        let b = &mut self.bodies[i];
+        if let Some((cell, high)) = b.lies.take() { self.heap[cell] = (self.heap[cell] - high).max(0.); }
+        b.mend = Some((b.at, b.turn, 0.));
+        b.lets_go = f32::INFINITY;
+        self.awake = true;
+        // Its crumbs are swept away with it.
+        let (home, reach) = (self.world.transform_point3(self.bodies[i].rest), self.bodies[i].half.max_element() * 1.3);
+        for c in self.bodies.iter_mut().filter(|c| c.crumb && c.lets_go.is_finite()) {
+            if self.world.transform_point3(c.rest).distance_squared(home) < reach * reach {
+                if let Some((cell, high)) = c.lies.take() { self.heap[cell] = (self.heap[cell] - high).max(0.); }
+                (c.lets_go, c.v, c.spin, c.still) = (f32::INFINITY, Vec3::ZERO, Vec3::ZERO, 0.);
+                c.at = self.world.transform_point3(c.rest);
+            }
+        }
+    }
+
+    /// The end: everything that still stood lets go.
+    fn fell(&mut self, tick: u32, shape: &Shape, blows: &[Blow]) {
+        let end = Self::new(self.id, Vec::new(), shape, self.world, tick, blows);
+        let age = self.age() - self.owed;
+        for (b, e) in self.bodies.iter_mut().zip(end.bodies).skip(1) {
+            if b.mend.is_none() && !b.lets_go.is_infinite() { continue; }
+            (b.mend, b.v, b.spin, b.still) = (None, e.v, e.spin, 0.);
+            b.lets_go = age + e.lets_go;
+        }
+        (self.upright, self.awake, self.felt) = (false, true, tick);
+        // The clock of the heap starts now. Loosened pieces keep their place in it.
+        let shift = age.max(0.);
+        self.born += f64::from(shift) * f64::from(generals_sim::time::LOGIC_HZ);
+        for b in &mut self.bodies[1..] { b.lets_go -= shift; }
+    }
+
     fn age(&self) -> f32 { ((self.shown - self.born) / f64::from(generals_sim::time::LOGIC_HZ)) as f32 }
 
-    pub(super) fn heat(&self) -> f32 { (-self.age() / 9.).exp() }
+    pub(super) fn heat(&self) -> f32 { if self.upright { 0. } else { (-self.age() / 9.).exp() } }
 
     fn cell(&self, x: f32, z: f32) -> usize {
         let step = 2. * self.reach / GRID as f32;
@@ -170,6 +356,8 @@ impl Ruin {
     fn kick(&mut self, force: impl Fn(u32, Vec3, Vec3) -> Option<Vec3>) {
         for i in 1..self.bodies.len() {
             let b = &mut self.bodies[i];
+            // A standing wall answers to `knock`.
+            if self.upright && b.lies.is_none() { continue; }
             let Some(v) = force(i as u32, b.at, b.half) else { continue };
             b.lets_go = 0.;
             b.v = (b.v + v).clamp_length_max(120.);
@@ -201,7 +389,20 @@ impl Ruin {
         let mut awake = false;
         for i in 1..self.bodies.len() {
             let (at, half) = (self.bodies[i].at, self.bodies[i].half);
-            if self.bodies[i].lies.is_some() { continue; }
+            if self.bodies[i].lies.is_some() || self.bodies[i].stands() { continue; }
+            if let Some((from, turn, t)) = self.bodies[i].mend {
+                let home = self.world.transform_point3(self.bodies[i].rest);
+                let straight = self.world.to_scale_rotation_translation().1;
+                let b = &mut self.bodies[i];
+                let t = (t + STEP / MENDS).min(1.);
+                let k = t * t * (3. - 2. * t);
+                b.at = from.lerp(home, k) + Vec3::Y * (4. * k * (1. - k) * 7.);
+                b.turn = turn.slerp(straight, k);
+                b.mend = (t < 1.).then_some((from, turn, t));
+                (b.v, b.spin) = (Vec3::ZERO, Vec3::ZERO);
+                awake = true;
+                continue;
+            }
             awake = true;
             if age < self.bodies[i].lets_go { continue; }
             let cell = self.cell(at.x, at.z);
@@ -257,6 +458,13 @@ impl Ruin {
             back * Mat4::from_scale_rotation_translation(size, b.turn, b.at + sunk) * Mat4::from_translation(-b.rest)
         }));
         self.palette = Arc::new(palette);
+        self.inside = if self.bodies[1..].iter().any(Body::stands) {
+            let mut inside = Vec::clone(&self.palette);
+            for (m, b) in inside.iter_mut().zip(&self.bodies).skip(1) {
+                if b.stands() { *m = back * Mat4::from_translation(b.at) * Mat4::from_scale(Vec3::splat(1e-6)); }
+            }
+            Arc::new(inside)
+        } else { self.palette.clone() };
     }
 }
 
@@ -269,16 +477,20 @@ pub(super) struct Ruins {
     falls: Vec<(ObjectId, u32)>,
     newest: u32,
     blows: Vec<Blow>,
+    knocks: Vec<Knock>,
+    heard: u32,
     shapes: FxHashMap<String, Option<Arc<Shape>>>,
     heaps: Vec<Ruin>,
 }
 
 impl Ruins {
     /// Deaths and blasts of the ticks since the last call.
-    pub(super) fn hear(&mut self, falls: impl Iterator<Item = (ObjectId, u32)>, blows: impl Iterator<Item = Blow>, now: u32) {
+    pub(super) fn hear(&mut self, falls: impl Iterator<Item = (ObjectId, u32)>, blows: impl Iterator<Item = Blow>, knocks: &[Knock], now: u32) {
         if now + 30 < self.newest { *self = Self::default(); }
+        self.knocks.extend(knocks.iter().filter(|k| k.tick > self.heard).copied());
+        self.heard = knocks.iter().map(|k| k.tick).fold(self.heard, u32::max);
         for fall in falls.filter(|f| f.1 + 60 > now) {
-            if !self.falls.contains(&fall) && !self.heaps.iter().any(|r| r.id == fall.0) { self.falls.push(fall); }
+            if !self.falls.contains(&fall) && !self.heaps.iter().any(|r| r.id == fall.0 && !r.upright) { self.falls.push(fall); }
         }
         self.newest = now;
         self.blows.clear();
@@ -293,6 +505,17 @@ impl Ruins {
     pub(super) fn take_falls(&mut self) -> Vec<(ObjectId, u32, Standing)> {
         std::mem::take(&mut self.falls).into_iter()
             .filter_map(|(id, tick)| self.standing.remove(&id).map(|s| (id, tick, s))).collect()
+    }
+
+    /// Buildings hit hard enough to start coming apart.
+    fn take_cracks(&mut self) -> Vec<(ObjectId, u32, Standing)> {
+        let mut out: Vec<(ObjectId, u32, Standing)> = Vec::new();
+        for k in &self.knocks {
+            if k.left >= CRACKS || k.left <= 0. || self.heaps.len() + out.len() >= MOST || out.iter().any(|o| o.0 == k.id)
+                || self.heaps.iter().any(|r| r.id == k.id) { continue; }
+            if let Some(s) = self.standing.get(&k.id).filter(|s| s.breaks) { out.push((k.id, k.tick, s.clone())); }
+        }
+        out
     }
 
     pub(super) fn shape(&mut self, name: &str, build: impl FnOnce() -> Option<Shape>) -> Option<Arc<Shape>> {
@@ -311,21 +534,39 @@ impl Ruins {
         self.heaps.push(Ruin::new(id, items, shape, world, tick, &self.blows));
     }
 
+    /// Finish off a building that was already coming apart.
+    fn fell(&mut self, id: ObjectId, tick: u32) -> bool {
+        let Some(at) = self.heaps.iter().position(|r| r.id == id && r.upright) else { return false };
+        let Some(shape) = self.heaps[at].items.iter().find_map(|i| i.ruin.clone()) else { return false };
+        self.heaps[at].fell(tick, &shape, &self.blows);
+        true
+    }
+
     /// Move everything on to `tick` and hand out what the player may see.
     pub(super) fn draw(
-        &mut self, tick: f64, movers: &[Mover], sites: &[(Vec3, f32)], kept: impl Fn(ObjectId) -> bool,
+        &mut self, tick: f64, movers: &[Mover], sites: &[(Vec3, f32)], health: impl Fn(ObjectId) -> Option<f32>,
         fog: Option<&PresentationFowGrid>, ground: &dyn Fn(f32, f32) -> Option<f32>, mut show: impl FnMut(RenderItem),
     ) {
         let blows = std::mem::take(&mut self.blows);
+        let knocks = std::mem::take(&mut self.knocks);
         self.heaps.retain_mut(|r| {
-            r.kept = kept(r.id);
+            let left = health(r.id);
+            r.kept = left.is_some();
+            if r.upright {
+                let id = r.id;
+                for k in knocks.iter().filter(|k| k.id == id) { r.knock(k); }
+                // Sold, or whole again.
+                let Some(left) = left else { return false };
+                r.repair(left);
+                if left > 0.97 && !r.awake && r.lost() <= 0. { return false; }
+            }
             r.stir(&blows, movers);
             let before = r.shown;
             r.advance(tick, ground);
             // The ground takes old rubble, and builders clear what is in the way.
             let root = r.world.w_axis.truncate();
             let cleared = sites.iter().any(|(at, radius)| at.distance(root) < radius + 0.35 * r.reach);
-            if !r.kept && (r.age() > LASTS || cleared || r.gone > 0.) && !r.awake {
+            if !r.kept && !r.upright && (r.age() > LASTS || cleared || r.gone > 0.) && !r.awake {
                 r.gone += ((r.shown - before) / f64::from(generals_sim::time::LOGIC_HZ)) as f32 * if cleared { 5. } else { 1. };
                 r.skin();
             }
@@ -339,7 +580,7 @@ impl Ruins {
             for item in &r.items {
                 let mut item = item.clone();
                 item.fow_visibility = if state == PresentationFowGrid::CELL_VISIBLE { ObjectVisibility::VISIBLE } else { ObjectVisibility::FOGGED };
-                item.admitted_skin = Some(AdmittedSkin::Pose(r.palette.clone()));
+                item.admitted_skin = Some(AdmittedSkin::Pose(if item.mesh_index == usize::MAX { r.inside.clone() } else { r.palette.clone() }));
                 item.construction_front = Some((r.heat(), 2));
                 show(item);
             }
@@ -365,15 +606,18 @@ impl super::RenderPipeline {
                 if u.under_construction && !quiet { sites.push((u.position, u.selection_radius)); }
                 if u.destroyed || self.ruins.holds(u.id) { continue; }
                 let Some(model) = u.draw_models.iter().find(|m| !m.model_key.trim().is_empty()) else { continue };
+                let breaks = !u.under_construction && u.draw_models.iter().filter(|m| !m.model_key.trim().is_empty()).count() == 1
+                    && frame.objects.by_id(u.id).is_some_and(|o| !o.has_weapon);
                 match self.ruins.standing.get_mut(&u.id) {
                     Some(s) => {
+                        s.breaks = breaks;
                         s.seen = now;
                         if s.model != model.model_key { s.model.clone_from(&model.model_key); }
                         s.team = u.team_color;
                     }
                     None => {
                         let world = super::gameplay_to_render_transform(u.world_matrix_with_drawable_instance(None));
-                        self.ruins.standing.insert(u.id, Standing { model: model.model_key.clone(), world, team: u.team_color, seen: now });
+                        self.ruins.standing.insert(u.id, Standing { breaks, model: model.model_key.clone(), world, team: u.team_color, seen: now });
                     }
                 }
             } else if !quiet && u.object_type == crate::presentation_frame::PresentationObjectType::Vehicle
@@ -381,7 +625,10 @@ impl super::RenderPipeline {
                 movers.push(Mover { at: u.position, velocity: u.velocity, radius: u.selection_radius });
             }
         }
-        for (id, tick, was) in self.ruins.take_falls() {
+        let mut work: Vec<_> = self.ruins.take_cracks().into_iter().map(|c| (c, false)).collect();
+        work.extend(self.ruins.take_falls().into_iter().map(|f| (f, true)));
+        for ((id, tick, was), dead) in work {
+            if dead && self.ruins.fell(id, tick) { continue; }
             let Some(model) = graphics.get_model(&was.model).cloned() else { continue };
             let shape = self.ruins.shape(&was.model, || {
                 let axis = super::gameplay_to_render_axis_matrix();
@@ -406,7 +653,8 @@ impl super::RenderPipeline {
                     &Default::default(), super::RenderPass::ForwardOpaque));
             }
             for item in &mut items { item.ruin = Some(shape.clone()); }
-            self.ruins.raise(id, items, &shape, was.world, tick);
+            if dead { self.ruins.raise(id, items, &shape, was.world, tick); }
+            else { self.ruins.heaps.push(Ruin::cracked(id, items, &shape, was.world, tick.saturating_sub(1))); }
         }
         if self.ruins.idle() { return; }
         #[cfg(feature = "game_client")]
@@ -418,7 +666,7 @@ impl super::RenderPipeline {
         };
         let items = &mut self.render_items;
         self.ruins.draw(
-            self.interpolation.shown_tick(now), &movers, &sites, |id| frame.objects.by_id(id).is_some(),
+            self.interpolation.shown_tick(now), &movers, &sites, |id| frame.objects.by_id(id).map(|o| if o.health_max > 0. { o.health_current / o.health_max } else { 1. }),
             (!bypass).then_some(&frame.fow_grid), &ground,
             |mut item| {
                 let at = item.world_position;
@@ -427,7 +675,9 @@ impl super::RenderPipeline {
                 items.push(item);
             },
         );
-        self.ruins.standing.retain(|_, s| now <= s.seen + 90);
+        // One that is coming apart is watched through its pieces instead.
+        let heaps = &self.ruins.heaps;
+        self.ruins.standing.retain(|id, s| now <= s.seen + 90 || heaps.iter().any(|r| r.upright && r.id == *id));
     }
 }
 
@@ -452,6 +702,29 @@ mod tests {
             r.advance(tick, &|_, _| Some(0.));
         }
         tick
+    }
+
+    #[test]
+    fn hits_knock_out_the_foot_of_a_wall_and_what_stood_on_it_follows() {
+        let shape = tower();
+        let mut r = Ruin::cracked(ObjectId(7), Vec::new(), &shape, Mat4::IDENTITY, 100);
+        assert!(r.lost() == 0. && !r.awake && r.joints.len() > 100);
+        r.shown = 110.;
+        r.knock(&Knock { id: ObjectId(7), at: Vec3::new(-20., 4., 0.), tick: 110, left: 0.55 });
+        let lost = r.lost();
+        assert!((0.15..0.75).contains(&lost), "{lost}");
+        // Nothing hangs in the air without a way down.
+        for (i, b) in r.bodies.iter().enumerate().skip(1).filter(|(_, b)| b.stands() && b.at.y > 10.) {
+            assert!(r.joints.iter().any(|&(a, c)| (a as usize == i || c as usize == i)
+                && r.bodies[a as usize].stands() && r.bodies[c as usize].stands()), "{i} at {}", b.at);
+        }
+        let mut tick = settle(&mut r, 110.);
+        for _ in 0..4000 { tick += 1.; r.repair(1.); r.advance(tick, &|_, _| Some(0.)); }
+        assert!(r.lost() == 0. && !r.awake, "mended: {}", r.lost());
+        r.fell(tick as u32, &shape, &[]);
+        assert!(r.awake && !r.upright);
+        settle(&mut r, tick);
+        assert!(r.lost() > 0.99);
     }
 
     #[test]

@@ -186,12 +186,13 @@ impl RenderPipeline {
     #[cfg(feature = "game_client")]
     pub(crate) fn hear_falls(
         &mut self, falls: &[crate::game_logic::gunnery::Fall],
-        charges: &[game_client::effects::particle_renderer::Charge], now: u32,
+        charges: &[game_client::effects::particle_renderer::Charge], knocks: &[crate::game_logic::gunnery::Knock], now: u32,
     ) {
         use game_client::effects::particle_renderer::ChargeKind;
         use glam::Vec3Swizzles;
         self.ruins.hear(falls.iter().map(|f| (f.id, f.tick)), charges.iter().filter(|c| c.kind == ChargeKind::Blast)
-            .map(|c| ruins::Blow { at: c.at.xzy(), tick: c.tick, damage: c.damage, reach: c.reach }), now);
+            .map(|c| ruins::Blow { at: c.at.xzy(), tick: c.tick, damage: c.damage, reach: c.reach }),
+            &knocks.iter().map(|k| ruins::Knock { id: k.id, at: k.at, tick: k.tick, left: k.left }).collect::<Vec<_>>(), now);
     }
 
     /// Provide full presentation snapshot for the next collect_render_items pass.

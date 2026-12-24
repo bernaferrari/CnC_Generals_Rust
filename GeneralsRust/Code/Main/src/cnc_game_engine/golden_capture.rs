@@ -9,7 +9,7 @@
 //! `GENERALS_GOLDEN_SURFACE=<0..3>` picks the surface preset, and
 //! `GENERALS_GOLDEN_VIEW=<x>,<z>[,<zoom>]` uncovers the map and looks there.
 //! `GENERALS_GOLDEN_STRIKES=<weapon>@<x>,<z>@<frame>[;...]` fires real weapons
-//! (`+Unit` and `-Unit` place one for the local player or an opponent first,
+//! (`+Unit` and `-Unit*25` place some for the local player or an opponent first,
 //! `move` and `attack` order all local units there as one group,
 //! `build:Structure` sends the newest local builder to raise one,
 //! `nuke` is the strategic warhead, `...FX_...` an effect list) so a capture can show a blast at any age.
@@ -229,8 +229,17 @@ impl super::CnCGameEngine {
                         .filter(|&id| (Some(id) == player) == ours && world.get_player(id)
                             .is_some_and(|p| p.team != crate::game_logic::Team::Neutral))
                         .min().ok_or("no such player to own it")?;
-                    return world.create_object_for_player_with_effects(name, owner, at, None, effects)
-                        .map(|_| ()).ok_or_else(|| "the unit was not created".into());
+                    // `Unit*25` is a loose crowd of them around the spot.
+                    let (name, count) = name.split_once('*')
+                        .and_then(|(name, n)| Some((name, n.parse::<u32>().ok()?))).unwrap_or((name, 1));
+                    for i in 0..count {
+                        let out = glam::Vec2::from_angle(i as f32 * 2.4) * (9. * (i as f32).sqrt());
+                        let mut at = at + glam::Vec3::new(out.x, 0., out.y);
+                        at.y = world.terrain_ground_height_at(at).unwrap_or_default();
+                        world.create_object_for_player_with_effects(name, owner, at, None, effects)
+                            .ok_or("the unit was not created")?;
+                    }
+                    return Ok(());
                 }
                 if strike.weapon == "move" || strike.weapon == "attack" {
                     // Order everything the local player can move, as one group.

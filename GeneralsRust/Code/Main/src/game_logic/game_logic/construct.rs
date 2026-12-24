@@ -191,9 +191,12 @@ impl GameLogic {
             host_guard_area_occupancy: Default::default(),
             host_dock_approach_queues: Default::default(),
             next_weapon_discharge_sequence: 1,
+            crews: Default::default(),
+            fieldcraft: Default::default(),
             rounds: Vec::new(),
             charges: Vec::new(),
             wakes: Vec::new(),
+            knocks: Vec::new(),
             falls: Vec::new(),
             weapon_discharge_log:
                 crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeLog::default(),
@@ -996,9 +999,12 @@ impl GameLogic {
         self.replay_pending.clear();
         self.next_weapon_discharge_sequence = 1;
         self.weapon_discharge_log.clear();
+        self.crews.clear();
+        self.fieldcraft.clear();
         self.rounds.clear();
         self.charges.clear();
         self.wakes.clear();
+        self.knocks.clear();
         self.falls.clear();
         self.visual_world_epoch = self.visual_world_epoch.wrapping_add(1).max(1);
         self.next_visual_object_generation = 1;

@@ -355,6 +355,11 @@ impl RenderPipeline {
                 continue;
             }
             let object_id = u.id;
+            // What killed a man shows on him: soot after fire, a sick pallor after gas.
+            let death_tint = if u.object_type != crate::presentation_frame::PresentationObjectType::Infantry { u.status_tint }
+                else if u.death_type_name.contains("BURNED") { [-0.6; 3] }
+                else if u.death_type_name.contains("POISONED") { [-0.22, -0.02, -0.3] }
+                else { u.status_tint };
             let native_ghost_scales = presentation
                 .as_ref()
                 .and_then(|frame| frame.native_ghost_scale_sources.get(&object_id))
@@ -1149,7 +1154,7 @@ impl RenderPipeline {
                                     selection_flash_color,
                                 );
 
-                                render_item.apply_status_tint(u.status_tint);
+                                render_item.apply_status_tint(death_tint);
                                 render_item.construction_front = construction_front;
                                 if framed && !std::mem::replace(&mut crane, true) {
                                     let root = drawable_world_matrix.w_axis.truncate();
@@ -1363,7 +1368,7 @@ impl RenderPipeline {
                                         selection_flash_color,
                                     );
 
-                                    render_item.apply_status_tint(u.status_tint);
+                                    render_item.apply_status_tint(death_tint);
                                     render_item.construction_front = construction_front;
                                     render_item.set_presentation_opacity(u.presentation_opacity);
                                     render_item.apply_heat_vision_second_pass(
@@ -1431,7 +1436,7 @@ impl RenderPipeline {
                                         selection_flash_color,
                                     );
 
-                                    render_item.apply_status_tint(u.status_tint);
+                                    render_item.apply_status_tint(death_tint);
                                     render_item.construction_front = construction_front;
                                     render_item.set_presentation_opacity(u.presentation_opacity);
                                     render_item.apply_heat_vision_second_pass(

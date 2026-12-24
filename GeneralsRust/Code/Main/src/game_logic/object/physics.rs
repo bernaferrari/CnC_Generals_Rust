@@ -300,6 +300,12 @@ impl Object {
         generals_sim::object::collision_avoidance::evaluate_blocked_by(&actor, &obstacle, &mut host)
     }
 
+    /// One of two friends on foot is running for his life. Neither stops the other.
+    pub(in crate::game_logic) fn slips_past(&self, other: &Object) -> bool {
+        (self.slipping || other.slipping) && self.owner_player_id == other.owner_player_id
+            && self.is_kind_of(KindOf::Infantry) && other.is_kind_of(KindOf::Infantry)
+    }
+
     /// C++ AIUpdateInterface::calculateMaxBlockedSpeed residual.
     pub fn calculate_max_blocked_speed(&self, other: &Object) -> f32 {
         generals_sim::object::collision_avoidance::evaluate_max_blocked_speed(
@@ -335,6 +341,9 @@ impl Object {
         is_ally: bool,
         other_sees_us_as_ally: bool,
     ) -> bool {
+        if self.slips_past(other) {
+            return false;
+        }
         let actor = self.collision_unit_facts();
         let obstacle = other.collision_unit_facts();
         let decision = {

@@ -281,7 +281,7 @@ impl CnCGameEngine {
         self.render_pipeline.begin_presentation_draw(self.last_presentation_frame.as_ref());
         #[cfg(feature = "game_client")]
         if let Some(frame) = self.last_presentation_frame.as_ref() {
-            self.render_pipeline.hear_falls(&self.gunfire.falls, &self.gunfire.charges, frame.frame.0);
+            self.render_pipeline.hear_falls(&self.gunfire.falls, &self.gunfire.charges, &self.gunfire.knocks, frame.frame.0);
         }
         #[cfg(feature = "game_client")]
         if self.sim_worker_owns_scene && let Some(worker) = self.sim_worker.as_ref()
