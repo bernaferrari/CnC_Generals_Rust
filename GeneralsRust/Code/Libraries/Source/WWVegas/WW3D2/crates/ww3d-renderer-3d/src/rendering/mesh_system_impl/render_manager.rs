@@ -385,7 +385,10 @@ impl MeshRenderManager {
         if std::env::var_os("GENERALS_NO_INDIRECT").is_some() {
             return;
         }
-        let mut plan = IndirectFramePlan { viewport, ..Default::default() };
+        let Some(indirect) = self.gpu_indirect.as_mut() else { return };
+        // If a frame is abandoned before encoding, the mirror is dropped
+        // with it. The next plan then repopulates every GPU row.
+        let mut plan = indirect.begin_plan(viewport);
         let supports_lod = self.gpu_device.wgpu_device().features()
             .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE);
         let mut frame_lag = None;
@@ -501,7 +504,7 @@ impl MeshRenderManager {
                     normal.w_axis = delta.extend(normal.w_axis.w);
                     flags |= 1;
                 }
-                plan.inputs.push(super::indirect_draw::GpuInstanceInput {
+                plan.pack(super::indirect_draw::GpuInstanceInput {
                     world: world.to_cols_array_2d(),
                     normal_and_anim: normal.to_cols_array_2d(),
                     local_sphere,
@@ -522,6 +525,7 @@ impl MeshRenderManager {
             out_base += 2 * (run as u32 + far_start);
             i += run;
         }
+        plan.finish_packing();
         if plan.inputs.is_empty() {
             return;
         }
@@ -535,10 +539,10 @@ impl MeshRenderManager {
         }
         let Some(indirect) = self.gpu_indirect.as_mut() else { return };
         let lag = frame_lag.unwrap_or(0.);
-        // Reading depth breaks the shared render pass on tile GPUs. Reserve
-        // that cost for large, geometry-heavy batches. Smaller
-        // skirmishes retain the in-pass hardware depth test.
-        let dense = has_ground
+        // Reading terrain depth on Apple GPUs forces a full tile store
+        // and reload just to reject small occluded meshes. Frustum and
+        // LOD compaction can run before terrain, preserving hardware depth.
+        let dense = !cfg!(target_vendor = "apple") && has_ground
             && plan.inputs.len() >= 256
             && plan
                 .inputs
@@ -557,6 +561,7 @@ impl MeshRenderManager {
                 lag,
                 None,
             );
+            indirect.finish_plan(&mut plan);
         }
         self.indirect_plan = Some(plan);
     }
@@ -586,6 +591,7 @@ impl MeshRenderManager {
             lag,
             depth.as_ref().map(|view| view.texture()),
         );
+        indirect.finish_plan(plan);
     }
 
     /// Access the planned batch starting at `mesh`, if any.
@@ -797,7 +803,7 @@ impl MeshRenderManager {
         }
 
         let pipeline = self.pipeline_mgr.get_or_create_with_occlusion(
-            &pipeline_shader, stage_masks.mask, prepared.is_skinned,
+            &pipeline_shader, prepared.single_bone && stage_masks.uses_only_first_uv(), prepared.is_skinned,
             render_info.lighting.is_some(), render_info.fog.is_some(),
             wgpu::PrimitiveTopology::TriangleList, vertex_format,
             self.color_format, self.depth_format, 0, force_two_sided, occlusion_mask,

@@ -467,6 +467,40 @@ fn vs_main(
     @builtin(vertex_index) vertex_index: u32,
     @builtin(instance_index) instance: u32,
 ) -> VertexOutput {
+    return transform_skin(input, vertex_index, instance, false);
+}
+
+// One rigid influence, UV0 only, no per-vertex colour arrays. Keep the
+// shared transforms and material evaluator but cut interpolants from 26
+// scalars to 12, including on tile GPUs that store them before shading.
+struct CompactSkin {
+    @builtin(position) @invariant clip_position: vec4f,
+    @location(0) tex_coords0: vec2f,
+    @location(1) world_normal: vec3f,
+    @location(2) world_position: vec3f,
+    @location(3) fog_factor: f32,
+    @location(4) @interpolate(flat) visibility: vec3f,
+};
+
+@vertex
+fn vs_compact(
+    @location(0) position: vec3f,
+    @location(1) normal: vec3f,
+    @location(2) uv: vec2f,
+    @location(6) indices: vec4u,
+    @builtin(instance_index) instance: u32,
+) -> CompactSkin {
+    var input: VertexInput;
+    input.position = position;
+    input.normal = normal;
+    input.tex_coords0 = uv;
+    input.bone_indices = indices;
+    let v = transform_skin(input, 0u, instance, true);
+    return CompactSkin(v.clip_position, v.tex_coords0, v.world_normal,
+                       v.world_position, v.fog_factor, v.visibility);
+}
+
+fn transform_skin(input: VertexInput, vertex_index: u32, instance: u32, compact: bool) -> VertexOutput {
     var output: VertexOutput;
 
     // Apply skinning transformation
@@ -498,7 +532,7 @@ fn vs_main(
         palette_len = max(stride - 2u, 1u);
     }
     // Most authored infantry and weapons are bound to one rigid bone.
-    if all(input.bone_weights == vec4f(1., 0., 0., 0.)) {
+    if compact || all(input.bone_weights == vec4f(1., 0., 0., 0.)) {
         let index = min(input.bone_indices.x, palette_len - 1u);
         let bone = bones[min(bone_base + index, storage_len - 1u)];
         skinned_position = bone * vec4f(input.position, 1.);
@@ -519,7 +553,12 @@ fn vs_main(
     let world_pos = world * skinned_position;
     output.clip_position = camera.view_proj * world_pos;
     let mapper_type = uv_transform.mapper_meta.x;
-    if mapper_type == 0u {
+    if compact {
+        output.tex_coords0 = input.tex_coords0;
+        if mapper_type != 0u {
+            output.tex_coords0 = apply_uv_mapper(input.tex_coords0, 0u);
+        }
+    } else if mapper_type == 0u {
         output.tex_coords0 = input.tex_coords0;
         output.tex_coords1 = input.tex_coords1;
         output.tex_coords2 = input.tex_coords2;
@@ -567,6 +606,7 @@ fn vs_main(
         output.fog_factor = 1.0;
     }
 
+    if compact { return output; }
     let cube_mask = model.texture_stage_mask.w;
     if (cube_mask & (1u << 8u)) != 0u {
         output.vertex_diffuse = read_diffuse_color(vertex_index);
@@ -603,6 +643,23 @@ fn apply_fow_effects(color: vec4<f32>, visibility_alpha: f32, is_explored: f32) 
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+    return shade_skin(input);
+}
+
+@fragment
+fn fs_compact(v: CompactSkin) -> @location(0) vec4f {
+    var input: VertexOutput;
+    input.clip_position = v.clip_position;
+    input.tex_coords0 = v.tex_coords0;
+    input.world_normal = v.world_normal;
+    input.world_position = v.world_position;
+    input.fog_factor = v.fog_factor;
+    input.visibility = v.visibility;
+    input.vertex_diffuse = vec4f(1.);
+    return shade_skin(input);
+}
+
+fn shade_skin(input: VertexOutput) -> vec4f {
     let base_normal = safe_normalize(input.world_normal);
     let view_dir = safe_normalize(camera.eye_position.xyz - input.world_position);
 

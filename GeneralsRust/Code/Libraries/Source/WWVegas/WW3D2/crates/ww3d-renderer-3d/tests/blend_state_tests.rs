@@ -550,6 +550,7 @@ fn test_alpha_test_discard_gated_on_shader_bit() {
         assert!(cutout.contains("96.0 / 255.0") && cutout.contains("discard;"));
         let solid = gate_alpha_test_discard(&disabled, Cow::Borrowed(mesh));
         assert!(!solid.contains("96.0 / 255.0"));
+        assert!(!solid.contains("discard;"));
     }
 
     // Sources that never carry the constant (such as additive passes) pass

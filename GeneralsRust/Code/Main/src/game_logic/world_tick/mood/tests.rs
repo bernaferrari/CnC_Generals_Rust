@@ -386,8 +386,16 @@ mod common_target_parity {
             "scheduling a scan is not movement"
         );
 
+        world.world_services.shroud().lock().unwrap()
+            .init_shroud_grid_at_origin_with_cell_size([0., 0.], 100., 60., 10.).unwrap();
+        world.update_main_crate_vision();
+        assert_eq!(world.vision_work().0, 1);
+        world.update_main_crate_vision();
+        assert_eq!(world.vision_work().0, 0, "resting observer must reuse its sighting");
         world.host_object_mut(id).unwrap().status.selected = true;
         assert!(!world.objects.is_resting(&id));
+        world.update_main_crate_vision();
+        assert_eq!(world.vision_work().0, 1, "mutating the sentry wakes its observer");
         world.settle_ground_units();
         assert!(!world.objects.is_resting(&id));
         world.host_object_mut(id).unwrap().status.selected = false;

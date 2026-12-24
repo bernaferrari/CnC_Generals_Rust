@@ -2,7 +2,7 @@
 //! on an empty patch with no damage recipients or active presentation.
 use super::{GameLogic, Object, ObjectId};
 use generals_sim::airflow::{self, WingWake};
-use generals_sim::environment::atmosphere::{Atmosphere, BREEZE_SPEED, Parcel, breeze};
+use generals_sim::environment::atmosphere::{AirFootprints, Atmosphere, BREEZE_SPEED, Parcel, breeze};
 use generals_sim::surface_motion::{Coupling, Interaction, Motion, Phase, Pressure};
 use glam::{Vec2, Vec3, Vec3Swizzles};
 
@@ -190,15 +190,20 @@ impl GameLogic {
         let use_wakes = air.parcels().len() > 8;
         let scene = surface_scene.unwrap_or_else(|| self.sample_air_scene(use_wakes));
         let air_cache = &scene.obstacles;
-        let wakes = use_wakes.then_some(&scene.wakes);
+        let wakes = use_wakes.then_some(scene.wakes.as_slice());
+        let wake_index = AirFootprints::index(wakes.unwrap_or_default(), air.parcels().len(), |wake| {
+            match wake {
+                Wake::Rotor(pos, radius) => (pos.xz(), *radius),
+                Wake::Wing(wing) => wing.bounds(),
+            }
+        });
         let fetch = wind.normalize_or_zero() * 24.;
         let mut droplets = Vec::new();
         air.exchange(
             rain,
             |at| {
-                let wake = match &wakes {
-                    Some(wakes) => wakes
-                        .iter()
+                let wake = match wakes {
+                    Some(wakes) => AirFootprints::nearby(wake_index.as_ref(), wakes, at)
                         .map(|w| w.sample(self, at))
                         .sum::<Vec2>()
                         .clamp_length_max(1.),

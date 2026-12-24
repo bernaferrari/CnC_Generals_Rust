@@ -122,6 +122,10 @@ pub(super) struct RuntimeHostSnapshot {
     pub(super) worker_tick_ms: Vec<u64>,
     pub(super) rendered_world_steps: u64,
     pub(super) surface_world_steps: u64,
+    pub(super) worker_period_ns: u128,
+    pub(super) surface_step_ns: u128,
+    pub(super) skipped_surface_steps: u64,
+    pub(super) worker_stages_ms: (f32, f32),
     pub(super) retained_motion_steps: u64,
     pub(super) retained_mesh_updates: u64,
     pub(super) host_update_timings: Option<RuntimeUpdateTimings>,
@@ -482,6 +486,10 @@ impl RuntimeHostBridge {
             worker_tick_ms: Vec::new(),
             rendered_world_steps: 0,
             surface_world_steps: 0,
+            worker_period_ns: 0,
+            surface_step_ns: 0,
+            skipped_surface_steps: 0,
+            worker_stages_ms: (0., 0.),
             retained_motion_steps: 0,
             retained_mesh_updates: 0,
             host_update_timings: None,
@@ -724,6 +732,11 @@ impl RuntimeHostBridge {
         payload.push_str(&format!(
             "rendered_world_steps={}\n",
             snapshot.rendered_world_steps
+        ));
+        payload.push_str(&format!(
+            "worker_period_ns={}\nsurface_step_ns={}\nskipped_surface_steps={}\nworker_logic_ms={:.3}\nworker_pose_ms={:.3}\n",
+            snapshot.worker_period_ns, snapshot.surface_step_ns, snapshot.skipped_surface_steps,
+            snapshot.worker_stages_ms.0, snapshot.worker_stages_ms.1,
         ));
         payload.push_str(&format!("surface_world_steps={}\n", snapshot.surface_world_steps));
         payload.push_str(&format!(

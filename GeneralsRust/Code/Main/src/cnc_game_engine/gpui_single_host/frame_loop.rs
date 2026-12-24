@@ -578,6 +578,7 @@ impl GeneralsGpuiHostView {
                     }
                 } else {
                     presented = true;
+                    self.inspector.observe(engine);
                     let present_ms = engine.render_pipeline.debug_last_present_ms();
                     if present_ms.is_finite() && present_ms > 0.0 {
                         self.budget_monitor

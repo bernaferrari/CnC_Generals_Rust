@@ -10,6 +10,15 @@
 use super::*;
 use crate::material_system::ColorSourceType;
 
+const VERTEX_DIFFUSE_BIT: u32 = 1 << 8;
+const VERTEX_ILLUMINATION_BIT: u32 = 1 << 9;
+
+impl StageMasks {
+    pub(super) fn uses_only_first_uv(&self) -> bool {
+        self.uv_channels == 0 && self.cube_mask & (VERTEX_DIFFUSE_BIT | VERTEX_ILLUMINATION_BIT) == 0
+    }
+}
+
 pub(super) struct StageMasks {
     pub mask: u8,
     pub cube_mask: u32,
@@ -83,8 +92,6 @@ pub(super) fn compute_stage_masks(pass: &MaterialPassClass) -> StageMasks {
     {
         cube_mask |= 1 << 17;
     }
-    const VERTEX_DIFFUSE_BIT: u32 = 1 << 8;
-    const VERTEX_ILLUMINATION_BIT: u32 = 1 << 9;
     const USE_LIGHTING_BIT: u32 = 1 << 10;
 
     if pass
@@ -521,6 +528,19 @@ mod compute_stage_masks_tests {
         assert_eq!(masks.cube_mask & USE_LIGHTING_BIT, USE_LIGHTING_BIT);
         assert_eq!(masks.cube_mask & VERTEX_DIFFUSE_BIT, 0);
         assert_eq!(masks.cube_mask & VERTEX_ILLUMINATION_BIT, 0);
+    }
+
+    #[test]
+    fn compact_skin_requires_uv_zero_and_no_vertex_colors() {
+        let mut masks = compute_stage_masks(&MaterialPassClass::new());
+        assert!(masks.uses_only_first_uv());
+        masks.uv_channels = 1 << 14;
+        assert!(!masks.uses_only_first_uv());
+        masks.uv_channels = 0;
+        for bit in [VERTEX_DIFFUSE_BIT, VERTEX_ILLUMINATION_BIT] {
+            masks.cube_mask = bit;
+            assert!(!masks.uses_only_first_uv());
+        }
     }
 
     #[test]

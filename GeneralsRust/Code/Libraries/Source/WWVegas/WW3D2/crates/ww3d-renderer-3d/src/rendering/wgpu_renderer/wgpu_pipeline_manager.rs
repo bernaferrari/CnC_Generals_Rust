@@ -168,6 +168,7 @@ fn shader_variant(vertex_format: VertexFormat, shader: &ShaderClass) -> ShaderVa
 /// bits now share one cache entry instead of recompiling mid-combat.
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 pub struct PipelineKey {
+    compact_skin: bool,
     shader_variant: u8,
     alpha_test: bool,
     /// Canonical decomposition of the final `wgpu::BlendState`:
@@ -301,8 +302,16 @@ impl WgpuPipelineManager {
                     );
                     for layer in layers {
                         self.get_or_create_with_occlusion(
-                            &opaque, 0, skinned, true, true, tri, vertex_format,
+                            &opaque, false, skinned, true, true, tri, vertex_format,
                             color_format, depth_format, 0, false, layer,
+                        );
+                    }
+                    // The first infantry formation can arrive mid-match.
+                    // Compile its common solid and cutout draws at load time.
+                    if skinned {
+                        self.get_or_create_with_occlusion(
+                            &opaque, true, true, true, true, tri, vertex_format,
+                            color_format, depth_format, 0, false, None,
                         );
                     }
                     // Alpha blend: fading corpses, smoke, transparent props.
@@ -418,7 +427,7 @@ impl WgpuPipelineManager {
         force_two_sided: bool,
     ) -> Arc<wgpu::RenderPipeline> {
         self.get_or_create_with_occlusion(
-            shader, _texture_stage_mask, skinned, has_lighting, has_fog, primitive_topology,
+            shader, false, skinned, has_lighting, has_fog, primitive_topology,
             vertex_format, color_format, depth_format, depth_bias, force_two_sided, None,
         )
     }
@@ -426,7 +435,7 @@ impl WgpuPipelineManager {
     pub(crate) fn get_or_create_with_occlusion(
         &mut self,
         shader: &ShaderClass,
-        _texture_stage_mask: u8,
+        compact_skin: bool,
         skinned: bool,
         has_lighting: bool,
         has_fog: bool,
@@ -453,7 +462,7 @@ impl WgpuPipelineManager {
             VertexFormat::ProjectedShroudSkinned => 4,
         };
 
-        let key = canonical_pipeline_key(
+        let mut key = canonical_pipeline_key(
             shader,
             primitive_topology,
             vertex_format,
@@ -463,6 +472,8 @@ impl WgpuPipelineManager {
             force_two_sided,
             occlusion_mask,
         );
+        debug_assert!(!compact_skin || matches!(vertex_format, VertexFormat::Skinned));
+        key.compact_skin = compact_skin;
         if let Some(p) = self.cache.get(&key) {
             return p.clone();
         }
@@ -924,13 +935,13 @@ impl WgpuPipelineManager {
             layout: Some(pipeline_layout),
             vertex: wgpu::VertexState {
                 module,
-                entry_point: Some("vs_main"),
+                entry_point: Some(if compact_skin { "vs_compact" } else { "vs_main" }),
                 buffers: &[Some(vertex_layout)],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
             fragment: Some(wgpu::FragmentState {
                 module,
-                entry_point: Some("fs_main"),
+                entry_point: Some(if compact_skin { "fs_compact" } else { "fs_main" }),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: color_format,
                     blend: Some(blend),
@@ -1184,6 +1195,10 @@ mod tests {
             compiled_after_prewarm >= 20,
             "prewarm should compile the combat set, got {compiled_after_prewarm}"
         );
+        manager.get_or_create_with_occlusion(
+            &base, true, true, true, true, tri, VertexFormat::Skinned,
+            color, depth, 0, false, None,
+        );
         let mut requests = Vec::new();
         for skinned in [false, true] {
             let vertex_format = if skinned { VertexFormat::Skinned } else { VertexFormat::Basic };
@@ -1212,7 +1227,7 @@ mod tests {
             OcclusionMaskLayer::SelectionEdge,
         ] {
             manager.get_or_create_with_occlusion(
-                &occluded, 0, false, true, true, tri, VertexFormat::Basic, color, depth, 0,
+                &occluded, false, false, true, true, tri, VertexFormat::Basic, color, depth, 0,
                 false, Some(layer),
             );
         }
@@ -1834,6 +1849,7 @@ fn canonical_pipeline_key(
         layer.depth_stencil(&mut depth_stencil);
     }
     PipelineKey {
+        compact_skin: false,
         shader_variant: variant as u8,
         alpha_test,
         blend: canonical_blend_key(&blend),
@@ -1949,7 +1965,13 @@ pub fn gate_alpha_test_discard(
     if shader.get_alpha_test() == AlphaTestType::Enable {
         return source;
     }
-    if source.contains("96.0 / 255.0") {
+    // On a tile GPU a discard instruction alone can inhibit early depth
+    // rejection, even when a clamped alpha cannot fail a zero threshold.
+    // Keep cutouts unchanged. Remove only the known solid mesh test.
+    const MESH_TEST: &str = "if final_alpha < (96.0 / 255.0) * alpha_override {\n        discard;\n    }";
+    if source.contains(MESH_TEST) {
+        std::borrow::Cow::Owned(source.replacen(MESH_TEST, "", 1))
+    } else if source.contains("96.0 / 255.0") {
         std::borrow::Cow::Owned(source.replacen("96.0 / 255.0", "0.0", 1))
     } else {
         source

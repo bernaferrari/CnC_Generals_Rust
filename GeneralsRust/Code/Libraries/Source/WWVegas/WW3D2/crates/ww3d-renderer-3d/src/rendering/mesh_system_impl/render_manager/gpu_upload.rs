@@ -33,6 +33,7 @@ pub struct PreparedMeshModel {
     pub(super) distant_range: Option<(u32, u32)>,
     pub(super) material_passes: Vec<MaterialPassClass>,
     pub(super) is_skinned: bool,
+    pub(super) single_bone: bool,
     pub(super) source_revision: u64,
     /// Index ranges for each material pass `(start_index, index_count)`.
     pub(super) pass_index_ranges: Vec<(u32, u32)>,
@@ -467,6 +468,8 @@ impl PreparedMeshModel {
                 distant_range,
                 material_passes,
                 is_skinned,
+                // Includes both index ranges. Never discard a secondary weight.
+                single_bone: is_skinned && influences.iter().all(|(_, w)| *w == [1., 0., 0., 0.]),
                 source_revision: model.revision(),
                 pass_index_ranges,
                 positions,

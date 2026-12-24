@@ -13,6 +13,15 @@ use generals_sim::production::PendingSpecialPowerConstructionButton;
 pub struct HostObjectStore(ObjectRoster<Object>);
 
 impl RosterEntry for Object {
+    fn resting_scan(&self) -> (u32, Option<u32>) {
+        // Combat memory may pull a deadline forward. Only quiet sentries
+        // can skip stay_alert. A hit or command wakes them synchronously.
+        let quiet = self.last_damage_timestamp.is_none() && self.target.is_none()
+            && self.selected_weapon_slot().and_then(|slot| self.weapon_slot(slot))
+                .is_none_or(|weapon| weapon.last_fire_frame == 0);
+        (if quiet { self.next_mood_check_time } else { 0 }, self.team_instance_id)
+    }
+
     fn roster_activity(&self) -> u64 {
         crate::game_logic::GameLogic::object_activity(self)
     }
@@ -369,6 +378,15 @@ impl HostObjectStore {
     #[inline]
     pub(crate) fn is_resting(&self, id: &ObjectId) -> bool {
         self.0.is_resting(id)
+    }
+
+    #[inline]
+    pub(in crate::game_logic) fn resting_scan(&self, id: ObjectId) -> Option<(u32, Option<u32>)> {
+        self.0.resting_scan(id)
+    }
+
+    pub(crate) fn awake_count(&self) -> usize {
+        self.0.awake_count()
     }
 
     pub(in crate::game_logic) fn has_resting(&self) -> bool {

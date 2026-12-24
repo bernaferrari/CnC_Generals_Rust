@@ -237,7 +237,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     allocation_peaks = {}
     # Snapshot construction is nested in publication. Like GPU intervals,
     # these measure where time goes and must not all be added together.
-    update_stages = ("host_fixed_logic_ms", "host_submit_wait_ms", "host_publish_frame_ms", "host_snapshot_build_ms",
+    update_stages = ("worker_logic_ms", "worker_pose_ms", "host_fixed_logic_ms", "host_submit_wait_ms", "host_publish_frame_ms", "host_snapshot_build_ms",
                      "host_client_shell_ms", "host_hud_and_post_update_ms")
     stages = {key: [] for key in ("host_update_ms", *update_stages, "host_render_ms", "status_build_ms", "present_collect_ms",
                                   "present_terrain_ms", "present_forward_ms",
@@ -389,6 +389,10 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
             "gpu_output_fps": round((last_gpu - gpu) / dt, 2) if dt > 0 else None,
         }
 
+    # Independent check based on the first surface draw of each new tick.
+    # Keep the wall-clock rate too, including any time the host stalled.
+    surface_ns = delta("surface_step_ns")
+    surface_steps = delta("surface_world_steps")
     result = {
         "render_size": first["render_size"],
         "seconds": elapsed,
@@ -410,7 +414,11 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         "fresh_world_hz": rate("rendered_world_steps") if "rendered_world_steps" in first and "rendered_world_steps" in last else None,
         "fresh_world_steps": delta("rendered_world_steps"),
         "fresh_surface_hz": rate("surface_world_steps") if delta("surface_world_steps") is not None else None,
-        "fresh_surface_steps": delta("surface_world_steps"),
+        "worker_period_ns": int(last.get("worker_period_ns", 0)),
+        "fresh_surface_steps": surface_steps,
+        "skipped_surface_steps": delta("skipped_surface_steps"),
+        "surface_timestamp_hz": (surface_steps * 1e9 / surface_ns
+                                 if surface_steps is not None and surface_ns and surface_ns > 0 else None),
         "retained_motion_steps": delta("retained_motion_steps"),
         "retained_mesh_updates": delta("retained_mesh_updates"),
         "status_samples": len(timings),
@@ -882,7 +890,10 @@ def game_session(args, *, reuse=False, trace=False):
         if args.crowd_4k:
             env["GENERALS_CROWD_4K"] = "1"
         env.pop("GENERALS_CROWD_AUTO_TRIGGER", None)
-        if args.crowd or reuse:
+        env.pop("GENERALS_PROBE_HEADROOM", None)
+        if args.headroom:
+            env["GENERALS_PROBE_HEADROOM"] = "1"
+        if args.crowd or reuse or args.headroom:
             env["GENERALS_CROWD_PROBE"] = "1"
             env["GENERALS_CROWD_SEED"] = "1234"
         if args.crowd:
@@ -1010,6 +1021,9 @@ def measure_match(args, process, directory, timing_log, log, sequence):
         if warning:
             report["pan_warning"] = warning
         report["order"] = "gpui_pointer right drag"
+    report["headroom"] = args.headroom
+    if args.headroom and report.get("worker_period_ns") != 31_250_000:
+        raise RuntimeError("Worker did not confirm the 32 Hz stress cadence")
     report["direct"] = args.direct
     report["scene"] = args.scene or "Menu"
     report["hud_backend_requested"] = args.hud_backend or "default"
@@ -1119,6 +1133,8 @@ def parse_args(argv=None):
                       help="Reject measurements with any occlusion fallback after warmup.")
     mode.add_argument("--offscreen-comparison", action="store_true",
                       help="With --baseline, require a fully occluded window and compare GPU output only.")
+    parser.add_argument("--headroom", action="store_true",
+                        help="Offer 32 fixed simulation ticks/s in the private worker probe")
     parser.add_argument("--gpu-timings", action="store_true",
                         help="Sample overlapping GPU pass intervals. Span excludes unmeasured work. Requires timestamp queries.")
     parser.add_argument("--baseline", type=Path,

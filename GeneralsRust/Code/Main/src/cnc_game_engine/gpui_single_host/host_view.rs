@@ -7,6 +7,50 @@ fn visible_error(error: &str) -> &str {
     error.split_once("\nStack backtrace:").map_or(error, |(cause, _)| cause).trim_end()
 }
 
+#[derive(Default)]
+pub(super) struct Inspector {
+    enabled: bool,
+    since: Option<(Instant, u64)>,
+    surfaces: u32,
+    lines: Vec<SharedString>,
+}
+
+impl Inspector {
+    pub(super) fn observe(&mut self, engine: &CnCGameEngine) {
+        if !self.enabled { return; }
+        let Some(worker) = engine.sim_worker.as_ref() else { return };
+        let pipe = &engine.render_pipeline;
+        let now = Instant::now();
+        let Some((start, previous)) = self.since else {
+            self.since = Some((now, worker.surface_steps));
+            return;
+        };
+        if matches!(pipe.last_window_frame_output(), Some(ww3d_renderer_3d::rendering::wgpu_main_renderer::WindowFrameOutput::Surface)) {
+            self.surfaces += 1;
+        }
+        let elapsed = (now - start).as_secs_f32();
+        if elapsed < 0.5 { return; }
+        let step = worker.latest_sample();
+        let fresh = worker.surface_steps.saturating_sub(previous);
+        let (begin, finish) = pipe.debug_frame_phases_ms();
+        let (calls, meshes, _) = pipe.debug_forward_renderer_stats();
+        self.lines.clear();
+        self.lines.extend([
+            format!("{:.1} FPS    {:.1} fresh Hz    {} repeated", self.surfaces as f32 / elapsed,
+                fresh as f32 / elapsed, (self.surfaces as u64).saturating_sub(fresh)),
+            format!("Logic {:.2} ms    Poses {:.2} ms    {} changes", step.logic_ms, step.pose_ms, step.changes),
+            format!("Frame start {begin:.2} ms    Finish {finish:.2} ms"),
+            format!("{} awake    {} sleeping    {} sight sources", step.awake,
+                step.population.saturating_sub(step.awake), step.sight),
+            format!("{} occupied cells    {} paths queued    {} flow fields", step.cells, step.paths, step.fields),
+            format!("{} pressure fronts    {} air parcels", step.fronts, step.parcels),
+            format!("{calls} draws    {meshes} meshes    {} terrain chunks", pipe.debug_last_terrain_chunks()),
+        ].map(SharedString::from));
+        self.surfaces = 0;
+        self.since = Some((now, worker.surface_steps));
+    }
+}
+
 impl GeneralsGpuiHostView {
     // HUD children can consume a press before it reaches the battlefield.
     // Acquire the real world in capture phase for production, orders, saves
@@ -337,6 +381,17 @@ impl GeneralsGpuiHostView {
                 cx.stop_propagation();
             }))
             .on_key_down(cx.listener(|view, ev: &gpui::KeyDownEvent, window, cx| {
+                let mods = ev.keystroke.modifiers;
+                if !view.menu_visible && mods.control && mods.shift && ev.keystroke.key.eq_ignore_ascii_case("p") {
+                    if !ev.is_held {
+                        view.inspector = Inspector { enabled: !view.inspector.enabled, ..Default::default() };
+                    }
+                    view.translated.insert(ev.keystroke.key.clone(), None);
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 if !ev.is_held
                     && !view.menu_visible
                     && view.held_buttons.is_empty()
@@ -376,6 +431,11 @@ impl GeneralsGpuiHostView {
             .children(self.transport(window, cx))
             .children(self.native_briefing(window, cx))
             .children(self.promotions(window, cx))
+            .when(self.inspector.enabled && !self.inspector.lines.is_empty(), |root| {
+                root.child(div().absolute().left(px(16.)).top(px(16.)).p_3().rounded_md()
+                    .bg(rgba(0x08141dec)).text_color(rgba(0xc5e8faff)).text_sm()
+                    .children(self.inspector.lines.iter().cloned().map(|line| div().child(line))))
+            })
             .into_any_element()
     }
 }

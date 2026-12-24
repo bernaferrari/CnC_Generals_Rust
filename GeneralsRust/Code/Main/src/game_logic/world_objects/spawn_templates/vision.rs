@@ -126,6 +126,12 @@ pub(crate) struct HostVisionPassCache {
     neutral_relationships: Vec<bool>,
     sighting_keys: Vec<ObjectSightingCacheKey>,
     object_keys: Vec<ObjectVisionCacheKey>,
+    // Registration order includes dead objects. Live observations have a
+    // separate, stable row until a birth, retirement or death changes it.
+    roster: Vec<ObjectId>,
+    rows: game_engine::common::fast_hash::FxHashMap<ObjectId, usize>,
+    awake_rows: Vec<usize>,
+    sources_visited: usize,
     observations_scratch: Vec<(ObjectVisionObservation, ObjectShroudObservation)>,
 }
 
@@ -136,6 +142,10 @@ impl HostVisionPassCache {
         self.sighting_keys.clear();
         self.object_keys.clear();
         self.observations_scratch.clear();
+        self.roster.clear();
+        self.rows.clear();
+        self.awake_rows.clear();
+        self.sources_visited = 0;
     }
 }
 
@@ -153,6 +163,12 @@ struct ObjectShroudObservation {
 }
 
 impl GameLogic {
+    /// Counts from the last completed pass, with no additional world scan.
+    pub(crate) fn vision_work(&self) -> (usize, usize) {
+        let cache = &self.vision_pass_cache;
+        (cache.sources_visited, self.partition_manager.cell_count())
+    }
+
     /// Feed Main-crate object positions into ShroudManager.
     ///
     /// C++ Object::look/unlook: unlook previous looker then look at
@@ -223,24 +239,9 @@ impl GameLogic {
             .team_factory()
             .has_relationship_overrides();
         let mut observations = std::mem::take(&mut self.vision_pass_cache.observations_scratch);
-        let mut row = 0;
-        for (&id, object) in self.objects.registered() {
-            // Only the source's immutable facts are reused. A grid, cliff,
-            // player or alliance change still recomputes what everyone sees.
-            if !has_team_overrides
-                && self.objects.is_resting(&id)
-                && observations.get(row).is_some_and(|(source, shroud)| {
-                    source.id == id
-                        && shroud.controller.is_some()
-                        && shroud.team_instance.is_empty()
-                })
-            {
-                row += 1;
-                continue;
-            }
-            if !object.is_alive() {
-                continue;
-            }
+        let mut awake = std::mem::take(&mut self.vision_pass_cache.awake_rows);
+        awake.clear();
+        let observe = |object: &Object| {
             let geom = object.geometry_info();
             let geom_flags = u8::from(geom.is_small)
                 | (u8::from(matches!(
@@ -248,7 +249,7 @@ impl GameLogic {
                     crate::game_logic::HostGeometryType::Box
                 )) << 1)
                 | (u8::from(geom.authored) << 2);
-            let sample = (
+            (
                 self.observe_object_vision(object),
                 ObjectShroudObservation {
                     controller: object.owner_player_id,
@@ -267,15 +268,48 @@ impl GameLogic {
                     geom_bits: [geom.major_radius.to_bits(), geom.minor_radius.to_bits()],
                     geom_flags,
                 },
-            );
-            if row < observations.len() {
-                observations[row] = sample;
-            } else {
-                observations.push(sample);
+            )
+        };
+        // Waking is synchronous with mutable access. Skip sleeping records in
+        // all three phases when membership and the relevant grid are stable.
+        // Cell changes still refresh targets even when they are asleep.
+        let mut sparse = !has_team_overrides && !self.vision_pass_cache.has_team_overrides
+            && self.objects.has_resting()
+            && self.vision_pass_cache.roster == self.objects.ordered_ids();
+        if sparse {
+            for (id, object) in self.objects.awake() {
+                let row = self.vision_pass_cache.rows.get(id).copied();
+                if object.is_alive() != row.is_some() {
+                    sparse = false;
+                    break;
+                }
+                if let Some(idx) = row {
+                    observations[idx] = observe(object);
+                    awake.push(idx);
+                }
             }
-            row += 1;
         }
-        observations.truncate(row);
+        if !sparse {
+            observations.clear();
+            for (_, object) in self.objects.registered() {
+                if object.is_alive() {
+                    observations.push(observe(object));
+                }
+            }
+            let cache = &mut self.vision_pass_cache;
+            cache.roster.clear();
+            cache.rows.clear();
+            if !has_team_overrides && self.objects.has_resting() {
+                cache.roster.extend_from_slice(self.objects.ordered_ids());
+                cache.rows.extend(observations.iter().enumerate().map(|(i, (look, _))| (look.id, i)));
+            }
+        }
+        let awake_ids = awake.as_slice();
+        let indices = |partial: bool| {
+            let sparse = sparse && partial;
+            (0..if sparse { awake.len() } else { observations.len() })
+                .map(move |row| if sparse { awake_ids[row] } else { row })
+        };
         let unowned_masks = VisionPlayerMasks {
             all,
             ..VisionPlayerMasks::default()
@@ -294,15 +328,16 @@ impl GameLogic {
             && self.vision_pass_cache.player_ids.as_slice() == player_ids
             && self.vision_pass_cache.stamp_masks.as_slice() == &*stamp_masks
             && self.vision_pass_cache.sighting_keys.len() == observations.len()
-            && self
+            && (sparse || self
                 .vision_pass_cache
                 .sighting_keys
                 .iter()
                 .zip(observations.iter())
-                .all(|(cached, (look, _))| cached.id == look.id);
+                .all(|(cached, (look, _))| cached.id == look.id));
 
         if incremental_sightings_ok {
-            for (idx, &(observation, _)) in observations.iter().enumerate() {
+            for idx in indices(true) {
+                let observation = observations[idx].0;
                 let key = ObjectSightingCacheKey::from_observation(&observation);
                 if self.vision_pass_cache.sighting_keys[idx] == key {
                     continue;
@@ -397,12 +432,12 @@ impl GameLogic {
             && self.vision_pass_cache.player_ids.as_slice() == player_ids
             && self.vision_pass_cache.neutral_relationships.as_slice() == &*neutral_relationships
             && self.vision_pass_cache.object_keys.len() == observations.len()
-            && self
+            && (sparse || self
                 .vision_pass_cache
                 .object_keys
                 .iter()
                 .zip(observations.iter())
-                .all(|(cached, (look, _))| cached.id == look.id);
+                .all(|(cached, (look, _))| cached.id == look.id));
 
         if !incremental_ok {
             for &pid in player_ids {
@@ -419,7 +454,8 @@ impl GameLogic {
             self.vision_pass_cache.object_keys.clear();
             self.vision_pass_cache.object_keys.reserve(observations.len());
         }
-        for (obs_idx, (look, object)) in observations.iter().enumerate() {
+        for obs_idx in indices(incremental_ok) {
+            let (look, object) = &observations[obs_idx];
             let cache_key = ObjectVisionCacheKey::from_observation(look, object);
             if incremental_ok {
                 if self.vision_pass_cache.object_keys[obs_idx] == cache_key {
@@ -523,6 +559,8 @@ impl GameLogic {
                 shroud_mgr.set_host_object_ever_seen_mask(id.0, seen);
             }
         }
+        self.vision_pass_cache.sources_visited = if sparse { awake.len() } else { observations.len() };
+        self.vision_pass_cache.awake_rows = awake;
         self.vision_pass_cache.observations_scratch = observations;
         if !incremental_ok {
             self.vision_pass_cache.valid = !has_team_overrides;

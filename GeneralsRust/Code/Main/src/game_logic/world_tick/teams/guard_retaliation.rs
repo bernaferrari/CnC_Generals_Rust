@@ -16,7 +16,13 @@ impl GameLogic {
         // A common target has priority over the scan deadline. Only a
         // team whose prototype disables common attacks may skip the lookup.
         let mut independent_team = None;
+        let sleeping = self.objects.has_resting();
         for &id in object_ids {
+            if sleeping && let Some((deadline, team)) = self.objects.resting_scan(id)
+                && deadline > self.frame && (team.is_none() || team == independent_team)
+            {
+                continue;
+            }
             self.stay_alert(id);
             let do_check = {
                 let Some(o) = self.objects.get(&id) else {

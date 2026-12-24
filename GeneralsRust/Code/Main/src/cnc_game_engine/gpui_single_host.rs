@@ -75,6 +75,7 @@ struct GeneralsGpuiHostView {
     game_focus: FocusHandle,
     crowd_probe_4k: bool,
     crowd_probe: Option<crowd_probe::CrowdProbeState>,
+    inspector: host_view::Inspector,
     budget_monitor: FrameBudgetMonitor,
     last_physical_size: (u32, u32),
     last_surface_size: (u32, u32),
@@ -238,6 +239,7 @@ impl GeneralsGpuiHostView {
                         && std::env::var_os("GENERALS_CROWD_PROBE").is_some()
                 })
                 .map(|status_path| crowd_probe::CrowdProbeState::new(std::path::PathBuf::from(status_path))),
+            inspector: Default::default(),
             budget_monitor: FrameBudgetMonitor::new(),
             last_physical_size: (phys_w, phys_h),
             last_surface_size: (phys_w, phys_h),
@@ -362,6 +364,7 @@ pub fn run_cnc_game_in_gpui(
                                     layout_scale: layout_scale::WindowLayoutScale::default(),
                                     crowd_probe_4k: false,
                                     crowd_probe: None,
+                                    inspector: Default::default(),
                                     budget_monitor: FrameBudgetMonitor::new(),
                                     last_physical_size: (width, height),
                                     last_surface_size: (width, height),

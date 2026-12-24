@@ -162,6 +162,66 @@ impl SurfaceLoss {
     }
 }
 
+/// Conservative horizontal broad phase for wakes and pressure shells.
+/// Each bit names one contributor in original summation order. Wrapping
+/// distant bins may add candidates but never excludes a reachable point.
+pub struct AirFootprints {
+    x: [u64; 64],
+    z: [u64; 64],
+}
+
+impl AirFootprints {
+    fn bin(x: f32) -> i32 {
+        (x / 64.).floor() as i32
+    }
+
+    pub fn index<T>(items: &[T], samples: usize, bounds: impl Fn(&T) -> (Vec2, f32)) -> Option<Self> {
+        if !(4..=64).contains(&items.len()) || samples < 16 {
+            return None;
+        }
+        let mut result = Self { x: [0; 64], z: [0; 64] };
+        for (i, item) in items.iter().enumerate() {
+            let (center, radius) = bounds(item);
+            // Allow a little slack for roundoff at bin boundaries.
+            let radius = radius + 0.01;
+            for (axis, c) in [(&mut result.x, center.x), (&mut result.z, center.y)] {
+                let lo = Self::bin(c - radius);
+                let hi = Self::bin(c + radius);
+                // One turn of the wrapping index covers every possible bin.
+                for j in lo..=hi.min(lo.saturating_add(63)) {
+                    axis[j as usize & 63] |= 1 << i;
+                }
+            }
+        }
+        Some(result)
+    }
+
+    pub fn nearby<'a, T>(index: Option<&Self>, items: &'a [T], point: Vec3) -> impl Iterator<Item = &'a T> {
+        let mut bits = index.map_or(0, |mask| {
+            mask.x[Self::bin(point.x) as usize & 63] & mask.z[Self::bin(point.z) as usize & 63]
+        });
+        let mut rest = if index.is_some() { [].iter() } else { items.iter() };
+        std::iter::from_fn(move || {
+            if bits == 0 { return rest.next(); }
+            let i = bits.trailing_zeros() as usize;
+            bits &= bits - 1;
+            items.get(i)
+        })
+    }
+}
+
+#[test]
+fn air_footprints_preserve_order_and_boundaries() {
+    let rows: Vec<_> = (0..64).map(|i| (Vec2::new((i-32) as f32 * 73., -64.), 72.)).collect();
+    let index = AirFootprints::index(&rows, 32, |&r| r).unwrap();
+    for point in [Vec3::ZERO, Vec3::new(-64., 1., -64.), Vec3::new(72., 0., -64.)] {
+        let hit = |r: &&(Vec2, f32)| r.0.distance(point.xz()) <= r.1;
+        let candidates = AirFootprints::nearby(Some(&index), &rows, point);
+        assert!(candidates.filter(hit).eq(rows.iter().filter(hit)));
+    }
+    assert!(AirFootprints::index(&[(); 65], 32, |_| unreachable!()).is_none());
+}
+
 /// A passing pressure disturbance, independent of the weapon's damage filter.
 /// Front positions are shared by all receivers and advance on the logic clock.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -382,9 +442,9 @@ impl Atmosphere {
     }
 
     pub fn pressure_at(&self, at: Vec3, cover: impl Fn(&PressureFront) -> f32) -> Vec3 {
-        Self::pressure(&self.fronts, at, cover)
+        Self::pressure(self.fronts.iter(), at, cover)
     }
-    fn pressure(fronts: &[PressureFront], at: Vec3, cover: impl Fn(&PressureFront) -> f32) -> Vec3 {
+    fn pressure<'a>(fronts: impl Iterator<Item = &'a PressureFront>, at: Vec3, cover: impl Fn(&PressureFront) -> f32) -> Vec3 {
         let (mut sum, mut total, mut peak) = (Vec3::ZERO, 0_f32, 0_f32);
         for f in fronts {
             let kick = f.sample(at);
@@ -414,8 +474,12 @@ impl Atmosphere {
         if self.fronts.is_empty() {
             return;
         }
+        let index = AirFootprints::index(&self.fronts, self.parcels.len(), |f| {
+            (f.origin.xz(), f.radius.min(f.reach()))
+        });
         for p in &mut self.parcels {
-            let kick = Self::pressure(&self.fronts, p.center, |f| cover(f, p.center));
+            let fronts = AirFootprints::nearby(index.as_ref(), &self.fronts, p.center);
+            let kick = Self::pressure(fronts, p.center, |f| cover(f, p.center));
             if kick != Vec3::ZERO {
                 p.velocity = (p.velocity + kick * 0.52).clamp_length_max(85.);
             }

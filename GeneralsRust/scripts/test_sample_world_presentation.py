@@ -26,11 +26,12 @@ class BenchmarkSuiteTest(unittest.TestCase):
     def test_suite_keeps_presentation_checks_separate_from_paired_workloads(self):
         from benchmark_world import CROWDS, SCENES, scene_args
         options = Mock(binary=Path("/build"), baseline=Path("/old"), offscreen_comparison=True,
-                       repeats=2, check_scene_clock=False, cold_start=False)
+                       repeats=2, check_scene_clock=False, cold_start=False, gpu_timings=False, headroom=False)
         self.assertEqual(len(set(SCENES)), 10)
         for name in SCENES:
             with self.subTest(name=name):
                 args = scene_args(name, options)
+                self.assertFalse(args.gpu_timings)
                 self.assertTrue(args.require_worker and args.direct)
                 self.assertEqual(args.hud_backend, "gpui")
                 if name in CROWDS:
@@ -41,9 +42,13 @@ class BenchmarkSuiteTest(unittest.TestCase):
                     self.assertEqual(args.check_presentation, "full")
                     self.assertEqual(args.drive, name == "camera")
                     self.assertIsNone(args.baseline)
+        options.headroom = True
+        self.assertTrue(scene_args("battle", options).headroom)
+        options.gpu_timings = True
+        self.assertTrue(scene_args("march", options).gpu_timings)
         options.check_scene_clock = True
         camera = scene_args("camera", options)
-        self.assertTrue(camera.drive)
+        self.assertTrue(camera.drive and camera.gpu_timings)
         self.assertEqual(camera.check_presentation, "scene")
 
     def test_one_launch_per_build_even_with_camera_first_and_repeats(self):
@@ -51,7 +56,7 @@ class BenchmarkSuiteTest(unittest.TestCase):
         from sample_world_presentation import measure_suite
 
         options = Mock(binary=Path("new"), baseline=Path("old"), offscreen_comparison=False,
-                       repeats=2, check_scene_clock=False, cold_start=False)
+                       repeats=2, check_scene_clock=False, cold_start=False, gpu_timings=False, headroom=False)
         cases = [(name, scene_args(name, options)) for name in ("camera", "march", "chain")]
         commands = []
         def match(args, process, directory, timing_log, log, sequence):
@@ -223,6 +228,15 @@ class CameraDragTest(unittest.TestCase):
 
 
 class BattleWindowTest(unittest.TestCase):
+    def test_surface_gate_rejects_missing_steps_even_at_high_rates(self):
+        from benchmark_world import surface_failures
+        sample = dict(ticks=[30, 180], render_size="3840x2160", fps=45, fresh_surface_hz=31,
+                      fresh_surface_steps=150, occlusion_fps=0, skipped_surface_steps=0)
+        self.assertEqual(list(surface_failures(sample, expected_ticks=(30, 180))), [])
+        self.assertTrue(list(surface_failures(sample, expected_ticks=(31, 181))))
+        for change in (dict(skipped_surface_steps=1), dict(fresh_surface_steps=149), dict(occlusion_fps=1), dict(crowd="march")):
+            self.assertTrue(list(surface_failures({"runs": [sample, {**sample, **change}]})))
+
     def test_realtime_gate_uses_worker_window_and_visible_stalls(self):
         import json
         from benchmark_world import realtime_failures
@@ -230,7 +244,7 @@ class BattleWindowTest(unittest.TestCase):
         def values(slow):
             return {"worker_tick_ms": json.dumps([0] * 12 + [100 - slow] + [0] * 13 + [slow])}
         start = {"worker_tick_ms": json.dumps([0] * 27)}
-        sample = dict(ticks=[50, 150], render_size="3840x2160", fps=60, fresh_surface_steps=100, occlusion_fps=0,
+        sample = dict(ticks=[50, 150], render_size="3840x2160", fps=60, fresh_surface_steps=100, occlusion_fps=0, skipped_surface_steps=0,
                       surface_gaps={"surface_gap_over_50ms": 0}, **worker_times(start, values(1)))
         self.assertEqual(list(realtime_failures(sample)), [])
         self.assertEqual(worker_times(values(1), values(1)), {})
@@ -255,6 +269,15 @@ class BattleWindowTest(unittest.TestCase):
         self.assertTrue(list(fresh_failures(dict(good, occlusion_fps=1), 30)))
         self.assertTrue(list(fresh_failures(dict(good, fresh_surface_hz=None), 30)))
 
+    def test_late_status_poll_cannot_hide_first_draw_stall(self):
+        from benchmark_world import fresh_failures
+        sample = dict(fresh_surface_hz=30.1, occlusion_fps=0)
+        for native in (None, 27.82, float("nan")):
+            run = dict(sample, surface_timestamp_hz=native)
+            self.assertTrue(list(fresh_failures(run, 30, check_timestamps=True)))
+        self.assertEqual(list(fresh_failures(dict(sample, surface_timestamp_hz=30), 30,
+                                             check_timestamps=True)), [])
+
     def test_fresh_snapshot_rate_is_independent_of_tick_and_display_rates(self):
         summary = summarize_runs([{"fps": 90, "logic_hz": 30, "fresh_world_hz": 4}])
         self.assertEqual(summary["fresh_world_hz"]["median"], 4)
@@ -273,6 +296,7 @@ class BattleWindowTest(unittest.TestCase):
     def measure(self, seconds, ticks=(24, 25, 26), hidden_at=None, require_visible=False):
         frames = [dict(state="battle", logic_frame=t, windowed_presented_frames=i,
                        rendered_world_steps=100 + (i + 1) // 2,
+                       surface_step_ns=100 + (i + 1) // 2 * 40_000_000, skipped_surface_steps=11,
                        surface_world_steps=90 + (i + 1) // 2 - int(t == hidden_at),
                        retained_motion_steps=10 + i // 2, retained_mesh_updates=111 + 20 * (i // 2),
                        camera_target="1,2,3" if t == 25 else "0,2,3",
@@ -294,6 +318,8 @@ class BattleWindowTest(unittest.TestCase):
         result = self.measure(15)
         self.assertEqual(result["fresh_world_steps"], 1)
         self.assertEqual(result["fresh_world_hz"], 0.5)
+        self.assertEqual(result["surface_timestamp_hz"], 25)
+        self.assertEqual(result["skipped_surface_steps"], 0)
         self.assertEqual(result["retained_motion_steps"], 1)
         self.assertEqual(result["retained_mesh_updates"], 20)
         self.assertEqual(result["logic_hz"], 1.)

@@ -257,7 +257,7 @@ impl MeshRenderManager {
                 let stage_masks = compute_stage_masks(pass);
                 let pipeline = self.pipeline_mgr.get_or_create_with_occlusion(
                     &pass.shader,
-                    stage_masks.mask,
+                    prepared.single_bone && stage_masks.uses_only_first_uv(),
                     true,
                     render_info.lighting.is_some(),
                     render_info.fog.is_some(),

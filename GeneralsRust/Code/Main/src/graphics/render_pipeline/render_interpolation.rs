@@ -79,6 +79,8 @@ pub(super) struct RenderInterpolation {
     /// guards (finite, non-degenerate, not a teleport). Rebuilt once per
     /// presentation logic frame.
     moving: Vec<MovingRoot>,
+    // Reused indexed slots keep parallel math independent of commit order.
+    blended: Vec<Mat4>,
     /// Per-render corrections for `moving`, keyed non-identity only.
     /// Recomputed each prepare since alpha changes per render.
     corrections: FxHashMap<InterpKey, Mat4>,
@@ -253,8 +255,14 @@ impl RenderInterpolation {
             return;
         }
         let alpha = 1. - (1. - alpha) / self.span_ticks.max(1) as f32;
-        for root in &self.moving {
-            let correction = root.correction(alpha);
+        let parallel = self.moving.len() >= 1024 && rayon::current_num_threads() > 1;
+        if parallel {
+            use rayon::prelude::*;
+            self.moving.par_iter().with_min_len(384)
+                .map(|root| root.correction(alpha)).collect_into_vec(&mut self.blended);
+        }
+        for (i, root) in self.moving.iter().enumerate() {
+            let correction = if parallel { self.blended[i] } else { root.correction(alpha) };
             if correction != Mat4::IDENTITY {
                 self.corrections.insert(root.key, correction);
             } else {

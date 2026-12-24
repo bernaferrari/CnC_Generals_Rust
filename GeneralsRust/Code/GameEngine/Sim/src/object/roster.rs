@@ -15,6 +15,10 @@ use std::collections::HashSet;
 use std::sync::{Arc, Weak};
 
 pub trait RosterEntry {
+    /// Earliest target scan and common-attack team while quiescent.
+    /// Zero keeps the ordinary per-object callback.
+    fn resting_scan(&self) -> (u32, Option<u32>) { (0, None) }
+
     /// Pure per-object scheduling facts. Re-evaluated on the first query
     /// after a mutable loan. Never include the clock or another object's state.
     fn roster_activity(&self) -> u64 { 0 }
@@ -98,6 +102,7 @@ struct Activity {
     serials: Vec<u64>,
     blocks: Vec<ActivityBlock>,
     masks: Vec<u64>,
+    scans: Vec<(u32, Option<u32>)>,
 }
 
 #[derive(Debug)]
@@ -143,6 +148,7 @@ impl Activity {
         AwakePage::insert(&mut self.awake, serial, slot);
         if slot >= self.masks.len() {
             self.masks.resize(slot + 1, 0);
+            self.scans.resize(slot + 1, (0, None));
             self.blocks.resize_with(slot / 64 + 1, ActivityBlock::default);
         }
         let bit = 1 << (slot % 64);
@@ -517,6 +523,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
                         let first = i * 64 + block.resting.trailing_zeros() as usize;
                         block.mixed = !same(self.slots[first].as_ref().unwrap().1.as_ref(), object);
                     }
+                    self.activity.scans[i * 64 + lane] = object.resting_scan();
                     block.resting |= 1 << lane;
                     AwakePage::remove(&mut self.activity.awake, self.activity.serials[i * 64 + lane]);
                 }
@@ -545,6 +552,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
             }
             if let Some((_, obj)) = self.slots[slot].as_mut() {
                 update(obj);
+                self.activity.scans[slot] = obj.resting_scan();
             }
         }
     }
@@ -580,6 +588,22 @@ impl<T: RosterEntry> ObjectRoster<T> {
                     Some((row.as_ref(), count))
                 })
             })
+    }
+
+    /// Only valid while the corresponding rest bit is set. Every ordinary
+    /// mutable loan clears the bit before exposing the object.
+    #[inline]
+    pub fn resting_scan(&self, id: ObjectId) -> Option<(u32, Option<u32>)> {
+        let slot = self.slot_for_id(&id)?;
+        let block = self.activity.blocks.get(slot / 64)?;
+        (block.resting & (1 << (slot % 64)) != 0).then(|| self.activity.scans[slot])
+    }
+
+    /// Number of active registrations, without touching any object payload.
+    pub fn awake_count(&self) -> usize {
+        self.activity.blocks.iter().map(|block| {
+            (block.registered & !block.resting).count_ones() as usize
+        }).sum()
     }
 
     pub fn has_resting(&self) -> bool {
@@ -1369,6 +1393,7 @@ mod tests {
 
     impl RosterEntry for Entry {
         fn roster_activity(&self) -> u64 { self.hits as u64 }
+        fn resting_scan(&self) -> (u32, Option<u32>) { (self.hits as u32, Some(7)) }
 
         fn roster_identity(&self) -> ObjectIdentity<'_> {
             ObjectIdentity {
@@ -1386,10 +1411,15 @@ mod tests {
             store.admit(ObjectId(i), Entry::new(ObjectId(i)));
         }
         store.settle(|_| true, |_, _| true);
+        assert_eq!(store.awake_count(), 0);
+        assert_eq!(store.resting_scan(ObjectId(95)), Some((0, Some(7))));
         store.update_clock(&ObjectId(95), |row| row.hits += 1);
+        assert_eq!(store.resting_scan(ObjectId(95)), Some((1, Some(7))));
         assert!(store.activity.awake.is_empty());
         store[&ObjectId(95)].hits += 1;
         assert_eq!(store.activity.awake.len(), 1);
+        assert_eq!(store.resting_scan(ObjectId(95)), None);
+        assert_eq!(store.awake_count(), 1);
         store.remove_owned(&ObjectId(95));
         assert!(store.activity.awake.is_empty());
         store.admit(ObjectId(95), Entry::new(ObjectId(95)));

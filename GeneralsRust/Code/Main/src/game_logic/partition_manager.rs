@@ -76,7 +76,7 @@ pub struct PartitionManager {
     /// is exactly an unoccupied cell; `occupied_dense_cells` tracks non-empty.
     dense_cells: Vec<Vec<CellOccupant>>,
     /// Invalidates per-pass classifications when new peers enter a cell.
-    pub(super) cell_admissions: u64,
+    cell_admissions: Vec<u32>,
     /// Occupied cell count within `dense_cells`, maintained on 0↔1 transitions
     /// so `cell_count` stays exact and O(1).
     occupied_dense_cells: usize,
@@ -138,7 +138,7 @@ impl PartitionManager {
             terrain_high: Vec::new(),
             revealed_players: FxHashSet::default(),
             dense_cells: Vec::new(),
-            cell_admissions: 0,
+            cell_admissions: Vec::new(),
             occupied_dense_cells: 0,
             overflow_cells: FxHashMap::default(),
             pending_cell_updates: PendingCells::default(),
@@ -218,6 +218,7 @@ impl PartitionManager {
             Some(grid) => vec![Vec::new(); grid.dimensions[0] * grid.dimensions[1]],
             None => Vec::new(),
         };
+        self.cell_admissions = vec![0; self.dense_cells.len()];
         self.occupied_dense_cells = 0;
     }
 
@@ -324,9 +325,15 @@ impl PartitionManager {
     }
 
     #[inline(always)]
+    pub(super) fn admission_stamp(&self, x: i32, z: i32) -> Option<(usize, u32)> {
+        let slot = self.dense_slot(x, z)?;
+        Some((slot, self.cell_admissions[slot]))
+    }
+
+    #[inline(always)]
     fn push_cell_occupant(&mut self, key: (i32, i32), occupant: CellOccupant) {
-        self.cell_admissions = self.cell_admissions.wrapping_add(1);
         if let Some(slot) = self.dense_slot(key.0, key.1) {
+            self.cell_admissions[slot] = self.cell_admissions[slot].wrapping_add(1);
             let list = &mut self.dense_cells[slot];
             if list.is_empty() {
                 self.occupied_dense_cells += 1;

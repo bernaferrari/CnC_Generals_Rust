@@ -158,6 +158,8 @@ pub struct IndirectFramePlan {
     /// Space needed by all visible spans before the pose table.
     pub(crate) header_matrices: usize,
     pub inputs: Vec<GpuInstanceInput>,
+    pub(crate) packed: usize,
+    pub(crate) dirty: Option<UploadRanges>,
     // Exact W3D palettes shared across all runs in this scene. The compacted
     // instance headers reference this read-only tail of visible_buffer.
     pub palettes: Vec<glam::Mat4>,
@@ -192,6 +194,66 @@ fn pose_tail_stays_resident_until_growth_would_overlap_it() {
     assert_eq!(pose_base(base, 1400, 2600, 4096), 1496);
 }
 
+// Keep the seven largest clean gaps, not just the first seven. A burst
+// of motion near the front must not cause a whole static town to upload
+// when one more soldier moves at the other end of the buffer.
+const MAX_WRITES: usize = 8;
+#[derive(Default)]
+pub(crate) struct UploadRanges {
+    runs: [std::ops::Range<usize>; MAX_WRITES],
+    count: usize,
+}
+
+impl UploadRanges {
+    fn mark(&mut self, start: usize, end: usize) {
+        let runs = &mut self.runs;
+        let count = self.count;
+        // Absorb tiny gaps rather than allocating another staging area.
+        if count > 0 && start - runs[count - 1].end <= 2 {
+            runs[count - 1].end = end;
+            return;
+        }
+        if count == MAX_WRITES {
+            let mut join = count - 1;
+            let mut shortest = start - runs[join].end;
+            for i in 0..count - 1 {
+                let gap = runs[i + 1].start - runs[i].end;
+                if gap < shortest {
+                    shortest = gap;
+                    join = i;
+                }
+            }
+            if join == count - 1 {
+                runs[join].end = end;
+                return;
+            }
+            runs[join].end = runs[join + 1].end;
+            runs[join + 1..].rotate_left(1);
+            self.count -= 1;
+        }
+        runs[self.count] = start..end;
+        self.count += 1;
+    }
+}
+
+impl IndirectFramePlan {
+    pub(super) fn pack(&mut self, row: GpuInstanceInput) {
+        let i = self.packed;
+        self.packed += 1;
+        if let Some(old) = self.inputs.get_mut(i) {
+            if bytemuck::bytes_of(old) == bytemuck::bytes_of(&row) { return; }
+            *old = row;
+        } else {
+            self.inputs.push(row);
+        }
+        self.dirty.get_or_insert_with(Default::default).mark(i, i + 1);
+    }
+
+    pub(super) fn finish_packing(&mut self) {
+        self.inputs.truncate(self.packed);
+    }
+}
+
 // Compare exact GPU bytes (including packed pose indices). Keep the unused
 // tail on shrink: it still matches storage until the next capacity change.
 fn sync_instances<T: bytemuck::Pod>(
@@ -199,13 +261,8 @@ fn sync_instances<T: bytemuck::Pod>(
     inputs: &[T],
     mut write: impl FnMut(usize, &[T]),
 ) {
-    // Keep the seven largest clean gaps, not just the first seven. A burst
-    // of motion near the front must not cause a whole static town to upload
-    // when one more soldier moves at the other end of the buffer.
     const PAGE: usize = 32;
-    const MAX_WRITES: usize = 8;
-    let mut runs = [const { 0..0 }; MAX_WRITES];
-    let mut count = 0;
+    let mut changes = UploadRanges::default();
     for (page, rows) in inputs.chunks(PAGE).enumerate() {
         let mut start = page * PAGE;
         let mut end = start + rows.len();
@@ -220,33 +277,9 @@ fn sync_instances<T: bytemuck::Pod>(
         while matches(start) { start += 1; }
         while matches(end - 1) { end -= 1; }
 
-        // Absorb tiny gaps rather than allocating another staging area.
-        if count > 0 && start - runs[count - 1].end <= 2 {
-            runs[count - 1].end = end;
-            continue;
-        }
-        if count == MAX_WRITES {
-            let mut join = count - 1;
-            let mut shortest = start - runs[join].end;
-            for i in 0..count - 1 {
-                let gap = runs[i + 1].start - runs[i].end;
-                if gap < shortest {
-                    shortest = gap;
-                    join = i;
-                }
-            }
-            if join == count - 1 {
-                runs[join].end = end;
-                continue;
-            }
-            runs[join].end = runs[join + 1].end;
-            runs[join + 1..].rotate_left(1);
-            count -= 1;
-        }
-        runs[count] = start..end;
-        count += 1;
+        changes.mark(start, end);
     }
-    for run in runs.into_iter().take(count) {
+    for run in changes.runs.into_iter().take(changes.count) {
         write(run.start, &inputs[run.clone()]);
         if run.end > resident.len() {
             resident.truncate(run.start);
@@ -255,6 +288,34 @@ fn sync_instances<T: bytemuck::Pod>(
             resident[run.clone()].copy_from_slice(&inputs[run]);
         }
     }
+}
+
+#[test]
+fn installed_rows_survive_only_committed_batches_and_track_exact_changes() {
+    use bytemuck::Zeroable;
+    let mut gpu = GpuIndirectDrawSystem::new();
+    let build = |gpu: &mut GpuIndirectDrawSystem, count, changed| {
+        let mut plan = gpu.begin_plan([0.; 4]);
+        for i in 0..count {
+            let mut row = GpuInstanceInput::zeroed();
+            row.batch_meta[0] = i;
+            if i == changed { row.world[0][0] = -0.; }
+            plan.pack(row);
+        }
+        plan.finish_packing();
+        plan
+    };
+    let mut first = build(&mut gpu, 100, 200);
+    assert_eq!(first.dirty.as_ref().unwrap().runs[0], 0..100);
+    gpu.finish_plan(&mut first);
+    let mut quiet = build(&mut gpu, 90, 200);
+    assert_eq!(quiet.dirty.as_ref().unwrap().count, 0);
+    gpu.finish_plan(&mut quiet);
+    let cancelled = build(&mut gpu, 100, 4);
+    assert_eq!(cancelled.dirty.as_ref().unwrap().runs[..2], [4..5, 90..100]);
+    drop(cancelled);
+    let next = build(&mut gpu, 100, 200);
+    assert_eq!(next.dirty.as_ref().unwrap().runs[0], 0..100);
 }
 
 #[test]
@@ -326,6 +387,19 @@ pub struct GpuIndirectDrawSystem {
 }
 
 impl GpuIndirectDrawSystem {
+    pub(super) fn begin_plan(&mut self, viewport: [f32; 4]) -> IndirectFramePlan {
+        IndirectFramePlan {
+            viewport,
+            inputs: std::mem::take(&mut self.uploaded),
+            dirty: Some(UploadRanges::default()),
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn finish_plan(&mut self, plan: &mut IndirectFramePlan) {
+        self.uploaded = std::mem::take(&mut plan.inputs);
+    }
+
     /// Reuse addresses in upload order, independent of this draw's sort
     /// order. Only the Draw owner can extend the lifetime of a cached clip.
     pub(super) fn live_clips(&self) -> impl Iterator<Item = Arc<RawSkinClip>> + '_ {
@@ -493,6 +567,7 @@ impl GpuIndirectDrawSystem {
         if inputs.is_empty() || args.is_empty() {
             return;
         }
+        let old_capacity = self.input_capacity;
         self.ensure_capacity(gpu, inputs.len(), args.len(), headers + palettes.len() + plan.clip_matrices);
         let clip_start = self.visible_capacity_mat4 - plan.clip_matrices;
         let base = pose_base(self.palette_base, headers, palettes.len(), clip_start);
@@ -574,10 +649,17 @@ impl GpuIndirectDrawSystem {
             return;
         };
         let queue = gpu.queue();
-        sync_instances(&mut self.uploaded, inputs, |start, rows| {
-            let offset = (start * std::mem::size_of::<GpuInstanceInput>()) as u64;
-            queue.write_buffer(input_buffer.as_ref(), offset, bytemuck::cast_slice(rows));
-        });
+        if let Some(dirty) = &plan.dirty && old_capacity == self.input_capacity {
+            for run in &dirty.runs[..dirty.count] {
+                let offset = (run.start * std::mem::size_of::<GpuInstanceInput>()) as u64;
+                queue.write_buffer(input_buffer.as_ref(), offset, bytemuck::cast_slice(&inputs[run.clone()]));
+            }
+        } else {
+            // A resized buffer has no previous rows. Direct callers that
+            // supplied their own inputs also invalidate the planning mirror.
+            self.uploaded.clear();
+            queue.write_buffer(input_buffer.as_ref(), 0, bytemuck::cast_slice(inputs));
+        }
         // Instance counts are written by compute and must always be reset.
         queue.write_buffer(indirect_buffer.as_ref(), 0, bytemuck::cast_slice(args));
         let uniforms = CullUniforms {

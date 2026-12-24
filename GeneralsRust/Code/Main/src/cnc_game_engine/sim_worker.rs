@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 
 const STEP: Duration = Duration::from_nanos(33_333_333);
 // The host and the autonomous worker must agree on when to start the same
-// tick. The clock itself always moves by STEP, independent of presentation.
+// tick. Presentation never changes the gameplay timestep.
 pub(super) const PRESENT_LEAD: Duration = Duration::from_millis(16);
 
 /// A command or save needs the very next completed world. Reserve it before
@@ -141,6 +141,7 @@ struct SceneTick {
 #[cfg(feature = "game_client")]
 pub(in crate::cnc_game_engine) struct SimTickAndPublishJob {
     next_tick: Option<Instant>,
+    wall_period: Duration,
     observe_frame: Option<u32>,
     advanced: u32,
     deferred: TickBacklog,
@@ -206,6 +207,23 @@ enum WorkerMsg {
     Stop,
 }
 
+/// Values sampled on the owning simulation thread. The inspector never
+/// borrows a running world or stalls the renderer to request a snapshot.
+#[derive(Clone, Copy, Default)]
+pub(super) struct StepSample {
+    pub logic_ms: f32,
+    pub pose_ms: f32,
+    pub changes: usize,
+    pub population: usize,
+    pub awake: usize,
+    pub sight: usize,
+    pub cells: usize,
+    pub paths: usize,
+    pub fields: usize,
+    pub fronts: usize,
+    pub parcels: usize,
+}
+
 /// Bounded presentation handoff. The expensive world walk and all mesh work
 /// happen outside the lock. Only immutable step data and vacant buffers cross.
 #[cfg(feature = "game_client")]
@@ -214,6 +232,7 @@ struct StepExchange {
     // Cumulative, not a sampled last-frame cost. Bucket n ends at n ms.
     // The final bucket represents anything over 100 ms.
     tick_ms: Vec<u64>,
+    sample: StepSample,
     drain_until: Option<Instant>,
     pending: std::collections::VecDeque<crate::presentation_frame::render_worker::WorldStep>,
     spare: Vec<
@@ -266,10 +285,14 @@ pub(in crate::cnc_game_engine) struct SimWorker {
     catch_up_storage: SnapshotStorage,
     in_flight: bool,
     pub(super) completed_ticks: u64,
+    pub(super) wall_period: Duration,
     #[cfg(feature = "game_client")]
     steps: Arc<parking_lot::Mutex<StepExchange>>,
     pub(super) rendered_steps: u64,
     pub(super) surface_steps: u64,
+    pub(super) skipped_surface_steps: u64,
+    surface_origin: Option<Instant>,
+    pub(super) surface_elapsed: Duration,
     last_surface_step: Option<(u64, u32)>,
     pub(super) retained_motion_steps: u64,
     pub(super) retained_mesh_updates: u64,
@@ -296,6 +319,7 @@ fn execute_tick_and_publish_job(
     let SimTickAndPublishJob {
         mut payload,
         mut next_tick,
+        wall_period,
         observe_frame,
         mut advanced,
         deferred,
@@ -421,11 +445,26 @@ fn execute_tick_and_publish_job(
                     && let Some(base) = displayed
                     && logic.host_visual_world_epoch() == base.host_physics_visuals.world_epoch
                 {
+                    let simulated = Instant::now();
                     let vacant = steps.lock().spare.pop().unwrap_or_default();
                     let step = crate::presentation_frame::render_worker::WorldStep::capture(
                         logic, base, vacant,
                     );
+                    let (sight, cells) = logic.vision_work();
+                    let sample = StepSample {
+                        logic_ms: (simulated - started).as_secs_f32() * 1000.,
+                        pose_ms: simulated.elapsed().as_secs_f32() * 1000.,
+                        changes: step.changes.len(),
+                        population: logic.objects.registered_len(),
+                        awake: logic.objects.awake_count(),
+                        sight, cells,
+                        paths: logic.pathfinding_system.pending_path_count(),
+                        fields: logic.pathfinding_system.crowd_flow_cache_stats().cached_fields,
+                        fronts: logic.atmosphere.fronts().len(),
+                        parcels: logic.atmosphere.parcels().len(),
+                    };
                     let mut exchange = steps.lock();
+                    exchange.sample = sample;
                     let ms = started.elapsed().as_nanos().div_ceil(1_000_000).min(101) as usize;
                     if exchange.tick_ms.is_empty() { exchange.tick_ms.resize(102, 0); }
                     exchange.tick_ms[ms] += 1;
@@ -452,7 +491,7 @@ fn execute_tick_and_publish_job(
                 }
                 logic.advance_world_animations_for_presentation();
                 animation_sync_ms = animation_sync_ms.wrapping_add(step_millis(advanced));
-                next_tick = next_tick.map(|t| t + STEP);
+                next_tick = next_tick.map(|t| t + wall_period);
             };
             let retire_tracks = view.take_deferred_track_retirements();
             (progress, retire_tracks)
@@ -563,6 +602,7 @@ fn execute_tick_and_publish_job(
             payload,
             scene,
             next_tick,
+            wall_period,
             observe_frame,
             advanced,
             deferred,
@@ -727,7 +767,7 @@ impl SimTickAndPublishOutcome {
         // 30 fixed steps are exactly one second, even across long stalls.
         let ms = step_millis(job.advanced);
         job.animation_sync_ms = job.animation_sync_ms.wrapping_add(ms);
-        job.next_tick = job.next_tick.map(|t| t + STEP);
+        job.next_tick = job.next_tick.map(|t| t + job.wall_period);
         self.job
     }
 }
@@ -836,10 +876,23 @@ impl SimWorker {
             catch_up_storage: SnapshotStorage::default(),
             in_flight: false,
             completed_ticks: 0,
+            // A private stress run offers the same fixed-step workload faster
+            // than real time to measure spare capacity. Never scale physics,
+            // animation dt, render settings, or the measured surface clock.
+            wall_period: if std::env::var_os("GENERALS_CROWD_PROBE").is_some()
+                && std::env::var_os("GENERALS_PROBE_HEADROOM").is_some()
+            {
+                Duration::from_nanos(1_000_000_000 / 32)
+            } else {
+                STEP
+            },
             #[cfg(feature = "game_client")]
             steps,
             rendered_steps: 0,
             surface_steps: 0,
+            skipped_surface_steps: 0,
+            surface_origin: None,
+            surface_elapsed: Duration::ZERO,
             last_surface_step: None,
             retained_motion_steps: 0,
             retained_mesh_updates: 0,
@@ -900,6 +953,13 @@ impl SimWorker {
         self.steps.lock().spare.push(step.changes);
     }
 
+    pub(super) fn latest_sample(&self) -> StepSample {
+        #[cfg(feature = "game_client")]
+        { self.steps.lock().sample }
+        #[cfg(not(feature = "game_client"))]
+        { StepSample::default() }
+    }
+
     pub(super) fn tick_histogram(&self) -> Vec<u64> {
         #[cfg(feature = "game_client")]
         { self.steps.lock().tick_ms.clone() }
@@ -909,6 +969,13 @@ impl SimWorker {
 
     pub(super) fn record_rendered_step(&mut self, epoch: u64, tick: u32, surface: bool) {
         if surface && self.last_surface_step.is_none_or(|(world, last)| world != epoch || tick > last) {
+            // Timestamp the first visible draw of each new world. Repeated
+            // draws and offscreen work cannot move the measurement endpoint.
+            let now = Instant::now();
+            self.surface_elapsed = now - *self.surface_origin.get_or_insert(now);
+            if let Some((world, last)) = self.last_surface_step && world == epoch {
+                self.skipped_surface_steps += u64::from(tick - last - 1);
+            }
             self.last_surface_step = Some((epoch, tick));
             self.surface_steps += 1;
         }
@@ -1216,7 +1283,8 @@ impl super::CnCGameEngine {
         now: std::time::Instant,
         lead: std::time::Duration,
     ) -> bool {
-        advance_sim_tick_deadline(&mut self.next_sim_tick_at, now, lead)
+        let period = self.sim_worker.as_ref().map_or(STEP, |worker| worker.wall_period);
+        advance_sim_tick_deadline(&mut self.next_sim_tick_at, now, lead, period)
     }
 
     #[cfg(feature = "game_client")]
@@ -1366,6 +1434,7 @@ impl super::CnCGameEngine {
             failed_model_resolutions: self.render_pipeline.model_misses(),
         };
         let job = SimTickAndPublishJob {
+            wall_period: worker.wall_period,
             next_tick: self
                 .next_sim_tick_at
                 .filter(|_| self.fixed_logic_step.is_none()),
@@ -1441,18 +1510,19 @@ fn advance_sim_tick_deadline(
     next: &mut Option<std::time::Instant>,
     now: std::time::Instant,
     lead: std::time::Duration,
+    period: Duration,
 ) -> bool {
     match *next {
         None => {
-            *next = Some(now + STEP);
+            *next = Some(now + period);
             true
         }
         Some(deadline) if now + lead >= deadline => {
-            // Fixed-deadline cadence locks logic_hz to 30 Hz without drift,
+            // Fixed deadlines maintain the requested cadence without drift,
             // while lead-time pipelining overlaps SimWorker with the preceding
             // render frame and clamping prevents spiral-of-death bursts.
             *next =
-                Some((deadline + STEP).max(now.checked_sub(STEP * MAX_BATCH).unwrap_or(now)));
+                Some((deadline + period).max(now.checked_sub(period * MAX_BATCH).unwrap_or(now)));
             true
         }
         Some(_) => false,
@@ -1534,6 +1604,7 @@ mod tests {
         );
         let target = start + 12;
         let job = SimTickAndPublishJob {
+            wall_period: STEP,
             next_tick: Some(Instant::now() + STEP),
             observe_frame: Some(target),
             advanced: 0,
@@ -1737,6 +1808,13 @@ mod tests {
         worker.record_rendered_step(2, 1, true);
         assert_eq!(worker.surface_steps, 2);
         assert_eq!(worker.rendered_steps, 3);
+        assert_eq!(worker.skipped_surface_steps, 0);
+        worker.record_rendered_step(2, 4, true);
+        let elapsed = worker.surface_elapsed;
+        worker.record_rendered_step(2, 5, false);
+        worker.record_rendered_step(2, 4, true);
+        assert_eq!(worker.skipped_surface_steps, 2);
+        assert_eq!(worker.surface_elapsed, elapsed);
     }
 
     #[test]
@@ -1823,7 +1901,7 @@ mod tests {
     fn stalls_keep_bounded_debt_without_inflating_the_next_batch() {
         let now = Instant::now();
         let mut next = Some(now - STEP * 20);
-        assert!(advance_sim_tick_deadline(&mut next, now, PRESENT_LEAD));
+        assert!(advance_sim_tick_deadline(&mut next, now, PRESENT_LEAD, STEP));
         assert_eq!(next, Some(now - STEP * MAX_BATCH));
         assert!(another_step_due(now, next, 1, 1, None));
         assert!(!another_step_due(now, next, MAX_BATCH, MAX_BATCH, None));
@@ -1838,7 +1916,7 @@ mod tests {
         let mut next = None;
         let mut admitted = 0usize;
         for i in 0..60 {
-            if advance_sim_tick_deadline(&mut next, start + frame_dt * i, lead) {
+            if advance_sim_tick_deadline(&mut next, start + frame_dt * i, lead, STEP) {
                 admitted += 1;
             }
         }

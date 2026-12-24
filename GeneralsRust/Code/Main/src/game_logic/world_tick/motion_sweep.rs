@@ -130,8 +130,10 @@ pub(super) struct TravelPass {
     walker_cells: WalkerCells,
     // Consecutive ranks with identical remaining displacement share the
     // exact leg geometry. No position, collision or arrival is inherited.
-    leg: Option<(Vec3, Vec3, f32, f32)>,
-    stride: Option<Stride>,
+    // Direct-mapped so interleaved ranks can reuse results without a
+    // heap allocation or changing any driver's collision priority.
+    legs: [Option<(Vec3, Vec3, f32, f32)>; 16],
+    strides: [Option<Stride>; 16],
     bands: std::collections::BTreeMap<i32, Vec<SegmentBounds>>,
     segments: Vec<Segment>,
     // Only vehicles need the additional turret hulls.
@@ -145,8 +147,7 @@ pub(super) struct TravelPass {
 /// movement always take the complete sweep, including pending cell moves.
 #[derive(Default)]
 struct WalkerCells {
-    generation: u64,
-    clear: game_engine::common::fast_hash::FxHashSet<(i32, i32)>,
+    clear: game_engine::common::fast_hash::FxHashMap<usize, u32>,
 }
 
 impl WalkerCells {
@@ -159,11 +160,10 @@ impl WalkerCells {
         if rows.len() < 4 {
             return false;
         }
-        if self.generation != world.partition_manager.cell_admissions {
-            self.clear.clear();
-            self.generation = world.partition_manager.cell_admissions;
-        }
-        if self.clear.contains(&key) {
+        let Some((slot, generation)) = world.partition_manager.admission_stamp(key.0, key.1) else {
+            return false;
+        };
+        if self.clear.get(&slot) == Some(&generation) {
             return true;
         }
         if rows.iter().all(|row| world.objects.get(&ObjectId(row.id)).is_some_and(|peer| {
@@ -171,7 +171,7 @@ impl WalkerCells {
                 && !peer.is_kind_of(KindOf::Structure)
                 && !peer.is_kind_of(KindOf::Hulk)
         })) {
-            self.clear.insert(key);
+            self.clear.insert(slot, generation);
             return true;
         }
         false
@@ -213,7 +213,9 @@ impl TravelPass {
         if rates.signed_goal_speed == rates.forward_speed {
             return Vec3::ZERO;
         }
-        if let Some(stride) = &self.stride
+        let key = angle.to_bits().wrapping_mul(0x9e37_79b9) ^ rates.forward_speed.to_bits().rotate_left(11);
+        let slot = &mut self.strides[(key >> 28) as usize];
+        if let Some(stride) = slot.as_ref()
             && stride.angle.to_bits() == angle.to_bits() && stride.rates == rates
         {
             return stride.impulse;
@@ -222,12 +224,14 @@ impl TravelPass {
         let impulse = if applied == 0. { Vec3::ZERO } else {
             Vec3::new(angle.cos(), 0., -angle.sin()) * applied
         };
-        self.stride = Some(Stride { angle, rates, impulse });
+        *slot = Some(Stride { angle, rates, impulse });
         impulse
     }
 
     pub(super) fn leg_geometry(&mut self, offset: Vec3) -> (Vec3, f32, f32) {
-        if let Some((key, direction, distance, angle)) = self.leg
+        let hash = offset.x.to_bits().wrapping_add(offset.z.to_bits().rotate_left(13));
+        let slot = &mut self.legs[(hash.wrapping_mul(0x9e37_79b9) >> 28) as usize];
+        if let Some((key, direction, distance, angle)) = *slot
             && key.to_array().map(f32::to_bits) == offset.to_array().map(f32::to_bits)
         {
             return (direction, distance, angle);
@@ -235,7 +239,7 @@ impl TravelPass {
         let direction = offset.normalize_or_zero();
         let distance = (offset.x * offset.x + offset.z * offset.z).sqrt();
         let angle = (-direction.z).atan2(direction.x);
-        self.leg = Some((offset, direction, distance, angle));
+        *slot = Some((offset, direction, distance, angle));
         (direction, distance, angle)
     }
 

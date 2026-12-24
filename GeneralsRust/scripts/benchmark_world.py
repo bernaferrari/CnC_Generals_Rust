@@ -3,6 +3,8 @@
 Run from GeneralsRust after building the play profile. Each JSON line is a
 complete result, so a later failure leaves earlier measurements intact.
 
+    python3 scripts/benchmark_world.py --fresh-30 --gpu-timings > visible.jsonl
+    python3 scripts/benchmark_world.py --headroom --fresh-30 --verify-against visible.jsonl > stress.jsonl
     python3 scripts/benchmark_world.py --realtime > world.jsonl
     python3 scripts/benchmark_world.py --scene battle --scene march --baseline /tmp/old-generals --max-loss 5
 
@@ -44,6 +46,10 @@ def scene_args(name, options):
                  "--end-tick", "242"]
         if name == "camera":
             args.append("--drive")
+    if options.headroom:
+        args.append("--headroom")
+    if options.gpu_timings:
+        args.append("--gpu-timings")
     if options.cold_start:
         args.append("--cold-start")
     return parse_args(args)
@@ -80,24 +86,31 @@ def check_reference(name, report, reference):
     return verification["matched_ticks"]
 
 
-def fresh_failures(report, minimum):
+def fresh_failures(report, minimum, *, check_timestamps=False):
     """Gate each visible run, including a candidate paired with an older build."""
     runs = candidate_runs(report)
     for index, run in enumerate(runs, 1):
         hz = run.get("fresh_surface_hz")
         if run.get("occlusion_fps") != 0 or hz is None:
             yield f"run {index} lacks continuous surface measurements"
-        elif hz < minimum:
+        elif not hz >= minimum:
             yield f"run {index} delivered {hz:.3f} fresh Hz on the surface, below {minimum:g}"
+        if check_timestamps:
+            native = run.get("surface_timestamp_hz")
+            if native is None:
+                yield f"run {index} lacks first-draw timestamps"
+            elif not native >= minimum:
+                yield f"run {index} first-draw timestamps measured {native:.3f} Hz, below {minimum:g}"
 
 
-def realtime_failures(report):
-    """Check the 4K visible worker contract for every candidate repeat."""
+def surface_failures(report, *, expected_ticks=None):
+    """Check delivery independently of refresh rate and simulation throughput."""
     runs = candidate_runs(report)
     for index, run in enumerate(runs, 1):
         start, end = run["ticks"]
         steps = end - start
-        gaps = run.get("surface_gaps") or {}
+        if expected_ticks and (start, end) != expected_ticks:
+            yield f"run {index} measured {start}..{end}, expected {expected_ticks[0]}..{expected_ticks[1]}"
         if run.get("render_size") != "3840x2160":
             yield f"run {index} did not render at 3840x2160"
         if run.get("crowd"):
@@ -107,8 +120,18 @@ def realtime_failures(report):
             missing = sorted(set(expected) - recorded)
             if missing:
                 yield f"run {index} missing gameplay checksums at ticks {missing}"
-        if steps <= 0 or run.get("occlusion_fps") != 0 or run.get("fresh_surface_steps") != steps:
+        if (steps <= 0 or run.get("occlusion_fps") != 0 or run.get("fresh_surface_steps") != steps
+                or run.get("skipped_surface_steps") != 0):
             yield f"run {index} did not display every world step"
+
+
+def realtime_failures(report, *, expected_ticks=None):
+    """Check the stricter presentation and worker budgets as well."""
+    yield from surface_failures(report, expected_ticks=expected_ticks)
+    for index, run in enumerate(candidate_runs(report), 1):
+        start, end = run["ticks"]
+        steps = end - start
+        gaps = run.get("surface_gaps") or {}
         if run.get("fps", 0) < 60:
             yield f"run {index} below 60 visible FPS"
         if gaps.get("surface_gap_over_50ms") != 0:
@@ -134,10 +157,16 @@ def main():
     parser.add_argument("--max-loss", type=float, help="Maximum percent drop in either median rate")
     parser.add_argument("--min-fresh-hz", type=float,
                         help="Require this many distinct world steps per second on the visible surface in every run")
+    parser.add_argument("--headroom", action="store_true",
+                        help="Separate stress run offering 32 fixed steps/s. Normal play is capped at 30")
+    parser.add_argument("--gpu-timings", action="store_true",
+                        help="Sample native GPU pass intervals on both builds")
+    parser.add_argument("--fresh-30", action="store_true",
+                        help="Require 30 distinct visible snapshots/s, every step, 4K and all crowd checksums")
     parser.add_argument("--realtime", action="store_true",
                         help="Require 3840x2160, 30 fresh Hz, all steps, 60 FPS, p99 worker <=25 ms and no gap over 50 ms")
     options = parser.parse_args()
-    if options.realtime:
+    if options.realtime or options.fresh_30:
         options.min_fresh_hz = max(30, options.min_fresh_hz or 0)
     if options.min_fresh_hz is not None and (options.offscreen_comparison or not options.min_fresh_hz > 0):
         parser.error("--min-fresh-hz requires visible measurements and a positive rate")
@@ -164,9 +193,12 @@ def main():
             report["reference_matched_ticks"] = check_reference(name, report, references[name])
         print(json.dumps({"scene": name, "report": report}), flush=True)
         if options.min_fresh_hz is not None:
-            failures.extend(f"{name} {failure}" for failure in fresh_failures(report, options.min_fresh_hz))
-        if options.realtime:
-            failures.extend(f"{name} {failure}" for failure in realtime_failures(report))
+            failures.extend(f"{name} {failure}" for failure in fresh_failures(
+                report, options.min_fresh_hz, check_timestamps=options.realtime or options.fresh_30))
+        if options.realtime or options.fresh_30:
+            check = realtime_failures if options.realtime else surface_failures
+            window = (args.warmup + (args.settle_ticks if name in CROWDS else 0), args.end_tick)
+            failures.extend(f"{name} {failure}" for failure in check(report, expected_ticks=window))
         if args.baseline and options.max_loss is not None:
             failures.extend(f"{name} {loss}" for loss in losses(
                 report["summary"], args.offscreen_comparison, options.max_loss))

@@ -1451,6 +1451,13 @@ impl CnCGameEngine {
             host_update_ms: 0.0,
             worker_tick_ms: self.sim_worker.as_ref().map_or_else(Vec::new, |worker| worker.tick_histogram()),
             worker_ticks: self.sim_worker.as_ref().map_or(0, |worker| worker.completed_ticks),
+            worker_period_ns: self.sim_worker.as_ref().map_or(0, |w| w.wall_period.as_nanos()),
+            surface_step_ns: self.sim_worker.as_ref().map_or(0, |w| w.surface_elapsed.as_nanos()),
+            skipped_surface_steps: self.sim_worker.as_ref().map_or(0, |w| w.skipped_surface_steps),
+            worker_stages_ms: self.sim_worker.as_ref().map_or((0., 0.), |worker| {
+                let sample = worker.latest_sample();
+                (sample.logic_ms, sample.pose_ms)
+            }),
             surface_world_steps: self.sim_worker.as_ref().map_or(0, |worker| worker.surface_steps),
             rendered_world_steps: self.sim_worker.as_ref().map_or(0, |worker| worker.rendered_steps),
             retained_motion_steps: self.sim_worker.as_ref().map_or(0, |worker| worker.retained_motion_steps),
