@@ -219,6 +219,9 @@ pub(super) fn hulls(gas: &mut GasFrame, hulls: &[SmokingHull], tick: u32, lag: f
 /// flying sparks used to drag along.
 pub(super) fn replaces(system: &ParticleSystem) -> bool {
     let name = system.template().name();
+    // Smoke of a warhead outlives the spark that dragged it.
+    let low = name.to_ascii_lowercase();
+    if (low.contains("smoke") || low.contains("trail")) && ["scudmissle", "bombtruck", "anthraxbomb", "toxicexplosion"].iter().any(|w| low.contains(w)) { return true; }
     if system.is_system_forever() { return false; }
     // Hulls burn as long as their fuel lasts, wherever they come to rest.
     if name.eq_ignore_ascii_case("TankFire") || name.eq_ignore_ascii_case("BuggyFire") { return true; }
@@ -328,7 +331,7 @@ impl Puffs<'_> {
             self.0.bodies.push(GasBody {
                 density: tau / (radius + height),
                 tint: tint.to_array(),
-                torn: torn.min(0.92),
+                torn: if torn > 1. { torn.min(2.) } else { torn.min(0.92) },
                 carry: 0.45,
                 heat: heat.clamp(0., 1.),
                 ..GasBody::ball(at, radius, height)
@@ -479,8 +482,8 @@ fn toxic(
         let wide = size * (0.20 + 0.34 * settle(t, 1.7)) * (0.82 + 0.4 * burst.chance(i, 8));
         let high = wide * (0.40 + 0.16 * burst.chance(i, 9) + 0.12 * (1. - clear));
         put.ball(
-            at.with_z(level + high * 0.45), wide, high, 2.6 * grow * fade * (1. + pool),
-            dense.lerp(thin, (0.25 + 0.5 * burst.chance(i, 10) + 0.3 * age).min(1.)), 0.16 + 0.55 * age, 0.,
+            at.with_z(level + high * 0.45), wide, high, 2.1 * grow * fade * (1. + pool),
+            dense.lerp(thin, (0.25 + 0.5 * burst.chance(i, 10) + 0.3 * age).min(1.)), 1.35 + 0.65 * age, 0.,
         );
     }
 }

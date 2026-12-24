@@ -801,6 +801,11 @@ pub fn construction_percent_height_delta(cpp_percent: f32, height: f32) -> Optio
 }
 
 impl AuthoredDrawModel {
+    /// The building itself, as opposed to scaffolds around it.
+    pub(crate) fn rises_with_construction(&self) -> bool {
+        self.flags & (1 << ACBIT_ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT) != 0
+    }
+
     /// W3DModelDraw::adjustTransformMtx translates only the requesting state's RenderObj.
     pub(crate) fn adjust_construction_height(
         &self,

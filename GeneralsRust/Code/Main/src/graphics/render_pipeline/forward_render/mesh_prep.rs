@@ -338,6 +338,33 @@ impl ForwardPass {
         Ok(Some(Arc::new(mesh)))
     }
 
+    /// A mesh of our own that takes its colours from a small palette.
+    fn painted_model(
+        &mut self, cache_key: String, skin: &crate::assets::models::W3DMesh,
+        distant: Option<&crate::assets::models::W3DMesh>, pixels: Vec<u8>, rows: u32, base: &W3DMaterial,
+    ) -> Option<Arc<MeshModelClass>> {
+        let label = format!("field-{:08x}.rgba", crc32fast::hash(&pixels));
+        let mut texture = TextureClass::with_format(
+            &label, (pixels.len() / 4) as u32 / rows, rows, TextureFormat::Rgba8Unorm,
+        );
+        texture.replace_pixels(pixels).ok()?;
+        self.texture_cache.insert(label.to_ascii_lowercase(), Arc::new(texture));
+        let mut mat = base.clone();
+        // Only the band is dyed. The source ZHC approximation tints every texel.
+        mat.diffuse_color = Vec3::ONE;
+        mat.specular_color = Vec3::splat(0.08);
+        mat.emissive_color = Vec3::splat(0.07);
+        mat.texture_name = Some(label.clone());
+        mat.stage0_mapping.texture_name = Some(label.into());
+        let mut model = self.build_mesh_model(&cache_key, skin, &mat).ok()?;
+        model.distant = distant
+            .and_then(|lod| self.build_mesh_model(&cache_key, lod, &mat).ok())
+            .map(Arc::new);
+        let model = Arc::new(model);
+        self.mesh_cache.insert(cache_key, Arc::clone(&model));
+        Some(model)
+    }
+
     pub(in super::super) fn ensure_mesh_model(
         &mut self,
         graphics_system: &GraphicsSystem,
@@ -346,6 +373,12 @@ impl ForwardPass {
         mesh_cache_key(&mut self.mesh_cache_key, item);
         if let Some(model) = self.mesh_cache.get(self.mesh_cache_key.as_str()) {
             return Ok(Some(Arc::clone(model)));
+        }
+
+        if item.model_name == field_model::crane::MODEL {
+            let (skin, pixels) = field_model::crane::build(item.mesh_index);
+            let key = self.mesh_cache_key.clone();
+            return Ok(self.painted_model(key, &skin, None, pixels, 1, &item.material));
         }
 
         let w3d_model = match graphics_system.get_model(&item.model_name) {
@@ -376,28 +409,9 @@ impl ForwardPass {
                 self.mesh_cache.insert(cache_key, model.clone());
                 return Ok(Some(model));
             };
-            let label = format!("field-{:08x}.rgba", crc32fast::hash(&pixels));
-            let mut texture = TextureClass::with_format(
-                &label, (pixels.len() / 4) as u32 / rows, rows, TextureFormat::Rgba8Unorm,
-            );
-            if texture.replace_pixels(pixels).is_ok() {
-                self.texture_cache.insert(label.to_ascii_lowercase(), Arc::new(texture));
-                let mut mat = item.material.clone();
-                // Only the band is dyed. The source ZHC approximation tints every texel.
-                mat.diffuse_color = Vec3::ONE;
-                mat.specular_color = Vec3::splat(0.08);
-                mat.emissive_color = Vec3::splat(0.07);
-                mat.texture_name = Some(label.clone());
-                mat.stage0_mapping.texture_name = Some(label.into());
-                if let Ok(mut model) = self.build_mesh_model(&cache_key, &skin, &mat) {
-                    model.distant = distant
-                        .and_then(|lod| self.build_mesh_model(&cache_key, &lod, &mat).ok())
-                        .map(Arc::new);
-                    let model = Arc::new(model);
-                    self.mesh_cache.insert(cache_key, Arc::clone(&model));
-                    log::info!("Loaded field skin for {}", mesh.name);
-                    return Ok(Some(model));
-                }
+            if let Some(model) = self.painted_model(cache_key.clone(), &skin, distant.as_deref(), pixels, rows, &item.material) {
+                log::info!("Loaded field skin for {}", mesh.name);
+                return Ok(Some(model));
             }
         }
         if let Some(mesh_model) = w3d_model.ww3d_mesh_models.get(&mesh.name) {

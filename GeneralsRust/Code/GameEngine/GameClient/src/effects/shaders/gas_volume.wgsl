@@ -29,7 +29,7 @@ struct Body {
     center: vec4f,
     // x = horizontal radius, y = vertical radius, z = optical depth per unit, w = heat
     shape: vec4f,
-    // rgb = albedo, w = 0 solid billows .. 1 torn wisps
+    // rgb = albedo, w = 0 solid billows .. 1 torn wisps, 2 smooth vapour
     tint: vec4f,
     // x = angle rolled around the torus tube, y = share of noise carried along
     // zw = reciprocal radius and height, shared by all ray samples
@@ -251,17 +251,21 @@ fn sample_gas(p: vec3f, t: f32, run: Interval) -> Sample {
     if s.fill <= 0.01 { return s; }
     let inv = 1. / max(mass, 1e-6);
     s.sigma *= inv; s.heat *= inv; s.tint *= inv; torn *= inv; s.size *= inv; s.rise *= inv;
-    let grain = smoothstep(9., 30., s.size);
+    // Heavy vapour lies in banks. It has folds but no billows.
+    let vapour = saturate(torn - 1.);
+    torn = min(torn, 1.);
+    let grain = max(smoothstep(9., 30., s.size), vapour);
     let at = p + carry / max(lead, 1e-12) - vec3f(0., 0., gas.eye.w * 4.);
     s.at = at;
     let shape = lobes(at, grain, s.size);
     s.lobe = shape.x;
     // Bite the creases out of the smooth body. Its middle stays solid.
-    let bite = (1. - s.lobe) * mix(0.70, 0.94, torn) + shape.y * torn * 0.16;
+    let bite = (1. - s.lobe) * mix(0.70, 0.94, torn) * (1. - 0.62 * vapour) + shape.y * torn * 0.16;
+    s.lobe = mix(s.lobe, 0.8, 0.7 * vapour);
     let core = pow(solid / max(s.sigma, 1e-6), 0.3333);
     s.core = saturate(core);
     // Thin out toward the rim, so a lone lobe never pops in at full weight.
-    s.density = smoothstep(0., mix(0.10, 0.40, torn), core - bite) * smoothstep(0., 0.38, core);
+    s.density = smoothstep(0., mix(mix(0.10, 0.40, torn), 0.85, vapour), core - bite) * smoothstep(0., 0.38, core);
     if s.density > 0.003 {
         let toward = main_lobe(at + gas.sun.xyz * mix(min(2.6, 0.5 * s.size), 7.5, grain), grain, s.size);
         s.facing = smoothstep(-0.6, 0.6, s.lobe - toward);

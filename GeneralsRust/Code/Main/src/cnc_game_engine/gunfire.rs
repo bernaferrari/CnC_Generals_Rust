@@ -5,7 +5,7 @@
 use crate::game_logic::{GameLogic, KindOf};
 use crate::game_logic::gunnery::{self, ROUND_TICKS, Round, noise};
 use crate::presentation_frame::PresentationFrame;
-use game_client::effects::particle_renderer::{Charge, ChargeKind, GunRound, Motor, SmokingHull, Wake};
+use game_client::effects::particle_renderer::{Charge, ChargeKind, GunRound, Motor, SmokingHull, Wake, Worksite};
 use glam::Vec3Swizzles;
 
 /// Share of health at which the first wisp shows.
@@ -19,6 +19,7 @@ pub(crate) struct GunfireTracker {
     pub(crate) hulls: Vec<SmokingHull>,
     motors: Vec<Motor>,
     wakes: Vec<Wake>,
+    sites: Vec<Worksite>,
 }
 
 impl GunfireTracker {
@@ -41,7 +42,22 @@ impl GunfireTracker {
         self.hulls.clear();
         self.motors.clear();
         self.wakes.clear();
+        let before = std::mem::take(&mut self.sites);
         if !world.motion_rules.enhanced() { return; }
+        for row in frame.objects.iter().filter(|row| row.under_construction && !row.destroyed && seen(row.position)) {
+            let (seed, done) = (row.id.0.wrapping_mul(0x9E37_79B9), row.construction_percent);
+            let old = before.iter().find(|s| s.seed == seed);
+            // An untouched site is silent.
+            let busy = match old {
+                Some(old) if done <= old.done => old.busy,
+                Some(_) => world.frame,
+                None => 0,
+            };
+            self.sites.push(Worksite {
+                at: row.position.xzy(), yaw: -row.orientation, radius: row.selection_radius,
+                height: row.max_height_above_position, done, seed, busy,
+            });
+        }
         self.motors.extend(world.combat_system.projectiles_snapshot().into_iter()
             .filter(|p| !p.exhaust_name.is_empty() && !p.exhaust_name.eq_ignore_ascii_case("none") && seen(p.position))
             .map(|p| Motor { at: p.position.lerp(gunnery::nozzle(&p.exhaust_name, p.position, p.velocity), 0.45).xzy(), velocity: p.velocity.xzy(), damage: p.damage, seed: p.id.0.wrapping_mul(0x9E37_79B9) }));
@@ -67,7 +83,7 @@ impl GunfireTracker {
     }
 
     pub(crate) fn active(&self) -> bool {
-        !self.rounds.is_empty() || !self.hulls.is_empty() || !self.motors.is_empty() || !self.wakes.is_empty()
+        !self.rounds.is_empty() || !self.hulls.is_empty() || !self.motors.is_empty() || !self.wakes.is_empty() || !self.sites.is_empty()
     }
 
     /// Trails up to where each missile is shown, `lag` ticks behind the world.
@@ -85,6 +101,10 @@ impl GunfireTracker {
             }
             wake
         }).collect()
+    }
+
+    pub(crate) fn sites(&self, now: u32) -> Vec<Worksite> {
+        self.sites.iter().filter(|s| s.busy > 0 && now < s.busy + 12).copied().collect()
     }
 
     pub(crate) fn motors(&self, lag: f32) -> Vec<Motor> {

@@ -83,6 +83,48 @@ fn stone_finish(p: vec3f, n: vec3f, source: vec3f) -> vec3f {
     return stone * mix(vec3f(1.), stain, wet);
 }
 
+struct Raised { paint: vec3f, glow: vec3f };
+
+// A building goes up the way real ones do: a steel frame climbs first, then
+// wall panels are hung on it one by one, their seams still hot from the
+// torch. It is cut out of the finished model, so it fits every building.
+// `front` is the height the work has reached.
+fn raise_building(p: vec3f, n: vec3f, front: f32, source: vec3f) -> Raised {
+    let side = select(model.model[0].xyz, model.model[1].xyz, abs(model.model[0].y) > 0.7 * length(model.model[0].xyz));
+    let along = normalize(side.xz + vec2f(1e-5, 0.));
+    let ground = vec2f(dot(p.xz, along), dot(p.xz, vec2f(-along.y, along.x)));
+    let facing = vec2f(dot(n.xz, along), dot(n.xz, vec2f(-along.y, along.x)));
+    let roof = abs(n.y) > 0.72;
+    var uv = vec2f(select(ground.x, ground.y, abs(facing.x) > abs(facing.y)), p.y);
+    if roof { uv = ground; }
+    let size = vec2f(7.5, 6.);
+    let cell = floor(uv / size);
+    let f = fract(uv / size);
+    let wide = max(length(dpdx(p)), length(dpdy(p)));
+    let face = select(select(1.7, 5.3, abs(facing.x) > abs(facing.y)), 9.1, roof);
+    let h = fract(sin(dot(cell + face, vec2f(12.9898, 78.233))) * 43758.5453);
+    let edge = min(f, 1. - f) * size;
+    // Slabs are poured first, not framed.
+    let slab = roof && p.y < model.model[3].y + 2.5;
+    let hung = front - select(cell.y * size.y + 3., p.y, roof) - 9. * h + select(0., 7., slab);
+    var out: Raised;
+    if hung > 0. {
+        let seam = 1. - smoothstep(0.08, 0.50 + wide, min(edge.x, edge.y));
+        // Bare metal until someone paints it.
+        let bare = vec3f(0.50, 0.50, 0.48) * (0.82 + 0.30 * h) * (1. - 0.45 * seam);
+        out.paint = mix(bare, source, smoothstep(2., 9., hung));
+        out.glow = seam * exp2(-1.3 * hung) * vec3f(2.6, 1.15, 0.34);
+        return out;
+    }
+    if p.y > front + 11. + 5. * h || slab { discard; }
+    let bar = max(0.42, 0.75 * wide);
+    let brace = abs(select(f.x - f.y, f.x + f.y - 1., fract(h * 7.) > 0.5)) * 4.7;
+    if edge.x > bar && edge.y > 0.85 * bar && (h < 0.45 || brace > 0.7 * bar) { discard; }
+    out.paint = vec3f(0.50, 0.19, 0.10) * (0.80 + 0.35 * h);
+    out.glow = vec3f(0.);
+    return out;
+}
+
 fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
                  layers: MaterialLayers, shadow: f32, emissive_scale: f32) -> vec3f {
     let enhanced = enhanced_surface();
@@ -205,7 +247,7 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
     let env_contrib = environment_rgb * (specular_tint * env_specular);
 
     var emissive = layers.emissive * emissive_scale;
-    if camera.eye_position.w > 1.5 && model.texture_stage_uv_map.z != 0u {
+    if camera.eye_position.w > 1.5 && model.texture_stage_uv_map.z == 1u {
         // A warm work light on the rising floor. Its height comes from the
         // drawable, so all submeshes pause and resume together.
         let dy = position.y - bitcast<f32>(model.texture_stage_uv_map.y);
@@ -213,6 +255,11 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         emissive += band * vec3f(0.32,0.18,0.054) * (0.4 + 0.6*layers.diffuse);
     }
     var paint = layers.diffuse;
+    if model.texture_stage_uv_map.z == 2u {
+        let raised = raise_building(position, normal, bitcast<f32>(model.texture_stage_uv_map.y), paint);
+        paint = raised.paint;
+        emissive = emissive * 0.2 + raised.glow;
+    }
     if camera.eye_position.w > 1.5 && (model.texture_stage_mask.w & (1u << 13u)) != 0u {
         paint = stone_finish(position, normal, paint);
     }

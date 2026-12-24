@@ -176,6 +176,16 @@ impl NativeParticleFrame {
         }
     }
 
+    /// Enhanced only: work on everything that is being built.
+    pub(crate) fn add_worksites(
+        &mut self,
+        sites: &[game_client::effects::particle_renderer::Worksite],
+        time: f32, wind: glam::Vec2,
+        ground: impl Fn(glam::Vec3) -> game_client::effects::particle_renderer::PickupSurface,
+    ) {
+        if self.enhance_scene { self.scene.add_worksites(sites, time, wind, ground); }
+    }
+
     /// Enhanced only: every bullet from its flash to its dust.
     pub(crate) fn add_gunfire(
         &mut self,

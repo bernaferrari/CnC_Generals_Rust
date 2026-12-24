@@ -1,0 +1,106 @@
+//! Torches and dust around a building that goes up. They follow the height
+//! the work has reached and stop the moment nobody is building.
+use super::super::gas_volume::{GasBody, GasFrame, smooth};
+use super::*;
+use glam::Vec2;
+use std::f32::consts::TAU;
+
+/// One building under construction with a builder at work, Z up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Worksite {
+    pub at: Vec3,
+    pub yaw: f32,
+    pub radius: f32,
+    pub height: f32,
+    /// 0 to 1.
+    pub done: f32,
+    pub seed: u32,
+    /// Latest tick on which it grew.
+    pub busy: u32,
+}
+
+fn chance(seed: u32, turn: u32, lane: u32) -> f32 {
+    let mut h = seed ^ turn.wrapping_mul(0x9e37_79b9) ^ lane.wrapping_mul(0x85eb_ca6b);
+    h = (h ^ (h >> 15)).wrapping_mul(0x2c1b_3c6d);
+    h = (h ^ (h >> 12)).wrapping_mul(0x297a_2d39);
+    (h ^ (h >> 15)) as f32 / u32::MAX as f32
+}
+
+impl Worksite {
+    /// A place on the walls, `side` running once around them.
+    fn wall(&self, side: f32) -> Vec3 {
+        let k = side.fract() * 4.;
+        let (edge, along) = (k.floor(), 2. * k.fract() - 1.);
+        let half = self.radius * 0.52;
+        let p = match edge as u32 { 0 => Vec2::new(along, 1.), 1 => Vec2::new(1., along), 2 => Vec2::new(along, -1.), _ => Vec2::new(-1., along) };
+        self.at + Vec2::from_angle(self.yaw).rotate(p * half).extend(0.)
+    }
+}
+
+pub(super) fn dust(gas: &mut GasFrame, sites: &[Worksite], time: f32, wind: Vec2, tint: impl Fn(Vec3) -> Vec3) {
+    let wind = wind.clamp_length_max(12.).extend(0.);
+    for site in sites {
+        let tint = tint(site.at);
+        // Digging raises more dust than fitting out.
+        let load = 1.5 - 1.1 * site.done;
+        for i in 0..6u32 {
+            let clock = time / 2.6 + i as f32 / 6. + chance(site.seed, i, 1);
+            let (turn, u) = (clock.floor() as u32, clock.fract());
+            let t = u * 2.6;
+            let at = site.wall(chance(site.seed ^ i, turn, 2));
+            let wide = 3.2 + 5.5 * u + 2.5 * chance(site.seed ^ i, turn, 3);
+            let thick = load * smooth(0., 0.2, u) * (1. - u).powf(1.5);
+            if thick < 0.04 { continue; }
+            gas.bodies.push(GasBody {
+                density: thick / (2. * wide),
+                tint: tint.to_array(),
+                torn: 0.45 + 0.4 * u,
+                carry: 0.4,
+                ..GasBody::ball(at + wind * (0.6 * t) + Vec3::Z * (1.5 + 3.4 * u), wide, wide * 0.6)
+            });
+        }
+    }
+}
+
+/// Glare of each torch and the grains that fall from it.
+pub(super) fn torches(sites: &[Worksite], time: f32, view: Mat4) -> (Vec<ParticleVertex>, Vec<ParticleVertex>) {
+    let (right, up) = (view.row(0).truncate(), view.row(1).truncate());
+    let (mut glows, mut sparks) = (Vec::new(), Vec::new());
+    for site in sites {
+        for torch in 0..3u32 {
+            // A few seconds on one seam, then the next.
+            let clock = time / 1.7 + torch as f32 / 3. + chance(site.seed, torch, 5);
+            let (turn, u) = (clock.floor() as u32, clock.fract());
+            let seed = site.seed ^ torch.wrapping_mul(0x51);
+            if u > 0.78 || chance(seed, turn, 6) < 0.25 { continue; }
+            let mut at = site.wall(chance(seed, turn, 7) + 0.03 * u);
+            at.z += (site.height * site.done + 5. * chance(seed, turn, 8) - 1.).max(1.5);
+            let flicker = 0.55 + 0.45 * chance(seed, (time * 36.) as u32, 9);
+            for (size, color, alpha) in [(3.4, [1.7, 1.9, 2.2, 1.], 1.), (13., [0.35, 0.55, 1., 1.], 0.42)] {
+                glows.push(ParticleVertex {
+                    position: at.into(), size: [size * (0.7 + 0.5 * flicker); 2], color,
+                    uv_rect: [0.5, 0.5, 0.3, 1.], alpha: alpha * flicker, billboard: 1., ..Default::default()
+                });
+            }
+            for i in 0..8u32 {
+                let clock = time / 0.55 + i as f32 / 8.;
+                let (drop, age) = (clock.floor() as u32, clock.fract());
+                let r = |lane| chance(seed ^ i, drop, lane);
+                let t = age * 0.55;
+                let v = Vec2::from_angle(TAU * r(11)).extend(0.) * (5. + 14. * r(12)) + Vec3::Z * (4. + 15. * r(13));
+                let place = at + v * t - Vec3::Z * (32. * t * t);
+                if place.z < site.at.z { continue; }
+                let now = v - Vec3::Z * (64. * t);
+                let screen = Vec2::new(right.dot(now), -up.dot(now));
+                let trail = screen.normalize_or_zero() * (screen.length() / 70.).min(0.8);
+                sparks.push(ParticleVertex {
+                    position: place.into(), size: [1.1; 2],
+                    color: Vec3::new(1., 0.95, 0.8).lerp(Vec3::new(1., 0.45, 0.12), age).extend(1.).to_array(),
+                    uv_rect: [trail.x, trail.y, time * 9. + i as f32, 1.4 * (1. - age).powf(0.7)],
+                    alpha: 1. - age * age, billboard: 1., ..Default::default()
+                });
+            }
+        }
+    }
+    (glows, sparks)
+}

@@ -358,14 +358,14 @@ impl ParticleRenderFrame {
                 let haze = soil.lerp(Vec3::new(0.22, 0.21, 0.20), burned);
                 let pigment = (haze * c.smoke
                     + Vec3::new(0.54, 0.72, 0.19) * c.gas
-                    + Vec3::new(1.20, 1.48, 0.35) * fallout) / load;
+                    + Vec3::new(0.70, 0.69, 0.47) * fallout) / load;
                 let age = (self.uniforms.time * (0.21 + 0.06 * seed) + seed).rem_euclid(1.);
                 let dust = fallout.min(1.);
-                let lift = 6. + 6. * seed + 8. * agitation + 4. * c.heat.min(1.) + 10. * dust;
+                let lift = 6. + 6. * seed + 8. * agitation + 4. * c.heat.min(1.) + 3. * dust;
                 let envelope = 4. * age * (1. - age);
                 let mut parcel = mark(
                     2. + lift * age, [21. + age * 13. + 12. * dust, 11. + lift * 0.7],
-                    pigment.to_array(), (0.61 * load + 0.64 * dust).min(1.1) * envelope, 1.,
+                    pigment.to_array(), (0.61 * load + 0.10 * dust).min(1.1) * envelope, 1.,
                 );
                 parcel.uv_rect[2] = age;
                 plume_at(c.height, parcel);
@@ -376,7 +376,7 @@ impl ParticleRenderFrame {
                     let phase = seed * 35. + t * 4.;
                     let (sin, cos) = phase.sin_cos();
                     let fade = 4. * t * (1. - t);
-                    let size = 3.2 + 3.1 * seed;
+                    let size = 1.6 + 1.5 * seed;
                     let mut grain = mark(
                         1. + (lift + 3.) * fade, [size, size], [1.46, 1.61, 0.37],
                         (1.5 * fallout).min(1.) * fade, 1.,

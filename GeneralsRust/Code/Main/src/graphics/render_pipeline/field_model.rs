@@ -3,6 +3,7 @@
 //! Collapse the material primitives into one indexed draw and a colour strip.
 use crate::assets::models::{ModelSource, W3DMesh, W3DVertex};
 use serde_json::Value;
+pub(super) mod crane;
 pub(super) mod missile;
 use super::soldier::kit::{Outfit, SHADES};
 use ww3d_core::w3d_format::W3dVertInfStruct;

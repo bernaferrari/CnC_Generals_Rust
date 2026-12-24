@@ -21,6 +21,9 @@ mod wake;
 pub use wake::Wake;
 #[path = "particle_field.rs"]
 mod field;
+#[path = "particle_worksite.rs"]
+mod worksite;
+pub use worksite::Worksite;
 #[path = "particle_nuclear.rs"]
 mod nuclear;
 pub use nuclear::{CLOUD_TICKS, GroundBlast, NuclearBurst};
@@ -103,6 +106,15 @@ impl ParticleRenderFrame {
     /// Smoke from damaged machines joins the shared medium.
     pub fn add_hull_smoke(&mut self, hulls: &[SmokingHull], tick: u32, lag: f32, wind: glam::Vec2) {
         if let Some(gas) = self.gas.as_mut() { burst::hulls(gas, hulls, tick, lag, wind); }
+    }
+
+    /// Torches and dust of everything that is being built.
+    pub fn add_worksites(&mut self, sites: &[Worksite], time: f32, wind: glam::Vec2, ground: impl Fn(Vec3) -> PickupSurface) {
+        if sites.is_empty() || self.uniforms.source_z_up == 0 { return; }
+        if let Some(gas) = self.gas.as_mut() { worksite::dust(gas, sites, time, wind, |at| nuclear::Ground::of(ground(at)).tint); }
+        let (glows, sparks) = worksite::torches(sites, time, Mat4::from_cols_array_2d(&self.uniforms.view_matrix));
+        self.push_glow(glows);
+        self.push_sparks(sparks);
     }
 
     /// Trails of everything that flies on a rocket motor. They replace the

@@ -620,7 +620,7 @@ pub struct RenderItem {
     /// Values below one force the renderer onto its alpha-blended path.
     pub presentation_opacity: f32,
     /// Render-space elevation shared by every piece of a building.
-    pub construction_front: Option<f32>,
+    pub construction_front: Option<(f32, bool)>,
 
     /// C++ direct-Drawing scene result for this item, if its full binding was
     /// accepted at the frozen Main boundary.  Objectless client drawables and

@@ -82,7 +82,13 @@ impl DrawConditionFacts {
             use crate::game_logic::host_enum_table_residual::{disguised_model_bit, stunned_model_bit};
             use generals_sim::object::BodyDamageType;
             use generals_sim::object::body::apply_body_damage_model_bits;
-            let body = BodyDamageType::from_ordinal(self.body_damage_state);
+            // C++ ActiveBody.cpp:1219: a building that is still going up is
+            // short of health, not damaged.
+            let body = if self.under_construction && !self.destroyed {
+                BodyDamageType::Pristine
+            } else {
+                BodyDamageType::from_ordinal(self.body_damage_state)
+            };
             bits = apply_body_damage_model_bits(bits, body);
             let dis_b = disguised_model_bit();
             if self.disguised {

@@ -503,6 +503,7 @@ impl RenderPipeline {
             };
 
             let mut expected_ghost_models = 0;
+            let mut crane = false;
             let mut ghost_render_objects = Vec::new();
             for draw_model in draw_models.iter() {
                 let draw_module_index = draw_model.module_index;
@@ -516,6 +517,10 @@ impl RenderPipeline {
                     // texture and exact source mesh are owned by terrain.
                     continue;
                 }
+                // Our own frame and cladding stand in for the authored scaffolds.
+                let framed = u.under_construction && u.enhanced_models
+                    && self.native_terrain.as_ref().is_some_and(|t| t.painted_surfaces());
+                if framed && !draw_model.rises_with_construction() { continue; }
                 expected_ghost_models += 1;
                 // A queued v4 visual record is a one-shot candidate. Remove
                 // it before culling/model resolution so an unavailable mesh
@@ -540,15 +545,22 @@ impl RenderPipeline {
                         gameplay_to_render_transform(drawable_world_matrix)
                             .w_axis
                             .y
-                            + u.construction_percent * u.max_height_above_position
-                    });
+                            + if framed {
+                                u.construction_percent * (u.max_height_above_position + 23.) - 9.
+                            } else {
+                                u.construction_percent * u.max_height_above_position
+                            }
+                    })
+                    .map(|front| (front, framed));
                 let mut draw_world_matrix = drawable_world_matrix;
-                draw_model.adjust_construction_height(
-                    &mut draw_world_matrix,
-                    u.under_construction,
-                    u.construction_percent,
-                    u.max_height_above_position,
-                );
+                if !framed {
+                    draw_model.adjust_construction_height(
+                        &mut draw_world_matrix,
+                        u.under_construction,
+                        u.construction_percent,
+                        u.max_height_above_position,
+                    );
+                }
                 let world_matrix = gameplay_to_render_transform(draw_world_matrix);
                 let world_position = world_matrix.w_axis.truncate();
                 let (cull_center, cull_radius) = self.resolve_object_world_cull_sphere(
@@ -1093,6 +1105,26 @@ impl RenderPipeline {
 
                                 render_item.apply_status_tint(u.status_tint);
                                 render_item.construction_front = construction_front;
+                                if framed && !std::mem::replace(&mut crane, true) {
+                                    let root = drawable_world_matrix.w_axis.truncate();
+                                    let ahead = drawable_world_matrix.x_axis.truncate();
+                                    for (part, at) in field_model::crane::pose(&field_model::crane::Site {
+                                        at: root, yaw: (-ahead.z).atan2(ahead.x), radius: selection_radius,
+                                        height: u.max_height_above_position, done: u.construction_percent, seed: object_id.0 as u32,
+                                    }) {
+                                        let mut item = render_item.clone();
+                                        item.model_name = field_model::crane::MODEL.into();
+                                        item.mesh_index = part;
+                                        item.material = Default::default();
+                                        item.material_key = field_model::crane::MODEL.into();
+                                        item.field_skin = true;
+                                        item.construction_front = None;
+                                        item.world_matrix = at;
+                                        item.world_position = at.w_axis.truncate();
+                                        item.set_mesh_local_transform(Mat4::IDENTITY);
+                                        self.render_items.push(item);
+                                    }
+                                }
                                 render_item.scene_light_tint = scene_light_tint;
                                 render_item.set_presentation_opacity(u.presentation_opacity);
                                 render_item

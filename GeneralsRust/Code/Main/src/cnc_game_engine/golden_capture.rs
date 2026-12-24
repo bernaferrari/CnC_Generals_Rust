@@ -257,7 +257,16 @@ impl super::CnCGameEngine {
                         .map(|o| o.id).max_by_key(|id| id.0).ok_or("no one here can build")?;
                     let mut at = glam::Vec3::new(strike.at[0], 0., strike.at[1]);
                     at.y = world.terrain_ground_height_at(at).unwrap_or_default();
-                    return match crate::command_executor::CommandExecutor::new(world, player.unwrap_or(0))
+                    // Slopes and trees refuse a pad: take the nearest good one.
+                    let legal = |at: glam::Vec3| world.legal_build_code_at_for_builder(crate::game_logic::Team::USA, at, name, Some(builder)) == 0;
+                    let at = (0..400).map(|i| {
+                        let out = glam::Vec2::from_angle(i as f32 * 2.4) * (12. * (i as f32).sqrt());
+                        let mut near = at + glam::Vec3::new(out.x, 0., out.y);
+                        near.y = world.terrain_ground_height_at(near).unwrap_or_default();
+                        near
+                    }).find(|at| legal(*at)).ok_or("no level ground nearby")?;
+                    eprintln!("golden capture: building {name} at {at}");
+                    return match crate::command_executor::CommandExecutor::new_with_effects(world, player.unwrap_or(0), effects.reborrow())
                         .execute_build(&[builder], name, at, 0.) {
                         Ok(crate::command_system::CommandResult::Success) => Ok(()),
                         other => Err(format!("{other:?}")),
