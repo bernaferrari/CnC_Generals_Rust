@@ -850,6 +850,12 @@ impl EnvironmentField {
                     cell.scorch = (cell.scorch + 0.8 * energy * w * w * char_).min(1.);
                 }
                 SurfaceEffect::Disturb(amount) => Self::loosen(cell, material, amount * w),
+                SurfaceEffect::Press { amount, width } => {
+                    // Repeated passes press only what is still standing in
+                    // this strip. Never level a deeper existing track.
+                    let remaining = (width - cell.disturbance).max(0.);
+                    Self::loosen(cell, material, amount * remaining * w);
+                }
                 SurfaceEffect::Spray(amount) => {
                     Self::moisten(cell, material, amount * w);
                 }
@@ -1774,4 +1780,5 @@ pub enum SurfaceEffect {
     Blast(f32),
     Spray(f32),
     Disturb(f32),
+    Press { amount: f32, width: f32 },
 }

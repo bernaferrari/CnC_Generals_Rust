@@ -1,7 +1,7 @@
 //! Motion-to-environment coupling. Y-up, world units per second.
 //! A contact is a value, never an emitter with a second clock.
 use crate::airflow::{self, WingWake};
-use crate::environment::{EnvironmentField, Receiver, SurfaceEffect};
+use crate::environment::{CELL, EnvironmentField, Receiver, SurfaceEffect};
 use glam::{Vec2, Vec3, Vec3Swizzles};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,7 +160,17 @@ impl Interaction {
             } => {
                 let p = patch.center.xz();
                 let reaches = |q| exposed(patch.center, q);
-                field.deposit(receiver, p, patch.radius, SurfaceEffect::Disturb(3. * pace * dt), reaches);
+                // The bilinear splat preserves unit weight even for tiny
+                // contacts. Scale dry traffic by the area it actually covers.
+                // A wash or a full-width hull still churns the whole surface.
+                let load = 3. * pace * dt;
+                let width = 2. * patch.radius / CELL;
+                let effect = if !wet && width < 1. {
+                    SurfaceEffect::Press { amount: load * width * 0.25, width }
+                } else {
+                    SurfaceEffect::Disturb(load)
+                };
+                field.deposit(receiver, p, patch.radius, effect, reaches);
                 // Rolling hulls wear ruts into open ground; feet and wading do not.
                 if displacement.is_some() && !wet && receiver == Receiver::Terrain {
                     field.wear(p, direction, patch.radius, (0.5 + pace) * dt);
@@ -197,6 +207,35 @@ mod tests {
             clearance: 0.,
             in_water: false,
         }
+    }
+
+    #[test]
+    fn marching_ranks_press_grass_gradually_without_erasing_heavier_tracks() {
+        let mut ground = EnvironmentField::new(Vec2::ZERO, 96., 96.);
+        ground.set_materials(|_| Material::Turf);
+        let m = moving();
+        let p = m.position.xz();
+        let step = m.resolve(Coupling::Foot).unwrap();
+        let dt = 1. / 30.;
+        let mut previous = 0.;
+        for _ in 0..60 {
+            ground.advance(dt);
+            // Sixteen overlapping passes over the same coarse sample.
+            for _ in 0..16 {
+                step.deposit(&mut ground, dt, |_| false, |_, _| true);
+            }
+            let pressed = ground.sample(p).disturbance;
+            assert!(pressed > 0. && pressed - previous < 0.04, "{previous} -> {pressed}");
+            previous = pressed;
+        }
+        assert!((0.1..0.4).contains(&previous));
+        ground.disturb(p, 12., 1.);
+        let churned = ground.sample(p).disturbance;
+        assert!(churned > previous);
+        step.deposit(&mut ground, dt, |_| false, |_, _| true);
+        assert_eq!(ground.sample(p).disturbance, churned);
+        ground.advance(5.);
+        assert!(ground.sample(p).disturbance < churned);
     }
 
     #[test]

@@ -242,7 +242,8 @@ impl super::CnCGameEngine {
                     to.y = world.terrain_ground_height_at(to).unwrap_or_default();
                     if strike.weapon == "attack" {
                         for id in group {
-                            world.unit_command_attack_move_to_with_effects(id, to, effects);
+                            world.unit_command_attack_move_to_with_effects(id, to, effects)
+                                .map_err(|error| error.to_string())?;
                         }
                         return Ok(());
                     }
