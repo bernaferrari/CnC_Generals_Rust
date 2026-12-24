@@ -194,7 +194,16 @@ impl GameLogic {
             .plan_due_ticks_with_geometry(self.frame, &object_positions);
         let frame = self.frame;
 
-        for plan in plans {
+        for mut plan in plans {
+            if self.motion_rules.enhanced() {
+                // The dose in the ground does the harm from here on.
+                use crate::game_logic::host_nuclear_tanks::{SMALL_RADIATION_DAMAGE, SMALL_RADIATION_RADIUS};
+                let at = self.nuclear_tanks.active_zones().iter().find(|z| z.id == plan.zone_id).map(|z| z.position);
+                if let Some(at) = at {
+                    self.surface_impact(at, SMALL_RADIATION_RADIUS, crate::game_logic::combat::DamageType::Radiation, SMALL_RADIATION_DAMAGE, false);
+                }
+                plan.hits.clear();
+            }
             let mut total_damage = 0.0_f32;
             let mut applications = 0_u32;
             let mut destroyed = 0_u32;

@@ -1146,7 +1146,8 @@ impl RenderPipeline {
                                 render_item.field_skin = use_field_replacements
                                     && (super::super::soldier::kit::is_body(mesh)
                                         || is_tire
-                                        || field_model::missile::supported(mesh));
+                                        || field_model::missile::supported(mesh)
+                                        || field_model::cargo::supported(mesh));
                                 render_item.distance = distance_to_camera;
                                 render_item.apply_frozen_presentation_visuals(
                                     visibility,

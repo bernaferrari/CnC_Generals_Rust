@@ -33,7 +33,10 @@ pub fn foliage_loss(charred: f32) -> f32 {
 
 pub const SPAN: f32 = 16.;
 pub const MAX_CRATER_RADIUS: f32 = 104.;
-const LIMIT: usize = 1536;
+const LIMIT: usize = 2560;
+/// Dose above which fallout harms whatever stands in it. The ground shows
+/// its burning edge at exactly this dose.
+pub const FALLOUT_HARMS: f32 = 0.1;
 type Key = (i32, i32);
 fn key(p: Vec2) -> Key {
     let v = (p / SPAN)
@@ -885,7 +888,7 @@ impl Ground {
                 let chemical = c.dissolved * carried;
                 let fuel = c.fuel * carried;
                 let sediment = c.sediment * carried;
-                let fallout = c.fallout * (0.35 * aerosol + 0.65 * carried);
+                let fallout = c.fallout * (0.08 * aerosol + 0.65 * carried);
                 inflow += dir * ((n.heat - c.heat) * 4. * pass);
                 if charge
                     + heat

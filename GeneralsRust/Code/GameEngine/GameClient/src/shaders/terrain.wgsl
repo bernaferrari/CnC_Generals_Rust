@@ -518,12 +518,9 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
         stone *= 1. - hard * compression * (0.035 + 0.025 * grain);
     }
     if local_effects && ground_memory_params.light.w > 0. {
-        let taint = ground_taint_at(taint_drift(ground));
-        if max(taint.x, taint.y) > 0.004 {
-            let stained = contaminate(stone, ground, taint, footprint);
-            stone = stained.albedo;
-            taint_glow = stained.glow;
-        }
+        let stained = contaminate(stone, ground, ground_taint_at(taint_drift(ground)), footprint);
+        stone = stained.albedo;
+        taint_glow = stained.glow;
     }
     final_color = vec4f(stone * (1.0 + (relief + crystals) * (1. - 0.72 * compression * (sand + snow))) + glow, final_color.a);
     final_color = vec4f(final_color.rgb * in.detail_env.y, final_color.a);

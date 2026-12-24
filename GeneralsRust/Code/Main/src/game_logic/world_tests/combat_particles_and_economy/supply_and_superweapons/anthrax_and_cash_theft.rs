@@ -35,6 +35,8 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
     };
 
     let mut game_logic = GameLogic::new();
+    // Enhanced rules harm through the dose in the ground instead.
+    game_logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     // Retail delivery needs a real map: C++ CREATE_AT_EDGE_NEAR_SOURCE spawns
     // the cargo plane at TerrainLogic::findClosestEdgePoint and it flies the
     // DeliverPayload approach to DeliveryDistance 140 before the drop.

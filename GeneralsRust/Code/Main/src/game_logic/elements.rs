@@ -210,4 +210,35 @@ mod tests {
         assert!(world.landscape.ground.sample(HERE.xz()).heat > 0.1);
         assert!(world.objects[&ObjectId(2)].loose.as_ref().unwrap().velocity.x < -0.5);
     }
+
+    #[test]
+    fn fallout_harms_exactly_where_the_ground_shows_it() {
+        use crate::game_logic::combat::DamageType::{Explosive, Radiation};
+        let mut world = field(Material::Turf);
+        for _ in 0..3 { world.surface_impact(HERE, 200., Radiation, 25., false); }
+        let dose = |out: f32| world.landscape.ground.sample(HERE.xz() + Vec2::X * out).fallout;
+        let harms = generals_sim::environment::landscape::FALLOUT_HARMS;
+        assert!(dose(0.) > dose(100.) && dose(100.) > harms, "{} {}", dose(0.), dose(100.));
+        assert!(dose(185.) > 0. && dose(225.) == 0.);
+        assert!(world.harms_through_ground(Radiation, ObjectId(7)));
+        assert!(!world.harms_through_ground(Explosive, ObjectId(7)));
+        world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+        assert!(!world.harms_through_ground(Radiation, ObjectId(7)));
+    }
+
+    #[test]
+    fn a_flash_leaves_no_hull_at_its_heart_and_spares_the_far_one() {
+        use crate::game_logic::physical_consequences::tests::{CENTER, spawn, world};
+        let mut w = world(MotionRules::Enhanced);
+        let near = spawn(&mut w, "Tank", Vec3::X * 40.);
+        let far = spawn(&mut w, "Tank", Vec3::X * 220.);
+        w.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        w.atmosphere.release_pressure(CENTER, 0, 210., 55., true);
+        w.frame = 1;
+        w.advance_atmosphere(1, 0.);
+        w.resolve_tree_falls(vec![], &mut Default::default()).unwrap();
+        let (alive, hidden) = w.objects.get(&near).map_or((false, true), |o| (o.is_alive(), o.drawable_hidden));
+        assert!(!alive && hidden, "alive {alive} hidden {hidden}");
+        assert!(w.objects[&far].is_alive() && !w.objects[&far].drawable_hidden);
+    }
 }

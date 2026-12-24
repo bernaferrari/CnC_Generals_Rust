@@ -25,6 +25,8 @@ fn insert_sphere_template(
 
 fn radiation_fixture(name: &str, radius: f32) -> GameLogic {
     let mut logic = GameLogic::new();
+    // Retail's flat circle. Enhanced rules let the ground dose do the harm.
+    logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     insert_sphere_template(&mut logic, name, radius, 100.0, false);
     logic
 }

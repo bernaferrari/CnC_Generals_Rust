@@ -3,7 +3,7 @@
 use super::{GameLogic, KindOf, ObjectId, ScriptPresentationEffects, combat::DamageType};
 use generals_sim::environment::{
     atmosphere::{Atmosphere, Parcel},
-    landscape::{Contact, Deposit, IGNITION_HEAT, SINGE_HEAT, Site},
+    landscape::{Contact, Deposit, FALLOUT_HARMS, IGNITION_HEAT, SINGE_HEAT, Site},
     transport::{Bed, Release},
 };
 use generals_sim::material::Material;
@@ -22,6 +22,18 @@ fn bed(terrain: &gamelogic::terrain::TerrainLogic, p: Vec2) -> Bed {
 }
 
 impl GameLogic {
+    /// Fallout and lingering poison act only through the dose in the ground.
+    /// A toxin jet that hits its target directly still counts on its own.
+    pub(super) fn harms_through_ground(&self, kind: DamageType, source: ObjectId) -> bool {
+        self.motion_rules.enhanced()
+            && match kind {
+                DamageType::Radiation => true,
+                DamageType::Toxin | DamageType::Anthrax => self.objects.get(&source)
+                    .is_some_and(|o| o.anthrax_toxin_field || o.is_kind_of(KindOf::CleanupHazard)),
+                _ => false,
+            }
+    }
+
     /// Single landing point for kinetic, thermal, chemical and electrical loads.
     pub(super) fn surface_impact(
         &mut self,
@@ -57,7 +69,10 @@ impl GameLogic {
         }
         let terrain = crate::read_or_recover(self.world_services.terrain());
         let here = bed(&terrain, at.xz());
-        let r = radius.clamp(4., 128.);
+        // What a field leaves in the ground is what hurts there, so its
+        // contaminants must reach as far as the field itself does.
+        let taints = matches!(load, Some(Deposit::Gas | Deposit::Fallout));
+        let r = radius.clamp(4., if taints { 300. } else { 128. });
         let (support, _, exposed) = self.pathfinding_system.grid.air_contact(
             &terrain,
             at,
@@ -90,7 +105,15 @@ impl GameLogic {
             // center is insulating. From the first contact, charge, wash and
             // contaminants all follow the ordinary edge laws.
             let span = generals_sim::environment::landscape::SPAN;
-            let extent = (r / span).floor().min(6.) as i32;
+            let extent = (r / span).floor().min(if taints { 18. } else { 6. }) as i32;
+            // Heavy at the centre and thin, but never harmless, at the rim.
+            let (strength, rim) = match load {
+                Deposit::Gas if r >= 7. => (strength.max(0.12), 0.3),
+                _ => (strength, 0.05),
+            };
+            // Wide fields test shelter once for every four cells.
+            let coarse = i32::from(extent > 6);
+            let mut shelter = std::collections::HashMap::new();
             self.landscape.ground.deposit_at_surface(at.xz(), here, load, strength);
             for z in -extent..=extent {
                 for x in -extent..=extent {
@@ -105,14 +128,16 @@ impl GameLogic {
                     let site = bed(&terrain, p);
                     let to = Vec3::new(p.x, site.height + 1., p.y);
                     let from = at.with_y(at.y.max(here.height) + 1.);
-                    if air_cache.airflow_clear(&self.partition_manager, from, to, |_| true)
-                        && self.transmission_over_ground(terrain.geometry(), from, to, 0.) > 0.45
-                    {
+                    let open = *shelter.entry((x >> coarse, z >> coarse)).or_insert_with(|| {
+                        air_cache.airflow_clear(&self.partition_manager, from, to, |_| true)
+                            && self.transmission_over_ground(terrain.geometry(), from, to, 0.) > 0.45
+                    });
+                    if open {
                         self.landscape.ground.deposit_at_surface(
                             p,
                             site,
                             load,
-                            strength * (1. - offset.length() / r).max(0.05),
+                            strength * (1. - offset.length() / r).max(rim),
                         );
                     }
                 }
@@ -727,7 +752,7 @@ impl GameLogic {
                 || chemical > 0.08
                 || plant_heat > SINGE_HEAT
                 || heat > 0.47
-                || fallout > 0.1
+                || fallout > FALLOUT_HARMS
                 || fatigue > 0.05
                 || flood > 2.
                 || force.length_squared() > 1.
@@ -875,7 +900,7 @@ impl GameLogic {
                     electric * 6.,
                 ),
                 (Toxin, (chemical - 0.08) * 1.4),
-                (Radiation, (fallout - 0.1) * 1.4),
+                (Radiation, (fallout - FALLOUT_HARMS) * 4.),
                 (Water, (flood - 2.) * 0.65),
                 (
                     Crush,

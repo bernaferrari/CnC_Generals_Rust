@@ -158,7 +158,13 @@ fn road_detail(color: vec4f, world: vec3f) -> vec4f {
     var sheen = 0.0;
     var glow = vec3f(0.);
     if (ground_memory_params.size.x > 0.0) {
-        let surface = ground_memory_at(p);
+        var surface = ground_memory_at(p);
+        // The same torn outline as the soil beside the road.
+        let burnt = max(surface.a, surface.r);
+        if burnt > 0.01 {
+            let push = vec2f(surface_noise(p * 0.058 + 17.), surface_noise(p * 0.052 + 61.)) + 0.55 * surface_noise(p * 0.11 + 3.);
+            surface = mix(surface, ground_memory_at(p + 46. * push), smoothstep(0.01, 0.12, burnt));
+        }
         let coverage = clamp(1.0 + 0.48 * wear + 0.22 * grit, 0.45, 1.55);
         let damp = clamp(surface.g * coverage, 0.0, 1.0);
         let dirt = smoothstep(0.04, 0.75, surface.b * coverage) * (0.28 + 0.52 * damp);
@@ -166,10 +172,8 @@ fn road_detail(color: vec4f, world: vec3f) -> vec4f {
         let soil = vec3f(0.50, 0.35, 0.21) * (0.18 + dot(base, vec3f(0.33)));
         base = mix(base, soil, dirt) * (1.0 - 0.33 * damp) * (1.0 - 0.72 * charred);
         let view = normalize(camera.position.xyz - world);
-        var taint = vec2f(0.);
-        if ground_memory_params.light.w > 0. { taint = ground_taint_at(taint_drift(p)); }
-        if max(taint.x, taint.y) > 0.004 {
-            let stained = contaminate(base, p, taint, scale);
+        if ground_memory_params.light.w > 0. {
+            let stained = contaminate(base, p, ground_taint_at(taint_drift(p)), scale);
             base = stained.albedo;
             glow = stained.glow;
         }

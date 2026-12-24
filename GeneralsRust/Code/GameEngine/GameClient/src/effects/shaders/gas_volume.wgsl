@@ -493,6 +493,7 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
         var close = 0;
         var taken = stride;
         var run: Interval;
+        var optical = vec2f(0.);
         for (var i = 0; i < 32 && t < far_t; i++) {
             let p = eye + ray * t;
             if active_count >= 8u && (t < run.lo || t >= run.hi) {
@@ -532,7 +533,17 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
             if lit_by_fire && s.heat < 0.6 && clear > 0.08 { g = firelight(p); }
             let level = length(g.toward);
             let way = g.toward / max(level, 0.004);
-            let optical = haze(p + gas.sun.xyz * h * 1.4, p + way * h * 1.2, level > 0.004);
+            // Lobes facing out cool to soot first. Fire shows in the folds.
+            // Air feeds the underside and the heart. The crown and skin cool first.
+            let fold = 1. - s.lobe;
+            let temp = s.heat * 1.24 - 0.50 + (0.56 + 0.55 * s.heat) * (fold - 0.38) * (1.25 - 0.6 * s.heat)
+                + s.heat * (0.34 * (s.core - 0.42) - 0.20 * s.rise);
+            let burning = select(0., smoothstep(-0.04, 0.30, temp), s.heat > 0.004);
+            // Asking every body for its shade is the dearest part of a step.
+            // Flame outshines the answer.
+            if burning < 0.96 {
+                optical = haze(p + gas.sun.xyz * h * 1.4, p + way * h * 1.2, level > 0.004);
+            }
             let tau = 1.45 * h * optical.x;
             // Multiple scattering keeps thick gas from going black.
             let direct = max(exp(-tau), 0.34 * exp(-0.18 * tau)) * mix(0.30, 1.30, s.facing);
@@ -540,12 +551,6 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
             let ambient = mix(ground_light, sky_light, saturate(0.62 + 0.5 * s.rise));
             var glow = s.tint * (sun_light * direct * rim + ambient * crease);
             if s.heat > 0.004 {
-                // Lobes facing out cool to soot first. Fire shows in the folds.
-                let fold = 1. - s.lobe;
-                let temp = s.heat * 1.24 - 0.50 + (0.56 + 0.55 * s.heat) * (fold - 0.38) * (1.25 - 0.6 * s.heat)
-                    // Air feeds the underside and the heart. The crown and skin cool first.
-                    + s.heat * (0.34 * (s.core - 0.42) - 0.20 * s.rise);
-                let burning = smoothstep(-0.04, 0.30, temp);
                 // Burning folds still have form: they shine brighter where they bulge.
                 let relief = mix(0.70, 1.16, s.lobe) * mix(0.90, 1.08, s.facing);
                 let fresh = smoothstep(0.55, 0.95, s.heat);

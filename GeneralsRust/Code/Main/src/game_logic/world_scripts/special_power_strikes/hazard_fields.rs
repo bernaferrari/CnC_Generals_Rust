@@ -39,10 +39,17 @@ impl GameLogic {
                 .special_power_strikes
                 .plan_due_radiation_ticks_with_geometry(self.frame, &object_geometry);
 
-            for plan in plans {
+            for mut plan in plans {
                 let mut total_damage = 0.0_f32;
                 let mut applications = 0_u32;
                 let mut destroyed = 0_u32;
+                if self.motion_rules.enhanced() {
+                    // The dose in the ground does the harm from here on.
+                    use generals_sim::special_power_strikes::{NUKE_RADIATION_DAMAGE_PER_TICK, NUKE_RADIATION_RADIUS};
+                    self.surface_impact(plan.position, NUKE_RADIATION_RADIUS,
+                        crate::game_logic::combat::DamageType::Radiation, NUKE_RADIATION_DAMAGE_PER_TICK, false);
+                    plan.hits.clear();
+                }
                 for hit in &plan.hits {
                     let Some(killed) = self.apply_owned_radiation_field_tick(
                         hit.target_id,
@@ -115,11 +122,20 @@ impl GameLogic {
                 .special_power_strikes
                 .plan_due_toxin_ticks_with_geometry(self.frame, &object_geometry);
 
-            for plan in plans {
+            for mut plan in plans {
                 let mut total_damage = 0.0_f32;
                 let mut applications = 0_u32;
                 let mut destroyed = 0_u32;
                 let mut destroy_ids: Vec<(ObjectId, Team)> = Vec::new();
+                if self.motion_rules.enhanced() {
+                    let field = self.special_power_strikes.toxin_fields().iter()
+                        .find(|f| f.id == plan.field_id).map(|f| (f.radius, f.damage_per_tick));
+                    if let Some((radius, dose)) = field {
+                        self.surface_impact(plan.position, radius,
+                            crate::game_logic::combat::DamageType::Toxin, dose, false);
+                    }
+                    plan.hits.clear();
+                }
 
                 for hit in &plan.hits {
                     if let Some(target) = self.objects.get_mut(&hit.target_id) {

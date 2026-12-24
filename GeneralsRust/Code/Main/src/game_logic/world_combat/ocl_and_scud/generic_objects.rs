@@ -584,6 +584,8 @@ impl GameLogic {
                 // created object having a PhysicsBehavior: a physics-less
                 // template still births but draws no force and keeps
                 // default bounce/friction properties.
+                let boiled = self.motion_rules.enhanced() && matches!(actor, OclActor::Object { id, .. }
+                    if self.objects.get(&id).is_some_and(|o| o.retired_blast_shell()));
                 if let Some(object) = self.objects.get_mut(&created_id)
                     && object.authors_behavior_module("PhysicsBehavior")
                 {
@@ -604,7 +606,10 @@ impl GameLogic {
                     } else {
                         effective_orientation
                     };
-                    if self.motion_rules.enhanced() && object.is_kind_of(crate::game_logic::KindOf::Hulk) {
+                    if boiled && object.is_kind_of(crate::game_logic::KindOf::Hulk) {
+                        // Its hull is vapour. There is nothing left to leave.
+                        object.retire_death_shell();
+                    } else if self.motion_rules.enhanced() && object.is_kind_of(crate::game_logic::KindOf::Hulk) {
                         // The wreck is the same body as the hull it replaces.
                         let (half, moving) = source_body.unwrap_or((Vec3::new(10., 4., 6.), None));
                         let body = object.set_loose(half);

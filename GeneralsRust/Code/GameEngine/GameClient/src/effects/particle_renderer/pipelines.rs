@@ -101,7 +101,6 @@ pub(super) struct ParticlePipelines {
     beacon: wgpu::RenderPipeline,
     point: wgpu::RenderPipeline,
     trail_additive: wgpu::RenderPipeline,
-    aurora: wgpu::RenderPipeline,
     volume_glow: wgpu::RenderPipeline,
     radiance: wgpu::RenderPipeline,
 
@@ -585,8 +584,6 @@ impl ParticlePipelines {
             point: additive("Point", "vs_point", "fs_point"),
             beacon: additive("Beacon", "vs_field", "fs_beacon"),
             trail_additive: additive("Emissive trail", "vs_hot_trail", "fs_trail"),
-            // A little coverage keeps the colours deep over sunlit sand.
-            aurora: luminous("Aurora", "vs_aurora", "fs_aurora", add_blend(One, OneMinusSrcAlpha)),
             volume_glow: additive("Volume glow", "vs_main", "fs_volume_glow"),
 
             alpha: alpha("Particle Alpha Pipeline", "vs_main", "fs_main"),
@@ -663,7 +660,6 @@ impl ParticlePipelines {
                 FieldShader::Point { .. } => &self.point,
                 FieldShader::Beacon { .. } => &self.beacon,
                 FieldShader::Trail => &self.trail_additive,
-                FieldShader::Aurora => &self.aurora,
                 FieldShader::VolumeGlow => &self.volume_glow,
                 FieldShader::Glow { .. } => &self.glow,
                 FieldShader::Spark { .. } => &self.spark,

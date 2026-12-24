@@ -329,6 +329,7 @@ fn actual_radiation_producers_deliver_fear_to_their_receiving_world() {
         || {
                         for mode in 0..3 {
                 let (mut world, victim) = receiving("RadiationFear", 1, 0);
+                world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
                 let position = Vec3::ZERO;
                 world.set_fixture_object_position(victim, position);
                 world.host_object_mut(victim).unwrap().health.current =

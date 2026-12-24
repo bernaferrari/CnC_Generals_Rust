@@ -173,6 +173,11 @@ impl GameLogic {
             });
         }
         let mut applied = AppliedCombatDamage::default();
+        // A contaminated field hurts through the ground it taints. A second,
+        // invisible circle of harm would make its visible edge a lie.
+        if self.harms_through_ground(*damage_type, *shooter_id) {
+            return Ok(applied);
+        }
         for (victim_id, distance_squared, contact_pos, exposure) in contacts.hits {
             let Some(victim) = self.objects.get(&victim_id) else {
                 continue;

@@ -1545,6 +1545,8 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
     };
 
     let mut game_logic = GameLogic::new();
+    // Enhanced rules harm through the dose in the ground instead.
+    game_logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     ensure_test_tank_template(&mut game_logic);
     ensure_test_player_for_team(&mut game_logic, Team::China);
     if let Some(tpl) = game_logic.templates.get_mut("TestTank") {

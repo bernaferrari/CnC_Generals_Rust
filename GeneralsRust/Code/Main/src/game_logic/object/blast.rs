@@ -139,6 +139,14 @@ impl Object {
         }
     }
 
+    /// Hulls, wrecks and people. Buildings are left to fall down.
+    pub(in crate::game_logic) fn vaporises(&self) -> bool {
+        self.contained_by.is_none() && !self.drawable_hidden && !self.status.airborne_target
+            && !self.is_kind_of(KindOf::Structure) && !self.is_kind_of(KindOf::Aircraft)
+            && (self.is_kind_of(KindOf::Vehicle) || self.is_kind_of(KindOf::Infantry)
+                || self.is_kind_of(KindOf::Hulk) || self.loose.is_some())
+    }
+
     pub(crate) fn retired_blast_shell(&self) -> bool {
         self.drawable_hidden
             && self.status.no_collisions

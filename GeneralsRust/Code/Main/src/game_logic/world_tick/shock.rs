@@ -852,6 +852,9 @@ impl GameLogic {
             shock_wave_radius,
             attacker_id,
         );
+        if self.harms_through_ground(damage_type, attacker_id) {
+            return Ok(0);
+        }
         // Weapon.cpp:1283 iterateObjectsInRange — partition fastest-iterator
         // order, never HostObjectStore registration order. Distances freeze at
         // iterator creation; admission and pose are live at each victim's turn.

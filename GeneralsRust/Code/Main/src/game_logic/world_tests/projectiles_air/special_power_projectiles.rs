@@ -731,6 +731,8 @@ fn live_toxin_tick_damages_landed_aircraft() {
     // terrain; AIRCRAFT KindOf alone must not make a landed aircraft immune.
     use crate::game_logic::KindOf;
     let mut logic = GameLogic::new();
+    // Enhanced rules harm through the dose in the ground instead.
+    logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     ensure_test_tank_template(&mut logic);
     logic
         .templates
@@ -769,6 +771,8 @@ fn live_toxin_tick_damages_landed_aircraft() {
 fn live_radiation_tick_admits_victim_by_bounding_sphere_not_center() {
     use crate::game_logic::HostGeometryType;
     let mut logic = GameLogic::new();
+    // Enhanced rules harm through the dose in the ground instead.
+    logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     ensure_test_tank_template(&mut logic);
     {
         let geometry = &mut logic

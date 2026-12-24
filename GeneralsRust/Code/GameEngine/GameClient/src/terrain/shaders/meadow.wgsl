@@ -130,8 +130,8 @@ fn grow_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index
         height *= 1. - smoothstep(0.7, 1.8, -relief.x - relief.y);
     }
     // Fire leaves black stubble, and eats it where it burnt longest.
-    if burnt > 0.35 + 0.65 * random.y { return; }
-    height *= 1. - 0.62 * burnt;
+    if burnt > 0.12 + 0.88 * random.y { return; }
+    height *= 1. - 0.80 * smoothstep(0., 0.7, burnt);
     if height < 0.35 { return; }
 
     var flow = vec3f(0.);
@@ -170,7 +170,7 @@ fn grow_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index
     turf = mix(turf, turf * vec3f(1.12, 1.08, 0.86) + vec3f(0.03, 0.028, 0.005), 0.8 * trodden);
     // Singed to straw first, then to charcoal.
     turf = mix(turf, vec3f(0.40, 0.29, 0.13) * (0.75 + 0.5 * random.w), smoothstep(0., 0.35, burnt));
-    turf = mix(turf, vec3f(0.052, 0.046, 0.042) * (0.7 + 0.6 * random.w), smoothstep(0.25, 0.8, burnt));
+    turf = mix(turf, vec3f(0.105, 0.086, 0.066) * (0.7 + 0.6 * random.w), smoothstep(0.35, 1., burnt));
     var glow = vec3f(0.);
     if ground_memory_params.light.w > 0. {
         let taint = ground_taint_at(taint_drift(ground));
@@ -179,8 +179,17 @@ fn grow_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index
             let sick = smoothstep(0.02, 0.6, max(taint.x, taint.y));
             let straw = mix(vec3f(0.50, 0.47, 0.17), vec3f(0.50, 0.53, 0.50), step(taint.y, taint.x));
             turf = mix(turf, straw * (0.6 + 0.5 * random.w), 0.85 * sick);
-            glow = vec3f(0.02, 0.16, 0.10) * smoothstep(0.2, 0.9, taint.x) * random.w;
         }
+        // The edge must be as plain in long grass as on bare ground.
+        let danger = danger_at(ground);
+        let live = smoothstep(0., 12., danger.x);
+        turf = mix(turf, vec3f(0.11, 0.105, 0.10) * (0.6 + 0.8 * random.w), 0.85 * live);
+        let rim = danger_rim(danger.x, ground);
+        turf *= 1. - 0.7 * saturate(rim);
+        glow = vec3f(1.15, 0.66, 0.05) * rim * (0.5 + 0.7 * random.w);
+        let sour = smoothstep(0., 10., danger.y);
+        turf = mix(turf, vec3f(0.42, 0.40, 0.07) * (0.5 + 0.8 * random.w), 0.75 * sour);
+        glow += vec3f(0.58, 0.88, 0.05) * froth_rim(danger.y, ground) * (0.4 + 0.7 * random.w);
     }
     // Tips smoulder while the ground under them is still hot.
     let ember = smoothstep(0.35, 0.95, heat) * step(0.45, random.w);

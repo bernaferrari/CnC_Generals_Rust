@@ -142,7 +142,7 @@ fn grass_flames(
     burnt: &std::collections::HashMap<(i32, i32), f32>, time: f32,
 ) {
     use generals_sim::environment::landscape::SPAN;
-    const TONGUES: u32 = 9;
+    const TONGUES: u32 = 7;
     let (x, z) = tile(p);
     let ash = |dx: i32, dz: i32| burnt.get(&(x + dx, z + dz)).copied().unwrap_or(0.);
     let ahead = Vec2::new(ash(-1, 0) - ash(1, 0), ash(0, -1) - ash(0, 1)).normalize_or_zero();
@@ -159,14 +159,14 @@ fn grass_flames(
         let phase = hash(4.) * std::f32::consts::TAU;
         let flicker = (time * (8. + 3. * hash(5.)) + phase).sin();
         let lick = (time * 4.1 + 2. * phase).sin();
-        let height = (7. + 10. * hash(6.)) * vigor * here.sqrt() * (1. + 0.24 * flicker + 0.14 * lick);
+        let height = (9. + 15. * hash(6.)) * vigor * here.sqrt() * (1. + 0.24 * flicker + 0.14 * lick);
         let at = p + place * SPAN * 1.08;
         let lean = (c.wind + c.gust + ahead * 5.).clamp_length_max(12.) * (0.022 * height);
         fire.push(ParticleVertex {
             position: [at.x + lean.x, at.y + lean.y, c.height + 0.36 * height],
-            size: [(4.4 + 3.6 * hash(7.)) * (0.6 + 0.4 * here), height],
+            size: [(8. + 6. * hash(7.)) * (0.6 + 0.4 * here), height],
             color: [2.4, 1.10 + 0.3 * here + 0.16 * flicker, 0.42, 1.],
-            alpha: (here * 1.6).min(1.) * vigor,
+            alpha: (here * 1.3).min(0.8) * vigor,
             rotation: 0.16 * lick,
             uv_rect: [phase * 0.16, 0.4, time * 2.3 + phase, 1.],
             billboard: 1.,
@@ -217,7 +217,7 @@ impl ParticleRenderFrame {
         {
             return;
         }
-        self.add_aurora(mirror.as_deref_mut(), cells, &visible);
+        self.add_rays(mirror.as_deref_mut(), cells, &visible);
         let mut film = Vec::new();
         let mut fragments = Vec::new();
         let mut foam = Vec::new();
@@ -414,25 +414,11 @@ impl ParticleRenderFrame {
                 parcel.uv_rect[2] = age;
                 plume_at(c.height, parcel);
             }
-            // Charged grains let go of the ground and wink out as they climb.
-            let charged = if c.material == generals_sim::material::Material::Water { 0. } else { (c.fallout - 0.3).max(0.).sqrt() * (1. - c.saturation()) };
-            if charged > 0.1 {
-                let clock = self.uniforms.time * (0.12 + 0.07 * seed) + seed * 13.;
-                let (turn, t) = (clock.floor(), clock.rem_euclid(1.));
-                // A new place and a new moment each time round.
-                let place = (turn * 0.618 + seed * 7.).fract();
-                if place < 0.55 {
-                    let danger = ((c.fallout - 0.6) / 2.).clamp(0., 1.);
-                    let hue = Vec3::new(0.45, 1.6, 0.8).lerp(Vec3::new(0.75, 0.95, 2.0), danger);
-                    let size = 2.4 + 3. * place;
-                    let mut grain = mark(1. + (16. + 18. * danger) * t, [size, size], hue.to_array(), charged.min(1.) * 4. * t * (1. - t), 1.);
-                    let way = Vec2::from_angle(place * 40. + 2.2 * t) * (3. + 9. * place);
-                    grain.position[0] += way.x;
-                    grain.position[1] += way.y;
-                    grain.uv_rect = [seed, 0.8, t, 1.];
-                    motes.push(grain);
-                    mote_floors.push(c.height);
-                }
+            // Fallout is ash, and it has not finished falling.
+            if super::rays::dangerous(&c) && let Some((at, size, show)) = super::rays::ash(p, &c, self.uniforms.time) {
+                let mut flake = mark(at.z - c.height, [size; 2], [0.36, 0.35, 0.34], 0.85 * show, 1.);
+                (flake.position[0], flake.position[1]) = (at.x, at.y);
+                film.push(flake);
             }
         }
         let use_gas = self.gas.is_some();
@@ -957,7 +943,7 @@ mod tests {
     }
 
     #[test]
-    fn fallout_raises_sparks_but_no_smoke_and_settles_in_water() {
+    fn fallout_crackles_but_does_not_smoke_and_settles_in_water() {
         use generals_sim::environment::landscape::Cell;
         let draw = |cell: Cell, time: f32, visible: bool| {
             let mut f = frame(vec![]);
@@ -969,13 +955,12 @@ mod tests {
         let count = |cell: Cell, kind: fn(&FieldShader) -> bool| (0..80)
             .flat_map(|i| draw(cell, i as f32 * 0.5, true)).filter(|b| kind(&b.field)).count();
         let dust = Cell { fallout: 2., height: 3., ..Default::default() };
-        assert!(count(dust, |f| matches!(f, FieldShader::Point { .. })) > 0);
-        assert!(count(dust, |f| *f == FieldShader::Aurora) > 0);
+        assert!(count(dust, |f| *f == FieldShader::Trail) > 0);
         assert_eq!(count(dust, |f| matches!(f, FieldShader::Plume { .. })), 0);
         assert!(count(Cell { gas: 0.7, ..dust }, |f| matches!(f, FieldShader::Plume { .. })) > 0);
         assert!(draw(dust, 0., false).is_empty());
         // Water traps it. Only the puddle itself is left to draw.
-        assert_eq!(count(Cell { water: 1., ..dust }, |f| *f == FieldShader::Aurora), 0);
+        assert_eq!(count(Cell { water: 1., ..dust }, |f| *f == FieldShader::Trail), 0);
     }
 
     #[test]

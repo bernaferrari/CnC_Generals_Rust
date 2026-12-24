@@ -3,6 +3,7 @@
 //! Collapse the material primitives into one indexed draw and a colour strip.
 use crate::assets::models::{ModelSource, W3DMesh, W3DVertex};
 use serde_json::Value;
+pub(super) mod cargo;
 pub(super) mod crane;
 pub(super) mod missile;
 use super::soldier::kit::{is_body, Outfit, SHADES};
@@ -182,7 +183,7 @@ impl Library {
         }
         let single = |(mesh, pixels)| Replacement { mesh, distant: None, palette: Some(pixels), rows: 1 };
         if !is_body(source) {
-            return missile::build(source).map(single);
+            return missile::build(source).or_else(|| cargo::build(source)).map(single);
         }
         let key = format!("{}.{}", source.container_name, source.name).to_ascii_uppercase();
         if let Some(data) = self.skins.get(&key) {

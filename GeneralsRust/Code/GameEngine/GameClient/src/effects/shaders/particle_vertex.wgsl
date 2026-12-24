@@ -150,29 +150,6 @@ fn vs_hot_trail(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOu
     return out;
 }
 
-// One panel of a curtain. Its foot runs along `uv_rect.xyz`, its hem hangs
-// upward and leans with the air. Everything that varies along the curtain is
-// read from the ground point, so panels meet without a seam.
-@vertex
-fn vs_aurora(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
-    let foot = particle.position + particle.uv_rect.xyz * vertex.corner.x;
-    let up = vertex.corner.y + 0.5;
-    let t = uniforms.time;
-    let tall = particle.size.x * (1. + 0.26 * sin(foot.x * 0.061 + foot.y * 0.034 + 0.31 * t + particle.color.z)
-                                     + 0.17 * sin(foot.y * 0.097 - foot.x * 0.05 - 0.43 * t));
-    let sway = vec2f(sin(foot.y * 0.08 + 0.7 * t), cos(foot.x * 0.075 - 0.6 * t)) * 0.13 + particle.color.xy * 0.022;
-    let world = foot + vec3f(sway * up * up * tall, up * tall);
-    var out: VertexOutput;
-    out.position = uniforms.projection_matrix * (uniforms.view_matrix * vec4f(world, 1.));
-    out.tex_coord = vec2f(particle.uv_rect.w, up);
-    out.color = vec4f(t, 0., 0., 1.);
-    out.alpha = particle.alpha;
-    out.world_position = vec3f(foot.xy, particle.color.z);
-    out.overhead = 1.;
-    out.clearance = 1.;
-    return out;
-}
-
 fn field_sprite(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
     return field_geometry(vertex, particle, false);
 }

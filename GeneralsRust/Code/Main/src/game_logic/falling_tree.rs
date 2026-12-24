@@ -193,6 +193,9 @@ impl Sweep {
     }
 }
 
+/// Light that boils a hull: a little under half the core of the flash.
+const VAPOUR_DOSE: f32 = 2.2;
+
 impl GameLogic {
     /// The wave carries velocity. Compare its kinetic energy per unit
     /// of moving air against the same root strength as a direct hit.
@@ -209,12 +212,13 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         let mut ids = Vec::new();
         let mut flashed = Vec::new();
+        let mut consumed = Vec::new();
         let fronts = self.atmosphere.fronts();
         for (index, front) in fronts.iter().enumerate() {
             // Light arrives before the wave has gone anywhere. A hill or a
             // building between keeps a tree green until the wind gets there.
             if front.nuclear && front.age == 1 {
-                self.flash_canopies(front, &mut flashed, effects);
+                self.flash_canopies(front, &mut flashed, &mut consumed, effects);
             }
             let radius = front.radius.min(front.reach());
             if radius <= 0. {
@@ -273,6 +277,9 @@ impl GameLogic {
         for (id, dose, origin) in flashed {
             self.flash_tree(id, dose, origin, effects);
         }
+        for (id, source, origin) in std::mem::take(&mut consumed) {
+            self.vaporise(id, source, origin, effects)?;
+        }
         ids.sort_unstable_by_key(|id| id.0);
         ids.dedup();
         for id in ids {
@@ -306,6 +313,7 @@ impl GameLogic {
         &self,
         front: &generals_sim::environment::atmosphere::PressureFront,
         objects: &mut Vec<(ObjectId, f32, Vec3)>,
+        consumed: &mut Vec<(ObjectId, ObjectId, Vec3)>,
         effects: &mut ScriptPresentationEffects<'_>,
     ) {
         use generals_sim::environment::landscape::{SINGE_HEAT, thermal_dose};
@@ -334,6 +342,14 @@ impl GameLogic {
         let pad = Vec3::splat(reach);
         self.partition_manager.visit_distinct_sweep_candidates(front.origin - pad, front.origin + pad, |raw| {
             let id = ObjectId(raw);
+            // Steel boils where the light is strong enough. Whatever stood
+            // behind a hill or a building is left for the wave.
+            if let Some(body) = self.objects.get(&id).filter(|o| o.vaporises())
+                && lit(body.get_position() + Vec3::Y * 3., Some(id)).0 >= VAPOUR_DOSE
+            {
+                consumed.push((id, ObjectId(front.owner), front.origin));
+                return;
+            }
             let Some(tree) = self.objects.get(&id).filter(|o| {
                 o.is_kind_of(KindOf::Shrubbery) && o.is_alive() && !o.is_kind_of(KindOf::Structure)
             }) else { return };
@@ -343,6 +359,38 @@ impl GameLogic {
                 objects.push((id, dose * (1. - 0.6 * wet), front.origin));
             }
         });
+    }
+
+    /// Nothing inside the fireball leaves a wreck. It goes while the flash
+    /// still hides it; only glowing slag stays where it stood.
+    fn vaporise(
+        &mut self, id: ObjectId, source: ObjectId, origin: Vec3, effects: &mut ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        use generals_sim::environment::landscape::Deposit;
+        use glam::Vec3Swizzles;
+        let Some(body) = self.objects.get(&id) else { return Ok(()) };
+        let (at, alive, life, metal) = (body.get_position(), body.is_alive(), body.health.maximum,
+            !body.is_kind_of(KindOf::Infantry));
+        if alive {
+            let team = self.objects.get(&source).map(|o| o.team);
+            let destroyed = self.apply_owned_damage_with_effects(
+                id, life * 40., Some(source), super::combat::DamageType::Explosive,
+                super::host_usa_pilot::HostDeathType::Exploded, None,
+                &super::object::DamageHitContext::combined_blast(origin), effects,
+            )?.is_some_and(|r| r.destroyed);
+            if !destroyed { return Ok(()); }
+            self.mark_object_for_destruction_with_effects(id, team, effects)?;
+        }
+        if let Some(body) = self.objects.get_mut(&id) {
+            body.loose = None;
+            body.retire_death_shell();
+        }
+        if metal {
+            self.landscape.ground.conductor(at.xz());
+            self.landscape.ground.deposit(at.xz(), Deposit::Heat, 1.6);
+            self.landscape.ground.deposit(at.xz(), Deposit::Embers, 1.2);
+        }
+        Ok(())
     }
 
     fn flash_tree(

@@ -158,6 +158,8 @@ pub struct EnvCell {
     recoil: Vec2,
     /// Nuclear fallout and spilled toxin on the surface, 0..1 each.
     pub taint: Vec2,
+    /// The part of it that still harms, 0..1 each. The stain outlives it.
+    pub dose: Vec2,
 }
 
 /// What any consumer sees at a point.
@@ -522,7 +524,8 @@ impl EnvironmentField {
         }
     }
 
-    /// Contamination of the same rows: r = fallout, g = toxin.
+    /// Contamination of the same rows: stains of fallout and toxin, then
+    /// the live dose of each.
     pub fn pack_taint_into(&self, r0: usize, r1: usize, out: &mut Vec<u32>) {
         out.clear();
         if self.cells.is_empty() {
@@ -530,7 +533,7 @@ impl EnvironmentField {
         }
         let q = |v: f32| (v.clamp(0., 1.) * 255. + 0.5) as u32;
         let rows = r0 * self.cols..(r1.min(self.rows - 1) + 1) * self.cols;
-        out.extend(self.cells[rows].iter().map(|cell| q(cell.taint.x) | q(cell.taint.y) << 8));
+        out.extend(self.cells[rows].iter().map(|cell| q(cell.taint.x) | q(cell.taint.y) << 8 | q(cell.dose.x) << 16 | q(cell.dose.y) << 24));
     }
 
     pub fn has_floor_memory(&self) -> bool {
@@ -566,6 +569,7 @@ impl EnvironmentField {
         let settle_k = 0.5f32.powf(dt / DISTURBANCE_HALF_LIFE);
         let scorch_k = 0.5f32.powf(dt / SCORCH_HALF_LIFE);
         let taint_k = 0.5f32.powf(dt / TAINT_HALF_LIFE);
+        let dose_k = 0.5f32.powf(0.25 * dt);
         let pressure_k = 0.5f32.powf(dt / PRESSURE_HALF_LIFE);
         let recoil_k = 0.5f32.powf(dt / 0.35);
         let gust_k = 0.5f32.powf(dt / WIND_IMPULSE_HALF_LIFE);
@@ -622,6 +626,12 @@ impl EnvironmentField {
                     cell.taint *= taint_k;
                     if cell.taint.max_element() < 2.0e-3 {
                         cell.taint = Vec2::ZERO;
+                    }
+                }
+                if cell.dose != Vec2::ZERO {
+                    cell.dose *= dose_k;
+                    if cell.dose.max_element() < 2.0e-3 {
+                        cell.dose = Vec2::ZERO;
                     }
                 }
                 cell.pressure *= pressure_k;
@@ -700,6 +710,8 @@ impl EnvironmentField {
         let bare = (c.relief.abs() * 0.35 + c.rubble * 0.16 + c.compaction * 0.6).min(1.);
         // Heavy deposits saturate: ten times the dust is not ten times the stain.
         let taint = Vec2::new(1. - (-0.9 * c.fallout).exp(), 1. - (-2. * c.concentration()).exp());
+        // Vapour harms as much as the puddle it came from.
+        let harm = Vec2::new(taint.x, 1. - (-2. * (c.gas + c.concentration())).exp());
         self.splat(
             Receiver::Terrain,
             at,
@@ -707,6 +719,12 @@ impl EnvironmentField {
             |cell, material, w, _| {
                 if material != Material::Water {
                     cell.taint = cell.taint.max(w * taint);
+                    // Only the cell itself: a dose must not spill past the
+                    // ground that carries it. Pulses ease in.
+                    if w > 0.5 {
+                        let ease = Vec2::select(harm.cmpgt(cell.dose), Vec2::splat(0.08), Vec2::splat(0.3));
+                        cell.dose += (harm - cell.dose) * ease;
+                    }
                     cell.scorch = cell.scorch.max(w * char);
                     cell.heat = cell.heat.max(w * c.blaze);
                     cell.wetness = cell.wetness.max(w * film);
@@ -1143,6 +1161,25 @@ impl EnvironmentField {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_stain_of_fallout_outlives_its_danger() {
+        let mut field = EnvironmentField::new(Vec2::ZERO, 256., 256.);
+        let at = Vec2::splat(120.);
+        let hot = landscape::Cell { fallout: 3., ..Default::default() };
+        for _ in 0..40 { field.remember_ground(at, &hot); field.advance(0.1); }
+        let marks = |f: &EnvironmentField| {
+            let mut words = Vec::new();
+            f.pack_taint_into(0, 15, &mut words);
+            (words.iter().filter(|w| *w & 0xff > 8).count(), words.iter().filter(|w| *w >> 16 & 0xff > 21).count())
+        };
+        let (stained, deadly) = marks(&field);
+        assert!(deadly >= 1 && stained > deadly, "{stained} {deadly}");
+        let safe = landscape::Cell { fallout: 0.02, ..hot };
+        for _ in 0..20 { field.remember_ground(at, &safe); field.advance(0.1); }
+        let (stained, deadly) = marks(&field);
+        assert!(stained > 0 && deadly == 0);
+    }
 
     #[test]
     fn cold_gust_moves_particles_only_over_the_exposed_surface() {
