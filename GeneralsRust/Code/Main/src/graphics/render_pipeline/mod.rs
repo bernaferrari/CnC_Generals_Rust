@@ -744,6 +744,7 @@ pub struct RenderPipeline {
     interpolation: render_interpolation::RenderInterpolation,
     wheels: wheel_motion::Wheels,
     soldiers: soldier::Soldiers,
+    ruins: ruins::Ruins,
 
     /// Immutable native W3D observations from the completed model collection.
     committed_host_ghost_draws:
@@ -993,6 +994,7 @@ mod pipeline_lifecycle;
 mod pipeline_minimap;
 mod pipeline_prewarm;
 mod render_interpolation;
+pub(in crate::graphics) mod ruins;
 mod soldier;
 mod wheel_motion;
 pub(super) mod wheel_mesh;

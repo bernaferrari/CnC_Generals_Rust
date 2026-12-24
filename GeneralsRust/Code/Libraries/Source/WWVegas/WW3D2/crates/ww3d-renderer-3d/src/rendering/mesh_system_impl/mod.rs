@@ -382,7 +382,7 @@ pub struct MeshClass {
     pub presentation_opacity: f32,
     /// Height the work has reached, and whether it shows as a frame that is
     /// clad panel by panel instead of a glowing line.
-    pub construction_front: Option<(f32, bool)>,
+    pub construction_front: Option<(f32, u32)>,
     pub material_pass_alpha_override: f32,
     pub material_pass_emissive_override: f32,
     frozen_fow_visibility: FrozenFowVisibility,

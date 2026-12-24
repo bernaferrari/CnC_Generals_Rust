@@ -137,6 +137,11 @@ impl GameLogic {
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
+        // The building breaks into its own pieces, so nobody needs a stock of
+        // pieces of somebody else's power plant.
+        if config.ocl_name.contains("StructureDebris") && self.falls.iter().any(|f| f.id == id) {
+            return Ok(());
+        }
         // C++ CreateObjectDie.cpp:76-78 passes findObjectByID(damageInfo->in.m_sourceID)
         // directly from the killing DamageInfo (NULL on scripted kill()), not stale last_damage_source.
         let outcome = self.execute_receiving_object_ocl_with_secondary(

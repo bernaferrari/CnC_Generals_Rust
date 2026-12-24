@@ -470,6 +470,7 @@ impl RenderPipeline {
                 continue;
             }
 
+            if u.is_structure && self.ruins.holds(object_id) { continue; }
             alive_objects += 1;
 
             if draw_models.is_empty() && native_ghost_scales.is_none() {
@@ -551,7 +552,7 @@ impl RenderPipeline {
                                 u.construction_percent * u.max_height_above_position
                             }
                     })
-                    .map(|front| (front, framed));
+                    .map(|front| (front, u32::from(framed)));
                 let mut draw_world_matrix = drawable_world_matrix;
                 if !framed {
                     draw_model.adjust_construction_height(
@@ -1428,6 +1429,13 @@ impl RenderPipeline {
         #[cfg(feature = "game_client")]
         self.sinking_hulls.finish_draw(self.native_terrain.as_mut());
 
+        self.collect_ruins(graphics_system, presentation.as_deref(), &unit_inputs, &frustum_planes, camera_position, bypass_fow,
+            #[cfg(feature = "game_client")]
+            crate::presentation_frame::relief_grounding::drawn_relief(
+                self.native_terrain.as_ref().is_some_and(|t| t.surface_detail_enabled()),
+                native_receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
+            ),
+        );
         self.unit_preparation.recycle(unit_inputs);
         // Flight interpolation includes all projectiles. Only those without
         // a Drawable owner need a standalone mesh.

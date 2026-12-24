@@ -91,6 +91,7 @@ impl RenderPipeline {
             interpolation: Default::default(),
             wheels: Default::default(),
             soldiers: Default::default(),
+            ruins: Default::default(),
             committed_host_ghost_draws: Vec::new(),
             frame_number: 0,
             current_pass: None,
@@ -179,6 +180,18 @@ impl RenderPipeline {
 
     pub fn debug_selection_renderer_build_time(&self) -> Duration {
         self.selection_renderer_cache.build_time()
+    }
+
+    /// Buildings that died lately, and the blasts that may move what they left.
+    #[cfg(feature = "game_client")]
+    pub(crate) fn hear_falls(
+        &mut self, falls: &[crate::game_logic::gunnery::Fall],
+        charges: &[game_client::effects::particle_renderer::Charge], now: u32,
+    ) {
+        use game_client::effects::particle_renderer::ChargeKind;
+        use glam::Vec3Swizzles;
+        self.ruins.hear(falls.iter().map(|f| (f.id, f.tick)), charges.iter().filter(|c| c.kind == ChargeKind::Blast)
+            .map(|c| ruins::Blow { at: c.at.xzy(), tick: c.tick, damage: c.damage, reach: c.reach }), now);
     }
 
     /// Provide full presentation snapshot for the next collect_render_items pass.
@@ -410,6 +423,7 @@ impl RenderPipeline {
         self.native_draw_world.native_drawable_lifetimes.clear();
         self.wheels = Default::default();
         self.soldiers = Default::default();
+        self.ruins = Default::default();
         clear_visual_world_state_components(
             &mut self.native_draw_world.drawable_visual_states,
             &mut self.render_items,

@@ -619,8 +619,10 @@ pub struct RenderItem {
     /// Frozen Drawable StealthLook opacity, kept separate from FOW alpha.
     /// Values below one force the renderer onto its alpha-blended path.
     pub presentation_opacity: f32,
+    /// The broken building this item is a part of.
+    pub(super) ruin: Option<Arc<super::render_pipeline::ruins::shatter::Shape>>,
     /// Render-space elevation shared by every piece of a building.
-    pub construction_front: Option<(f32, bool)>,
+    pub construction_front: Option<(f32, u32)>,
 
     /// C++ direct-Drawing scene result for this item, if its full binding was
     /// accepted at the frozen Main boundary.  Objectless client drawables and
@@ -736,6 +738,7 @@ impl RenderItem {
             fow_visibility: ObjectVisibility::default(),
             presentation_opacity: 1.0,
             construction_front: None,
+            ruin: None,
             frozen_direct_scene_shroud: None,
             frozen_objectless_drawable_shroud: None,
             terrain_prop_projected_shroud: false,

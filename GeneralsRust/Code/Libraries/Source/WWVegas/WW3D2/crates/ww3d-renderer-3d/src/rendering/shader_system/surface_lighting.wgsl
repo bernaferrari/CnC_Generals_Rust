@@ -260,6 +260,20 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         paint = raised.paint;
         emissive = emissive * 0.2 + raised.glow;
     }
+    if model.texture_stage_uv_map.z == 3u {
+        // Rubble: plaster dust on what faces up, soot in patches, and embers
+        // in the deepest of them that go out within half a minute.
+        let heat = bitcast<f32>(model.texture_stage_uv_map.y);
+        let uv = position.xz + position.y * vec2f(0.63, -1.17);
+        let broad = stone_grain(uv * 0.13);
+        let fine = stone_grain(uv * 0.71);
+        let dust = smoothstep(-0.35, 0.75, normal.y + 0.7 * fine + 0.4 * broad);
+        let soot = smoothstep(0.02, 0.40, broad + 0.35 * fine);
+        paint = mix(paint * 0.88, vec3f(0.47, 0.44, 0.39) * (0.85 + 0.5 * fine), 0.08 + 0.32 * dust);
+        paint *= 1. - 0.62 * soot;
+        let ember = smoothstep(0.26, 0.48, broad + 0.3 * fine) * smoothstep(-0.1, 0.4, fine);
+        emissive = emissive * 0.1 + ember * heat * heat * vec3f(2.3, 0.62, 0.11);
+    }
     if camera.eye_position.w > 1.5 && (model.texture_stage_mask.w & (1u << 13u)) != 0u {
         paint = stone_finish(position, normal, paint);
     }

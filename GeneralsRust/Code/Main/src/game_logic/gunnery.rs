@@ -174,6 +174,18 @@ impl Object {
     }
 }
 
+/// A building that was brought down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Fall {
+    pub id: ObjectId,
+    pub at: Vec3,
+    pub radius: f32,
+    pub tick: u32,
+}
+
+/// Ticks a heap of rubble keeps smouldering.
+pub(crate) const SMOULDER: u32 = 1100;
+
 impl GameLogic {
     pub(in crate::game_logic) fn note_charge(&mut self, kind: ChargeKind, at: Vec3, damage: f32, reach: f32) {
         if !self.motion_rules.enhanced() || !at.is_finite() || damage <= 0. { return; }
@@ -182,6 +194,21 @@ impl GameLogic {
         self.charges.retain(|c| now < c.tick + CHARGE_TICKS);
         if self.charges.len() >= 480 { self.charges.drain(..120); }
         self.charges.push(Charge { at, tick: now, damage, reach, kind });
+    }
+
+    /// A building that was killed leaves its own pieces behind.
+    pub(in crate::game_logic) fn note_fall(&mut self, id: ObjectId) {
+        if !self.motion_rules.enhanced() { return; }
+        let now = self.frame;
+        let Some(o) = self.objects.get(&id) else { return };
+        // Bridges, towers that topple in one piece, mines and holes have their own end.
+        if !o.is_kind_of(KindOf::Structure) || o.is_kind_of(KindOf::Bridge) || o.is_kind_of(KindOf::LandmarkBridge)
+            || o.is_kind_of(KindOf::BridgeTower) || o.thing().template.authored_structure_topple
+            || o.status.sold || o.rebuild_hole.present || o.mine_data.is_some()
+            || o.status.under_construction && o.construction_percent < 0.3 { return; }
+        let fall = Fall { id, at: o.get_position(), radius: o.geometry_info().bounding_circle_radius(), tick: now };
+        self.falls.retain(|f| now < f.tick + SMOULDER);
+        self.falls.push(fall);
     }
 
     /// Note where every burning motor is, once per tick.

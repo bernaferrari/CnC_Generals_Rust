@@ -912,7 +912,7 @@ fn enhanced_mesh_light_is_camera_local_reversible_and_skips_prelit_materials() {
             let enhanced = draw(&detail, &mesh);
             if !alpha && !skinned && lit {
                 let mut rising = mesh.clone_mesh();
-                rising.construction_front = Some((0., false));
+                rising.construction_front = Some((0., 0));
                 let rising = Arc::new(rising);
                 assert_eq!(original, draw(&base, &rising));
                 let front = draw(&detail, &rising);

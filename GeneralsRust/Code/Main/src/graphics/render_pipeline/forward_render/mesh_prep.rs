@@ -381,6 +381,17 @@ impl ForwardPass {
             return Ok(self.painted_model(key, &skin, None, pixels, 1, &item.material));
         }
 
+        if let Some(shape) = &item.ruin {
+            let key = self.mesh_cache_key.clone();
+            if item.mesh_index == usize::MAX {
+                return Ok(self.painted_model(key, &shape.core, None, super::super::ruins::shatter::colors(), 1, &item.material));
+            }
+            let Some((_, skin)) = shape.skins.iter().find(|(index, _)| *index == item.mesh_index) else { return Ok(None) };
+            let model = Arc::new(self.build_mesh_model(&key, skin, &item.material)?);
+            self.mesh_cache.insert(key, model.clone());
+            return Ok(Some(model));
+        }
+
         let w3d_model = match graphics_system.get_model(&item.model_name) {
             Some(model) => Arc::clone(model),
             None => {

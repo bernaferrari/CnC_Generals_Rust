@@ -20,6 +20,7 @@ pub(crate) struct GunfireTracker {
     motors: Vec<Motor>,
     wakes: Vec<Wake>,
     sites: Vec<Worksite>,
+    pub(crate) falls: Vec<gunnery::Fall>,
 }
 
 impl GunfireTracker {
@@ -39,6 +40,7 @@ impl GunfireTracker {
             },
             at: c.at.xzy(), tick: c.tick, damage: c.damage, reach: c.reach,
         }));
+        self.falls.clone_from(&world.falls);
         self.hulls.clear();
         self.motors.clear();
         self.wakes.clear();
@@ -65,6 +67,20 @@ impl GunfireTracker {
             let points: Vec<_> = w.points.iter().filter(|(at, _)| seen(*at)).map(|(at, tick)| (at.xzy(), *tick as f32)).collect();
             (points.len() > 1).then_some(Wake { points, size: w.size, seed: w.id.wrapping_mul(0x9E37_79B9) })
         }));
+        // Fires left in the rubble burn down slowly, each at its own pace.
+        for fall in world.falls.iter().rev().take(12).filter(|f| seen(f.at)) {
+            for spot in 0..3u32 {
+                let r = |lane| noise(fall.id.0 as u32 ^ (spot * 977), lane);
+                let age = world.frame.saturating_sub(fall.tick) as f32 / gunnery::SMOULDER as f32;
+                let loss = (1. - age / (0.35 + 0.65 * r(1))).clamp(0., 1.);
+                if age < 0.02 || loss <= 0. { continue; }
+                let away = glam::Vec3::new(r(2) - 0.5, 0., r(3) - 0.5) * (1.1 * fall.radius);
+                self.hulls.push(SmokingHull {
+                    at: (fall.at + away + glam::Vec3::Y * 3.).xzy(), velocity: glam::Vec3::ZERO, size: 10. + 9. * r(4), loss,
+                    seed: (fall.id.0 as u32).wrapping_mul(0x9E37_79B9) ^ spot,
+                });
+            }
+        }
         for row in &frame.objects {
             if self.hulls.len() >= MOST_HULLS { break; }
             if row.destroyed || row.health_max <= 0. || row.health_current <= 0. || row.health_current >= HURT * row.health_max { continue; }
