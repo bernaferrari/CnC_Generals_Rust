@@ -105,35 +105,6 @@ fn authored_mixed_cell_carries_independent_uvs_and_corner_coverage() {
 }
 
 #[test]
-fn extra_blend_gpu_mesh_uses_authored_class_uv_and_alpha() {
-    crate::test_support::ensure_ambient_host();
-    let (textures, classes, stable, _) = bound_fixture();
-    let mut hm = HeightMap::new(3, 2, 255.0, 1.0);
-    let mut blend = crate::terrain::textures::BlendTileInfo::new();
-    blend.blend_ndx = 16;
-    blend.horiz = 1;
-    hm.blended_tiles = vec![crate::terrain::textures::BlendTileInfo::new(), blend];
-    hm.extra_blend_tile_ndxes[0] = 1;
-    let mesh = hm.build_extra_blend_draw_mesh(&[]);
-    assert_eq!(
-        mesh.tile_count, 1,
-        "the unblended adjacent cell emits no overlay"
-    );
-    let mut visual = TerrainVisualImpl::new();
-    visual.height_map = Some(hm);
-    visual.texture_system = textures;
-    visual.source_tile_classes = classes;
-    visual.active_chunk_texture_ids = Some(stable);
-    let gpu = visual.extra_blend_mesh_to_terrain_vertices(&mesh, None);
-    assert_eq!(gpu.len(), 6);
-    for vertex in &gpu {
-        assert_eq!(vertex.blend_indices[0], 1);
-        assert_eq!(vertex.color[3], vertex.position[0]);
-        assert_eq!(vertex.tex_coords[0], vertex.position[0] * 0.25);
-    }
-}
-
-#[test]
 fn extra_blend_mesh_respects_authored_diagonal_and_window_edges() {
     let mut hm = HeightMap::new(3, 2, 255.0, 1.0);
     let mut blend = crate::terrain::textures::BlendTileInfo::new();

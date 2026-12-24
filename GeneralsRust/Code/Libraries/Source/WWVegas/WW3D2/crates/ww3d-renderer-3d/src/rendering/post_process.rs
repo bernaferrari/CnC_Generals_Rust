@@ -575,11 +575,21 @@ pub struct SceneAir {
     /// Lowest ground on the map, where the mist settles.
     pub floor: f32,
     pub night: bool,
+    /// Weather, each 0..1: closed cloud, rain, snow, blown sand, lightning.
+    pub cover: f32,
+    pub rain: f32,
+    pub snow: f32,
+    pub dust: f32,
+    pub flash: f32,
+    /// Colour of the hour, relative to the map's own light.
+    pub daylight: [f32; 3],
+    /// Tip of the latest bolt and its brightness.
+    pub bolt: [f32; 4],
 }
 
 impl Default for SceneAir {
     fn default() -> Self {
-        Self { to_sun: Vec3::Y, time: 0., floor: 0., night: false }
+        Self { to_sun: Vec3::Y, time: 0., floor: 0., night: false, cover: 0., rain: 0., snow: 0., dust: 0., flash: 0., daylight: [1.; 3], bolt: [0.; 4] }
     }
 }
 
@@ -690,7 +700,7 @@ pub(crate) struct SceneFinish {
     write: usize,
     sampler: wgpu::Sampler,
     params: wgpu::Buffer,
-    last_params: Option<[f32; 68]>,
+    last_params: Option<[f32; 80]>,
     finish_groups: Option<(Texture, Vec<wgpu::BindGroup>)>,
     previous: Option<(u64, SceneRequest)>,
 }
@@ -749,7 +759,7 @@ impl SceneFinish {
         });
         let params = device.create_buffer(&BufferDescriptor {
             label: Some("Scene reprojection"),
-            size: 272,
+            size: 320,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -872,7 +882,7 @@ impl SceneFinish {
         let transform = previous.map_or(glam::Mat4::IDENTITY, |(_, old)| {
             old.view_projection * request.view_projection.inverse()
         });
-        let mut data = [0f32; 68];
+        let mut data = [0f32; 80];
         data[..16].copy_from_slice(&request.projection.inverse().to_cols_array());
         data[16..32].copy_from_slice(&transform.to_cols_array());
         data[32..36].copy_from_slice(&request.viewport);
@@ -894,7 +904,10 @@ impl SceneFinish {
         let air = request.air;
         let sun = air.to_sun.normalize_or(Vec3::Y);
         data[60..64].copy_from_slice(&[sun.x, sun.y, sun.z, air.time]);
-        data[64..].copy_from_slice(&[air.floor, f32::from(u8::from(air.night)), 0., 0.]);
+        data[64..68].copy_from_slice(&[air.floor, f32::from(u8::from(air.night)), air.cover, air.flash]);
+        data[68..72].copy_from_slice(&[air.rain, air.snow, air.dust, 0.]);
+        data[72..75].copy_from_slice(&air.daylight);
+        data[76..].copy_from_slice(&air.bolt);
         if state.last_params.as_ref() != Some(&data) {
             frame
                 .queue()
@@ -1074,13 +1087,13 @@ mod scene_preset_tests {
         )
         .validate(&module)
         .expect("scene finish validates");
-        // Matches the host buffer: 176 bytes, then the view transform and sky.
+        // Matches the host buffer: 176 bytes, the view transform, sky and weather.
         let params = module
             .global_variables
             .iter()
             .find(|(_, var)| var.space == naga::AddressSpace::Uniform)
             .map(|(_, var)| var.ty)
             .unwrap();
-        assert_eq!(module.types[params].inner.size(module.to_ctx()), 272);
+        assert_eq!(module.types[params].inner.size(module.to_ctx()), 320);
     }
 }

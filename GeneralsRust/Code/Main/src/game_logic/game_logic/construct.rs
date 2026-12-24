@@ -105,6 +105,7 @@ impl GameLogic {
             damage_fx_definitions: Default::default(),
             lighting_definitions: Default::default(),
             physics_definitions: Default::default(),
+            last_bolt: None,
             surface_work: Default::default(),
             landscape: Default::default(),
             atmosphere: Default::default(),

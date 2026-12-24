@@ -70,7 +70,7 @@ impl SurfaceDrawInputs {
         self.rain = world
             .motion_rules
             .enhanced()
-            .then(|| world.weather_state().rain_intensity());
+            .then(|| world.sky().rain);
     }
 }
 

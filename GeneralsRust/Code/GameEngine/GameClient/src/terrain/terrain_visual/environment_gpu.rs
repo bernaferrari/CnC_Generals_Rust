@@ -492,22 +492,7 @@ mod ground_memory_gpu_tests {
         let target = texture(wgpu::TextureFormat::Bgra8Unorm,
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
         let depth = texture(TERRAIN_PIPELINES_DEPTH_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT);
-        let white = device.create_texture_with_data(queue, &wgpu::TextureDescriptor {
-            label: None, size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
-            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[],
-        }, wgpu::util::TextureDataOrder::LayerMajor, &[255; 4]);
-        let white_view = white.create_view(&Default::default());
-        let sampler = device.create_sampler(&Default::default());
-        let mut entries: Vec<_> = (0..MAX_TEXTURES_PER_CHUNK as u32)
-            .map(|binding| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(&white_view) })
-            .collect();
-        entries.push(wgpu::BindGroupEntry {
-            binding: MAX_TEXTURES_PER_CHUNK as u32, resource: wgpu::BindingResource::Sampler(&sampler),
-        });
-        let materials = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None, layout: visual.terrain_texture_bind_group_layout.as_ref().unwrap(), entries: &entries,
-        });
+        let materials = white_quilt(visual, device, queue);
         let (fog_color, fog_range) = visual.terrain_fog_uniforms();
         let data = TerrainUniforms {
             pulses: Default::default(), wakes: Default::default(), coastal_rocks: Default::default(), wash: Default::default(), sink_rings: Default::default(),

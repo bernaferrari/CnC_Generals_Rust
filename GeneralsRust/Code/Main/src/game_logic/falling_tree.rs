@@ -313,7 +313,7 @@ impl GameLogic {
         let reach = front.core * 0.62 / SINGE_HEAT.sqrt();
         // The fireball stands well clear of the ground it rises from.
         let source = front.origin + Vec3::Y * 30.;
-        let rain = self.weather_state().rain_intensity();
+        let rain = self.sky().rain;
         let terrain = crate::read_or_recover(self.world_services.terrain());
         let lit = |at: Vec3, own: Option<ObjectId>| {
             let dose = thermal_dose(front.core, at.distance(source));
@@ -389,7 +389,7 @@ impl GameLogic {
         use glam::Vec3Swizzles;
         let mut fires = std::mem::take(&mut self.surface_work.burning_crowns);
         fires.clear();
-        let rain = self.weather_state().rain_intensity();
+        let rain = self.sky().rain;
         let ground = &self.landscape.ground;
         let air = self.atmosphere.parcels();
         let sources = ground

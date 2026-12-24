@@ -373,11 +373,10 @@ impl TerrainVisualImpl {
         self.overlay.polygon_water_depths.clear();
         self.overlay.polygon_water_indices.clear();
         self.overlay.overlays_dirty = true;
-        self.terrain_material_bind_groups.clear();
+        self.quilt_stale = true;
         self.chunk_meshes.clear();
         self.water_track_meshes.clear();
         self.water_track_index_buffer = None;
-        self.extra_blend_batches.clear();
         // Skybox face textures (incl. the synthetic horizon gradient) and
         // their bind group belong to the previous device after a re-init;
         // drop them so the next refresh rebuilds against this device instead
@@ -418,7 +417,6 @@ impl TerrainVisualImpl {
         self.create_tree_pipeline(device.as_ref())?;
         self.bind_tree_atlas_group();
 
-        self.upload_extra_blend_overlay();
 
         // Create uniform buffer
         self.terrain_uniforms_uploaded = None;
@@ -492,17 +490,7 @@ impl TerrainVisualImpl {
         };
 
         let visible_chunk_ids = self.chunk_ids_for_gpu_draw();
-        let select_slots_started = crate::ClientInstant::now();
-        // Recompute every pass so late-loaded source_tile_classes (map BlendTileData)
-        // remesh instead of keeping the first cobble-only slot set.
-        let stable_texture_ids = self.select_stable_chunk_texture_ids(&visible_chunk_ids);
-        let refresh_texture_slots = self.active_chunk_texture_ids != Some(stable_texture_ids);
-        if refresh_texture_slots {
-            self.active_chunk_texture_ids = Some(stable_texture_ids);
-        }
-        let select_slots_elapsed = select_slots_started.elapsed();
-
-        let texture_slots_changed = refresh_texture_slots;
+        self.refresh_quilt(&device, &queue);
         let scene_lights = Arc::clone(&self.dynamic_lights);
         let dynamic_light_revision = self.dynamic_light_revision;
         let lights_active = scene_lights.iter().any(|light| light.enabled);
@@ -511,23 +499,9 @@ impl TerrainVisualImpl {
         // the uploaded bytes of the same lighting observation.
         let needs_light_rebake = lights_active || self.had_dynamic_lights;
 
-        // A steady frame already owns all its material bindings and meshes.
-        let shared_slot_map = std::cell::OnceCell::new();
-        let shared_slots = || {
-            shared_slot_map.get_or_init(|| {
-                let mut slots = HashMap::with_capacity(MAX_TEXTURES_PER_CHUNK);
-                for (slot, texture_id) in stable_texture_ids.iter().enumerate() {
-                    slots.entry(*texture_id).or_insert(slot);
-                }
-                slots
-            })
-        };
-
-        let mut binding_updates = 0usize;
         let mut mesh_uploads = 0usize;
         let mut vertices_uploaded = 0usize;
         let mut indices_uploaded = 0usize;
-        let mut binding_prep_elapsed = std::time::Duration::ZERO;
         let mut mesh_upload_elapsed = std::time::Duration::ZERO;
         for &chunk_id in &visible_chunk_ids {
             let (chunk_revision, has_chunk_geometry) = match self.chunk_manager.get_chunk(chunk_id)
@@ -540,7 +514,7 @@ impl TerrainVisualImpl {
             };
 
             let needs_mesh_upload = match self.chunk_meshes.get_mut(&chunk_id) {
-                Some(mesh) if mesh.revision == chunk_revision && !texture_slots_changed => {
+                Some(mesh) if mesh.revision == chunk_revision => {
                     // Only the lighting changed: refill the existing vertex
                     // buffer like C++ doTheDynamicLight refills its VB.
                     if mesh.dynamic_light_revision != dynamic_light_revision
@@ -588,175 +562,6 @@ impl TerrainVisualImpl {
                         chunk_indices,
                         chunk_base_colors,
                     );
-                // Keep whole cells in draw order while admitting all base and
-                // first-blend classes needed by each material batch.
-                let class_ids = &self.source_class_texture_ids;
-                let seed: Vec<TextureId> = self.texture_rules.iter()
-                    .map(|rule| rule.texture_id)
-                    .filter(|id| *id != 0 && self.texture_system.get_texture(*id).is_some())
-                    .collect();
-                let cells_expanded = gpu_vertices.len() % 4 == 0
-                    && chunk_indices.len() == gpu_vertices.len() / 4 * 6;
-                let mut materials: Vec<(usize, usize, [TextureId; MAX_TEXTURES_PER_CHUNK], HashMap<TextureId, usize>)> = Vec::new();
-                if cells_expanded {
-                    let mut start = 0;
-                    let mut ids = seed.clone();
-                    if ids.is_empty() { ids.push(stable_texture_ids[0]); }
-                    let finish = |start: usize, end: usize, ids: &[TextureId]| {
-                        let mut slots = HashMap::new();
-                        let mut packed = [ids[0]; MAX_TEXTURES_PER_CHUNK];
-                        for (slot, &id) in ids.iter().enumerate() {
-                            packed[slot] = id;
-                            slots.entry(id).or_insert(slot);
-                        }
-                        (start, end, packed, slots)
-                    };
-                    for (cell, center) in cell_centers.chunks_exact(4).map(|v| v[0]).enumerate() {
-                        let [base, mut blend] = self.height_map.as_ref().map_or(
-                            [None, None],
-                            |hm| {
-                                let (x, y) = height_map_cell_at_world(hm, center[0], center[1]);
-                                let base = hm.get_packed_terrain_tile_at_world(center[0], center[1]);
-                                let blend = hm.get_blend_tile_index(x, y);
-                                let other = (blend > 0)
-                                    .then(|| hm.blended_tiles.get(blend as usize))
-                                    .flatten()
-                                    .map(|info| (info.blend_ndx >> 2).max(0) as u32);
-                                [Some(base), other].map(|tile| {
-                                    tile.and_then(|tile| {
-                                        texture_class_index_from_ndx(tile, &self.source_tile_classes)
-                                    }).and_then(|index| class_ids[index])
-                                })
-                            },
-                        );
-                        if base == blend {
-                            blend = None;
-                        }
-                        let needed = [base, blend];
-                        let additional = needed.iter().flatten().filter(|id| !ids.contains(id)).count();
-                        if ids.len() + additional > MAX_TEXTURES_PER_CHUNK {
-                            materials.push(finish(start, cell, &ids));
-                            start = cell;
-                            ids = seed.clone();
-                            if ids.is_empty() { ids.push(stable_texture_ids[0]); }
-                        }
-                        for id in needed.into_iter().flatten() {
-                            if !ids.contains(&id) { ids.push(id); }
-                        }
-                    }
-                    materials.push(finish(start, gpu_vertices.len() / 4, &ids));
-                } else {
-                    materials.push((0, gpu_vertices.len(), stable_texture_ids, shared_slots().clone()));
-                }
-                let bound_materials: Vec<_> = materials
-                    .iter()
-                    .map(|(_, _, ids, slots)| {
-                        BoundTerrainTextures::new(
-                            &self.source_tile_classes,
-                            &self.texture_system,
-                            ids,
-                            slots,
-                        )
-                    })
-                    .collect();
-                let batch_for_vertex: Vec<usize> = materials.iter().enumerate()
-                    .flat_map(|(batch, (start, end, _, _))| {
-                        let count = if cells_expanded { (end - start) * 4 } else { end - start };
-                        std::iter::repeat(batch).take(count)
-                    }).collect();
-                let mut vertex_weights = Vec::with_capacity(gpu_vertices.len());
-                for ((vertex, center), batch) in gpu_vertices.iter().zip(&cell_centers).zip(&batch_for_vertex) {
-                    let bound_textures = &bound_materials[*batch];
-                    let position =
-                        Vec3::new(vertex.position[0], vertex.position[1], vertex.position[2]);
-                    // C++ WorldHeightMap::getTextureClassFromNdx maps tileNdx>>2
-                    // through m_textureClasses firstTile/numTiles. Weights carry
-                    // TextureIds so shared_slot_map (keyed by TextureId, not
-                    // tile%4) can place adjacent vertices on different bound
-                    // slots. tile 0 is a valid class — do not treat it as empty.
-                    // Prefer blend_tile_ndxes when the map wired them.
-                    let tile_sample = self.height_map.as_ref().map(|hm| {
-                        let packed = hm.get_packed_terrain_tile_at_world(center[0], center[1]);
-                        let (ix, iy) = height_map_cell_at_world(hm, center[0], center[1]);
-                        let blend_i = hm.get_blend_tile_index(ix, iy);
-                        let blend = if blend_i != 0 {
-                            hm.blended_tiles.get(blend_i as usize)
-                        } else {
-                            None
-                        };
-                        let other_packed = blend.map(|blend| (blend.blend_ndx >> 2).max(0) as u32);
-                        // Vertex fraction inside the cell for the C++
-                        // per-corner alpha table (cell_uv_at_world math).
-                        let scale = if hm.scale.abs() > f32::EPSILON {
-                            hm.scale
-                        } else {
-                            generals_sim::terrain::MAP_XY_FACTOR
-                        };
-                        let frac_x = (position.x / scale + hm.border_size as f32 - ix as f32)
-                            .clamp(0.0, 1.0);
-                        let frac_y = (position.z / scale + hm.border_size as f32 - iy as f32)
-                            .clamp(0.0, 1.0);
-                        (packed, blend, other_packed, frac_x, frac_y)
-                    });
-
-                    let authored = tile_sample.and_then(|(packed, blend, other, frac_x, frac_y)| {
-                        let base = bound_textures.texture_id(packed);
-                        let other = other.and_then(|tile| bound_textures.texture_id(tile));
-                        match (base, other) {
-                            (Some(a), Some(b)) if a != b => {
-                                // C++ getAlphaUVData uses authored per-corner alpha.
-                                let alpha = blend.map_or(0.5, |flags| {
-                                    cpp_blend_corner_alpha(flags).0[cell_corner(frac_x, frac_y)]
-                                });
-                                Some(TextureWeights::blend_two(a, b, (1.0 - alpha).clamp(0.0, 1.0)))
-                            }
-                            (Some(id), _) | (_, Some(id)) => Some(TextureWeights::single(id)),
-                            (None, None) => None,
-                        }
-                    });
-
-                    // The authored result supersedes rule weights. Generate those
-                    // only for fallback vertices or when requested by the debug trace.
-                    let blended = match authored {
-                        Some(weights) if !self.texture_system.blend_debug_enabled() => {
-                            self.texture_system.note_blend_operation();
-                            weights
-                        }
-                        authored => {
-                            let normal_vec =
-                                Vec3::new(vertex.normal[0], vertex.normal[1], vertex.normal[2]);
-                            let mut normal = if normal_vec.length_squared() > f32::EPSILON {
-                                normal_vec.normalize()
-                            } else {
-                                Vec3::Y
-                            };
-                            if !normal.y.is_finite() {
-                                normal = Vec3::Y;
-                            }
-
-                            let height = position.y;
-                            let slope = normal.dot(Vec3::Y).clamp(-1.0, 1.0).acos();
-                            let base_weights = self.texture_system.generate_texture_weights(
-                                height,
-                                slope,
-                                vertex.tex_coords,
-                                &self.texture_rules,
-                            );
-                            authored.unwrap_or_else(|| {
-                                self.texture_system.blend_textures_at_position(
-                                    position,
-                                    height,
-                                    normal,
-                                    vertex.tex_coords,
-                                    &base_weights,
-                                    &self.texture_rules,
-                                )
-                            })
-                        }
-                    };
-
-                    vertex_weights.push(blended);
-                }
                 let mut chunk_indices = chunk_indices;
                 if let Some(map) = self.height_map.as_ref() {
                     let ground = TerrainReceiverHeight {
@@ -775,53 +580,9 @@ impl TerrainVisualImpl {
                     }
                 }
 
-                // Bound slot per weight. The fragment shader reads the slots
-                // flat, so every corner of a cell gets the same slot set (the
-                // union over the cell, strongest four, sorted by slot) and its
-                // own weight for each slot.
-                let mut group_start = 0;
-                while group_start < gpu_vertices.len() {
-                    let batch = batch_for_vertex[group_start];
-                    let mut group_end = group_start + 1;
-                    while group_end < gpu_vertices.len()
-                        && cell_centers[group_end] == cell_centers[group_start]
-                        && batch_for_vertex[group_end] == batch
-                    {
-                        group_end += 1;
-                    }
-                    pack_terrain_blend_weights(
-                        &vertex_weights[group_start..group_end],
-                        &materials[batch].3,
-                        &mut gpu_vertices[group_start..group_end],
-                    );
-                    group_start = group_end;
-                }
-
                 for (vert_index, vertex) in gpu_vertices.iter_mut().enumerate() {
-                    let batch = batch_for_vertex[vert_index];
-                    let slots = &materials[batch].3;
                     if let Some(hm) = self.height_map.as_ref() {
                         (vertex.meadow_edge, vertex.surface_cover) = surface_corner(hm, &self.source_surfaces, &self.source_tiles, vertex.position);
-                        vertex.tex_coords = cell_class_uv(
-                            hm,
-                            &self.source_tile_classes,
-                            cell_centers[vert_index],
-                            [vertex.position[0], vertex.position[2]],
-                        );
-                        if let Some((base_slot, blend_slot, alpha, blend_uv)) =
-                            authored_blend_vertex(
-                                hm,
-                                &bound_materials[batch],
-                                slots,
-                                cell_centers[vert_index],
-                                [vertex.position[0], vertex.position[2]],
-                            )
-                        {
-                            vertex.blend_indices = [base_slot, blend_slot, 0, 0];
-                            vertex.blend_weights = [1.0 - alpha, alpha, 0.0, 0.0];
-                            vertex.blend_tex_coords = blend_uv;
-                            vertex.blend_texture_slot = 1;
-                        }
                     }
                     // C++ vbMirror / getStaticDiffuse, then doTheDynamicLight.
                     // Leftover chunk.vertices may already be pulse-lit; start
@@ -841,44 +602,11 @@ impl TerrainVisualImpl {
                 // Keep patch seeds in map order. Only the opaque ground index
                 // buffer is partitioned, once on mesh creation or revision.
                 let meadow = meadow_buffer(&device, &gpu_vertices, &chunk_indices, &static_colors);
-                let mut batches = Vec::with_capacity(materials.len());
-                let binding_started = crate::ClientInstant::now();
-                let previous_bindings = self.terrain_material_bind_groups.len();
-                for (start, end, ids, _) in &materials {
-                    let mut indices = if cells_expanded {
-                        (*start as u32 * 6)..(*end as u32 * 6)
-                    } else {
-                        0..chunk_indices.len() as u32
-                    };
-                    if cells_expanded {
-                        let span = &mut chunk_indices[indices.start as usize..indices.end as usize];
-                        let count = partition_top_cells(&gpu_vertices, span) as usize;
-                        let (cells, _) = span[..count].as_chunks_mut::<6>();
-                        let slot = |cell: &[u32; 6]| gpu_vertices[cell[0] as usize].blend_indices[0];
-                        cells.sort_unstable_by_key(slot);
-                        for run in cells.chunk_by(|a, b| slot(a) == slot(b)) {
-                            let id = ids[slot(&run[0]) as usize];
-                            let end = indices.start + run.len() as u32 * 6;
-                            batches.push(GpuTerrainBatch {
-                                indices: indices.start..end,
-                                single_top: true,
-                                bind_group: self.prepare_chunk_texture_binding(
-                                    chunk_id, &[id; MAX_TEXTURES_PER_CHUNK], &device, &queue,
-                                )?,
-                            });
-                            indices.start = end;
-                        }
-                    }
-                    if !indices.is_empty() {
-                        batches.push(GpuTerrainBatch {
-                            indices,
-                            single_top: false,
-                            bind_group: self.prepare_chunk_texture_binding(chunk_id, ids, &device, &queue)?,
-                        });
-                    }
-                }
-                binding_updates += self.terrain_material_bind_groups.len().saturating_sub(previous_bindings);
-                binding_prep_elapsed += binding_started.elapsed();
+                // Level cells first: they never need the side projections.
+                let level = partition_top_cells(&gpu_vertices, &mut chunk_indices);
+                let batches = [(true, 0..level), (false, level..chunk_indices.len() as u32)]
+                    .into_iter().filter(|(_, indices)| !indices.is_empty())
+                    .map(|(single_top, indices)| GpuTerrainBatch { indices, single_top }).collect();
                 let (prev_vb, prev_ib, prev_vertices) = match self.chunk_meshes.remove(&chunk_id) {
                     Some(existing) => (
                         Some(existing.vertex_buffer),
@@ -930,12 +658,6 @@ impl TerrainVisualImpl {
         self.chunk_meshes
             .retain(|id, _| self.chunk_manager.has_chunk(*id));
 
-        // The extra-blend overlay depends on the draw window, the bound
-        // classes and cell data (which bumps chunk revisions). Static-light
-        // changes explicitly refresh the overlay when admitted.
-        if mesh_uploads > 0 || self.extra_blend_upload_key != Some(self.extra_blend_key()) {
-            self.upload_extra_blend_overlay();
-        }
         self.had_dynamic_lights = lights_active;
 
         self.stats.rendered_chunks = visible_chunk_ids.len();
@@ -1024,13 +746,9 @@ impl TerrainVisualImpl {
         }
         if elapsed >= std::time::Duration::from_millis(200) {
             warn!(
-                "TerrainVisual::update_chunk_meshes breakdown: total={:?} visible={} refresh_texture_slots={} select_slots={:?} binding_updates={} binding_prep={:?} mesh_uploads={} uploaded_vertices={} uploaded_indices={} mesh_upload={:?} pending_visible={}",
+                "TerrainVisual::update_chunk_meshes breakdown: total={:?} visible={} mesh_uploads={} uploaded_vertices={} uploaded_indices={} mesh_upload={:?} pending_visible={}",
                 elapsed,
                 visible_chunk_ids.len(),
-                refresh_texture_slots,
-                select_slots_elapsed,
-                binding_updates,
-                binding_prep_elapsed,
                 mesh_uploads,
                 vertices_uploaded,
                 indices_uploaded,
@@ -1213,7 +931,6 @@ impl TerrainVisualImpl {
         if ids != self.source_class_texture_ids {
             self.source_class_texture_ids = ids;
             self.chunk_meshes.clear();
-            self.extra_blend_upload_key = None;
         }
         self.source_class_texture_revision = Some(Arc::clone(revision));
     }
@@ -1692,7 +1409,8 @@ impl TerrainVisualImpl {
             }
 
             let draw_ids = ground.visible;
-            let mut bound = None;
+            let Some(quilt) = self.quilt.as_ref().and_then(|q| q.bind_group.as_ref()) else { return };
+            pass.set_bind_group(1, quilt, &[]);
             let mut current = None;
             for chunk_id in &draw_ids {
                 let mesh = &self.chunk_meshes[chunk_id];
@@ -1703,10 +1421,6 @@ impl TerrainVisualImpl {
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 for batch in &mesh.batches {
-                    if bound != Some(&batch.bind_group) {
-                        pass.set_bind_group(1, &batch.bind_group, &[]);
-                        bound = Some(&batch.bind_group);
-                    }
                     let next = if batch.single_top { single } else { general };
                     if Some(next) != current {
                         pass.set_pipeline(next);
@@ -1737,7 +1451,6 @@ impl TerrainVisualImpl {
         }
         // HeightMap.cpp draws feathered shorelines before the 3-way overlay.
         self.record_shoreline_draws(pass);
-        self.record_extra_blend_pass(pass);
         self.record_road_draws(pass);
         self.record_overlay_draws(pass, inline_bibs);
         self.record_tank_track_draws(pass);

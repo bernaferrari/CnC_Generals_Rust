@@ -158,8 +158,39 @@ impl GameLogic {
                 b.lean,
                 b.intensity,
                 b.breeze_period.max(1) as u32,
-            ) * BREEZE_SPEED
+            ) * BREEZE_SPEED * self.sky_at(frame).gale()
         })
+    }
+
+    /// Lightning takes the tallest thing near where it was heading. It heats
+    /// what it hits and charges the ground, and both spread by the usual laws:
+    /// a dry tree burns, a puddle stuns the tank standing in it.
+    pub(in crate::game_logic) fn strike_lightning(&mut self, frame: u32, sky: &generals_sim::sky::Sky) {
+        let Some(spot) = sky.strike(frame, self.logic_base_seed) else { return };
+        let (min, max) = self.world_bounds();
+        self.strike_lightning_near(frame, min.xz() + (max - min).xz() * (Vec2::splat(0.04) + spot * 0.92));
+    }
+
+    pub(crate) fn strike_lightning_near(&mut self, frame: u32, aim: Vec2) {
+        const REACH: f32 = 170.;
+        let mut best: Option<(f32, u32, Vec3)> = None;
+        for o in self.objects.registered_values() {
+            if !o.is_alive() || o.contained_by.is_some()
+                || !(o.is_kind_of(super::KindOf::Structure) || o.is_kind_of(super::KindOf::Vehicle) || o.is_kind_of(super::KindOf::Shrubbery)) { continue; }
+            let at = o.get_position();
+            let away = at.xz().distance(aim);
+            if away > REACH { continue; }
+            let top = at.y + super::partition_geometry::max_height_above(o.geometry_info());
+            let pull = top - away * 0.35;
+            if best.is_none_or(|(p, id, _)| pull > p || (pull == p && o.id.0 < id)) { best = Some((pull, o.id.0, at.with_y(top))); }
+        }
+        let ground = |p: Vec2| self.terrain_ground_height_at(Vec3::new(p.x, 0., p.y)).unwrap_or_default();
+        let tip = best.map_or_else(|| Vec3::new(aim.x, ground(aim), aim.y), |(_, _, tip)| tip);
+        let foot = tip.with_y(ground(tip.xz()));
+        self.last_bolt = Some((frame, tip));
+        self.surface_impact(foot, 22., super::combat::DamageType::EMP, 70., false);
+        self.landscape.ground.deposit(foot.xz(), generals_sim::environment::landscape::Deposit::Heat, 2.6);
+        self.landscape.ground.deposit(foot.xz(), generals_sim::environment::landscape::Deposit::Embers, 1.2);
     }
 
     #[cfg(test)]
@@ -254,8 +285,13 @@ impl GameLogic {
     /// low bank of mist without exempting any unit by template name.
     pub(super) fn screened(&self, source: &Object, target: &Object) -> bool {
         if !self.motion_rules.enhanced()
-            || (self.atmosphere.parcels().is_empty() && self.landscape.ground.is_empty())
         {
+            return false;
+        }
+        // Heavy weather lies thickest near the ground: a lookout on a hill
+        // still sees over most of a sandstorm.
+        let murk = self.sky().murk();
+        if murk == 0. && self.atmosphere.parcels().is_empty() && self.landscape.ground.is_empty() {
             return false;
         }
         let eye = |o: &Object| {
@@ -269,6 +305,9 @@ impl GameLogic {
             return true;
         }
         let distance = a.distance(b);
+        if murk * distance / (1. + (a.y - b.y).abs() * 0.03) > 15. {
+            return true;
+        }
         if self.landscape.ground.is_empty() || distance < 18. {
             return false;
         }

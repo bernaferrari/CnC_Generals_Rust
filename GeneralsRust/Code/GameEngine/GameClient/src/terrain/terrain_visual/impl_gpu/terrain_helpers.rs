@@ -976,14 +976,10 @@ fn partition_top_cells(vertices: &[TerrainVertex], indices: &mut [u32]) -> u32 {
     let mut end = 0;
     for start in (0..indices.len()).step_by(6) {
         let cell = &indices[start..start + 6];
-        let Some(first) = vertices.get(cell[0] as usize) else { continue };
-        let slot = first.blend_indices[0];
-        if (slot as usize) < MAX_TEXTURES_PER_CHUNK && cell.iter().all(|&index| {
+        if cell.iter().all(|&index| {
             let Some(v) = vertices.get(index as usize) else { return false };
             let [x, y, z] = v.normal;
-            v.blend_indices[0] == slot && v.blend_weights == [1., 0., 0., 0.]
-                && v.blend_texture_slot != 0
-                && x.abs() <= 0.18 && z.abs() <= 0.18 && y >= 0.97
+            x.abs() <= 0.18 && z.abs() <= 0.18 && y >= 0.97
         }) {
             if start != end {
                 let (before, after) = indices.split_at_mut(start);

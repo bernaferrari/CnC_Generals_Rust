@@ -549,6 +549,8 @@ fn terrain_shroud_pixels(
     visual
         .update_native(
             TerrainVisualMotion {
+                sky: Default::default(),
+                bolt: [0.; 4],
                 paused: false,
                 frame: 31,
                 breeze: BreezeInfo::default(),

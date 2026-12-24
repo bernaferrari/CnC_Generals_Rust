@@ -11,6 +11,11 @@ pub struct PresentationTerrainMotion {
     pub frame: u32,
     pub gravity: f32,
     pub breeze: Option<PresentationTreeBreeze>,
+    #[serde(default)]
+    pub sky: generals_sim::sky::Sky,
+    /// Latest lightning: where it touched and how bright it still is.
+    #[serde(default)]
+    pub bolt: [f32; 4],
 }
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct PresentationTreeBreeze {
@@ -28,19 +33,26 @@ impl Default for PresentationTerrainMotion {
             frame: 0,
             gravity: -1.0,
             breeze: None,
+            sky: Default::default(),
+            bolt: [0.; 4],
         }
     }
 }
 impl PresentationTerrainMotion {
     pub(crate) fn from_logic(logic: &GameLogic) -> Self {
         let interpreter = logic.script_interpreter();
+        let sky = logic.sky();
+        let gale = sky.gale();
+        let bolt = logic.last_bolt.map_or([0.; 4], |(at, p)| {
+            [p.x, p.y, p.z, generals_sim::sky::afterglow(logic.get_frame().wrapping_sub(at))]
+        });
         let breeze = interpreter.map(|interpreter| {
             let frame = interpreter.frame();
             let info = &frame.breeze_info;
             PresentationTreeBreeze {
                 version: i32::from(info.breeze_version),
-                lean: info.lean,
-                intensity: info.intensity,
+                lean: info.lean * gale,
+                intensity: info.intensity * gale,
                 direction: info.direction_vec,
                 randomness: info.randomness,
                 period: i32::from(info.breeze_period.max(1)),
@@ -55,6 +67,8 @@ impl PresentationTerrainMotion {
             frame: logic.get_frame(),
             gravity: logic.physics_definitions.effective.gravity,
             breeze,
+            sky,
+            bolt,
         }
     }
     #[cfg(feature = "game_client")]
@@ -68,6 +82,8 @@ impl PresentationTerrainMotion {
             paused: self.paused,
             frame: self.frame,
             gravity: self.gravity,
+            sky: self.sky,
+            bolt: self.bolt,
             breeze: game_client::terrain::BreezeInfo {
                 breeze_version: info.version,
                 lean: info.lean,

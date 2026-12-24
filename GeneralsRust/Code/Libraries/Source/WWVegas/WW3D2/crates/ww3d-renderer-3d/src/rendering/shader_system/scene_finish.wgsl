@@ -7,7 +7,10 @@ struct Params {
     occlusion_shape: vec4f, // falloff near and far (view units), disk stride, painted
     view_to_world: mat4x4f,
     sun: vec4f, // toward the sun, seconds
-    sky: vec4f, // mist floor, night
+    sky: vec4f, // mist floor, night, closed cloud, lightning
+    fall: vec4f, // rain, snow, blown sand
+    daylight: vec4f, // colour of the hour
+    bolt: vec4f, // tip of the latest bolt, brightness
 };
 @group(0) @binding(0) var scene: texture_2d<f32>;
 @group(0) @binding(1) var linear_sampler: sampler;
@@ -183,7 +186,8 @@ fn cloud_at(world: vec3f) -> f32 {
     let rise = (CLOUD_HEIGHT-world.y+params.sky.x)/max(sun.y,0.35);
     let p = (world.xz+sun.xz*rise+params.sun.w*vec2f(9.0,5.5))*0.0031;
     let n = value_noise(p)*0.62+value_noise(p*2.17+19.7)*0.27+value_noise(p*4.9+7.1)*0.11;
-    return smoothstep(0.55,0.70,n);
+    let lid = params.sky.z;
+    return smoothstep(mix(0.55,0.10,lid),mix(0.70,0.46,lid),n);
 }
 fn painted_grade(c: vec3f) -> vec3f {
     // The 2003 palettes light shade with violet. Move only that small excess
@@ -201,6 +205,89 @@ fn painted_grade(c: vec3f) -> vec3f {
     let over = max(rgb-0.80,vec3f(0));
     return min(rgb,vec3f(0.80))+0.20*(1.0-exp(-over*5.0));
 }
+// Drops between the eye and what it looks at: four sheets at growing
+// distance, each hidden by whatever stands nearer. `slant` leans with the wind
+// and fans out from the point straight below the camera.
+fn falling(dir: vec3f, distance: f32, amount: f32, snow: bool) -> f32 {
+    let right = params.view_to_world[0].xyz;
+    let up = params.view_to_world[1].xyz;
+    let fall = normalize(vec3f(0.17,-1.0,0.10));
+    let along = fall-dir*dot(fall,dir);
+    let drop = vec2f(dot(along,right),dot(along,up));
+    let axis = drop/max(length(drop),0.05);
+    let time = params.sun.w;
+    var sum = 0.0;
+    for (var i=0; i<4; i++) {
+        let d = 130.0*pow(1.5,f32(i));
+        if d > distance { break; }
+        let q = vec2f(dot(dir,right),dot(dir,up))*d/max(-dot(dir,params.view_to_world[2].xyz),0.2);
+        let across = q.x*axis.y-q.y*axis.x;
+        let down = dot(q,axis);
+        if snow {
+            let size = 5.5;
+            var p = vec2f(across+sin(time*0.9+f32(i)*2.0+down*0.05)*2.2,down-time*(13.0+3.0*f32(i)))/size+f32(i)*17.3;
+            let cell = floor(p);
+            let h = hash21(cell);
+            let at = vec2f(0.25)+0.5*vec2f(h,fract(h*57.3));
+            let r = length(fract(p)-at)*size;
+            let grain = d*0.0011+0.22;
+            sum += step(1.0-0.75*amount,fract(h*91.7))*(1.0-smoothstep(grain*0.5,grain*1.7,r));
+        } else {
+            let wide = 0.62+0.0022*d;
+            let lane = floor(across/wide);
+            let h = hash21(vec2f(lane,f32(i)*31.7));
+            let long = 30.0;
+            let y = (down-time*(190.0+60.0*h))/long+h*91.0;
+            let k = hash21(vec2f(lane+f32(i)*7.0,floor(y)));
+            let f = fract(y);
+            let body = smoothstep(0.0,0.30,f)*(1.0-smoothstep(0.32,0.40,f));
+            let x = abs(fract(across/wide)-0.5);
+            sum += step(1.0-0.42*amount,k)*body*(1.0-smoothstep(0.05,0.26,x))*(0.9-0.10*f32(i));
+        }
+    }
+    return sum;
+}
+// Drops bursting on whatever they land on, as short-lived rings.
+fn splashes(p: vec2f, amount: f32, distance: f32) -> f32 {
+    let near = 1.0-smoothstep(260.0,520.0,distance);
+    if near <= 0.0 { return 0.0; }
+    var sum = 0.0;
+    for (var i=0; i<2; i++) {
+        let q = p/3.6+f32(i)*13.7;
+        let cell = floor(q);
+        let h = hash21(cell);
+        let beat = params.sun.w*(2.6+h)+h*19.0;
+        let k = hash21(cell+floor(beat)*3.1);
+        let age = fract(beat);
+        let at = vec2f(0.3)+0.4*vec2f(k,fract(k*37.0));
+        let r = length(fract(q)-at)*3.6;
+        sum += step(1.0-0.65*amount,fract(k*71.0))*(1.0-age)*(1.0-smoothstep(0.10,0.34,abs(r-0.2-0.9*age)));
+    }
+    return sum*near;
+}
+// Lightning is drawn where the pixel's ray passes near a jagged line from the
+// cloud to the tip it struck.
+fn lightning(eye: vec3f, dir: vec3f, distance: f32) -> f32 {
+    if params.bolt.w <= 0.0 { return 0.0; }
+    let tip = params.bolt.xyz;
+    var near = 1e6;
+    var a = tip;
+    for (var i=1; i<=18; i++) {
+        let t = pow(f32(i)/18.0,1.5);
+        let sway = vec2f(hash21(tip.xz+f32(i)*3.7),hash21(tip.zx+f32(i)*5.9))-0.5;
+        let b = vec3f(tip.x+sway.x*(9.0+60.0*t)*min(f32(i)*0.4,1.0)+t*30.0,tip.y+t*430.0,tip.z+sway.y*(9.0+60.0*t)*min(f32(i)*0.4,1.0));
+        // Closest approach of the view ray to this stretch.
+        let ab = b-a;
+        let n = cross(dir,ab);
+        let w = eye-a;
+        let s = saturate(dot(w-dir*dot(w,dir),ab-dir*dot(ab,dir))/max(dot(ab,ab)-pow(dot(ab,dir),2.0),0.01));
+        let c = a+ab*s-eye;
+        let along = dot(c,dir);
+        if along > 0.0 && along < distance+6.0 { near = min(near,length(c-dir*along)); }
+        a = b;
+    }
+    return params.bolt.w*(1.7*exp(-near*near*3.2)+0.38*exp(-near*0.14));
+}
 fn painted_light(color: vec3f, view_pos: vec3f) -> vec3f {
     let world = (params.view_to_world*vec4f(view_pos,1)).xyz;
     let eye = params.view_to_world[3].xyz;
@@ -209,6 +296,9 @@ fn painted_light(color: vec3f, view_pos: vec3f) -> vec3f {
     let dir = ray/distance;
     let night = params.sky.y;
     let y = luma(color);
+    let rain = params.fall.x;
+    let snow = params.fall.y;
+    let sand = params.fall.z;
     // Shroud is painted into the scene. Fade air with it, so mist never
     // outlines terrain the player has not scouted.
     let seen = smoothstep(0.015,0.16,y);
@@ -217,30 +307,51 @@ fn painted_light(color: vec3f, view_pos: vec3f) -> vec3f {
     let emitter = smoothstep(0.82,1.0,max(color.r,max(color.g,color.b)))
         *smoothstep(0.25,0.60,max(color.r,max(color.g,color.b))-min(color.r,min(color.g,color.b)));
     let cloud = cloud_at(world)*(1.0-emitter)*mix(1.0,0.35,night);
-    var lit = color*mix(vec3f(1.04,1.02,0.98),vec3f(0.66,0.71,0.79),cloud);
+    var lit = color*mix(vec3f(1.04,1.02,0.98),vec3f(0.66,0.71,0.79),cloud*mix(1.0,0.86,params.sky.z));
+    // The hour and the storm colour everything except what glows by itself.
+    let hour = params.daylight.rgb*mix(vec3f(1),vec3f(0.80,0.88,0.96),rain)*mix(vec3f(1),vec3f(1.0,0.86,0.66),sand);
+    lit *= mix(hour,vec3f(1),max(emitter,0.7*night));
+    lit += color*vec3f(0.75,0.85,1.10)*params.sky.w*(1.0-emitter);
+    if rain > 0.0 {
+        lit += vec3f(0.30,0.34,0.38)*luma(hour)*splashes(world.xz,rain,distance)*seen;
+    }
 
     // Mist settles on low ground: exponential in height, integrated in closed
     // form from the eye, plus a thin haze that grows with distance.
-    let scale = 42.0;
+    let scale = mix(42.0,70.0,max(rain,sand));
     let low = max(world.y-params.sky.x,0.0);
     let high = max(eye.y-params.sky.x,low+1.0);
     let column = scale*(exp(-low/scale)-exp(-high/scale))/(high-low);
-    let depth = 0.0008*column*distance+0.00030*max(distance-420.0,0.0);
+    // Sand comes in streamers, torn along the wind.
+    var thick = 1.0+2.2*rain+3.0*snow;
+    if sand > 0.0 {
+        let drift = world.xz*vec2f(0.006,0.013)-params.sun.w*vec2f(0.55,0.10);
+        let streak = value_noise(drift+0.8*value_noise(drift*2.3))*0.65+value_noise(drift*3.7)*0.35;
+        thick += sand*(4.0+20.0*streak*streak);
+    }
+    let depth = 0.0008*column*distance*thick+0.00030*max(distance-420.0,0.0);
     let air = (1.0-exp(-depth))*seen;
-    if air < 0.002 { return painted_grade(lit); }
 
     // March the lit fraction of the last stretch of air. Gaps between clouds
     // read as slanted shafts because each step samples along the sun ray.
-    var open = 0.0;
-    let reach = min(distance,150.0/max(-dir.y,0.18));
-    for (var i=0; i<6; i++) {
-        open += 1.0-cloud_at(world-dir*(reach*(f32(i)+0.5)/6.0));
+    if air >= 0.002 {
+        var open = 0.0;
+        let reach = min(distance,150.0/max(-dir.y,0.18));
+        for (var i=0; i<6; i++) {
+            open += 1.0-cloud_at(world-dir*(reach*(f32(i)+0.5)/6.0));
+        }
+        open /= 6.0;
+        let toward = saturate(dot(dir,params.sun.xyz)*0.5+0.5);
+        var day_air = mix(vec3f(0.56,0.71,0.82),vec3f(1.0,0.90,0.70),toward*toward*0.8+0.16*open);
+        day_air = mix(day_air,vec3f(0.50,0.56,0.61),max(rain,snow));
+        day_air = mix(day_air,vec3f(0.86,0.66,0.42),sand);
+        let sky = mix(day_air*params.daylight.rgb,vec3f(0.10,0.16,0.27),night);
+        lit = mix(lit,sky+0.25*params.sky.w,air*mix(mix(0.45,1.0,open),1.0,max(sand,rain)));
     }
-    open /= 6.0;
-    let toward = saturate(dot(dir,params.sun.xyz)*0.5+0.5);
-    let day_air = mix(vec3f(0.56,0.71,0.82),vec3f(1.0,0.90,0.70),toward*toward*0.8+0.16*open);
-    let sky = mix(day_air,vec3f(0.10,0.16,0.27),night);
-    lit = mix(lit,sky,air*mix(0.45,1.0,open));
+    if rain > 0.0 { lit += vec3f(0.62,0.70,0.78)*0.22*luma(hour)*falling(dir,distance,rain,false)*seen; }
+    if snow > 0.0 { lit = mix(lit,vec3f(0.95,0.97,1.0)*max(luma(hour),0.3),saturate(0.85*falling(dir,distance,snow,true))*seen); }
+    let bolt = lightning(eye,dir,distance)*seen;
+    lit += vec3f(0.72,0.82,1.0)*bolt;
     return painted_grade(lit);
 }
 

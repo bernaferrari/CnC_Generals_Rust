@@ -115,7 +115,6 @@ impl TerrainVisualImpl {
         self.overlay_gpu_meshes_dirty = true;
         self.ranked_source_tile_classes = None;
         self.reset_draw_area_state();
-        self.upload_extra_blend_overlay();
         self.apply_tree_world_bounds();
         if load_loose_water_tracks {
             self.load_water_tracks_from_map();

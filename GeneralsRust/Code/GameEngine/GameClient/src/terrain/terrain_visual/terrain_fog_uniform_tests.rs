@@ -108,51 +108,7 @@ fn actual_terrain_shader_pixels_use_only_receiving_enabled_fog_range() {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
-        let white = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("terrain fog white material"),
-            size: wgpu::Extent3d {
-                width: 1,
-                height: 1,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        queue.write_texture(
-            white.as_image_copy(),
-            &[255; 4],
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(4),
-                rows_per_image: Some(1),
-            },
-            wgpu::Extent3d {
-                width: 1,
-                height: 1,
-                depth_or_array_layers: 1,
-            },
-        );
-        let white_view = white.create_view(&Default::default());
-        let sampler = device.create_sampler(&Default::default());
-        let mut material_entries: Vec<_> = (0..MAX_TEXTURES_PER_CHUNK as u32)
-            .map(|binding| wgpu::BindGroupEntry {
-                binding,
-                resource: wgpu::BindingResource::TextureView(&white_view),
-            })
-            .collect();
-        material_entries.push(wgpu::BindGroupEntry {
-            binding: MAX_TEXTURES_PER_CHUNK as u32,
-            resource: wgpu::BindingResource::Sampler(&sampler),
-        });
-        let textures = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("terrain fog actual material bindings"),
-            layout: visual.terrain_texture_bind_group_layout.as_ref().unwrap(),
-            entries: &material_entries,
-        });
+        let textures = white_quilt(&visual, &device, &queue);
         let (fog_color, fog_range) = visual.terrain_fog_uniforms();
         let data = TerrainUniforms {
             pulses: Default::default(), wakes: Default::default(), coastal_rocks: Default::default(), wash: Default::default(), sink_rings: Default::default(),

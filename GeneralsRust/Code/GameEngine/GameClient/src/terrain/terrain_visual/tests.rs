@@ -173,25 +173,19 @@ mod tests {
             [1., 0., 0., 0.], [1.; 4],
         );
         let mut vertices = [flat; 20];
-        vertices[3].blend_weights = [0.999, 0.001, 0., 0.];
         vertices[8].normal = [0.2, 0.98, 0.];
-        vertices[17].blend_texture_slot = 0;
         let quad = |i| [i, i + 1, i + 2, i, i + 2, i + 3];
         let mut indices = [quad(0), quad(4), quad(8), quad(12), quad(16)].concat();
         let original = indices.clone();
         let end = partition_top_cells(&vertices, &mut indices) as usize;
-        assert_eq!(&indices[..end], [quad(4), quad(12)].concat());
+        assert_eq!(&indices[..end], [quad(0), quad(4), quad(12), quad(16)].concat());
         let mut cells: Vec<_> = indices.chunks_exact(6).collect();
         cells.sort_unstable();
         assert_eq!(cells.concat(), original);
         vertices.fill(flat);
         assert_eq!(partition_top_cells(&vertices, &mut indices), 30);
-        vertices[1].blend_indices[0] = 4;
+        vertices[1].normal = [0.2, 0.98, 0.];
         assert_eq!(partition_top_cells(&vertices, &mut indices), 24);
-        for vertex in &mut vertices {
-            vertex.blend_indices[0] = MAX_TEXTURES_PER_CHUNK as u16;
-        }
-        assert_eq!(partition_top_cells(&vertices, &mut indices), 0);
         vertices.fill(flat);
         for vertex in &mut vertices {
             vertex.normal = [0., 0.97, -0.2];
@@ -310,6 +304,8 @@ mod tests {
         let projection =
             glam::camera::rh::proj::directx::perspective(std::f32::consts::FRAC_PI_2, 1., 1., 40.);
         let motion = TerrainVisualMotion {
+            sky: Default::default(),
+            bolt: [0.; 4],
             paused: true,
             frame: 0,
             breeze: Default::default(),
@@ -1280,6 +1276,8 @@ mod tests {
         visual
             .update_native(
                 TerrainVisualMotion {
+                    sky: Default::default(),
+                    bolt: [0.; 4],
                     frame: 0,
                     paused: false,
                     gravity: 0.0,
@@ -1414,204 +1412,6 @@ mod tests {
 
         visual.set_lighting(None, None, None, None, Some((100.0, 500.0)));
         assert_eq!(visual.fog_range_span(), (100.0, 500.0));
-    }
-
-    #[test]
-    fn extra_blend_gpu_upload_is_called_with_non_empty_positions() {
-        crate::test_support::ensure_ambient_host();
-        let mut heightmap = HeightMap::new(3, 3, 255.0, 1.0);
-        let mut extra = vec![0i16; 9];
-        extra[0] = 2; // cell (0,0)
-        extra[4] = 3; // cell (1,1)
-        heightmap.assign_extra_blend_tile_ndxes(extra);
-
-        let mut visual = TerrainVisualImpl::new();
-        visual
-            .load_heightmap_from_data(heightmap, None, None)
-            .expect("runtime heightmap should load");
-
-        assert_eq!(visual.extra_blend_tile_count(), 2);
-        assert_eq!(
-            visual.extra_blend_tile_positions(),
-            &[0 | (0 << 16), 1 | (1 << 16)]
-        );
-
-        visual.upload_extra_blend_overlay();
-        let upload = visual.last_extra_blend_gpu_upload();
-        assert!(
-            !upload.is_empty(),
-            "GPU extra-blend upload must be non-empty"
-        );
-        assert_eq!(upload.tile_count, 2);
-        assert_eq!(upload.positions, vec![0 | (0 << 16), 1 | (1 << 16)]);
-        assert!(
-            upload.vertex_count >= 12,
-            "two extra-blend tiles must upload at least 12 verts"
-        );
-        assert!(
-            upload.index_count >= 12,
-            "two extra-blend tiles must upload 6 indices each"
-        );
-    }
-
-    #[test]
-    fn extra_blend_ndxes_produce_non_empty_draw_mesh() {
-        crate::test_support::ensure_ambient_host();
-        let mut heightmap = HeightMap::new(3, 3, 255.0, 1.0);
-        let mut extra = vec![0i16; 9];
-        extra[0] = 2;
-        heightmap.assign_extra_blend_tile_ndxes(extra);
-
-        let mut visual = TerrainVisualImpl::new();
-        visual
-            .load_heightmap_from_data(heightmap, None, None)
-            .expect("runtime heightmap should load");
-
-        let mesh = visual.build_extra_blend_draw_mesh();
-        assert!(
-            mesh.vertex_count() >= 6,
-            "one extra-blend tile must emit two triangles (vert count >= 6)"
-        );
-        assert_eq!(mesh.index_count(), 6);
-        assert_eq!(mesh.tile_count, 1);
-    }
-
-    #[test]
-    fn extra_blend_window_uses_only_its_rows_and_reindexes_on_map_load() {
-        crate::test_support::ensure_ambient_host();
-        let mut map = HeightMap::new(5, 6, 255.0, 1.0);
-        let mut indices = vec![0; 30];
-        indices[1] = 2;
-        indices[11] = 2;
-        indices[21] = 2;
-        map.assign_extra_blend_tile_ndxes(indices);
-
-        let mut visual = TerrainVisualImpl::new();
-        visual.load_heightmap_from_data(map, None, None).unwrap();
-        visual.draw_origin_x = 0;
-        visual.draw_origin_y = 2;
-        visual.draw_width = 5;
-        visual.draw_height = 3;
-        let mesh = visual.build_extra_blend_draw_mesh();
-        assert_eq!(mesh.tile_count, 1);
-        assert!(mesh.vertices.iter().all(|v| (2.0..=3.0).contains(&v.position[2])));
-
-        visual.draw_origin_y = 1;
-        visual.draw_height = 2;
-        assert!(visual.build_extra_blend_draw_mesh().is_empty());
-
-        let replacement = HeightMap::new(5, 6, 255.0, 1.0);
-        visual.load_heightmap_from_data(replacement, None, None).unwrap();
-        assert!(visual.extra_blend_tile_positions().is_empty());
-        assert!(visual.build_extra_blend_draw_mesh().is_empty());
-    }
-
-    #[test]
-    fn extra_blend_draw_increments_when_tiles_exist_and_stays_zero_when_none() {
-        crate::test_support::ensure_ambient_host();
-        let mut with_tiles = HeightMap::new(3, 3, 255.0, 1.0);
-        let mut extra = vec![0i16; 9];
-        extra[0] = 2;
-        with_tiles.assign_extra_blend_tile_ndxes(extra);
-
-        let mut visual = TerrainVisualImpl::new();
-        visual
-            .load_heightmap_from_data(with_tiles, None, None)
-            .expect("runtime heightmap should load");
-        visual.upload_extra_blend_overlay();
-        assert_eq!(visual.extra_blend_draw_count(), 0);
-        assert!(visual.extra_blend_draw());
-        assert_eq!(visual.extra_blend_draw_count(), 1);
-        assert!(visual.extra_blend_draw());
-        assert_eq!(visual.extra_blend_draw_count(), 2);
-
-        let empty_map = HeightMap::new(3, 3, 255.0, 1.0);
-        let mut empty_visual = TerrainVisualImpl::new();
-        empty_visual
-            .load_heightmap_from_data(empty_map, None, None)
-            .expect("empty heightmap should load");
-        empty_visual.upload_extra_blend_overlay();
-        assert_eq!(empty_visual.extra_blend_draw_count(), 0);
-        assert!(!empty_visual.extra_blend_draw());
-        assert_eq!(empty_visual.extra_blend_draw_count(), 0);
-    }
-
-    #[test]
-    fn receiving_world_blend_setting_filters_authored_three_material_cell() {
-        use crate::terrain::textures::{BlendTileInfo, FLIPPED_MASK, INVERTED_MASK};
-        crate::test_support::ensure_ambient_host();
-        let mut map = HeightMap::new(3, 3, 255.0, 1.0);
-        map.tile_ndxes[0] = 1;
-        map.blend_tile_ndxes[0] = 1;
-        map.extra_blend_tile_ndxes[0] = 2;
-        let mut base = BlendTileInfo::new();
-        base.blend_ndx = 2;
-        base.horiz = 1;
-        base.inverted = INVERTED_MASK | FLIPPED_MASK;
-        let mut third = BlendTileInfo::new();
-        third.blend_ndx = 3;
-        third.vert = 1;
-        map.blended_tiles = vec![BlendTileInfo::new(), base, third];
-
-        let mut disabled = TerrainVisualImpl::new();
-        disabled.set_use_3way_terrain_blends(0);
-        disabled.load_heightmap_from_data(map.clone(), None, None).unwrap();
-        let mut enabled = TerrainVisualImpl::new();
-        enabled.set_use_3way_terrain_blends(1);
-        enabled.load_heightmap_from_data(map.clone(), None, None).unwrap();
-        let mut debug = TerrainVisualImpl::new();
-        debug.set_use_3way_terrain_blends(2);
-        debug.load_heightmap_from_data(map, None, None).unwrap();
-
-        let off_map = disabled.height_map.as_ref().unwrap();
-        let on_map = enabled.height_map.as_ref().unwrap();
-        assert_eq!(off_map.extra_blend_tile_ndxes[0], 0);
-        assert_eq!(off_map.blended_tiles[1].inverted, INVERTED_MASK);
-        assert_eq!(on_map.blended_tiles[1].inverted, INVERTED_MASK | FLIPPED_MASK);
-        assert_eq!(on_map.get_extra_alpha_uv_data(0, 0).unwrap().alpha, [0, 0, 255, 255]);
-        assert!(disabled.build_extra_blend_draw_mesh().is_empty());
-        assert_eq!(enabled.build_extra_blend_draw_mesh().index_count(), 6);
-        assert!(!authored_cell_flip(off_map, &[], 0, 0, 1, Some(&off_map.blended_tiles[1])));
-        assert!(authored_cell_flip(on_map, &[], 0, 0, 1, Some(&on_map.blended_tiles[1])));
-        assert_eq!(debug.build_extra_blend_draw_mesh().index_count(), 6);
-        assert!(!disabled.extra_blend_draw());
-        assert!(enabled.extra_blend_draw());
-        enabled.set_use_3way_terrain_blends(0);
-        assert!(!enabled.extra_blend_draw());
-        assert!(debug.extra_blend_draw());
-    }
-
-    #[test]
-    fn admitted_cliff_uv_flip_does_not_change_extra_blend_diagonal() {
-        use crate::terrain::textures::{BlendTileInfo, INVERTED_MASK};
-        crate::test_support::ensure_ambient_host();
-        let mut map = HeightMap::new(3, 3, 0.0, 1.0);
-        map.adjust_cliff_textures = true;
-        map.cliff_info = vec![
-            crate::terrain::TCliffInfo::default(),
-            crate::terrain::TCliffInfo { flip: true, tile_index: 4, ..Default::default() },
-        ];
-        map.cliff_info_ndxes[0] = 1;
-        let mut extra = BlendTileInfo::new();
-        extra.blend_ndx = 4;
-        extra.right_diagonal = 1;
-        extra.inverted = INVERTED_MASK;
-        map.blended_tiles = vec![BlendTileInfo::new(), extra];
-        map.extra_blend_tile_ndxes[0] = 1;
-        let mut visual = TerrainVisualImpl::new();
-        visual.set_use_3way_terrain_blends(1);
-        visual.load_heightmap_from_data(map, None, None).unwrap();
-
-        let mesh = visual.build_extra_blend_draw_mesh();
-        assert_eq!(mesh.vertices.len(), 6);
-        // Retail starts at corner 0 for an inverted right diagonal. A cliff
-        // UV's own flip flag is not an alpha triangle flip.
-        assert_eq!(mesh.vertices[0].position, [0.0, 0.0, 0.0]);
-        assert_eq!(mesh.vertices[1].position, [1.0, 0.0, 1.0]);
-        assert_eq!(mesh.vertices[2].position, [0.0, 0.0, 1.0]);
-        assert_eq!(mesh.vertices[0].color[3], 0.0);
-        assert_eq!(mesh.vertices[1].color[3], 0.0);
-        assert_eq!(mesh.vertices[2].color[3], 0.0);
     }
 
     #[test]

@@ -468,6 +468,8 @@ mod tree_center_tests {
         terrain.observe_native_tree_view(&view.camera.view_matrix, &view.camera.projection_matrix);
         transfer_tree_center_refresh(&mut view.camera, terrain);
         let motion = TerrainVisualMotion {
+            sky: Default::default(),
+            bolt: [0.; 4],
             paused: true,
             frame: 0,
             breeze: Default::default(),

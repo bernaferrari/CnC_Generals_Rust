@@ -128,7 +128,7 @@ impl GameLogic {
             }
             if let Some(surface) = &self.ground_surface {
                 crc.write_u32(surface.checksum);
-                let rain = self.weather_state().rain_intensity();
+                let rain = self.sky().rain;
                 if rain > 0. || !surface.moisture.is_dry() {
                     crc.write_ascii("MARKER:SurfaceMoisture");
                     crc.write_u32(rain.to_bits());

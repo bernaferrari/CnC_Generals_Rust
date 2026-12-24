@@ -35,42 +35,6 @@ struct VertexOutput {
 }
 
 
-@group(1) @binding(0)
-var terrain_texture_0: texture_2d<f32>;
-@group(1) @binding(1)
-var terrain_texture_1: texture_2d<f32>;
-@group(1) @binding(2)
-var terrain_texture_2: texture_2d<f32>;
-@group(1) @binding(3)
-var terrain_texture_3: texture_2d<f32>;
-@group(1) @binding(4)
-var terrain_texture_4: texture_2d<f32>;
-@group(1) @binding(5)
-var terrain_texture_5: texture_2d<f32>;
-@group(1) @binding(6)
-var terrain_texture_6: texture_2d<f32>;
-@group(1) @binding(7)
-var terrain_texture_7: texture_2d<f32>;
-@group(1) @binding(8)
-var terrain_texture_8: texture_2d<f32>;
-@group(1) @binding(9)
-var terrain_texture_9: texture_2d<f32>;
-@group(1) @binding(10)
-var terrain_texture_10: texture_2d<f32>;
-@group(1) @binding(11)
-var terrain_texture_11: texture_2d<f32>;
-@group(1) @binding(12)
-var terrain_texture_12: texture_2d<f32>;
-@group(1) @binding(13)
-var terrain_texture_13: texture_2d<f32>;
-@group(1) @binding(14)
-var terrain_texture_14: texture_2d<f32>;
-@group(1) @binding(15)
-var terrain_texture_15: texture_2d<f32>;
-@group(1) @binding(16)
-var terrain_sampler: sampler;
-
-
 @group(2) @binding(4) var<storage, read> surface_lattice: array<vec4f>;
 
 const LATTICE_BIAS = 32768;
@@ -108,35 +72,9 @@ fn vs_main(vertex: TerrainVertex) -> VertexOutput {
 }
 
 override terrain_color_floor: f32 = 0.;
-// Fixed per pipeline. The mesh partitions only cells whose four corners
-// prove that neither a secondary UV nor a side projection can contribute.
+// Fixed per pipeline. The mesh partitions cells whose four corners prove
+// that no side projection can contribute.
 override single_top: bool = false;
-
-// Extra tiles store static diffuse, even when the base chunk has been relit.
-// Match do_the_dynamic_light at the same corners for the shared scene pulses.
-// Keep coverage independent of brightness and reuse the static mesh.
-@vertex
-fn vs_extra_blend(vertex: TerrainVertex) -> VertexOutput {
-    var out = terrain_vertex(vertex);
-    if ((u32(camera.position.w) & 4u) == 0u) { return out; }
-    var lit = max(vertex.color.rgb, vec3f(terrain_color_floor));
-    var mask = surface_mask(vertex.position);
-    while (mask != 0u) {
-        let i = countTrailingZeros(mask);
-        mask &= mask - 1u;
-        let source = camera.pulses.lights[i].center_inv_range.xzyw;
-        let inner = camera.pulses.inner_radii[i / 4u][i % 4u];
-        let delta = source.xyz - vertex.position;
-        let dist = length(delta);
-        let outer = 1. / source.w;
-        if (inner < 0.1 || dist <= 0. || dist >= outer) { continue; }
-        let fade = saturate((outer - dist) / max(outer - inner, 0.00001));
-        let diffuse = saturate(dot(delta / dist, vertex.normal) * fade);
-        lit += (fade + diffuse) * camera.pulses.lights[i].rgb.rgb;
-    }
-    out.color = vec4f(painted_sun(saturate(lit)), vertex.color.a);
-    return out;
-}
 
 fn terrain_vertex(vertex: TerrainVertex) -> VertexOutput {
     var out: VertexOutput;
@@ -220,13 +158,6 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 @fragment
 fn fs_undisturbed(in: VertexOutput) -> @location(0) vec4<f32> {
     return shade_terrain(in, false);
-}
-
-@fragment
-fn fs_extra_blend(in: VertexOutput) -> @location(0) vec4<f32> {
-    // C++ TerrainTex.cpp uploads ground RGB with opaque A1. The extra blend
-    // samples that atlas and takes coverage from the authored vertex alpha.
-    return vec4<f32>(shade_terrain(in, true).rgb, in.color.a);
 }
 
 fn meadow_motion(ground: vec2f, bend: f32, flow: vec3f) -> vec3f {
@@ -335,22 +266,7 @@ fn meadow(base: vec3f, world: vec3f, footprint: f32, growth: f32, flow: vec3f, s
     return color;
 }
 
-fn grass_cover(a: vec3f) -> f32 {
-    let leaf = (a.g - max(a.r, a.b)) / max(0.14, a.g);
-    return smoothstep(-0.072, 0.25, leaf) * smoothstep(0.023, 0.12, a.g - a.b);
-}
-
 fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
-    let weight_sum = in.blend_weights.x + in.blend_weights.y + in.blend_weights.z + in.blend_weights.w;
-    let blend = select(in.blend_weights, vec4<f32>(1.0, 0.0, 0.0, 0.0), weight_sum <= 0.0);
-    // Explicit gradients keep sampling valid inside the slot switch
-    // (non-uniform control flow).
-    let ddx = dpdx(in.tex_coords);
-    let ddy = dpdy(in.tex_coords);
-    let blend_ddx = dpdx(in.blend_tex_coords);
-    let blend_ddy = dpdy(in.blend_tex_coords);
-    // Single-material tiles normally use the first weight. Keep that
-    // sample out of the loop while retaining the blend's summation order.
     let mode = i32(camera.position.w + 0.5);
     // World anchors and explicit derivatives keep adjacent chunks in phase.
     var footprint = 0.0;
@@ -368,10 +284,6 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
         // The original UVs still own the class mask, borders and alpha.
         let drift = in.macro_noise.xy;
         projection += vec3f(drift.x, drift.x - drift.y, drift.y) * vec3f(24., 9., 24.);
-        // The mix exists to break tiling where texture features still
-        // resolve. Past that regime the base sample mips flat on its own and
-        // any residual structure the second sample carries only reads as
-        // muddy patches, so the mix dissolves with the footprint instead.
         if footprint < 0.85 {
             variation = (0.16 + 0.59 * smoothstep(-0.34, 0.35, in.detail_env.x))
                 * (1.0 - smoothstep(0.30, 0.85, footprint));
@@ -388,71 +300,14 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
     }
     var final_color = vec4<f32>(0.0);
     var taint_glow = vec3f(0.);
-    var mixed_cover = -1.;
     var mottle = 0.;
     if ((mode & 4) != 0) { mottle = surface_noise(in.world_position.xz * 0.33); }
     var dent = vec4f(0.);
-    var rot_uv = vec2f(0.);
-    var rot_dx = vec2f(0.);
-    var rot_dy = vec2f(0.);
-    if ((mode & 4) != 0 && variation > 0.001) {
-        let rot = mat2x2f(vec2f(0.009, 0.014), vec2f(-0.014, 0.009));
-        rot_uv = rot * projection.xz;
-        rot_dx = 6.0 * rot * proj_dx.xz;
-        rot_dy = 6.0 * rot * proj_dy.xz;
-    }
-    // Each material's own sample, kept for the Enhanced height blend.
-    var layers = array<vec4f, 4>(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
-    let primary = select(blend.x, 1., single_top);
-    if primary > 0.0 {
-        let is_blend = !single_top && in.blend_texture_slot == 0u;
-        let uv = select(in.tex_coords, in.blend_tex_coords, is_blend);
-        let dx = select(ddx, blend_ddx, is_blend);
-        let dy = select(ddy, blend_ddy, is_blend);
-        layers[0] = ground_sample(in.blend_indices.x, uv, dx, dy, projection, proj_dx, proj_dy, axes, variation, primary, rot_uv, rot_dx, rot_dy);
-        final_color = layers[0] * primary;
-    }
-    if !single_top && any(blend.yzw > vec3<f32>(0.0)) {
-        for (var i = 1u; i < 4u; i = i + 1u) {
-            let w = blend[i];
-            if (w > 0.0) {
-                let is_blend = i == in.blend_texture_slot;
-                let uv = select(in.tex_coords, in.blend_tex_coords, is_blend);
-                let dx = select(ddx, blend_ddx, is_blend);
-                let dy = select(ddy, blend_ddy, is_blend);
-                layers[i] = ground_sample(in.blend_indices[i], uv, dx, dy, projection, proj_dx, proj_dy, axes, variation, w, rot_uv, rot_dx, rot_dy);
-                final_color = final_color + layers[i] * w;
-            }
-        }
-        // Enhanced transitions follow the art: brighter grains (stones,
-        // tufts, sand crests) read as higher and break through first.
-        if ((mode & 4) != 0) {
-            // Classify before blending. Grass grows sparser across the whole
-            // authored ramp instead of switching on when blended RGB turns green.
-            var cover = vec4f(0.0);
-            if blend.x > 0.0 { cover.x = grass_cover(layers[0].rgb); }
-            if blend.y > 0.0 { cover.y = grass_cover(layers[1].rgb); }
-            if blend.z > 0.0 { cover.z = grass_cover(layers[2].rgb); }
-            if blend.w > 0.0 { cover.w = grass_cover(layers[3].rgb); }
-            let inv_weight_sum = 1.0 / max(weight_sum, 0.0001);
-            mixed_cover = dot(cover, blend) * inv_weight_sum;
-            // Fully covered texels often occupy a secondary slot at the
-            // far end of a terrain transition. A single layer at weight 1
-            // is already its own height blend. Keep its cover classification.
-            let single = weight_sum == 1. && any(blend == vec4f(1.)) && all(blend >= vec4f(0.));
-            if footprint < 2.4 && !single {
-                let variance = max(0., dot(cover * cover, blend) * inv_weight_sum
-                                          - mixed_cover * mixed_cover);
-                let natural_edge = smoothstep(0.001, 0.055, variance) * (1.0 - slope);
-                let linear = final_color;
-                // Tufts break through gravel in the same pockets that
-                // control the ground grain. Apply traffic once below.
-                let bias = natural_edge * (0.42 * mottle + 0.085);
-                final_color = height_blend(layers, blend, slope, footprint, cover * bias);
-                final_color = mix(final_color, linear, 0.38 * natural_edge);
-            }
-        }
-    }
+    let plain = (mode & 4) == 0;
+    let mixed = quilt_at(in.world_position,
+        select(proj_dx, dpdx(in.world_position), plain), select(proj_dy, dpdy(in.world_position), plain),
+        axes, footprint);
+    final_color = vec4f(mixed.albedo, 1.);
 
     // C++ HeightMap.cpp:1889/1980-2001 — doCloud = UseCloudMap && !NIGHT,
     // noise/lightmap = UseLightMap. Packed in camera.position.w as bit0/bit1.
@@ -462,13 +317,12 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
     if ((mode & 4) != 0) {
         // Class weights follow the unlit material palette across blended tiles.
         // Modulate contrast, leaving palette, geometry and baked lighting intact.
-        let edge = smoothstep(0.01, 0.81, in.meadow_edge.a);
-        let a = mix(final_color.rgb, in.meadow_edge.rgb, 0.85 * edge);
+        let a = final_color.rgb;
         // Same tile classes as contact, traction and scorch. Tint alone
         // cannot tell shadowed snow from concrete or a dune from dry soil.
-        let sand = in.surface_cover.x;
-        let snow = in.surface_cover.y;
-        let hard = saturate(in.surface_cover.z + in.surface_cover.w);
+        let sand = mixed.kind.x;
+        let snow = mixed.kind.y;
+        let hard = saturate(mixed.kind.z + mixed.kind.w);
         let earth = saturate(1. - sand - snow - hard);
         let green = smoothstep(0.01, 0.14, a.g - max(a.r, a.b)) * earth;
         let painted = (mode & 128) != 0;
@@ -542,15 +396,8 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
         stone *= (1.0 + macro_strength * swell) * (vec3f(1.0) + vec3f(0.03, 0.004, -0.034) * warmth);
         // Broaden the response into olive turf without painting dirt, snow
         // or neutral concrete. Let low-frequency growth break up tile edges.
-        var pigment = mixed_cover;
-        if mixed_cover < 0. {
-            pigment = grass_cover(a);
-        }
-        // Anchor both sides of a hard tile transition to the same vertex field.
-        let roots = grass_cover(in.meadow_edge.rgb);
-        let fringe = 4. * roots * (1. - roots);
-        var cover = mix(pigment, roots, max(edge, max(0.71 * roots, 0.90 * fringe)));
-        if painted { cover = max(cover, max(painted_cover(a), painted_cover(in.meadow_edge.rgb) * edge)); }
+        var cover = mixed.grass;
+        if painted { cover = max(cover, painted_cover(a)); }
         let breakup = (0.86 * pocket + 0.47 * mottle) * cover * (1.0 - cover);
         var memory = vec4f(0.);
         if local_effects && ground_memory_params.size.x > 0. {
@@ -812,25 +659,6 @@ fn rotor_laid_turf(stone: vec3f, p: vec3f, turf: f32, footprint: f32, flow: vec3
     return mix(stone, pale, press * sheen) * (1.0 - 0.07 * press * (1.0 - sheen));
 }
 
-// Height-aware blend of up to four materials. Luminance stands in for
-// height so the transition follows texture features instead of the linear
-// ramp; slopes sharpen it, and it relaxes to the linear blend where the
-// features are no longer resolved. The total weight (coverage) is kept.
-fn height_blend(layers: array<vec4f, 4>, w: vec4f, slope: f32, footprint: f32, bias: vec4f) -> vec4f {
-    let luma = vec3f(0.299, 0.587, 0.114);
-    let lum = vec4f(dot(layers[0].rgb, luma), dot(layers[1].rgb, luma),
-                    dot(layers[2].rgb, luma), dot(layers[3].rgb, luma));
-    let total = w.x + w.y + w.z + w.w;
-    let h = select(vec4f(-1.0e3), w + (0.55 * lum + bias) * saturate(4. * w), w > vec4f(0.0));
-    let top = max(max(h.x, h.y), max(h.z, h.w));
-    let band = mix(0.2, 0.1, slope);
-    var hw = max(h - vec4f(top - band), vec4f(0.0));
-    hw = hw * (total / max(hw.x + hw.y + hw.z + hw.w, 1.0e-5));
-    let sharp = 0.85 * (1.0 - smoothstep(0.6, 2.4, footprint));
-    let bw = mix(w, hw, sharp);
-    return layers[0] * bw.x + layers[1] * bw.y + layers[2] * bw.z + layers[3] * bw.w;
-}
-
 // UseCloudMap and UseLightMap have independent phases.
 fn sky_modulation(p: vec2f, mode: u32) -> f32 {
     var light = 1.;
@@ -862,58 +690,6 @@ fn smooth_fbm(p: vec2<f32>) -> f32 {
     let n0 = smooth_value_noise(p);
     let n1 = smooth_value_noise(p * 2.03 + vec2<f32>(31.4, 17.8));
     return n0 * 0.65 + n1 * 0.35;
-}
-
-fn sample_slot(slot: u32, uv: vec2<f32>, ddx: vec2<f32>, ddy: vec2<f32>) -> vec4<f32> {
-    // The chunk assigned this entire opaque span to the same material.
-    if single_top {
-        return textureSampleGrad(terrain_texture_0, terrain_sampler, uv, ddx, ddy);
-    }
-    switch slot {
-        case 1u: { return textureSampleGrad(terrain_texture_1, terrain_sampler, uv, ddx, ddy); }
-        case 2u: { return textureSampleGrad(terrain_texture_2, terrain_sampler, uv, ddx, ddy); }
-        case 3u: { return textureSampleGrad(terrain_texture_3, terrain_sampler, uv, ddx, ddy); }
-        case 4u: { return textureSampleGrad(terrain_texture_4, terrain_sampler, uv, ddx, ddy); }
-        case 5u: { return textureSampleGrad(terrain_texture_5, terrain_sampler, uv, ddx, ddy); }
-        case 6u: { return textureSampleGrad(terrain_texture_6, terrain_sampler, uv, ddx, ddy); }
-        case 7u: { return textureSampleGrad(terrain_texture_7, terrain_sampler, uv, ddx, ddy); }
-        case 8u: { return textureSampleGrad(terrain_texture_8, terrain_sampler, uv, ddx, ddy); }
-        case 9u: { return textureSampleGrad(terrain_texture_9, terrain_sampler, uv, ddx, ddy); }
-        case 10u: { return textureSampleGrad(terrain_texture_10, terrain_sampler, uv, ddx, ddy); }
-        case 11u: { return textureSampleGrad(terrain_texture_11, terrain_sampler, uv, ddx, ddy); }
-        case 12u: { return textureSampleGrad(terrain_texture_12, terrain_sampler, uv, ddx, ddy); }
-        case 13u: { return textureSampleGrad(terrain_texture_13, terrain_sampler, uv, ddx, ddy); }
-        case 14u: { return textureSampleGrad(terrain_texture_14, terrain_sampler, uv, ddx, ddy); }
-        case 15u: { return textureSampleGrad(terrain_texture_15, terrain_sampler, uv, ddx, ddy); }
-        default: { return textureSampleGrad(terrain_texture_0, terrain_sampler, uv, ddx, ddy); }
-    }
-}
-
-// Retain authored top UVs. Rotate a second sample across broad patches,
-// projecting the same material down the sides of cliffs at a stable scale.
-fn ground_sample(slot: u32, uv: vec2f, dx: vec2f, dy: vec2f, p: vec3f,
-                 wx: vec3f, wy: vec3f, axes: vec3f, variation: f32, layer_weight: f32,
-                 rot_uv: vec2f, rot_dx: vec2f, rot_dy: vec2f) -> vec4f {
-    let base = sample_slot(slot, uv, dx, dy);
-    let do_sides = axes.x + axes.z > 0.001;
-    var top = base.rgb;
-    if (variation * layer_weight >= 0.015 && (!do_sides || axes.y > 0.0)) {
-        let second = sample_slot(slot, rot_uv, rot_dx, rot_dy);
-        top = mix(top, second.rgb, variation);
-    }
-    var rgb = top;
-    if (do_sides) {
-        rgb = top * axes.y;
-        if (axes.x > 0.0) {
-            let side = sample_slot(slot, p.zy * 0.019, wx.zy * 0.019, wy.zy * 0.019);
-            rgb += side.rgb * axes.x;
-        }
-        if (axes.z > 0.0) {
-            let front = sample_slot(slot, p.xy * 0.019, wx.xy * 0.019, wy.xy * 0.019);
-            rgb += front.rgb * axes.z;
-        }
-    }
-    return vec4f(rgb, base.a);
 }
 
 // Same ground contact for distant turf and individual blades. Static hulls

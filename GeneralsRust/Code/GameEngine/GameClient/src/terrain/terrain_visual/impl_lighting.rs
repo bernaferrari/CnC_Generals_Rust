@@ -143,6 +143,7 @@ impl TerrainVisualImpl {
 
     fn terrain_detail_mode(&self) -> f32 {
         f32::from(self.surface_detail_flags) + if self.night_surface_detail() { 16.0 } else { 0.0 }
+            + if self.sky.rain > 0.15 { 64.0 } else { 0.0 }
     }
 
     /// Resolve once for both the rock material and the water shader. Dry
@@ -216,7 +217,6 @@ impl TerrainVisualImpl {
         self.static_lighting_changed();
         self.overlay_gpu_meshes_dirty = true;
         if self.height_map.is_some() {
-            self.upload_extra_blend_overlay();
         }
         true
     }
@@ -270,7 +270,7 @@ impl TerrainVisualImpl {
 
         // Full rebuild behavior.
         self.chunk_meshes.clear();
-        self.terrain_material_bind_groups.clear();
+        self.quilt_stale = true;
         self.road_meshes.clear();
         self.scorch_meshes.clear();
         self.overlay_gpu_meshes_dirty = true;
@@ -462,13 +462,12 @@ impl TerrainVisualImpl {
             self.texture_rules.clear();
             self.source_class_texture_revision = None;
             self.stable_texture_ids_cache = None;
-            self.terrain_material_bind_groups.clear();
+            self.quilt_stale = true;
             self.chunk_meshes.clear();
             self.road_meshes.clear();
             self.scorch_meshes.clear();
             self.overlay_gpu_meshes_dirty = true;
 
-            self.active_chunk_texture_ids = None;
             self.ensure_default_textures();
         }
 
@@ -733,14 +732,12 @@ impl TerrainVisualImpl {
         self.texture_rules = rules;
         self.source_class_texture_revision = None;
         self.stable_texture_ids_cache = None;
-        self.extra_blend_upload_key = None;
-        self.terrain_material_bind_groups.clear();
+        self.quilt_stale = true;
         self.chunk_meshes.clear();
         self.road_meshes.clear();
         self.scorch_meshes.clear();
         self.overlay_gpu_meshes_dirty = true;
 
-        self.active_chunk_texture_ids = None;
     }
 
     fn derive_rule_for_texture(texture_id: TextureId, name: &str) -> TextureRule {
@@ -985,103 +982,30 @@ impl TerrainVisualImpl {
         }
     }
 
-    fn prepare_chunk_texture_binding(
-        &mut self,
-        chunk_id: ChunkId,
-        texture_ids: &[TextureId; MAX_TEXTURES_PER_CHUNK],
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-    ) -> TerrainResult<BindGroup> {
-        let started = crate::ClientInstant::now();
-        let layout = self.terrain_texture_bind_group_layout.clone().ok_or_else(|| {
-            TerrainError::GPUError("terrain texture layout is not initialized".into())
-        })?;
-
-        let sampler_mode = TerrainSamplerMode::current();
-        let sampler_changed = self.terrain_sampler_mode != Some(sampler_mode);
-        if self.terrain_sampler.is_none() || sampler_changed {
-            self.terrain_sampler = Some(device.create_sampler(&sampler_mode.to_descriptor()));
-            self.terrain_sampler_mode = Some(sampler_mode);
-            if sampler_changed {
-                self.terrain_material_bind_groups.clear();
-            }
+    /// Weave the map's ground once. Streaming and lighting never touch it.
+    fn refresh_quilt(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        let mode = TerrainSamplerMode::current();
+        if self.terrain_sampler_mode != Some(mode) || self.terrain_sampler.is_none() {
+            self.terrain_sampler = Some(device.create_sampler(&mode.to_descriptor()));
+            self.terrain_sampler_mode = Some(mode);
+            self.quilt_stale = true;
         }
-
-        let sampler = self
-            .terrain_sampler
-            .as_ref()
-            .expect("terrain sampler should be initialised");
-
-        let mut final_ids = [0; MAX_TEXTURES_PER_CHUNK];
-        let fallback_texture_id = self.texture_system.first_texture_id();
-
-        for idx in 0..MAX_TEXTURES_PER_CHUNK {
-            let mut texture_id = texture_ids[idx];
-            if texture_id == 0 || self.texture_system.get_texture(texture_id).is_none() {
-                texture_id = fallback_texture_id.unwrap_or(0);
-            }
-            final_ids[idx] = texture_id;
-        }
-
-        if let Some(bind_group) = self.terrain_material_bind_groups.get(&final_ids) {
-            return Ok(bind_group.clone());
-        }
-
-        // One resident texture per id. A single-material batch aliases the
-        // same view at every slot so the general evaluator remains exact.
-        let mut diffuse_views = Vec::with_capacity(MAX_TEXTURES_PER_CHUNK);
-        for (slot, &id) in final_ids.iter().enumerate() {
-            if let Some(previous) = final_ids[..slot].iter().position(|&other| other == id) {
-                diffuse_views.push(Arc::clone(&diffuse_views[previous]));
-                continue;
-            }
-            if id != 0 && let Err(err) = self.texture_system.load_texture(id) {
-                warn!("Failed to load terrain texture {}: {}", id, err);
-            }
-            diffuse_views.push(self.texture_system.acquire_texture_view(
-                id, TextureKind::Diffuse, device, queue,
-                DEFAULT_TERRAIN_COLORS[slot % DEFAULT_TERRAIN_COLORS.len()],
-            )?);
-        }
-
-        let mut entries: Vec<wgpu::BindGroupEntry> = Vec::with_capacity(MAX_TEXTURES_PER_CHUNK + 1);
-
-        for binding in 0..MAX_TEXTURES_PER_CHUNK {
-            entries.push(wgpu::BindGroupEntry {
-                binding: binding as u32,
-                resource: wgpu::BindingResource::TextureView(diffuse_views[binding].as_ref()),
-            });
-        }
-        entries.push(wgpu::BindGroupEntry {
-            binding: MAX_TEXTURES_PER_CHUNK as u32,
-            resource: wgpu::BindingResource::Sampler(sampler),
-        });
-
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some(&format!("Terrain Chunk {} Texture Bind Group", chunk_id)),
-            layout: layout.as_ref(),
-            entries: &entries,
-        });
-        self.terrain_material_bind_groups.insert(final_ids, bind_group.clone());
-
-        let elapsed = started.elapsed();
-        if elapsed >= std::time::Duration::from_millis(50) {
-            let texture_paths: Vec<String> = final_ids
-                .iter()
-                .map(|texture_id| {
-                    self.texture_system
-                        .get_texture(*texture_id)
-                        .map(|texture| texture.diffuse_path.clone())
-                        .unwrap_or_else(|| format!("<unknown:{}>", texture_id))
-                })
-                .collect();
-            warn!(
-                "Terrain chunk texture binding create slow: chunk={} elapsed={:?} textures={:?} paths={:?}",
-                chunk_id, elapsed, final_ids, texture_paths
-            );
-        }
-
-        Ok(bind_group)
+        self.refresh_source_class_texture_ids();
+        if !self.quilt_stale && self.quilt.as_ref().is_some_and(|q| q.bind_group.is_some()) { return; }
+        let Some(map) = self.height_map.as_ref() else { return };
+        let words = weave_quilt(map, &self.source_tile_classes, &self.source_surfaces);
+        let fallback = self.texture_system.first_texture_id();
+        let ids: Vec<Option<TextureId>> = if self.source_class_texture_ids.is_empty() { vec![fallback] }
+            else { self.source_class_texture_ids.iter().take(QUILT_MATERIALS).map(|id| id.or(fallback)).collect() };
+        let pictures: Vec<image::RgbaImage> = ids.iter().enumerate().map(|(i, id)| {
+            id.and_then(|id| self.texture_system.source_picture(id)).unwrap_or_else(|| {
+                image::RgbaImage::from_pixel(1, 1, image::Rgba(DEFAULT_TERRAIN_COLORS[i % DEFAULT_TERRAIN_COLORS.len()]))
+            })
+        }).collect();
+        let materials: Vec<Vec<u8>> = pictures.par_iter().map(quilt_material).collect();
+        let (Some(quilt), Some(sampler)) = (self.quilt.as_mut(), self.terrain_sampler.as_ref()) else { return };
+        quilt.bind(device, queue, sampler, &materials, &words);
+        self.quilt_stale = false;
     }
 }
 

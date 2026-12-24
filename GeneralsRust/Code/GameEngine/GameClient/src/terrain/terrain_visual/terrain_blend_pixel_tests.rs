@@ -1,184 +1,5 @@
 use super::*;
 
-/// Exercises the actual extra-blend upload and WGPU record path over a
-/// two-material base. The third material is a solid red authored overlay.
-#[cfg(not(target_arch = "wasm32"))]
-#[test]
-#[ignore = "requires a serialized native GPU"]
-fn three_way_blend_setting_changes_actual_terrain_pixels() {
-    use crate::terrain::textures::BlendTileInfo;
-    use wgpu::util::DeviceExt;
-    crate::test_support::ensure_ambient_host();
-    let instance = wgpu::Instance::default();
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::LowPower,
-        compatible_surface: None,
-        force_fallback_adapter: false,
-        apply_limit_buckets: false,
-    })).expect("terrain blend pixel test requires a GPU adapter");
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        label: Some("terrain blend pixel test"),
-        required_features: wgpu::Features::empty(),
-        required_limits: wgpu::Limits::default(),
-        ..Default::default()
-    })).expect("terrain blend pixel test requires a GPU device");
-    let device = Arc::new(device);
-
-    fn render(device: &Arc<wgpu::Device>, queue: &wgpu::Queue, setting: i32) -> [u8; 4] {
-        let mut map = HeightMap::new(3, 3, 0.0, 1.0);
-        map.tile_ndxes[0] = 1;
-        map.blend_tile_ndxes[0] = 1;
-        map.extra_blend_tile_ndxes[0] = 2;
-        let mut second = BlendTileInfo::new();
-        second.blend_ndx = 2;
-        second.horiz = 1;
-        let mut third = BlendTileInfo::new();
-        third.blend_ndx = 3;
-        third.vert = 1;
-        map.blended_tiles = vec![BlendTileInfo::new(), second, third];
-        let mut visual = TerrainVisualImpl::new();
-        visual.set_use_3way_terrain_blends(setting);
-        visual.admit_static_lighting(crate::terrain::chunk::TerrainStaticLighting {
-            lights: Vec::new(), ambient: [1.0; 3], scorch_diffuse: [1.0; 3],
-        });
-        visual.load_heightmap_from_data(map, None, None).unwrap();
-        visual.create_terrain_pipeline(device).unwrap();
-        visual.device = Some(Arc::clone(device));
-        visual.upload_extra_blend_overlay();
-
-        let extent = wgpu::Extent3d { width: 4, height: 4, depth_or_array_layers: 1 };
-        let target = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("terrain blend target"), size: extent, mip_level_count: 1,
-            sample_count: 1, dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Bgra8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let depth = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("terrain blend depth"), size: extent, mip_level_count: 1,
-            sample_count: 1, dimension: wgpu::TextureDimension::D2,
-            format: TERRAIN_PIPELINES_DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT, view_formats: &[],
-        });
-        let material_extent = wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 };
-        let materials: Vec<_> = [[0, 0, 255, 255], [0, 255, 0, 255], [255, 0, 0, 255]]
-            .into_iter().map(|rgba| {
-                let texture = device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("authored terrain material"), size: material_extent,
-                    mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                    view_formats: &[],
-                });
-                queue.write_texture(texture.as_image_copy(), &rgba, wgpu::TexelCopyBufferLayout {
-                    offset: 0, bytes_per_row: Some(4), rows_per_image: Some(1),
-                }, material_extent);
-                texture
-            }).collect();
-        let views: Vec<_> = materials.iter().map(|t| t.create_view(&Default::default())).collect();
-        let sampler = device.create_sampler(&Default::default());
-        let bind_materials = |overlay: bool| {
-            let mut entries: Vec<_> = (0..MAX_TEXTURES_PER_CHUNK).map(|slot| wgpu::BindGroupEntry {
-                binding: slot as u32,
-                resource: wgpu::BindingResource::TextureView(&views[if overlay { 2 } else { slot.min(1) }]),
-            }).collect();
-            entries.push(wgpu::BindGroupEntry { binding: MAX_TEXTURES_PER_CHUNK as u32,
-                resource: wgpu::BindingResource::Sampler(&sampler) });
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("terrain blend materials"),
-                layout: visual.terrain_texture_bind_group_layout.as_ref().unwrap(), entries: &entries,
-            })
-        };
-        let base_materials = bind_materials(false);
-        let overlay_materials = bind_materials(true);
-        visual.extra_blend_batches = vec![GpuTerrainBatch {
-            indices: 0..visual.extra_blend_index_count,
-            single_top: false,
-            bind_group: overlay_materials,
-        }];
-        let transform = Mat4::from_cols_array_2d(&[
-            [2.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0],
-            [0.0, 2.0, 0.0, 0.0], [-1.0, -1.0, 0.5, 1.0],
-        ]);
-        let uniforms = TerrainUniforms {
-            pulses: Default::default(), wakes: Default::default(), coastal_rocks: Default::default(), wash: Default::default(), sink_rings: Default::default(),
-            water_bursts: Default::default(),
-            foliage_wind: Default::default(),
-            view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
-            projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0; 4],
-            time: 0.0, grid_center_step: [0.0; 3], grid_footprint: [0.0; 4], grid_tiles: [0; 16], grid_row: [0.; 4], fog_color: [0.0; 4], fog_range: [0.0; 4],
-        };
-        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("terrain blend camera"), contents: bytemuck::bytes_of(&uniforms),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        visual.terrain_camera_bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("terrain blend camera binding"),
-            layout: visual.terrain_camera_bind_group_layout.as_ref().unwrap(),
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
-        }));
-        let vertex = |x: f32, z: f32| TerrainVertex::from_components(
-            Vec3::new(x, 0.0, z), Vec3::Y, (x, z), [0, 1, 0, 0],
-            [1.0 - x, x, 0.0, 0.0], [1.0; 4],
-        );
-        let vertices = [vertex(0.0, 0.0), vertex(1.0, 0.0), vertex(1.0, 1.0),
-            vertex(0.0, 0.0), vertex(1.0, 1.0), vertex(0.0, 1.0)];
-        let base = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("authored two-material base"), contents: bytemuck::cast_slice(&vertices),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("terrain blend pixels"), size: 256 * 4,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let target_view = target.create_view(&Default::default());
-        let depth_view = depth.create_view(&Default::default());
-        let mut encoder = device.create_command_encoder(&Default::default());
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("real terrain blend pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &target_view, resolve_target: None, depth_slice: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &depth_view, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
-                    stencil_ops: None,
-                }), timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
-            });
-            pass.set_pipeline(&visual.terrain_pipeline.as_ref().unwrap().wake);
-            pass.set_bind_group(0, visual.terrain_camera_bind_group.as_ref().unwrap(), &[]);
-            pass.set_bind_group(1, &base_materials, &[]);
-            pass.set_bind_group(2, visual.ground_memory_binding().unwrap(), &[]);
-            pass.set_vertex_buffer(0, base.slice(..));
-            pass.draw(0..6, 0..1);
-            visual.record_extra_blend_pass(&mut pass);
-        }
-        encoder.copy_texture_to_buffer(target.as_image_copy(), wgpu::TexelCopyBufferInfo {
-            buffer: &readback, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(256), rows_per_image: Some(4) },
-        }, extent);
-        queue.submit([encoder.finish()]);
-        let (done, completed) = std::sync::mpsc::channel();
-        readback.slice(..).map_async(wgpu::MapMode::Read, move |result| { done.send(result).unwrap(); });
-        device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(std::time::Duration::from_secs(20)) }).unwrap();
-        completed.recv_timeout(std::time::Duration::from_secs(1)).unwrap().unwrap();
-        let mapped = readback.slice(..).get_mapped_range().unwrap();
-        let pixel = mapped[256 + 2 * 4..256 + 2 * 4 + 4].try_into().unwrap();
-        drop(mapped);
-        readback.unmap();
-        pixel
-    }
-    let off = render(&device, &queue, 0);
-    let on = render(&device, &queue, 1);
-    let debug = render(&device, &queue, 2);
-    // BGRA: the base is a blue/green mix; only the overlay contributes red.
-    assert_eq!(off[2], 0, "disabled world must retain the two-material base: {off:?}");
-    assert!(off[0] > 20 && off[1] > 20, "base materials must both render: {off:?}");
-    assert!(on[2] > 80, "enabled world must render the red third material: {on:?}");
-    assert_eq!(on, debug, "nonzero debug mode must keep the extra pass");
-}
-
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 #[ignore = "requires a native wgpu device for offscreen readback"]
@@ -662,223 +483,6 @@ fn shoreline_uses_authored_water_areas_and_leaves_dry_ground_unchanged() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn live_terrain_classes_blend_across_chunk_seam() {
-    use crate::terrain::textures::BlendTileInfo;
-    crate::test_support::ensure_ambient_host();
-    let instance = wgpu::Instance::default();
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::LowPower, compatible_surface: None,
-        force_fallback_adapter: false, apply_limit_buckets: false,
-    })).expect("live terrain pixel test requires a GPU adapter");
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        label: Some("live terrain pixel test"), required_features: wgpu::Features::empty(),
-        required_limits: wgpu::Limits::default(), ..Default::default()
-    })).expect("live terrain pixel test requires a GPU device");
-    let classes: Vec<_> = [("LiveBlue", [0, 0, 255]), ("LiveGreen", [0, 255, 0]), ("LiveRed", [255, 0, 0])]
-        .into_iter().enumerate().map(|(i, (name, color))| (TerrainSourceTileClass {
-            first_tile: i as i32, num_tiles: 1, width: 1, name: name.to_string(),
-        }, color)).collect();
-    let mut map = HeightMap::new(35, 4, 0.0, 1.0);
-    // The two seam-adjacent cells have the same authored blue/red blend;
-    // the next cell selects green without blending.
-    let mut blend = BlendTileInfo::new();
-    blend.blend_ndx = 8;
-    blend.horiz = 1;
-    map.blended_tiles = vec![BlendTileInfo::new(), blend];
-    for x in [31, 32] {
-        map.blend_tile_ndxes[35 + x] = 1;
-    }
-    map.tile_ndxes[35 + 33] = 4;
-    let device = Arc::new(device);
-    let queue = Arc::new(queue);
-    let mut visual = live_terrain_visual(&device, &queue, &classes, map, 1.0);
-    let pixels = render_live_terrain_visual(&device, &queue, &mut visual);
-    let pixel = |x: usize, y: usize| &pixels[y * 256 + x * 4..y * 256 + x * 4 + 4];
-    let blue = pixel(4, 4);
-    let left = pixel(12, 4);
-    let right = pixel(20, 4);
-    let green = pixel(28, 4);
-    assert!(blue[0] > 100 && blue[1] < 20 && blue[2] < 20, "blue class: {blue:?}");
-    assert!(green[1] > 100 && green[0] < 20 && green[2] < 20, "green class: {green:?}");
-    for mixed in [left, right] {
-        assert!(mixed[0] > 35 && mixed[2] > 35 && mixed[1] < 20, "blue/red blend: {mixed:?}");
-    }
-    for channel in 0..3 {
-        assert!(left[channel].abs_diff(right[channel]) <= 8, "chunk seam: {left:?} vs {right:?}");
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[test]
-fn live_terrain_more_than_sixteen_classes_preserve_both_blend_layers() {
-    use crate::terrain::textures::BlendTileInfo;
-    crate::test_support::ensure_ambient_host();
-    let instance = wgpu::Instance::default();
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::LowPower, compatible_surface: None,
-        force_fallback_adapter: false, apply_limit_buckets: false,
-    })).expect("terrain material pixel test requires a GPU adapter");
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        label: Some("terrain material pixel test"), required_features: wgpu::Features::empty(),
-        required_limits: wgpu::Limits::default(), ..Default::default()
-    })).expect("terrain material pixel test requires a GPU device");
-    let device = Arc::new(device);
-    let queue = Arc::new(queue);
-    let classes: Vec<_> = (0..18).map(|i| {
-        let color = match i {
-            0 => [255, 0, 0],
-            1 => [0, 255, 0],
-            17 => [0, 0, 255],
-            _ => [20 + (i as u8 - 2) * 14, 60, 90],
-        };
-        (TerrainSourceTileClass {
-            first_tile: i, num_tiles: 1, width: 1, name: format!("BatchClass{i:02}"),
-        }, color)
-    }).collect();
-    let mut map = HeightMap::new(22, 4, 0.0, 1.0);
-    for i in 0..18 {
-        map.tile_ndxes[22 + i] = (i * 4) as i16;
-    }
-    let mut first = BlendTileInfo::new();
-    first.blend_ndx = 17 * 4;
-    first.horiz = 1;
-    let mut third = BlendTileInfo::new();
-    third.blend_ndx = 4;
-    third.horiz = 1;
-    map.blended_tiles = vec![BlendTileInfo::new(), first, third];
-    map.blend_tile_ndxes[22 + 18] = 1;
-    map.blend_tile_ndxes[22 + 19] = 1;
-    map.extra_blend_tile_ndxes[22 + 19] = 2;
-    let mut visual = live_terrain_visual(&device, &queue, &classes, map, 1.0);
-    let transform = Mat4::from_cols_array_2d(&[
-        [0.1, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0],
-        [0.0, 2.0, 0.0, 0.0], [-1.0, -3.0, 0.5, 1.0],
-    ]);
-    visual.set_use_3way_terrain_blends(0);
-    let off = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
-    visual.set_use_3way_terrain_blends(1);
-    let on = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
-    // All eighteen classes must survive regrouping across texture banks.
-    // Repeat with the general pipeline, reusing the same resident bindings.
-    let groups = visual.terrain_material_bind_groups.len();
-    assert!(visual.chunk_meshes.values().flat_map(|mesh| &mesh.batches)
-        .filter(|batch| batch.single_top).count() >= classes.len());
-    let _single = visual.single_top_pipelines.take().unwrap();
-    let reference = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
-    assert_eq!(visual.terrain_material_bind_groups.len(), groups);
-    assert_eq!(on, reference);
-    let pixel = |pixels: &[u8], cell: usize| {
-        let x = ((cell as f32 + 0.5) * 32.0 / 20.0) as usize;
-        let start = 4 * 256 + x * 4;
-        [pixels[start + 2], pixels[start + 1], pixels[start]]
-    };
-    for (i, (_, expected)) in classes.iter().enumerate() {
-        let actual = pixel(&on, i);
-        for channel in 0..3 {
-            assert!(actual[channel].abs_diff(expected[channel]) <= 8,
-                "class {i}: expected {expected:?}, got {actual:?}");
-        }
-    }
-    let mixed = pixel(&off, 18);
-    assert!(mixed[0] > 30 && mixed[2] > 30 && mixed[1] < 20,
-        "first blend must mix red and the seventeenth class: {mixed:?}");
-    let before = pixel(&off, 19);
-    let after = pixel(&on, 19);
-    assert!(after[1] > before[1] + 30,
-        "third blend must add green: disabled {before:?}, enabled {after:?}");
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[test]
-#[ignore = "requires a native GPU adapter"]
-fn three_way_blend_keeps_flat_terrain_directional_lighting() {
-    use crate::terrain::chunk::TerrainStaticLighting;
-    use crate::terrain::textures::BlendTileInfo;
-
-    crate::test_support::ensure_ambient_host();
-    let instance = wgpu::Instance::default();
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-        .expect("three-way blend test requires a GPU adapter");
-    let (device, queue) =
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-            .expect("three-way blend test requires a GPU device");
-    let device = Arc::new(device);
-    let queue = Arc::new(queue);
-
-    let classes = [
-        ("LightingSnowA", [140, 160, 200]),
-        ("LightingSnowB", [170, 170, 200]),
-        ("LightingSnowC", [220, 180, 200]),
-    ]
-    .into_iter()
-    .enumerate()
-    .map(|(i, (name, color))| {
-        (TerrainSourceTileClass {
-            first_tile: i as i32,
-            num_tiles: 1,
-            width: 1,
-            name: name.into(),
-        }, color)
-    })
-    .collect::<Vec<_>>();
-    let mut map = HeightMap::new(35, 4, 0.0, 1.0);
-    // Authored left-long diagonal as used by the Lone Eagle extra blend at
-    // source grid (212, 126). The camera fixture draws the equivalent cell
-    // at (32, 1), on the real chunk seam.
-    let mut primary = BlendTileInfo::new();
-    primary.blend_ndx = 4;
-    primary.left_diagonal = 1;
-    primary.inverted = 1;
-    primary.long_diagonal = 1;
-    let mut extra = primary.clone();
-    extra.blend_ndx = 8;
-    map.blended_tiles = vec![BlendTileInfo::new(), primary, extra];
-    map.blend_tile_ndxes[35 + 32] = 1;
-    map.extra_blend_tile_ndxes[35 + 32] = 2;
-    let lighting = TerrainStaticLighting {
-        lights: vec![(-Vec3::Y, [0.5, 0.45, 0.4])],
-        ambient: [0.2, 0.25, 0.3],
-        scorch_diffuse: [1.0; 3],
-    };
-    let mut visual = live_terrain_visual(&device, &queue, &classes, map, 1.0);
-    visual.admit_static_lighting(lighting);
-    visual.set_use_3way_terrain_blends(0);
-    let off = render_live_terrain_visual(&device, &queue, &mut visual);
-    visual.set_use_3way_terrain_blends(1);
-    let on = render_live_terrain_visual(&device, &queue, &mut visual);
-
-    let pixel = 4 * 256 + 19 * 4;
-    assert_eq!(off[pixel], 140, "the flat base receives the overhead light");
-    assert_eq!(
-        on[pixel], off[pixel],
-        "every authored texture uses blue=200, so the blend must preserve lit blue"
-    );
-    assert!(on[pixel + 2] > off[pixel + 2] + 25, "the extra layer must draw");
-
-    use crate::fx_list::{DisplayLightPulse, DisplayLightScene};
-    let overlay = visual.extra_blend_draw_mesh.vertices.as_ptr();
-    let mut scene = DisplayLightScene::default();
-    assert!(scene.create_pulse(DisplayLightPulse {
-        pos: [32.0, 1.5, 3.0],
-        color: [0.4, 0.0, 0.0],
-        inner_radius: 20.0,
-        outer_radius: 30.0,
-        increase_frames: 0,
-        decay_frames: 0,
-    }));
-    visual.admit_dynamic_lights(scene.lights());
-    let pulsing = render_live_terrain_visual(&device, &queue, &mut visual);
-    assert_ne!(pulsing, on);
-    assert_eq!(visual.extra_blend_draw_mesh.vertices.as_ptr(), overlay);
-
-    visual.admit_dynamic_lights(&[]);
-    let restored = render_live_terrain_visual(&device, &queue, &mut visual);
-    assert_eq!(restored, on);
-    assert_eq!(visual.extra_blend_draw_mesh.vertices.as_ptr(), overlay);
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[test]
 #[ignore = "requires a native GPU adapter"]
 fn lone_eagle_road_miter_fills_exterior_gap_pixels() {
     use game_engine::common::ini::ini_road::TerrainRoadCollection;
@@ -1016,6 +620,8 @@ fn lone_eagle_tight_road_curve_draws_the_authored_atlas_row() {
     visual
         .update_native(
             TerrainVisualMotion {
+                sky: Default::default(),
+                bolt: [0.; 4],
                 frame: 0,
                 paused: false,
                 gravity: 0.0,
@@ -1107,6 +713,8 @@ fn tight_road_curve_preserves_max_cell_height_over_a_slope() {
         visual
             .update_native(
                 TerrainVisualMotion {
+                    sky: Default::default(),
+                    bolt: [0.; 4],
                     frame,
                     paused: false,
                     gravity: 0.0,
@@ -1568,6 +1176,8 @@ fn consecutive_road_textures_batch_with_identical_lit_and_shrouded_pixels() {
             visual
                 .update_native(
                     TerrainVisualMotion {
+                        sky: Default::default(),
+                        bolt: [0.; 4],
                         frame,
                         paused: false,
                         gravity: 0.0,
@@ -1853,6 +1463,8 @@ fn projected_unit_shadow_uses_source_v_axis_and_offsets_in_native_pixels() {
     visual
         .update_native(
             TerrainVisualMotion {
+                sky: Default::default(),
+                bolt: [0.; 4],
                 frame: 0,
                 paused: false,
                 gravity: 0.0,
@@ -1962,6 +1574,8 @@ fn projected_shadow_conforms_to_native_diagonal_blend_receiver() {
     visual
         .update_native(
             TerrainVisualMotion {
+                sky: Default::default(),
+                bolt: [0.; 4],
                 frame: 0,
                 paused: false,
                 gravity: 0.0,
@@ -2192,6 +1806,8 @@ fn projected_unit_shadow_multiplies_source_color_on_native_terrain() {
     );
     assert_eq!(casters, HashSet::from([42]));
     let motion = TerrainVisualMotion {
+        sky: Default::default(),
+        bolt: [0.; 4],
         frame: 0,
         paused: false,
         gravity: 0.0,
@@ -3220,6 +2836,8 @@ fn native_tree_decal_first_dirty_build_defers_draw_and_uses_world_aligned_uv() {
     visual.observe_native_tree_view(&Mat4::IDENTITY, &Mat4::IDENTITY);
     visual.tree_buffer.cull_trees(Vec3::Z, |_| true);
     let motion = TerrainVisualMotion {
+        sky: Default::default(),
+        bolt: [0.; 4],
         paused: true,
         frame: 1,
         gravity: 0.,

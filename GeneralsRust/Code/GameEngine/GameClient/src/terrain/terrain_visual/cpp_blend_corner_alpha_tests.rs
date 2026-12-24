@@ -63,50 +63,6 @@ fn legacy_cliff_one_low_corner_is_shifted_back_inside_class() {
 }
 
 #[test]
-fn extra_blend_cliff_uses_matching_class_for_its_triangle_split() {
-    crate::test_support::ensure_ambient_host();
-    let mut hm = HeightMap::new(3, 3, 255.0, 1.0);
-    hm.adjust_cliff_textures = true;
-    hm.set_raw_height(1, 1, 100);
-    hm.cliff_info.push(crate::terrain::TCliffInfo {
-        tile_index: 0,
-        flip: true,
-        ..Default::default()
-    });
-    hm.cliff_info_ndxes[0] = 1;
-    let mut blend = crate::terrain::textures::BlendTileInfo::new();
-    blend.blend_ndx = 4; // different tile in the same authored cliff class
-    blend.horiz = 1;
-    hm.blended_tiles = vec![crate::terrain::textures::BlendTileInfo::new(), blend];
-    hm.extra_blend_tile_ndxes[0] = 1;
-    let mut visual = TerrainVisualImpl::new();
-    visual.load_heightmap_from_data(hm, None, None).unwrap();
-    visual.source_tile_classes = vec![TerrainSourceTileClass {
-        first_tile: 0,
-        num_tiles: 4,
-        width: 2,
-        name: "Cliff".into(),
-    }];
-    let mesh = visual.build_extra_blend_draw_mesh();
-    let positions: Vec<_> = mesh
-        .vertices
-        .iter()
-        .map(|v| [v.position[0], v.position[2]])
-        .collect();
-    assert_eq!(
-        positions,
-        vec![
-            [1.0, 0.0],
-            [0.0, 1.0],
-            [0.0, 0.0],
-            [1.0, 0.0],
-            [1.0, 1.0],
-            [0.0, 1.0],
-        ]
-    );
-}
-
-#[test]
 fn authored_cliff_uv_uses_class_coordinates_for_base_and_blend_tiles() {
     crate::test_support::ensure_ambient_host();
     let mut hm = HeightMap::new(2, 2, 10.0, 1.0);

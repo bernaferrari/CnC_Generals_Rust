@@ -300,12 +300,13 @@ impl TerrainVisualImpl {
             tree_sway_uniform_buffer: None,
             tree_sway_bind_group: None,
             terrain_camera_bind_group_layout: None,
-            terrain_texture_bind_group_layout: None,
             terrain_camera_bind_group: None,
             terrain_sampler: None,
             terrain_sampler_mode: None,
-            terrain_material_bind_groups: HashMap::new(),
-            active_chunk_texture_ids: None,
+            sky: Default::default(),
+            bolt: [0.; 4],
+            quilt: None,
+            quilt_stale: true,
             terrain_metrics_enabled: std::env::var_os("GENERALS_TERRAIN_METRICS").is_some(),
             terrain_metrics_frame: 0,
             sun_direction: Vec3::new(0.0, -1.0, 0.0),
@@ -343,16 +344,6 @@ impl TerrainVisualImpl {
             source_class_texture_ids: Vec::new(),
             source_class_texture_revision: None,
             stable_texture_ids_cache: None,
-            extra_blend_gpu_upload: ExtraBlendGpuUpload::default(),
-            extra_blend_draw_mesh: ExtraBlendDrawMesh::default(),
-            extra_blend_vertex_buffer: None,
-            extra_blend_index_buffer: None,
-            extra_blend_index_count: 0,
-            extra_blend_batches: Vec::new(),
-            extra_blend_upload_key: None,
-            extra_blend_vertex_count: 0,
-            extra_blend_pipeline: None,
-            extra_blend_draw_count: AtomicU32::new(0),
             overlay: OverlayGpuState::default(),
             shoreline_meshes: Vec::new(),
             water_grid_mesh: None,
@@ -396,7 +387,7 @@ impl TerrainVisualImpl {
     pub fn apply_texture_lod_reduction(&mut self, _reduction: i32) {
         self.terrain_sampler = None;
         self.terrain_sampler_mode = None;
-        self.terrain_material_bind_groups.clear();
+        self.quilt_stale = true;
         self.chunk_meshes.clear();
     }
 
@@ -1191,11 +1182,10 @@ impl TerrainVisualImpl {
         }
         self.source_class_texture_revision = None;
         self.stable_texture_ids_cache = None;
-        self.extra_blend_upload_key = None;
         // A new class mapping can change which cliff controls a cell's
         // diagonal even when all height samples and caster poses are unchanged.
         self.chunk_meshes.clear();
-        self.terrain_material_bind_groups.clear();
+        self.quilt_stale = true;
         self.scorches.scorches_in_buffer = 0;
         self.scorch_meshes.clear();
         self.invalidate_projected_unit_shadow_meshes();

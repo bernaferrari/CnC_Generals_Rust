@@ -72,6 +72,8 @@ fn meadow_follows_map_wind_and_respects_reduced_motion() {
     let mut visual = live_terrain_visual(&device, &queue, &classes, HeightMap::new(8, 8, 0.0, 10.0), 1.0);
     let mut render = |axis, reduced| {
         let motion = TerrainVisualMotion {
+            sky: Default::default(),
+            bolt: [0.; 4],
             frame: 0, gravity: -1., paused: false,
             breeze: crate::terrain::BreezeInfo {
                 direction_vec: axis, intensity: 0.1, ..Default::default()

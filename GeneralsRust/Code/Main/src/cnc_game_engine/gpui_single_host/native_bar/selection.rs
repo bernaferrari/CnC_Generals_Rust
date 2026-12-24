@@ -394,46 +394,28 @@ pub(super) fn render_single_unit(
         0.
     };
     if side.is_none() {
-        // Bottom dock, Red Alert 3 style: a readout socket on
-        // the left, a framed portrait on the right with a
-        // segmented LED health bar under it. The tab above the
-        // card carries the name.
+        // Bottom dock: health and what the unit is doing on the left,
+        // its portrait on the right over a health bar. The header of
+        // the card carries the name.
         let inner_w = detail_width - 2. * bezel - 12.;
         let info_w = (inner_w * 0.28).clamp(52., 76.).round();
         let tone = health_tone(ratio);
-        const SEGMENTS: usize = 18;
-        let bar = div()
-            .flex_none()
-            .h(px(9.))
-            .w_full()
-            .flex()
-            .gap(px(1.))
-            .p(px(1.))
-            .bg(rgba(0x03080bff))
-            .border_1()
-            .border_color(rgba(0x000000ff))
-            .children((0..SEGMENTS).map(|i| {
-                let lit = (i as f32 + 0.5) / SEGMENTS as f32 <= ratio;
-                div()
-                    .flex_1()
-                    .h_full()
-                    .bg(rgba(if lit { tone } else { 0x10231aff }))
-            }));
+        let bar = meter(ratio, tone).flex_none().h(px(5.)).rounded(px(3.));
         let picture = div()
             .relative()
             .flex_1()
             .min_h_0()
             .w_full()
             .overflow_hidden()
-            .border_1()
-            .border_color(rgba(0x5f8fa8ff))
-            .bg(rgba(0x02070bff))
+            .rounded(px(8.))
+            .bg(rgba(0x00000050))
             .when_some(image, |d, art| {
                 d.child(
                     img(art)
                         .absolute()
                         .inset_0()
                         .size_full()
+                        .rounded(px(8.))
                         .object_fit(ObjectFit::Cover),
                 )
             });
@@ -447,13 +429,6 @@ pub(super) fn render_single_unit(
             .justify_center()
             .gap(px(3.))
             .px(px(3.))
-            .border_1()
-            .border_color(rgba(0x000000e0))
-            .bg(gpui::linear_gradient(
-                180.,
-                gpui::linear_color_stop(rgba(0x10262fff), 0.),
-                gpui::linear_color_stop(rgba(0x050e14ff), 1.),
-            ))
             .when(max_hp > 0., |d| {
                 d.child(
                     div()
@@ -488,7 +463,6 @@ pub(super) fn render_single_unit(
             .flex_row()
             .justify_start()
             .gap(px(6.))
-            .bg(rgba(0x03090dff))
             .child(socket)
             .child(
                 div()

@@ -218,6 +218,8 @@ fn receiving_visual(grid_height: f32) -> TerrainVisualImpl {
 fn flush_native(world: &GameLogic, visual: &mut TerrainVisualImpl) {
     world.with_own_services(|| {
         let motion = TerrainVisualMotion {
+            sky: Default::default(),
+            bolt: [0.; 4],
             paused: true,
             frame: 90,
             breeze: BreezeInfo::default(),

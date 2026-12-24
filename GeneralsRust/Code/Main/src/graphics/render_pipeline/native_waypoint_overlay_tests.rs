@@ -167,6 +167,8 @@ fn native_waypoint_ribbon_is_textured_always_depth_and_precedes_terrain_bibs() {
         terrain
             .update_native(
                 TerrainVisualMotion {
+                    sky: Default::default(),
+                    bolt: [0.; 4],
                     paused: false,
                     frame: 31,
                     breeze: BreezeInfo::default(),

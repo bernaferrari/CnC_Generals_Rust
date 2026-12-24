@@ -535,7 +535,7 @@ impl GameLogic {
                 break;
             }
         }
-        let rain = self.weather_state().rain_intensity();
+        let rain = self.sky().rain;
         let ground = &self.landscape.ground;
         for o in self.objects.registered_values() {
             let hulk = o.is_kind_of(KindOf::Hulk) && !o.status.no_collisions && !o.status.destroyed;

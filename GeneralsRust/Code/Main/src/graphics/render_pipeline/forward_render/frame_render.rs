@@ -572,6 +572,13 @@ impl ForwardPass {
                 time,
                 floor,
                 night: terrain.night_surface_detail(),
+                cover: terrain.sky.cover,
+                rain: terrain.sky.rain,
+                snow: terrain.sky.snow,
+                dust: terrain.sky.dust,
+                flash: terrain.bolt[3],
+                daylight: terrain.sky.daylight(),
+                bolt: terrain.bolt,
             });
             self.renderer.request_scene_effects(
                 self.scene_effects, *projection_matrix, *view_matrix, [min.x, min.y, max.x, max.y],

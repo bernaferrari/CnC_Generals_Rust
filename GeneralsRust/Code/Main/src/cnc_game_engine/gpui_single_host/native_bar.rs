@@ -197,7 +197,11 @@ impl GeneralsGpuiHostView {
         }
         let economy_open = self.economy.open;
         let dock =
-            super::native_dock::Dock::new(width, height).with_card(!frame.selected.is_empty());
+            super::native_dock::Dock::new(width, height).showing(
+                !frame.selected.is_empty(),
+                !replay && super::native_commands::has_orders(engine),
+                frame.local_groups.iter().any(|ids| !ids.is_empty()),
+            );
         let layout = BarLayout {
             width,
             height,
@@ -239,7 +243,7 @@ impl GeneralsGpuiHostView {
             .w(px(detail_width - 2. * bezel))
             .h(px(height - 2. * bezel))
             .when(side.is_none(), |d| {
-                d.rounded(px(3.)).border_1().border_color(rgba(0x000000c0))
+                d.rounded(px(6.))
             })
             .when(side.is_some(), |d| {
                 d.right_0()
@@ -248,7 +252,7 @@ impl GeneralsGpuiHostView {
                     .border_1()
                     .bg(steel(console.recess, console.panel))
             })
-            .border_color(rgba(console.rim))
+            .when(side.is_some(), |d| d.border_color(rgba(console.rim)))
             .p(px(padding))
             .flex()
             .flex_col()

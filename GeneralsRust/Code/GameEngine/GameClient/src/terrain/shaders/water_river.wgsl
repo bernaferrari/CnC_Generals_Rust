@@ -128,48 +128,16 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
         if (river.is_trapezoid > 0.5) {
             var surface = wind_sea(in.world_position.xz, time, swell, flow);
             surface.slope += 0.6 * churn * rings;
-            let water = sea_albedo(river_texture, river_sampler, in.tex_coords, in.world_position.xz, swell);
-            // Shade the bed column the wave-bent view ray actually reaches.
-            // With the bed bound, look it up; otherwise bend the column.
+            // With the bed bound, look up where the bent view ray lands.
             var bent = water_refracted_depth(depth, in.world_position, surface.slope);
             if (river.bed.x > 0. && river.shore.x > 0.) {
                 let offset = water_refraction_offset(surface.slope, depth);
                 bent = water_column(in.world_position + vec3f(offset.x, 0., offset.y)).z;
                 if (col.w > 0.) { bent = max(0., bent - col.w); }
             }
-            let lit = light_wind_sea(in.color * water.rgb, in.color,
-                camera.position.xyz - in.world_position, surface, bent, (flags & 16) != 0);
-            var tinted = water_depth_colour(lit, in.color, bent, (flags & 16) != 0);
-            tinted += in.color * vec3f(0.80, 0.97, 0.90)
-                * (0.17 * water_caustics(in.world_position.xz, time, bent, surface.slope) * select(1., 0.2, (flags & 16) != 0));
-            var rgb = surface_response(tinted, in.world_position, surface.detail, depth);
-            var opacity = water_depth_clarity(sea_opacity(coverage, water.a, depth), depth);
-            // A steep bank turns the incoming crest into short, broken wash.
-            // Depth / rise approximates horizontal distance to the waterline.
-            let rise = length(bank);
-            let steep = smoothstep(0.24, 0.85, rise);
-            let distance = depth / max(rise, 0.24);
-            let run = 3.5 + 1.6 * surface.crest + 1.3 * surface.detail;
-            let shoal = steep * (1. - smoothstep(0., max(1., run + 3.), distance));
-            let facing = dot(bank, surface.slope) / max(rise, 0.24);
-            let froth = smoothstep(-0.28, 0.75, surface.crest + surface.detail + facing);
-            let wash = shoal * (0.13 + 0.68 * froth) * smoothstep(0., 0.9, depth);
-            let foam = in.color * vec3f(0.78, 0.92, 0.93) * select(1., 0.28, (flags & 16) != 0);
-            rgb = mix(rgb, foam, wash);
-            opacity += (1. - opacity) * wash * saturate(water.a);
-            // Gentle beaches get the soft surf band the steep banks break into.
-            let shore = (1. - steep) * water_shore_foam(in.world_position.xz, time, depth, swell,
-                saturate(churn + 0.6 * flow.z), surface.detail);
-            rgb = mix(rgb, foam, 0.7 * shore);
-            opacity += (1. - opacity) * 0.5 * shore * saturate(water.a);
-            // Blasts, downwash and hulls remembered in the shared ground
-            // memory leave a broken foam patch after the initial ring passes.
-            let churned = smoothstep(0.15, 0.8, churn) * (0.55 + 0.45 * surface.detail);
-            let blast_foam = in.color * vec3f(0.86, 0.94, 0.96)
-                * select(1., 0.28, (flags & 16) != 0);
-            rgb = mix(rgb, blast_foam, 0.42 * churned);
-            opacity += (1. - opacity) * 0.22 * churned * saturate(water.a);
-            return vec4f(flash_water(rgb, col), opacity * col.z);
+            let water = living_water(WaterPoint(in.world_position, in.color, depth, bent, bank,
+                saturate(churn + 0.6 * flow.z), time), surface);
+            return vec4f(flash_water(water.rgb, col), water.a * col.z);
         }
         uv += swell.xy;
         weight = swell.z;

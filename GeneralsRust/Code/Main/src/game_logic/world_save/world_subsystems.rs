@@ -20,6 +20,26 @@ impl GameLogic {
         &self.weather_state
     }
 
+    /// The sky above this world right now: the forecast for its seed and
+    /// land, unless a map or script asked for something else.
+    pub fn sky(&self) -> generals_sim::sky::Sky {
+        self.sky_at(self.frame)
+    }
+
+    pub(in crate::game_logic) fn sky_at(&self, frame: u32) -> generals_sim::sky::Sky {
+        use generals_sim::sky::{Land, Sky};
+        if !self.motion_rules.enhanced() { return Sky::default(); }
+        let seed = self.logic_base_seed;
+        let sky = match &self.ground_surface {
+            Some(ground) if !self.isInShellGame() => {
+                Sky::at(frame, seed, Land { aridity: ground.aridity, snowy: self.weather_state.is_snowy() })
+            }
+            _ => Sky::default(),
+        };
+        let asked = &self.weather_state;
+        sky.authored(&asked.current_weather, asked.intensity)
+    }
+
     /// Scripted/authored weather write. Normalization (trim/empty fallback,
     /// intensity clamp, timer floors) is owned by `generals_sim::weather`.
     pub fn set_weather_state(

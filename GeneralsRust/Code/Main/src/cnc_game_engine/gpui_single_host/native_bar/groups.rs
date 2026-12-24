@@ -253,8 +253,8 @@ pub(super) fn render_control_groups(
             .occlude()
             .flex();
         if bottom {
-            // A glass key cut into the tab, styled like the slots:
-            // gold when the group is the selection, cyan on hover.
+            // A quiet key in the header, gold when the group is the
+            // selection.
             cell = cell
                 .relative()
                 .flex_none()
@@ -264,18 +264,9 @@ pub(super) fn render_control_groups(
                 .items_center()
                 .justify_center()
                 .gap(px(4.))
-                .rounded(px(2.))
-                .border_1()
-                .border_color(rgba(if selected { 0xffcf4aff } else { 0x000000e0 }))
-                .bg(gpui::linear_gradient(
-                    180.,
-                    gpui::linear_color_stop(
-                        rgba(if selected { 0x3b2f0cff } else { 0x10262fff }),
-                        0.,
-                    ),
-                    gpui::linear_color_stop(rgba(0x050e14ff), 1.),
-                ))
-                .hover(|d| d.border_color(rgba(0x8fe3ffff)))
+                .rounded(px(7.))
+                .bg(rgba(if selected { 0xffcf4a40 } else { 0xffffff0d }))
+                .hover(|d| d.bg(rgba(0xffffff26)))
                 .child(number.text_size(px(13.)))
                 .child(
                     div()
@@ -389,15 +380,9 @@ pub(super) fn render_control_groups(
             if bottom {
                 base.h_full()
                     .px(px(8.))
-                    .rounded(px(2.))
-                    .border_1()
-                    .border_color(rgba(0x000000e0))
-                    .bg(gpui::linear_gradient(
-                        180.,
-                        gpui::linear_color_stop(rgba(0x10262fff), 0.),
-                        gpui::linear_color_stop(rgba(0x050e14ff), 1.),
-                    ))
-                    .hover(|d| d.border_color(rgba(0x8fe3ffff)))
+                    .rounded(px(7.))
+                    .bg(rgba(0xffffff0d))
+                    .hover(|d| d.bg(rgba(0xffffff26)))
                     .text_size(px(11.))
                     .text_color(rgba(0x9fdcf0ff))
             } else {

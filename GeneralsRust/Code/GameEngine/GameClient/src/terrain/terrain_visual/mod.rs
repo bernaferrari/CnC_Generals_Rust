@@ -81,6 +81,7 @@ pub use airflow::{SurfaceAirflow, SurfaceDeposits};
 use airflow::{SurfaceHistory, WashSamples};
 include!("impl_gpu.rs");
 include!("impl_pipelines.rs");
+include!("quilt.rs");
 include!("impl_world.rs");
 include!("overlay_gpu.rs");
 include!("projected_shadows.rs");

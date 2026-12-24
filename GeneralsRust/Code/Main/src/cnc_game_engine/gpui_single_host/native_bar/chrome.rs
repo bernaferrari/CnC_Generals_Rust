@@ -258,7 +258,7 @@ pub(super) fn render_bar_chrome(
     // Bottom dock: icon keys stacked beside the radar, like the retail
     // Options / Idle Worker / Beacon / Communicator column.
     let utility = dock.utility();
-    let key_gap = 3.;
+    let key_gap = 4.;
     let key_h = |n: usize| ((utility[3] - key_gap * (n as f32 - 1.)) / n as f32).floor();
     let key = |id: &'static str,
                icon: &'static str,
@@ -268,8 +268,6 @@ pub(super) fn render_bar_chrome(
                action: fn(&mut CnCGameEngine)| {
         let accent = count.is_some_and(|n| n > 0);
         let tip = HudTip::new(title.into(), help.into(), "");
-        let highlighted = steel(console.reflection, console.key);
-        let pressed = steel(console.recess, console.key);
         div()
             .id(id)
             .relative()
@@ -279,30 +277,19 @@ pub(super) fn render_bar_chrome(
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(3.))
-            .border_1()
-            .border_color(rgba(if accent { 0xc8a467ff } else { console.rim }))
-            .bg(if accent {
-                steel(0x4a3719ff, 0x1a130bff)
-            } else {
-                steel(console.reflection, console.recess)
-            })
-            .shadow_sm()
+            .rounded(px(7.))
+            .bg(rgba(if accent { 0xffc24a2e } else { 0xffffff0d }))
             .cursor_pointer()
-            .text_color(rgba(if accent { 0xffdd94ff } else { console.light }))
-            .hover(move |d| {
-                d.bg(highlighted)
-                    .border_color(rgba(console.light))
-                    .text_color(rgba(0xffffffff))
-            })
-            .active(move |d| d.bg(pressed).border_color(rgba(console.panel)))
+            .text_color(rgba(if accent { 0xffdd94ff } else { 0xc9d6deff }))
+            .hover(move |d| d.bg(rgba(0xffffff26)).text_color(rgba(0xffffffff)))
+            .active(move |d| d.bg(rgba(0xffffff14)))
             .child(
                 gpui_kit::component::Icon::default()
                     .path(icon)
                     .size(px((utility[2] * 0.5).clamp(13., 20.).round())),
             )
             .children(count.filter(|&n| n > 0).map(|value| {
-                // The count is engraved in the key's corner, inside its
+                // The count is written in the key's corner, inside its
                 // edge, rather than a tag hanging off it.
                 div()
                     .absolute()
@@ -469,39 +456,33 @@ pub(super) fn render_bar_chrome(
                     ""
                 },
             );
-            // A full-height column of green cells beside the radar,
-            // filled from the bottom: lit = drawn, dim = spare
-            // capacity, red = demand beyond supply.
+            // One quiet column beside the radar, filled from the bottom:
+            // bright = drawn, soft = spare capacity, red = demand beyond
+            // supply.
             let [gx, gy, gw, gh] = dock.power();
-            let pad = 3.;
+            let pad = 1.;
             let bolt = (gw - 2.).min(12.);
-            let cells = (((gh - 2. * pad - bolt - 4.) / 5.).floor() as usize).max(4);
-            let scale = used.max(supplied).max(1) as f32;
-            let lit = ((used as f32 / scale) * cells as f32).ceil() as usize;
-            let cap = ((supplied as f32 / scale) * cells as f32).round() as usize;
+            let most = used.max(supplied).max(1) as f32;
+            let fill = |part: i32, tint: u32| {
+                div()
+                    .absolute()
+                    .bottom_0()
+                    .left_0()
+                    .w_full()
+                    .h(relative((part as f32 / most).clamp(0., 1.)))
+                    .rounded(px(3.))
+                    .bg(rgba(tint))
+            };
             let column = div()
-                .flex()
-                .flex_col_reverse()
-                .gap(px(2.))
-                .children((0..cells).map(|i| {
-                    let on = i < lit.min(cap);
-                    let over = i >= cap && i < lit;
-                    let spare = !on && !over && i < cap;
-                    div()
-                        .w_full()
-                        .h(px(3.))
-                        .rounded(px(1.))
-                        .bg(rgba(if over {
-                            0xff4a33ff
-                        } else if on {
-                            0x5cf06aff
-                        } else if spare {
-                            0x2c7a3aff
-                        } else {
-                            0x173322ff
-                        }))
-                        .when(on || over, |d| d.shadow_sm())
-                }));
+                .relative()
+                .flex_1()
+                .w(px(6.))
+                .overflow_hidden()
+                .rounded(px(3.))
+                .bg(rgba(0xffffff14))
+                .child(fill(used, 0xff5a45ff))
+                .child(fill(supplied, 0x2f6b52ff))
+                .child(fill(used.min(supplied), color));
             energy_column = Some(
                 div()
                     .id("hud-energy")
@@ -514,7 +495,8 @@ pub(super) fn render_bar_chrome(
                     .flex_col()
                     .justify_between()
                     .items_center()
-                    .child(column.w_full())
+                    .gap(px(4.))
+                    .child(column)
                     .child(
                         gpui_kit::component::Icon::default()
                             .path("icons/zap.svg")
@@ -591,7 +573,7 @@ pub(super) fn render_bar_chrome(
             .px_3()
             .gap_2()
             .when(side.is_none(), |d| {
-                // Fills the readout slot baked into the command tab.
+                // Fills the money slot of the header.
                 d.size_full()
                     .min_w_0()
                     .when(economy_open, |d| d.bg(rgba(0x3fb9d628)))
@@ -844,7 +826,7 @@ pub(super) fn render_bar_chrome(
             .top(px(RAIL_H + ry + 3.))
             .w(px(rw - 6.))
             .h(px(rh - 6.))
-            .rounded(px(2.))
+            .rounded_full()
             .when(ready, |d| {
                 d.border_1()
                     .border_color(rgba(0xffd36cff))

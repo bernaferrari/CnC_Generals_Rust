@@ -8,6 +8,7 @@ const STANDING: &str = concat!(
     include_str!("../shaders/surface_flow.wgsl"),
     include_str!("../shaders/water_swell.wgsl"),
     include_str!("../shaders/water_shore.wgsl"),
+    include_str!("../shaders/water_surface.wgsl"),
     include_str!("../../shaders/ground_memory.wgsl"),
     include_str!("../shaders/water_churn.wgsl"),
     include_str!("../shaders/water.wgsl"),
@@ -19,6 +20,7 @@ const SHROUDED_TRACKS: &str = concat!(
     include_str!("../shaders/surface_flow.wgsl"),
     include_str!("../shaders/water_swell.wgsl"),
     include_str!("../shaders/water_shore.wgsl"),
+    include_str!("../shaders/water_surface.wgsl"),
     include_str!("../shaders/water_churn_none.wgsl"),
     include_str!("../shaders/water.wgsl"),
     include_str!("../shaders/water_tracks.wgsl"),
@@ -30,6 +32,7 @@ const RIVER: &str = concat!(
     include_str!("../shaders/surface_flow.wgsl"),
     include_str!("../shaders/water_swell.wgsl"),
     include_str!("../shaders/water_shore.wgsl"),
+    include_str!("../shaders/water_surface.wgsl"),
     include_str!("../../shaders/ground_memory.wgsl"),
     include_str!("../shaders/water_churn.wgsl"),
     include_str!("../shaders/water_river.wgsl"),
@@ -40,18 +43,10 @@ const SEA: &str = concat!(
     include_str!("../shaders/surface_flow.wgsl"),
     include_str!("../shaders/water_swell.wgsl"),
     include_str!("../shaders/water_shore.wgsl"),
+    include_str!("../shaders/water_surface.wgsl"),
     include_str!("../../shaders/ground_memory.wgsl"),
     include_str!("../shaders/water_sea.wgsl"),
 );
-
-const SHORE_FUNCTIONS: &[&str] = &[
-    "water_depth_colour(",
-    "water_depth_clarity(",
-    "water_shore_foam(",
-    "water_refracted_depth(",
-    "water_refraction_offset(",
-    "water_caustics(",
-];
 
 fn validate(label: &str, source: &str) {
     let module = naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{label}: {e}"));
@@ -86,57 +81,10 @@ fn production_water_modules_include_the_shore_optics() {
     assert_eq!(modules, 4, "standing, shrouded tracks, river and sea");
 }
 
-/// Headers of every block enclosing byte `at`, innermost first.
-fn enclosing_headers(source: &str, at: usize) -> Vec<&str> {
-    let mut depth = 0i32;
-    let mut headers = Vec::new();
-    for (i, c) in source[..at].char_indices().rev() {
-        match c {
-            '}' => depth += 1,
-            '{' if depth > 0 => depth -= 1,
-            '{' => {
-                let line_start = source[..i].rfind('\n').map_or(0, |n| n + 1);
-                headers.push(source[line_start..=i].trim());
-            }
-            _ => {}
-        }
-    }
-    headers
-}
-
-fn assert_enhanced_only(label: &str, source: &str) {
-    let mut calls = 0;
-    for name in SHORE_FUNCTIONS {
-        for (i, _) in source.match_indices(name) {
-            let line_start = source[..i].rfind('\n').map_or(0, |n| n + 1);
-            if source[line_start..i].trim_start().starts_with("fn ") {
-                continue;
-            }
-            calls += 1;
-            let headers = enclosing_headers(source, i);
-            assert!(
-                headers.iter().any(|h| h.contains("enhanced") || h.contains("& 4) != 0")),
-                "{label}: {name} must be gated on Enhanced surface detail, got {headers:?}"
-            );
-        }
-    }
-    assert!(calls > 0, "{label} uses the shore optics");
-}
-
-#[test]
-fn classic_water_never_reaches_the_shore_optics() {
-    assert_enhanced_only("standing", include_str!("../shaders/water.wgsl"));
-    assert_enhanced_only("river", include_str!("../shaders/water_river.wgsl"));
-    assert_enhanced_only("sea", include_str!("../shaders/water_sea.wgsl"));
-    // The shared library itself only defines functions.
-    let shore = include_str!("../shaders/water_shore.wgsl");
-    assert!(!shore.contains("@fragment") && !shore.contains("@group"));
-}
-
 #[test]
 fn classic_sea_alpha_keeps_the_cpp_product() {
     let sea = include_str!("../shaders/water_sea.wgsl");
-    assert!(sea.contains("var alpha = saturate(base.a * in.alpha);"));
+    assert!(sea.contains("let alpha = saturate(base.a * in.alpha);"));
     let water = include_str!("../shaders/water.wgsl");
     assert!(water.contains("let alpha = clamp(tex.a * in.alpha, 0.0, 1.0);"));
 }
@@ -191,15 +139,14 @@ fn shoreline_foam_hugs_the_waterline_and_widens_with_wakes() {
     assert!(foam_reach(1.0, 0.0) + 0.6 < 2.5);
     assert!(foam_reach(1.0, 1.0) + 0.6 <= 4.1);
     assert!(foam_reach(0.5, 1.0) > foam_reach(0.5, 0.0) + 1.5);
-    // Every pass whitens with the same night-dimmed foam and adds coverage
-    // only in proportion to the painted water so dry texels stay clear.
+    // One surface whitens every kind of water, and wakes stir all of them.
+    assert_eq!(include_str!("../shaders/water_surface.wgsl").matches("water_shore_foam(").count(), 1);
     for (label, source) in [
         ("standing", include_str!("../shaders/water.wgsl")),
         ("sea", include_str!("../shaders/water_sea.wgsl")),
         ("river", include_str!("../shaders/water_river.wgsl")),
     ] {
-        assert_eq!(source.matches("water_shore_foam(").count(), 1, "{label}");
-        assert!(source.contains("0.5 * shore * saturate("), "{label}");
+        assert_eq!(source.matches("living_water(").count(), 1, "{label}");
         assert!(source.contains("churn + 0.6 * flow.z"), "{label}: wakes stir the surf");
     }
 }

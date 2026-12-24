@@ -1083,6 +1083,21 @@ impl TextureManager {
         Ok(view)
     }
 
+    /// The decoded picture of a material, loading it on first use.
+    pub(crate) fn source_picture(&mut self, id: TextureId) -> Option<image::RgbaImage> {
+        let meta = self.textures.get(&id)?.clone();
+        let mut image = meta.cached_diffuse_image.clone();
+        if image.is_none() {
+            let path = meta.resolved_path.clone().or_else(|| Self::resolve_texture_path_cached(&meta.diffuse_path))?;
+            image = self.load_image_from_game_fs(path.to_str()?);
+            if let Some(texture) = self.textures.get_mut(&id) {
+                texture.resolved_path = Some(path);
+                texture.cached_diffuse_image.clone_from(&image);
+            }
+        }
+        image.map(|image| image.to_rgba8())
+    }
+
     fn create_gpu_texture(
         &mut self,
         texture_id: TextureId,

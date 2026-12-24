@@ -19,6 +19,7 @@ const TERRAIN_SHADER: &str = concat!(
     include_str!("../../shaders/contamination.wgsl"),
     include_str!("../../shaders/ground_relief.wgsl"),
     include_str!("../shaders/surface_flow.wgsl"),
+    include_str!("../../shaders/quilt.wgsl"),
     include_str!("../../shaders/terrain.wgsl"),
     include_str!("../shaders/meadow.wgsl"),
 );
@@ -50,40 +51,13 @@ impl TerrainVisualImpl {
             },
         ));
 
-        let mut texture_entries: Vec<wgpu::BindGroupLayoutEntry> = (0..MAX_TEXTURES_PER_CHUNK)
-            .map(|binding| wgpu::BindGroupLayoutEntry {
-                binding: binding as u32,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            })
-            .collect();
-
-        texture_entries.push(wgpu::BindGroupLayoutEntry {
-            binding: MAX_TEXTURES_PER_CHUNK as u32,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-            count: None,
-        });
-
-        let texture_layout = Arc::new(device.create_bind_group_layout(
-            &wgpu::BindGroupLayoutDescriptor {
-                label: Some("Terrain Texture Bind Group Layout"),
-                entries: &texture_entries,
-            },
-        ));
-
+        let quilt = GroundQuilt::new(device);
         self.terrain_camera_bind_group_layout = Some(Arc::clone(&camera_layout));
-        self.terrain_texture_bind_group_layout = Some(Arc::clone(&texture_layout));
 
         let ground_memory_layout = self.ground_memory_layout(device);
         let bind_group_layouts = [
             Some(camera_layout.as_ref()),
-            Some(texture_layout.as_ref()),
+            Some(&quilt.layout),
             Some(ground_memory_layout.as_ref()),
         ];
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -153,7 +127,7 @@ impl TerrainVisualImpl {
         self.terrain_pipeline = Some(variants(false));
         self.single_top_pipelines = Some(variants(true));
 
-        self.create_extra_blend_pipeline(device, &shader, &pipeline_layout);
+        self.quilt = Some(quilt);
 
         let depth_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -252,69 +226,6 @@ impl TerrainVisualImpl {
         ));
 
         Ok(())
-    }
-
-    /// C++ `HeightMap.cpp` draws the extra blend with depth writes disabled.
-    fn create_extra_blend_pipeline(
-        &mut self,
-        device: &wgpu::Device,
-        shader: &wgpu::ShaderModule,
-        pipeline_layout: &wgpu::PipelineLayout,
-    ) {
-        self.extra_blend_pipeline = Some(device.create_render_pipeline(
-            &wgpu::RenderPipelineDescriptor {
-                label: Some("Terrain Extra Blend Pipeline"),
-                layout: Some(pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: shader,
-                    entry_point: Some("vs_extra_blend"),
-                    buffers: &[Some(TerrainVertex::desc())],
-                    compilation_options: wgpu::PipelineCompilationOptions {
-                        constants: &[("terrain_color_floor", f64::from(super::chunk::COLOR_FLOOR))],
-                        ..Default::default()
-                    },
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: shader,
-                    entry_point: Some("fs_extra_blend"),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Bgra8Unorm,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    strip_index_format: None,
-                    front_face: wgpu::FrontFace::Ccw,
-                    cull_mode: None,
-                    polygon_mode: wgpu::PolygonMode::Fill,
-                    unclipped_depth: false,
-                    conservative: false,
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: TERRAIN_PIPELINES_DEPTH_FORMAT,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: wgpu::StencilState::default(),
-                    // Coplanar overlay over the base terrain mesh; tiny negative
-                    // bias prevents Z-fighting flashes on steep mountain slopes.
-                    bias: wgpu::DepthBiasState {
-                        constant: -1,
-                        slope_scale: -1.0,
-                        clamp: 0.0,
-                    },
-                }),
-                multisample: wgpu::MultisampleState {
-                    count: 1,
-                    mask: !0,
-                    alpha_to_coverage_enabled: false,
-                },
-                multiview_mask: None,
-                cache: None,
-            },
-        ));
     }
 
     fn create_skybox_background_pipeline(&mut self, device: &wgpu::Device) -> TerrainResult<()> {
@@ -469,6 +380,7 @@ impl TerrainVisualImpl {
                 include_str!("../shaders/surface_flow.wgsl"),
                 include_str!("../shaders/water_swell.wgsl"),
                 include_str!("../shaders/water_shore.wgsl"),
+                include_str!("../shaders/water_surface.wgsl"),
                 include_str!("../../shaders/ground_memory.wgsl"),
                 include_str!("../shaders/water_churn.wgsl"),
                 include_str!("../shaders/water.wgsl"),

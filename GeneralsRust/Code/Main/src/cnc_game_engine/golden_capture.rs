@@ -269,6 +269,15 @@ impl super::CnCGameEngine {
                     return crate::command_executor::CommandExecutor::new(world, player.unwrap_or(0))
                         .execute_move(&group, to).map(|_| ()).map_err(|error| error.to_string());
                 }
+                if strike.weapon == "bolt" {
+                    world.strike_lightning_near(world.get_frame(), glam::Vec2::from(strike.at));
+                    return Ok(());
+                }
+                // `sky:rain`, `sky:sandstorm`, `sky:dusk`.
+                if let Some(name) = strike.weapon.strip_prefix("sky:") {
+                    world.set_weather_state(name, 1., 0., 0.);
+                    return Ok(());
+                }
                 if let Some(name) = strike.weapon.strip_prefix("build:") {
                     let builder = world.get_objects().registered_values()
                         .filter(|o| o.owner_player_id == player && o.is_alive() && o.is_kind_of(crate::game_logic::KindOf::Dozer))

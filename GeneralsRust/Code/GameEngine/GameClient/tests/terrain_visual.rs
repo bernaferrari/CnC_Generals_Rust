@@ -792,6 +792,8 @@ fn water_grid_velocity_only_applies_when_enabled_and_in_bounds() {
 
 fn tree_motion() -> TerrainVisualMotion {
     TerrainVisualMotion {
+        sky: Default::default(),
+        bolt: [0.; 4],
         paused: false,
         frame: 0,
         breeze: Default::default(),

@@ -33,7 +33,6 @@ impl SubsystemInterface for TerrainVisualImpl {
         self.loaded_terrain_sources.clear();
         self.height_map = None;
         self.rebuild_extra_blend_gpu_state();
-        self.upload_extra_blend_overlay();
         self.source_tile_classes.clear();
         self.source_surfaces.clear();
         self.impact_road_segments.clear();
@@ -53,8 +52,7 @@ impl SubsystemInterface for TerrainVisualImpl {
         self.terrain_tracks.reset();
         self.chunk_meshes.clear();
         self.texture_rules.clear();
-        self.terrain_material_bind_groups.clear();
-        self.active_chunk_texture_ids = None;
+        self.quilt_stale = true;
         self.terrain_sampler = None;
         self.terrain_sampler_mode = None;
         self.water_plane = None;
@@ -606,6 +604,9 @@ pub struct TerrainVisualMotion {
     pub frame: u32,
     pub breeze: crate::terrain::BreezeInfo,
     pub gravity: f32,
+    pub sky: generals_sim::sky::Sky,
+    /// Where the latest lightning touched, and its brightness.
+    pub bolt: [f32; 4],
 }
 
 impl TerrainVisualMotion {
@@ -645,6 +646,10 @@ impl TerrainVisualImpl {
         }
 
         let update_started = crate::ClientInstant::now();
+        if let Some(motion) = motion {
+            self.sky = motion.sky;
+            self.bolt = motion.bolt;
+        }
 
         // Update seismic simulations
         self.update_seismic_simulations();
@@ -793,6 +798,8 @@ mod native_motion_owner_tests {
         let mut first = water_owner();
         let mut second = water_owner();
         let motion = |gravity| TerrainVisualMotion {
+            sky: Default::default(),
+            bolt: [0.; 4],
             frame: 0,
             paused: false,
             gravity,
@@ -817,6 +824,8 @@ mod native_motion_owner_tests {
         // same logic frame is observed twice and the scroll still advances.
         let mut visual = water_owner();
         let motion = TerrainVisualMotion {
+            sky: Default::default(),
+            bolt: [0.; 4],
             frame: 7,
             paused: false,
             gravity: 0.0,

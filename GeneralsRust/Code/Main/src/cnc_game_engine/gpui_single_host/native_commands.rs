@@ -99,10 +99,10 @@ fn dock_tip(
     let mut card = div()
         .min_w(px(148.))
         .max_w(px(256.))
-        .bg(rgba(0x06121bee))
+        .bg(rgba(0x10161bf4))
         .border_1()
-        .border_color(rgba(0x83b2bcff))
-        .rounded(px(4.))
+        .border_color(rgba(0xd6e6f030))
+        .rounded(px(10.))
         .overflow_hidden()
         .shadow_md()
         .text_size(px(13.))
@@ -118,11 +118,7 @@ fn dock_tip(
                 .gap_2()
                 .px(px(10.))
                 .py(px(5.))
-                .bg(linear_gradient(
-                    180.,
-                    linear_color_stop(rgba(0x23627bff), 0.),
-                    linear_color_stop(rgba(0x0e3246ff), 1.),
-                ))
+                .bg(rgba(0xffffff0c))
                 .font_weight(FontWeight::BOLD)
                 .child(div().min_w_0().child(data.title))
                 .when_some(key, |d, key| {
@@ -200,8 +196,8 @@ fn dock_tip(
 
 impl Render for HudTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        // Same card as the command tooltip: square corners, a teal title
-        // band, then a dark body, so every hint reads as part of the console.
+        // Same card as the command tooltip: the title on a lighter
+        // band, then the body, all on the same glass as the dock.
         let body = div()
             .px(px(10.))
             .pt(px(6.))
@@ -233,11 +229,11 @@ impl Render for HudTip {
             });
         div()
             .w(px(280.))
-            .rounded(px(2.))
+            .rounded(px(10.))
             .overflow_hidden()
             .border_1()
-            .border_color(rgba(0x5f8fa8ff))
-            .bg(rgba(0x061521f7))
+            .border_color(rgba(0xd6e6f030))
+            .bg(rgba(0x10161bf4))
             .shadow_md()
             .text_color(rgba(0xe3f0f5ff))
             .flex()
@@ -250,11 +246,7 @@ impl Render for HudTip {
                     .gap_3()
                     .px(px(10.))
                     .py(px(5.))
-                    .bg(linear_gradient(
-                        180.,
-                        linear_color_stop(rgba(0x23627bff), 0.),
-                        linear_color_stop(rgba(0x0e3246ff), 1.),
-                    ))
+                    .bg(rgba(0xffffff0c))
                     .text_size(px(13.))
                     .font_weight(FontWeight::BOLD)
                     .child(div().flex_1().min_w_0().child(self.title.clone()))
@@ -356,6 +348,14 @@ fn command_slots(slots: impl Iterator<Item = NativeCommandSlot>) -> ([bool; 16],
     (occupied, shortcuts)
 }
 
+/// Whether the selection offers any order for the grid to show.
+pub(super) fn has_orders(engine: &CnCGameEngine) -> bool {
+    engine
+        .control_bar
+        .native_commands()
+        .any(|c| matches!(c.slot, NativeCommandSlot::Grid(_)))
+}
+
 const COMMAND_FACE: &str = "hud-command-face";
 
 // The stamped rim is outside the art but inside the existing hit rectangle.
@@ -404,10 +404,10 @@ fn command_glass(enabled: bool, active: bool) -> gpui::Div {
     div()
         .absolute()
         .inset_0()
-        .rounded(px(2.))
+        .rounded(px(5.))
         .when(active, |d| d.border_2())
         .when(!active, |d| d.border_1())
-        .border_color(rgba(if active { 0xffcf4aff } else { 0x02080caa }))
+        .border_color(rgba(if active { 0xffcf4aff } else { 0x02080c40 }))
         .bg(if active {
             linear_gradient(
                 0.,
@@ -417,7 +417,7 @@ fn command_glass(enabled: bool, active: bool) -> gpui::Div {
         } else {
             linear_gradient(
                 180.,
-                linear_color_stop(rgba(if enabled { 0xe1f5ff38 } else { 0x34526e22 }), 0.),
+                linear_color_stop(rgba(if enabled { 0xe1f5ff1c } else { 0x34526e18 }), 0.),
                 linear_color_stop(rgba(0x06152300), 0.36),
             )
         })
@@ -558,7 +558,7 @@ impl GeneralsGpuiHostView {
             .bottom(px(side.map_or(dock.margin(), |s| height - s.deck_end())))
             .w(px(panel_w))
             .h(px(panel_h))
-            .occlude();
+            .when(side.is_some() || has_orders(engine), |d| d.occlude());
         // The grid belongs to the selection, the tray to the player. A grid
         // command with the same power must never remove or move a tray key
         // as its source, readiness, or selection changes.
@@ -578,8 +578,8 @@ impl GeneralsGpuiHostView {
                 }
             }
         } else if side.is_none() {
-            // The bottom housing bakes a mesh socket under every cell, so
-            // empty slots need no element of their own.
+            // The glass already marks the place of every cell, so empty
+            // slots need no element of their own.
         } else if let Some(side) = side
             && commands.len() == shortcuts
             && side.shows_quick_selection()
@@ -606,20 +606,14 @@ impl GeneralsGpuiHostView {
         let mut tray = div()
             .absolute()
             .when(side.is_none(), |tray| {
-                // A small gunmetal rack flush with the screen edge holds the
-                // special-power keys, like a pod of the dock.
+                // The special powers hang on their own sheet of the same glass.
                 tray.right_0()
-                    .p(px(4.))
-                    .pr(px(5.))
-                    .rounded_l(px(3.))
+                    .p(px(5.))
+                    .rounded_l(px(12.))
                     .border_1()
                     .border_r_0()
-                    .border_color(rgba(0x0a0d10ff))
-                    .bg(gpui::linear_gradient(
-                        90.,
-                        gpui::linear_color_stop(rgba(0x56626aff), 0.),
-                        gpui::linear_color_stop(rgba(0x2a3237ff), 1.),
-                    ))
+                    .border_color(rgba(0xd6e6f030))
+                    .bg(rgba(0x10161bd0))
                     .shadow_lg()
             })
             .when_some(side, |tray, s| {
@@ -749,7 +743,11 @@ impl GeneralsGpuiHostView {
                 })
                 .group(COMMAND_FACE)
                 .occlude()
-                .rounded(px(3.))
+                .rounded(px(if side.is_some() {
+                    3.
+                } else {
+                    super::native_dock::CELL_ROUND
+                }))
                 .overflow_hidden()
                 .bg(rgba(0x060b0eff))
                 .shadow_md()
@@ -757,9 +755,9 @@ impl GeneralsGpuiHostView {
                 .border_color(rgba(if active {
                     0xffcf4aff
                 } else if command.enabled {
-                    0x93a4adff
+                    0x93a4ad70
                 } else {
-                    0x323c43ff
+                    0x323c4390
                 }))
                 .flex()
                 .items_center()

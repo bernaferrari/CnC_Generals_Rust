@@ -96,38 +96,41 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         bump_uv_a += swell.xy;
         bump_uv_b -= swell.yx;
     }
+    if (enhanced) {
+        let t = select(0.0, camera.time, (flags & 8) != 0);
+        let p = in.world_position.xz;
+        var surface = wind_sea(p, t, swell, flow);
+        var churn = 0.0;
+        if (ground_memory_params.size.x > 0.0) {
+            churn = ground_memory_at(p).b;
+            surface.slope += 0.6 * churn * vec2f(sin(dot(p, vec2f(0.41, 0.23)) - t * 5.3),
+                                                 sin(dot(p, vec2f(-0.19, 0.47)) - t * 4.1));
+        }
+        let bent = water_refracted_depth(col.x, in.world_position, surface.slope);
+        var water = living_water(WaterPoint(in.world_position, in.color, col.x, bent,
+            water_bank(in.world_position, col.x), saturate(churn + 0.6 * flow.z), t), surface);
+        // Ships and shore mirrored in the swell.
+        let at = in.proj_clip.xy / max(abs(in.proj_clip.w), 1e-4);
+        let uv = vec2f(at.x * 0.5 + 0.5, 0.5 + at.y * 0.5) + surface.slope * vec2f(0.05, -0.05);
+        let margin = min(uv, 1.0 - uv);
+        let mirror = textureSample(mirror_texture, reflection_sampler, saturate(uv))
+                   * smoothstep(0.0, 0.04, min(margin.x, margin.y));
+        water = vec4f(mix(water.rgb, mirror.rgb, 0.42 * mirror.a), water.a);
+        var rgb = flash_water(water.rgb, col);
+        if (camera.fog_range.y > camera.fog_range.x) { rgb = mix(rgb, camera.fog_color.rgb, in.fog_factor); }
+        return vec4f(rgb, water.a * col.z);
+    }
     let bump_a = textureSample(bump_texture, water_sampler, bump_uv_a, frame_a);
     let bump_b = textureSample(bump_texture, water_sampler, bump_uv_b, frame_b);
-    let bump_rg = mix(bump_a.rg, bump_b.rg, select(0.45, swell.z, enhanced));
+    let bump_rg = mix(bump_a.rg, bump_b.rg, 0.45);
     let bump_h = mix(bump_a.b, bump_b.b, 0.45);
-    var duv = (bump_rg * 2.0 - vec2<f32>(1.0, 1.0)) * sea.bump_scale;
-
-    var surface: WindSea;
-    // Churned water remembered by the shared ground memory: blasts, rotor
-    // downwash and passing hulls leave a choppy, foaming patch that settles.
-    var churn = 0.0;
-    var shore = 0.0;
-    if (enhanced) {
-        surface = wind_sea(in.world_position.xz, select(0.0, camera.time, (flags & 8) != 0), swell, flow);
-        duv -= surface.slope * 0.041;
-        if (ground_memory_params.size.x > 0.0) {
-            churn = ground_memory_at(in.world_position.xz).b;
-            let p = in.world_position.xz;
-            let chop = vec2f(sin(dot(p, vec2f(0.41, 0.23)) - camera.time * 5.3),
-                             sin(dot(p, vec2f(-0.19, 0.47)) - camera.time * 4.1));
-            duv += chop * (0.09 * churn);
-        }
-    }
+    let duv = (bump_rg * 2.0 - vec2<f32>(1.0, 1.0)) * sea.bump_scale;
 
     // Stage 0: seamless world-space standing water albedo + gentle ripple relief
     // modulated by baked terrain-light vertex diffuse.
     let albedo_uv = in.world_position.xz * 0.0085 + drift_a * 0.35 + duv * 0.55;
     var base: vec4f;
-    if (enhanced) {
-        base = sea_albedo(water_texture, water_sampler, albedo_uv, in.world_position.xz, swell);
-    } else {
-        base = textureSample(water_texture, water_sampler, albedo_uv);
-    }
+    base = textureSample(water_texture, water_sampler, albedo_uv);
     let bump_luma = mix(0.92, 1.08, bump_h);
     let stage0 = in.color * base.rgb * bump_luma;
 
@@ -172,36 +175,10 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         + refl.rgb * spec
         + in.color * (vec3f(0.06, 0.105, 0.12) * crest * bump_h);
 
-    if (enhanced) {
-        // Shade the bed column the wave-bent view ray actually reaches.
-        let bent = water_refracted_depth(col.x, in.world_position, surface.slope);
-        let lit = light_wind_sea(stage0, in.color, camera.position.xyz - in.world_position,
-                                 surface, bent, (flags & 16) != 0);
-        rgb += (lit - stage0) * (1.0 - refl_blend * 0.72);
-        rgb = water_depth_colour(rgb, in.color, bent, (flags & 16) != 0);
-        let caustic = water_caustics(in.world_position.xz, select(0.0, camera.time, (flags & 8) != 0),
-                                     bent, surface.slope);
-        rgb += in.color * vec3f(0.80, 0.97, 0.90) * (0.17 * caustic * select(1.0, 0.2, (flags & 16) != 0));
-        let breaking = smoothstep(0.24, 0.58, length(crossing)) * crest * detail;
-        rgb = mix(rgb, in.color * vec3f(0.84, 0.96, 1.0), (0.12 + 0.43 * swell.z) * breaking);
-        rgb = surface_response(rgb, in.world_position, surface.detail, col.x);
-        // Soft surf along the waterline, stirred by wakes and churned water.
-        shore = water_shore_foam(in.world_position.xz, select(0.0, camera.time, (flags & 8) != 0),
-                                 col.x, swell, saturate(churn + 0.6 * flow.z), surface.detail);
-        rgb = mix(rgb, in.color * vec3f(0.84, 0.94, 0.97) * select(1.0, 0.28, (flags & 16) != 0), 0.7 * shore);
-        let foam = smoothstep(0.15, 0.8, churn) * (0.55 + 0.45 * bump_h);
-        rgb = mix(rgb, in.color * vec3f(0.86, 0.93, 0.96), 0.5 * foam);
-        rgb = flash_water(rgb, col);
-    }
     let fog_span = camera.fog_range.y - camera.fog_range.x;
     if (fog_span > 0.0) {
         rgb = mix(rgb, camera.fog_color.rgb, in.fog_factor);
     }
-    var alpha = saturate(base.a * in.alpha);
-    if (enhanced) {
-        alpha = water_depth_clarity(sea_opacity(in.alpha, base.a, col.x), col.x);
-        alpha += (1.0 - alpha) * 0.5 * shore * saturate(base.a);
-        alpha *= col.z;
-    }
+    let alpha = saturate(base.a * in.alpha);
     return vec4<f32>(rgb, alpha);
 }

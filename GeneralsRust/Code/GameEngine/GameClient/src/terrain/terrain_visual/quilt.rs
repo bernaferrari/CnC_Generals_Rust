@@ -1,0 +1,236 @@
+// The whole map's ground in two resources: a stack with every material, and
+// one word per grid corner that says what lies there. `quilt.wgsl` finds the
+// borders. Every chunk shares one binding, however many materials it shows.
+
+/// Side of one material in the stack. The largest retail class is 512.
+const QUILT_TEXELS: u32 = 512;
+const QUILT_MATERIALS: usize = 64;
+
+struct GroundQuilt {
+    layout: BindGroupLayout,
+    bind_group: Option<BindGroup>,
+}
+
+/// Resample a tiling picture and put the height of its grains in alpha.
+/// Bright grains stand up; what counts is only how they differ from the
+/// ground around them, so sand and coal are judged alike.
+fn quilt_material(source: &image::RgbaImage) -> Vec<u8> {
+    let (w, h) = (source.width().max(1) as i32, source.height().max(1) as i32);
+    let n = QUILT_TEXELS as usize;
+    let cubic = |t: f32| [
+        -0.5 * t + t * t - 0.5 * t * t * t,
+        1. - 2.5 * t * t + 1.5 * t * t * t,
+        0.5 * t + 2. * t * t - 1.5 * t * t * t,
+        -0.5 * t * t + 0.5 * t * t * t,
+    ];
+    let mut rgb = vec![[0f32; 3]; n * n];
+    rgb.par_chunks_mut(n).enumerate().for_each(|(y, row)| {
+        let v = (y as f32 + 0.5) * h as f32 / n as f32 - 0.5;
+        let (y0, ky) = (v.floor() as i32, cubic(v - v.floor()));
+        for (x, out) in row.iter_mut().enumerate() {
+            let u = (x as f32 + 0.5) * w as f32 / n as f32 - 0.5;
+            let (x0, kx) = (u.floor() as i32, cubic(u - u.floor()));
+            for (j, wy) in ky.iter().enumerate() {
+                for (i, wx) in kx.iter().enumerate() {
+                    let p = source.get_pixel(
+                        (x0 + i as i32 - 1).rem_euclid(w) as u32,
+                        (y0 + j as i32 - 1).rem_euclid(h) as u32,
+                    );
+                    for (c, value) in out.iter_mut().enumerate() { *value += f32::from(p[c]) * wx * wy; }
+                }
+            }
+        }
+    });
+    let light: Vec<f32> = rgb.iter().map(|c| 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]).collect();
+    // A wrapped box blur along each axis is the local ground level.
+    let reach = 20i32;
+    let blur = |src: &[f32], stride_x: bool| -> Vec<f32> {
+        let at = |line: usize, k: i32| {
+            let k = k.rem_euclid(n as i32) as usize;
+            if stride_x { src[line * n + k] } else { src[k * n + line] }
+        };
+        let mut out = vec![0.; n * n];
+        for line in 0..n {
+            let mut sum: f32 = (-reach..=reach).map(|k| at(line, k)).sum();
+            for k in 0..n as i32 {
+                let mean = sum / (2 * reach + 1) as f32;
+                if stride_x { out[line * n + k as usize] = mean } else { out[k as usize * n + line] = mean }
+                sum += at(line, k + reach + 1) - at(line, k - reach);
+            }
+        }
+        out
+    };
+    let level = blur(&blur(&light, true), false);
+    let spread = (light.iter().zip(&level).map(|(a, b)| (a - b) * (a - b)).sum::<f32>() / light.len() as f32).sqrt().max(1.5);
+    let mut out = Vec::with_capacity(n * n * 4);
+    for ((c, l), mean) in rgb.iter().zip(&light).zip(&level) {
+        out.extend(c.map(|v| v.round().clamp(0., 255.) as u8));
+        out.push((127.5 + 51. * (l - mean) / spread).round().clamp(0., 255.) as u8);
+    }
+    out
+}
+
+/// The material mixture at one corner, from the four cells that share it.
+fn quilt_corner_mix(map: &HeightMap, classes: &[TerrainSourceTileClass], x: i32, y: i32) -> Vec<(u8, f32)> {
+    let mut mix: Vec<(u8, f32)> = Vec::with_capacity(4);
+    let class = |tile: i32| texture_class_index_from_ndx((tile >> 2).max(0) as u32, classes).unwrap_or(0).min(QUILT_MATERIALS - 1) as u8;
+    for (dx, dy) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
+        let (cx, cy) = (x + dx, y + dy);
+        if cx < 0 || cy < 0 || cx >= map.width as i32 - 1 || cy >= map.height as i32 - 1 { continue; }
+        let corner = cell_corner((-dx) as f32, (-dy) as f32);
+        let mut cell = vec![(class(i32::from(map.get_tile_index(cx, cy))), 0.25f32)];
+        let first = map.get_blend_tile_index(cx, cy);
+        let extra = map.get_extra_blend_tile_index(cx, cy);
+        for index in [first, extra] {
+            if index <= 0 { continue; }
+            let Some(blend) = map.blended_tiles.get(index as usize) else { continue };
+            let alpha = cpp_blend_corner_alpha(blend).0[corner];
+            for (_, w) in &mut cell { *w *= 1. - alpha; }
+            cell.push((class(blend.blend_ndx), 0.25 * alpha));
+        }
+        for (id, w) in cell {
+            if w <= 0. { continue; }
+            match mix.iter_mut().find(|(other, _)| *other == id) {
+                Some((_, total)) => *total += w,
+                None => mix.push((id, w)),
+            }
+        }
+    }
+    mix.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    mix
+}
+
+/// Header, material table and corners, as `quilt.wgsl` reads them.
+fn weave_quilt(
+    map: &HeightMap, classes: &[TerrainSourceTileClass], surfaces: &[crate::terrain::scorch_mesh::ImpactSurface],
+) -> Vec<u32> {
+    use crate::terrain::scorch_mesh::ImpactSurface;
+    let (w, h) = (map.width as usize, map.height as usize);
+    let scale = if map.scale.abs() > f32::EPSILON { map.scale } else { generals_sim::terrain::MAP_XY_FACTOR };
+    let mut out = vec![w as u32, h as u32, (map.border_size as f32).to_bits(), (1. / scale).to_bits()];
+    let surface = |class: &TerrainSourceTileClass| surfaces.get(class.first_tile.max(0) as usize).copied().unwrap_or_default();
+    for id in 0..QUILT_MATERIALS {
+        let Some(class) = classes.get(id) else { out.extend([0, 0]); continue };
+        out.push(u32::from_le_bytes(surface_channels(surface(class)).map(|v| (v * 255.) as u8)));
+        // A source tile covers two cells.
+        out.push((1. / (2. * scale * class.width.max(1) as f32)).to_bits());
+    }
+    let mixes: Vec<Vec<(u8, f32)>> = (0..w * h).into_par_iter()
+        .map(|i| quilt_corner_mix(map, classes, (i % w) as i32, (i / w) as i32)).collect();
+    let paved: Vec<bool> = mixes.iter().map(|mix| mix.iter().any(|(id, _)| {
+        classes.get(*id as usize).is_some_and(|class| surface(class) == ImpactSurface::Concrete)
+    })).collect();
+    // Paving pins its own border and lets go again over a few cells.
+    let loose = |i: usize| -> u32 {
+        let (x, y) = ((i % w) as i32, (i / w) as i32);
+        let mut near = 4i32;
+        for dy in -3..=3i32 {
+            for dx in -3..=3i32 {
+                let (cx, cy) = (x + dx, y + dy);
+                if cx >= 0 && cy >= 0 && cx < w as i32 && cy < h as i32 && paved[cy as usize * w + cx as usize] {
+                    near = near.min(dx.abs().max(dy.abs()));
+                }
+            }
+        }
+        [20, 60, 130, 200, 255][near as usize]
+    };
+    out.par_extend(mixes.par_iter().enumerate().map(|(i, mix)| {
+        let (a, wa) = mix.first().copied().unwrap_or((0, 1.));
+        let (b, wb) = mix.get(1).copied().unwrap_or((a, 0.));
+        let share = (255. * wb / (wa + wb).max(1e-6)).round() as u32;
+        u32::from(a) | u32::from(b) << 8 | share << 16 | loose(i) << 24
+    }));
+    out
+}
+
+impl GroundQuilt {
+    fn new(device: &wgpu::Device) -> Self {
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty, count: None };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Ground quilt"),
+            entries: &[
+                entry(0, wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2Array, multisampled: false,
+                }),
+                entry(1, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+                entry(2, wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None,
+                }),
+            ],
+        });
+        Self { layout, bind_group: None }
+    }
+
+    /// `materials` holds one finished level-zero picture per layer.
+    fn bind(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, sampler: &Sampler, materials: &[Vec<u8>], words: &[u32]) {
+        let levels = QUILT_TEXELS.ilog2() + 1;
+        // One spare layer keeps the view an array on every backend.
+        let count = materials.len().max(2) as u32;
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Ground materials"),
+            size: wgpu::Extent3d { width: QUILT_TEXELS, height: QUILT_TEXELS, depth_or_array_layers: count },
+            mip_level_count: levels, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[],
+        });
+        let chains: Vec<Vec<Vec<u8>>> = materials.par_iter().map(|top| {
+            let mut chain = vec![top.clone()];
+            let mut side = QUILT_TEXELS as usize;
+            while side > 1 {
+                let above = chain.last().expect("level zero");
+                let half = side / 2;
+                let mut level = Vec::with_capacity(half * half * 4);
+                for y in 0..half {
+                    for x in 0..half {
+                        for c in 0..4 {
+                            let at = |dx: usize, dy: usize| u32::from(above[((2 * y + dy) * side + 2 * x + dx) * 4 + c]);
+                            level.push(((at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) / 4) as u8);
+                        }
+                    }
+                }
+                chain.push(level);
+                side = half;
+            }
+            chain
+        }).collect();
+        for (layer, chain) in chains.iter().enumerate() {
+            for (level, data) in chain.iter().enumerate() {
+                let side = QUILT_TEXELS >> level;
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &texture, mip_level: level as u32,
+                        origin: wgpu::Origin3d { x: 0, y: 0, z: layer as u32 }, aspect: wgpu::TextureAspect::All,
+                    },
+                    data,
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(side * 4), rows_per_image: Some(side) },
+                    wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+                );
+            }
+        }
+        let view = texture.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default()
+        });
+        let corners = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Ground quilt corners"), contents: cast_slice(words), usage: wgpu::BufferUsages::STORAGE,
+        });
+        self.bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Ground quilt"), layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
+                wgpu::BindGroupEntry { binding: 2, resource: corners.as_entire_binding() },
+            ],
+        }));
+    }
+}
+
+/// One plain white material everywhere, for tests which draw bare triangles.
+#[cfg(test)]
+fn white_quilt(visual: &TerrainVisualImpl, device: &wgpu::Device, queue: &wgpu::Queue) -> BindGroup {
+    let mut quilt = GroundQuilt { layout: visual.quilt.as_ref().unwrap().layout.clone(), bind_group: None };
+    let texels = vec![255; (QUILT_TEXELS * QUILT_TEXELS * 4) as usize];
+    let words = weave_quilt(&HeightMap::new(3, 3, 0., 1.), &[], &[]);
+    quilt.bind(device, queue, &device.create_sampler(&Default::default()), &[texels], &words);
+    quilt.bind_group.unwrap()
+}

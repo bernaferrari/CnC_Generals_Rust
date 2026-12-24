@@ -40,6 +40,8 @@ pub(crate) struct GroundSurface {
     border: i32,
     cells: Arc<[u8]>,
     pub(crate) checksum: u32,
+    /// 0 humid, 1 desert: what kind of weather this map gets.
+    pub(crate) aridity: f32,
     pub(crate) moisture: generals_sim::environment::SurfaceMoisture,
 }
 
@@ -90,7 +92,11 @@ impl GroundSurface {
         crc.compute_single(&(width as u32));
         crc.compute_single(&(border as u32));
         crc.compute_crc(&cells);
+        let kinds: Vec<Material> = Material::ALL.into_iter()
+            .flat_map(|m| std::iter::repeat_n(m, (cells.iter().filter(|c| **c == m as u8).count() * 256).div_ceil(cells.len().max(1))))
+            .collect();
         Self {
+            aridity: generals_sim::environment::Climate::from_materials(&kinds).aridity,
             width: width as usize,
             border,
             cells,

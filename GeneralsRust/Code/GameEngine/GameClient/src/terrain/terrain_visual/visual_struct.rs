@@ -381,7 +381,6 @@ pub struct TerrainVisualImpl {
     terrain_camera_bind_group_layout: Option<Arc<wgpu::BindGroupLayout>>,
 
     /// Texture bind group layout used by the terrain pipeline
-    terrain_texture_bind_group_layout: Option<Arc<wgpu::BindGroupLayout>>,
 
     /// Camera bind group providing view/projection matrices
     terrain_camera_bind_group: Option<wgpu::BindGroup>,
@@ -393,10 +392,13 @@ pub struct TerrainVisualImpl {
     terrain_sampler_mode: Option<TerrainSamplerMode>,
 
     /// Shared by all opaque chunks and authored extra-blend draws.
-    terrain_material_bind_groups: HashMap<[TextureId; MAX_TEXTURES_PER_CHUNK], BindGroup>,
+    pub sky: generals_sim::sky::Sky,
+    pub bolt: [f32; 4],
+    quilt: Option<GroundQuilt>,
+    /// Map tiles, classes or their pictures changed since it was woven.
+    quilt_stale: bool,
 
     /// Shared visible-terrain texture set used to keep adjacent chunks on the same slot map.
-    active_chunk_texture_ids: Option<[TextureId; MAX_TEXTURES_PER_CHUNK]>,
     /// Selected slot set keyed by the texture-registry lookup revision, so
     /// steady frames skip re-ranking classes and re-walking texture rules.
     stable_texture_ids_cache: Option<(usize, [TextureId; MAX_TEXTURES_PER_CHUNK])>,
@@ -426,22 +428,12 @@ pub struct TerrainVisualImpl {
     source_class_texture_ids: Vec<Option<TextureId>>,
     source_class_texture_revision: Option<Arc<u64>>,
     /// Last extra-blend overlay staged/uploaded for the GPU terrain pass.
-    extra_blend_gpu_upload: ExtraBlendGpuUpload,
     /// Last CPU extra-blend draw mesh (two triangles per tile).
-    extra_blend_draw_mesh: ExtraBlendDrawMesh,
     /// GPU extra-blend overlay vertex buffer (second 3-way pass).
-    extra_blend_vertex_buffer: Option<Buffer>,
     /// GPU extra-blend overlay index buffer.
-    extra_blend_index_buffer: Option<Buffer>,
-    extra_blend_index_count: u32,
-    extra_blend_batches: Vec<GpuTerrainBatch>,
-    extra_blend_vertex_count: u32,
     /// Draw window and classes of the current extra-blend upload.
-    extra_blend_upload_key: Option<ExtraBlendUploadKey>,
     /// Alpha-blend overlay pipeline (depth write off). Falls back to terrain.
-    extra_blend_pipeline: Option<wgpu::RenderPipeline>,
     /// Shipped draw-counter incremented by `extra_blend_draw` / `record_extra_blend_pass`.
-    extra_blend_draw_count: AtomicU32,
 
     /// Shore/bib/track/snow/smudge/water-area CPU overlay state.
     overlay: OverlayGpuState,
@@ -608,20 +600,10 @@ impl GpuChunkMesh {
     }
 }
 
-/// Inputs of the last extra-blend overlay upload. Cell edits also request
-/// a rebuild through chunk revisions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ExtraBlendUploadKey {
-    draw_origin: (i32, i32),
-    draw_size: (i32, i32),
-    texture_ids: Option<[TextureId; MAX_TEXTURES_PER_CHUNK]>,
-}
-
 struct GpuTerrainBatch {
-    /// The whole span samples one material without a side projection.
+    /// Every cell of the span is level enough to skip the side projections.
     single_top: bool,
     indices: std::ops::Range<u32>,
-    bind_group: BindGroup,
 }
 
 #[derive(PartialEq, Eq)]

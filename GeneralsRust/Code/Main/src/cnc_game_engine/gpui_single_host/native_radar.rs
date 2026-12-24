@@ -59,6 +59,7 @@ impl GeneralsGpuiHostView {
             .w(px(w))
             .h(px(h))
             .overflow_hidden()
+            .rounded(px(8.))
             .bg(gpui::rgb(0x0c1a22));
         let panel = if self.radar.is_empty() {
             panel
@@ -85,64 +86,14 @@ impl GeneralsGpuiHostView {
         } else {
             self.radar.paint(panel, 1., 1.)
         };
-        // An etched reference grid on both radar docks. The fog and live
-        // camera outline below still come entirely from the game radar.
-        let panel = panel.child({
-            let mut lens = div()
+        let panel = panel.child(
+            div()
                 .absolute()
                 .inset_0()
-                .bg(rgba(0x194e641f))
+                .rounded(px(8.))
                 .border_1()
-                .border_color(rgba(0x74bdce60));
-            for i in 1..8 {
-                let center = i == 4;
-                let tint = rgba(if center { 0x7ec6d627 } else { 0x669aae17 });
-                let x = (w * i as f32 / 8.).round();
-                let y = (h * i as f32 / 8.).round();
-                let tick = if center { 7. } else { 3. };
-                lens = lens
-                    .child(
-                        div()
-                            .absolute()
-                            .left(px(x))
-                            .top_0()
-                            .w(px(1.))
-                            .h_full()
-                            .bg(tint),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .left_0()
-                            .top(px(y))
-                            .h(px(1.))
-                            .w_full()
-                            .bg(tint),
-                    );
-                for far in [false, true] {
-                    lens = lens
-                        .child(
-                            div()
-                                .absolute()
-                                .left(px(x))
-                                .top(px(if far { h - tick - 2. } else { 0. }))
-                                .w(px(1.))
-                                .h(px(tick))
-                                .bg(rgba(0x9cdded95)),
-                        )
-                        .child(
-                            div()
-                                .absolute()
-                                .top(px(y))
-                                .left(px(if far { w - tick - 2. } else { 0. }))
-                                .h(px(1.))
-                                .w(px(tick))
-                                .bg(rgba(0x9cdded95)),
-                        );
-                }
-            }
-            lens
-        });
+                .border_color(rgba(0xd6e6f030)),
+        );
         let mut panel = panel
             .id("native-radar")
             .occlude()
