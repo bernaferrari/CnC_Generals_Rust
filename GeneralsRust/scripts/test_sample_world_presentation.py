@@ -234,6 +234,9 @@ class BattleWindowTest(unittest.TestCase):
                       fresh_surface_steps=150, occlusion_fps=0, skipped_surface_steps=0)
         self.assertEqual(list(surface_failures(sample, expected_ticks=(30, 180))), [])
         self.assertTrue(list(surface_failures(sample, expected_ticks=(31, 181))))
+        extra = list(surface_failures(dict(sample, fresh_surface_steps=151)))
+        self.assertIn("151 distinct surface draws across 150 worker steps", extra[0])
+        self.assertIn("renderer = 0", extra[0])
         for change in (dict(skipped_surface_steps=1), dict(fresh_surface_steps=149), dict(occlusion_fps=1), dict(crowd="march")):
             self.assertTrue(list(surface_failures({"runs": [sample, {**sample, **change}]})))
 

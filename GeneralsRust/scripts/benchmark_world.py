@@ -120,9 +120,15 @@ def surface_failures(report, *, expected_ticks=None):
             missing = sorted(set(expected) - recorded)
             if missing:
                 yield f"run {index} missing gameplay checksums at ticks {missing}"
-        if (steps <= 0 or run.get("occlusion_fps") != 0 or run.get("fresh_surface_steps") != steps
-                or run.get("skipped_surface_steps") != 0):
-            yield f"run {index} did not display every world step"
+        drawn = run.get("fresh_surface_steps")
+        skipped = run.get("skipped_surface_steps")
+        if run.get("occlusion_fps") != 0:
+            yield f"run {index} lacks continuous surface measurements"
+        elif steps <= 0 or drawn != steps or skipped != 0:
+            # The drawable and worker counters can straddle a poll boundary.
+            # Report the discrepancy independently from proven tick gaps.
+            yield (f"run {index} counted {drawn} distinct surface draws across {steps} worker steps, "
+                   f"skipped ticks recorded by the renderer = {skipped}")
 
 
 def realtime_failures(report, *, expected_ticks=None):
