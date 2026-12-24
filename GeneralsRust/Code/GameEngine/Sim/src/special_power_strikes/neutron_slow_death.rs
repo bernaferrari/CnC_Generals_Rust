@@ -72,13 +72,15 @@ impl NeutronBlastInfo {
     }
 }
 
-/// Retail Superweapon NeutronMissile / NuclearMissile SlowDeath blast table.
+/// Blast table of the strategic warhead. The radii and the damage are the
+/// original ones. The delays are not: the shock leaves the fireball at once
+/// and slows down as it spreads, instead of waiting for half a second.
 pub fn retail_neutron_blasts() -> [NeutronBlastInfo; 9] {
     [
         NeutronBlastInfo {
             enabled: true,
-            delay_frames: ms_to_frames_real(580),
-            scorch_delay_frames: ms_to_frames_real(100),
+            delay_frames: ms_to_frames_real(100),
+            scorch_delay_frames: ms_to_frames_real(60),
             inner_radius: 60.0,
             outer_radius: 60.0,
             max_damage: 0.0,
@@ -88,8 +90,8 @@ pub fn retail_neutron_blasts() -> [NeutronBlastInfo; 9] {
         },
         NeutronBlastInfo {
             enabled: true,
-            delay_frames: ms_to_frames_real(660),
-            scorch_delay_frames: ms_to_frames_real(180),
+            delay_frames: ms_to_frames_real(200),
+            scorch_delay_frames: ms_to_frames_real(130),
             inner_radius: 90.0,
             outer_radius: 90.0,
             max_damage: 0.0,
@@ -99,8 +101,8 @@ pub fn retail_neutron_blasts() -> [NeutronBlastInfo; 9] {
         },
         NeutronBlastInfo {
             enabled: true,
-            delay_frames: ms_to_frames_real(720),
-            scorch_delay_frames: ms_to_frames_real(260),
+            delay_frames: ms_to_frames_real(330),
+            scorch_delay_frames: ms_to_frames_real(230),
             inner_radius: 120.0,
             outer_radius: 120.0,
             max_damage: 0.0,
@@ -110,8 +112,8 @@ pub fn retail_neutron_blasts() -> [NeutronBlastInfo; 9] {
         },
         NeutronBlastInfo {
             enabled: true,
-            delay_frames: ms_to_frames_real(850),
-            scorch_delay_frames: ms_to_frames_real(340),
+            delay_frames: ms_to_frames_real(500),
+            scorch_delay_frames: ms_to_frames_real(360),
             inner_radius: 150.0,
             outer_radius: 150.0,
             max_damage: 0.0,
@@ -121,8 +123,8 @@ pub fn retail_neutron_blasts() -> [NeutronBlastInfo; 9] {
         },
         NeutronBlastInfo {
             enabled: true,
-            delay_frames: ms_to_frames_real(1000),
-            scorch_delay_frames: ms_to_frames_real(420),
+            delay_frames: ms_to_frames_real(700),
+            scorch_delay_frames: ms_to_frames_real(530),
             inner_radius: 180.0,
             outer_radius: 180.0,
             max_damage: 0.0,
@@ -133,8 +135,8 @@ pub fn retail_neutron_blasts() -> [NeutronBlastInfo; 9] {
         // Blast6: the real damage wave.
         NeutronBlastInfo {
             enabled: true,
-            delay_frames: ms_to_frames_real(1180),
-            scorch_delay_frames: ms_to_frames_real(500),
+            delay_frames: ms_to_frames_real(930),
+            scorch_delay_frames: ms_to_frames_real(740),
             inner_radius: 60.0,
             outer_radius: 210.0,
             max_damage: NEUTRON_PEAK_DAMAGE,
@@ -146,7 +148,7 @@ pub fn retail_neutron_blasts() -> [NeutronBlastInfo; 9] {
         NeutronBlastInfo {
             enabled: true,
             delay_frames: ms_to_frames_real(999_999),
-            scorch_delay_frames: ms_to_frames_real(620),
+            scorch_delay_frames: ms_to_frames_real(830),
             inner_radius: 0.0,
             outer_radius: 210.0,
             max_damage: 0.0,
@@ -157,7 +159,7 @@ pub fn retail_neutron_blasts() -> [NeutronBlastInfo; 9] {
         NeutronBlastInfo {
             enabled: true,
             delay_frames: ms_to_frames_real(999_999),
-            scorch_delay_frames: ms_to_frames_real(700),
+            scorch_delay_frames: ms_to_frames_real(900),
             inner_radius: 0.0,
             outer_radius: 210.0,
             max_damage: 0.0,
@@ -168,7 +170,7 @@ pub fn retail_neutron_blasts() -> [NeutronBlastInfo; 9] {
         NeutronBlastInfo {
             enabled: true,
             delay_frames: ms_to_frames_real(999_999),
-            scorch_delay_frames: ms_to_frames_real(800),
+            scorch_delay_frames: ms_to_frames_real(960),
             inner_radius: 0.0,
             outer_radius: 210.0,
             max_damage: 0.0,
@@ -178,6 +180,9 @@ pub fn retail_neutron_blasts() -> [NeutronBlastInfo; 9] {
         },
     ]
 }
+
+/// Ground the shock still covers per tick once it has left the lethal circle.
+pub const NEUTRON_COAST: f32 = 4.6;
 
 /// Follow the actual topple and damage fronts. A fast leading flash precedes
 /// the pressure wave, which loses definition as it passes the outer radius.
@@ -195,7 +200,7 @@ pub fn neutron_front(ticks: f32) -> (f32, f32) {
     }
     let coast = (ticks - previous.0) / NEUTRON_LOGIC_FPS;
     let x = (coast / 0.8).clamp(0., 1.);
-    (previous.1 + coast * 35., 1. - x * x * (3. - 2. * x))
+    (previous.1 + coast * NEUTRON_COAST * NEUTRON_LOGIC_FPS, 1. - x * x * (3. - 2. * x))
 }
 
 /// C++ damage falloff for one target at **3D** distance.
@@ -286,11 +291,19 @@ impl HostNeutronMissileSlowDeathData {
         !self.completed_scorch[index] && elapsed > wave.scorch_delay_frames
     }
 
+    /// The ring the shock crosses during this tick, while it can still harm.
+    fn shell(&self, elapsed: f32) -> Option<(f32, f32)> {
+        if elapsed < 1. { return None; }
+        let reach = retail_neutron_blasts().iter().map(|b| b.outer_radius).fold(0., f32::max);
+        let from = if elapsed <= 1. { -1. } else { neutron_front(elapsed - 1.).0 };
+        (from < reach).then(|| (from, neutron_front(elapsed).0.min(reach)))
+    }
+
     /// Only blast and scorch steps read object positions. Radiation and
     /// retirement still run on their own frames, even with no targets.
     pub fn needs_targets(&self, current_frame: u32) -> bool {
         let elapsed = current_frame.saturating_sub(self.activation_frame) as f32;
-        self.is_active() && retail_neutron_blasts().iter().enumerate().any(|(i, wave)| {
+        self.is_active() && self.shell(elapsed).is_some() || self.is_active() && retail_neutron_blasts().iter().enumerate().any(|(i, wave)| {
             wave.enabled && (self.blast_due(i, wave, elapsed) || self.scorch_due(i, wave, elapsed))
         })
     }
@@ -353,49 +366,38 @@ pub fn plan_neutron_frame(
     let elapsed = current_frame.saturating_sub(state.activation_frame);
     let blasts = retail_neutron_blasts();
 
+    let power = blasts.iter().copied().max_by(|a, b| a.max_damage.total_cmp(&b.max_damage)).unwrap_or(NeutronBlastInfo::empty());
+
+    // Whoever stands in the ring crossed since the last tick is hit now, so
+    // people fall in the order the wall of dust reaches them.
+    if let Some((from, to)) = state.shell(elapsed as f32) {
+        for (idx, &(ox, oy, oz)) in object_xyz.iter().enumerate() {
+            let (dx, dy, dz) = (ox - epicenter.0, oy - epicenter.1, oz - epicenter.2);
+            let flat = (dx * dx + dz * dz).sqrt();
+            if flat <= from || flat > to { continue; }
+            let damage = blast_damage_at_distance(&power, (flat * flat + dy * dy).sqrt());
+            let ring = blasts.iter().find(|b| b.enabled && b.topple_speed > 0. && flat <= b.outer_radius).unwrap_or(&power);
+            hits.push(NeutronDamageHit {
+                target_index: idx,
+                damage,
+                topple_dx: dx / flat.max(0.001),
+                topple_dz: dz / flat.max(0.001),
+                topple_speed: ring.topple_speed,
+                push_force: power.push_force,
+                set_burned: false,
+            });
+            place_scorch |= !std::mem::replace(&mut state.scorch_placed, true);
+            state.total_damage_applied += damage;
+            state.damage_hits = state.damage_hits.saturating_add(1);
+            state.topple_requests = state.topple_requests.saturating_add(1);
+        }
+    }
     for (i, info) in blasts.iter().enumerate() {
         if !info.enabled {
             continue;
         }
-        // Damage / topple wave
         if state.blast_due(i, info, elapsed as f32) {
             state.completed_blasts[i] = true;
-            for (idx, &(ox, oy, oz)) in object_xyz.iter().enumerate() {
-                let dx = ox - epicenter.0;
-                let dy = oy - epicenter.1;
-                let dz = oz - epicenter.2;
-                let dist_2d = (dx * dx + dz * dz).sqrt();
-                if info.outer_radius <= 0.0 || dist_2d >= info.outer_radius {
-                    continue;
-                }
-                // C++ doBlast: falloff uses 3D forceVector.length().
-                let dist_3d = (dx * dx + dy * dy + dz * dz).sqrt();
-                let dmg = blast_damage_at_distance(info, dist_3d);
-                let len = dist_2d.max(0.001);
-                hits.push(NeutronDamageHit {
-                    target_index: idx,
-                    damage: dmg,
-                    topple_dx: dx / len,
-                    topple_dz: dz / len,
-                    topple_speed: info.topple_speed,
-                    push_force: info.push_force,
-                    set_burned: false,
-                });
-                // C++ places the single ground scorch inside the first nonzero-
-                // amount damage branch. Zero-damage shock rings and scorch-only
-                // waves do not place it, and an empty scan never places it.
-                if dmg != 0.0 && !state.scorch_placed {
-                    state.scorch_placed = true;
-                    place_scorch = true;
-                }
-                if dmg > 0.0 {
-                    state.total_damage_applied += dmg;
-                    state.damage_hits = state.damage_hits.saturating_add(1);
-                }
-                if info.topple_speed > 0.0 {
-                    state.topple_requests = state.topple_requests.saturating_add(1);
-                }
-            }
         }
         // Scorch / burned wave
         if state.scorch_due(i, info, elapsed as f32) {
@@ -450,7 +452,7 @@ mod tests {
             assert_eq!((all.len(), scorch, done), (hits.len(), mark, end));
             assert_eq!(baseline, sparse);
         }
-        assert!((1..=15).contains(&reads));
+        assert!((1..=45).contains(&reads));
     }
 
     #[test]
@@ -480,25 +482,23 @@ mod tests {
         assert!(d3 < 3500.0);
         assert!(d3 >= 300.0);
         let mut s = HostNeutronMissileSlowDeathData::begin(0);
-        let t = ms_to_frames(1180) + 1;
-        let (hits, _, _) = plan_neutron_frame(&mut s, t, (0.0, 0.0, 0.0), &[(0.0, 80.0, 0.0)]);
+        let (hits, _, _) = plan_neutron_frame(&mut s, 1, (0.0, 0.0, 0.0), &[(0.0, 80.0, 0.0)]);
         let dmg = hits.iter().map(|h| h.damage).fold(0.0_f32, f32::max);
         assert!((dmg - d3).abs() < 0.1);
-        assert!(dmg < 3500.0);
     }
 
     #[test]
-    fn sequence_fires_damage_after_blast6_delay() {
+    fn the_shock_reaches_near_before_far_and_hits_each_once() {
         let mut s = HostNeutronMissileSlowDeathData::begin(0);
-        let objs = [(0.0_f32, 0.0_f32, 0.0_f32)];
-        // Before blast6
-        let early = ms_to_frames(500);
-        let (h0, _, _) = plan_neutron_frame(&mut s, early, (0.0, 0.0, 0.0), &objs);
-        assert!(h0.iter().all(|h| h.damage == 0.0));
-        // At the first integer frame strictly after Blast6's 35.4-frame delay.
-        let t = ms_to_frames(1180) + 1;
-        let (h1, _, _) = plan_neutron_frame(&mut s, t, (0.0, 0.0, 0.0), &objs);
-        assert!(h1.iter().any(|h| h.damage >= 3500.0));
+        let world = [(0., 0., 0.), (50., 0., 0.), (110., 0., 0.), (0., 0., 200.), (230., 0., 0.)];
+        let mut when = [Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+        for tick in 0..=s.destruction_frame() {
+            let (hits, _, _) = plan_neutron_frame(&mut s, tick, (0., 0., 0.), &world);
+            for h in hits.iter().filter(|h| h.damage > 0.) { when[h.target_index].push(tick); }
+        }
+        assert!(when[..4].iter().all(|w| w.len() == 1) && when[4].is_empty(), "{when:?}");
+        assert!(when[..4].windows(2).all(|w| w[0][0] < w[1][0]), "{when:?}");
+        assert!(when[3][0] <= 30, "under a second to the edge");
     }
 
     #[test]

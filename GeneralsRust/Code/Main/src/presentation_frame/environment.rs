@@ -343,6 +343,15 @@ impl WorldEnvironment {
                 self.field.remember_ground(p, c);
             }
         });
+        if refresh {
+            for (layer, p, film) in world.landscape.decks.iter() {
+                if world.isInShellGame() || world.receiving_audio_cell_shroud_clear(
+                    player as i32, glam::Vec3::new(p.x, 0., p.y))
+                {
+                    self.field.remember_deck(layer, p, &film);
+                }
+            }
+        }
     }
 
     /// Consume each completed tick once even when the GPU skips a frame.

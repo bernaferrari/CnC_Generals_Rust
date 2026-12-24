@@ -267,7 +267,7 @@ impl GameLogic {
         let frame = self.frame;
         let until = frame.saturating_add(EMP_PULSE_DISABLED_DURATION_FRAMES);
         self.surface_impact(location, HOST_EMP_PULSE_RADIUS,
-            crate::game_logic::combat::DamageType::EMP, 160., false);
+            crate::game_logic::combat::DamageType::EMP, 160., false, Default::default());
 
         let candidates: Vec<(ObjectId, bool, bool, bool, bool, bool, bool, bool)> = self
             .objects

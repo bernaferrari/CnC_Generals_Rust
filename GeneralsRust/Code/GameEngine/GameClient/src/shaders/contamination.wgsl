@@ -29,12 +29,18 @@ fn danger_at(ground: vec2f) -> vec2f {
     // Look before computing anything. The four cells around the point and
     // the warp reach no further than the nine read below.
     let near = vec2i(floor((ground - ground_memory_params.origin) * 0.0625));
-    var any = 0u;
+    var least = vec2f(1.);
+    var most = vec2f(0.);
     for (var k = 0; k < 9; k++) {
         let at = clamp(near + vec2i(k % 3, k / 3) - 1, vec2i(0), size - 1);
-        any |= ground_memory[(at.y + size.y) * size.x + at.x];
+        let here = unpack4x8unorm(ground_memory[(at.y + size.y) * size.x + at.x]).zw;
+        least = min(least, here);
+        most = max(most, here);
     }
-    if any < 0x10000u { return vec2f(-60.); }
+    // Clean all round, or evenly foul all round: no edge is near.
+    let clean = most == vec2f(0.);
+    let even = clean | (least - vec2f(0.083, 0.17) > 3.2 * (most - least) + 0.02);
+    if all(even) { return select(vec2f(60.), vec2f(-60.), clean); }
     let g = (ground - ground_memory_params.origin) * 0.0625 - 0.5
         + 0.16 * vec2f(surface_noise(ground * 0.07 + 3.), surface_noise(ground * 0.07 - 9.));
     let mid = floor(g + 0.5);
@@ -63,6 +69,7 @@ fn danger_at(ground: vec2f) -> vec2f {
 
 // The burning rim of a dead zone: a hard outer side and a glow that leans in.
 fn danger_rim(inside: f32, p: vec2f) -> f32 {
+    if inside < -5. || inside > 45. { return 0.; }
     // Embers creep along it. It dims but is never quite out.
     let crawl = surface_noise(p * 0.11 + vec2f(0.7, -0.5) * camera.time) + 0.6 * surface_noise(p * 0.41 - 0.9 * camera.time);
     let lively = 0.30 + 0.85 * smoothstep(-0.45, 0.55, crawl);
@@ -91,25 +98,31 @@ fn froth_rim(inside: f32, p: vec2f) -> f32 {
     return (line * 0.60 + band * foam * 0.75) * broken;
 }
 
-// `taint.x` is fallout, `taint.y` toxin, both 0..1.
-fn contaminate(base: vec3f, p: vec2f, taint: vec2f, footprint: f32) -> Contaminated {
+// Deep inside a dead zone nothing of the old surface shows, so nothing of it
+// need be worked out.
+const DEAD_DEPTH: f32 = 26.;
+
+// `value` is the brightness of the bare artwork under any char or growth.
+fn contaminate(base: vec3f, value: f32, p: vec2f, danger: vec2f, footprint: f32) -> Contaminated {
     var out = Contaminated(base, vec3f(0.));
     // Most of a map is clean and must stay as cheap as if nothing happened.
-    let danger = danger_at(p);
+    // Only a stain's own ragged edge needs the drift. `x` is fallout, `y` toxin.
+    var at = p;
+    if danger.x < DEAD_DEPTH || danger.y > -12. { at = taint_drift(p); }
+    let taint = ground_taint_at(at);
     if max(taint.x, taint.y) <= 0.004 && max(danger.x, danger.y) <= -12. { return out; }
     let broad = surface_noise(p * 0.037 + 3.7);
     let mid = surface_noise(p * 0.16 + 11.3);
     let fine = surface_noise(p * 0.83) * (1. - smoothstep(0.5, 1.6, footprint));
-    let value = dot(base, vec3f(0.30, 0.56, 0.14));
     let live = smoothstep(0., 12., danger.x);
     if taint.x > 0.004 || danger.x > -12. {
         // Dead ground: grey ash over char, black where it still harms and
         // fading to a pale dust once it no longer does.
         let ash = smoothstep(0.03, 0.75, taint.x * (1. + 0.30 * broad));
         let flecks = smoothstep(0.10, 0.42, fine + 0.6 * mid);
-        let bed = mix(vec3f(0.30, 0.29, 0.28), vec3f(0.115, 0.108, 0.105), live) * (0.45 + 0.95 * value) * (1. + 0.25 * mid)
+        let bed = mix(vec3f(0.30, 0.29, 0.28), vec3f(0.115, 0.108, 0.105), live) * (0.45 + 0.55 * value) * (1. + 0.25 * mid)
             + vec3f(0.13, 0.13, 0.125) * flecks * (0.35 + 0.65 * live);
-        out.albedo = mix(base, bed, max(0.62 * ash, 0.86 * live));
+        out.albedo = mix(base, bed, max(0.62 * ash, live * mix(0.86, 1., smoothstep(12., DEAD_DEPTH, danger.x))));
         let rim = danger_rim(danger.x, p);
         out.albedo *= 1. - 0.8 * saturate(rim);
         out.glow = mix(vec3f(1.05, 0.40, 0.03), vec3f(1.35, 0.92, 0.22), smoothstep(0.45, 1.1, rim)) * rim;

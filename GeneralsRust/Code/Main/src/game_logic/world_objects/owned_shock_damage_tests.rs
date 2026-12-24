@@ -661,7 +661,7 @@ fn empty_river_accepts_missile_toxin_and_transports_it_beyond_the_blast() {
     assert_eq!(world.landscape.ground.sample(next.xz()).dissolved, 0.);
     world.advance_landscape(3, 0.);
     assert!(world.landscape.ground.sample(next.xz()).dissolved > 0.);
-    world.surface_impact(next, 4., DamageType::HazardCleanup, 0., false);
+    world.surface_impact(next, 4., DamageType::HazardCleanup, 0., false, Default::default());
     assert_eq!(world.landscape.ground.sample(next.xz()).dissolved, 0.);
     assert!(world.landscape.ground.sample(at.xz()).dissolved > 0.);
 }

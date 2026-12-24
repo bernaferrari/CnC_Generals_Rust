@@ -47,7 +47,8 @@ impl GameLogic {
                     // The dose in the ground does the harm from here on.
                     use generals_sim::special_power_strikes::{NUKE_RADIATION_DAMAGE_PER_TICK, NUKE_RADIATION_RADIUS};
                     self.surface_impact(plan.position, NUKE_RADIATION_RADIUS,
-                        crate::game_logic::combat::DamageType::Radiation, NUKE_RADIATION_DAMAGE_PER_TICK, false);
+                        crate::game_logic::combat::DamageType::Radiation, NUKE_RADIATION_DAMAGE_PER_TICK, false,
+                        crate::game_logic::landscape::claim(plan.source_object, plan.source_team));
                     plan.hits.clear();
                 }
                 for hit in &plan.hits {
@@ -132,7 +133,8 @@ impl GameLogic {
                         .find(|f| f.id == plan.field_id).map(|f| (f.radius, f.damage_per_tick));
                     if let Some((radius, dose)) = field {
                         self.surface_impact(plan.position, radius,
-                            crate::game_logic::combat::DamageType::Toxin, dose, false);
+                            crate::game_logic::combat::DamageType::Toxin, dose, false,
+                            crate::game_logic::landscape::claim(plan.source_object, plan.source_team));
                     }
                     plan.hits.clear();
                 }
@@ -230,7 +232,8 @@ impl GameLogic {
             return;
         }
         for (tid, source, team, pos, lifetime, template, dose, radius) in pending {
-            self.surface_impact(pos, radius, crate::game_logic::combat::DamageType::Toxin, dose, false);
+            self.surface_impact(pos, radius, crate::game_logic::combat::DamageType::Toxin, dose, false,
+                crate::game_logic::landscape::claim(source, team));
             let max_hp = if template == SCUD_POISON_UPGRADED_OBJECT_NAME
                 || template == "PoisonFieldUpgradedLarge"
             {

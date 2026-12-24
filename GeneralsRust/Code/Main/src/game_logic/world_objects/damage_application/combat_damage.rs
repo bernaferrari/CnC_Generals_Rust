@@ -37,7 +37,7 @@ impl GameLogic {
                         self.heat_surface(at, 4., damage, shooter_id);
                     }
                 } else {
-                    self.surface_impact(at, 4., damage_type, damage, false);
+                    self.surface_impact(at, 4., damage_type, damage, false, self.claim_of(shooter_id));
                 }
             }
             let context = DamageHitContext::new(self.objects.get(&shooter_id), None, damage_type)

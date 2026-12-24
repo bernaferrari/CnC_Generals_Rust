@@ -111,7 +111,19 @@ fn raise_building(p: vec3f, n: vec3f, front: f32, source: vec3f) -> Raised {
         out.glow = seam * exp2(-1.3 * hung) * vec3f(2.6, 1.15, 0.34);
         return out;
     }
-    if p.y > front + 11. + 5. * h || slab { discard; }
+    if slab { discard; }
+    if p.y > front + 11. + 5. * h {
+        // Nothing is there yet but the plan: thin level lines around the walls
+        // and a grid on the roofs, drawn where the finished building will be.
+        let pitch = max(1.7, 5. * wide);
+        let line = abs(fract(select(vec2f(p.y), ground, roof) / pitch) - 0.5) * pitch;
+        let ink = 0.62 * max(wide, 0.16);
+        let nearest = select(line.x, min(line.x, line.y), roof);
+        if nearest > ink { discard; }
+        out.paint = source * 0.25;
+        out.glow = (vec3f(0.16, 0.42, 0.62) + 0.35 * source) * (1. - 0.4 * f32(roof));
+        return out;
+    }
     let bar = max(0.42, 0.75 * wide);
     let brace = abs(select(f.x - f.y, f.x + f.y - 1., fract(h * 7.) > 0.5)) * 4.7;
     if edge.x > bar && edge.y > 0.85 * bar && (h < 0.45 || brace > 0.7 * bar) { discard; }
@@ -267,6 +279,19 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         paint *= 1. - 0.62 * soot;
         let ember = smoothstep(0.26, 0.48, broad + 0.3 * fine) * smoothstep(-0.1, 0.4, fine);
         emissive = emissive * 0.1 + ember * heat * heat * vec3f(2.3, 0.62, 0.11);
+    }
+    if model.texture_stage_uv_map.z == 4u {
+        // A man of ash: grey crust over cracks that still glow. Past a
+        // quarter he comes apart from the head down, flake by flake.
+        let gone = saturate((bitcast<f32>(model.texture_stage_uv_map.y) - 0.25) / 0.6);
+        let fresh = 1. - saturate(bitcast<f32>(model.texture_stage_uv_map.y) / 0.25);
+        let q = position.xz * 1.7 + position.y * vec2f(1.07, -1.99);
+        let flake = stone_grain(q) + 0.6 * stone_grain(q * 2.3);
+        let left = 1. - gone * 1.7 + 0.5 * flake - 0.05 * (position.y - model.model[3].y);
+        if gone > 0. && left < 0.15 { discard; }
+        paint = vec3f(0.085, 0.083, 0.082) * (1. + 0.9 * flake + 0.5 * saturate(normal.y));
+        let crack = 1. - smoothstep(0.02, 0.13, abs(flake));
+        emissive = vec3f(2.2, 0.55, 0.09) * (crack * fresh * fresh * 0.22 + select(0., 1. - smoothstep(0.15, 0.32, left), gone > 0.));
     }
     if camera.eye_position.w > 1.5 && (model.texture_stage_mask.w & (1u << 13u)) != 0u {
         paint = stone_finish(position, normal, paint);

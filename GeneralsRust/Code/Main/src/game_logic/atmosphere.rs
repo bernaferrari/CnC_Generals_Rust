@@ -188,7 +188,7 @@ impl GameLogic {
         let tip = best.map_or_else(|| Vec3::new(aim.x, ground(aim), aim.y), |(_, _, tip)| tip);
         let foot = tip.with_y(ground(tip.xz()));
         self.last_bolt = Some((frame, tip));
-        self.surface_impact(foot, 22., super::combat::DamageType::EMP, 70., false);
+        self.surface_impact(foot, 22., super::combat::DamageType::EMP, 70., false, Default::default());
         self.landscape.ground.deposit(foot.xz(), generals_sim::environment::landscape::Deposit::Heat, 2.6);
         self.landscape.ground.deposit(foot.xz(), generals_sim::environment::landscape::Deposit::Embers, 1.2);
     }
@@ -495,7 +495,7 @@ impl GameLogic {
         }
         let explosive = explosive(kind);
         let pressure = (reach > 0. && (explosive || shock > 0.)).then_some(reach);
-        self.surface_impact(origin, reach, kind, damage.max(shock), pressure.is_some());
+        self.surface_impact(origin, reach, kind, damage.max(shock), pressure.is_some(), self.claim_of(owner));
         // A field that sickens whoever stands in it sets nothing off.
         if damage >= 40. || !matches!(kind, Toxin | Radiation) {
             self.note_charge(super::gunnery::ChargeKind::Blast, origin, damage, reach);

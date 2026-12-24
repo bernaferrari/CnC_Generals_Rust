@@ -99,7 +99,7 @@ impl GameLogic {
                 for (i, wave) in blasts.iter().enumerate() {
                     if !prior[i] && state.completed_blasts[i] && wave.max_damage > 0. {
                         let radius = (wave.inner_radius + wave.outer_radius) * 0.5;
-                        self.surface_impact(meta.position, radius, crate::game_logic::combat::DamageType::Explosive, wave.max_damage, true);
+                        self.surface_impact(meta.position, radius, crate::game_logic::combat::DamageType::Explosive, wave.max_damage, true, Default::default());
                         impacts.push((meta.position, wave.inner_radius));
                         if let Some(terrain) = effects.terrain.as_deref_mut() {
                             terrain.add_world_scorch(meta.position, radius, (meta.id % 4) as i32);
@@ -210,6 +210,7 @@ impl GameLogic {
                 }
                 if hit.damage > 0.0 {
                     if self.motion_rules.enhanced() && obj.blast_response_threshold().is_some()
+                        && obj.presentation_ash() == 0.
                     {
                         if loads.is_empty() {
                             loads.resize(objects.len(), BlastLoad::default());

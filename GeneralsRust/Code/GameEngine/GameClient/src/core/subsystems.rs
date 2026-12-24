@@ -482,6 +482,19 @@ impl InGameUISubsystem {
     }
     pub fn push_hud_message_at(&mut self, message: String, frame: u32) {
         self.expire_hud_messages(frame);
+        // Ten men lost in one volley are one line with a count.
+        let said = self.hud_messages.iter().enumerate().find_map(|(i, m)| {
+            Some((i, crate::gui::ingame_ui::InGameUI::times_said(&m.text, &message)?))
+        });
+        if let Some((i, times)) = said
+            && let Some(mut line) = self.hud_messages.remove(i)
+        {
+            line.text = format!("{message} x{}", times + 1);
+            line.color = line.original_color;
+            line.creation_frame = frame;
+            self.hud_messages.push_back(line);
+            return;
+        }
         // C++ newest is index 0; we keep newest at the back.
         // C++ reads `m_uiMessages[1].color` — the live, possibly faded color.
         let newest = self.hud_messages.back().map(|m| m.color).unwrap_or(0);

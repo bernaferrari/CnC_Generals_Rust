@@ -53,7 +53,25 @@ impl InGameUI {
         alpha as u8
     }
 
+    /// How often `line` already says `text`, or none when it says something else.
+    pub(crate) fn times_said(line: &str, text: &str) -> Option<u32> {
+        let rest = line.strip_prefix(text)?;
+        if rest.is_empty() { Some(1) } else { rest.strip_prefix(" x")?.parse().ok() }
+    }
+
     fn add_message_text(&mut self, text: &str, rgb_color: Option<u32>) {
+        // Ten men lost in one volley are one line with a count, not ten lines
+        // that push everything else off the screen.
+        let said = self.messages.iter().enumerate()
+            .find_map(|(i, m)| Some((i, Self::times_said(&m.text, text)?)));
+        if let Some((i, times)) = said {
+            let mut line = self.messages.remove(i);
+            line.text = format!("{text} x{}", times + 1);
+            line.color = line.original_color;
+            line.creation_frame = self.current_frame;
+            self.messages.insert(0, line);
+            return;
+        }
         // C++ addMessageText has no m_messagesOn gate — toggle only hides draw.
         let color1 = rgb_color.unwrap_or(self.message_color1);
         let color2 = rgb_color.unwrap_or(self.message_color2);

@@ -268,7 +268,7 @@ impl PressureFront {
         if self.nuclear && self.radius < self.core {
             self.radius = crate::special_power_strikes::neutron_front(self.age as f32).0;
         } else {
-            self.radius += if self.nuclear { 9. } else { 14. };
+            self.radius += if self.nuclear { crate::special_power_strikes::NEUTRON_COAST } else { 14. };
         }
         self.valid()
     }

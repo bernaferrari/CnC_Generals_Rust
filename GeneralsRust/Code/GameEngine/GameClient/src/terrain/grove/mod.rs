@@ -241,6 +241,8 @@ pub struct Grove {
     seen: HashMap<u32, Seen>,
     visit: u32,
     flurries: Vec<Flurry>,
+    /// Ash figures that came apart since the last frame: where, which way, how tall.
+    ashes: Vec<(Vec3, Vec2, f32)>,
     gpu: Option<Gpu>,
 }
 
@@ -254,12 +256,16 @@ impl Grove {
         self.guests.clear();
     }
 
+    pub fn scatter_ash(&mut self, at: Vec3, away: Vec2, tall: f32) {
+        self.ashes.push((at, away, tall));
+    }
+
     pub fn plant(&mut self, id: u32, species: Species, stem: Stem) {
         self.guests.push((id | 1 << 31, species, stem));
     }
 
     pub fn is_empty(&self) -> bool {
-        self.batches.iter().all(|b| b.1 == 0) && self.flurries.is_empty()
+        self.batches.iter().all(|b| b.1 == 0) && self.flurries.is_empty() && self.ashes.is_empty()
     }
 
     pub(super) fn set_stand(&mut self, trees: impl Iterator<Item = (u32, Species, Stem)>) {
@@ -272,6 +278,21 @@ impl Grove {
     fn shed(&mut self, now: f32) {
         self.visit = self.visit.wrapping_add(1);
         self.flurries.retain(|f| (0. ..FLURRY_SECONDS).contains(&(now - f.born)));
+        for (at, away, tall) in self.ashes.drain(..) {
+            if self.flurries.len() == MAX_FLURRIES { self.flurries.remove(0); }
+            self.flurries.push(Flurry {
+                at: (at + Vec3::Z * 0.5 * tall).to_array(),
+                born: now,
+                speed: (away * 46.).extend(10.).to_array(),
+                spread: 0.35 * tall,
+                tint: [0.20, 0.185, 0.17],
+                count: 40.,
+                ground: at.z,
+                tall: 0.4 * tall,
+                size: 0.34,
+                seed: (at.x * 0.13 + at.y * 0.29 + now).fract(),
+            });
+        }
         for (id, species, stem) in self.stand.iter().chain(&self.guests) {
             let bend = Vec2::from_array(stem.bend);
             let torn = Vec2::from_array(stem.torn).length();

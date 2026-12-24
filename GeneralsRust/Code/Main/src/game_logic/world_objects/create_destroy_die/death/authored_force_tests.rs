@@ -1553,7 +1553,7 @@ fn neutron_surface_receives_one_map_space_impact_even_on_empty_ground() {
         world.frame += 1;
         world.update_neutron_slow_death_fields_with_effects(&mut effects).unwrap();
         let impacts = std::mem::take(&mut world.surface_impacts);
-        if tick == 36 {
+        if tick == 28 {
             assert_eq!(impacts.len(), 1);
             assert_eq!(impacts[0].position.x, 405.);
             assert_eq!(impacts[0].position.z, 317.);

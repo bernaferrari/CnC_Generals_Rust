@@ -195,6 +195,7 @@ impl GameLogic {
             next_weapon_discharge_sequence: 1,
             crews: Default::default(),
             fieldcraft: Default::default(),
+            hazard_hum: Default::default(),
             rounds: Vec::new(),
             charges: Vec::new(),
             wakes: Vec::new(),
@@ -1003,6 +1004,7 @@ impl GameLogic {
         self.weapon_discharge_log.clear();
         self.crews.clear();
         self.fieldcraft.clear();
+        self.hazard_hum.clear();
         self.rounds.clear();
         self.charges.clear();
         self.wakes.clear();

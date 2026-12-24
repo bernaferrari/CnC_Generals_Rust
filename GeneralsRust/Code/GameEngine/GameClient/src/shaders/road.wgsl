@@ -94,7 +94,7 @@ fn overlay_light(world: vec3f, albedo: vec3f, lit: vec3f) -> vec3f {
 // ground itself, so they stay sharp at any zoom and never repeat.
 fn worked_road(in: VertexOutput) -> vec4f {
     // Bridge decks carry no ground of their own.
-    if ground_memory_params.size.x <= 0. { return fs_texture_diffuse_color(in); }
+    if ground_memory_params.size.x <= 0. || ground_memory_params.relief_size.x < 0. { return fs_texture_diffuse_color(in); }
     let p = in.world.xz;
     let scale = length(fwidth(p));
     let near = 1. - smoothstep(0.5, 1.7, scale);
@@ -173,7 +173,7 @@ fn road_detail(color: vec4f, world: vec3f) -> vec4f {
         base = mix(base, soil, dirt) * (1.0 - 0.33 * damp) * (1.0 - 0.72 * charred);
         let view = normalize(camera.position.xyz - world);
         if ground_memory_params.light.w > 0. {
-            let stained = contaminate(base, p, ground_taint_at(taint_drift(p)), scale);
+            let stained = contaminate(base, dot(color.rgb, vec3f(0.30, 0.56, 0.14)), p, danger_at(p), scale);
             base = stained.albedo;
             glow = stained.glow;
         }

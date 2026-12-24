@@ -54,6 +54,8 @@ impl Soldiers {
             health: object.map_or(1., |o| (o.health_current / o.health_max.max(1.)).clamp(0., 1.)),
             shove: unit.local_lean,
             dead,
+            ash: unit.ash,
+            scatter: Vec2::new(unit.topple_dir_x, unit.topple_dir_y),
             airborne: root.z - below > 1.4 * scale,
             prone: unit.prone,
             panic: unit.is_panicking,

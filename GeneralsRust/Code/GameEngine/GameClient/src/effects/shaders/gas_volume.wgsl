@@ -197,6 +197,7 @@ fn sample_gas(p: vec3f, t: f32, run: Interval) -> Sample {
     s.next = 1e6;
     var torn = 0.;
     var solid = 0.;
+    var blaze = 0.;
     var mass = 0.;
     var lead = 0.;
     var carry = vec3f(0.);
@@ -230,6 +231,8 @@ fn sample_gas(p: vec3f, t: f32, run: Interval) -> Sample {
         solid += m * w * w;
         s.sigma += m * b.shape.z;
         s.heat += m * b.shape.w;
+        // The light of a new sun outshines whatever cooler gas is mixed in.
+        blaze = max(blaze, b.shape.w * smoothstep(0., 0.02, w));
         s.tint += m * b.tint.rgb;
         torn += m * b.tint.w;
         s.size += m * min(b.shape.x, b.shape.y);
@@ -250,7 +253,7 @@ fn sample_gas(p: vec3f, t: f32, run: Interval) -> Sample {
     }
     if s.fill <= 0.01 { return s; }
     let inv = 1. / max(mass, 1e-6);
-    s.sigma *= inv; s.heat *= inv; s.tint *= inv; torn *= inv; s.size *= inv; s.rise *= inv;
+    s.sigma *= inv; s.heat *= inv; if blaze > 1. { s.heat = max(s.heat, blaze); } s.tint *= inv; torn *= inv; s.size *= inv; s.rise *= inv;
     // Heavy vapour lies in banks. It has folds but no billows.
     let vapour = saturate(torn - 1.);
     torn = min(torn, 1.);
@@ -289,7 +292,8 @@ fn haze(sun: vec3f, fire: vec3f, lit: bool) -> vec2f {
 fn flame(t: f32) -> vec3f {
     let ember = mix(vec3f(0.30, 0.03, 0.005), vec3f(1.02, 0.25, 0.03), smoothstep(0.02, 0.36, t));
     let fire = mix(ember, vec3f(1.16, 0.62, 0.15), smoothstep(0.30, 0.66, t));
-    return mix(fire, vec3f(1.28, 1.08, 0.74), smoothstep(0.64, 1., t));
+    let hot = mix(fire, vec3f(1.28, 1.08, 0.74), smoothstep(0.64, 1., t));
+    return mix(hot, vec3f(1.9, 1.86, 1.78), smoothstep(1.1, 1.9, t));
 }
 
 // Firelight arriving at a point: xyz = direction weighted by brightness.
@@ -557,7 +561,7 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
                 // Fresh soot is nearly black beside the flame and pales as it cools.
                 let charred = smoothstep(-0.55, -0.02, temp) * smoothstep(0.10, 0.55, s.heat);
                 glow = mix(glow * mix(mix(1., 0.62, saturate(s.heat * 3.)), 0.27, charred),
-                    flame(saturate(temp * 1.12)) * mix(relief, 1., fresh), burning);
+                    flame(max(temp * 1.12, 0.)) * mix(relief, 1., fresh), burning);
                 // Fire inside lights the soot around it.
                 glow += vec3f(0.36, 0.11, 0.015) * s.heat * (0.3 + fold) * (1. - burning);
             }

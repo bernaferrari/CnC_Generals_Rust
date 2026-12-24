@@ -213,12 +213,14 @@ impl GameLogic {
         let mut ids = Vec::new();
         let mut flashed = Vec::new();
         let mut consumed = Vec::new();
+        let mut dread = Vec::new();
         let fronts = self.atmosphere.fronts();
         for (index, front) in fronts.iter().enumerate() {
             // Light arrives before the wave has gone anywhere. A hill or a
             // building between keeps a tree green until the wind gets there.
             if front.nuclear && front.age == 1 {
                 self.flash_canopies(front, &mut flashed, &mut consumed, effects);
+                dread.push((front.origin, front.reach()));
             }
             let radius = front.radius.min(front.reach());
             if radius <= 0. {
@@ -267,7 +269,7 @@ impl GameLogic {
                     if self
                         .objects
                         .get(&ObjectId(raw))
-                        .is_some_and(|o| o.is_kind_of(KindOf::Shrubbery))
+                        .is_some_and(|o| o.is_kind_of(KindOf::Shrubbery) || o.presentation_ash() > 0.)
                     {
                         ids.push(ObjectId(raw));
                     }
@@ -277,8 +279,11 @@ impl GameLogic {
         for (id, dose, origin) in flashed {
             self.flash_tree(id, dose, origin, effects);
         }
-        for (id, source, origin) in std::mem::take(&mut consumed) {
-            self.vaporise(id, source, origin, effects)?;
+        for (id, source, origin, whole) in std::mem::take(&mut consumed) {
+            self.vaporise(id, source, origin, whole, effects)?;
+        }
+        for (origin, reach) in dread {
+            self.dread(origin, reach);
         }
         ids.sort_unstable_by_key(|id| id.0);
         ids.dedup();
@@ -286,6 +291,13 @@ impl GameLogic {
             let Some(tree) = self.objects.get(&id) else {
                 continue;
             };
+            if tree.presentation_ash() > 0. && !tree.is_kind_of(KindOf::Shrubbery) {
+                let wind = self.pressure_at(tree.get_position() + Vec3::Y * 5., Some(id)).with_y(0.);
+                if wind.length_squared() > 16. && let Some(ash) = self.objects.get_mut(&id).and_then(|o| o.topple_data.as_mut()) {
+                    ash.apply_toppling_force(wind.x, wind.z, 1., 0);
+                }
+                continue;
+            }
             if !tree.is_alive()
                 || tree.status.destroyed
                 || tree.contained_by.is_some()
@@ -313,7 +325,7 @@ impl GameLogic {
         &self,
         front: &generals_sim::environment::atmosphere::PressureFront,
         objects: &mut Vec<(ObjectId, f32, Vec3)>,
-        consumed: &mut Vec<(ObjectId, ObjectId, Vec3)>,
+        consumed: &mut Vec<(ObjectId, ObjectId, Vec3, bool)>,
         effects: &mut ScriptPresentationEffects<'_>,
     ) {
         use generals_sim::environment::landscape::{SINGE_HEAT, thermal_dose};
@@ -344,11 +356,15 @@ impl GameLogic {
             let id = ObjectId(raw);
             // Steel boils where the light is strong enough. Whatever stood
             // behind a hill or a building is left for the wave.
-            if let Some(body) = self.objects.get(&id).filter(|o| o.vaporises())
-                && lit(body.get_position() + Vec3::Y * 3., Some(id)).0 >= VAPOUR_DOSE
-            {
-                consumed.push((id, ObjectId(front.owner), front.origin));
-                return;
+            if let Some(body) = self.objects.get(&id).filter(|o| o.vaporises()) {
+                let dose = lit(body.get_position() + Vec3::Y * 3., Some(id)).0;
+                let whole = dose >= VAPOUR_DOSE;
+                // Flesh needs less than steel. Further out it is ash before
+                // the man has moved, and stands until the wave arrives.
+                if whole || dose >= 1. && body.is_alive() && body.is_kind_of(KindOf::Infantry) {
+                    consumed.push((id, ObjectId(front.owner), front.origin, whole));
+                    return;
+                }
             }
             let Some(tree) = self.objects.get(&id).filter(|o| {
                 o.is_kind_of(KindOf::Shrubbery) && o.is_alive() && !o.is_kind_of(KindOf::Structure)
@@ -364,7 +380,7 @@ impl GameLogic {
     /// Nothing inside the fireball leaves a wreck. It goes while the flash
     /// still hides it; only glowing slag stays where it stood.
     fn vaporise(
-        &mut self, id: ObjectId, source: ObjectId, origin: Vec3, effects: &mut ScriptPresentationEffects<'_>,
+        &mut self, id: ObjectId, source: ObjectId, origin: Vec3, whole: bool, effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use generals_sim::environment::landscape::Deposit;
         use glam::Vec3Swizzles;
@@ -375,7 +391,7 @@ impl GameLogic {
             let team = self.objects.get(&source).map(|o| o.team);
             let destroyed = self.apply_owned_damage_with_effects(
                 id, life * 40., Some(source), super::combat::DamageType::Explosive,
-                super::host_usa_pilot::HostDeathType::Exploded, None,
+                if whole { super::host_usa_pilot::HostDeathType::Exploded } else { super::host_usa_pilot::HostDeathType::Burned }, None,
                 &super::object::DamageHitContext::combined_blast(origin), effects,
             )?.is_some_and(|r| r.destroyed);
             if !destroyed { return Ok(()); }
@@ -383,6 +399,10 @@ impl GameLogic {
         }
         if let Some(body) = self.objects.get_mut(&id) {
             body.loose = None;
+            if !whole {
+                body.stand_as_ash(at - origin);
+                return Ok(());
+            }
             body.retire_death_shell();
         }
         if metal {

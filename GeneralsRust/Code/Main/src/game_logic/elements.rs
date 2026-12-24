@@ -195,6 +195,30 @@ mod tests {
     }
 
     #[test]
+    fn dust_on_a_bridge_harms_whoever_crosses_it_for_whoever_dropped_it() {
+        use crate::game_logic::landscape::claim;
+        let mut world = field(Material::Turf);
+        let id = man(&mut world);
+        let at = {
+            let o = world.objects.get_mut(&id).unwrap();
+            o.pathfind_layer = 5;
+            o.health.maximum = 3.;
+            o.health.current = 3.;
+            o.get_position().xz()
+        };
+        world.frame = 6;
+        world.exchange_with_bodies(&mut Default::default()).unwrap();
+        assert_eq!(world.objects[&id].health.current, 3., "a clean deck is safe");
+        world.landscape.decks.deposit(5, at, Deposit::Fallout, 2., claim(ObjectId(99), Team::China));
+        for _ in 0..20 {
+            world.frame += 6;
+            world.exchange_with_bodies(&mut Default::default()).unwrap();
+        }
+        let o = &world.objects[&id];
+        assert!(!o.is_alive(), "{:?}", o.health);
+    }
+
+    #[test]
     fn a_whirl_lights_the_ground_and_draws_scrap_in() {
         let mut world = field(Material::Turf);
         let mut storm = Object::new(ThingTemplate::new("FirestormSmall"), ObjectId(1), Team::USA);
@@ -215,7 +239,7 @@ mod tests {
     fn fallout_harms_exactly_where_the_ground_shows_it() {
         use crate::game_logic::combat::DamageType::{Explosive, Radiation};
         let mut world = field(Material::Turf);
-        for _ in 0..3 { world.surface_impact(HERE, 200., Radiation, 25., false); }
+        for _ in 0..3 { world.surface_impact(HERE, 200., Radiation, 25., false, Default::default()); }
         let dose = |out: f32| world.landscape.ground.sample(HERE.xz() + Vec2::X * out).fallout;
         let harms = generals_sim::environment::landscape::FALLOUT_HARMS;
         assert!(dose(0.) > dose(100.) && dose(100.) > harms, "{} {}", dose(0.), dose(100.));

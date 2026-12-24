@@ -13,6 +13,9 @@ pub struct Coating {
     pub mud: f32,
     pub stress: f32,
     last: Vec2,
+    /// Who answers for the taint it carries.
+    #[serde(default)]
+    pub claim: Claim,
 }
 impl Coating {
     pub(super) fn values(&self) -> [f32; 10] {
@@ -101,6 +104,11 @@ impl Landscape {
             balance(&mut c.fuel, &mut skin.fuel, 0.11, contact);
             balance(&mut c.dissolved, &mut skin.toxin, 0.12, contact);
             balance(&mut c.fallout, &mut skin.fallout, 0.13, contact * 0.65);
+            // Mud on the tracks carries its author along, both ways.
+            skin.claim = if skin.toxin + skin.fallout > 0.001 { c.claim.or(skin.claim) } else { Claim::default() };
+            if c.foul() > 0.001 {
+                c.claim = c.claim.or(skin.claim);
+            }
             let loose = hit.substrate.props().porosity * (1. - c.compaction);
             let wet = c.saturation().max(hit.moisture);
             let bite = loose * rolling * load;
@@ -176,6 +184,7 @@ impl Landscape {
             c.fuel = (c.fuel + s.fuel).min(6.);
             c.dissolved = (c.dissolved + s.toxin).min(64.);
             c.fallout = (c.fallout + s.fallout).min(16.);
+            c.claim = c.claim.or(s.claim);
             c.charge = (c.charge + s.charge).min(4.);
             c.sediment = (c.sediment + s.mud).min(4.);
         }

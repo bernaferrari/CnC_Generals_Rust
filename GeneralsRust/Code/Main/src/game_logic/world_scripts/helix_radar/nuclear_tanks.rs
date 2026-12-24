@@ -200,7 +200,8 @@ impl GameLogic {
                 use crate::game_logic::host_nuclear_tanks::{SMALL_RADIATION_DAMAGE, SMALL_RADIATION_RADIUS};
                 let at = self.nuclear_tanks.active_zones().iter().find(|z| z.id == plan.zone_id).map(|z| z.position);
                 if let Some(at) = at {
-                    self.surface_impact(at, SMALL_RADIATION_RADIUS, crate::game_logic::combat::DamageType::Radiation, SMALL_RADIATION_DAMAGE, false);
+                    self.surface_impact(at, SMALL_RADIATION_RADIUS, crate::game_logic::combat::DamageType::Radiation, SMALL_RADIATION_DAMAGE, false,
+                        crate::game_logic::landscape::claim(plan.source_object, plan.source_team));
                 }
                 plan.hits.clear();
             }

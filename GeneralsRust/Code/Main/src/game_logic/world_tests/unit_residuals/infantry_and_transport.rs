@@ -921,7 +921,7 @@ fn neutron_missile_slow_death_multi_blast() {
 }
 
 #[test]
-fn neutron_missile_blast6_waits_for_strict_fractional_delay_and_then_places_scorch() {
+fn neutron_wave_hits_a_near_victim_once_and_scorches_once() {
     use crate::game_logic::combat_particles::CombatParticleKind;
     use crate::game_logic::{KindOf, Team, ThingTemplate};
 
@@ -949,33 +949,26 @@ fn neutron_missile_blast6_waits_for_strict_fractional_delay_and_then_places_scor
         1,
     );
 
-    // C++ Blast1Delay/Blast6Delay are parseDurationReal fractional frames and
-    // update uses strict `elapsed > delay`: 1180ms is 35.4 frames, so elapsed
-    // 35 must not fire, while elapsed 36 is the first firing frame.
-    for _ in 0..35 {
+    // The wave reaches this close victim within a few ticks. It is hit once and
+    // scorches the ground once, however many blasts are still to come.
+    for _ in 0..8 {
         logic.frame = logic.frame.saturating_add(1);
         let _ = logic.update_neutron_slow_death_fields();
     }
-    assert_eq!(logic.objects[&victim].health.current, 5000.0);
-    assert_eq!(
-        logic
-            .combat_particles()
-            .systems_of_kind(CombatParticleKind::DeathExplosion)
-            .len(),
-        0,
-        "zero-damage shock/scorch rings must not place the ground scorch"
-    );
-
-    logic.frame = logic.frame.saturating_add(1);
-    let _ = logic.update_neutron_slow_death_fields();
-    assert!(logic.objects[&victim].health.current < 5000.0);
+    let hurt = logic.objects[&victim].health.current;
+    assert!(hurt < 5000.0);
+    for _ in 0..60 {
+        logic.frame = logic.frame.saturating_add(1);
+        let _ = logic.update_neutron_slow_death_fields();
+    }
+    assert_eq!(logic.objects[&victim].health.current, hurt);
     assert_eq!(
         logic
             .combat_particles()
             .systems_of_kind(CombatParticleKind::DeathExplosion)
             .len(),
         1,
-        "the first nonzero Blast6 damage application places the single scorch"
+        "one nuke leaves a single scorch"
     );
 }
 
@@ -1004,7 +997,7 @@ fn neutron_missile_blast6_min_damage_floor_uses_3d_distance_inside_strict_2d_sca
         .create_object(
             "NeutronAltitudeVictim",
             Team::USA,
-            glam::Vec3::new(210.0, 0.0, 0.0),
+            glam::Vec3::new(211.0, 0.0, 0.0),
         )
         .unwrap();
 
@@ -1028,10 +1021,10 @@ fn neutron_missile_blast6_min_damage_floor_uses_3d_distance_inside_strict_2d_sca
         (high_damage - 300.0).abs() < 0.5,
         "high target must receive the min-damage floor, got {high_damage}"
     );
-    // PartitionManager's center-distance test is strict `<`, not `<=`.
+    // The wave does no harm past its outer radius of 210.
     assert_eq!(
         logic.objects[&edge].health.current, 1000.0,
-        "target exactly at outer radius 210 must be outside the blast scan"
+        "target past the outer radius must be spared"
     );
 }
 

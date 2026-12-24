@@ -11,12 +11,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 mod contact;
+mod fouling;
 mod reaction;
 mod wildfire;
 pub use contact::{
     ASH_STANDS, Coating, Contact, IGNITION_HEAT, MAX_SINGE, SINGE_HEAT, ash_after, crumble, flash_foliage,
     heat_foliage, thermal_dose,
 };
+pub use fouling::{Claim, Decks, Film};
 pub use reaction::Flash;
 
 /// Angular speed at the point where crown loading breaks the root hinge.
@@ -82,6 +84,9 @@ pub struct Cell {
     pub slide: f32,
     /// Strength of the flame standing in this cell's grass.
     pub blaze: f32,
+    /// Who answers for the taint in this cell.
+    #[serde(default)]
+    pub claim: Claim,
 }
 impl Cell {
     pub fn saturation(self) -> f32 {
@@ -207,13 +212,18 @@ pub struct Landscape {
     pub ground: Ground,
     pub transport: Transport,
     pub carried: BTreeMap<u32, Coating>,
+    /// Dust and poison on bridges.
+    #[serde(default)]
+    pub decks: Decks,
 }
 impl Landscape {
     pub fn is_empty(&self) -> bool {
         self.ground.is_empty() && self.transport.patches().is_empty() && self.carried.is_empty()
+            && self.decks.is_empty()
     }
     pub fn valid(&self) -> bool {
         self.transport.valid()
+            && self.decks.valid()
             && self.carried.values().all(Coating::valid)
             && self.ground.cells.len() <= LIMIT
             && self.ground.flashes.len() <= LIMIT
@@ -245,7 +255,9 @@ impl Landscape {
             for v in c.values() {
                 put(v.to_bits())
             }
+            c.claim.bits().into_iter().for_each(&mut put);
         }
+        self.decks.fingerprint(&mut put);
         put(self.ground.flashes.len() as u32);
         for f in &self.ground.flashes {
             for v in [f.at.x, f.at.y, f.at.z, f.energy] {
@@ -259,6 +271,7 @@ impl Landscape {
             for n in c.values() {
                 put(n.to_bits());
             }
+            c.claim.bits().into_iter().for_each(&mut put);
         }
     }
 }
@@ -324,6 +337,8 @@ struct Delta {
     lick: f32,
     /// Best flame offered by burning grass next door.
     reach: f32,
+    /// Author of the largest load of taint to arrive, and that load.
+    claim: (Claim, f32),
 }
 
 /// Fire bound to a body. Axis points from the fuel's root to its center
@@ -566,6 +581,7 @@ impl Ground {
                 c.gas = 0.;
                 c.dissolved = 0.;
                 c.fallout = 0.;
+                c.claim = Claim::default();
                 return;
             }
         };
@@ -940,6 +956,10 @@ impl Ground {
                 out.chemical -= chemical;
                 d.fallout += fallout;
                 out.fallout -= fallout;
+                let load = gas + chemical + fallout;
+                if load > d.claim.1 {
+                    d.claim = (c.claim, load);
+                }
                 d.pressure += incoming;
                 d.impulse += dir * incoming * 14.;
             }
@@ -1105,6 +1125,7 @@ impl Ground {
             c.dissolved = ((c.dissolved + d.chemical + settle) * 0.994).clamp(0., 64.);
             c.gas = ((gas - settle) * 0.98).min(16.);
             c.fallout = ((c.fallout + d.fallout) * 0.994).clamp(0., 16.);
+            c.claim = if c.foul() > 0.001 { c.claim.or(d.claim.0) } else { Claim::default() };
             let smolder = rekindle * c.spent * (1. - wet);
             c.smoke = ((c.smoke + d.smoke + smolder) * 0.94).clamp(0., 8.);
         }

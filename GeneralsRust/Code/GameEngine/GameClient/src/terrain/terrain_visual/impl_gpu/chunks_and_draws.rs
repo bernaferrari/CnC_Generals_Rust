@@ -1632,7 +1632,7 @@ impl TerrainVisualImpl {
             {
                 if bound_deck != Some(deck) {
                     let memory = if deck {
-                        self.ground_memory_gpu.neutral.as_ref()
+                        self.deck_memory_binding()
                     } else {
                         self.ground_memory_binding()
                     };

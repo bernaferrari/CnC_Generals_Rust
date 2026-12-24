@@ -1,9 +1,9 @@
 //! Coupling between the per-match surface solver, authored objects and air.
 //! Never sample render visibility or the local player's state here.
-use super::{GameLogic, KindOf, ObjectId, ScriptPresentationEffects, combat::DamageType};
+use super::{GameLogic, KindOf, ObjectId, ScriptPresentationEffects, Team, combat::DamageType};
 use generals_sim::environment::{
     atmosphere::{Atmosphere, Parcel},
-    landscape::{Contact, Deposit, FALLOUT_HARMS, IGNITION_HEAT, SINGE_HEAT, Site},
+    landscape::{Claim, Contact, Deposit, FALLOUT_HARMS, IGNITION_HEAT, SINGE_HEAT, Site},
     transport::{Bed, Release},
 };
 use generals_sim::material::Material;
@@ -21,7 +21,25 @@ fn bed(terrain: &gamelogic::terrain::TerrainLogic, p: Vec2) -> Bed {
     }
 }
 
+/// Dust falls from the sky, so a deck keeps most of it off the ground below.
+const UNDER_DECK: f32 = 0.3;
+
+const SIDES: [Team; 4] = [Team::GLA, Team::USA, Team::China, Team::Neutral];
+
+/// Whoever answers for what a taint does from here on.
+pub(super) fn claim(owner: ObjectId, team: Team) -> Claim {
+    Claim::new(owner.0, SIDES.iter().position(|&t| t == team).unwrap_or(3) as u8)
+}
+
+fn claimant(by: Claim) -> (Option<ObjectId>, Option<Team>) {
+    by.get().map_or((None, None), |(id, side)| (Some(ObjectId(id)), SIDES.get(side as usize).copied()))
+}
+
 impl GameLogic {
+    pub(super) fn claim_of(&self, owner: ObjectId) -> Claim {
+        self.objects.get(&owner).map(|o| claim(owner, o.team)).unwrap_or_default()
+    }
+
     /// Fallout and lingering poison act only through the dose in the ground.
     /// A toxin jet that hits its target directly still counts on its own.
     pub(super) fn harms_through_ground(&self, kind: DamageType, source: ObjectId) -> bool {
@@ -42,6 +60,7 @@ impl GameLogic {
         kind: DamageType,
         amount: f32,
         blast: bool,
+        by: Claim,
     ) {
         if !self.motion_rules.enhanced()
             || !at.is_finite()
@@ -88,7 +107,12 @@ impl GameLogic {
         };
         #[cfg(not(feature = "game_client"))]
         let _ = exposed;
-        if support.height > here.height + 0.5 || at.y > here.height + r + 4. {
+        // Dust and poison settle on a deck as they do on the ground.
+        let settles = taints || matches!(load, Some(Deposit::Wash));
+        let decked = support.height > here.height + 0.5 && at.y <= support.height + r + 4.
+            && support.layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
+        let aloft = support.height > here.height + 0.5 || at.y > here.height + r + 4.;
+        if aloft && !(settles && decked) {
             // A supported upper impact can disturb its deck but never excavates
             // the river below. An airborne detonation has no floor contact.
             #[cfg(feature = "game_client")]
@@ -114,34 +138,50 @@ impl GameLogic {
             // Wide fields test shelter once for every four cells.
             let coarse = i32::from(extent > 6);
             let mut shelter = std::collections::HashMap::new();
-            self.landscape.ground.deposit_at_surface(at.xz(), here, load, strength);
+            // Dust falls from high above. Vapour only reaches what it can roll onto.
+            let decks = settles && self.pathfinding_system.grid.admitted_bridge_states_iter().any(|b| !b.2);
+            let sky = at.y.max(support.height).max(here.height) + if matches!(load, Deposit::Gas) { 6. } else { 400. };
+            let from = at.with_y(at.y.max(support.height).max(here.height) + 1.);
             for z in -extent..=extent {
                 for x in -extent..=extent {
-                    if x == 0 && z == 0 {
-                        continue;
-                    }
                     let offset = Vec2::new(x as f32, z as f32) * span;
-                    if offset.length_squared() > r * r {
+                    let middle = x == 0 && z == 0;
+                    if !middle && offset.length_squared() > r * r {
                         continue;
                     }
                     let p = at.xz() + offset;
                     let site = bed(&terrain, p);
+                    let dose = strength * if middle { 1. } else { (1. - offset.length() / r).max(rim) };
+                    let mut ground_dose = dose;
+                    if decks {
+                        let (top, _, _) = self.pathfinding_system.grid.air_contact(&terrain, Vec3::new(p.x, sky, p.y), None);
+                        if top.layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8 && top.height > site.height + 0.5 {
+                            let to = Vec3::new(p.x, top.height + 1., p.y);
+                            if middle || self.transmission_over_ground(terrain.geometry(), from, to, 0.) > 0.45 {
+                                self.landscape.decks.deposit(top.layer, p, load, dose, by);
+                            }
+                            ground_dose *= match load {
+                                Deposit::Gas => 0.,
+                                _ => UNDER_DECK,
+                            };
+                        }
+                    }
                     let to = Vec3::new(p.x, site.height + 1., p.y);
-                    let from = at.with_y(at.y.max(here.height) + 1.);
-                    let open = *shelter.entry((x >> coarse, z >> coarse)).or_insert_with(|| {
+                    let open = middle || *shelter.entry((x >> coarse, z >> coarse)).or_insert_with(|| {
                         air_cache.airflow_clear(&self.partition_manager, from, to, |_| true)
                             && self.transmission_over_ground(terrain.geometry(), from, to, 0.) > 0.45
                     });
                     if open {
-                        self.landscape.ground.deposit_at_surface(
-                            p,
-                            site,
-                            load,
-                            strength * (1. - offset.length() / r).max(rim),
-                        );
+                        self.landscape.ground.deposit_at_surface(p, site, load, ground_dose);
+                        if taints {
+                            self.landscape.ground.claim(p, by);
+                        }
                     }
                 }
             }
+        }
+        if aloft {
+            return;
         }
         if !blast {
             return;
@@ -351,6 +391,9 @@ impl GameLogic {
     pub(super) fn advance_landscape(&mut self, frame: u32, rain: f32) -> Option<super::atmosphere::AirScene> {
         if frame.is_multiple_of(30) {
             self.landscape.ground.regrow(rain);
+        }
+        if frame.is_multiple_of(3) && !self.landscape.decks.is_empty() {
+            self.landscape.decks.step(rain);
         }
         if !frame.is_multiple_of(3)
             || (self.landscape.transport.patches().is_empty()
@@ -591,7 +634,7 @@ impl GameLogic {
                 && !o.status.airborne_target
             {
                 let site = matches!(source, Deposit::Gas).then(|| bed(&terrain, p));
-                sources.push((o.id, p, source, 0.24, site));
+                sources.push((o.id, p, source, 0.24, site, claim(o.id, o.team)));
             }
             if o.is_kind_of(KindOf::Projectile)
                 || !(hulk
@@ -611,6 +654,10 @@ impl GameLogic {
                 if o.is_kind_of(KindOf::Vehicle) && !o.is_kind_of(KindOf::Aircraft) {
                     *bridge_weights.entry(o.pathfind_layer).or_default() +=
                         o.physics_get_mass().clamp(0., 500.);
+                }
+                let film = self.landscape.decks.sample(o.pathfind_layer, p);
+                if film.fallout > FALLOUT_HARMS || film.gas > 0.08 {
+                    hits.push((o.id, false, 0., film.gas, 0., film.fallout, 0., 0., Vec2::ZERO, 0., film.claim));
                 }
                 continue;
             }
@@ -689,7 +736,7 @@ impl GameLogic {
                 && speed.length_squared() > 4.
                 && !o.status.airborne_target
             {
-                sources.push((o.id, p, Deposit::Water, rain * 0.025, None));
+                sources.push((o.id, p, Deposit::Water, rain * 0.025, None, Claim::default()));
             }
             if charged
                 && !o.status.airborne_target
@@ -770,6 +817,7 @@ impl GameLogic {
                     flood,
                     force,
                     (cell.rubble - 3.).max(0.) * force.length() * 0.12 + cell.slide * 5.,
+                    if cell.claim == Claim::default() { coating.claim } else { cell.claim },
                 ));
             }
         }
@@ -832,12 +880,13 @@ impl GameLogic {
             self.landscape.ground.conductor(p);
         }
         sources.sort_by_key(|s| s.0.0);
-        for (_, p, source, amount, site) in sources {
+        for (_, p, source, amount, site, by) in sources {
             if let Some(site) = site {
                 self.landscape.ground.deposit_at_surface(p, site, source, amount);
             } else {
                 self.landscape.ground.deposit(p, source, amount);
             }
+            self.landscape.ground.claim(p, by);
         }
         // Only an already damaged span can yield under a concentrated load.
         for (layer, raw, dead, _) in self.pathfinding_system.grid.admitted_bridge_states_iter() {
@@ -863,11 +912,12 @@ impl GameLogic {
                     0.,
                     Vec2::ZERO,
                     0.,
+                    Claim::default(),
                 ));
             }
         }
         hits.sort_by_key(|h| h.0.0);
-        for (id, hot, electric, chemical, heat, fallout, fatigue, flood, force, crush) in hits {
+        for (id, hot, electric, chemical, heat, fallout, fatigue, flood, force, crush, by) in hits {
             let Some(o) = self.objects.get_mut(&id) else {
                 continue;
             };
@@ -910,15 +960,19 @@ impl GameLogic {
                 if amount <= 0.05 {
                     continue;
                 }
-                let context = super::object::DamageHitContext::new(None, None, kind);
-                let result = self.apply_owned_damage_with_effects(
+                // Poison and fallout kill for whoever spread them.
+                let (source, team) = if matches!(kind, Toxin | Radiation) { claimant(by) } else { (None, None) };
+                let context = super::object::DamageHitContext::new(
+                    source.and_then(|id| self.objects.get(&id)), None, kind);
+                let result = self.apply_owned_damage_with_killer_team_with_effects(
                     id,
                     amount.min(9.),
-                    None,
+                    source,
                     kind,
                     super::host_usa_pilot::HostDeathType::from_host_damage_type(kind),
                     None,
                     &context,
+                    team,
                     ui,
                 )?;
                 if result.is_some_and(|r| r.destroyed) {

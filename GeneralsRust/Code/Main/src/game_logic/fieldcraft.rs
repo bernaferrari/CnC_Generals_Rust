@@ -50,6 +50,8 @@ struct Man {
     contact: u32,
     /// When he set out for his post.
     set: u32,
+    /// Something he runs from as soon as he dares to stand up.
+    dread: Option<(Vec2, u32)>,
 }
 
 impl Man {
@@ -123,6 +125,42 @@ impl GameLogic {
             let steady = 1. - 0.2 * o.experience.level as u32 as f32;
             self.fieldcraft.men.entry(id).or_default().scare(now, by * (0.4 + 0.6 * near) * steady * (0.7 + 0.6 * noise(id.0, 61)));
         }
+    }
+
+    /// A sun lights up. Everyone in sight of it throws himself down at once,
+    /// waits for the wave to pass over him, then runs from what is coming.
+    pub(super) fn dread(&mut self, at: Vec3, reach: f32) {
+        if !self.motion_rules.enhanced() { return; }
+        let now = self.frame;
+        for id in self.partition_manager.ids_in_radius(at.x, at.z, reach).into_iter().map(ObjectId) {
+            let Some(o) = self.objects.get_mut(&id).filter(|o| Self::fends(o)) else { continue };
+            let far = o.get_position().xz().distance(at.xz());
+            // Long enough for the wave to get here, and then some courage.
+            let wait = 34. + far / generals_sim::special_power_strikes::NEUTRON_COAST + 50. * noise(id.0, 67);
+            o.prone_timer = o.prone_timer.max(wait / 30.);
+            let man = self.fieldcraft.men.entry(id).or_default();
+            man.scare(now, 1.2);
+            if far < reach * 0.75 { man.dread = Some((at.xz(), now + wait as u32)); }
+        }
+    }
+
+    /// Straight away from it, wherever a man can go.
+    fn flight(&mut self, id: ObjectId) -> Option<Vec3> {
+        let (from, when) = self.fieldcraft.men.get(&id)?.dread?;
+        if self.frame < when { return None; }
+        self.fieldcraft.men.get_mut(&id)?.dread = None;
+        let o = self.objects.get(&id).filter(|o| o.target.is_none())?;
+        let at = o.get_position();
+        let away = (at.xz() - from).normalize_or(Vec2::X);
+        let run = 70. + 70. * noise(id.0, 68);
+        let grid = &self.pathfinding_system.grid;
+        let surfaces = if o.locomotor_surfaces == 0 { generals_sim::pathfinding::SURFACE_GROUND } else { o.locomotor_surfaces };
+        [0., 0.6, -0.6, 1.2, -1.2].into_iter().find_map(|turn| {
+            let to = at.xz() + Vec2::from_angle(turn + 0.5 * (noise(id.0, 69) - 0.5)).rotate(away) * run;
+            let to = Vec3::new(to.x, at.y, to.y);
+            let cell = grid.world_to_grid(to);
+            (grid.is_valid_pos(cell) && grid.cell_passable_for(cell, surfaces, false) && self.peril(to.xz()) < 0.04).then_some(to)
+        })
     }
 
     pub(super) fn tick_fieldcraft(&mut self, effects: &mut ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<()> {
@@ -264,7 +302,7 @@ impl GameLogic {
                     }
                 }
             }
-            man.order.is_some() || man.cover > 0. || fear > 0.03 || now < man.next
+            man.dread.is_some() || man.order.is_some() || man.cover > 0. || fear > 0.03 || now < man.next
         });
         self.fieldcraft.men = men;
     }
@@ -272,7 +310,8 @@ impl GameLogic {
     /// Out of the fire first, whatever else he was doing. True when he runs.
     fn step_out(&mut self, id: ObjectId) -> bool {
         let Some(o) = self.objects.get(&id).filter(|o| Self::fends(o) && Self::minds_peril(o)) else { return false };
-        let Some(to) = self.way_out(o) else { return false };
+        let Some(to) = self.way_out(o).or_else(|| self.flight(id)) else { return false };
+        let Some(o) = self.objects.get(&id) else { return false };
         let (at, target) = (o.get_position(), o.target);
         if !self.unit_command_script_move_to(id, to) { return false; }
         let now = self.frame;

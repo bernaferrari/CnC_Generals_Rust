@@ -137,7 +137,8 @@ fn cloud(
     let drift = wind.clamp_length_max(12.).extend(0.) * (0.55 * t);
     let foot = strike.center;
     let head = foot + lean + drift + Vec3::Z * (rise(t) * (0.6 + 0.4 * size));
-    let heat = (1.12 * (-t / 1.25).exp() + 0.34 * (-t / 4.8).exp()).min(1.);
+    // Beyond one it is not fire yet but light, white, and it fills the sky.
+    let heat = (1.12 * (-t / 1.25).exp() + 0.34 * (-t / 4.8).exp()).min(1.) + 1.5 * (-t / 0.17).exp();
     let (ground, material) = pickup(foot);
     let soil = super::ground_blast::Ground::of(material);
     let tint = |up: f32| column_tint(soil.tint, up, t).to_array();

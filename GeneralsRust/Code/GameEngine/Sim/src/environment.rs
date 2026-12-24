@@ -536,6 +536,32 @@ impl EnvironmentField {
         out.extend(self.cells[rows].iter().map(|cell| q(cell.taint.x) | q(cell.taint.y) << 8 | q(cell.dose.x) << 16 | q(cell.dose.y) << 24));
     }
 
+    /// Rows holding anything that happened on a deck.
+    pub fn deck_rows(&self) -> Option<(usize, usize)> {
+        let mut rows = self.upper.iter().flat_map(|f| f.cells.keys()).map(|i| i / self.cols);
+        let first = rows.next()?;
+        Some(rows.fold((first, first), |(lo, hi), r| (lo.min(r), hi.max(r))))
+    }
+
+    /// The same two word layouts for the decks above rows `r0..=r1`. Where
+    /// spans cross, the worse of them shows.
+    pub fn pack_decks_into(&self, r0: usize, r1: usize, words: &mut Vec<u32>, taint: &mut Vec<u32>) {
+        let q = |v: f32| (v.clamp(0., 1.) * 255. + 0.5) as u32;
+        let first = r0 * self.cols;
+        for out in [&mut *words, &mut *taint] {
+            out.clear();
+            out.resize((r1 + 1 - r0) * self.cols, 0);
+        }
+        let worse = |a: u32, b: [u32; 4]| {
+            (0..4).fold(0, |all, k| all | ((a >> (8 * k)) & 255).max(b[k]) << (8 * k))
+        };
+        for (&i, c) in self.upper.iter().flat_map(|f| &f.cells) {
+            let Some(at) = i.checked_sub(first).filter(|&at| at < words.len()) else { continue };
+            words[at] = worse(words[at], [c.heat, c.wetness, c.disturbance, c.scorch].map(q));
+            taint[at] = worse(taint[at], [c.taint.x, c.taint.y, c.dose.x, c.dose.y].map(q));
+        }
+    }
+
     pub fn has_floor_memory(&self) -> bool {
         !self.upper.is_empty()
     }
@@ -700,6 +726,18 @@ impl EnvironmentField {
             self.scheduled[i] = true;
             self.active.push(i);
         }
+    }
+
+    /// The same for dust and poison lying on a bridge.
+    pub fn remember_deck(&mut self, layer: u8, at: Vec2, film: &landscape::Film) {
+        let harm = Vec2::new(1. - (-0.9 * film.fallout).exp(), 1. - (-2. * film.gas).exp());
+        self.splat(Receiver::from_layer(layer), at, landscape::SPAN * 1.42, |cell, _, w, _| {
+            cell.taint = cell.taint.max(w * harm);
+            if w > 0.5 {
+                let ease = Vec2::select(harm.cmpgt(cell.dose), Vec2::splat(0.08), Vec2::splat(0.3));
+                cell.dose += (harm - cell.dose) * ease;
+            }
+        });
     }
 
     /// Reconstruct surface marks from the saved landscape. Repeated samples

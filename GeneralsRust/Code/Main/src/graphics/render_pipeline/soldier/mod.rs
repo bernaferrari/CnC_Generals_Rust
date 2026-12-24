@@ -8,7 +8,7 @@
 use super::{Mat4, ObjectID, Vec3};
 use crate::game_logic::gunnery::{kneels, noise};
 use game_engine::common::fast_hash::FxHashMap;
-use glam::{Mat3, Quat, Vec3A};
+use glam::{Mat3, Quat, Vec2, Vec3A};
 use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
@@ -58,6 +58,9 @@ pub(super) struct Drive<'a> {
     /// Attitude the logic gave the last impact, toward local (x, y).
     pub shove: [f32; 2],
     pub dead: bool,
+    /// Burnt to ash where he stood. How much of him has blown away, and where to.
+    pub ash: f32,
+    pub scatter: Vec2,
     pub airborne: bool,
     pub prone: bool,
     pub panic: bool,
@@ -112,6 +115,7 @@ struct Body {
     feet: [f32; 2],
     frames: Frames,
     fall: Option<Box<Fall>>,
+    ash: f32,
     /// Draws since he was last on screen.
     unseen: u32,
 }
@@ -119,6 +123,8 @@ struct Body {
 #[derive(Default)]
 pub(super) struct Soldiers {
     bodies: FxHashMap<(ObjectID, u32), Body>,
+    /// Ash men the wind just took: feet, direction, height.
+    pub(super) scattered: Vec<(Vec3, Vec2, f32)>,
 }
 
 fn ease(x: f32) -> f32 {
@@ -184,6 +190,10 @@ impl Soldiers {
         let body = self.bodies.get_mut(&key)?;
         body.unseen = 0;
         body.advance(id, outfit, drive, stranger);
+        let stands = generals_sim::environment::landscape::ASH_STANDS;
+        if drive.ash >= stands && std::mem::replace(&mut body.ash, drive.ash) < stands && !stranger {
+            self.scattered.push((drive.root, drive.scatter, 11. * drive.scale));
+        }
         // Render space swaps Y and Z on both sides of every matrix.
         let swap = Mat4::from_cols_array(&[1., 0., 0., 0., 0., 0., 1., 0., 0., 1., 0., 0., 0., 0., 0., 1.]);
         let back = world.inverse() * swap;
@@ -266,6 +276,7 @@ impl Body {
             feet: [0.; 2],
             frames: [(drive.root, Mat3::IDENTITY); JOINTS],
             fall: None,
+            ash: 0.,
             unseen: 0,
         }
     }
@@ -274,6 +285,11 @@ impl Body {
         let hold = outfit.hold;
         let dt = ((drive.tick - self.tick) / 30.).clamp(0., 0.4) as f32;
         self.tick = drive.tick;
+        if drive.ash > 0. {
+            // Ash does not fall. It holds the last thing he did.
+            if stranger { self.stand(id, outfit, drive); }
+            return;
+        }
         if drive.dead {
             if self.fall.is_none() {
                 // Someone first seen dead still needs a body to fall with.

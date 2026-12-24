@@ -147,6 +147,20 @@ impl Object {
                 || self.is_kind_of(KindOf::Hulk) || self.loose.is_some())
     }
 
+    /// A man the light turned to ash keeps the pose he had. Wind or a touch
+    /// takes him apart, by the rule that takes an ash tree apart.
+    pub(in crate::game_logic) fn stand_as_ash(&mut self, away: Vec3) {
+        let mut ash = crate::game_logic::host_topple::HostToppleData::default();
+        ash.ash = generals_sim::environment::landscape::ash_after(1.);
+        (ash.dir_x, ash.dir_y) = glam::Vec2::new(away.x, away.z).normalize_or(glam::Vec2::X).into();
+        self.topple_data = Some(ash);
+        self.movement.velocity = Vec3::ZERO;
+        self.invalidate_velocity_magnitude();
+        self.physics_motion.allow_to_fall = false;
+        self.shock.allow_bounce = false;
+        self.set_status_no_collisions(true);
+    }
+
     pub(crate) fn retired_blast_shell(&self) -> bool {
         self.drawable_hidden
             && self.status.no_collisions

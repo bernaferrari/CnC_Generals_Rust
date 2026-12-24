@@ -94,6 +94,7 @@ impl RenderPipeline {
         #[cfg(feature = "game_client")]
         if let Some(grove) = self.native_terrain.as_mut().and_then(|t| t.grove()) {
             grove.clear_guests();
+            for (at, away, tall) in self.soldiers.scattered.drain(..) { grove.scatter_ash(at, away, tall); }
         }
         let mut frame_poses = std::mem::take(&mut self.frame_poses);
         frame_poses.begin_collection();
@@ -589,7 +590,10 @@ impl RenderPipeline {
                                 u.construction_percent * u.max_height_above_position
                             }
                     })
-                    .map(|front| (front, u32::from(framed)));
+                    .map(|front| (front, u32::from(framed)))
+                    .or_else(|| (u.ash > 0. && u.object_type == crate::presentation_frame::PresentationObjectType::Infantry)
+                        .then_some((u.ash, 3)));
+                if construction_front.is_some_and(|(ash, mode)| mode == 3 && ash > 0.85) { continue; }
                 let mut draw_world_matrix = drawable_world_matrix;
                 if !framed {
                     draw_model.adjust_construction_height(

@@ -13,6 +13,7 @@ impl GameLogic {
     }
 
     pub fn queue_audio_event(&mut self, event: AudioEventRequest) {
+        if self.motion_rules.enhanced() && crate::game_logic::hazard_hum::HazardHum::owns(&event) { return; }
         self.queued_audio_events.push(event);
     }
 

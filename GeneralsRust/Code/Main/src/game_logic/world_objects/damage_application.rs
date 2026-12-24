@@ -317,7 +317,7 @@ impl GameLogic {
             | DamageType::SubdualBuilding | DamageType::SubdualVehicle)
             && let Some(o) = self.objects.get(&victim_id)
         {
-            self.surface_impact(o.get_position(), 4., damage_type, amount, false);
+            self.surface_impact(o.get_position(), 4., damage_type, amount, false, Default::default());
         }
         // Residual weapons and world effects use the same installed Body owner
         // as ordinary impacts. Finish reentrant bridge, score and onDie callbacks

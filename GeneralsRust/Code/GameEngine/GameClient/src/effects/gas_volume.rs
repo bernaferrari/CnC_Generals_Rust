@@ -326,7 +326,8 @@ struct Fire {
 /// Hotter gas shines whiter and far brighter.
 fn fire_color(heat: f32) -> Vec3 {
     let t = heat.clamp(0., 1.);
-    Vec3::new(1., 0.27 + 0.42 * t, 0.045 + 0.36 * t * t) * (0.25 + 1.35 * t)
+    let white = (heat - 1.).clamp(0., 1.);
+    (Vec3::new(1., 0.27 + 0.42 * t, 0.045 + 0.36 * t * t) * (0.25 + 1.35 * t)).lerp(Vec3::new(5.2, 5., 4.7), white)
 }
 
 /// Gather hot bodies into at most `FIRES` lights. The strongest ones lead and
@@ -359,7 +360,8 @@ fn fires(bodies: &[GasBody], night: bool) -> Vec<Fire> {
     groups.into_iter().map(|g| {
         let heat = g.heat / g.power;
         // Total power sets the size of an equal single ball.
-        let radius = (g.power / (heat * heat).max(0.01)).sqrt().min(3. * g.radius);
+        // A new sun reaches much further than a burning one.
+        let radius = (g.power / (heat * heat).max(0.01)).sqrt().min(3. * g.radius) * (1. + 4. * (heat - 1.).clamp(0., 1.));
         let gain = smooth(0.10, 0.35, heat) * if night { 1.25 } else { 1.20 };
         Fire {
             center: (g.sum / g.power).to_array(),

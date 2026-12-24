@@ -385,7 +385,8 @@ impl GameLogic {
                 use crate::game_logic::host_nuke_cannon::{MEDIUM_RADIATION_DAMAGE_PER_TICK, MEDIUM_RADIATION_RADIUS};
                 let at = self.nuke_cannon_residual.active_zones().iter().find(|z| z.id == plan.zone_id).map(|z| z.position);
                 if let Some(at) = at {
-                    self.surface_impact(at, MEDIUM_RADIATION_RADIUS, crate::game_logic::combat::DamageType::Radiation, MEDIUM_RADIATION_DAMAGE_PER_TICK, false);
+                    self.surface_impact(at, MEDIUM_RADIATION_RADIUS, crate::game_logic::combat::DamageType::Radiation, MEDIUM_RADIATION_DAMAGE_PER_TICK, false,
+                        crate::game_logic::landscape::claim(plan.source_object, plan.source_team));
                 }
                 plan.hits.clear();
             }

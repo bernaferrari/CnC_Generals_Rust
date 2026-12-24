@@ -344,19 +344,22 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
     // or neutral concrete. Let low-frequency growth break up tile edges.
     let cover = max(mixed.grass, painted_cover(a));
     let breakup = (0.86 * pocket + 0.47 * mottle) * cover * (1.0 - cover);
+    var danger = vec2f(-60.);
+    if local_effects && ground_memory_params.light.w > 0. { danger = danger_at(ground); }
+    let dead = danger.x > DEAD_DEPTH;
     var memory = vec4f(0.);
     if local_effects && ground_memory_params.size.x > 0. {
         memory = ground_memory_at(ground);
         // Thrown earth leaves tongues and islands, never a compass circle.
         // Read a burnt area again through a warp that grows with the burn.
         let burnt = max(memory.a, memory.r);
-        if burnt > 0.01 {
+        if burnt > 0.01 && !dead {
             let push = vec2f(pocket, surface_noise(ground * 0.052 + 61.)) + 0.55 * surface_noise(ground * 0.11 + 3.);
             memory = mix(memory, ground_memory_at(ground + 46. * push), smoothstep(0.01, 0.12, burnt));
         }
     }
     let pressed = saturate(max(memory.a, memory.b) + memory.g * 0.33);
-    let turf = saturate(cover + breakup - pressed * cover * (1. - cover)) * (1.0 - slope) * earth;
+    let turf = select(saturate(cover + breakup - pressed * cover * (1. - cover)) * (1.0 - slope) * earth, 0., dead);
     // Cool shaded growth and straw tips share a broad root zone across
     // adjacent tiles. Keep the luminance of the authored grass.
     let season = smoothstep(-0.38, 0.41, 0.64 * swell + pocket + mottle * 0.24 + memory.g * 0.5);
@@ -382,7 +385,7 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
     // Broader banks than sand, with rounded crests and cooler lee faces.
     // Derive both slopes from the same four corners as the height. Keep
     // the phase independent of tile weights, camera and animation time.
-    if snow > 0. {
+    if snow > 0. && !dead {
         let depth = snow * (1. - face) * smoothstep(0.33, 0.76, min(a.r, min(a.g, a.b)));
         if depth > 0.0 {
             let loose = depth * (1. - saturate(compression + memory.a + memory.r + memory.g));
@@ -397,7 +400,7 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
                 + loose * near * facing * vec3f(1.15, 1., 0.72);
         }
     }
-    let powder = (sand + snow) * near * (1. - slope)
+    let powder = select(1., 0., dead) * (sand + snow) * near * (1. - slope)
         * (1. - saturate(compression + memory.g + memory.a + memory.r));
     var flow = vec3f(0.);
     if ((mode & 8) != 0 && standing + powder > 0.002) {
@@ -415,7 +418,8 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
             stone = rotor_laid_turf(stone, in.world_position, standing, footprint, flow);
         }
     }
-    let has_memory_val = any(memory != vec4f(0.));
+    // Ash hides every other mark, but not ground that still glows.
+    let has_memory_val = any(memory != vec4f(0.)) && (!dead || memory.r > 0.5);
     // Carry fine detail onto vertical faces without stretching the
     // ground plane or introducing a seam where the dominant axis changes.
     var grain = 0.0;
@@ -430,7 +434,7 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
     }
     // Stones lie where nothing grows, in drifts between bare patches.
     let bare = (1. - green) * (1. - turf) * (1. - hard) * (1. - 0.85 * snow) * (1. - slope) * near;
-    if bare > 0.05 && in.coastal_exposure.y < 0.4 {
+    if bare > 0.05 && !dead && in.coastal_exposure.y < 0.4 {
         let drift = smoothstep(-0.05, 0.42, pocket + 0.5 * mottle);
         let share = bare * (0.02 + 0.20 * drift) * mix(1., 0.6, sand);
         let sun = ground_memory_params.light.xz;
@@ -518,7 +522,7 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
         stone *= 1. - hard * compression * (0.035 + 0.025 * grain);
     }
     if local_effects && ground_memory_params.light.w > 0. {
-        let stained = contaminate(stone, ground, ground_taint_at(taint_drift(ground)), footprint);
+        let stained = contaminate(stone, dot(a, vec3f(0.30, 0.56, 0.14)), ground, danger, footprint);
         stone = stained.albedo;
         taint_glow = stained.glow;
     }

@@ -75,6 +75,11 @@ struct GroundMemoryGpuState {
     /// Cell revision already on the GPU.
     cell_revision: u64,
     /// Reusable packing buffer for row-incremental cell uploads.
+    /// What lies on bridges, in the layout of the ground's own words. Only
+    /// allocated once something has happened on one.
+    deck_cells: Option<Buffer>,
+    deck_group: Option<BindGroup>,
+    deck_rows: Option<(usize, usize)>,
     upload_scratch: Vec<u32>,
     taint_scratch: Vec<u32>,
     /// Some cell of this map has been contaminated.
@@ -223,6 +228,7 @@ impl TerrainVisualImpl {
             }
         }
         state.foundations = Some(index);
+        state.deck_group = None;
     }
 
     fn ground_memory_words(device: &wgpu::Device, label: &str, count: usize) -> Buffer {
@@ -299,6 +305,7 @@ impl TerrainVisualImpl {
             state.params = Some(params);
             state.relief = Some(relief_words);
             state.surface_marks.reset(cols, rows);
+            (state.deck_cells, state.deck_group, state.deck_rows) = (None, None, None);
             state.relief_marks.reset(relief_cols, relief_rows);
             state.key = Some(key);
             state.source = Some(Arc::clone(ground.revision_source()));
@@ -354,6 +361,37 @@ impl TerrainVisualImpl {
                 state.cell_revision = ground.cell_revision();
             }
         }
+        // Bridges carry their own memory, laid out like the ground's.
+        let marked = ground.deck_rows();
+        if let Some(r0) = marked.map(|r| r.0).into_iter().chain(state.deck_rows.map(|r| r.0)).min() {
+            let r1 = marked.map(|r| r.1).into_iter().chain(state.deck_rows.map(|r| r.1)).max().unwrap_or(r0);
+            let cells = state.deck_cells.get_or_insert_with(|| {
+                Self::ground_memory_words(&device, "Bridge deck memory", 2 * cols * rows)
+            });
+            ground.pack_decks_into(r0, r1, &mut state.upload_scratch, &mut state.taint_scratch);
+            let offset = |row: usize| (4 * row * cols) as u64;
+            queue.write_buffer(cells, offset(r0), bytemuck::cast_slice(&state.upload_scratch));
+            queue.write_buffer(cells, offset(rows + r0), bytemuck::cast_slice(&state.taint_scratch));
+            state.deck_rows = marked;
+            if state.deck_group.is_none() {
+                let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("Bridge deck params"),
+                    contents: bytemuck::bytes_of(&GroundMemoryParams {
+                        origin: [origin.x, origin.y],
+                        size: [cols as f32, rows as f32],
+                        relief_origin: [0.; 2],
+                        // Negative: a built deck, not worked earth.
+                        relief_size: [-1.; 2],
+                        light: [light[0], light[1], light[2], 1.],
+                    }),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                });
+                let flat = Self::ground_memory_words(&device, "Bridge deck relief", 1);
+                state.deck_group = Some(Self::ground_memory_bind_group(&device, &layout, cells, &params, &flat,
+                    state.foundations.as_ref().expect("ground layout initializes foundations"),
+                    state.lattice.as_ref().expect("ground layout initializes lattice")));
+            }
+        }
         // Craters and ruts only touch a few rows; upload just those.
         if let (Some(words), false) = (&state.relief, relief.is_empty()) {
             if relief.revision() != state.relief_revision {
@@ -366,6 +404,12 @@ impl TerrainVisualImpl {
                 state.relief_revision = relief.revision();
             }
         }
+    }
+
+    /// Bridges read what happened on them, or nothing at all.
+    fn deck_memory_binding(&self) -> Option<&BindGroup> {
+        self.ground_memory_gpu.deck_group.as_ref().filter(|_| self.ground_memory_gpu.bind_group.is_some())
+            .or(self.ground_memory_gpu.neutral.as_ref())
     }
 
     /// The group 2 binding for terrain draws: live memory or the zero word.
