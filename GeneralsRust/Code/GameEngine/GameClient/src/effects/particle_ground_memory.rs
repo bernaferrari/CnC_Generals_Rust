@@ -737,6 +737,8 @@ mod tests {
             heat_smudges: Vec::new(),
             gas: None,
             bursts: Vec::new(),
+            fields: Vec::new(),
+            nodes: Vec::new(),
         }
     }
 

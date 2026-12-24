@@ -15,6 +15,8 @@ fn frame() -> ParticleRenderFrame {
         heat_smudges: Vec::new(),
         gas: None,
         bursts: Vec::new(),
+        fields: Vec::new(),
+        nodes: Vec::new(),
     }
 }
 

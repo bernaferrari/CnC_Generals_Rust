@@ -706,7 +706,7 @@ mod tests {
         let gun = |damage| charge(ChargeKind::Gun, damage).size();
         assert!((gun(320.) / gun(40.) - 2.).abs() < 0.01);
         assert!(charge(ChargeKind::Rocket, 40.).size() < gun(40.), "a rocket leaves a short jet");
-        let mut bursts = [Burst { kind: BurstKind::Muzzle, at: Vec3::X, along: Vec3::X, size: 28., tick: 11 }];
+        let mut bursts = vec![Burst { kind: BurstKind::Muzzle, at: Vec3::X, along: Vec3::X, size: 28., tick: 11 }];
         weigh(&mut bursts, &[charge(ChargeKind::Blast, 900.), charge(ChargeKind::Rocket, 40.)]);
         assert_eq!(bursts[0].size, charge(ChargeKind::Rocket, 40.).size());
     }

@@ -103,16 +103,24 @@ impl GameLogic {
             self.fire_burst(at, 15. + 5. * energy, 14. + 22. * energy, ObjectId(0), ui)?;
             // A pool that keeps giving off vapour burns down with it, so
             // fire is an answer to poison and not a way to make it flicker.
+            // Every flash under a bank eats some of it, wherever its middle is.
             let mut pools = Vec::new();
-            self.partition_manager.visit_radius_coi_order(at.x, at.z, 20., |raw| pools.push(ObjectId(raw)));
-            pools.retain(|id| self.objects.get(id).is_some_and(|o| o.anthrax_toxin_field && o.is_alive()));
+            self.partition_manager.visit_radius_coi_order(at.x, at.z, 110., |raw| pools.push(ObjectId(raw)));
+            pools.retain(|id| self.objects.get(id).is_some_and(|o| {
+                (o.anthrax_toxin_field || o.is_kind_of(KindOf::CleanupHazard)) && !o.nuke_radiation_field
+                    && !o.template_name.contains("adiation") && o.is_alive()
+            }));
             pools.sort_unstable_by_key(|id| id.0);
             pools.dedup();
             for id in pools {
                 let kind = DamageType::HazardCleanup;
+                let Some(o) = self.objects.get(&id) else { continue };
+                let away = o.get_position().xz().distance(at.xz());
+                let loss = if away < 20. { 45. + 90. * energy } else { 0. }
+                    .max(0.002 * (1. + energy) * o.health.maximum);
                 let context = super::object::DamageHitContext::new(None, None, kind);
                 self.apply_owned_damage_with_effects(
-                    id, 45. + 90. * energy, None, kind,
+                    id, loss, None, kind,
                     super::host_usa_pilot::HostDeathType::from_host_damage_type(kind),
                     None, &context, ui,
                 )?;
@@ -132,7 +140,7 @@ impl GameLogic {
         flashes: &[generals_sim::environment::landscape::Flash],
         ui: &mut ScriptPresentationEffects<'_>,
     ) {
-        const PATCH: f32 = 56.;
+        const PATCH: f32 = 74.;
         let mut sheets = std::collections::BTreeMap::<(i32, i32), (Vec3, f32)>::new();
         for f in flashes {
             let bin = (f.at.xz() / PATCH).floor();
@@ -147,9 +155,10 @@ impl GameLogic {
             let at = sum / energy;
             let turn = Vec2::from_angle(at.x * 0.37 + at.z * 0.61 + self.frame as f32) * 7.;
             let name = if energy > 0.9 { "FX_BarrelDeathExplosion" } else { "FX_GenericCarExplode" };
-            self.dispatch_fx_list_at_host_position_with_effects(
-                name, at + Vec3::new(turn.x, 3., turn.y), ui,
-            );
+            let at = at + Vec3::new(turn.x, 3., turn.y);
+            // Vapour burns as a lick of flame, sized by what was in the air.
+            self.note_charge(super::gunnery::ChargeKind::Blast, at, 10. + 16. * energy.min(4.), 12. + 7. * energy.min(4.));
+            self.dispatch_fx_list_at_host_position_with_effects(name, at, ui);
         }
     }
 

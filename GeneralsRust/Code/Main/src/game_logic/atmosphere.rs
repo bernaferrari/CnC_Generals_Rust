@@ -452,7 +452,10 @@ impl GameLogic {
         let explosive = explosive(kind);
         let pressure = (reach > 0. && (explosive || shock > 0.)).then_some(reach);
         self.surface_impact(origin, reach, kind, damage.max(shock), pressure.is_some());
-        self.note_charge(super::gunnery::ChargeKind::Blast, origin, damage, reach);
+        // A field that sickens whoever stands in it sets nothing off.
+        if damage >= 40. || !matches!(kind, Toxin | Radiation) {
+            self.note_charge(super::gunnery::ChargeKind::Blast, origin, damage, reach);
+        }
         let core = if shock > 0. {
             reach.max(shock_radius)
         } else {
