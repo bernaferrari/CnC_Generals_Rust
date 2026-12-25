@@ -318,14 +318,14 @@ impl GameLogic {
     /// bone (C++ `calcBestGarrisonPosition`). Non-enclosing Fire Base fires
     /// from the occupant's pre-assigned STATION bone, not the building center.
     #[cfg(test)]
-    pub(in crate::game_logic) fn try_garrison_residual_fire(&mut self, garrisoned_id: ObjectId) {
-        self.try_garrison_residual_fire_with_effects(
+    pub(in crate::game_logic) fn try_garrison_fire(&mut self, garrisoned_id: ObjectId) {
+        self.try_garrison_fire_with_effects(
             garrisoned_id,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         ).expect("garrison passenger fire")
     }
 
-    pub(in crate::game_logic) fn try_garrison_residual_fire_with_effects(
+    pub(in crate::game_logic) fn try_garrison_fire_with_effects(
         &mut self,
         garrisoned_id: ObjectId,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -528,7 +528,7 @@ impl GameLogic {
         )? {
             return Ok(());
         }
-        #[cfg(test)] { self.garrison_residual_fires = self.garrison_residual_fires.saturating_add(1); }
+        #[cfg(test)] { self.garrison_fires = self.garrison_fires.saturating_add(1); }
         let flash_muzzle = self
             .objects
             .get(&garrisoned_id)

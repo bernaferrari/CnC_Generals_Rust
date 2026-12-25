@@ -20,7 +20,7 @@ impl Object {
 
     /// C++ `ThingTemplate::m_kindof` bits for PartitionFilterAcceptByKindOf.
     pub fn kind_of_cpp_mask(&self) -> u128 {
-        crate::game_logic::host_radar_stealth_vision_residual::kind_of_set_cpp_mask(
+        crate::game_logic::host_radar_stealth_vision::kind_of_set_cpp_mask(
             &self.thing.template.kind_of,
         )
     }
@@ -121,7 +121,7 @@ impl Object {
                 Some(crate::game_logic::host_defection_helper::HostDefectionHelperData::default());
         }
         if let Some(d) = self.defection_helper.as_mut() {
-            crate::game_logic::host_defection_helper::defect_team_residual(
+            crate::game_logic::host_defection_helper::defect_team(
                 d,
                 now,
                 protection_frames,

@@ -425,7 +425,7 @@ fn hacker_disable_building_rejects_hacker_basename_without_typed_metadata() {
 }
 
 #[test]
-fn troop_crawler_residual_capacity_detect_and_payload() {
+fn troop_crawler_capacity_detect_and_payload() {
     use crate::game_logic::host_troop_crawler::{
         TROOP_CRAWLER_ASSAULT_RANGE, TROOP_CRAWLER_DETECTION_RANGE,
         TROOP_CRAWLER_INITIAL_PAYLOAD_COUNT, TROOP_CRAWLER_TRANSPORT_SLOTS,
@@ -458,16 +458,16 @@ fn troop_crawler_residual_capacity_detect_and_payload() {
     assert!(prim.damage < 0.001, "DEPLOY residual damage negligible");
     assert!(
         crawler.transport_count() == TROOP_CRAWLER_INITIAL_PAYLOAD_COUNT
-            || game_logic.troop_crawler_residual_initial_payloads()
+            || game_logic.troop_crawler_initial_payloads()
                 == TROOP_CRAWLER_INITIAL_PAYLOAD_COUNT as u32,
         "InitialPayload residual docks 8 Redguards (count={}, docks={})",
         crawler.transport_count(),
-        game_logic.troop_crawler_residual_initial_payloads()
+        game_logic.troop_crawler_initial_payloads()
     );
 }
 
 #[test]
-fn troop_crawler_residual_detect_stealth_in_range() {
+fn troop_crawler_detect_stealth_in_range() {
     use crate::game_logic::host_troop_crawler::TROOP_CRAWLER_DETECTION_RANGE;
 
     let mut game_logic = GameLogic::new();
@@ -546,7 +546,7 @@ fn troop_crawler_residual_detect_stealth_in_range() {
 }
 
 #[test]
-fn troop_crawler_residual_transport_load_unload() {
+fn troop_crawler_transport_load_unload() {
     use crate::command_system::{CommandType, GameCommand};
     use crate::game_logic::host_troop_crawler::TROOP_CRAWLER_TRANSPORT_SLOTS;
 
@@ -637,7 +637,7 @@ fn troop_crawler_residual_transport_load_unload() {
         "both infantry must load into Troop Crawler residual"
     );
     assert_eq!(crawler.transport_count(), 2);
-    assert_eq!(game_logic.troop_crawler_residual_loads(), 2);
+    assert_eq!(game_logic.troop_crawler_loads(), 2);
     assert!(crawler.transport_capacity() >= TROOP_CRAWLER_TRANSPORT_SLOTS);
 
     // Unload residual.
@@ -678,11 +678,11 @@ fn troop_crawler_residual_transport_load_unload() {
         assert_eq!(crawler.transport_count(), 0);
     }
     assert!(
-        game_logic.troop_crawler_residual_unloads() >= 2,
+        game_logic.troop_crawler_unloads() >= 2,
         "unload residual honesty counter"
     );
     assert!(
-        game_logic.troop_crawler_residual_loads() >= 2,
+        game_logic.troop_crawler_loads() >= 2,
         "load residual counter"
     );
 }
@@ -2558,7 +2558,7 @@ fn troop_crawler_assault_walks_enter_and_exit() {
 }
 
 #[test]
-fn troop_crawler_residual_rejects_vehicle_enter() {
+fn troop_crawler_rejects_vehicle_enter() {
     let mut game_logic = GameLogic::new();
     ensure_test_tank_template(&mut game_logic);
     ensure_test_player_for_team(&mut game_logic, Team::China);
@@ -2584,7 +2584,7 @@ fn troop_crawler_residual_rejects_vehicle_enter() {
         }
     }
 
-    let loads_before = game_logic.troop_crawler_residual_loads();
+    let loads_before = game_logic.troop_crawler_loads();
     let tank_id = game_logic
         .create_object("TestTank", Team::China, Vec3::new(2.0, 0.0, 0.0))
         .expect("tank");
@@ -2608,7 +2608,7 @@ fn troop_crawler_residual_rejects_vehicle_enter() {
         "vehicles must not enter Troop Crawler residual"
     );
     assert_eq!(
-        game_logic.troop_crawler_residual_loads(),
+        game_logic.troop_crawler_loads(),
         loads_before,
         "vehicle enter must not count as troop crawler residual load"
     );

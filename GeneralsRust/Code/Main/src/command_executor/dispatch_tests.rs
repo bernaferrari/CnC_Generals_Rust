@@ -103,7 +103,7 @@ fn enable_retaliation_reaches_host_player() {
 }
 
 #[test]
-fn leftover_dispatch_tick_posts_enable_retaliation() {
+fn dispatch_tick_posts_enable_retaliation() {
     let mut logic = GameLogic::new();
     logic
         .get_players_mut()
@@ -123,7 +123,7 @@ fn leftover_dispatch_tick_posts_enable_retaliation() {
         .runtime_global_data
         .write()
         .client_retaliation_mode_enabled = true;
-    peer.with_own_services(|| logic.leftover_dispatch_tick());
+    peer.with_own_services(|| logic.dispatch_tick());
     assert!(logic.has_pending_commands());
     logic.process_commands();
     assert!(

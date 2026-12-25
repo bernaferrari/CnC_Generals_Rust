@@ -6,8 +6,8 @@
 use super::super::*;
 use crate::game_logic::HordeUpdateRules;
 use crate::game_logic::host_battlemaster::{
-    LeftoverHordeScanUnit, distance_2d, leftover_from_bounding_sphere_3d,
-    leftover_horde_bounding_sphere_radius, leftover_horde_take_wake,
+    HordeScanUnit, distance_2d, distance_from_bounding_sphere_3d,
+    horde_bounding_sphere_radius, horde_take_wake,
 };
 
 struct HordeMember {
@@ -19,7 +19,7 @@ struct HordeMember {
     off_map: bool,
     is_infantry: bool,
     rules: HordeUpdateRules,
-    scan: LeftoverHordeScanUnit,
+    scan: HordeScanUnit,
     true_horde_member: bool,
     scan_due: bool,
 }
@@ -39,7 +39,7 @@ impl GameLogic {
                 // Pure read-only evaluation of the same wake inputs the update
                 // loop mutates below; a member's fields only change when that
                 // member itself is processed, so this precomputation is exact.
-                let (_, scan_due, ..) = leftover_horde_take_wake(
+                let (_, scan_due, ..) = horde_take_wake(
                     object.horde_wake_initialized,
                     object.is_kind_of(KindOf::Infantry),
                     wake_frame,
@@ -60,14 +60,14 @@ impl GameLogic {
                     rules,
                     true_horde_member: object.horde_true_member && object.weapon_bonus_horde,
                     scan_due,
-                    scan: LeftoverHordeScanUnit {
+                    scan: HordeScanUnit {
                         x: position.x,
                         // distCalcProc_BoundaryAndBoundary_3D compares geometry
                         // centers: spheres are centered on the Object position;
                         // boxes/cylinders rise height/2 above it.
                         y: position.y + geometry.center_height(),
                         z: position.z,
-                        sphere_radius: leftover_horde_bounding_sphere_radius(
+                        sphere_radius: horde_bounding_sphere_radius(
                             geometry.authored,
                             geometry.bounding_sphere_radius(),
                             object.selection_radius,
@@ -106,7 +106,7 @@ impl GameLogic {
                     continue;
                 }
                 let (me, other) = (&members[i], &members[j]);
-                let dist = leftover_from_bounding_sphere_3d(&me.scan, &other.scan);
+                let dist = distance_from_bounding_sphere_3d(&me.scan, &other.scan);
                 // PartitionManager.cpp:910-929 compares squared distances with
                 // strict `<`; a boundary exactly at Radius is outside the scan.
                 if dist < me.rules.min_dist
@@ -137,7 +137,7 @@ impl GameLogic {
                 let Some(object) = self.objects.get_mut(&member.id) else {
                     continue;
                 };
-                let (awake, due, initialized, last, next) = leftover_horde_take_wake(
+                let (awake, due, initialized, last, next) = horde_take_wake(
                     object.horde_wake_initialized,
                     member.is_infantry,
                     frame,
@@ -178,7 +178,7 @@ impl GameLogic {
                 // the receiving world's current bonus tables and containment.
                 self.apply_owned_horde_morale(member.id, now, morale);
                 if now != was || now {
-                    self.refresh_horde_residual_weapon(member.id, now && !was);
+                    self.refresh_horde_weapon(member.id, now && !was);
                 }
             }
             if let Some(object) = self.objects.get_mut(&member.id) {
@@ -231,7 +231,7 @@ impl GameLogic {
     /// Re-derive the residual weapon stats that still bake HORDE /
     /// NATIONALISM into the bound Weapon. Each refresh is keyed on the
     /// authored weapon it owns and is a no-op for other objects.
-    pub(crate) fn refresh_horde_residual_weapon(&mut self, id: ObjectId, _granted: bool) {
+    pub(crate) fn refresh_horde_weapon(&mut self, id: ObjectId, _granted: bool) {
         let Some(object) = self.objects.get(&id) else {
             return;
         };
@@ -408,7 +408,7 @@ mod tests {
     }
 
     #[test]
-    fn horde_rate_comes_from_receiving_gamedata_not_residual_weapon_refresh() {
+    fn horde_rate_comes_from_receiving_gamedata_not_weapon_refresh() {
         use super::super::tanks_and_upgrades::MoraleUpgrades;
         fn session(with_bonus: bool) -> (GameLogic, ObjectId, ObjectId) {
             let mut game = GameLogic::new();

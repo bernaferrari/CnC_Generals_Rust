@@ -136,7 +136,7 @@ mod tests {
         );
         assert_eq!(KindOf::LineBuild.name(), "LineBuild");
         assert_eq!(
-            crate::game_logic::host_radar_stealth_vision_residual::live_kind_of_cpp_mask(
+            crate::game_logic::host_radar_stealth_vision::live_kind_of_cpp_mask(
                 KindOf::LineBuild
             ),
             1u128 << 15,
@@ -171,7 +171,7 @@ mod tests {
         assert_eq!(KindOf::SpawnsAreTheWeapons.name(), "SpawnsAreTheWeapons");
         assert!(KindOf::ALL_KIND_OF.contains(&KindOf::SpawnsAreTheWeapons));
         assert_eq!(
-            crate::game_logic::host_radar_stealth_vision_residual::live_kind_of_cpp_mask(
+            crate::game_logic::host_radar_stealth_vision::live_kind_of_cpp_mask(
                 KindOf::SpawnsAreTheWeapons
             ),
             1u128 << 79,
@@ -187,7 +187,7 @@ mod tests {
         assert_eq!(KindOf::PortableStructure.name(), "PortableStructure");
         assert!(KindOf::ALL_KIND_OF.contains(&KindOf::PortableStructure));
         assert_eq!(
-            crate::game_logic::host_radar_stealth_vision_residual::live_kind_of_cpp_mask(
+            crate::game_logic::host_radar_stealth_vision::live_kind_of_cpp_mask(
                 KindOf::PortableStructure
             ),
             1u128 << 52,
@@ -281,7 +281,7 @@ mod reject_unmanned_kind_tests {
         );
         assert_eq!(KindOf::RejectUnmanned.name(), "RejectUnmanned");
         assert_eq!(
-            crate::game_logic::host_radar_stealth_vision_residual::live_kind_of_cpp_mask(
+            crate::game_logic::host_radar_stealth_vision::live_kind_of_cpp_mask(
                 KindOf::RejectUnmanned
             ),
             1u128 << 109

@@ -290,9 +290,9 @@ impl GameLogic {
                 flight.door_opening,
                 flight.afterburners_on,
             );
-            crate::game_logic::host_upgrade_module_residuals::apply_choose_locomotor_set_in(
+            crate::game_logic::host_upgrade_module::apply_choose_locomotor_set_in(
                 g,
-                crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Panic,
+                crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Panic,
                 false,
                 self.locomotor_definitions.receiving(),
             );
@@ -332,7 +332,7 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         use crate::game_logic::host_spectre_gunship_update::apply_spectre_door_and_afterburner;
-        use crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind;
+        use crate::game_logic::host_upgrade_module::HostLocomotorSetKind;
         let frame = self.frame as u32;
         let draw_icon_ui = self.get_draw_icon_ui();
         let ids: Vec<ObjectId> = self
@@ -390,7 +390,7 @@ impl GameLogic {
                 );
             }
             apply_spectre_door_and_afterburner(o, tick.door_opening, tick.afterburners_on);
-            crate::game_logic::host_upgrade_module_residuals::apply_choose_locomotor_set_in(
+            crate::game_logic::host_upgrade_module::apply_choose_locomotor_set_in(
                 o,
                 if tick.panic_loco {
                     HostLocomotorSetKind::Panic

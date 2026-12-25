@@ -95,7 +95,7 @@ fn sentry_requires_real_deploy_then_weapon_windup_and_commits_one_delayed_shot()
         .unwrap()
         .weapon_barrel_cursor_for_snapshot(0);
     game
-        .try_sentry_drone_residual_fire_with_effects(
+        .try_sentry_drone_fire_with_effects(
             SOURCE,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
@@ -108,7 +108,7 @@ fn sentry_requires_real_deploy_then_weapon_windup_and_commits_one_delayed_shot()
         game.tick_deploy_style_updates();
     }
     game
-        .try_sentry_drone_residual_fire_with_effects(
+        .try_sentry_drone_fire_with_effects(
             SOURCE,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
@@ -117,7 +117,7 @@ fn sentry_requires_real_deploy_then_weapon_windup_and_commits_one_delayed_shot()
     assert_eq!(ammo(&game), Some(2));
     game.frame = 47;
     game
-        .try_sentry_drone_residual_fire_with_effects(
+        .try_sentry_drone_fire_with_effects(
             SOURCE,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
@@ -125,13 +125,13 @@ fn sentry_requires_real_deploy_then_weapon_windup_and_commits_one_delayed_shot()
     assert_eq!(ammo(&game), Some(2));
     game.frame = 48;
     game
-        .try_sentry_drone_residual_fire_with_effects(
+        .try_sentry_drone_fire_with_effects(
             SOURCE,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
         .expect("receiving projectile admission failed");
     assert_eq!(ammo(&game), Some(1));
-    assert_eq!(game.sentry_drone_residual_auto_fires, 1);
+    assert_eq!(game.sentry_drone_auto_fires, 1);
     assert_eq!(delayed(&game), 1);
     assert_eq!(health(&game), 100.0);
     assert_ne!(
@@ -142,13 +142,13 @@ fn sentry_requires_real_deploy_then_weapon_windup_and_commits_one_delayed_shot()
     );
     game.frame = 49;
     game
-        .try_sentry_drone_residual_fire_with_effects(
+        .try_sentry_drone_fire_with_effects(
             SOURCE,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
         .expect("receiving projectile admission failed");
     assert_eq!(ammo(&game), Some(1));
-    assert_eq!(game.sentry_drone_residual_auto_fires, 1);
+    assert_eq!(game.sentry_drone_auto_fires, 1);
     game.frame = 58;
     game.apply_owned_projectileless_delayed_damage().unwrap();
     assert_eq!(health(&game), 100.0);
@@ -193,7 +193,7 @@ fn hellfire_projectileless_variant_consumes_once_and_deals_damage_at_impact_phas
         &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
     );
     assert_eq!(ammo(&game), Some(1));
-    assert_eq!(game.hellfire_drone_residual_auto_fires, 1);
+    assert_eq!(game.hellfire_drone_auto_fires, 1);
     assert_eq!(
         game.host_object(SOURCE)
             .unwrap()
@@ -216,7 +216,7 @@ fn hellfire_projectileless_variant_consumes_once_and_deals_damage_at_impact_phas
         &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
     );
     assert_eq!(ammo(&game), Some(1));
-    assert_eq!(game.hellfire_drone_residual_auto_fires, 1);
+    assert_eq!(game.hellfire_drone_auto_fires, 1);
     game.frame = 41;
     game.apply_owned_projectileless_delayed_damage().unwrap();
     assert_eq!(health(&game), 100.0);

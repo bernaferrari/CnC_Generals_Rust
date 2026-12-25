@@ -74,7 +74,7 @@ pub const BATTLE_BUS_FX_START_UNDEATH: &str = "FX_BattleBusStartUndeath";
 pub const BATTLE_BUS_FX_HIT_GROUND: &str = "FX_BattleBusHitGround";
 
 /// Leftover ThingFactory `BattleBusSlowDeathBehavior` FX names, if loaded.
-pub fn leftover_battle_bus_fx(template_name: &str) -> (Option<String>, Option<String>) {
+pub fn battle_bus_fx(template_name: &str) -> (Option<String>, Option<String>) {
     let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory() else {
         return (None, None);
     };
@@ -115,7 +115,7 @@ pub fn leftover_battle_bus_fx(template_name: &str) -> (Option<String>, Option<St
 
 /// Authored `FXStartUndeath` — leftover store, else retail residual name.
 pub fn battle_bus_start_undeath_fx_name(template_name: &str) -> String {
-    leftover_battle_bus_fx(template_name)
+    battle_bus_fx(template_name)
         .0
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| BATTLE_BUS_FX_START_UNDEATH.to_string())
@@ -123,7 +123,7 @@ pub fn battle_bus_start_undeath_fx_name(template_name: &str) -> String {
 
 /// Authored `FXHitGround` — leftover store, else retail residual name.
 pub fn battle_bus_hit_ground_fx_name(template_name: &str) -> String {
-    leftover_battle_bus_fx(template_name)
+    battle_bus_fx(template_name)
         .1
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| BATTLE_BUS_FX_HIT_GROUND.to_string())
@@ -466,7 +466,7 @@ mod tests {
     }
 
     #[test]
-    fn undeath_fx_names_are_retail_when_leftover_empty() {
+    fn undeath_fx_names_are_retail_when_empty() {
         assert_eq!(
             battle_bus_start_undeath_fx_name("GLAVehicleBattleBus"),
             BATTLE_BUS_FX_START_UNDEATH

@@ -747,7 +747,7 @@ impl GameLogic {
             return Ok(());
         }
         let passthrough =
-            crate::game_logic::host_dock_contain_exit_heal_residual::dock_allows_passthrough(
+            crate::game_logic::host_dock_contain_exit_heal::dock_allows_passthrough(
                 &dock.template_name,
             );
         let Some(rally) = dock.building_data.as_ref().and_then(|b| b.rally_point) else {

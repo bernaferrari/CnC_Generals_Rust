@@ -386,7 +386,7 @@ pub fn last_pending_projectile_secondary_damage_for_test(combat: &CombatSystem) 
 
 /// Test helper: leftover WeaponStore delayed-damage queue length.
 #[cfg(test)]
-pub fn leftover_delayed_damage_count_for_test() -> usize {
+pub fn delayed_damage_count_for_test() -> usize {
     crate::game_logic::weapon_bootstrap::with_host_weapon_store(|store| {
         store.get_delayed_damage_count()
     })

@@ -194,7 +194,7 @@ mod tests {
     use super::*;
     use crate::game_logic::host_leaflet_drop::HostLeafletDropKind;
     use crate::game_logic::host_paradrop::{
-        HostParadropKind, HostParadropPhase, PARADROP_RESIDUAL_TEMPLATE,
+        HostParadropKind, HostParadropPhase, PARADROP_TEMPLATE,
     };
     use generals_sim::sneak_attack::{
         HostSneakAttackKind, HostSneakAttackPhase, GLA_SNEAK_TUNNEL_TEMPLATE,
@@ -211,7 +211,7 @@ mod tests {
             Team::USA,
             Vec3::ZERO,
             0,
-            PARADROP_RESIDUAL_TEMPLATE,
+            PARADROP_TEMPLATE,
         );
         apply(None, &mut logic).expect("apply");
         assert_eq!(logic.host_paradrops.pending_count(), 0);
@@ -399,7 +399,7 @@ End
             Team::USA,
             Vec3::new(10.0, 0.0, 20.0),
             10,
-            PARADROP_RESIDUAL_TEMPLATE,
+            PARADROP_TEMPLATE,
         );
         source.host_paradrops.transports_spawned = 1;
         let leaflet_id = source.host_leaflet_drops.queue(

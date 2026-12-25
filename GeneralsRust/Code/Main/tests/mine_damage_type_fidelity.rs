@@ -65,7 +65,7 @@ fn land_mine_detonation_uses_land_mine_armor_type() {
         10_000.0,
         "StructureArmor's 0% LAND_MINE coefficient must absorb the real manual mine blast"
     );
-    assert_eq!(world.mine_residual_manual_detonations(), 1);
+    assert_eq!(world.mine_manual_detonations(), 1);
 }
 
 #[test]

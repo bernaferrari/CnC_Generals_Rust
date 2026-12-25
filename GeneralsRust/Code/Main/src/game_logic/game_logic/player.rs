@@ -161,7 +161,7 @@ pub struct Player {
     pub cash_bounty_percent: f32,
     /// C++ Player::m_kindOfPercentProductionChangeList residual (CostModifierUpgrade).
     pub kind_of_production_cost_changes:
-        Vec<crate::game_logic::host_upgrade_module_residuals::KindOfProductionCostChange>,
+        Vec<crate::game_logic::host_upgrade_module::KindOfProductionCostChange>,
     /// Radar residual count (C++ Player::m_radarCount).
     /// Providers: CommandCenter / RadarVan residual ownership path.
     pub radar_count: i32,
@@ -1203,7 +1203,7 @@ impl Player {
 
     /// C++ Player::getProductionCostChangeBasedOnKindOf residual.
     pub fn production_cost_factor(&self, kind_tokens: &[&str]) -> f32 {
-        crate::game_logic::host_upgrade_module_residuals::production_cost_factor_for_kindof(
+        crate::game_logic::host_upgrade_module::production_cost_factor_for_kindof(
             &self.kind_of_production_cost_changes,
             kind_tokens,
         )
@@ -1212,7 +1212,7 @@ impl Player {
     /// C++ Player::getProductionCostChangeBasedOnKindOf over the exact
     /// receiving ThingTemplate KindOf mask.
     pub fn production_cost_factor_for_kindof_mask(&self, kind_of_bits: u128) -> f32 {
-        crate::game_logic::host_upgrade_module_residuals::production_cost_factor_for_mask(
+        crate::game_logic::host_upgrade_module::production_cost_factor_for_mask(
             &self.kind_of_production_cost_changes,
             kind_of_bits,
         )
@@ -1220,7 +1220,7 @@ impl Player {
 
     /// C++ Player::addKindOfProductionCostChange residual.
     pub fn add_kind_of_production_cost_change(&mut self, kind_of: &str, percent: f32) {
-        crate::game_logic::host_upgrade_module_residuals::add_kind_of_production_cost_change(
+        crate::game_logic::host_upgrade_module::add_kind_of_production_cost_change(
             &mut self.kind_of_production_cost_changes,
             kind_of,
             percent,
@@ -1232,7 +1232,7 @@ impl Player {
         kind_of_bits: u128,
         percent: f32,
     ) {
-        crate::game_logic::host_upgrade_module_residuals::add_authored_kind_of_production_cost_change(
+        crate::game_logic::host_upgrade_module::add_authored_kind_of_production_cost_change(
             &mut self.kind_of_production_cost_changes,
             kind_of_bits,
             percent,
@@ -1244,7 +1244,7 @@ impl Player {
         kind_of_bits: u128,
         percent: f32,
     ) {
-        crate::game_logic::host_upgrade_module_residuals::remove_authored_kind_of_production_cost_change(
+        crate::game_logic::host_upgrade_module::remove_authored_kind_of_production_cost_change(
             &mut self.kind_of_production_cost_changes,
             kind_of_bits,
             percent,
@@ -1326,7 +1326,7 @@ impl Player {
             self.unlocked_sciences
                 .extend(template.get_intrinsic_sciences().iter().cloned());
         } else if let Some(sci) =
-            crate::game_logic::host_faction_skirmish_residual::intrinsic_science_for_team(self.team)
+            crate::game_logic::host_faction_skirmish::intrinsic_science_for_team(self.team)
         {
             self.unlocked_sciences.insert(sci.to_string());
         }
@@ -1604,7 +1604,7 @@ impl Player {
     /// SciencePurchasePointsGranted (**1**). Fail-closed: not full PlayerTemplate
     /// multi-science vector / multiplayer override matrix.
     pub fn apply_faction_intrinsic_sciences(&mut self) {
-        use crate::game_logic::host_faction_skirmish_residual::intrinsic_science_for_team;
+        use crate::game_logic::host_faction_skirmish::intrinsic_science_for_team;
         use crate::game_logic::host_science_rank::{
             RANK_SCIENCE_POINTS_DEFAULT, SCIENCE_RANK1, retail_rank_for_level,
         };
@@ -2049,7 +2049,7 @@ impl Default for SkirmishRulesState {
 pub(super) const REBUILD_HOLE_WORKER_RESPAWN_FRAMES: u32 = 600;
 /// C++ RebuildHoleExposeDie HoleMaxHealth residual default for GLA holes.
 /// Used only when the hole ThingTemplate is missing; never overwrite INI HP.
-pub(super) const REBUILD_HOLE_MAX_HEALTH_RESIDUAL: f32 = 500.0;
+pub(super) const REBUILD_HOLE_MAX_HEALTH: f32 = 500.0;
 /// C++ FactionBuilding.ini HoleHealthRegen%PerSecond = 0.5% → 0.005 / sec.
 pub(super) const REBUILD_HOLE_HEALTH_REGEN_PERCENT_PER_SEC: f32 = 0.005;
 /// C++ FactionBuilding.ini WorkerObjectName = GLAInfantryWorker.

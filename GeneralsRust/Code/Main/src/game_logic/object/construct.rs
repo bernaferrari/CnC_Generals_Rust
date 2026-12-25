@@ -13,7 +13,7 @@ fn template_occlusion_delay_frames(template: &ThingTemplate) -> u32 {
         .as_ref()
         .map(|definition| definition.occlusion_delay_frames())
         .unwrap_or(
-            crate::game_logic::host_gamedata_lobby_residual::DEFAULT_OCCLUSION_DELAY_FRAMES_RESIDUAL
+            crate::game_logic::host_gamedata_lobby::DEFAULT_OCCLUSION_DELAY_FRAMES
                 as u32,
         )
 }

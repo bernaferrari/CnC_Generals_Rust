@@ -42,7 +42,7 @@ impl GameLogic {
             return Ok(());
         };
         if subdual > 0.0 {
-            self.apply_residual_damage_owned_with_effects(
+            self.apply_settled_damage_owned_with_effects(
                 receiving_damage_id,
                 subdual,
                 None,
@@ -55,7 +55,7 @@ impl GameLogic {
             )?;
         }
         if transfer_dmg > 0.0 {
-            self.apply_residual_damage_owned_with_effects(
+            self.apply_settled_damage_owned_with_effects(
                 receiving_damage_id,
                 transfer_dmg,
                 source,
@@ -148,7 +148,7 @@ impl GameLogic {
                 continue;
             }
             let receiving_damage_target_id = v.id;
-            let destroyed = self.apply_residual_damage_owned_with_effects(
+            let destroyed = self.apply_settled_damage_owned_with_effects(
                 receiving_damage_target_id,
                 dmg,
                 death_weapon_source,

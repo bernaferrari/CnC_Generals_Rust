@@ -1149,7 +1149,7 @@ pub(crate) fn splash_from_bounding_sphere_3d(
 
 pub(crate) fn victim_splash_sphere_radius(obj: &Object) -> f32 {
     let geom = &(*obj.geometry_info());
-    crate::game_logic::host_battlemaster::leftover_horde_bounding_sphere_radius(
+    crate::game_logic::host_battlemaster::horde_bounding_sphere_radius(
         geom.authored,
         geom.bounding_sphere_radius(),
         obj.selection_radius,

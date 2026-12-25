@@ -283,8 +283,8 @@ impl GameLogic {
         money_provided: u32,
     ) -> (&'static str, u32) {
         use crate::game_logic::VeterancyLevel;
-        use crate::game_logic::host_gamedata_lobby_residual::{
-            SALVAGE_LEVEL_CHANCE_RESIDUAL, SALVAGE_WEAPON_CHANCE_RESIDUAL,
+        use crate::game_logic::host_gamedata_lobby::{
+            SALVAGE_LEVEL_CHANCE, SALVAGE_WEAPON_CHANCE,
         };
 
         let Some(picker) = self.objects.get_mut(&picker_id) else {
@@ -298,10 +298,10 @@ impl GameLogic {
         // Weapon salvager path. C++ testWeaponChance: a 100% chance passes
         // WITHOUT consuming a draw ("don't waste a random number for a 100%").
         if picker.is_kind_of(KindOf::WeaponSalvager) && picker.weapon_crate_upgrade() < 2 {
-            let passed = if SALVAGE_WEAPON_CHANCE_RESIDUAL >= 1.0 - f32::EPSILON {
+            let passed = if SALVAGE_WEAPON_CHANCE >= 1.0 - f32::EPSILON {
                 true
             } else {
-                self.logic_random.next_real(0.0, 1.0) < SALVAGE_WEAPON_CHANCE_RESIDUAL
+                self.logic_random.next_real(0.0, 1.0) < SALVAGE_WEAPON_CHANCE
             };
             if passed {
                 picker.apply_salvage_weapon_upgrade(self.frame);
@@ -314,10 +314,10 @@ impl GameLogic {
             picker.is_trainable() && !matches!(picker.experience.level, VeterancyLevel::Heroic);
         if can_level {
             // C++ testLevelChance: same 100% no-draw rule.
-            let passed = if SALVAGE_LEVEL_CHANCE_RESIDUAL >= 1.0 - f32::EPSILON {
+            let passed = if SALVAGE_LEVEL_CHANCE >= 1.0 - f32::EPSILON {
                 true
             } else {
-                self.logic_random.next_real(0.0, 1.0) < SALVAGE_LEVEL_CHANCE_RESIDUAL
+                self.logic_random.next_real(0.0, 1.0) < SALVAGE_LEVEL_CHANCE
             };
             if passed {
                 let health_bonus = self.veterancy_health_bonus;

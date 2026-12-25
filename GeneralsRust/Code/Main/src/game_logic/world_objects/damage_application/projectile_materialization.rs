@@ -111,7 +111,7 @@ impl GameLogic {
             to.y += 10.0;
         }
         self.weapon_lasers.push(
-            crate::game_logic::host_weapon_laser::ResidualWeaponLaser::with_bone(
+            crate::game_logic::host_weapon_laser::WeaponLaserBeam::with_bone(
                 name.clone(),
                 bone,
                 source,

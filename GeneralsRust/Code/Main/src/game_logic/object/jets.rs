@@ -505,9 +505,9 @@ impl Object {
         if cell_surfaces == 0 {
             self.choose_jet_locomotor_set("SET_TAXIING", locomotors);
         } else {
-            let _ = crate::game_logic::host_upgrade_module_residuals::apply_locomotor_set_kind_for_surfaces_in(
+            let _ = crate::game_logic::host_upgrade_module::apply_locomotor_set_kind_for_surfaces_in(
                 self,
-                crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Taxiing,
+                crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Taxiing,
                 cell_surfaces,
                 locomotors,
             );
@@ -534,9 +534,9 @@ impl Object {
 
     /// C++ `JetAIUpdate::chooseLocomotorSet`.
     fn choose_jet_locomotor_set(&mut self, set: &str, locomotors: Option<&LocomotorStore>) {
-        use crate::game_logic::host_upgrade_module_residuals::apply_locomotor_set_kind_for_surfaces_in;
+        use crate::game_logic::host_upgrade_module::apply_locomotor_set_kind_for_surfaces_in;
         let Some(kind) =
-            crate::game_logic::host_upgrade_module_residuals::locomotor_set_kind_from_token(set)
+            crate::game_logic::host_upgrade_module::locomotor_set_kind_from_token(set)
         else {
             return;
         };
@@ -587,7 +587,7 @@ impl Object {
     fn jet_attack_locomotor_token(&self) -> &'static str {
         self.jet_ai_data()
             .map(|data| {
-                crate::game_logic::host_upgrade_module_residuals::locomotor_set_kind_token(
+                crate::game_logic::host_upgrade_module::locomotor_set_kind_token(
                     data.attacking_loco,
                 )
             })

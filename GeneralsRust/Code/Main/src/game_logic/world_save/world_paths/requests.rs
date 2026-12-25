@@ -328,7 +328,7 @@ impl GameLogic {
                 {
                     let has_turret =
                         unit.turret_ai.turret_enabled || unit.turret_ai.turret_turn_rate_rad > 0.0;
-                    let turret_natural = crate::game_logic::host_deploy_style::leftover_host_turret_is_in_natural_position(
+                    let turret_natural = crate::game_logic::host_deploy_style::host_turret_is_in_natural_position(
                         unit.status.under_construction,
                         unit.turret_ai.turret_angle_deg,
                         unit.turret_ai.turret_pitch_deg,

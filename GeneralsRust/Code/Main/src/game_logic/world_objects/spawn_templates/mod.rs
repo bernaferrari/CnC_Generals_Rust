@@ -71,7 +71,7 @@ fn parse_auto_acquire_idle_bits_from_ini(text: &str) -> u32 {
     bits
 }
 
-fn leftover_object_definition_for_live(
+fn object_definition_for_live(
     name: &str,
     reskin_from: &str,
     properties: &std::collections::HashMap<String, String>,
@@ -110,7 +110,7 @@ fn leftover_object_definition_for_live(
     definition
 }
 
-fn overlay_leftover_object_create_overrides_to_live(
+fn overlay_object_create_overrides_to_live(
     name: &str,
     reskin_from: &str,
     properties: &std::collections::HashMap<String, String>,
@@ -122,7 +122,7 @@ fn overlay_leftover_object_create_overrides_to_live(
     }
 }
 
-fn leftover_thing_template_for_prereq(
+fn thing_template_for_prereq(
     name: &str,
 ) -> Option<std::sync::Arc<game_engine::common::thing::thing_template::ThingTemplate>> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
@@ -147,8 +147,8 @@ fn apply_production_prerequisites_from_definition(
         })?;
         return template.bind_receiving_template_facts(&plan, content);
     }
-    if let Some(leftover) = leftover_thing_template_for_prereq(&template.name)
-        .or_else(|| leftover_thing_template_for_prereq(&definition.name))
+    if let Some(leftover) = thing_template_for_prereq(&template.name)
+        .or_else(|| thing_template_for_prereq(&definition.name))
     {
         template.reskinned_from = leftover
             .get_reskinned_from()
@@ -208,7 +208,7 @@ fn definition_has_rider_change_contain(definition: &crate::assets::ObjectDefinit
 }
 
 fn host_unlook_persist_frames() -> u32 {
-    crate::game_logic::host_gamedata_lobby_residual::UNLOOK_PERSIST_DURATION_FRAMES_RESIDUAL.max(0)
+    crate::game_logic::host_gamedata_lobby::UNLOOK_PERSIST_DURATION_FRAMES.max(0)
         as u32
 }
 
@@ -269,4 +269,4 @@ mod receiving_threat_owner_tests;
 mod receiving_action_catalog_owner_tests;
 
 #[cfg(test)]
-mod leftover_override_replay_tests;
+mod override_replay_tests;

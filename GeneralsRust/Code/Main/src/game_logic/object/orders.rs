@@ -373,9 +373,9 @@ impl Object {
             .as_deref()
             .is_none_or(|set| set == "SET_NORMAL" || set == "SET_NORMAL_UPGRADED")
         {
-            crate::game_logic::host_upgrade_module_residuals::apply_locomotor_set_kind_for_surfaces_in(
+            crate::game_logic::host_upgrade_module::apply_locomotor_set_kind_for_surfaces_in(
                 self,
-                crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Normal,
+                crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Normal,
                 0,
                 locomotors,
             );
@@ -390,7 +390,7 @@ impl Object {
         self.locomotor_upgrade = upgrade;
         let members = set
             .as_deref()
-            .and_then(crate::game_logic::host_upgrade_module_residuals::locomotor_set_kind_from_token)
+            .and_then(crate::game_logic::host_upgrade_module::locomotor_set_kind_from_token)
             .and_then(|kind| {
                 self.thing()
                     .template
@@ -501,13 +501,13 @@ impl Object {
         draw_icon_ui: bool,
     ) {
         use crate::game_logic::host_battlemaster::{
-            TERRAIN_DECAL_NONE, hide_leftover_horde_flag_subobjects, leftover_horde_decal_fade,
-            leftover_horde_decal_type, leftover_horde_major_radius,
-            leftover_infantry_horde_decal_size_or_bbox, leftover_template_shadow_size,
-            leftover_vehicle_horde_decal_size,
+            TERRAIN_DECAL_NONE, hide_horde_flag_subobjects, horde_decal_fade,
+            horde_decal_type, horde_major_radius,
+            infantry_horde_decal_size_or_bbox, template_shadow_size,
+            vehicle_horde_decal_size,
         };
         if self.thing.template.horde_update.is_some() {
-            hide_leftover_horde_flag_subobjects(&mut self.sub_object_visibility);
+            hide_horde_flag_subobjects(&mut self.sub_object_visibility);
         }
         if !self.is_alive() {
             return;
@@ -519,15 +519,15 @@ impl Object {
                 let has_nationalism = self.weapon_bonus_nationalism;
                 // evaluateMoraleBonus already nested FANATICISM inside NATIONALISM.
                 let has_fanaticism = self.weapon_bonus_fanaticism;
-                let ty = leftover_horde_decal_type(is_infantry, has_nationalism, has_fanaticism);
+                let ty = horde_decal_type(is_infantry, has_nationalism, has_fanaticism);
                 if is_infantry {
-                    let (sx, sy) = leftover_template_shadow_size(
+                    let (sx, sy) = template_shadow_size(
                         &self.template_name,
                         self.thing.template.shadow_size_x,
                         self.thing.template.shadow_size_y,
                     );
                     let geom = &(*self.geometry_info());
-                    let major = leftover_horde_major_radius(
+                    let major = horde_major_radius(
                         geom.authored,
                         geom.major_radius,
                         self.selection_radius,
@@ -537,16 +537,16 @@ impl Object {
                     } else {
                         major
                     };
-                    let size = leftover_infantry_horde_decal_size_or_bbox(sx, sy, major, minor);
+                    let size = infantry_horde_decal_size_or_bbox(sx, sy, major, minor);
                     self.set_terrain_decal_size(size, size);
                 } else {
                     let geom = &(*self.geometry_info());
-                    let major = leftover_horde_major_radius(
+                    let major = horde_major_radius(
                         geom.authored,
                         geom.major_radius,
                         self.selection_radius,
                     );
-                    let size = leftover_vehicle_horde_decal_size(major);
+                    let size = vehicle_horde_decal_size(major);
                     self.set_terrain_decal_size(size, size);
                 }
                 if self.get_terrain_decal_type() != ty {
@@ -557,7 +557,7 @@ impl Object {
             self.set_terrain_decal(TERRAIN_DECAL_NONE);
         }
 
-        if let Some((target, rate)) = leftover_horde_decal_fade(was_in_horde, now_in_horde) {
+        if let Some((target, rate)) = horde_decal_fade(was_in_horde, now_in_horde) {
             self.set_terrain_decal_fade_target(target, rate);
         }
     }
@@ -606,7 +606,7 @@ impl Object {
             self.start_power_recharge_with_frames(power, frames);
             return;
         }
-        let cd = crate::game_logic::host_special_power_enum_residual::special_power_reload_seconds(
+        let cd = crate::game_logic::host_special_power_enum::special_power_reload_seconds(
             power,
         )
         .unwrap_or(self.special_power_cooldown)
@@ -667,7 +667,7 @@ impl Object {
             return;
         }
         // Prefer retail SpecialPower ReloadTime residual when known; else template cooldown.
-        let cd = crate::game_logic::host_special_power_enum_residual::special_power_reload_seconds(
+        let cd = crate::game_logic::host_special_power_enum::special_power_reload_seconds(
             power,
         )
         .unwrap_or(self.special_power_cooldown)
@@ -1534,7 +1534,7 @@ impl Object {
     /// GameData `MaxTunnelCapacity` (C++ TunnelTracker.cpp:81-84 reads
     /// `TheGlobalData->m_maxTunnelCapacity`); GameLogic enforces the
     /// per-player shared pool count.
-    pub fn install_tunnel_network_residual(&mut self, capacity: usize) {
+    pub fn install_tunnel_network(&mut self, capacity: usize) {
         self.is_tunnel_network = true;
         if let Some(bd) = self.building_data.as_mut() {
             bd.max_garrison = capacity;
@@ -1559,7 +1559,7 @@ impl Object {
     /// C++ CaveContain: CaveIndex-shared CaveSystem tracker.
     /// `capacity` is the receiving session's GameData `MaxTunnelCapacity`
     /// (CaveSystem trackers share TunnelTracker::getContainMax).
-    pub fn install_cave_contain_residual(&mut self, cave_index: i32, capacity: usize) {
+    pub fn install_cave_contain(&mut self, cave_index: i32, capacity: usize) {
         self.is_cave_contain = true;
         self.cave_index = cave_index;
         if let Some(bd) = self.building_data.as_mut() {

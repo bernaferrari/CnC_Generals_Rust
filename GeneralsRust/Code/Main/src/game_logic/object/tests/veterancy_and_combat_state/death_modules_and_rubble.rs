@@ -749,7 +749,7 @@ fn transition_damage_fx_queues_on_worse_state() {
     let mut o = Object::new(t, ObjectId(1), Team::USA);
     o.health.current = 100.0;
     o.health.maximum = 100.0;
-    o.transition_damage_fx = Some(Box::new(HostTransitionDamageFxData::generic_structure_residual()));
+    o.transition_damage_fx = Some(Box::new(HostTransitionDamageFxData::generic_structure()));
     o.body_damage_state = BodyDamageType::Pristine;
     o.take_damage_from_typed_death_at_frame(
         60.0,
@@ -1116,7 +1116,7 @@ fn structure_topple_on_lethal_damage() {
 }
 
 #[test]
-fn topple_residual_falls_and_dies() {
+fn topple_falls_and_dies() {
     use crate::game_logic::host_topple::{HostToppleData, TOPPLE_OPTIONS_NO_BOUNCE};
     use crate::game_logic::{Team, ThingTemplate};
     let mut t = ThingTemplate::new("TreeOak");

@@ -82,7 +82,7 @@ fn reveals_enemy_paths_comes_from_the_receiving_object_kind_flags() {
             .is_kind_of(KindOf::RevealsEnemyPaths)
     );
     assert_eq!(
-        crate::game_logic::host_radar_stealth_vision_residual::live_kind_of_cpp_mask(
+        crate::game_logic::host_radar_stealth_vision::live_kind_of_cpp_mask(
             KindOf::RevealsEnemyPaths,
         ),
         1u128 << 96,

@@ -232,7 +232,7 @@ impl GameLogic {
         }
 
         for _ in 0..heal_ticks {
-            self.record_ambulance_residual_heal();
+            self.record_ambulance_heal();
         }
         Ok(())
     }

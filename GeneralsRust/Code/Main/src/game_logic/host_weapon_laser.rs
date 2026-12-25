@@ -34,7 +34,7 @@ pub fn laser_beam_lifetime_frames(laser_name: &str) -> u32 {
 
 /// Host residual weapon laser beam (LaserName template).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ResidualWeaponLaser {
+pub struct WeaponLaserBeam {
     pub laser_name: String,
     /// C++ Weapon.ini LaserBoneName residual (muzzle/bone attach).
     pub laser_bone_name: String,
@@ -50,7 +50,7 @@ pub struct ResidualWeaponLaser {
     pub scroll_offset: f32,
 }
 
-impl ResidualWeaponLaser {
+impl WeaponLaserBeam {
     pub fn new(
         laser_name: impl Into<String>,
         from_id: ObjectId,
@@ -142,7 +142,7 @@ impl ResidualWeaponLaser {
 }
 
 /// Advance residual scroll and drop expired beams.
-pub fn update_weapon_lasers(lasers: &mut Vec<ResidualWeaponLaser>, frame: u32) {
+pub fn update_weapon_lasers(lasers: &mut Vec<WeaponLaserBeam>, frame: u32) {
     for l in lasers.iter_mut() {
         // W3DLaserDraw ScrollRate residual-ish: advance slowly.
         l.scroll_offset = l.scroll_offset + 0.05;
@@ -176,7 +176,7 @@ mod tests {
 
     #[test]
     fn weapon_laser_expires_and_retains_name() {
-        let l = ResidualWeaponLaser::new(
+        let l = WeaponLaserBeam::new(
             "PointDefenseLaserBeam",
             ObjectId(1),
             Some(ObjectId(2)),
@@ -186,7 +186,7 @@ mod tests {
         );
         assert_eq!(l.laser_name, "PointDefenseLaserBeam");
         assert!(l.laser_bone_name.is_empty());
-        let l2 = ResidualWeaponLaser::with_bone(
+        let l2 = WeaponLaserBeam::with_bone(
             "PointDefenseLaserBeam",
             "LASER",
             ObjectId(1),
@@ -213,7 +213,7 @@ mod tests {
         assert!((to.x - 10.0).abs() < 1e-5);
         assert!((to.y - 14.0).abs() < 1e-5);
         assert!((to.z - 8.0).abs() < 1e-5);
-        let mut laser = ResidualWeaponLaser::new(
+        let mut laser = WeaponLaserBeam::new(
             "BinaryDataStream",
             ObjectId(1),
             Some(ObjectId(2)),

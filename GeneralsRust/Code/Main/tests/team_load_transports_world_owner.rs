@@ -75,7 +75,7 @@ fn world(map: &std::path::Path, is_transport: bool) -> (GameLogic, ObjectId, Obj
         .unwrap();
     for id in [ranger, vehicle] {
         world.host_object_mut(id).unwrap().team_instance_name = "LoadRoster".into();
-        world.activate_leftover_team_for_host_object(id);
+        world.activate_team_for_host_object(id);
     }
     (world, ranger, vehicle)
 }

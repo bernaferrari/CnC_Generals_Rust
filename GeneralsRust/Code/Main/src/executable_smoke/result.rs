@@ -282,8 +282,8 @@ impl ExecutableSmokeResult {
             self.reached_ingame,
             self.interactive_gameplay,
         );
-        let map_is_shell_residual = Self::map_is_shell_for_claim(&self.map_seen);
-        let skirmish_map_boundary_ok = !self.reached_ingame || !map_is_shell_residual;
+        let map_is_shell = Self::map_is_shell_for_claim(&self.map_seen);
+        let skirmish_map_boundary_ok = !self.reached_ingame || !map_is_shell;
         let render_mesh_boundary_ok = !self.reached_ingame
             || (self.max_render_alive_objects > 0
                 && self.max_render_item_count > 0

@@ -215,7 +215,7 @@ impl GameLogic {
 
     /// Birth/construction replay runs the ordered mux once with the combined
     /// mask, after replaying families not yet admitted to that traversal.
-    pub(crate) fn apply_player_research_residuals_with_interpreter_checked(
+    pub(crate) fn apply_player_research_with_interpreter_checked(
         &mut self,
         object_id: ObjectId,
         upgrade: &str,
@@ -339,17 +339,17 @@ impl GameLogic {
                         .record_command_set(command_set);
                 }
                 if flags.armor_set {
-                    self.upgrade_module_residuals.record_armor_set(upgrade);
+                    self.upgrade_module_log.record_armor_set(upgrade);
                 }
             }
             // C++ LocomotorSetUpgrade::upgradeImplementation only — not a
             // name-sniff of Heroic rank or AutoLoader research.
-            if crate::game_logic::host_upgrade_module_residuals::apply_locomotor_set_upgrade_in(
+            if crate::game_logic::host_upgrade_module::apply_locomotor_set_upgrade_in(
                 obj,
                 upgrade,
                 self.locomotor_definitions.receiving(),
             ) {
-                self.upgrade_module_residuals.record_locomotor_set(upgrade);
+                self.upgrade_module_log.record_locomotor_set(upgrade);
             }
             // C++ UnpauseSpecialPowerUpgrade::upgradeImplementation: every
             // authored module triggered by this upgrade unpauses the power
@@ -364,7 +364,7 @@ impl GameLogic {
                 obj.pause_special_power_countdown(power, false);
             }
             if !unpaused.is_empty() {
-                self.upgrade_module_residuals.record_unpause(upgrade);
+                self.upgrade_module_log.record_unpause(upgrade);
             }
         }
         if raw_stealth_triggered {

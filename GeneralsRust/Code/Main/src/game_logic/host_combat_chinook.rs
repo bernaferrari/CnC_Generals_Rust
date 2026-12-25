@@ -306,12 +306,12 @@ pub const COMBAT_DROP_KILL_FX_KEY: &str = "CombatDropKillFX";
 ///
 /// C++ `obj->getTemplate()->getPerUnitFX("CombatDropKillFX")`. Missing
 /// leftover template or `None` slot stays silent.
-pub fn leftover_combat_drop_kill_fx_name(template_name: &str) -> Option<String> {
-    leftover_combat_drop_kill_fx_from_factory(template_name)
-        .or_else(|| leftover_combat_drop_kill_fx_from_assets(template_name))
+pub fn combat_drop_kill_fx_name(template_name: &str) -> Option<String> {
+    combat_drop_kill_fx_from_factory(template_name)
+        .or_else(|| combat_drop_kill_fx_from_assets(template_name))
 }
 
-fn leftover_combat_drop_kill_fx_from_factory(template_name: &str) -> Option<String> {
+fn combat_drop_kill_fx_from_factory(template_name: &str) -> Option<String> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
     let tmpl = factory.find_effective_template(template_name)?;
@@ -320,7 +320,7 @@ fn leftover_combat_drop_kill_fx_from_factory(template_name: &str) -> Option<Stri
     nonempty_fx_list_name(fx.name.as_str())
 }
 
-fn leftover_combat_drop_kill_fx_from_assets(template_name: &str) -> Option<String> {
+fn combat_drop_kill_fx_from_assets(template_name: &str) -> Option<String> {
     let manager = crate::assets::get_asset_manager()?;
     let manager = manager.lock().ok()?;
     let definition = manager.get_object_definition(template_name)?;

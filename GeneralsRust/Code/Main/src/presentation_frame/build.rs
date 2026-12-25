@@ -1098,7 +1098,7 @@ impl PresentationFrame {
                 Some(debris) => debris.shadow_type,
                 None if template.shadow_type != 0 => template.shadow_type,
                 None => *facts.legacy_shadow.get_or_init(|| {
-                    crate::game_logic::host_battlemaster::leftover_template_shadow_type(name, 0)
+                    crate::game_logic::host_battlemaster::template_shadow_type(name, 0)
                 }),
             };
             let prior = previous.and_then(|frame| frame.objects.get(objects.len()))
@@ -2714,10 +2714,10 @@ impl PresentationFrame {
         let local_skill_points = local.map(|p| p.skill_points).unwrap_or(0);
         let local_science_purchase_points = local.map(|p| p.science_purchase_points).unwrap_or(0);
         let local_rank_progress_percent = {
-            use crate::game_logic::host_rank_ui_residual::{RankSkillStateResidual, rank_progress_percent_residual};
+            use crate::game_logic::host_rank_ui::{RankSkillState, rank_progress_percent_residual};
             let gameplay = logic.world_services.common().ini.gameplay_defs.read();
             let ranks = &gameplay.rank;
-            let state = RankSkillStateResidual {
+            let state = RankSkillState {
                 rank_level: local_rank_level,
                 skill_points: local_skill_points,
                 science_purchase_points: local_science_purchase_points,
@@ -2876,7 +2876,7 @@ impl PresentationFrame {
             use crate::game_logic::host_production_buildable_command_residual::{
                 CANMAKE_OK, factory_command_set_for_producer,
             };
-            use crate::game_logic::host_ui_presentation_residual::can_make_type_help_box_message_residual;
+            use crate::game_logic::host_ui_presentation::can_make_type_help_box_message;
             let is_builder = |o: &crate::game_logic::Object| {
                 o.is_kind_of(KindOf::Dozer) || o.is_kind_of(KindOf::Worker)
             };
@@ -2927,7 +2927,7 @@ impl PresentationFrame {
                     PresentationCanMakeCameo {
                         can_make: status,
                         available: status == CANMAKE_OK,
-                        help_status: can_make_type_help_box_message_residual(status, is_struct)
+                        help_status: can_make_type_help_box_message(status, is_struct)
                             .map(str::to_owned),
                         buildable_hidden: logic.human_control_bar_buildable_hidden(&name),
                         build_cost,
@@ -3862,7 +3862,7 @@ pub(crate) fn live_terrain_decal_specs(
 ) -> Vec<LiveTerrainDecalSpec> {
     use crate::game_logic::host_battlemaster::{
         TERRAIN_DECAL_NONE, TERRAIN_DECAL_SHADOW_TEXTURE,
-        leftover_infantry_horde_decal_size_or_bbox, terrain_decal_texture_name,
+        infantry_horde_decal_size_or_bbox, terrain_decal_texture_name,
     };
     let mut specs = Vec::new();
     for obj in objects {
@@ -3883,7 +3883,7 @@ pub(crate) fn live_terrain_decal_specs(
             obj.terrain_decal_size
         } else {
             // C++ W3DProjectedShadow::addDecal: bbox Extent*2 when ShadowSize 0.
-            leftover_infantry_horde_decal_size_or_bbox(
+            infantry_horde_decal_size_or_bbox(
                 0.0,
                 0.0,
                 obj.selection_radius,

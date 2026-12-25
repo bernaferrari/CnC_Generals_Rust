@@ -420,7 +420,7 @@ impl Default for ProductionDoorIni {
 pub fn parse_production_door_ini_fields<'a>(
     get: impl Fn(&str) -> Option<&'a str>,
 ) -> ProductionDoorIni {
-    use crate::game_logic::host_structure_economy_residual::structure_economy_ms_to_frames;
+    use crate::game_logic::host_structure_economy::structure_economy_ms_to_frames;
     let num_door_animations = get("NumDoorAnimations")
         .and_then(parse_ini_i32_token)
         .unwrap_or(PRODUCTION_NUM_DOOR_ANIMATIONS_DEFAULT);
@@ -625,7 +625,7 @@ pub const CANMAKE_MAXED_OUT_FOR_PLAYER: u32 = 6;
 /// Retail MaxSimultaneousOfType = 1 residual heroes / unique units.
 ///
 /// Sample of hero infantry + unique buildings that share MaxSimultaneousOfType=1.
-pub const UNIT_MAX_SIMULTANEOUS_ONE_RESIDUAL: &[&str] = &[
+pub const UNIT_MAX_SIMULTANEOUS_ONE: &[&str] = &[
     "AmericaInfantryColonelBurton",
     "AirF_AmericaInfantryColonelBurton",
     "Lazr_AmericaInfantryColonelBurton",
@@ -646,10 +646,10 @@ pub const UNIT_MAX_SIMULTANEOUS_ONE_RESIDUAL: &[&str] = &[
 ];
 
 /// C++ MaxSimultaneousOfType residual lookup (None = unlimited).
-pub fn unit_max_simultaneous_of_type_residual(template_name: &str) -> Option<u32> {
+pub fn unit_max_simultaneous_of_type(template_name: &str) -> Option<u32> {
     let n = template_name.to_ascii_lowercase();
     // Exact residual table.
-    if UNIT_MAX_SIMULTANEOUS_ONE_RESIDUAL
+    if UNIT_MAX_SIMULTANEOUS_ONE
         .iter()
         .any(|u| u.eq_ignore_ascii_case(template_name))
     {
@@ -670,7 +670,7 @@ pub fn unit_max_simultaneous_of_type_residual(template_name: &str) -> Option<u32
 /// Order matches BuildAssistant.cpp:1286-1320: factory disabled, maxed-out
 /// (before prereq because isPossibleToMakeUnit now also calls
 /// canBuildMoreOfType), then prereq / queue / parking / money.
-pub fn can_make_type_from_checks_residual(
+pub fn can_make_type_from_checks(
     has_prereq: bool,
     has_money: bool,
     factory_disabled: bool,
@@ -710,7 +710,7 @@ pub const LBC_GENERIC_FAILURE: u32 = 7;
 
 /// C++ BuildAssistant / Eva placement failure residual help strings.
 /// Simplified messages (not full localized Eva event matrix).
-pub fn lbc_help_message_residual(code: u32) -> &'static str {
+pub fn lbc_help_message(code: u32) -> &'static str {
     match code {
         LBC_OK => "",
         LBC_RESTRICTED_TERRAIN => "Cannot build there: restricted terrain",
@@ -733,31 +733,31 @@ pub const LOCAL_LEGAL_IGNORE_STEALTHED: u32 = 0x0000_0040;
 pub const LOCAL_LEGAL_FAIL_STEALTHED_WITHOUT_FEEDBACK: u32 = 0x0000_0080;
 
 /// Retail GameData.ini SellPercentage residual (50%; C++ GlobalData ctor default 1.0).
-pub const SELL_PERCENTAGE_RESIDUAL: f32 = 0.5;
+pub const SELL_PERCENTAGE: f32 = 0.5;
 
 /// Whether buildable status allows human player residual (Player / ControlBar).
 #[inline]
-pub fn buildable_status_allows_human_residual(status: u32) -> bool {
+pub fn buildable_status_allows_human(status: u32) -> bool {
     matches!(status, BSTATUS_YES | BSTATUS_IGNORE_PREREQUISITES)
 }
 
 /// Sell refund residual (cost × SellPercentage, floor).
 #[inline]
-pub fn sell_refund_residual(cost: u32) -> u32 {
-    ((cost as f32) * SELL_PERCENTAGE_RESIDUAL).floor() as u32
+pub fn sell_refund(cost: u32) -> u32 {
+    ((cost as f32) * SELL_PERCENTAGE).floor() as u32
 }
 
 /// Default structure placement clearance residual (world units).
 ///
 /// Simplified vs full GeometryInfo geomCollidesWithGeom matrix — enough to
 /// reject stacking buildings on the same pad (LBC_OBJECTS_IN_THE_WAY).
-pub const STRUCTURE_PLACE_CLEARANCE_RESIDUAL: f32 = 40.0;
+pub const STRUCTURE_PLACE_CLEARANCE: f32 = 40.0;
 
 /// C++ BuildAssistant LBC_OBJECTS_IN_THE_WAY residual (simplified circle test).
 ///
 /// Returns true when `place_pos` is too close to an existing living structure
 /// (or immobile). Units/mobile objects do not block residual placement.
-pub fn legal_build_objects_in_the_way_residual(
+pub fn legal_build_objects_in_the_way(
     place_pos: (f32, f32),
     place_radius: f32,
     blockers: &[(f32, f32, f32)], // (x, z, radius)
@@ -780,7 +780,7 @@ pub fn legal_build_objects_in_the_way_residual(
 /// C++ BuildAssistant::isLocationLegalToBuild order (BuildAssistant.cpp:884-1044):
 /// off-map → shroud → object overlap → supplies → CLEAR_PATH → terrain
 /// (restricted tiles / map-edge samples → LBC_RESTRICTED_TERRAIN, then flatness).
-pub fn legal_build_code_from_checks_with_path_residual(
+pub fn legal_build_code_from_checks_with_path(
     in_world_bounds: bool,
     shrouded: bool,
     objects_in_the_way: bool,
@@ -826,7 +826,7 @@ pub fn legal_build_code_from_checks_with_path_residual(
 }
 
 /// Sample residual footprint corners for height variation (simplified vs full iterateFootprint).
-pub fn footprint_height_delta_residual(samples: &[f32]) -> f32 {
+pub fn footprint_height_delta(samples: &[f32]) -> f32 {
     if samples.is_empty() {
         return 0.0;
     }
@@ -845,7 +845,7 @@ pub fn footprint_height_delta_residual(samples: &[f32]) -> f32 {
 
 /// C++ CELLSHROUD_CLEAR residual: only fully visible cells allow build placement.
 /// Fogged/Hidden both fail the SHROUD_REVEALED option residual.
-pub fn cell_shroud_blocks_build_residual(is_clear: bool) -> bool {
+pub fn cell_shroud_blocks_build(is_clear: bool) -> bool {
     !is_clear
 }
 
@@ -863,7 +863,7 @@ pub struct PrereqSampleRow {
 }
 
 /// Retail prereq sample residual rows (faction tech tree anchors).
-pub const PREREQ_SAMPLE_TABLE_RESIDUAL: &[PrereqSampleRow] = &[
+pub const PREREQ_SAMPLE_TABLE: &[PrereqSampleRow] = &[
     PrereqSampleRow {
         unit: "AmericaWarFactory",
         prereq_objects: &["AmericaSupplyCenter"],
@@ -960,9 +960,9 @@ pub const PREREQ_SAMPLE_TABLE_RESIDUAL: &[PrereqSampleRow] = &[
 ];
 
 /// Look up residual Prerequisites Object list for a template name (case-insensitive).
-pub fn prereq_row_for_template_residual(template_name: &str) -> Option<&'static PrereqSampleRow> {
+pub fn prereq_row_for_template(template_name: &str) -> Option<&'static PrereqSampleRow> {
     let n = template_name.to_ascii_lowercase();
-    PREREQ_SAMPLE_TABLE_RESIDUAL
+    PREREQ_SAMPLE_TABLE
         .iter()
         .find(|r| r.unit.eq_ignore_ascii_case(template_name) || r.unit.to_ascii_lowercase() == n)
 }
@@ -978,26 +978,26 @@ pub const MAX_BUILD_QUEUE_BUTTONS_RESIDUAL: usize = 9;
 #[cfg(test)]
 mod tests {
     #[test]
-    fn lbc_help_message_residual_covers_codes() {
+    fn lbc_help_message_covers_codes() {
         use super::*;
-        assert!(lbc_help_message_residual(LBC_OK).is_empty());
+        assert!(lbc_help_message(LBC_OK).is_empty());
         assert!(
-            lbc_help_message_residual(LBC_SHROUD)
+            lbc_help_message(LBC_SHROUD)
                 .to_ascii_lowercase()
                 .contains("shroud")
         );
         assert!(
-            lbc_help_message_residual(LBC_OBJECTS_IN_THE_WAY)
+            lbc_help_message(LBC_OBJECTS_IN_THE_WAY)
                 .to_ascii_lowercase()
                 .contains("objects")
         );
         assert!(
-            lbc_help_message_residual(LBC_NOT_FLAT_ENOUGH)
+            lbc_help_message(LBC_NOT_FLAT_ENOUGH)
                 .to_ascii_lowercase()
                 .contains("flat")
         );
         assert!(
-            lbc_help_message_residual(LBC_NO_CLEAR_PATH)
+            lbc_help_message(LBC_NO_CLEAR_PATH)
                 .to_ascii_lowercase()
                 .contains("path")
         );
@@ -1011,7 +1011,7 @@ mod tests {
         // when m_numDoorAnimations > 0. GLAArmsDealer Object INI authors
         // NumDoorAnimations=1 / DoorOpeningTime=2000 / DoorWaitOpenTime=3000 /
         // DoorCloseTime=2000 — not matched by a warfactory/barracks name heuristic.
-        use crate::game_logic::host_structure_economy_residual::structure_economy_ms_to_frames;
+        use crate::game_logic::host_structure_economy::structure_economy_ms_to_frames;
         let mut fields = std::collections::HashMap::new();
         fields.insert("NumDoorAnimations", "1");
         fields.insert("DoorOpeningTime", "2000");

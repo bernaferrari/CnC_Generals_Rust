@@ -1405,7 +1405,7 @@ fn queued_waypoint_drops_the_exact_path_formula() {
 }
 
 #[test]
-fn residual_path_installs_drop_the_exact_path_formula() {
+fn path_installs_drop_the_exact_path_formula() {
     use crate::game_logic::{KindOf, Player, ThingTemplate};
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "P0", true));

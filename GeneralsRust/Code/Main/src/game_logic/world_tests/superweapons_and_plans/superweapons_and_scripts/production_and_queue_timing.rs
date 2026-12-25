@@ -146,7 +146,7 @@ fn admit_china_queue_timing_power_supply(logic: &mut GameLogic) {
 }
 
 #[test]
-fn china_barracks_quantity_modifier_spawns_two_redguards_residual() {
+fn china_barracks_quantity_modifier_spawns_two_redguards() {
     use crate::game_logic::buildings::BuildingType;
     use crate::game_logic::host_production_buildable_command_residual::{
         QUANTITY_MODIFIER_SAMPLE_COUNT, production_quantity_modifier,

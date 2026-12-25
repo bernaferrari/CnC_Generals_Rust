@@ -22,7 +22,7 @@ fn typed_tracker_restores_continuation_without_idle_reload() {
 
 #[test]
 fn malformed_tracker_preflight_does_not_apply_earlier_modules() {
-    use crate::game_logic::object::entity_lifecycle_inventory::PathFollowResidual;
+    use crate::game_logic::object::entity_lifecycle_inventory::PathFollow;
     let mut owner = Object::new(
         ThingTemplate::new("InvalidTrackerOwner"),
         ObjectId(1),
@@ -51,7 +51,7 @@ fn malformed_tracker_preflight_does_not_apply_earlier_modules() {
         },
     ] {
         let mut envelope = owner.capture_object_lifecycle().unwrap();
-        envelope.components.path_follow = Some(PathFollowResidual {
+        envelope.components.path_follow = Some(PathFollow {
             path_extra_distance: 99.0,
             is_exact_path: true,
             is_attack_path: false,

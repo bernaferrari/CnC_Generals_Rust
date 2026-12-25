@@ -24,7 +24,7 @@ impl AIPlayer {
         self.team_ready_queue.retain(keep);
     }
 
-    pub(in super::super) fn leftover_team_instance_gone(&self, team_id: Option<u32>) -> bool {
+    pub(in super::super) fn team_instance_gone(&self, team_id: Option<u32>) -> bool {
         let Some(id) = team_id else {
             return false;
         };
@@ -35,7 +35,7 @@ impl AIPlayer {
             .unwrap_or(false)
     }
 
-    pub(in super::super) fn leftover_instance_member_ids(&self, team_id: Option<u32>) -> Vec<u32> {
+    pub(in super::super) fn instance_member_ids(&self, team_id: Option<u32>) -> Vec<u32> {
         let Some(id) = team_id else {
             return Vec::new();
         };
@@ -48,13 +48,13 @@ impl AIPlayer {
     }
 
     /// C++ `Team::hasAnyUnits` on one instance, using live host objects.
-    pub(in super::super) fn leftover_instance_has_any_host_units(
+    pub(in super::super) fn instance_has_any_host_units(
         &self,
         game_logic: &(impl AiReadSource + ?Sized),
         team_id: u32,
     ) -> bool {
         let game_logic = &AiWorldView::new(game_logic);
-        self.leftover_instance_member_ids(Some(team_id))
+        self.instance_member_ids(Some(team_id))
             .into_iter()
             .any(|id| {
                 game_logic.host_object(ObjectId(id)).is_some_and(|o| {
@@ -67,7 +67,7 @@ impl AIPlayer {
     }
 
     /// C++ `Team::countObjectsByThingTemplate` on one instance.
-    pub(in super::super) fn leftover_instance_count_template(
+    pub(in super::super) fn instance_count_template(
         &self,
         game_logic: &(impl AiReadSource + ?Sized),
         team_id: u32,
@@ -77,7 +77,7 @@ impl AIPlayer {
         let Some(wanted) = game_logic.template(template_name) else {
             return 0;
         };
-        self.leftover_instance_member_ids(Some(team_id))
+        self.instance_member_ids(Some(team_id))
             .into_iter()
             .filter(|&id| {
                 game_logic
@@ -87,13 +87,13 @@ impl AIPlayer {
             .count() as u32
     }
 
-    pub(in super::super) fn leftover_instance_first_member_pos(
+    pub(in super::super) fn instance_first_member_pos(
         &self,
         game_logic: &(impl AiReadSource + ?Sized),
         team_id: u32,
     ) -> Option<Vec3> {
         let game_logic = &AiWorldView::new(game_logic);
-        for id in self.leftover_instance_member_ids(Some(team_id)) {
+        for id in self.instance_member_ids(Some(team_id)) {
             if let Some(obj) = game_logic.host_object(ObjectId(id)) {
                 return Some(obj.get_position());
             }
@@ -101,7 +101,7 @@ impl AIPlayer {
         None
     }
 
-    pub(in super::super) fn leftover_prototype_is_singleton(&self, team_name: &str) -> bool {
+    pub(in super::super) fn prototype_is_singleton(&self, team_name: &str) -> bool {
         self.team_factory
             .lock()
             .ok()
@@ -118,7 +118,7 @@ impl AIPlayer {
     }
 
     /// C++ `Object::setTeam` onto the destination leftover instance.
-    pub(in super::super) fn assign_host_unit_to_leftover_team(
+    pub(in super::super) fn assign_host_unit_to_team(
         &self,
         game_logic: &mut GameLogic,
         unit_id: ObjectId,
@@ -157,7 +157,7 @@ impl AIPlayer {
         let default_name =
             game_logic.default_host_team_instance_name(Some(self.player_id), self.team);
         let mut member_ids: HashSet<u32> = self
-            .leftover_instance_member_ids(team.team_id)
+            .instance_member_ids(team.team_id)
             .into_iter()
             .collect();
         for order in &team.work_orders {
@@ -211,7 +211,7 @@ impl AIPlayer {
                 }
             }
         }
-        if !self.leftover_prototype_is_singleton(&team.name) {
+        if !self.prototype_is_singleton(&team.name) {
             game_logic.delete_ai_team_owned(self, src_id, notify);
         }
         if skirmish {
@@ -249,14 +249,14 @@ impl AIPlayer {
         let game_logic = &AiWorldView::new(game_logic);
         let mut doomed: Vec<(Option<u32>, String)> = Vec::new();
         for team in self.team_ready_queue.iter() {
-            if self.leftover_team_instance_gone(team.team_id)
+            if self.team_instance_gone(team.team_id)
                 || Self::queue_team_members_wiped(game_logic, team)
             {
                 doomed.push((team.team_id, team.name.clone()));
             }
         }
         for team in self.team_queue.iter() {
-            if self.leftover_team_instance_gone(team.team_id)
+            if self.team_instance_gone(team.team_id)
                 || ((team.completed || team.is_all_built())
                     && Self::queue_team_members_wiped(game_logic, team))
             {

@@ -205,7 +205,7 @@ impl HostBattlePlanRegistry {
     /// `recenter_frames`: angle-based / busy-coast frames when non-natural.
     ///
     /// Returns residual events emitted immediately (Audio / BeganPacking / BeganRecenter).
-    pub fn begin_door_residual(
+    pub fn begin_door(
         &mut self,
         center_id: ObjectId,
         player_id: u32,
@@ -285,7 +285,7 @@ impl HostBattlePlanRegistry {
     }
 
     /// Tick all door residuals; returns lifecycle events (apply/clear/audio).
-    pub fn tick_door_residuals(&mut self, frame: u32) -> Vec<HostBattlePlanDoorEvent> {
+    pub fn tick_door(&mut self, frame: u32) -> Vec<HostBattlePlanDoorEvent> {
         let mut events = Vec::new();
         for state in &mut self.door_states {
             let before = state.status;

@@ -2,11 +2,11 @@
 
 use super::entity_lifecycle_inventory::FiringTrackerPersist;
 use super::entity_lifecycle_projectiles::ProjectileFlightResiduals;
-use super::entity_lifecycle_residuals::{
-    CreateObjectDieTransferResidual, EmoticonSurrenderResidual, FireWeaponWhenDeadResidual,
-    SpecialPowerCooldownResidual, WeaponLockResidual,
+use super::entity_lifecycle::{
+    CreateObjectDieTransfer, EmoticonSurrender, FireWeaponWhenDeadResidual,
+    SpecialPowerCooldown, WeaponLockResidual,
 };
-use super::entity_lifecycle_weapon_slots::WeaponSlotsResidual;
+use super::entity_lifecycle_weapon_slots::WeaponSlots;
 use super::{
     CaptureChannelState, HackerDisableChannelState, Object, alt_turret_persist, parachute_contain,
     turret_runtime_persist,
@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 /// Absent records leave receiving template defaults in place.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct ObjectBehaviorRecords {
-    pub(crate) weapon_slots: Option<WeaponSlotsResidual>,
+    pub(crate) weapon_slots: Option<WeaponSlots>,
     pub(crate) turret_runtime: Option<turret_runtime_persist::Persist>,
     pub(crate) alt_turret: Option<alt_turret_persist::Persist>,
     pub(crate) upgrade_die: Option<crate::game_logic::host_upgrade_die::HostUpgradeDieData>,
@@ -71,11 +71,11 @@ pub(crate) struct ObjectBehaviorRecords {
     pub(crate) slaved_update: Option<crate::game_logic::host_slave_drones::SlavedUpdateState>,
     pub(crate) command_button_hunt: Option<crate::game_logic::host_command_button_hunt::HostCommandButtonHuntData>,
     pub(crate) fire_weapon_when_dead: Option<FireWeaponWhenDeadResidual>,
-    pub(crate) create_object_die_transfer: Option<CreateObjectDieTransferResidual>,
-    pub(crate) special_power_cooldowns: Option<SpecialPowerCooldownResidual>,
+    pub(crate) create_object_die_transfer: Option<CreateObjectDieTransfer>,
+    pub(crate) special_power_cooldowns: Option<SpecialPowerCooldown>,
     pub(crate) authored_special_power_timers: Option<std::collections::BTreeMap<u32, (f32, u32)>>,
     pub(crate) weapon_lock: Option<WeaponLockResidual>,
-    pub(crate) emoticon_surrender: Option<EmoticonSurrenderResidual>,
+    pub(crate) emoticon_surrender: Option<EmoticonSurrender>,
     pub(crate) projectile_flight: Option<ProjectileFlightResiduals>,
     pub(crate) parachute_attachments: Option<parachute_contain::ParachuteAttachments>,
 }
@@ -83,8 +83,8 @@ pub(crate) struct ObjectBehaviorRecords {
 impl ObjectBehaviorRecords {
     pub(crate) fn capture(object: &Object) -> Result<Self, ObjectLifecycleError> {
         let records = Self {
-            weapon_slots: WeaponSlotsResidual::present(object)
-                .then(|| WeaponSlotsResidual::from_object(object)),
+            weapon_slots: WeaponSlots::present(object)
+                .then(|| WeaponSlots::from_object(object)),
             turret_runtime: (object.turret_ai.turret_enabled || object.turret_runtime.seeded)
                 .then(|| turret_runtime_persist::capture(object))
                 .transpose()?,
@@ -145,10 +145,10 @@ impl ObjectBehaviorRecords {
             command_button_hunt: object.command_button_hunt.clone(),
             fire_weapon_when_dead: FireWeaponWhenDeadResidual::present(object)
                 .then(|| FireWeaponWhenDeadResidual::from_object(object)),
-            create_object_die_transfer: CreateObjectDieTransferResidual::present(object)
-                .then(|| CreateObjectDieTransferResidual::from_object(object)),
-            special_power_cooldowns: SpecialPowerCooldownResidual::present(object)
-                .then(|| SpecialPowerCooldownResidual::from_object(object)),
+            create_object_die_transfer: CreateObjectDieTransfer::present(object)
+                .then(|| CreateObjectDieTransfer::from_object(object)),
+            special_power_cooldowns: SpecialPowerCooldown::present(object)
+                .then(|| SpecialPowerCooldown::from_object(object)),
             authored_special_power_timers: (!object.special_powers.authored_special_power_timers.is_empty())
                 .then(|| {
                     object
@@ -159,8 +159,8 @@ impl ObjectBehaviorRecords {
                 }),
             weapon_lock: WeaponLockResidual::present(object)
                 .then(|| WeaponLockResidual::from_object(object)),
-            emoticon_surrender: EmoticonSurrenderResidual::present(object)
-                .then(|| EmoticonSurrenderResidual::from_object(object)),
+            emoticon_surrender: EmoticonSurrender::present(object)
+                .then(|| EmoticonSurrender::from_object(object)),
             projectile_flight: ProjectileFlightResiduals::present(object)
                 .then(|| ProjectileFlightResiduals::from_object(object)),
             parachute_attachments: object.parachute_attachments.clone().map(|state| *state),

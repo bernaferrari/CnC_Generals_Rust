@@ -226,7 +226,7 @@ mod tests {
     use crate::game_logic::ObjectId;
 
     #[test]
-    fn activate_command_maps_upgrade_and_respects_enabled_residual() {
+    fn activate_command_maps_upgrade_and_respects_enabled() {
         let mut panel = UnitCommandPanel::new();
         panel.apply_selection_panel(
             ControlBarSelectionPanelState {

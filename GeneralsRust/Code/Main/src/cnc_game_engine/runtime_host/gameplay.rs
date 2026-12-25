@@ -776,7 +776,7 @@ impl CnCGameEngine {
                 // residuals (refreshed if cold). Default path stays presentation-only.
                 if allow_auto_target && barracks.is_empty() && any.is_empty() {
                     // Ensure residuals are warm (single stamp dual-read if needed).
-                    self.ensure_train_producer_residuals();
+                    self.ensure_train_producer();
                     // Force-complete unfinished local producers from residual.
                     if allow_force_complete {
                         let unfinished = self
@@ -789,7 +789,7 @@ impl CnCGameEngine {
                             }
                         }
                         if !force_completed.is_empty() {
-                            self.host_refresh_local_train_producer_residuals();
+                            self.host_refresh_local_train_producer();
                         }
                     }
                     for id in self
@@ -832,7 +832,7 @@ impl CnCGameEngine {
                                 let _ = self.host_force_complete_construction(id);
                                 let _ = self.host_ensure_barracks_building_data(id);
                                 barracks.push(id);
-                                self.host_refresh_local_train_producer_residuals();
+                                self.host_refresh_local_train_producer();
                                 break;
                             }
                         }
@@ -1031,7 +1031,7 @@ impl CnCGameEngine {
                                 .filter(|n| *n > 1)
                         })
                         .unwrap_or(25_000);
-                    self.host_ensure_player_min_supplies_residual(floor);
+                    self.host_ensure_player_min_supplies(floor);
                 }
                 // Wave 724/725: alias + GoldenRanger enqueue fallbacks are opt-in only.
                 let mut try_names = vec![template.clone()];
@@ -1433,7 +1433,7 @@ impl CnCGameEngine {
                     // residual lag after construct), fall back to host-stamped local
                     // barracks/producer residuals (no live get_objects dual-read).
                     if targets.is_empty() {
-                        self.ensure_train_producer_residuals();
+                        self.ensure_train_producer();
                         let mut candidates = self
                             .host_match_local_barracks_ids
                             .clone()

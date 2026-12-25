@@ -89,7 +89,7 @@ fn same_id_sessions_keep_provider_capture_deletion_and_snapshots_local() {
     let peer_before = published_radar(&mut peer);
     set_radar_fixture_owner(&mut first, id, Team::GLA, Some(2), &mut _ownership_output);
     first
-        .on_capture_object_residual(id, Team::GLA, Team::GLA)
+        .on_capture_object(id, Team::GLA, Team::GLA)
         .expect("valid capture test fixture");
     assert_eq!(first.players[&1].radar_count, 0);
     assert_eq!(first.players[&2].radar_count, 1);
@@ -200,7 +200,7 @@ fn snapshot_restores_provider_admission_before_resumed_capture() {
     );
     set_radar_fixture_owner(&mut world, id, Team::GLA, Some(2), &mut _ownership_output);
     world
-        .on_capture_object_residual(id, Team::GLA, Team::GLA)
+        .on_capture_object(id, Team::GLA, Team::GLA)
         .expect("valid capture test fixture");
     assert_eq!(world.players[&1].radar_count, 0);
     assert_eq!(world.players[&2].radar_count, 1);
@@ -218,7 +218,7 @@ fn capture_emits_remove_then_add_at_the_actual_logic_boundary() {
     world.with_host_logic_step(|world| {
         set_radar_fixture_owner(world, id, Team::GLA, Some(2), &mut _ownership_output);
         world
-            .on_capture_object_residual(id, Team::GLA, Team::GLA)
+            .on_capture_object(id, Team::GLA, Team::GLA)
             .expect("valid capture test fixture");
     });
     assert_eq!(world.queued_audio_events.len(), 2);
@@ -245,7 +245,7 @@ fn radar_capture_uses_the_receiving_ini_cues_and_attaches_both_players() {
         world.with_host_logic_step(|world| {
             set_radar_fixture_owner(world, id, Team::GLA, Some(2), &mut ownership);
             world
-                .on_capture_object_residual(id, Team::GLA, Team::GLA)
+                .on_capture_object(id, Team::GLA, Team::GLA)
                 .unwrap();
         });
         let cues: Vec<_> = world
@@ -442,7 +442,7 @@ fn authored_executed_save_survives_removed_trigger_and_capture() {
     );
     set_radar_fixture_owner(&mut world, id, Team::GLA, Some(2), &mut _ownership_output);
     world
-        .on_capture_object_residual(id, Team::GLA, Team::GLA)
+        .on_capture_object(id, Team::GLA, Team::GLA)
         .expect("valid capture test fixture");
     assert_eq!(world.players[&1].radar_count, 0);
     assert_eq!(world.players[&2].radar_count, 1);

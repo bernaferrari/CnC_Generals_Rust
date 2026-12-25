@@ -1160,7 +1160,7 @@ impl GameLogic {
         // Gate: zero active nuke-cannon radiation zones -> the unconditional
         // whole-world object-position snapshot, plan_due_ticks, and
         // prune_expired are provable no-ops on the empty registry.
-        if self.nuke_cannon_residual.active_count() > 0 {
+        if self.nuke_cannon_registry.active_count() > 0 {
             self.update_nuke_cannon_radiation_zones_with_effects(ui)?;
         }
         {

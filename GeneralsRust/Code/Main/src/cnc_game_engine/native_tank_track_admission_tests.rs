@@ -596,7 +596,7 @@ fn enter_retail_tunnel(
         assert_eq!(rider.contained_by, Some(tunnel));
         assert!(rider.drawable_is_effectively_hidden());
         assert_eq!(rider.get_position(), Vec3::new(103.0, 0.0, 20.0));
-        assert_eq!(world.tunnel_network_residual_enters(), 1);
+        assert_eq!(world.tunnel_network_enters(), 1);
     });
 }
 

@@ -466,7 +466,7 @@ fn america_paradrop_host_path_queues_and_spawns_infantry() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::host_paradrop::{
         AMERICA_PARADROP_UNIT_COUNT, HostParadropKind, HostParadropPhase,
-        PARADROP_RESIDUAL_TEMPLATE,
+        PARADROP_TEMPLATE,
     };
 
     let mut game_logic = GameLogic::new();
@@ -590,7 +590,7 @@ fn america_paradrop_host_path_queues_and_spawns_infantry() {
         let obj = game_logic.host_object(*id).expect("spawned infantry");
         assert_eq!(obj.team, Team::USA);
         assert!(
-            obj.thing().template.name == PARADROP_RESIDUAL_TEMPLATE
+            obj.thing().template.name == PARADROP_TEMPLATE
                 || obj.thing().template.name.contains("Infantry")
                 || obj.thing().template.name.contains("Ranger"),
             "spawned residual infantry template, got {}",
@@ -626,7 +626,7 @@ fn america_paradrop_host_path_queues_and_spawns_infantry() {
 fn gla_ambush_host_path_queues_and_spawns_infantry() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::host_ambush::{
-        AMBUSH_RESIDUAL_TEMPLATE, GLA_AMBUSH1_UNIT_COUNT, HostAmbushKind, HostAmbushPhase,
+        AMBUSH_TEMPLATE, GLA_AMBUSH1_UNIT_COUNT, HostAmbushKind, HostAmbushPhase,
     };
 
     let mut game_logic = GameLogic::new();
@@ -714,7 +714,7 @@ fn gla_ambush_host_path_queues_and_spawns_infantry() {
         let obj = game_logic.host_object(*id).expect("spawned infantry");
         assert_eq!(obj.team, Team::GLA);
         assert!(
-            obj.thing().template.name == AMBUSH_RESIDUAL_TEMPLATE
+            obj.thing().template.name == AMBUSH_TEMPLATE
                 || obj.thing().template.name.contains("Infantry")
                 || obj.thing().template.name.contains("Rebel"),
             "spawned residual infantry template, got {}",
@@ -1318,7 +1318,7 @@ fn cleanup_stream_projectile_flies_and_clears() {
 }
 
 #[test]
-fn cleanup_area_residual_clears_hazards_and_mines() {
+fn cleanup_area_clears_hazards_and_mines() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::host_cleanup_area::{
         CLEANUP_AREA_ACTIVATE_AUDIO, HOST_CLEANUP_AREA_RADIUS,

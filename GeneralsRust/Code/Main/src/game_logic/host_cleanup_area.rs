@@ -311,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn cleanup_area_constants_match_retail_residual() {
+    fn cleanup_area_constants_match_retail() {
         assert!((HOST_CLEANUP_AREA_RADIUS - 50.0).abs() < 0.01);
         assert!((HOST_CLEANUP_SCAN_RANGE - 100.0).abs() < 0.01);
         assert!((HOST_CLEANUP_MAX_MOVE_DISTANCE - 300.0).abs() < 0.01);
@@ -355,7 +355,7 @@ mod tests {
     }
 
     #[test]
-    fn cleanup_area_caster_name_residual() {
+    fn cleanup_area_caster_name() {
         assert!(is_cleanup_area_caster("AmericaVehicleMedic"));
         assert!(is_cleanup_area_caster("USA_Ambulance"));
         assert!(is_cleanup_area_caster("AmericaVehicleDozer"));

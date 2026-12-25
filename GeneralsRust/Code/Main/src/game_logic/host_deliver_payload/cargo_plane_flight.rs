@@ -45,7 +45,7 @@ pub fn find_closest_edge_point_residual(
 }
 
 /// Default residual map CreateAtEdge edge spawn for a target.
-pub fn create_at_edge_spawn_residual(target: Vec3) -> Vec3 {
+pub fn create_at_edge_spawn(target: Vec3) -> Vec3 {
     find_closest_edge_point_residual(
         target,
         RESIDUAL_MAP_EXTENT_MIN_X,
@@ -151,23 +151,23 @@ pub fn b52_max_turn_rate_rad_per_frame() -> f32 {
 }
 
 /// B52 residual calcMinTurnRadius (dist).
-pub fn b52_min_turn_radius_residual() -> f32 {
+pub fn b52_min_turn_radius() -> f32 {
     calc_min_turn_radius_residual(b52_max_speed_per_frame(), b52_max_turn_rate_rad_per_frame())
 }
 
 /// C++ ConsiderNewApproach min re-approach distance (`radius × DIST_FUDGE`).
-pub fn b52_min_reapproach_dist_residual() -> f32 {
-    b52_min_turn_radius_residual() * CONSIDER_NEW_APPROACH_DIST_FUDGE
+pub fn b52_min_reapproach_dist() -> f32 {
+    b52_min_turn_radius() * CONSIDER_NEW_APPROACH_DIST_FUDGE
 }
 
 /// C++ RecoverFromOffMap re-entry delay frames (`ceil(radius / maxSpeed)`).
-pub fn b52_recover_off_map_frames_residual() -> u32 {
-    let t = b52_min_turn_radius_residual() / b52_max_speed_per_frame().max(0.0001);
+pub fn b52_recover_off_map_frames() -> u32 {
+    let t = b52_min_turn_radius() / b52_max_speed_per_frame().max(0.0001);
     t.ceil() as u32
 }
 
 /// Default residual map extent off-map check.
-pub fn is_off_map_default_residual(pos: Vec3) -> bool {
+pub fn is_off_map_default(pos: Vec3) -> bool {
     is_off_map_residual(
         pos,
         RESIDUAL_MAP_EXTENT_MIN_X,
@@ -178,7 +178,7 @@ pub fn is_off_map_default_residual(pos: Vec3) -> bool {
 }
 
 /// C++ ConsiderNewApproach re-approach point residual (`pos + dir * minReApproachDist`).
-pub fn reapproach_point_residual(pos: Vec3, dir_x: f32, dir_z: f32, min_dist: f32) -> Vec3 {
+pub fn reapproach_point(pos: Vec3, dir_x: f32, dir_z: f32, min_dist: f32) -> Vec3 {
     let len = (dir_x * dir_x + dir_z * dir_z).sqrt();
     let (ux, uz) = if len > 0.001 {
         (dir_x / len, dir_z / len)
@@ -246,7 +246,7 @@ pub struct HostCargoPlaneFlight {
 
 impl HostCargoPlaneFlight {
     pub fn new_supply_drop(mission_id: u32, target: Vec3) -> Self {
-        let edge = create_at_edge_spawn_residual(target);
+        let edge = create_at_edge_spawn(target);
         let dist = horizontal_distance_xz(edge, target);
         let dx = target.x - edge.x;
         let dz = target.z - edge.z;
@@ -289,7 +289,7 @@ impl HostCargoPlaneFlight {
 
     pub fn min_turn_radius(&self) -> f32 {
         // Prefer residual B52 constants (host flight uses B52 max speed residual).
-        b52_min_turn_radius_residual()
+        b52_min_turn_radius()
     }
 
     pub fn min_reapproach_dist(&self) -> f32 {
@@ -306,7 +306,7 @@ impl HostCargoPlaneFlight {
             self.begin_head_off_map();
             return false;
         }
-        self.reapproach_pos = reapproach_point_residual(
+        self.reapproach_pos = reapproach_point(
             self.current_pos,
             self.dir_x,
             self.dir_z,
@@ -327,7 +327,7 @@ impl HostCargoPlaneFlight {
 
     pub fn begin_recover_from_off_map(&mut self) {
         self.phase = HostCargoPlaneFlightPhase::RecoveringFromOffMap;
-        self.recover_frames_left = b52_recover_off_map_frames_residual().max(1);
+        self.recover_frames_left = b52_recover_off_map_frames().max(1);
         self.hidden = true;
         self.door_open = false;
     }
@@ -353,7 +353,7 @@ impl HostCargoPlaneFlight {
     ) {
         let outside = |pos| match map {
             Some((lo, hi)) => is_off_map_residual(pos, lo.x, lo.z, hi.x, hi.z),
-            None => is_off_map_default_residual(pos),
+            None => is_off_map_default(pos),
         };
         if self.phase == HostCargoPlaneFlightPhase::Complete {
             return;
@@ -386,7 +386,7 @@ impl HostCargoPlaneFlight {
                 self.recover_frames_left -= 1;
             }
             if self.recover_frames_left == 0 {
-                let edge = map.map_or_else(|| create_at_edge_spawn_residual(self.target_pos), |(lo, hi)| {
+                let edge = map.map_or_else(|| create_at_edge_spawn(self.target_pos), |(lo, hi)| {
                     find_closest_edge_point_residual(self.target_pos, lo.x, lo.z, hi.x, hi.z, self.preferred_height)
                 });
                 self.current_pos = edge;
@@ -522,7 +522,7 @@ impl HostCargoPlaneFlight {
             if self.phase != HostCargoPlaneFlightPhase::Departing {
                 self.begin_head_off_map();
             }
-            if is_off_map_default_residual(self.current_pos) {
+            if is_off_map_default(self.current_pos) {
                 self.phase = HostCargoPlaneFlightPhase::Complete;
             }
         }

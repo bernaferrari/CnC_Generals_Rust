@@ -23,8 +23,8 @@ fn world_with_authored_deaths(
     infantry.locomotor_name = Some("BasicHumanLocomotor".into());
     infantry.set_authored_ai_update_interface(Some(true));
     infantry.authored_locomotor_sets = Some(vec![
-        crate::game_logic::host_upgrade_module_residuals::AuthoredLocomotorSet {
-            kind: crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Normal,
+        crate::game_logic::host_upgrade_module::AuthoredLocomotorSet {
+            kind: crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Normal,
             members: vec!["BasicHumanLocomotor".into()],
         },
     ]);

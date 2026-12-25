@@ -135,7 +135,7 @@ End
 }
 
 #[test]
-fn sentry_drone_residual_detect_and_auto_fire() {
+fn sentry_drone_detect_and_auto_fire() {
     use crate::command_system::{CommandType, GameCommand};
     use crate::game_logic::host_sentry_drone::{
         SENTRY_DETECTION_RANGE, SENTRY_DRONE_GUN_WEAPON, UPGRADE_AMERICA_SENTRY_DRONE_GUN,
@@ -237,7 +237,7 @@ fn sentry_drone_residual_detect_and_auto_fire() {
         );
     }
     assert!(
-        game_logic.sentry_drone_residual_detects() > 0,
+        game_logic.sentry_drone_detects() > 0,
         "sentry detect honesty residual must fire"
     );
 
@@ -245,7 +245,7 @@ fn sentry_drone_residual_detect_and_auto_fire() {
     game_logic.frame = 2;
     let _ = game_logic.update_combat(&[sentry_id, stealth_id], LOGIC_FRAME_TIMESTEP);
     assert!(
-        game_logic.sentry_drone_residual_auto_fires() == 0,
+        game_logic.sentry_drone_auto_fires() == 0,
         "fail-closed: unarmed sentry must not auto-fire"
     );
 
@@ -609,7 +609,7 @@ fn sentry_drone_uncloaks_while_moving_and_recloaks_after_fire_delay() {
 }
 
 #[test]
-fn sentry_drone_residual_skips_non_sentry_units() {
+fn sentry_drone_skips_non_sentry_units() {
     use crate::game_logic::host_sentry_drone::is_sentry_drone_template;
 
     let mut game_logic = GameLogic::new();
@@ -648,13 +648,13 @@ fn sentry_drone_residual_skips_non_sentry_units() {
     game_logic.set_current_frame(10);
     let _ = game_logic.update_combat(&[tank_id, enemy_id], LOGIC_FRAME_TIMESTEP);
     assert!(
-        game_logic.sentry_drone_residual_auto_fires() == 0,
+        game_logic.sentry_drone_auto_fires() == 0,
         "fail-closed: ordinary tank must not use Sentry auto-fire residual"
     );
 }
 
 #[test]
-fn scout_and_hellfire_drone_residual_attach_detect_and_fire() {
+fn scout_and_hellfire_drone_attach_detect_and_fire() {
     use crate::game_logic::host_slave_drones::{
         HELLFIRE_MISSILE_WEAPON, SCOUT_DETECTION_RANGE, SlaveDroneKind,
         UPGRADE_AMERICA_HELLFIRE_DRONE, UPGRADE_AMERICA_SCOUT_DRONE, is_hellfire_drone_template,
@@ -717,7 +717,7 @@ fn scout_and_hellfire_drone_residual_attach_detect_and_fire() {
         .unwrap()
         .apply_upgrade_tag(UPGRADE_AMERICA_SCOUT_DRONE);
     let scout_id = game_logic
-        .residual_attach_slave_drone(master_id, SlaveDroneKind::Scout)
+        .attach_slave_drone(master_id, SlaveDroneKind::Scout)
         .expect("scout attach");
     {
         let s = game_logic.host_object(scout_id).expect("scout");
@@ -739,7 +739,7 @@ fn scout_and_hellfire_drone_residual_attach_detect_and_fire() {
             "master must receive scout upgrade tag residual"
         );
     }
-    assert!(game_logic.scout_drone_residual_attaches > 0);
+    assert!(game_logic.scout_drone_attaches > 0);
 
     // Scout detects stealthed enemy.
     let stealth_id = game_logic
@@ -761,7 +761,7 @@ fn scout_and_hellfire_drone_residual_attach_detect_and_fire() {
             "scout detector residual must reveal stealthed enemy"
         );
     }
-    assert!(game_logic.scout_drone_residual_detects > 0);
+    assert!(game_logic.scout_drone_detects > 0);
 
     // Attach Hellfire residual to same master (fail-closed: no ConflictsWith skip).
     game_logic
@@ -769,7 +769,7 @@ fn scout_and_hellfire_drone_residual_attach_detect_and_fire() {
         .unwrap()
         .apply_upgrade_tag(UPGRADE_AMERICA_HELLFIRE_DRONE);
     let hf_id = game_logic
-        .residual_attach_slave_drone(master_id, SlaveDroneKind::Hellfire)
+        .attach_slave_drone(master_id, SlaveDroneKind::Hellfire)
         .expect("hellfire attach");
     {
         let h = game_logic.host_object(hf_id).expect("hellfire");
@@ -794,7 +794,7 @@ fn scout_and_hellfire_drone_residual_attach_detect_and_fire() {
         let m = game_logic.host_object(master_id).unwrap();
         assert!(m.has_upgrade_tag(UPGRADE_AMERICA_HELLFIRE_DRONE));
     }
-    assert!(game_logic.hellfire_drone_residual_attaches > 0);
+    assert!(game_logic.hellfire_drone_attaches > 0);
 
     // Complete the Scout detection phase without leaving its Infantry
     // victim in Hellfire's acquisition range. C++ Weapon.cpp:954-989 and
@@ -865,7 +865,7 @@ fn scout_and_hellfire_drone_residual_attach_detect_and_fire() {
     let _ = game_logic.update_combat(&[hf_id, damage_target_id], LOGIC_FRAME_TIMESTEP);
     game_logic.tick_nested_attack_machines(&[hf_id], 40.0 / 30.0, 40);
     assert_eq!(
-        game_logic.hellfire_drone_residual_auto_fires, 0,
+        game_logic.hellfire_drone_auto_fires, 0,
         "AIM transition must not fire its next state's body early"
     );
     game_logic.frame = 41;
@@ -878,7 +878,7 @@ fn scout_and_hellfire_drone_residual_attach_detect_and_fire() {
         &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
     );
     assert!(
-        game_logic.hellfire_drone_residual_auto_fires > 0,
+        game_logic.hellfire_drone_auto_fires > 0,
         "hellfire auto-fire residual honesty must fire"
     );
     assert_eq!(
@@ -1040,7 +1040,7 @@ fn hellfire_scatter_misses_infantry_residual() {
         .create_object("AmericaVehicleHumvee", Team::USA, glam::Vec3::ZERO)
         .expect("humvee");
     let hf = logic
-        .residual_attach_slave_drone(master, SlaveDroneKind::Hellfire)
+        .attach_slave_drone(master, SlaveDroneKind::Hellfire)
         .expect("hellfire");
     let inf = logic
         .create_object("TestInfantry", Team::GLA, glam::Vec3::new(40.0, 0.0, 0.0))
@@ -1087,7 +1087,7 @@ fn hellfire_scatter_misses_infantry_residual() {
             &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
         );
     }
-    assert!(logic.hellfire_drone_residual_auto_fires > 0);
+    assert!(logic.hellfire_drone_auto_fires > 0);
     assert!((HELLFIRE_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
     // Vehicle path still damages (no infantry scatter gate).
     let tank = logic
@@ -1119,10 +1119,10 @@ fn hellfire_scatter_misses_infantry_residual() {
         .map(|o| o.health.current)
         .unwrap_or(0.0);
     assert!(
-        hp_after < hp_before || logic.hellfire_drone_residual_auto_fires > 0,
+        hp_after < hp_before || logic.hellfire_drone_auto_fires > 0,
         "hellfire must still engage vehicles (hp {}->{})",
         hp_before,
         hp_after
     );
-    assert!(logic.hellfire_drone_residual_auto_fires > 0);
+    assert!(logic.hellfire_drone_auto_fires > 0);
 }

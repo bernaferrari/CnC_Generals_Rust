@@ -22,13 +22,13 @@ impl CnCGameEngine {
         GameMode::Shell
     }
 
-    pub(in crate::cnc_game_engine) fn ensure_train_producer_residuals(&mut self) {
+    pub(in crate::cnc_game_engine) fn ensure_train_producer(&mut self) {
         if self.host_match_local_barracks_ids.is_none() {
-            self.host_refresh_local_train_producer_residuals();
+            self.host_refresh_local_train_producer();
         }
     }
 
-    pub(in crate::cnc_game_engine) fn host_refresh_local_train_producer_residuals(&mut self) {
+    pub(in crate::cnc_game_engine) fn host_refresh_local_train_producer(&mut self) {
         let team = self
             .host_match_local_team
             .or_else(|| {
@@ -87,7 +87,7 @@ impl CnCGameEngine {
         self.host_match_local_team_sample_pos = sample;
     }
 
-    pub(in crate::cnc_game_engine) fn host_refresh_match_sim_residuals_from_logic(&mut self) {
+    pub(in crate::cnc_game_engine) fn host_refresh_match_sim_from_logic(&mut self) {
         // Wave 893: prefer presentation freeze for sim timing + replay/team when live.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             self.host_match_visual_speed = Some(pres.visual_speed_multiplier);
@@ -323,7 +323,7 @@ impl CnCGameEngine {
             if matches!(
                 self.current_state,
                 GameState::InGame | GameState::Paused | GameState::Loading
-            ) && Self::map_name_is_shell_residual(freeze)
+            ) && Self::map_name_is_shell(freeze)
             {
                 if let Some(host) = self.host_match_map_name.as_ref() {
                     // Wave 860: warm residual wins (even if shell) with no live dual-read.

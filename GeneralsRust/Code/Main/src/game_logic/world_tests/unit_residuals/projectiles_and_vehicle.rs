@@ -140,7 +140,7 @@ fn stealth_black_market_requires_live_owned_black_market_kind() {
 }
 
 #[test]
-fn lazr_patriot_residual_laser_dual_slot() {
+fn lazr_patriot_laser_dual_slot() {
     use crate::game_logic::host_base_defense::{
         LAZR_PATRIOT_AIR_DAMAGE, LAZR_PATRIOT_GROUND_DAMAGE, LAZR_PATRIOT_PRIMARY_WEAPON,
         LAZR_PATRIOT_SECONDARY_WEAPON,
@@ -238,13 +238,13 @@ fn lazr_patriot_residual_laser_dual_slot() {
     game_logic.health_events.clear_damage();
     game_logic.frame = 30;
     for _ in 0..30 {
-        game_logic.try_base_defense_residual_fire(pat_id);
+        game_logic.try_base_defense_fire(pat_id);
         game_logic.apply_owned_projectileless_delayed_damage().unwrap();
         let _ = game_logic
             .update_owned_projectile_impacts(LOGIC_FRAME_TIMESTEP)
             .unwrap();
         let hp_now = game_logic.host_object(enemy_id).unwrap().health.current;
-        if hp_now < hp_before || game_logic.base_defense_residual_fires() > 0 {
+        if hp_now < hp_before || game_logic.base_defense_fires() > 0 {
             break;
         }
         game_logic.frame = game_logic.frame.saturating_add(1);
@@ -257,8 +257,8 @@ fn lazr_patriot_residual_laser_dual_slot() {
         "Lazr Patriot ground residual must damage (dealt={dealt_g}, before={hp_before}, after={hp_after})"
     );
     assert!(
-        game_logic.patriot_residual_ground_fires > 0
-            || game_logic.base_defense_residual_fires() > 0,
+        game_logic.patriot_ground_fires > 0
+            || game_logic.base_defense_fires() > 0,
         "patriot residual fire honesty"
     );
 
@@ -286,7 +286,7 @@ fn lazr_patriot_residual_laser_dual_slot() {
     game_logic.health_events.clear_damage();
     game_logic.frame = 90;
     for _ in 0..30 {
-        game_logic.try_base_defense_residual_fire(pat_id);
+        game_logic.try_base_defense_fire(pat_id);
         game_logic.apply_owned_projectileless_delayed_damage().unwrap();
         let _ = game_logic
             .update_owned_projectile_impacts(LOGIC_FRAME_TIMESTEP)

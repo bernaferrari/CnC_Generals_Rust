@@ -571,7 +571,7 @@ mod tests {
     }
 
     #[test]
-    fn supply_lines_boost_and_floating_text_residual() {
+    fn supply_lines_boost_and_floating_text() {
         assert_eq!(oil_derrick_deposit_amount(false), (200, 0));
         assert_eq!(oil_derrick_deposit_amount(true), (220, 20));
 
@@ -618,7 +618,7 @@ mod tests {
     }
 
     #[test]
-    fn stealthed_local_display_gate_residual() {
+    fn stealthed_local_display_gate() {
         // Visible when not stealthed.
         assert!(should_display_stealthed_floating_cash(false, false, false));
         assert!(should_display_stealthed_floating_cash(false, false, true));
@@ -635,7 +635,7 @@ mod tests {
     }
 
     #[test]
-    fn structure_geometry_scatter_residual() {
+    fn structure_geometry_scatter() {
         assert!((OIL_DERRICK_FLOATING_TEXT_SCATTER_SCALE - 0.3).abs() < 0.001);
         let (dx, dz) = structure_floating_text_scatter(0, 50.0, 40.0);
         // ±0.3 * major/minor → within ±15 / ±12 (integer GameClientRandomValue residual).

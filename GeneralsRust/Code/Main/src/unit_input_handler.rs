@@ -426,7 +426,7 @@ mod tests {
     }
 
     #[test]
-    fn drag_threshold_and_double_click_defaults_match_retail_residuals() {
+    fn drag_threshold_and_double_click_defaults_match_retail() {
         assert_eq!(DRAG_SELECT_THRESHOLD_PX, 5.0);
         assert_eq!(DOUBLE_CLICK_THRESHOLD_SECS, 0.3);
     }

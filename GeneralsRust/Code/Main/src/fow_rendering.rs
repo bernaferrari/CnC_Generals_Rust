@@ -1500,7 +1500,7 @@ mod tests {
     }
 
     #[test]
-    fn fow_grid_encodings_and_fallbacks_match_retail_residuals() {
+    fn fow_grid_encodings_and_fallbacks_match_retail() {
         assert_eq!(PRESENTATION_FOW_DEFAULT_CELL_SIZE, 40.0);
         assert_eq!(PresentationFowGrid::CELL_HIDDEN, 0);
         assert_eq!(PresentationFowGrid::CELL_EXPLORED, 1);

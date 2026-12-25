@@ -1395,7 +1395,7 @@ impl Object {
             .as_ref()
             .map(|debris| debris.shadow_type)
             .unwrap_or_else(|| {
-                crate::game_logic::host_battlemaster::leftover_template_shadow_type(
+                crate::game_logic::host_battlemaster::template_shadow_type(
                     &self.template_name,
                     self.thing.template.shadow_type,
                 )

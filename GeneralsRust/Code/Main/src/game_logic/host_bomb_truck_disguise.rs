@@ -247,7 +247,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bomb_truck_name_residual() {
+    fn bomb_truck_name() {
         assert!(is_bomb_truck_template("GLAVehicleBombTruck"));
         assert!(is_bomb_truck_template("Demo_GLAVehicleBombTruck"));
         assert!(is_bomb_truck_template("TestBombTruck"));

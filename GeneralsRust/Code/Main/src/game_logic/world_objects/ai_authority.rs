@@ -628,7 +628,7 @@ impl GameLogic {
     /// Strategy-center splash, Patriot assistance and deployed/slave defenses
     /// still need their own authored weapon lifecycle migration. Contained
     /// passengers use `fire_owned_passive_weapon` and never reach this path.
-    pub(in super::super) fn residual_auto_fire_apply_damage(
+    pub(in super::super) fn auto_fire_apply_damage(
         &mut self,
         attacker_id: ObjectId,
         target_id: ObjectId,
@@ -637,7 +637,7 @@ impl GameLogic {
         weapon: Option<&crate::game_logic::Weapon>,
         slot: u8,
     ) -> generals_sim::GameLogicResult<(bool, f32)> {
-        self.residual_auto_fire_apply_damage_with_effects(
+        self.auto_fire_apply_damage_with_effects(
             attacker_id,
             target_id,
             damage,
@@ -648,7 +648,7 @@ impl GameLogic {
         )
     }
 
-    pub(in super::super) fn residual_auto_fire_apply_damage_with_effects(
+    pub(in super::super) fn auto_fire_apply_damage_with_effects(
         &mut self,
         attacker_id: ObjectId,
         target_id: ObjectId,
@@ -676,7 +676,7 @@ impl GameLogic {
         if let Some(target) = self.objects.get_mut(&target_id) {
             // Source-attributed residual: BodyModule last_damage_source + damage log.
             let receiving_damage_id = target.id;
-            destroyed = self.apply_residual_damage_owned_with_effects(
+            destroyed = self.apply_settled_damage_owned_with_effects(
                 receiving_damage_id,
                 damage,
                 Some(attacker_id),

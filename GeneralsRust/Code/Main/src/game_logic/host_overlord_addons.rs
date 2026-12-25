@@ -90,7 +90,7 @@ pub enum OverlordAddonKind {
 
 /// Residual addon slot table entry (name + cost + build time).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct OverlordAddonSlotResidual {
+pub struct OverlordAddonSlot {
     pub kind: OverlordAddonKind,
     pub overlord_upgrade: &'static str,
     pub helix_upgrade: &'static str,
@@ -102,8 +102,8 @@ pub struct OverlordAddonSlotResidual {
 
 /// Retail Overlord / Helix portable addon residual table (3 exclusive slots).
 #[cfg(test)]
-pub const OVERLORD_ADDON_SLOT_TABLE: &[OverlordAddonSlotResidual] = &[
-    OverlordAddonSlotResidual {
+pub const OVERLORD_ADDON_SLOT_TABLE: &[OverlordAddonSlot] = &[
+    OverlordAddonSlot {
         kind: OverlordAddonKind::Gattling,
         overlord_upgrade: UPGRADE_OVERLORD_GATTLING,
         helix_upgrade: UPGRADE_HELIX_GATTLING,
@@ -112,7 +112,7 @@ pub const OVERLORD_ADDON_SLOT_TABLE: &[OverlordAddonSlotResidual] = &[
         build_cost: OVERLORD_GATTLING_BUILD_COST,
         build_time_secs: OVERLORD_GATTLING_BUILD_TIME_SECS,
     },
-    OverlordAddonSlotResidual {
+    OverlordAddonSlot {
         kind: OverlordAddonKind::Propaganda,
         overlord_upgrade: UPGRADE_OVERLORD_PROPAGANDA,
         helix_upgrade: UPGRADE_HELIX_PROPAGANDA,
@@ -121,7 +121,7 @@ pub const OVERLORD_ADDON_SLOT_TABLE: &[OverlordAddonSlotResidual] = &[
         build_cost: OVERLORD_PROPAGANDA_BUILD_COST,
         build_time_secs: OVERLORD_PROPAGANDA_BUILD_TIME_SECS,
     },
-    OverlordAddonSlotResidual {
+    OverlordAddonSlot {
         kind: OverlordAddonKind::Bunker,
         overlord_upgrade: UPGRADE_OVERLORD_BUNKER,
         helix_upgrade: UPGRADE_HELIX_BUNKER,
@@ -278,7 +278,7 @@ pub fn overlord_addon_kind_from_upgrade(name: &str) -> Option<OverlordAddonKind>
 
 /// Lookup residual addon slot table entry by kind.
 #[cfg(test)]
-pub fn overlord_addon_slot(kind: OverlordAddonKind) -> &'static OverlordAddonSlotResidual {
+pub fn overlord_addon_slot(kind: OverlordAddonKind) -> &'static OverlordAddonSlot {
     OVERLORD_ADDON_SLOT_TABLE
         .iter()
         .find(|e| e.kind == kind)

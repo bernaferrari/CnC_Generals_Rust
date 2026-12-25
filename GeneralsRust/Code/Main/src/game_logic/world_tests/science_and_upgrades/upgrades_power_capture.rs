@@ -1130,7 +1130,7 @@ fn capture_sets_private_captured_and_score() {
     logic.set_scoring_enabled(true);
     assert!(logic.transfer_object_to_player(id, 1).unwrap());
     logic
-        .on_capture_object_residual(id, Team::USA, Team::GLA)
+        .on_capture_object(id, Team::USA, Team::GLA)
         .expect("valid capture test fixture");
 
     assert!(logic.host_object(id).unwrap().is_private_captured());
@@ -1398,7 +1398,7 @@ fn capture_tech_building_sets_captured_model_condition() {
         o.set_team_with_partition_owner(Team::USA, ownership_events, fixture_partition_o);
     }
     logic
-        .on_capture_object_residual(id, Team::Neutral, Team::USA)
+        .on_capture_object(id, Team::Neutral, Team::USA)
         .expect("valid capture test fixture");
     assert!(logic.capture_tech_model_updates > 0);
     assert!(
@@ -1416,7 +1416,7 @@ fn capture_tech_building_sets_captured_model_condition() {
         o.set_team_with_partition_owner(Team::Neutral, ownership_events, fixture_partition_o);
     }
     logic
-        .on_capture_object_residual(id, Team::USA, Team::Neutral)
+        .on_capture_object(id, Team::USA, Team::Neutral)
         .expect("valid capture test fixture");
     assert!(
         !logic
@@ -1475,7 +1475,7 @@ fn capture_last_tunnel_ejects_shared_pool_for_old_owner() {
         );
     }
     logic
-        .on_capture_object_residual(tnl, Team::GLA, Team::USA)
+        .on_capture_object(tnl, Team::GLA, Team::USA)
         .expect("valid capture test fixture");
 
     assert!(logic.capture_tunnel_transfers > 0);
@@ -1550,7 +1550,7 @@ fn capture_non_last_tunnel_keeps_old_team_pool() {
         );
     }
     logic
-        .on_capture_object_residual(t1, Team::GLA, Team::USA)
+        .on_capture_object(t1, Team::GLA, Team::USA)
         .expect("valid capture test fixture");
 
     assert!(logic.capture_tunnel_transfers > 0);
@@ -1570,7 +1570,7 @@ fn capture_non_last_tunnel_keeps_old_team_pool() {
 }
 
 #[test]
-fn capture_object_residual_idle_deselect_ai_sell() {
+fn capture_object_idle_deselect_ai_sell() {
     use crate::ai::AIDifficulty;
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = GameLogic::new();
@@ -1608,7 +1608,7 @@ fn capture_object_residual_idle_deselect_ai_sell() {
     assert!(logic.transfer_object_to_player(id, 1).unwrap());
 
     logic
-        .on_capture_object_residual(id, Team::USA, Team::GLA)
+        .on_capture_object(id, Team::USA, Team::GLA)
         .expect("valid capture test fixture");
 
     let obj = logic.host_object(id).expect("barracks");
@@ -1678,7 +1678,7 @@ fn create_stamps_threat_value_not_build_cost_and_capture_restamps_mask() {
         );
     }
     logic
-        .on_capture_object_residual(id, Team::USA, Team::GLA)
+        .on_capture_object(id, Team::USA, Team::GLA)
         .expect("valid capture test fixture");
     let stamp = logic
         .host_object(id)
@@ -1805,7 +1805,7 @@ fn capture_team_flips_overlord_helix_portable_addon() {
     logic.attach_overlord_portable_occupant(overlord, addon);
     assert_eq!(logic.host_object(addon).unwrap().team, Team::China);
 
-    // Capture already flipped host owner (on_capture_object_residual).
+    // Capture already flipped host owner (on_capture_object).
     if let Some((o, ownership_events, fixture_partition_o)) =
         logic.host_object_ownership_partition_mut(overlord)
     {

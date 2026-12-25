@@ -185,12 +185,12 @@ impl AITeamQueue {
     fn queue_idle_frames(&self, team_factory: &gamelogic::team::TeamFactoryHandle) -> i32 {
         let proto_name = self
             .team_id
-            .and_then(|id| Self::leftover_team_proto_name(team_factory, id))
+            .and_then(|id| Self::team_proto_name(team_factory, id))
             .unwrap_or_else(|| self.name.clone());
         Self::leftover_initial_idle_frames(team_factory, &proto_name)
     }
 
-    fn leftover_team_proto_name(
+    fn team_proto_name(
         team_factory: &gamelogic::team::TeamFactoryHandle,
         team_id: u32,
     ) -> Option<String> {

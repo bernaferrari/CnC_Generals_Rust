@@ -971,7 +971,7 @@ fn point_defense_intercept_spawns_laser_beam_object() {
     logic.frame = 1;
     step_test_point_defense(&mut logic);
     assert!(
-        logic.point_defense_residual_intercepts >= 1,
+        logic.point_defense_intercepts >= 1,
         "PDL must intercept residual missile"
     );
     assert!(logic.weapon_laser_beams_spawned >= 1);
@@ -1298,7 +1298,7 @@ fn particle_cannon_emp_mid_beam_abort_keeps_pulses_through_decay_tail() {
 }
 
 #[test]
-fn emp_pulse_spawns_effect_spheroid_residual() {
+fn emp_pulse_spawns_effect_spheroid() {
     use crate::game_logic::KindOf;
     use crate::game_logic::host_emp_pulse::{
         EMP_PULSE_EFFECT_SPHEROID, EMP_SPHEROID_LIFETIME_FRAMES,
@@ -1405,7 +1405,7 @@ fn emp_pulse_spawns_effect_spheroid_residual() {
 }
 
 #[test]
-fn emp_pulse_residual_disables_vehicles_in_radius() {
+fn emp_pulse_disables_vehicles_in_radius() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::host_emp_pulse::{
         EMP_PULSE_DISABLED_DURATION_FRAMES, HOST_EMP_PULSE_RADIUS,
@@ -1680,7 +1680,7 @@ fn emp_pulse_does_not_queue_superweapon_strike() {
 }
 
 #[test]
-fn frenzy_residual_buffs_allies_and_boosts_damage() {
+fn frenzy_buffs_allies_and_boosts_damage() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::host_frenzy::{HOST_FRENZY_RADIUS, HostFrenzyLevel};
 
@@ -2174,7 +2174,7 @@ fn frenzy_does_not_queue_superweapon_strike() {
 }
 
 #[test]
-fn strategy_center_battle_plan_residual_applies_unit_bonuses() {
+fn strategy_center_battle_plan_applies_unit_bonuses() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::host_strategy_center::{
         BOMBARDMENT_DAMAGE_MULT, HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR, HostBattlePlan,
@@ -2621,7 +2621,7 @@ fn strategy_center_battle_plan_residual_applies_unit_bonuses() {
 }
 
 #[test]
-fn strategy_center_battle_plan_paralyze_residual_on_plan_change() {
+fn strategy_center_battle_plan_paralyze_on_plan_change() {
     use crate::game_logic::host_strategy_center::{BATTLE_PLAN_PARALYZE_FRAMES, HostBattlePlan};
 
     let mut game_logic = GameLogic::new();
@@ -3026,7 +3026,7 @@ fn retail_eject_pilot_metadata_drives_death_and_hijacker_interface() {
         )
         .expect("name-only vehicle");
     assert!(!game_logic.vehicle_supports_hijacker_ride(name_only_id));
-    let ejections_before_name_only = game_logic.usa_pilot_residual().ejections;
+    let ejections_before_name_only = game_logic.usa_pilot_registry().ejections;
     game_logic
         .host_object_mut(name_only_id)
         .expect("name-only object")
@@ -3035,7 +3035,7 @@ fn retail_eject_pilot_metadata_drives_death_and_hijacker_interface() {
     let _ = game_logic.mark_object_for_destruction(name_only_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
-        game_logic.usa_pilot_residual().ejections,
+        game_logic.usa_pilot_registry().ejections,
         ejections_before_name_only,
         "a matching basename is not an EjectPilotDie module"
     );
@@ -3078,7 +3078,7 @@ End
         game_logic.vehicle_supports_hijacker_ride(unknown_id),
         "module presence, not OCL support, is C++ targetCanEject authority"
     );
-    let ejections_before_unknown = game_logic.usa_pilot_residual().ejections;
+    let ejections_before_unknown = game_logic.usa_pilot_registry().ejections;
     game_logic
         .host_object_mut(unknown_id)
         .expect("unknown module object")
@@ -3087,21 +3087,21 @@ End
     let _ = game_logic.mark_object_for_destruction(unknown_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
-        game_logic.usa_pilot_residual().ejections,
+        game_logic.usa_pilot_registry().ejections,
         ejections_before_unknown,
         "unknown selected OCL must not synthesize an ejection"
     );
 }
 
 #[test]
-fn eject_pilot_veterancy_levels_all_minus_regular_residual() {
+fn eject_pilot_veterancy_levels_all_minus_regular() {
     use crate::game_logic::VeterancyLevel;
     use crate::game_logic::host_usa_pilot::EJECT_PILOT_TEMPLATE;
 
     let mut game_logic = GameLogic::new();
     // C++ EjectPilotDie: authored module + OCL_EjectPilot* lists + live owner
     // player (RequiresLivePlayer = Yes); DieMux VeterancyLevels = ALL -REGULAR.
-    ensure_eject_pilot_residual_fixture(&mut game_logic);
+    ensure_eject_pilot_fixture(&mut game_logic);
 
     let mut humvee_tpl = ThingTemplate::new("AmericaVehicleHumvee");
     humvee_tpl
@@ -3139,12 +3139,12 @@ fn eject_pilot_veterancy_levels_all_minus_regular_residual() {
     game_logic.process_destroy_list();
 
     assert_eq!(
-        game_logic.usa_pilot_residual().eject_veterancy_blocks,
+        game_logic.usa_pilot_registry().eject_veterancy_blocks,
         1,
         "REGULAR gate residual must record a block"
     );
     assert_eq!(
-        game_logic.usa_pilot_residual().ejections,
+        game_logic.usa_pilot_registry().ejections,
         0,
         "Rookie vehicle must not eject pilot"
     );
@@ -3177,7 +3177,7 @@ fn eject_pilot_veterancy_levels_all_minus_regular_residual() {
     let _ = game_logic.mark_object_for_destruction(vet_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
-        game_logic.usa_pilot_residual().ejections,
+        game_logic.usa_pilot_registry().ejections,
         1,
         "Veteran vehicle must eject pilot residual"
     );
@@ -3201,21 +3201,21 @@ fn eject_pilot_veterancy_levels_all_minus_regular_residual() {
     let _ = game_logic.mark_object_for_destruction(elite_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
-        game_logic.usa_pilot_residual().ejections,
+        game_logic.usa_pilot_registry().ejections,
         2,
         "Elite vehicle must eject pilot residual"
     );
 }
 
 #[test]
-fn eject_pilot_die_mux_death_types_and_hijacked_residual() {
+fn eject_pilot_die_mux_death_types_and_hijacked() {
     use crate::game_logic::VeterancyLevel;
     use crate::game_logic::host_usa_pilot::{EJECT_PILOT_TEMPLATE, HostDeathType};
 
     let mut game_logic = GameLogic::new();
     // C++ EjectPilotDie: authored module + OCL lists + live owner player;
     // DieMux DeathTypes = ALL_EXCEPT_CRUSHED_SPLATTED, ExemptStatus = HIJACKED.
-    ensure_eject_pilot_residual_fixture(&mut game_logic);
+    ensure_eject_pilot_fixture(&mut game_logic);
 
     let mut humvee_tpl = ThingTemplate::new("AmericaVehicleHumvee");
     humvee_tpl
@@ -3255,12 +3255,12 @@ fn eject_pilot_die_mux_death_types_and_hijacked_residual() {
     game_logic.process_destroy_list();
 
     assert_eq!(
-        game_logic.usa_pilot_residual().eject_death_type_blocks,
+        game_logic.usa_pilot_registry().eject_death_type_blocks,
         1,
         "DeathTypes CRUSHED residual must record a block"
     );
     assert_eq!(
-        game_logic.usa_pilot_residual().ejections,
+        game_logic.usa_pilot_registry().ejections,
         0,
         "CRUSHED death must not eject pilot"
     );
@@ -3294,12 +3294,12 @@ fn eject_pilot_die_mux_death_types_and_hijacked_residual() {
     let _ = game_logic.mark_object_for_destruction(splat_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
-        game_logic.usa_pilot_residual().eject_death_type_blocks,
+        game_logic.usa_pilot_registry().eject_death_type_blocks,
         2,
         "SPLATTED death must also record death-type block"
     );
     assert_eq!(
-        game_logic.usa_pilot_residual().ejections,
+        game_logic.usa_pilot_registry().ejections,
         0,
         "SPLATTED death must not eject pilot"
     );
@@ -3332,12 +3332,12 @@ fn eject_pilot_die_mux_death_types_and_hijacked_residual() {
     let _ = game_logic.mark_object_for_destruction(hijack_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
-        game_logic.usa_pilot_residual().eject_hijacked_blocks,
+        game_logic.usa_pilot_registry().eject_hijacked_blocks,
         1,
         "ExemptStatus HIJACKED residual must record a block"
     );
     assert_eq!(
-        game_logic.usa_pilot_residual().ejections,
+        game_logic.usa_pilot_registry().ejections,
         0,
         "HIJACKED vehicle must not eject pilot"
     );
@@ -3362,7 +3362,7 @@ fn eject_pilot_die_mux_death_types_and_hijacked_residual() {
     let _ = game_logic.mark_object_for_destruction(normal_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
-        game_logic.usa_pilot_residual().ejections,
+        game_logic.usa_pilot_registry().ejections,
         1,
         "Normal combat death must still eject pilot residual"
     );
@@ -3376,8 +3376,8 @@ fn eject_pilot_die_mux_death_types_and_hijacked_residual() {
 }
 
 #[test]
-fn pilot_find_vehicle_collide_module_would_like_residual() {
-    let _env_guard = host_state_residual_test_env_lock();
+fn pilot_find_vehicle_collide_module_would_like() {
+    let _env_guard = host_state_test_env_lock();
     use crate::game_logic::host_usa_pilot::{
         PILOT_FIND_VEHICLE_SCAN_FRAMES, significantly_above_terrain_threshold,
     };
@@ -3405,7 +3405,7 @@ fn pilot_find_vehicle_collide_module_would_like_residual() {
     world
         .update_ai(&[pilot, heroic, elevated, eligible], 1.0 / 30.0)
         .unwrap();
-    assert_eq!(world.usa_pilot_residual().find_vehicle_collide_rejects, 2);
+    assert_eq!(world.usa_pilot_registry().find_vehicle_collide_rejects, 2);
     assert_eq!(
         world.host_object(pilot).unwrap().ai_state(),
         AIState::Entering
@@ -3428,7 +3428,7 @@ fn pilot_find_vehicle_collide_module_would_like_residual() {
 }
 
 #[test]
-fn eject_pilot_invulnerable_time_residual() {
+fn eject_pilot_invulnerable_time() {
     use crate::game_logic::VeterancyLevel;
     use crate::game_logic::host_usa_pilot::{
         EJECT_PILOT_INVULNERABLE_FRAMES, EJECT_PILOT_TEMPLATE,
@@ -3437,7 +3437,7 @@ fn eject_pilot_invulnerable_time_residual() {
     let mut game_logic = GameLogic::new();
     // C++ EjectPilotDie: authored module + OCL lists + live owner player;
     // DieMux VeterancyLevels = ALL -REGULAR (Veteran passes the gate).
-    ensure_eject_pilot_residual_fixture(&mut game_logic);
+    ensure_eject_pilot_fixture(&mut game_logic);
 
     let mut humvee_tpl = ThingTemplate::new("AmericaVehicleHumvee");
     humvee_tpl
@@ -3666,7 +3666,7 @@ fn actual_eject_uses_receiving_per_unit_sounds_without_same_name_peer_or_silent_
         world.host_object_mut(id).unwrap().status.destroyed = true;
         let _ = world.mark_object_for_destruction(id, Some(Team::GLA));
         assert_eq!(
-            world.usa_pilot_residual().ejections,
+            world.usa_pilot_registry().ejections,
             1,
             "the actual owned EjectPilotDie route must create its pilot, even for silent content"
         );
@@ -3691,7 +3691,7 @@ fn actual_eject_uses_receiving_per_unit_sounds_without_same_name_peer_or_silent_
         assert_eq!(event.player_index, player);
     }
     assert!(peer.queued_audio_events.is_empty());
-    assert_eq!(peer.usa_pilot_residual().ejections, 0);
+    assert_eq!(peer.usa_pilot_registry().ejections, 0);
     eject(&mut peer, peer_id);
     assert!(
         peer.queued_audio_events

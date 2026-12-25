@@ -995,7 +995,7 @@ fn apply_vehicle_crash_destroys_non_vehicle_into_structure() {
 fn tick_shock_stun_all_queues_bounce_audio() {
     use crate::game_logic::{
         BOUNCE_SOUND_DEFAULT, KindOf, Object, ObjectId, Team, ThingTemplate,
-        bounce_sound_volume_residual,
+        bounce_sound_volume,
     };
     use glam::Vec3;
     let mut logic = GameLogic::new();
@@ -1017,7 +1017,7 @@ fn tick_shock_stun_all_queues_bounce_audio() {
     let events = logic.queued_audio_events.drain_requests();
     assert!(events.iter().any(|e| e.event_type == BOUNCE_SOUND_DEFAULT));
     assert!(events.iter().any(|e| e.object_id == Some(id)));
-    let v = bounce_sound_volume_residual(0.2, 10.0);
+    let v = bounce_sound_volume(0.2, 10.0);
     assert!(v >= 0.25 && v <= 1.0);
     let _ = Vec3::ZERO;
 }
@@ -1884,7 +1884,7 @@ fn contact_weapon_approach_reaches_target_noncontact_stands_off() {
 
 #[test]
 fn airfield_runway_reservation_limits_parallel_takeoff() {
-    use crate::game_logic::host_dock_contain_exit_heal_residual::{
+    use crate::game_logic::host_dock_contain_exit_heal::{
         PARKING_PLACE_AIRFIELD_HAS_RUNWAYS, PARKING_PLACE_AIRFIELD_NUM_COLS, airfield_runway_count,
     };
     assert!(PARKING_PLACE_AIRFIELD_HAS_RUNWAYS);
@@ -2171,7 +2171,7 @@ fn airfield_runway_blocks_rtb_landing_when_busy() {
 
 #[test]
 fn airfield_takeoff_releases_parking_slot() {
-    use crate::game_logic::host_dock_contain_exit_heal_residual::PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT;
+    use crate::game_logic::host_dock_contain_exit_heal::PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT;
     use crate::game_logic::{KindOf, ParkingPlaceMetadata, Player, Team, ThingTemplate, Weapon};
     use glam::Vec3;
 

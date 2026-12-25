@@ -18,7 +18,7 @@ impl GameLogic {
     ///
     /// Named FireFX stays on the dispatch path (do not double-spawn).
     /// Stealth gate matches `Weapon.cpp:911-919` (pretend handled, no FX).
-    pub(in super::super) fn spawn_residual_muzzle_when_dispatch_has_no_fire_fx(
+    pub(in super::super) fn spawn_muzzle_when_dispatch_has_no_fire_fx(
         &mut self,
         suppress_fire_fx: bool,
         fire_fx: &str,

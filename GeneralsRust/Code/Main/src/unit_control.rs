@@ -1324,7 +1324,7 @@ mod tests {
     }
 
     #[test]
-    fn presentation_attackable_residual() {
+    fn presentation_attackable() {
         let (mut logic, id) = logic_with_selectable_unit();
         let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
         let o = frame.objects.iter().find(|x| x.id == id).unwrap();

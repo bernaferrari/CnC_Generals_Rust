@@ -950,7 +950,7 @@ mod tests {
     }
 
     #[test]
-    fn minimap_defaults_and_fow_blending_match_retail_residuals() {
+    fn minimap_defaults_and_fow_blending_match_retail() {
         let standard = MinimapDimensions::standard();
         let base = [200, 180, 160, 255];
         let visible = MinimapFowManager::blend_fow_with_base(base, MinimapFowState::Visible);

@@ -629,7 +629,7 @@ mod tests {
     use crate::game_logic::Team;
 
     #[test]
-    fn aurora_constants_match_retail_residual() {
+    fn aurora_constants_match_retail() {
         assert!((AURORA_BOMB_DAMAGE - 400.0).abs() < 0.01);
         assert!((AURORA_BOMB_RADIUS - 20.0).abs() < 0.01);
         assert_eq!(AURORA_BOMB_DIVE_DELAY_FRAMES, 45);
@@ -653,7 +653,7 @@ mod tests {
     }
 
     #[test]
-    fn allies_residual_and_legal_target_honesty() {
+    fn allies_and_legal_target_report() {
         // Alive non-self is legal (ALLIES residual); dead / self excluded.
         assert!(is_legal_aurora_bomb_target(true, false));
         assert!(!is_legal_aurora_bomb_target(false, false));
@@ -734,7 +734,7 @@ mod tests {
     }
 
     #[test]
-    fn supw_fuel_bomb_900_r70_matrix_residual_honesty() {
+    fn supw_fuel_bomb_900_r70_matrix_report() {
         let mut reg = HostAuroraBombRegistry::new();
         let id = reg.queue(
             HostAuroraBombKind::FuelAirSupW,
@@ -877,7 +877,7 @@ mod tests {
     }
 
     #[test]
-    fn fuel_air_flame_and_allies_residual_honesty() {
+    fn fuel_air_flame_and_allies_report() {
         let mut reg = HostAuroraBombRegistry::new();
         let _id = reg.queue(
             HostAuroraBombKind::FuelAir,
@@ -939,7 +939,7 @@ mod tests {
     }
 
     #[test]
-    fn residual_weapon_is_one_shot_ground() {
+    fn weapon_is_one_shot_ground() {
         let w = aurora_bomb_weapon(HostAuroraBombKind::Standard);
         assert!((w.range - AURORA_BOMB_ATTACK_RANGE).abs() < f32::EPSILON);
         assert!(w.can_target_ground);

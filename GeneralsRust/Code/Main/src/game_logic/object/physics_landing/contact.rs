@@ -212,7 +212,7 @@ impl Object {
         }
         // C++ obj->isOffMap residual.
         let pos = self.get_position();
-        if crate::game_logic::host_deliver_payload::is_off_map_default_residual(pos) {
+        if crate::game_logic::host_deliver_payload::is_off_map_default(pos) {
             return Some(ContactDamage::kill());
         }
         // C++ AIUpdateInterface *aiInt = obj->getAI(); if (!aiInt) return;

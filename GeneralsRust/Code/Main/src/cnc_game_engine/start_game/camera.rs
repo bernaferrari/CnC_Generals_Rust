@@ -257,7 +257,7 @@ impl CnCGameEngine {
     }
 
     /// Wave 568/907/910: presentation freeze owns script FPS residual when present.
-    pub(in crate::cnc_game_engine) fn apply_ingame_script_fps_limit_residual(&mut self) {
+    pub(in crate::cnc_game_engine) fn apply_ingame_script_fps_limit(&mut self) {
         if let Some(fps) = self
             .last_presentation_frame
             .as_ref()
@@ -268,7 +268,7 @@ impl CnCGameEngine {
     }
 
     /// Wave 568/900: shell freeze owns FPS residual only when `fow_shell_bypass` affirms it.
-    pub(in crate::cnc_game_engine) fn apply_shell_script_fps_limit_residual(&mut self) {
+    pub(in crate::cnc_game_engine) fn apply_shell_script_fps_limit(&mut self) {
         if let Some(fps) = self
             .last_presentation_frame
             .as_ref()

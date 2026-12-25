@@ -96,7 +96,7 @@ fn host_team_activation_uses_the_driving_world_factory() {
                 .expect("host object lookup")
                 .team_instance_name = "SharedTeam".into();
 
-            world_a.activate_leftover_team_for_host_object(object_id);
+            world_a.activate_team_for_host_object(object_id);
 
             let world_a_members = world_a
                 .team_factory

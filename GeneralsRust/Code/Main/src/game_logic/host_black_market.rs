@@ -315,7 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn floating_text_residual_constants() {
+    fn floating_text_constants() {
         assert_eq!(BLACK_MARKET_FLOATING_TEXT_ADD_CASH_KEY, "GUI:AddCash");
         assert!((BLACK_MARKET_FLOATING_TEXT_Z_OFFSET - 10.0).abs() < 0.01);
         assert_eq!(BLACK_MARKET_FLOATING_TEXT_ALPHA, 230);

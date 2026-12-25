@@ -38,7 +38,7 @@ pub(crate) use authority::DestructionEvent;
 pub(crate) use authority::{AcceptedGatherCommand, SupplyDropoffEvent};
 pub use authority::{
     CommandPipelineOp, DirectPlayerOrder, HordeGrantCounter, HostObjectIdOp, HostObjectIdResult,
-    HostResidualMutationOp, HostSupportOp, HostSupportResult,
+    HostStateChange, HostSupportOp, HostSupportResult,
     ObjectLifecycleOp, ObjectLifecycleResult, ProductionAuthorityOp, ProductionAuthorityResult,
     SessionControlOp, SpawnedPayloadKind,
 };
@@ -55,7 +55,7 @@ use generals_sim::airfield_parking::ParkingSlot;
 pub(self) use player::capture_upgrade_names_for_team;
 pub(self) use player::{
     REBUILD_HOLE_HEALTH_REGEN_PERCENT_PER_SEC,
-    REBUILD_HOLE_MAX_HEALTH_RESIDUAL, REBUILD_HOLE_WORKER_RESPAWN_FRAMES,
+    REBUILD_HOLE_MAX_HEALTH, REBUILD_HOLE_WORKER_RESPAWN_FRAMES,
     REBUILD_HOLE_WORKER_TEMPLATE,
     normalize_upgrade_name,
 };
@@ -266,7 +266,7 @@ mod builder_catalog_tests;
 
 #[cfg(test)]
 #[path = "../world_skirmish_tests.rs"]
-mod skirmish_starting_unit_residual_tests;
+mod skirmish_starting_unit_tests;
 
 #[cfg(test)]
 pub(in crate::game_logic) mod accepted_projectile_owner_tests;

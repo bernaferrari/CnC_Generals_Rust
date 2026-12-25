@@ -1579,7 +1579,7 @@ impl PresentationFrame {
 
     fn host_need_special_power_science_owned(&self, command_name: &str) -> bool {
         use crate::command_system::{CommandType, command_type_from_button_name};
-        use crate::game_logic::host_special_power_enum_residual::special_power_required_science;
+        use crate::game_logic::host_special_power_enum::special_power_required_science;
         let Some(CommandType::DoSpecialPower { power_type, .. }) =
             command_type_from_button_name(command_name)
         else {

@@ -33,24 +33,24 @@ impl GameLogic {
 
     #[cfg(test)]
     /// Residual Tunnel Network honesty: enter count.
-    pub fn tunnel_network_residual_enters(&self) -> u32 {
+    pub fn tunnel_network_enters(&self) -> u32 {
         self.tunnel_network.enters
     }
 
     #[cfg(test)]
     /// Residual Tunnel Network honesty: exit count.
-    pub fn tunnel_network_residual_exits(&self) -> u32 {
+    pub fn tunnel_network_exits(&self) -> u32 {
         self.tunnel_network.exits
     }
 
     #[cfg(test)]
     /// Residual Tunnel Network honesty: cross-tunnel exit count (enter A, exit B).
-    pub fn tunnel_network_residual_cross_exits(&self) -> u32 {
+    pub fn tunnel_network_cross_exits(&self) -> u32 {
         self.tunnel_network.cross_exits
     }
 
     /// Shared tunnel pool accessors for command residual.
-    pub fn tunnel_network_residual(
+    pub fn tunnel_network_registry(
         &self,
     ) -> &crate::game_logic::host_tunnel_network::HostTunnelNetworkRegistry {
         &self.tunnel_network
@@ -365,7 +365,7 @@ impl GameLogic {
         Ok(true)
     }
 
-    pub fn cave_system_residual(&self) -> &generals_sim::cave::CaveSystem {
+    pub fn cave_networks(&self) -> &generals_sim::cave::CaveSystem {
         &self.cave_system
     }
 
@@ -812,7 +812,7 @@ impl GameLogic {
                     for uid in occupants {
                         if let Some(unit) = self.objects.get_mut(&uid) {
                             let receiving_damage_target_id = unit.id;
-                            self.apply_residual_damage_owned_with_effects(
+                            self.apply_settled_damage_owned_with_effects(
                                 receiving_damage_target_id,
                                 generals_sim::bridge_behavior::BRIDGE_SPLAT_DAMAGE,
                                 Some(id),

@@ -93,13 +93,13 @@ pub fn poison_dot_fx_override() -> crate::game_logic::combat::DamageType {
 
 /// Weapon.ini DeathType residual for anthrax field tier.
 pub fn death_type_for_anthrax_tier(
-    tier: crate::game_logic::host_toxin_tractor::AnthraxResidualTier,
+    tier: crate::game_logic::host_toxin_tractor::AnthraxFieldTier,
 ) -> HostDeathType {
-    use crate::game_logic::host_toxin_tractor::AnthraxResidualTier;
+    use crate::game_logic::host_toxin_tractor::AnthraxFieldTier;
     match tier {
-        AnthraxResidualTier::None => HostDeathType::Poisoned,
-        AnthraxResidualTier::Beta => HostDeathType::PoisonedBeta,
-        AnthraxResidualTier::Gamma => HostDeathType::PoisonedGamma,
+        AnthraxFieldTier::None => HostDeathType::Poisoned,
+        AnthraxFieldTier::Beta => HostDeathType::PoisonedBeta,
+        AnthraxFieldTier::Gamma => HostDeathType::PoisonedGamma,
     }
 }
 
@@ -298,22 +298,22 @@ mod tests {
     #[test]
     fn poison_type_helpers_match_cpp_poison() {
         use crate::game_logic::combat::DamageType;
-        use crate::game_logic::host_toxin_tractor::AnthraxResidualTier;
+        use crate::game_logic::host_toxin_tractor::AnthraxFieldTier;
         assert!(is_poison_damage_type(DamageType::Toxin));
         assert!(is_poison_damage_type(DamageType::Anthrax));
         assert!(!is_poison_damage_type(DamageType::Unresistable));
         assert_eq!(poison_weapon_damage_type(), DamageType::Toxin);
         assert_eq!(poison_dot_fx_override(), DamageType::Toxin);
         assert_eq!(
-            death_type_for_anthrax_tier(AnthraxResidualTier::None),
+            death_type_for_anthrax_tier(AnthraxFieldTier::None),
             HostDeathType::Poisoned
         );
         assert_eq!(
-            death_type_for_anthrax_tier(AnthraxResidualTier::Beta),
+            death_type_for_anthrax_tier(AnthraxFieldTier::Beta),
             HostDeathType::PoisonedBeta
         );
         assert_eq!(
-            death_type_for_anthrax_tier(AnthraxResidualTier::Gamma),
+            death_type_for_anthrax_tier(AnthraxFieldTier::Gamma),
             HostDeathType::PoisonedGamma
         );
     }

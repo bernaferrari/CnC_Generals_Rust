@@ -81,7 +81,7 @@ impl CnCGameEngine {
                 radii.map_or(0.0, |radii| radii.continue_attack)
             }
             _ => {
-                let special = self.leftover_special_power_radius_cursor(cursor_type);
+                let special = self.special_power_radius_cursor(cursor_type);
                 if special > 0.0 { special } else { 0.0 }
             }
         }
@@ -91,7 +91,7 @@ impl CnCGameEngine {
         owned_radius_cursor_guard_range(&self.game_logic, seed)
     }
 
-    fn leftover_special_power_radius_cursor(&self, cursor_type: &str) -> f32 {
+    fn special_power_radius_cursor(&self, cursor_type: &str) -> f32 {
         #[cfg(feature = "game_client")]
         {
             if let Some(pending) = self
@@ -124,7 +124,7 @@ impl CnCGameEngine {
             },
         ) = self.pending_map_command.as_ref()
         {
-            if let Some(name) = leftover_special_template_name_for_power(power) {
+            if let Some(name) = special_template_name_for_power(power) {
                 let radius = receiving_special_power_radius(&self.game_logic, name);
                 if radius > 0.0 {
                     return radius;
@@ -592,7 +592,7 @@ impl CnCGameEngine {
         if !already {
             self.host_admit_selection_command(player_id, ids.clone(), true);
         }
-        self.host_write_selection_residuals(player_id, ids);
+        self.host_write_selection(player_id, ids);
     }
 
     /// C++ `MSG_CREATE_SELECTED_GROUP_NO_SOUND` / `MSG_ADD_TEAM` /
@@ -610,7 +610,7 @@ impl CnCGameEngine {
         if !already {
             self.host_admit_selection_command(player_id, ids.clone(), false);
         }
-        self.host_write_selection_residuals(player_id, ids);
+        self.host_write_selection(player_id, ids);
     }
 
     /// Reflect an already-applied Player selection in native UI state without
@@ -626,10 +626,10 @@ impl CnCGameEngine {
         let mut seen = std::collections::HashSet::new();
         let ids: Vec<_> = ids.into_iter().filter(|id| seen.insert(*id)).collect();
         self.cancel_armed_gui_command_on_selection_change(&ids);
-        self.host_write_selection_residuals(player_id, ids);
+        self.host_write_selection(player_id, ids);
     }
 
-    fn host_write_selection_residuals(
+    fn host_write_selection(
         &mut self,
         player_id: u32,
         ids: Vec<crate::game_logic::ObjectId>,

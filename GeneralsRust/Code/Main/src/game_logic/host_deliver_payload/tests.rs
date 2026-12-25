@@ -78,20 +78,20 @@ fn supply_drop_ocl_constants_match_retail() {
     assert!((supply_kind.delivery_distance() - SUPPLY_DROP_DELIVERY_DISTANCE).abs() < 0.01);
     assert!((supply_kind.pre_open_distance() - SUPPLY_DROP_PRE_OPEN_DISTANCE).abs() < 0.01);
     assert!(
-        (residual_allowed_delivery_distance(HostDeliverPayloadKind::SupplyDropZoneCrate)
+        (allowed_delivery_distance(HostDeliverPayloadKind::SupplyDropZoneCrate)
             - 410.0)
             .abs()
             < 0.01
     );
     assert!(
-        (residual_allowed_delivery_distance(HostDeliverPayloadKind::AmericaParadrop) - 300.0)
+        (allowed_delivery_distance(HostDeliverPayloadKind::AmericaParadrop) - 300.0)
             .abs()
             < 0.01
     );
 }
 
 #[test]
-fn crate_parachute_open_dist_and_sink_residual() {
+fn crate_parachute_open_dist_and_sink() {
     // Freefall until fallen ≥ 12.5.
     assert!(!should_open_crate_parachute(95.0, 90.0)); // fallen 5
     assert!(should_open_crate_parachute(95.0, 82.5)); // fallen 12.5
@@ -228,12 +228,12 @@ fn drop_positions_line_formation_with_offset() {
 #[test]
 fn create_at_edge_closest_edge_and_preferred_height() {
     let target = Vec3::new(10.0, 0.0, 250.0);
-    let edge = create_at_edge_spawn_residual(target);
+    let edge = create_at_edge_spawn(target);
     assert!((edge.x - RESIDUAL_MAP_EXTENT_MIN_X).abs() < 0.01);
     assert!((edge.y - CARGO_PLANE_PREFERRED_HEIGHT).abs() < 0.01);
     assert!((edge.z - 250.0).abs() < 0.01);
     let target_r = Vec3::new(490.0, 0.0, 250.0);
-    let edge_r = create_at_edge_spawn_residual(target_r);
+    let edge_r = create_at_edge_spawn(target_r);
     assert!((edge_r.x - RESIDUAL_MAP_EXTENT_MAX_X).abs() < 0.01);
     assert!((edge_r.y - CARGO_PLANE_PREFERRED_HEIGHT).abs() < 0.01);
     assert!(SUPPLY_DROP_START_AT_PREFERRED_HEIGHT);
@@ -260,7 +260,7 @@ fn is_close_enough_delivery_band_inbound_preopen() {
 }
 
 #[test]
-fn close_enough_squared_residual_inbound_preopen_expansion() {
+fn close_enough_squared_inbound_preopen_expansion() {
     // DeliverPayloadAIUpdate.cpp:348-370 — inbound expands the allowed band
     // to DeliveryDistance + PreOpenDistance; outbound never does.
     assert!(is_close_enough_to_target_squared_residual(
@@ -363,7 +363,7 @@ fn cargo_plane_flight_create_at_edge_approach_and_door() {
 }
 
 #[test]
-fn crate_parachute_bone_attach_residual() {
+fn crate_parachute_bone_attach() {
     let bones = crate_parachute_host_bone_offsets();
     assert_eq!(CRATE_PARA_BONE_COG, "PARA_COG");
     assert_eq!(CRATE_PARA_BONE_ATTCH, "PARA_ATTCH");
@@ -393,20 +393,20 @@ fn crate_parachute_bone_attach_residual() {
 }
 
 #[test]
-fn calc_min_turn_radius_b52_residual() {
+fn calc_min_turn_radius_b52() {
     let speed = b52_max_speed_per_frame();
     let turn = b52_max_turn_rate_rad_per_frame();
     let radius = calc_min_turn_radius_residual(speed, turn);
-    assert!((radius - b52_min_turn_radius_residual()).abs() < 0.001);
+    assert!((radius - b52_min_turn_radius()).abs() < 0.001);
     // maxSpeed 125/sec, turn 25°/sec → radius = 125 / (25 * π/180) = 5*180/π
     let expected = 5.0 * (180.0 / std::f32::consts::PI);
     assert!(
         (radius - expected).abs() < 0.5,
         "radius={radius} expected≈{expected}"
     );
-    let reapproach = b52_min_reapproach_dist_residual();
+    let reapproach = b52_min_reapproach_dist();
     assert!((reapproach - radius * 2.2).abs() < 0.01);
-    let recover = b52_recover_off_map_frames_residual();
+    let recover = b52_recover_off_map_frames();
     // time = radius/speed_pf ≈ (286.48) / (125/30) ≈ 68.75 → 69
     assert!(recover >= 68 && recover <= 70, "recover_frames={recover}");
     // Zero turn rate → huge sentinel.
@@ -416,7 +416,7 @@ fn calc_min_turn_radius_b52_residual() {
 }
 
 #[test]
-fn consider_new_approach_max_attempts_residual() {
+fn consider_new_approach_max_attempts() {
     let mut flight = HostCargoPlaneFlight::new_supply_drop(1, Vec3::new(250.0, 0.0, 250.0));
     // Place in delivery band mid-map with outbound heading so leave-band can fire.
     flight.current_pos = Vec3::new(250.0, CARGO_PLANE_PREFERRED_HEIGHT, 250.0);
@@ -444,7 +444,7 @@ fn consider_new_approach_max_attempts_residual() {
     let waypoint_dist = horizontal_distance_xz(flight.reapproach_pos, flight.current_pos);
     // reapproach_pos set at begin from current + dir * minDist
     assert!(
-        (waypoint_dist - b52_min_reapproach_dist_residual()).abs() < 1.0 || waypoint_dist < 1.0,
+        (waypoint_dist - b52_min_reapproach_dist()).abs() < 1.0 || waypoint_dist < 1.0,
         "reapproach waypoint residual, dist={waypoint_dist}"
     );
 
@@ -464,7 +464,7 @@ fn consider_new_approach_max_attempts_residual() {
 }
 
 #[test]
-fn head_off_map_and_recover_from_off_map_residual() {
+fn head_off_map_and_recover_from_off_map() {
     // HeadOffMap: fly until off residual map extent → Complete.
     let mut flight = HostCargoPlaneFlight::new_supply_drop(3, Vec3::new(250.0, 0.0, 250.0));
     flight.current_pos = Vec3::new(490.0, CARGO_PLANE_PREFERRED_HEIGHT, 250.0);
@@ -482,7 +482,7 @@ fn head_off_map_and_recover_from_off_map_residual() {
         }
     }
     assert!(completed, "HeadOffMap must complete once off residual map");
-    assert!(is_off_map_default_residual(flight.current_pos));
+    assert!(is_off_map_default(flight.current_pos));
 
     // RecoverFromOffMap: hide → wait turn-radius frames → edge re-entry → Approach.
     let mut f2 = HostCargoPlaneFlight::new_supply_drop(4, Vec3::new(250.0, 0.0, 250.0));
@@ -492,7 +492,7 @@ fn head_off_map_and_recover_from_off_map_residual() {
     assert_eq!(f2.phase, HostCargoPlaneFlightPhase::RecoveringFromOffMap);
     assert_eq!(
         f2.recover_frames_left,
-        b52_recover_off_map_frames_residual().max(1)
+        b52_recover_off_map_frames().max(1)
     );
     let wait = f2.recover_frames_left;
     for _ in 0..wait {
@@ -500,7 +500,7 @@ fn head_off_map_and_recover_from_off_map_residual() {
     }
     assert!(!f2.hidden, "must unhide after recover delay");
     assert_eq!(f2.phase, HostCargoPlaneFlightPhase::Approaching);
-    assert!(!is_off_map_default_residual(f2.current_pos));
+    assert!(!is_off_map_default(f2.current_pos));
     assert!((f2.current_pos.y - CARGO_PLANE_PREFERRED_HEIGHT).abs() < 0.01);
 
     let mut reg = HostDeliverPayloadRegistry::new();
@@ -532,11 +532,11 @@ fn head_off_map_and_recover_from_off_map_residual() {
 }
 
 #[test]
-fn is_off_map_and_reapproach_point_residual() {
-    assert!(!is_off_map_default_residual(Vec3::new(250.0, 100.0, 250.0)));
-    assert!(is_off_map_default_residual(Vec3::new(-1.0, 100.0, 250.0)));
-    assert!(is_off_map_default_residual(Vec3::new(501.0, 100.0, 250.0)));
-    let p = reapproach_point_residual(Vec3::new(0.0, 100.0, 0.0), 1.0, 0.0, 100.0);
+fn is_off_map_and_reapproach_point() {
+    assert!(!is_off_map_default(Vec3::new(250.0, 100.0, 250.0)));
+    assert!(is_off_map_default(Vec3::new(-1.0, 100.0, 250.0)));
+    assert!(is_off_map_default(Vec3::new(501.0, 100.0, 250.0)));
+    let p = reapproach_point(Vec3::new(0.0, 100.0, 0.0), 1.0, 0.0, 100.0);
     assert!((p.x - 100.0).abs() < 0.01);
     assert!((p.y - 100.0).abs() < 0.01);
     let exit = head_off_map_exit_point_residual(
@@ -552,7 +552,7 @@ fn is_off_map_and_reapproach_point_residual() {
 }
 
 #[test]
-fn drop_variance_residual_honesty() {
+fn drop_variance_report() {
     assert_eq!(SUPPLY_DROP_DROP_VARIANCE, (0.0, 0.0, 0.0));
     assert_eq!(CLUSTER_MINES_DROP_VARIANCE, (20.0, 20.0, 0.0));
     assert_eq!(CARPET_BOMB_DROP_VARIANCE, (30.0, 40.0, 0.0));
@@ -601,7 +601,7 @@ fn drop_variance_residual_honesty() {
 }
 
 #[test]
-fn visible_payload_a10_rack_residual_honesty() {
+fn visible_payload_a10_rack_report() {
     assert_eq!(A10_VISIBLE_ITEMS_DROPPED_PER_INTERVAL, 2);
     assert_eq!(A10_VISIBLE_DROP_BONE_BASE, "WeaponA");
     assert_eq!(A10_VISIBLE_SUBOBJECT_BASE, "Missile");
@@ -654,7 +654,7 @@ fn visible_payload_a10_rack_residual_honesty() {
 }
 
 #[test]
-fn supply_drop_crate_geometry_pack_residual_honesty() {
+fn supply_drop_crate_geometry_pack_report() {
     assert!((CRATE_RIDER_GEOMETRY_HEIGHT - 12.0).abs() < 0.01);
     assert!((CRATE_RIDER_GEOMETRY_MAJOR_RADIUS - 12.0).abs() < 0.01);
     assert!((CRATE_RIDER_GEOMETRY_MINOR_RADIUS - 12.0).abs() < 0.01);

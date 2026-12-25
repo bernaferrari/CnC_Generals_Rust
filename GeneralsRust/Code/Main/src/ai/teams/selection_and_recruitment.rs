@@ -288,7 +288,7 @@ impl AIPlayer {
                 };
                 let inst_id = tg.get_id();
                 drop(tg);
-                if !self.leftover_instance_has_any_host_units(game_logic, inst_id) {
+                if !self.instance_has_any_host_units(game_logic, inst_id) {
                     continue;
                 }
                 for unit in &cand.units {
@@ -296,7 +296,7 @@ impl AIPlayer {
                         continue;
                     }
                     let count =
-                        self.leftover_instance_count_template(game_logic, inst_id, &unit.thing);
+                        self.instance_count_template(game_logic, inst_id, &unit.thing);
                     if count >= unit.max_units as u32 {
                         continue;
                     }
@@ -319,14 +319,14 @@ impl AIPlayer {
         };
         let mut order = AIWorkOrder::new(thing.clone(), 1, 100);
         let home = self
-            .leftover_instance_first_member_pos(game_logic, inst_id)
+            .instance_first_member_pos(game_logic, inst_id)
             .unwrap_or_else(|| self.team_home_or_base(&team_name));
         if let Some(unit_id) =
             self.try_to_recruit(game_logic, &team_name, &thing, home, None, ai_data)
         {
             order.num_completed = 1;
             order.observed_unit_ids.push(unit_id);
-            self.assign_host_unit_to_leftover_team(game_logic, unit_id, Some(inst_id), &team_name);
+            self.assign_host_unit_to_team(game_logic, unit_id, Some(inst_id), &team_name);
             // C++ AIPlayer.cpp:1614-1617 `ai->aiIdle(CMD_FROM_AI)`: full
             // AI-source idle (machine clear, CMD_FROM_AI stamp, passenger
             // recursion), not a bare AIState::Idle assignment.
@@ -645,7 +645,7 @@ impl AIPlayer {
                 order.num_completed = order.num_completed.saturating_add(1);
                 order.observed_unit_ids.push(unit_id);
             }
-            self.assign_host_unit_to_leftover_team(game_logic, unit_id, dest_id, &dest_name);
+            self.assign_host_unit_to_team(game_logic, unit_id, dest_id, &dest_name);
             // C++ AIPlayer.cpp:2670-2675 `aiMoveToPosition(&home, CMD_FROM_AI)`
             // / `aiIdle(CMD_FROM_AI)`. The AI-source move enters a temporary
             // move state without clearing a non-idle machine (AIUpdate.cpp:2864-2888);

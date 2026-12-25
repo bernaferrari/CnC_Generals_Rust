@@ -1104,7 +1104,7 @@ fn garrison_and_power_freeze_from_host() {
 }
 
 #[test]
-fn production_upgrade_queue_freezes_is_upgrade_and_ratio_residual() {
+fn production_upgrade_queue_freezes_is_upgrade_and_ratio() {
     use crate::command_system::{CommandType, GameCommand};
     use crate::game_logic::host_upgrades::UPGRADE_AMERICA_FLASHBANG;
     use crate::game_logic::{KindOf, Player, Team, ThingTemplate};

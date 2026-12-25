@@ -38,7 +38,7 @@
 
 use generals_game_domain::math::PortableMath as _;
 use super::ObjectId;
-use crate::game_logic::host_toxin_tractor::{AnthraxResidualTier, is_chem_general_template};
+use crate::game_logic::host_toxin_tractor::{AnthraxFieldTier, is_chem_general_template};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -273,11 +273,11 @@ impl DemoTrapProfile {
         matches!(self, Self::ChemBeta | Self::ChemGamma)
     }
 
-    pub fn poison_anthrax_tier(self) -> AnthraxResidualTier {
+    pub fn poison_anthrax_tier(self) -> AnthraxFieldTier {
         match self {
-            Self::ChemGamma => AnthraxResidualTier::Gamma,
-            Self::ChemBeta => AnthraxResidualTier::Beta,
-            Self::Standard | Self::Demo => AnthraxResidualTier::None,
+            Self::ChemGamma => AnthraxFieldTier::Gamma,
+            Self::ChemBeta => AnthraxFieldTier::Beta,
+            Self::Standard | Self::Demo => AnthraxFieldTier::None,
         }
     }
 }
@@ -1779,7 +1779,7 @@ mod tests {
     }
 
     #[test]
-    fn demo_trap_weapon_slot_mode_residual() {
+    fn demo_trap_weapon_slot_mode() {
         // DefaultProximityMode Yes residual.
         let mut d = HostMineData::demo_trap();
         assert_eq!(d.demo_trap_mode, DemoTrapMode::Proximity);

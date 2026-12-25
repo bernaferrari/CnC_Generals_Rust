@@ -655,7 +655,7 @@ fn typed_world_round_trips_temporary_weapon_tail() {
 }
 
 #[test]
-fn typed_world_appends_weapon_clip_residual() {
+fn typed_world_appends_weapon_clip() {
     use super::super::test_snapshot_defaults::{default_object_snapshot, default_player_snapshot};
     use crate::game_logic::object::WeaponFireStatus;
     use crate::game_logic::Weapon;

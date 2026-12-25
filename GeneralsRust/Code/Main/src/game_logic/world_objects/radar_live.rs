@@ -157,7 +157,7 @@ fn store_radar_map_extent(
     Some((lo, hi))
 }
 
-fn leftover_authored_radar_priority(template_name: &str) -> Option<RadarPriorityType> {
+fn authored_radar_priority(template_name: &str) -> Option<RadarPriorityType> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
     let tmpl = factory.find_effective_template(template_name)?;
@@ -193,7 +193,7 @@ fn radar_priority_for_object(obj: &Object) -> RadarPriorityType {
             {
                 RadarPriorityType::Invalid
             } else {
-                leftover_authored_radar_priority(&obj.template_name)
+                authored_radar_priority(&obj.template_name)
                     .unwrap_or(RadarPriorityType::Invalid)
             }
         }

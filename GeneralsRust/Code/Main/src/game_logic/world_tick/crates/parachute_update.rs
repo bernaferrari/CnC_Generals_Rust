@@ -186,7 +186,7 @@ impl GameLogic {
             return Ok(true);
         };
         if object.has_ai_update_interface() && object.is_alive() {
-            use crate::game_logic::host_upgrade_module_residuals::{
+            use crate::game_logic::host_upgrade_module::{
                 HostLocomotorSetKind, apply_locomotor_set_kind_for_surfaces_in,
             };
             let kind = if opened {

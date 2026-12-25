@@ -366,7 +366,7 @@ fn anthrax_scud_structure_uses_poison_armor() {
 /// ProjectileDetonateFX. Neutron shell blast and infantry SCUD area impact
 /// residuals must not spawn any WeaponMuzzleFlash (shooter or impact point).
 #[test]
-fn neutron_scud_residual_impact_spawns_no_muzzle_hq_2qedt_87_5() {
+fn neutron_scud_impact_spawns_no_muzzle_hq_2qedt_87_5() {
     use crate::game_logic::combat_particles::CombatParticleKind;
     use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
 
@@ -455,10 +455,10 @@ fn base_defense_fire_time_exactly_one_muzzle_per_shot_hq_2qedt_125() {
     logic.frame = 30;
     let mut fired = false;
     for _ in 0..30 {
-        let before_fires = logic.base_defense_residual_fires();
+        let before_fires = logic.base_defense_fires();
         let before = muzzles(&logic);
-        logic.try_base_defense_residual_fire(pat);
-        if logic.base_defense_residual_fires() > before_fires {
+        logic.try_base_defense_fire(pat);
+        if logic.base_defense_fires() > before_fires {
             let after = muzzles(&logic);
             eprintln!("hq-2qedt.125 muzzles per accepted shot = {}", after - before);
             assert_eq!(after - before, 1, "exactly one fire-time muzzle per accepted shot");

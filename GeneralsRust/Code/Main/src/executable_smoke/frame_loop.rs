@@ -189,8 +189,8 @@ struct SmokeRunState {
 }
 
 impl SmokeRunState {
-    fn host_ok_from_residuals(&self, reached_ingame: bool, shell_wnd_ok: bool) -> bool {
-        executable_host_ok_from_residuals(!self.allow_soft_menu, reached_ingame, shell_wnd_ok)
+    fn host_ok_from_checks(&self, reached_ingame: bool, shell_wnd_ok: bool) -> bool {
+        executable_host_ok_from_checks(!self.allow_soft_menu, reached_ingame, shell_wnd_ok)
     }
 }
 
@@ -268,7 +268,7 @@ fn run_smoke_session(
         }
 
         if let Some(snap) = parse_status(&status_path) {
-            latch_status_residuals(&mut st, &mut result, &snap);
+            latch_status(&mut st, &mut result, &snap);
             match st.phase {
                 0 => {
                     smoke_phase_wait_menu(
@@ -350,7 +350,7 @@ fn run_smoke_session(
     }
 
     // Lifecycle: shutdown — merge latched poll residuals, then the gates.
-    merge_shutdown_residuals(&mut result, &st);
+    merge_shutdown(&mut result, &st);
     result
 }
 
@@ -457,7 +457,7 @@ fn smoke_wall_budget_exceeded(
             result.construct_cmd_ok = st.saw_construct_ok;
             result.train_cmd_ok = st.saw_train_ok;
             result.executable_host_ok =
-                !stalled && st.host_ok_from_residuals(true, result.shell_wnd_ok);
+                !stalled && st.host_ok_from_checks(true, result.shell_wnd_ok);
             result.status = if stalled {
                 "ingame_stalled".into()
             } else if result.executable_host_ok {
@@ -518,7 +518,7 @@ fn smoke_wall_budget_exceeded(
         } else {
             result.shell_wnd_ok = st.saw_shell_wnd_ok;
             result.executable_host_ok =
-                st.host_ok_from_residuals(result.reached_menu, result.shell_wnd_ok);
+                st.host_ok_from_checks(result.reached_menu, result.shell_wnd_ok);
             result.status = "timeout".into();
             result.detail = format!(
                 "timeout after {:?} last_state={} menu={} ingame={} frames={} phase={} shell_wnd={}",
@@ -558,7 +558,7 @@ fn smoke_child_exited_early(
         result.shell_wnd_ok = st.saw_shell_wnd_ok;
         if result.reached_ingame && status.success() {
             result.executable_host_ok =
-                st.host_ok_from_residuals(true, result.shell_wnd_ok);
+                st.host_ok_from_checks(true, result.shell_wnd_ok);
             result.status = if result.executable_host_ok {
                 "success".into()
             } else {
@@ -708,15 +708,15 @@ fn smoke_child_exited_early(
 /// Per-poll residual latching: presentation/UI/render (presentation.rs),
 /// combat damage, sticky command-prefix residuals, skirmish-menu evidence,
 /// then last_snap / frames / map / Menu-InGame state transitions.
-fn latch_status_residuals(
+fn latch_status(
     st: &mut SmokeRunState,
     result: &mut ExecutableSmokeResult,
     snap: &StatusSnap,
 ) {
-    latch_presentation_frame_residuals(st, snap);
-    latch_shell_wnd_residuals(st, snap);
-    latch_render_item_residuals(st, snap);
-    latch_retail_flag_residuals(st, snap);
+    latch_presentation_frame(st, snap);
+    latch_shell_wnd(st, snap);
+    latch_render_item(st, snap);
+    latch_retail_flag(st, snap);
     if snap.match_damage_applied > 0.0 || snap.match_kills > 0 {
         st.saw_combat_damage = true;
     }
@@ -1248,7 +1248,7 @@ fn smoke_phase_wait_clean_exit(
             );
         } else if result.reached_ingame {
             result.executable_host_ok =
-                st.host_ok_from_residuals(true, result.shell_wnd_ok);
+                st.host_ok_from_checks(true, result.shell_wnd_ok);
             result.status = if result.executable_host_ok {
                 "success".into()
             } else {
@@ -1299,7 +1299,7 @@ fn smoke_phase_wait_clean_exit(
         child.kill();
         if result.reached_ingame {
             result.executable_host_ok =
-                st.host_ok_from_residuals(true, result.shell_wnd_ok);
+                st.host_ok_from_checks(true, result.shell_wnd_ok);
             result.status = if result.executable_host_ok {
                 "success_forced_exit".into()
             } else {
@@ -1427,7 +1427,7 @@ fn smoke_phase_wait_clean_exit(
             );
         }
         result.shell_wnd_ok = st.saw_shell_wnd_ok;
-        result.executable_host_ok = st.host_ok_from_residuals(
+        result.executable_host_ok = st.host_ok_from_checks(
             result.reached_menu || result.reached_ingame,
             result.shell_wnd_ok,
         );

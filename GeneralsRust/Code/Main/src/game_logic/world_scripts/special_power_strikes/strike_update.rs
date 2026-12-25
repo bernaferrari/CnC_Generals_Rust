@@ -78,7 +78,7 @@ impl GameLogic {
                     // DamageType through Armor.ini. Not DAMAGE_UNRESISTABLE.
                     let destroyed = {
                         let owned_victim_id = target.id;
-                        self.apply_residual_damage_owned_with_effects(
+                        self.apply_settled_damage_owned_with_effects(
                             owned_victim_id,
                             hit.damage,
                             Some(plan.source_object),

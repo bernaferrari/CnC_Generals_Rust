@@ -1718,7 +1718,7 @@ fn ordinary_and_victory_publication_share_receiving_player_facts() {
     assert_eq!(player.color_rgb, (9, 8, 7));
 }
 
-fn unit_display_info_carries_command_set_override_residual() {
+fn unit_display_info_carries_command_set_override() {
     use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
     use crate::skirmish_config::golden_skirmish_config;
     let mut logic = GameLogic::new();
@@ -1751,7 +1751,7 @@ fn unit_display_info_carries_command_set_override_residual() {
     assert_eq!(info.command_set_override, "CommandSetAmericaBarracks");
 }
 
-fn presentation_freezes_detector_stealth_timing_residual() {
+fn presentation_freezes_detector_stealth_timing() {
     use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
     use crate::skirmish_config::golden_skirmish_config;
     let mut logic = GameLogic::new();
@@ -1790,7 +1790,7 @@ fn presentation_freezes_detector_stealth_timing_residual() {
     assert!((ro.battle_plan_sight_scalar_applied - 1.25).abs() < 0.01);
 }
 
-fn presentation_freezes_transport_kind_damage_residual() {
+fn presentation_freezes_transport_kind_damage() {
     use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
     use crate::skirmish_config::golden_skirmish_config;
     let mut logic = GameLogic::new();
@@ -1838,7 +1838,7 @@ fn presentation_freezes_transport_kind_damage_residual() {
     assert_eq!(ro.last_damage_source_host, src_id.0);
 }
 
-fn presentation_freezes_continuous_fire_and_camo_residual() {
+fn presentation_freezes_continuous_fire_and_camo() {
     use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
     use crate::skirmish_config::golden_skirmish_config;
     let mut logic = GameLogic::new();
@@ -1874,7 +1874,7 @@ fn presentation_freezes_continuous_fire_and_camo_residual() {
     assert!((ro.cheer_timer - 1.25).abs() < 0.01);
 }
 
-fn presentation_freezes_battle_plan_weapon_bonus_residual() {
+fn presentation_freezes_battle_plan_weapon_bonus() {
     use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
     use crate::skirmish_config::golden_skirmish_config;
     let mut logic = GameLogic::new();
@@ -1934,7 +1934,7 @@ fn apply_to_control_bar_syncs_command_set_from_presentation() {
     );
 }
 
-fn presentation_freezes_command_set_detector_residual() {
+fn presentation_freezes_command_set_detector() {
     use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
     use crate::skirmish_config::golden_skirmish_config;
     let mut logic = GameLogic::new();
@@ -1970,7 +1970,7 @@ fn presentation_freezes_command_set_detector_residual() {
     assert!((ro.guard_radius - 175.0).abs() < 0.01);
 }
 
-fn presentation_freezes_turret_and_weapon_bonus_residual() {
+fn presentation_freezes_turret_and_weapon_bonus() {
     use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
     use crate::skirmish_config::golden_skirmish_config;
     let mut logic = GameLogic::new();
@@ -2366,7 +2366,7 @@ fn mobile_and_producer_freeze_from_host() {
 }
 
 #[test]
-fn presentation_freezes_can_make_cameos_residual() {
+fn presentation_freezes_can_make_cameos() {
     use crate::game_logic::host_production_buildable_command_residual::{
         CANMAKE_MAXED_OUT_FOR_PLAYER, CANMAKE_OK,
     };
@@ -2662,7 +2662,7 @@ fn presentation_freezes_public_timer_superweapons() {
 }
 
 #[test]
-fn presentation_freezes_local_rank_skill_residual() {
+fn presentation_freezes_local_rank_skill() {
     use crate::game_logic::{GameLogic, Player, Team};
     let mut logic = GameLogic::new();
     let mut p = Player::new(0, Team::USA, "USA", true);
@@ -2691,7 +2691,7 @@ fn presentation_freezes_local_rank_skill_residual() {
 }
 
 #[test]
-fn presentation_applies_superweapon_timers_to_game_hud_residual() {
+fn presentation_applies_superweapon_timers_to_game_hud() {
     use crate::game_logic::GameLogic;
     let mut logic = GameLogic::new();
     let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();

@@ -46,7 +46,7 @@ pub const PLACEHOLDER_KEY_RING_CAPACITY: usize = 32;
 ///
 /// Production `filesystem_w3d_candidates` joins these under CWD / manifest roots.
 /// Wave 75: W3DEnglishZH + EnglishZH extract roots residual.
-pub const W3D_SEARCH_ROOT_RESIDUALS: &[&str] = &[
+pub const W3D_SEARCH_ROOT: &[&str] = &[
     "windows_game/extracted_big_files/W3DZH/Art/W3D",
     "windows_game/extracted_big_files_v2/W3DZH/Art/W3D",
     "windows_game/extracted_big_files/W3DEnglishZH/Art/W3D",
@@ -72,8 +72,8 @@ pub struct MeshResolveState {
 }
 
 impl MeshResolveState {
-    pub fn honesty(&self) -> MeshResolveHonesty {
-        MeshResolveHonesty {
+    pub fn honesty(&self) -> MeshResolveReport {
+        MeshResolveReport {
             loaded: self.loaded,
             placeholder: self.placeholder,
             missing: self.missing,
@@ -104,7 +104,7 @@ impl MeshResolveState {
 
 /// Honesty counters snapshot for mesh resolve outcomes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct MeshResolveHonesty {
+pub struct MeshResolveReport {
     pub loaded: usize,
     pub placeholder: usize,
     pub missing: usize,
@@ -116,29 +116,29 @@ pub fn recent_placeholder_model_keys(state: &MeshResolveState) -> Vec<String> {
 }
 
 /// Honesty: placeholder last-keys ring buffer residual is operational.
-pub fn honesty_placeholder_key_ring_ok() -> bool {
+pub fn placeholder_key_ring_ok() -> bool {
     PLACEHOLDER_KEY_RING_CAPACITY == 32
 }
 
 /// Honesty: W3D path search residual roots include W3DZH/Art/W3D + Art/W3D.
-pub fn honesty_w3d_path_search_roots_ok() -> bool {
-    let has_w3dzh = W3D_SEARCH_ROOT_RESIDUALS
+pub fn w3d_path_search_roots_ok() -> bool {
+    let has_w3dzh = W3D_SEARCH_ROOT
         .iter()
         .any(|p| p.contains("W3DZH/Art/W3D"));
-    let has_english = W3D_SEARCH_ROOT_RESIDUALS
+    let has_english = W3D_SEARCH_ROOT
         .iter()
         .any(|p| p.contains("W3DEnglishZH"));
-    let has_art = W3D_SEARCH_ROOT_RESIDUALS
+    let has_art = W3D_SEARCH_ROOT
         .iter()
         .any(|p| *p == "Art/W3D" || p.ends_with("/Art/W3D") || p.ends_with("Art/W3D"));
-    let has_tools = W3D_SEARCH_ROOT_RESIDUALS
+    let has_tools = W3D_SEARCH_ROOT
         .iter()
         .any(|p| p.contains("w3d_to_gltf"));
     has_w3dzh
         && has_english
         && has_art
         && has_tools
-        && W3D_SEARCH_ROOT_RESIDUALS.len() >= W3D_SEARCH_ROOT_MIN_COUNT
+        && W3D_SEARCH_ROOT.len() >= W3D_SEARCH_ROOT_MIN_COUNT
 }
 
 /// Known non-default Object INI Scale residual peels (CINE / weapon / nature).
@@ -193,7 +193,7 @@ pub fn mesh_scale_from_template(template: &ThingTemplate) -> f32 {
 
 /// Honesty: mesh scale residual for common ZH combat units is retail 1.0, and
 /// known non-default CINE/weapon peels are present.
-pub fn honesty_mesh_scale_residual_ok() -> bool {
+pub fn mesh_scale_ok() -> bool {
     let common_ok = (DEFAULT_MESH_SCALE - 1.0).abs() < 0.001
         && (mesh_scale_for_unit("USA_Ranger") - 1.0).abs() < 0.001
         && (mesh_scale_for_unit("USA_Humvee") - 1.0).abs() < 0.001
@@ -215,10 +215,10 @@ pub fn honesty_mesh_scale_residual_ok() -> bool {
 
 /// Combined mesh-asset residual honesty (keys + search + scale + ring).
 pub fn honesty_mesh_asset_residual_ok() -> bool {
-    honesty_w3d_path_search_roots_ok()
-        && honesty_placeholder_key_ring_ok()
-        && honesty_mesh_scale_residual_ok()
-        && honesty_retail_basename_residual_ok()
+    w3d_path_search_roots_ok()
+        && placeholder_key_ring_ok()
+        && mesh_scale_ok()
+        && retail_basename_ok()
         && common_unit_model_keys().len() >= 30
         && common_unit_has_model_key("USA_Ranger")
         && common_unit_has_model_key("USA_Raptor")
@@ -430,7 +430,7 @@ fn model_key_alias_for_lower(lower: &str) -> Option<&'static str> {
 ///
 /// macOS APFS is case-insensitive; Linux extract trees are not. Wave 75 residual
 /// peels the known mixed-case ZH basenames used in W3DZH/Art/W3D.
-pub fn retail_w3d_basename_residuals() -> &'static [(&'static str, &'static str)] {
+pub fn retail_w3d_basename() -> &'static [(&'static str, &'static str)] {
     &[
         ("airngr_skn", "AIRngr_SKN"),
         ("nithnt_skn", "NITHNT_SKN"),
@@ -529,7 +529,7 @@ pub fn retail_w3d_basename_residuals() -> &'static [(&'static str, &'static str)
 pub fn retail_w3d_basename_for_key(model_key: &str) -> String {
     let key = remap_model_key_alias(model_key);
     let lower = key.to_ascii_lowercase();
-    if let Some((_, retail)) = retail_w3d_basename_residuals()
+    if let Some((_, retail)) = retail_w3d_basename()
         .iter()
         .find(|(k, _)| k.eq_ignore_ascii_case(&lower))
     {
@@ -573,12 +573,12 @@ pub fn w3d_archive_path_variants(model_key: &str) -> Vec<String> {
 }
 
 /// Honesty: retail basename residual map covers AIRanger_S + AvHummer + AVRaptorAG.
-pub fn honesty_retail_basename_residual_ok() -> bool {
+pub fn retail_basename_ok() -> bool {
     retail_w3d_basename_for_key("airanger_s").eq_ignore_ascii_case("AIRanger_S")
         && retail_w3d_basename_for_key("avhummer").eq_ignore_ascii_case("AvHummer")
         && retail_w3d_basename_for_key("avraptorag").eq_ignore_ascii_case("AVRaptorAG")
         && retail_w3d_basename_for_key("aimissletm").eq_ignore_ascii_case("AIMissleTm")
-        && retail_w3d_basename_residuals().len() >= 20
+        && retail_w3d_basename().len() >= 20
 }
 
 /// Model key from a template (presentation parity with get_model_name + alias).
@@ -683,11 +683,11 @@ fn common_model_key_known(key: &str) -> bool {
     common_unit_model_keys()
         .iter()
         .any(|(_, k)| k.eq_ignore_ascii_case(&lower))
-        || honesty_has_explicit_damage_model_alias(&lower)
+        || has_explicit_damage_model_alias(&lower)
 }
 
 /// Explicit host residual damage-model aliases (base → damaged key).
-fn honesty_has_explicit_damage_model_alias(lower_candidate: &str) -> bool {
+fn has_explicit_damage_model_alias(lower_candidate: &str) -> bool {
     explicit_body_damage_model_aliases()
         .iter()
         .any(|(_, dmg)| dmg.eq_ignore_ascii_case(lower_candidate))
@@ -719,7 +719,7 @@ pub fn explicit_damaged_model_key(base: &str) -> Option<&'static str> {
 }
 
 /// Honesty pack: body-damage model key residual surface.
-pub fn honesty_body_damage_model_key_residual_ok() -> bool {
+pub fn body_damage_model_key_ok() -> bool {
     let pristine = model_key_with_body_damage("avcrusader", 0, false);
     let damaged = model_key_with_body_damage("avcrusader", 1, false);
     let really = model_key_with_body_damage("avcrusader", 2, false);
@@ -772,7 +772,7 @@ pub fn projectile_object_model_keys() -> &'static [(&'static str, &'static str)]
 }
 
 /// Honesty: projectile object → model key residual surface.
-pub fn honesty_projectile_object_model_key_residual_ok() -> bool {
+pub fn projectile_object_model_key_ok() -> bool {
     model_key_from_projectile_object("").is_empty()
         && model_key_from_projectile_object("NONE").is_empty()
         && model_key_from_projectile_object("GenericTankShell")
@@ -1044,7 +1044,7 @@ pub fn w3d_filename_variants(model_key: &str) -> Vec<String> {
 
 /// Filesystem candidates for a model key (repo / extracted BIG / tools samples).
 ///
-/// Roots include residual honesty constants from `W3D_SEARCH_ROOT_RESIDUALS`
+/// Roots include residual honesty constants from `W3D_SEARCH_ROOT`
 /// (W3DZH/Art/W3D, W3DEnglishZH, Art/W3D, tools samples) plus manifest-relative
 /// fallbacks. Wave 75: retail archive basename variants (AIRanger_S etc.).
 pub fn filesystem_w3d_candidates(model_key: &str) -> Vec<PathBuf> {
@@ -1604,7 +1604,7 @@ mod tests {
     }
 
     #[test]
-    fn placeholder_mesh_has_geometry_and_honesty() {
+    fn placeholder_mesh_has_geometry_and_report() {
         let mut resolver = super::super::resolver::LiveAssetResolver::new(
             super::super::resolver::default_asset_roots(),
         );
@@ -1771,15 +1771,15 @@ mod tests {
     }
 
     #[test]
-    fn w3d_path_search_residual_honesty_constants() {
-        assert!(honesty_w3d_path_search_roots_ok());
+    fn w3d_path_search_report_constants() {
+        assert!(w3d_path_search_roots_ok());
         assert!(
-            W3D_SEARCH_ROOT_RESIDUALS
+            W3D_SEARCH_ROOT
                 .iter()
                 .any(|p| p.contains("W3DZH/Art/W3D"))
         );
         assert!(
-            W3D_SEARCH_ROOT_RESIDUALS
+            W3D_SEARCH_ROOT
                 .iter()
                 .any(|p| p.contains("W3DEnglishZH"))
         );
@@ -1802,8 +1802,8 @@ mod tests {
     }
 
     #[test]
-    fn retail_basename_residual_map_wave75() {
-        assert!(honesty_retail_basename_residual_ok());
+    fn retail_basename_map_wave75() {
+        assert!(retail_basename_ok());
         assert_eq!(
             retail_w3d_basename_for_key("airanger_s").to_ascii_lowercase(),
             "airanger_s"
@@ -1831,7 +1831,7 @@ mod tests {
             module_path!(),
             "placeholder_key_ring_buffer_residual",
             || {
-                assert!(honesty_placeholder_key_ring_ok());
+                assert!(placeholder_key_ring_ok());
                 // Fill beyond capacity → ring drops oldest.
                 let mut resolver = super::super::resolver::LiveAssetResolver::new(
                     super::super::resolver::default_asset_roots(),
@@ -1865,8 +1865,8 @@ mod tests {
     }
 
     #[test]
-    fn mesh_scale_residual_defaults_to_one() {
-        assert!(honesty_mesh_scale_residual_ok());
+    fn mesh_scale_defaults_to_one() {
+        assert!(mesh_scale_ok());
         let mut t = ThingTemplate::new("USA_Ranger");
         t.set_model("airanger_s");
         assert!((mesh_scale_from_template(&t) - 1.0).abs() < 0.001);
@@ -1889,17 +1889,17 @@ mod tests {
     }
 
     #[test]
-    fn mesh_asset_residual_pack_honesty_wave75() {
+    fn mesh_asset_pack_report_wave75() {
         assert!(honesty_mesh_asset_residual_ok());
         assert!(common_unit_model_keys().len() >= 30);
-        assert!(honesty_retail_basename_residual_ok());
-        assert!(honesty_mesh_scale_residual_ok());
-        assert!(honesty_w3d_path_search_roots_ok());
+        assert!(retail_basename_ok());
+        assert!(mesh_scale_ok());
+        assert!(w3d_path_search_roots_ok());
     }
 
     #[test]
-    fn body_damage_model_key_residual() {
-        assert!(honesty_body_damage_model_key_residual_ok());
+    fn body_damage_model_key() {
+        assert!(body_damage_model_key_ok());
         assert_eq!(
             model_key_with_body_damage("avhummer", 1, false).to_ascii_lowercase(),
             "avhummerd"
@@ -1912,8 +1912,8 @@ mod tests {
     }
 
     #[test]
-    fn projectile_object_model_key_residual() {
-        assert!(honesty_projectile_object_model_key_residual_ok());
+    fn projectile_object_model_key() {
+        assert!(projectile_object_model_key_ok());
         assert_eq!(
             model_key_from_projectile_object("JetMissile").to_ascii_lowercase(),
             "pmjetmissile"

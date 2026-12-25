@@ -303,7 +303,7 @@ impl GameLogic {
         if !self.templates.contains_key(&hole_name) {
             let mut ht = ThingTemplate::new(&hole_name);
             ht.add_kind_of(KindOf::Structure)
-                .set_health(REBUILD_HOLE_MAX_HEALTH_RESIDUAL);
+                .set_health(REBUILD_HOLE_MAX_HEALTH);
             self.templates.insert(hole_name.clone(), ht);
         }
         // C++ setMaxHealth(modData->m_holeMaxHealth) when authored; else hole
@@ -315,7 +315,7 @@ impl GameLogic {
                 .get(&hole_name)
                 .map(|t| t.max_health)
                 .filter(|&h| h > 0.0)
-                .unwrap_or(REBUILD_HOLE_MAX_HEALTH_RESIDUAL)
+                .unwrap_or(REBUILD_HOLE_MAX_HEALTH)
         };
         // C++ RebuildHoleExposeDie::onDie calls ActiveBody::setMaxHealth with
         // SAME_CURRENTHEALTH. A newly created hole keeps its template HP unless

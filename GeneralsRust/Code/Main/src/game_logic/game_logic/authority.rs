@@ -420,7 +420,7 @@ pub enum HostObjectIdResult {
 
 /// Host residual mutation payload (kill/expire/field).
 #[derive(Debug, Clone)]
-pub enum HostResidualMutationOp {
+pub enum HostStateChange {
     /// Bomb/mine payload residual destroy (no damage-log path).
     DestroyBomb { id: ObjectId, mark_destroy: bool },
     /// Model condition bits residual (actively constructing).

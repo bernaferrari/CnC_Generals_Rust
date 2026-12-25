@@ -87,7 +87,7 @@ impl GameLogic {
             let impact_pos = fire_target
                 .and_then(|id| self.objects.get(&id).map(Object::get_position))
                 .or(target_location);
-            self.spawn_residual_muzzle_when_dispatch_has_no_fire_fx(
+            self.spawn_muzzle_when_dispatch_has_no_fire_fx(
                 suppress_fire_fx,
                 "",
                 "",

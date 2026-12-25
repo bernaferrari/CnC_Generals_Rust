@@ -377,7 +377,7 @@ impl GameLogic {
             return template.is_playable_side();
         }
         if let Some(ident) = self.player_template_identity(player_id) {
-            return crate::game_logic::host_faction_skirmish_residual::find_player_template_residual(
+            return crate::game_logic::host_faction_skirmish::find_player_template_info(
                 &ident.template_name,
             )
             .map(|residual| residual.playable)
@@ -917,8 +917,8 @@ End
         p.set_authored_ai_update_interface(Some(true));
         p.authored_locomotor_sets =
             Some(
-                vec![crate::game_logic::host_upgrade_module_residuals::AuthoredLocomotorSet {
-            kind: crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Normal,
+                vec![crate::game_logic::host_upgrade_module::AuthoredLocomotorSet {
+            kind: crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Normal,
             members: vec!["BasicHumanLocomotor".into()],
         }],
             );

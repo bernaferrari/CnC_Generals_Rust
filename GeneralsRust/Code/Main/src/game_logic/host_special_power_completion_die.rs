@@ -29,7 +29,7 @@ pub fn completion_die_power_for_template(template_name: &str) -> Option<String> 
     if let Some(power) = authored_completion_die_power(template_name) {
         return Some(power);
     }
-    residual_completion_die_power(template_name)
+    completion_die_power(template_name)
 }
 
 fn authored_completion_die_power(template_name: &str) -> Option<String> {
@@ -54,7 +54,7 @@ fn authored_completion_die_power(template_name: &str) -> Option<String> {
     None
 }
 
-fn residual_completion_die_power(template_name: &str) -> Option<String> {
+fn completion_die_power(template_name: &str) -> Option<String> {
     let n = template_name.to_ascii_lowercase();
     if n.contains("scudstormmissile") {
         return Some("SuperweaponScudStorm".into());

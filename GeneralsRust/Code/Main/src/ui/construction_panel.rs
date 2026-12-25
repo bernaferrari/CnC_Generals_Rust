@@ -642,7 +642,7 @@ pub fn resolve_command_set_name(
 mod tests {
 
     #[test]
-    fn apply_can_make_cameos_disables_unavailable_residual() {
+    fn apply_can_make_cameos_disables_unavailable() {
         use crate::game_logic::host_production_buildable_command_residual::{
             CANMAKE_MAXED_OUT_FOR_PLAYER, CANMAKE_OK,
         };
@@ -919,7 +919,7 @@ mod tests {
     }
 
     #[test]
-    fn show_for_building_prefers_command_set_override_residual() {
+    fn show_for_building_prefers_command_set_override() {
         assert_eq!(
             resolve_command_set_name("NoSuchTemplateXYZ", Some("Command_AmericaDozer")),
             Some("Command_AmericaDozer".into())

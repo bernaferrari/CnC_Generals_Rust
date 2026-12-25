@@ -158,7 +158,7 @@ mod tests {
     }
 
     #[test]
-    fn detector_spawn_residual() {
+    fn detector_spawn() {
         assert!(sentry_spawn_is_detector("AmericaVehicleSentryDrone"));
         assert_eq!(
             sentry_detection_range("AmericaVehicleSentryDrone"),

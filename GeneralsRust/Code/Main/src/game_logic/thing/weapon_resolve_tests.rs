@@ -93,7 +93,7 @@ fn unit_name_alone_does_not_bind_a_weapon() {
 }
 
 #[test]
-fn secondary_unit_name_residual_map_binds_ranger_flashbang() {
+fn secondary_unit_name_map_binds_ranger_flashbang() {
     let mut t = ThingTemplate::new("AmericaInfantryColonelBurton");
     t.set_secondary_weapon(Weapon {
         damage: 99.0,
@@ -177,7 +177,7 @@ fn pack_unpack_variation_matches_cpp_inclusive_range() {
 }
 
 #[test]
-fn weapon_from_store_uses_leftover_delay_not_max_flatten() {
+fn weapon_from_store_uses_delay_not_max_flatten() {
     // Old flatten treated max as clip and used max(min,max) when clip_size==0.
     // Leftover get_delay_between_shots yardstick is Min (Weapon.cpp:475-490).
     const NAME: &str = "__RustLiveDelayBetweenShotsRange";
@@ -215,7 +215,7 @@ fn weapon_from_store_uses_leftover_delay_not_max_flatten() {
 }
 
 #[test]
-fn weapon_from_store_uses_leftover_rationalize_attack_range() {
+fn weapon_from_store_uses_rationalize_attack_range() {
     // Stored host fields keep authored values. The unchanged native
     // getters and the actual Object runtime derive one quarter-cell less.
     const NAME: &str = "__RustLiveRationalizeAttackRange";
@@ -278,7 +278,7 @@ fn weapon_from_store_uses_leftover_rationalize_attack_range() {
 }
 
 #[test]
-fn leftover_is_contact_weapon_authored_range_under_12_5() {
+fn is_contact_weapon_authored_range_under_12_5() {
     let mut contact = generals_sim::weapon::WeaponDefinition::new("c".into());
     contact.attack_range = 10.0;
     assert!(contact.is_contact_weapon());

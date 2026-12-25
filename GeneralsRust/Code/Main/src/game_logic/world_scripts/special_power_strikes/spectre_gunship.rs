@@ -440,7 +440,7 @@ impl GameLogic {
                             let owned_victim_id = target.id;
                             let owned_damage_type =
                                 crate::game_logic::combat::DamageType::Explosive;
-                            self.apply_residual_damage_owned_with_effects(
+                            self.apply_settled_damage_owned_with_effects(
                                 owned_victim_id,
                                 hit.damage,
                                 Some(plan.source_object),
@@ -454,7 +454,7 @@ impl GameLogic {
                             let owned_victim_id = target.id;
                             let owned_damage_type =
                                 crate::game_logic::combat::DamageType::Unresistable;
-                            self.apply_residual_damage_owned_with_effects(owned_victim_id, hit.damage, Some(plan.source_object), owned_damage_type, crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(owned_damage_type), None, effects)
+                            self.apply_settled_damage_owned_with_effects(owned_victim_id, hit.damage, Some(plan.source_object), owned_damage_type, crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(owned_damage_type), None, effects)
                         }
                     }?;
                     total_damage += hit.damage;
@@ -709,7 +709,7 @@ impl GameLogic {
             let team = self.objects.get(&source).map(|o| o.team);
             for (id, spot, _, _) in self.spectre_orbit_blast_positions() {
                 if id == source || Vec3::new(spot.x - at.x, 0., spot.z - at.z).length() > SPECTRE_HOWITZER_RADIUS { continue; }
-                let killed = self.apply_residual_damage_owned_with_effects(
+                let killed = self.apply_settled_damage_owned_with_effects(
                     id,
                     SPECTRE_ORBIT_DAMAGE_PER_TICK,
                     Some(source),

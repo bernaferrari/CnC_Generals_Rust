@@ -712,7 +712,7 @@ fn script_team_guard_includes_turret_and_stunned() {
 }
 
 #[test]
-fn patrol_enables_auto_acquire_hunt_residual() {
+fn patrol_enables_auto_acquire_hunt() {
     use super::CommandExecutor;
     use crate::command_system::CommandResult;
     use crate::game_logic::{AIState, GameLogic, KindOf, Team, ThingTemplate};

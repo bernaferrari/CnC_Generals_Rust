@@ -294,7 +294,7 @@ fn team_guard_snapshot_continues_without_reissuing_the_team_command() {
     let object = source.host_object_mut(id).unwrap();
     object.team_instance_name = "GuardRoster".into();
     object.team_instance_id = Some(roster);
-    source.activate_leftover_team_for_host_object(id);
+    source.activate_team_for_host_object(id);
     assert_eq!(execute(&mut source, "GuardRoster"), 1);
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();

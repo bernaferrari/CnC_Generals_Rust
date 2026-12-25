@@ -813,7 +813,7 @@ mod presentation_identity_tests {
     use glam::{Mat4, Vec3};
 
     #[test]
-    fn selection_renderer_defaults_match_retail_residuals() {
+    fn selection_renderer_defaults_match_retail() {
         let renderer = SelectionRenderer::new();
         assert_eq!(renderer.selection_color, SELECTION_COLOR_RGBA);
         assert_eq!(renderer.hover_color, SELECTION_HOVER_COLOR_RGBA);

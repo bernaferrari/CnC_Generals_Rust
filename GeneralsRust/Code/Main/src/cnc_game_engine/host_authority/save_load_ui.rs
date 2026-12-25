@@ -738,7 +738,7 @@ impl CnCGameEngine {
                 // unclassified session. Failed staged loads return before this
                 // point and preserve the prior active world instead.
                 let loaded_match_mode = self.game_logic.game_mode();
-                self.host_clear_match_residuals();
+                self.host_clear_match();
                 self.host_match_game_mode = Some(loaded_match_mode);
                 self.host_match_map_name = Some(loaded_map_name.clone());
                 if !loaded_map_name.trim().is_empty() {

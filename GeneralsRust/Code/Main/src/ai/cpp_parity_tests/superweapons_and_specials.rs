@@ -349,7 +349,7 @@ fn named_ai_research_uses_matching_barracks_command() {
 
 #[test]
 fn air_force_side_uses_a10_skillset_not_paladin() {
-    let residual = AIPlayer::residual_general_skillsets("AmericaAirForceGeneral")
+    let residual = AIPlayer::general_skillsets("AmericaAirForceGeneral")
         .expect("Air Force SideInfo residual");
     assert_eq!(residual[0][0], "AirF_SCIENCE_A10ThunderboltMissileStrike1");
     assert_ne!(residual[0][0], "SCIENCE_PaladinTank");
@@ -633,7 +633,7 @@ fn skirmish_ai_skillset_randomizes_like_cpp() {
 
 #[test]
 fn air_force_side_info_skillset_is_a10_not_paladin() {
-    let residual = AIPlayer::residual_general_skillsets("AmericaAirForceGeneral")
+    let residual = AIPlayer::general_skillsets("AmericaAirForceGeneral")
         .expect("Air Force residual SideInfo");
     assert_eq!(residual[0][0], "AirF_SCIENCE_A10ThunderboltMissileStrike1");
     assert_eq!(residual[1][0], "SCIENCE_SpectreGunship1");

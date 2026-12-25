@@ -113,7 +113,7 @@ impl GameLogic {
     }
 
     pub fn update_eva_low_power(&mut self) {
-        use crate::game_logic::host_ui_presentation_residual::EVA_LOWPOWER_FRAMES_BETWEEN_CHECKS_INI;
+        use crate::game_logic::host_ui_presentation::EVA_LOWPOWER_FRAMES_BETWEEN_CHECKS_INI;
         let local_low = self
             .local_player_id()
             .and_then(|id| self.players.get(&id))
@@ -168,11 +168,11 @@ impl GameLogic {
     }
 
     pub fn try_under_attack_event(&mut self, victim_id: ObjectId) -> bool {
-        use crate::game_logic::host_radar_stealth_vision_residual::{
+        use crate::game_logic::host_radar_stealth_vision::{
             RADAR_AUDIO_HARVESTER_UNDER_ATTACK, RADAR_AUDIO_STRUCTURE_UNDER_ATTACK,
             RADAR_MSG_HARVESTER_UNDER_ATTACK, RADAR_MSG_STRUCTURE_UNDER_ATTACK,
             RADAR_MSG_UNDER_ATTACK, RADAR_MSG_UNIT_UNDER_ATTACK,
-            SPOTTER_TRY_EVENT_FRAMES_BETWEEN_EVENTS_RESIDUAL,
+            SPOTTER_TRY_EVENT_FRAMES_BETWEEN_EVENTS,
         };
         let Some(obj) = self.objects.get(&victim_id) else {
             return false;
@@ -203,7 +203,7 @@ impl GameLogic {
         // real distance filter. Same-type UnderAttack pings throttle map-wide
         // for 10s (LOGICFRAMES_PER_SECOND * 10).
         let now = self.frame;
-        let frames_between = SPOTTER_TRY_EVENT_FRAMES_BETWEEN_EVENTS_RESIDUAL;
+        let frames_between = SPOTTER_TRY_EVENT_FRAMES_BETWEEN_EVENTS;
         let px = pos.x;
         let pz = pos.z;
         for &(frame, _ex, _ez) in &self.under_attack_event_history {
@@ -499,7 +499,7 @@ impl GameLogic {
         }
         self.queue_audio_event(
             AudioEventRequest::new(
-                crate::game_logic::host_radar_stealth_vision_residual::RADAR_INFILTRATION_AUDIO,
+                crate::game_logic::host_radar_stealth_vision::RADAR_INFILTRATION_AUDIO,
             )
             .with_object(victim_id)
             .with_position(pos)

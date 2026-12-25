@@ -2141,7 +2141,7 @@ fn hijack_airborne_eject_puts_in_america_parachute() {
         logic.car_bomb.airborne_parachute_puts >= 1,
         "airborne PutInContainer counter"
     );
-    assert!(logic.usa_pilot_residual().air_ejections >= 1);
+    assert!(logic.usa_pilot_registry().air_ejections >= 1);
 }
 
 #[test]
@@ -2432,7 +2432,7 @@ fn deliver_payload_parachute_directly_arms_landing_override() {
     }
     let before = logic.objects[&crate_id].get_position();
     for _ in 0..10 {
-        logic.tick_crate_parachute_residual(crate_id);
+        logic.tick_crate_parachute(crate_id);
     }
     let after = logic.objects[&crate_id].get_position();
     let d0 = ((before.x - target.x).powi(2) + (before.z - target.z).powi(2)).sqrt();
@@ -2513,11 +2513,11 @@ fn parachute_landing_override_steers_xz() {
     // Tick until open + several override steps.
     let mut opened = false;
     for _ in 0..80 {
-        let _ = logic.tick_eject_parachute_residual(chute_id);
+        let _ = logic.tick_eject_parachute(chute_id);
         if logic.objects[&chute_id].is_parachute_open() {
             opened = true;
         }
-        if opened && logic.usa_pilot_residual().landing_override_steps >= 3 {
+        if opened && logic.usa_pilot_registry().landing_override_steps >= 3 {
             break;
         }
     }
@@ -2538,8 +2538,8 @@ fn parachute_landing_override_steers_xz() {
         dist_now,
         dist_origin
     );
-    assert!(logic.usa_pilot_residual().landing_overrides > 0);
-    assert!(logic.usa_pilot_residual().landing_override_steps > 0);
+    assert!(logic.usa_pilot_registry().landing_overrides > 0);
+    assert!(logic.usa_pilot_registry().landing_override_steps > 0);
     let _ = d0;
 }
 

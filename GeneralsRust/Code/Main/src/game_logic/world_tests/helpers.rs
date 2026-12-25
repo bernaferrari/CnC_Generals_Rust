@@ -82,9 +82,9 @@ pub(super) fn tick_hijacker_updates_with_bones(logic: &mut GameLogic) {
 
 // Child module of game_logic.rs via `#[path]`.
 
-pub(super) fn host_state_residual_test_env_lock() -> parking_lot::ArcMutexGuard<parking_lot::RawMutex, ()> {
+pub(super) fn host_state_test_env_lock() -> parking_lot::ArcMutexGuard<parking_lot::RawMutex, ()> {
     let services = crate::main_services::main_services();
-    services.host_state_residual_test_env_lock.lock_arc()
+    services.host_state_test_env_lock.lock_arc()
 }
 
 /// Install a tall ridge through the pathfinding-grid mid X cells so
@@ -474,7 +474,7 @@ pub(super) fn create_test_tunnel_network(game_logic: &mut GameLogic, pos: Vec3) 
         // The authored TunnelContain kind already marks the template
         // tunnel-style; install unconditionally so the entrance carries the
         // shared MaxTunnelCapacity building_data pool residual.
-        obj.install_tunnel_network_residual(10);
+        obj.install_tunnel_network(10);
     }
     id
 }
@@ -925,7 +925,7 @@ pub(super) fn advance_battle_plan_door_to_active(game_logic: &mut GameLogic) {
     game_logic.frame = game_logic
         .frame
         .saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
-    let _ = game_logic.tick_battle_plan_door_residuals();
+    let _ = game_logic.tick_battle_plan_door();
 }
 
 /// Advance pack (210) then unpack (210) for a plan switch residual.
@@ -1206,7 +1206,7 @@ End
 /// `AmericaInfantryPilot` Object template (OCL_EjectPilot* ObjectNames
 /// target), and a live owning USA player (C++ EjectPilotDie requires a live
 /// source controller, `RequiresLivePlayer = Yes`).
-pub(super) fn ensure_eject_pilot_residual_fixture(game_logic: &mut GameLogic) {
+pub(super) fn ensure_eject_pilot_fixture(game_logic: &mut GameLogic) {
     register_retail_eject_pilot_ocls(game_logic);
     let eject_pilot_template = crate::game_logic::host_usa_pilot::EJECT_PILOT_TEMPLATE;
     if !game_logic.templates.contains_key(eject_pilot_template) {

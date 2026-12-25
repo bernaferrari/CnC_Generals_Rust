@@ -83,7 +83,7 @@ impl Object {
             };
             Some(
                 self.get_transform_matrix()
-                    * crate::game_logic::host_fx_list_dispatch::host_to_leftover_mat4(local),
+                    * crate::game_logic::host_fx_list_dispatch::host_to_native_mat4(local),
             )
         };
         let Some(drawings) = self.get_template().receiving_draw_models_ref() else {
@@ -222,7 +222,7 @@ impl Object {
                     * local;
             }
             // Bone matrices are C++ Z-up; the host pose is Y-up.
-            let local = crate::game_logic::host_fx_list_dispatch::host_to_leftover_mat4(local);
+            let local = crate::game_logic::host_fx_list_dispatch::host_to_native_mat4(local);
             return Some(self.get_transform_matrix() * local);
         }
         // Weapon.cpp resets both pivots to zero but still applies turret pose.

@@ -1,13 +1,13 @@
 use super::*;
 
 #[test]
-fn can_make_hero_maxed_out_at_one_residual() {
+fn can_make_hero_maxed_out_at_one() {
     use crate::game_logic::host_production_buildable_command_residual::{
-        CANMAKE_MAXED_OUT_FOR_PLAYER, CANMAKE_OK, unit_max_simultaneous_of_type_residual,
+        CANMAKE_MAXED_OUT_FOR_PLAYER, CANMAKE_OK, unit_max_simultaneous_of_type,
     };
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     assert_eq!(
-        unit_max_simultaneous_of_type_residual("AmericaInfantryColonelBurton"),
+        unit_max_simultaneous_of_type("AmericaInfantryColonelBurton"),
         Some(1)
     );
 
@@ -279,7 +279,7 @@ fn can_make_aircraft_blocked_when_airfield_parking_full() {
 }
 
 #[test]
-fn can_make_unit_residual_gates_prereq_money_queue_disabled() {
+fn can_make_unit_gates_prereq_money_queue_disabled() {
     use crate::game_logic::buildings::DEFAULT_PRODUCTION_QUEUE_LIMIT;
     use crate::game_logic::host_production_buildable_command_residual::{
         CANMAKE_FACTORY_IS_DISABLED, CANMAKE_NO_MONEY, CANMAKE_NO_PREREQ, CANMAKE_OK,

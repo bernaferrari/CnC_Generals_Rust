@@ -691,7 +691,7 @@ impl Object {
     ///
     /// Does not advance phase schedules (GameWorld is last-writer for phase/end).
     /// Phase 3 (legacy WAITING_TO_CLOSE writeback) maps to CLOSING — C++ never plays it.
-    pub(crate) fn apply_production_door_phase_residual(&mut self, phase: u8) -> bool {
+    pub(crate) fn apply_production_door_phase(&mut self, phase: u8) -> bool {
         let door = (self.production_doors.active_index as usize).min(3);
         let phase = if phase == 3 { 4 } else { phase };
         self.clear_production_door_bits(door);

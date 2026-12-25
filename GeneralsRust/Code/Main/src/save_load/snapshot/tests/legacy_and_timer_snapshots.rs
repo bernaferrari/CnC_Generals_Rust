@@ -752,19 +752,19 @@ fn snapshot_round_trips_scoring_restriction_cave_tunnel_airfield() {
             source.execute_scoring_script_for_test(false);
             source.set_limit_superweapons(true);
             source
-                .cave_system_residual_mut()
+                .cave_networks_mut()
                 .register_cave(ObjectId(10), 1);
-            let _ = source.cave_system_residual_mut().record_enter(
+            let _ = source.cave_networks_mut().record_enter(
                 1,
                 rider,
                 ObjectId(10),
                 Team::USA,
             );
             source
-                .tunnel_network_residual_mut()
+                .tunnel_network_mut()
                 .on_tunnel_created(1, tunnel_entrance);
             let _ = source
-                .tunnel_network_residual_mut()
+                .tunnel_network_mut()
                 .record_enter(1, tunnel_rider, tunnel_entrance);
             use generals_sim::airfield_parking::{AirfieldParkingReservations, ParkingSlot};
             source.restore_airfield_parking_spaces(&[AirfieldParkingReservations {
@@ -820,12 +820,12 @@ fn snapshot_round_trips_scoring_restriction_cave_tunnel_airfield() {
             assert!(restored.skirmish_rules().limit_superweapons);
             assert!(
                 restored
-                    .cave_system_residual()
+                    .cave_networks()
                     .is_in_network(1, rider)
             );
             assert!(
                 restored
-                    .tunnel_network_residual()
+                    .tunnel_network_registry()
                     .is_in_network(1, tunnel_rider)
             );
             assert_eq!(

@@ -133,9 +133,9 @@ impl GameLogic {
         if let Some(object) = self.objects.get_mut(&id) {
             Self::slave_set_model(object, game_engine::common::model_condition::ModelConditionFlags::PACKING);
             object.set_precise_z_and_ultra_accurate(false);
-            crate::game_logic::host_upgrade_module_residuals::apply_locomotor_set_kind_for_surfaces_in(
+            crate::game_logic::host_upgrade_module::apply_locomotor_set_kind_for_surfaces_in(
                 object,
-                crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Normal,
+                crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Normal,
                 0,
                 self.locomotor_definitions.receiving(),
             );
@@ -440,8 +440,8 @@ impl GameLogic {
                 .get(&master)
                 .map_or(0.0, |o| o.health.current - before);
             if gain > 0.0 {
-                #[cfg(test)] { self.battle_drone_residual_repairs += 1; }
-                #[cfg(test)] { self.battle_drone_residual_repair_amount += gain; }
+                #[cfg(test)] { self.battle_drone_repairs += 1; }
+                #[cfg(test)] { self.battle_drone_repair_amount += gain; }
             }
         }
         Ok(())
@@ -523,9 +523,9 @@ impl GameLogic {
                     + self.slave_random_real(data.repair_min_altitude, data.repair_max_altitude);
                 state.guard_offset = goal;
                 if let Some(object) = self.objects.get_mut(&id) {
-                    crate::game_logic::host_upgrade_module_residuals::apply_locomotor_set_kind_for_surfaces_in(
+                    crate::game_logic::host_upgrade_module::apply_locomotor_set_kind_for_surfaces_in(
                         object,
-                        crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Panic,
+                        crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Panic,
                         0,
                         self.locomotor_definitions.receiving(),
                     );

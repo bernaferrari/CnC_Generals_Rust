@@ -1063,6 +1063,6 @@ pub fn drop_delay_frames_from_ms(ms: u32) -> u32 {
 }
 
 /// Residual approach band: DeliveryDistance + PreOpenDistance (C++ allowedDistance).
-pub fn residual_allowed_delivery_distance(kind: HostDeliverPayloadKind) -> f32 {
+pub fn allowed_delivery_distance(kind: HostDeliverPayloadKind) -> f32 {
     kind.delivery_distance() + kind.pre_open_distance()
 }

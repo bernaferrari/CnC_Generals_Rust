@@ -22,7 +22,7 @@
 
 #[cfg(test)]
 use super::ObjectId;
-use crate::game_logic::host_toxin_tractor::{AnthraxResidualTier, is_chem_general_template};
+use crate::game_logic::host_toxin_tractor::{AnthraxFieldTier, is_chem_general_template};
 use glam::Vec3;
 #[cfg(test)]
 use serde::{Deserialize, Serialize};
@@ -150,10 +150,10 @@ pub fn scud_toxin_warhead_for_slot(template_name: &str, fired_slot: u8) -> bool 
 }
 
 /// MediumPoisonField damage-per-tick residual for SCUD anthrax tier.
-pub fn scud_poison_damage_per_tick(anthrax: AnthraxResidualTier) -> f32 {
+pub fn scud_poison_damage_per_tick(anthrax: AnthraxFieldTier) -> f32 {
     match anthrax {
-        AnthraxResidualTier::None => SCUD_POISON_DAMAGE_PER_TICK,
-        AnthraxResidualTier::Beta | AnthraxResidualTier::Gamma => {
+        AnthraxFieldTier::None => SCUD_POISON_DAMAGE_PER_TICK,
+        AnthraxFieldTier::Beta | AnthraxFieldTier::Gamma => {
             SCUD_POISON_DAMAGE_PER_TICK_UPGRADED
         }
     }
@@ -224,7 +224,7 @@ pub struct HostScudPoisonZone {
     pub expires_frame: u32,
     pub next_tick_frame: u32,
     /// Anthrax residual tier for this field (Beta/Gamma use upgraded DoT).
-    pub anthrax_tier: AnthraxResidualTier,
+    pub anthrax_tier: AnthraxFieldTier,
     pub total_damage_applied: f32,
     pub damage_applications: u32,
     pub objects_destroyed: u32,
@@ -318,7 +318,7 @@ impl HostScudPoisonRegistry {
         source_team: super::Team,
         impact_pos: Vec3,
         activate_frame: u32,
-        anthrax: AnthraxResidualTier,
+        anthrax: AnthraxFieldTier,
     ) -> u32 {
         let id = self.alloc_id();
         let zone = HostScudPoisonZone {
@@ -512,8 +512,8 @@ mod tests {
             0
         ));
         assert!(!scud_toxin_warhead_for_slot("GLAVehicleScudLauncher", 0));
-        assert!((scud_poison_damage_per_tick(AnthraxResidualTier::None) - 2.0).abs() < 0.01);
-        assert!((scud_poison_damage_per_tick(AnthraxResidualTier::Gamma) - 2.5).abs() < 0.01);
+        assert!((scud_poison_damage_per_tick(AnthraxFieldTier::None) - 2.0).abs() < 0.01);
+        assert!((scud_poison_damage_per_tick(AnthraxFieldTier::Gamma) - 2.5).abs() < 0.01);
         assert!(scud_prefer_secondary_vs_infantry(true, true));
         assert!(!scud_prefer_secondary_vs_infantry(true, false));
     }
@@ -526,7 +526,7 @@ mod tests {
             Team::GLA,
             Vec3::new(0.0, 0.0, 0.0),
             0,
-            AnthraxResidualTier::None,
+            AnthraxFieldTier::None,
         );
         assert_eq!(id, 0);
         assert_eq!(reg.zones_spawned, 1);
@@ -536,7 +536,7 @@ mod tests {
             Team::GLA,
             Vec3::new(5.0, 0.0, 0.0),
             0,
-            AnthraxResidualTier::Gamma,
+            AnthraxFieldTier::Gamma,
         );
         assert_eq!(gamma, 1);
         assert!((reg.active_zones()[1].damage_per_tick - 2.5).abs() < 0.01);

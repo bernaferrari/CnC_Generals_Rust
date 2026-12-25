@@ -34,7 +34,7 @@ pub use ini_parser::*;
 pub use local_file_system::LocalFileSystem;
 pub use manager::*;
 pub use mesh_asset_resolve::{
-    MeshResolveHonesty, MeshResolveResult, PLACEHOLDER_MODEL_KEY, create_placeholder_mesh_model,
+    MeshResolveReport, MeshResolveResult, PLACEHOLDER_MODEL_KEY, create_placeholder_mesh_model,
     drawable_w3d_model_key, model_key_from_presentation, model_key_from_template,
     remap_model_key_alias, resolve_mesh_for_model_key,
 };

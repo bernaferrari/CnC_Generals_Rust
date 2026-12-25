@@ -94,7 +94,7 @@ pub struct GoldenCampaignResult {
     pub named_units_visible: bool,
     /// Wave 75 mesh asset residual honesty (common unit keys / scale / W3D search).
     /// Host-testable; does **not** claim campaign GPU mesh draw.
-    pub mesh_asset_residual_ok: bool,
+    pub mesh_asset_ok: bool,
     /// Wave 75 presentation mesh-scale residual honesty (defaults + CINE peels).
     pub mesh_scale_presentation_ok: bool,
     /// GameClient CampaignManager INI playthrough (USA/GLA/China + all Challenge generals).
@@ -491,10 +491,10 @@ pub fn run_golden_campaign_ex(
     let objective_count = logic.mission_objectives().len();
     let objectives_loaded = objective_count > 0;
     // Wave 75 residual honesty (mesh keys / scale) — does not gate campaign_playable_claim.
-    let mesh_asset_residual_ok =
+    let mesh_asset_ok =
         crate::assets::mesh_asset_resolve::honesty_mesh_asset_residual_ok();
     let mesh_scale_presentation_ok =
-        crate::assets::mesh_asset_resolve::honesty_mesh_scale_residual_ok();
+        crate::assets::mesh_asset_resolve::mesh_scale_ok();
 
     #[cfg(feature = "game_client")]
     let playthrough = logic.with_own_services(|| -> generals_sim::GameLogicResult<_> {
@@ -620,7 +620,7 @@ pub fn run_golden_campaign_ex(
         campaign_playable_claim,
         campaign_sit_through_ok,
         named_units_visible,
-        mesh_asset_residual_ok,
+        mesh_asset_ok,
         mesh_scale_presentation_ok,
         client_campaign_playthrough_ok,
         usa_mission_count,
@@ -660,7 +660,7 @@ pub fn format_campaign_report(r: &GoldenCampaignResult) -> String {
         r.campaign_playable_claim,
         r.campaign_sit_through_ok,
         r.named_units_visible,
-        r.mesh_asset_residual_ok,
+        r.mesh_asset_ok,
         r.mesh_scale_presentation_ok,
         r.client_campaign_playthrough_ok,
         r.usa_mission_count,
@@ -722,7 +722,7 @@ mod tests {
         assert!(!result.mission_id.is_empty());
         // Wave 75 mesh residual honesty (does not gate campaign_playable_claim).
         assert!(
-            result.mesh_asset_residual_ok,
+            result.mesh_asset_ok,
             "mesh asset residual: {}",
             format_campaign_report(&result)
         );

@@ -615,7 +615,7 @@ fn supply_lines_upgrade_queue_complete_tags_supply_center() {
 }
 
 #[test]
-fn black_market_residual_cash_increases_over_frames() {
+fn black_market_cash_increases_over_frames() {
     use crate::game_logic::host_black_market::{
         BLACK_MARKET_DEPOSIT_AMOUNT, BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES,
     };
@@ -660,8 +660,8 @@ fn black_market_residual_cash_increases_over_frames() {
         }
         let cash_after = game_logic.get_player(0).unwrap().resources.supplies;
         let gained = cash_after.saturating_sub(cash_before);
-        let residual_cash = game_logic.black_market_residual_cash_total();
-        let residual_deposits = game_logic.black_market_residual_deposits();
+        let residual_cash = game_logic.black_market_cash_total();
+        let residual_deposits = game_logic.black_market_deposits();
         (gained, residual_cash, residual_deposits)
     }
 
@@ -700,7 +700,7 @@ fn black_market_residual_cash_increases_over_frames() {
 }
 
 #[test]
-fn black_market_residual_skips_under_construction() {
+fn black_market_skips_under_construction() {
     use crate::game_logic::host_black_market::BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES;
 
     let mut game_logic = GameLogic::new();
@@ -733,15 +733,15 @@ fn black_market_residual_skips_under_construction() {
     }
 
     assert_eq!(
-        game_logic.black_market_residual_cash_total(),
+        game_logic.black_market_cash_total(),
         0,
         "under-construction market must not residual-deposit"
     );
-    assert_eq!(game_logic.black_market_residual_deposits(), 0);
+    assert_eq!(game_logic.black_market_deposits(), 0);
 }
 
 #[test]
-fn black_market_residual_skips_fake_market() {
+fn black_market_skips_fake_market() {
     use crate::game_logic::host_black_market::BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES;
 
     let mut game_logic = GameLogic::new();
@@ -767,11 +767,11 @@ fn black_market_residual_skips_fake_market() {
     }
 
     assert_eq!(
-        game_logic.black_market_residual_cash_total(),
+        game_logic.black_market_cash_total(),
         0,
         "Fake market ActualMoney=No must not residual-deposit cash"
     );
-    assert_eq!(game_logic.black_market_residual_deposits(), 0);
+    assert_eq!(game_logic.black_market_deposits(), 0);
 }
 
 #[test]
@@ -818,11 +818,11 @@ fn authored_auto_deposit_module_controls_market_and_derrick_income() {
     world.update_black_market_deposits();
     world.update_oil_derrick_deposits();
     assert_eq!(
-        world.black_market_residual_cash_total(),
+        world.black_market_cash_total(),
         74,
         "both markets use DepositAmount 30 + authored boost 7; ActualMoney=Yes overrides the fake-name heuristic"
     );
-    assert_eq!(world.oil_derrick_residual_cash_total(), 59);
+    assert_eq!(world.oil_derrick_cash_total(), 59);
     assert_eq!(world.get_player(0).unwrap().resources.supplies, 256);
 
     // ScriptActions::doSetDrawIconUIMode suppresses new labels, without
@@ -1788,7 +1788,7 @@ fn worker_gather_arms_mine_clearing_detail() {
 }
 
 #[test]
-fn garrison_residual_enter_sets_garrisoned_state_and_capacity() {
+fn garrison_enter_sets_garrisoned_state_and_capacity() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -1854,11 +1854,11 @@ fn garrison_residual_enter_sets_garrisoned_state_and_capacity() {
     );
     assert_eq!(infantry.contained_by, Some(bunker_id));
     assert!(!infantry.can_move(), "garrisoned units cannot move freely");
-    assert_eq!(game_logic.garrison_residual_enters(), 1);
+    assert_eq!(game_logic.garrison_enters(), 1);
 }
 
 #[test]
-fn garrison_residual_exit_frees_unit_and_capacity() {
+fn garrison_exit_frees_unit_and_capacity() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -1891,7 +1891,7 @@ fn garrison_residual_exit_frees_unit_and_capacity() {
         game_logic.host_object(infantry_id).unwrap().ai_state(),
         AIState::Garrisoned
     );
-    assert_eq!(game_logic.garrison_residual_enters(), 1);
+    assert_eq!(game_logic.garrison_enters(), 1);
 
     // Evacuate from selected bunker (structure inventory residual).
     game_logic.queue_command(GameCommand {
@@ -1923,11 +1923,11 @@ fn garrison_residual_exit_frees_unit_and_capacity() {
     assert!(infantry.contained_by.is_none());
     assert!(infantry.target.is_none());
     assert!(infantry.can_move(), "exited unit must be free to move");
-    assert_eq!(game_logic.garrison_residual_exits(), 1);
+    assert_eq!(game_logic.garrison_exits(), 1);
 }
 
 #[test]
-fn garrison_residual_capacity_full_rejects_enter() {
+fn garrison_capacity_full_rejects_enter() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -2000,7 +2000,7 @@ fn garrison_residual_capacity_full_rejects_enter() {
 }
 
 #[test]
-fn garrison_residual_rejects_vehicle_enter_structure() {
+fn garrison_rejects_vehicle_enter_structure() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -2308,7 +2308,7 @@ fn garrisonable_until_destroyed_still_allows_occupy_when_really_damaged() {
 }
 
 #[test]
-fn garrison_residual_fire_from_garrison_damages_nearby_enemy() {
+fn garrison_fire_from_garrison_damages_nearby_enemy() {
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
     ensure_test_tank_template(&mut game_logic);
@@ -2379,7 +2379,7 @@ fn garrison_residual_fire_from_garrison_damages_nearby_enemy() {
         "garrison residual fire must damage nearby enemy (before={enemy_hp_before}, after={enemy_hp_after})"
     );
     assert!(
-        game_logic.garrison_residual_fires() > 0,
+        game_logic.garrison_fires() > 0,
         "fire-from-garrison residual counter must advance"
     );
     assert_eq!(
@@ -2394,7 +2394,7 @@ fn garrison_residual_fire_from_garrison_damages_nearby_enemy() {
 }
 
 #[test]
-fn garrison_residual_barracks_not_garrisonable() {
+fn garrison_barracks_not_garrisonable() {
     let mut game_logic = GameLogic::new();
     ensure_test_barracks_template(&mut game_logic);
     let barracks_id = game_logic
@@ -2409,7 +2409,7 @@ fn garrison_residual_barracks_not_garrisonable() {
 }
 
 #[test]
-fn transport_residual_enter_sets_docked_state_and_capacity() {
+fn transport_enter_sets_docked_state_and_capacity() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -2480,16 +2480,16 @@ fn transport_residual_enter_sets_docked_state_and_capacity() {
     );
     assert_eq!(infantry.contained_by, Some(transport_id));
     assert!(!infantry.can_move(), "loaded units cannot move freely");
-    assert_eq!(game_logic.transport_residual_loads(), 1);
+    assert_eq!(game_logic.transport_loads(), 1);
     assert_eq!(
-        game_logic.garrison_residual_enters(),
+        game_logic.garrison_enters(),
         0,
         "vehicle load must not count as structure garrison"
     );
 }
 
 #[test]
-fn transport_residual_load_two_unload_both_free() {
+fn transport_load_two_unload_both_free() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -2540,7 +2540,7 @@ fn transport_residual_load_two_unload_both_free() {
         "both infantry must be loaded"
     );
     assert_eq!(transport.transport_count(), 2);
-    assert_eq!(game_logic.transport_residual_loads(), 2);
+    assert_eq!(game_logic.transport_loads(), 2);
 
     for unit_id in [unit_a, unit_b] {
         let unit = game_logic.host_object(unit_id).expect("loaded unit");
@@ -2589,16 +2589,16 @@ fn transport_residual_load_two_unload_both_free() {
         assert!(unit.can_move(), "unloaded unit must be free to move");
     }
 
-    assert_eq!(game_logic.transport_residual_unloads(), 2);
+    assert_eq!(game_logic.transport_unloads(), 2);
     assert_eq!(
-        game_logic.garrison_residual_exits(),
+        game_logic.garrison_exits(),
         0,
         "transport unload must not count as garrison exit"
     );
 }
 
 #[test]
-fn transport_residual_exit_command_unloads_all() {
+fn transport_exit_command_unloads_all() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -2669,11 +2669,11 @@ fn transport_residual_exit_command_unloads_all() {
     );
     assert!(game_logic.host_object(unit_a).unwrap().can_move());
     assert!(game_logic.host_object(unit_b).unwrap().can_move());
-    assert_eq!(game_logic.transport_residual_unloads(), 2);
+    assert_eq!(game_logic.transport_unloads(), 2);
 }
 
 #[test]
-fn transport_residual_capacity_full_rejects_enter() {
+fn transport_capacity_full_rejects_enter() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -2748,7 +2748,7 @@ fn transport_residual_capacity_full_rejects_enter() {
 }
 
 #[test]
-fn overlord_bunker_residual_without_bunker_rejects_enter() {
+fn overlord_bunker_without_bunker_rejects_enter() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -2791,11 +2791,11 @@ fn overlord_bunker_residual_without_bunker_rejects_enter() {
         "enter must be rejected without bunker residual"
     );
     assert_ne!(infantry.target, Some(overlord_id));
-    assert_eq!(game_logic.overlord_bunker_residual_enters(), 0);
+    assert_eq!(game_logic.overlord_bunker_enters(), 0);
 }
 
 #[test]
-fn overlord_bunker_residual_enter_sets_docked_state_and_capacity() {
+fn overlord_bunker_enter_sets_docked_state_and_capacity() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -2870,14 +2870,14 @@ fn overlord_bunker_residual_enter_sets_docked_state_and_capacity() {
     );
     assert_eq!(infantry.contained_by, Some(payload_id));
     assert!(!infantry.can_move(), "loaded units cannot move freely");
-    assert_eq!(game_logic.overlord_bunker_residual_enters(), 1);
+    assert_eq!(game_logic.overlord_bunker_enters(), 1);
     assert_eq!(
-        game_logic.transport_residual_loads(),
+        game_logic.transport_loads(),
         0,
         "Overlord bunker enter must not count as generic transport load"
     );
     assert_eq!(
-        game_logic.garrison_residual_enters(),
+        game_logic.garrison_enters(),
         0,
         "Overlord bunker enter must not count as structure garrison"
     );
@@ -2962,7 +2962,7 @@ fn overlord_bunker_payload_sink_does_not_transfer_ordinary_infantry_experience()
 }
 
 #[test]
-fn overlord_bunker_residual_load_two_unload_both_free() {
+fn overlord_bunker_load_two_unload_both_free() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -3032,7 +3032,7 @@ fn overlord_bunker_residual_load_two_unload_both_free() {
             .transport_count(),
         2
     );
-    assert_eq!(game_logic.overlord_bunker_residual_enters(), 2);
+    assert_eq!(game_logic.overlord_bunker_enters(), 2);
 
     for unit_id in [unit_a, unit_b] {
         let unit = game_logic.host_object(unit_id).expect("loaded unit");
@@ -3083,21 +3083,21 @@ fn overlord_bunker_residual_load_two_unload_both_free() {
         assert!(unit.can_move(), "unloaded unit must be free to move");
     }
 
-    assert_eq!(game_logic.overlord_bunker_residual_exits(), 2);
+    assert_eq!(game_logic.overlord_bunker_exits(), 2);
     assert_eq!(
-        game_logic.transport_residual_unloads(),
+        game_logic.transport_unloads(),
         0,
         "Overlord bunker unload must not count as generic transport unload"
     );
     assert_eq!(
-        game_logic.garrison_residual_exits(),
+        game_logic.garrison_exits(),
         0,
         "Overlord bunker unload must not count as garrison exit"
     );
 }
 
 #[test]
-fn overlord_bunker_residual_capacity_full_rejects_enter() {
+fn overlord_bunker_capacity_full_rejects_enter() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -3166,7 +3166,7 @@ fn overlord_bunker_residual_capacity_full_rejects_enter() {
 }
 
 #[test]
-fn overlord_bunker_residual_rejects_vehicle_enter() {
+fn overlord_bunker_rejects_vehicle_enter() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -3199,7 +3199,7 @@ fn overlord_bunker_residual_rejects_vehicle_enter() {
         AIState::Entering,
         "vehicles must not enter Overlord BattleBunker residual"
     );
-    assert_eq!(game_logic.overlord_bunker_residual_enters(), 0);
+    assert_eq!(game_logic.overlord_bunker_enters(), 0);
     assert!(
         game_logic
             .host_object(payload_id)

@@ -87,7 +87,7 @@ pub fn host_prefire_type_for_weapon_name(name: &str) -> HostPrefireType {
 
 /// Per-shot leftover `get_delay_between_shots` in host seconds, with RATE_OF_FIRE.
 pub fn host_delay_between_shots_secs_with_rof(name: &str, rof: f32) -> Option<f32> {
-    leftover_delay_between_shots_secs_using(name, rof, true, None)
+    delay_between_shots_secs_using(name, rof, true, None)
 }
 
 pub(crate) fn host_delay_between_shots_secs_with_rof_and_random(
@@ -95,12 +95,12 @@ pub(crate) fn host_delay_between_shots_secs_with_rof_and_random(
     rof: f32,
     random: &game_engine::common::random_value::SessionRandom,
 ) -> Option<f32> {
-    leftover_delay_between_shots_secs_using(name, rof, true, Some(random))
+    delay_between_shots_secs_using(name, rof, true, Some(random))
 }
 
 /// Ready-check leftover yardstick: min==max branch + RATE_OF_FIRE floor, no roll.
 pub fn host_delay_between_shots_secs_nominal_with_rof(name: &str, rof: f32) -> Option<f32> {
-    leftover_delay_between_shots_secs(name, rof, false)
+    delay_between_shots_secs(name, rof, false)
 }
 
 /// Draw only after a shot has been accepted by the receiving weapon.
@@ -131,11 +131,11 @@ pub fn delay_between_shots_frames(min_frames: i32, max_frames: i32) -> i32 {
     )
 }
 
-fn leftover_delay_between_shots_secs(name: &str, rof: f32, roll: bool) -> Option<f32> {
-    leftover_delay_between_shots_secs_using(name, rof, roll, None)
+fn delay_between_shots_secs(name: &str, rof: f32, roll: bool) -> Option<f32> {
+    delay_between_shots_secs_using(name, rof, roll, None)
 }
 
-fn leftover_delay_between_shots_secs_using(
+fn delay_between_shots_secs_using(
     name: &str,
     rof: f32,
     roll: bool,

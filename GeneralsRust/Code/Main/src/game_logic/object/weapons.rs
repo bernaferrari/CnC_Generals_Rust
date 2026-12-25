@@ -964,15 +964,15 @@ impl Object {
         current_time: f32,
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
     ) -> Option<u8> {
-        let primary_valid = self.leftover_choose_best_slot_valid(0, target);
-        let secondary_valid = self.leftover_choose_best_slot_valid(1, target);
-        let primary_ok = self.leftover_choose_best_slot_ready_with_optional_solo_set(
+        let primary_valid = self.choose_best_slot_valid(0, target);
+        let secondary_valid = self.choose_best_slot_valid(1, target);
+        let primary_ok = self.choose_best_slot_ready_with_optional_solo_set(
             0,
             target,
             current_time,
             solo_set,
         );
-        let secondary_ok = self.leftover_choose_best_slot_ready_with_optional_solo_set(
+        let secondary_ok = self.choose_best_slot_ready_with_optional_solo_set(
             1,
             target,
             current_time,
@@ -996,7 +996,7 @@ impl Object {
                     },
                 ) && self.can_target_with_slot_and_solo_set(target, w, Some(2), solo_set)
                     && self.is_slot_within_target_pitch(2, target)
-                    && !self.leftover_choose_best_eliminates_zero_damage(2, target)
+                    && !self.choose_best_eliminates_zero_damage(2, target)
             });
             if tertiary_ok {
                 return Some(2);
@@ -1006,7 +1006,7 @@ impl Object {
 
         if !primary_ok && !secondary_ok {
             if primary_valid || secondary_valid {
-                return self.leftover_choose_best_backup_slot(
+                return self.choose_best_backup_slot(
                     target,
                     primary_valid,
                     secondary_valid,
@@ -1041,7 +1041,7 @@ impl Object {
                     },
                 ) && self.can_target_with_slot_and_solo_set(target, w, Some(1), solo_set)
                     && self.is_slot_within_target_pitch(1, target)
-                    && !self.leftover_choose_best_eliminates_zero_damage(1, target)
+                    && !self.choose_best_eliminates_zero_damage(1, target)
             });
             if secondary_explicit {
                 return Some(1);
@@ -1183,7 +1183,7 @@ impl Object {
 
     /// Leftover chooseBest fitness: AutoChoose + OUT_OF_AMMO+!autoReload
     /// + anti-mask + pitch + zero-damage.
-    fn leftover_choose_best_slot_valid(&self, slot: u8, target: &Object) -> bool {
+    fn choose_best_slot_valid(&self, slot: u8, target: &Object) -> bool {
         if !self.thing.template.slot_allows_auto_choose(slot) {
             return false;
         }
@@ -1211,17 +1211,17 @@ impl Object {
         if !self.is_slot_within_target_pitch(slot, target) {
             return false;
         }
-        !self.leftover_choose_best_eliminates_zero_damage(slot, target)
+        !self.choose_best_eliminates_zero_damage(slot, target)
     }
 
-    fn leftover_choose_best_slot_ready_with_optional_solo_set(
+    fn choose_best_slot_ready_with_optional_solo_set(
         &self,
         slot: u8,
         target: &Object,
         current_time: f32,
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
     ) -> bool {
-        if !self.leftover_choose_best_slot_valid(slot, target) {
+        if !self.choose_best_slot_valid(slot, target) {
             return false;
         }
         let Some(weapon) = self.weapon_slot(slot) else {
@@ -1242,21 +1242,21 @@ impl Object {
         status_ready && !turret_aiming
     }
 
-    fn leftover_choose_best_eliminates_zero_damage(&self, slot: u8, target: &Object) -> bool {
+    fn choose_best_eliminates_zero_damage(&self, slot: u8, target: &Object) -> bool {
         let damage = self.estimated_slot_damage_vs(slot, target);
         let damage_type = self
-            .leftover_slot_damage_type(slot)
+            .slot_damage_type(slot)
             .unwrap_or(generals_sim::damage::DamageType::Explosion);
         !weapon_damage_is_eligible(damage, damage_type)
     }
 
-    fn leftover_slot_damage_type(&self, slot: u8) -> Option<generals_sim::damage::DamageType> {
+    fn slot_damage_type(&self, slot: u8) -> Option<generals_sim::damage::DamageType> {
         self.borrow_selected_native_weapon_rule(slot).map(|rule| rule.damage_type)
     }
 
     /// Leftover PreferMostDamage backup: preferred first, then highest estimate.
     /// Primary wins ties (`damage >= best` while walking slots backwards).
-    fn leftover_choose_best_backup_slot(
+    fn choose_best_backup_slot(
         &self,
         target: &Object,
         primary_valid: bool,
@@ -1285,7 +1285,7 @@ impl Object {
     }
 
     /// Leftover chooseBest no-victim: lock keeps slot, else PRIMARY.
-    pub fn leftover_choose_best_ground_slot(&self) -> u8 {
+    pub fn choose_best_ground_slot(&self) -> u8 {
         if self.weapon_lock_type != WeaponLockType::NotLocked {
             self.weapon_lock_slot
         } else {
@@ -1419,7 +1419,7 @@ impl Object {
         if !self.is_slot_within_target_pitch(slot, target) {
             return false;
         }
-        if self.leftover_choose_best_eliminates_zero_damage(slot, target) {
+        if self.choose_best_eliminates_zero_damage(slot, target) {
             return false;
         }
         !(weapon.clip_size > 0 && weapon.ammo == Some(0) && !weapon.reloading_clip)

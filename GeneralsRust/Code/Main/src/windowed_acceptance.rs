@@ -633,7 +633,7 @@ mod tests {
     }
 
     #[test]
-    fn nav_step_ignores_host_skirmish_wnd_residual() {
+    fn nav_step_ignores_host_skirmish_wnd() {
         let mut r = passing_smoke();
         r.main_menu_skirmish_wnd_ok = false;
         let report = evaluate_windowed_acceptance_with_assets(&r, true);

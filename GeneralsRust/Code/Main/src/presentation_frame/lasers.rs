@@ -149,7 +149,7 @@ pub enum PresentationLaserKind {
 impl PresentationLaserBeam {
     /// Build from Weapon.ini LaserName residual beam.
     pub fn from_weapon_laser(
-        laser: &crate::game_logic::host_weapon_laser::ResidualWeaponLaser,
+        laser: &crate::game_logic::host_weapon_laser::WeaponLaserBeam,
         beam_index: u32,
         ground_height: f32,
         ground_height_from_terrain: bool,

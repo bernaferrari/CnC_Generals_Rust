@@ -99,7 +99,7 @@ mod tests {
     }
 
     #[test]
-    fn residual_roundtrip_is_lossless_for_owned_groups() {
+    fn roundtrip_is_lossless_for_owned_groups() {
         let mut src = test_object();
         src.slow_death = Some(Box::new(HostSlowDeathData {
             phase: HostSlowDeathPhase::Sinking,

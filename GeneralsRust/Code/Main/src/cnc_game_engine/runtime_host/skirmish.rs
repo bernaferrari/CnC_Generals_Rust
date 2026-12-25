@@ -369,9 +369,9 @@ impl CnCGameEngine {
                     } else if let Some(mut request) = self.take_pending_new_game_start_request() {
                         let map = control_map
                             .clone()
-                            .filter(|m| !Self::map_name_is_shell_residual(m))
+                            .filter(|m| !Self::map_name_is_shell(m))
                             .unwrap_or(request.map);
-                        let map = if Self::map_name_is_shell_residual(&map) {
+                        let map = if Self::map_name_is_shell(&map) {
                             control_map.clone().unwrap_or(map)
                         } else {
                             map
@@ -423,7 +423,7 @@ impl CnCGameEngine {
                         .get("map")
                         .cloned()
                         .filter(|m| !m.trim().is_empty())
-                        .filter(|m| !Self::map_name_is_shell_residual(m))
+                        .filter(|m| !Self::map_name_is_shell(m))
                         .unwrap_or(map);
                     self.start_game_from_ui(HostStartRequest::without_player_template(
                         mode, faction, map, skirmish,
@@ -454,10 +454,10 @@ impl CnCGameEngine {
         let ok = match action.as_str() {
             "resolve" => {
                 crate::gameplay_layout::resolve_skirmish_options_wnd_path().is_some()
-                    || crate::gameplay_layout::skirmish_options_wnd_honesty().assets_unavailable
+                    || crate::gameplay_layout::skirmish_options_wnd_report().assets_unavailable
             }
             "validate" | "prepare" => {
-                crate::gameplay_layout::simulate_skirmish_options_wnd_prepare_honesty()
+                crate::gameplay_layout::simulate_skirmish_options_wnd_prepare_report()
             }
             "start" | "button_start" => false,
             _ => self.host_unknown_action_fail_closed(false),

@@ -590,7 +590,7 @@ impl GameLogic {
                             object.apply_chemical_suit_decal();
                         }
                         if let Some(upgrade) = pending_upgrade {
-                            self.upgrade_module_residuals.record_armor_set(upgrade);
+                            self.upgrade_module_log.record_armor_set(upgrade);
                         }
                     }
                     Ok(())
@@ -672,7 +672,7 @@ impl GameLogic {
                                 data.percentage(),
                             );
                             if let Some(upgrade) = pending_upgrade {
-                                self.upgrade_module_residuals.record_cost(upgrade);
+                                self.upgrade_module_log.record_cost(upgrade);
                             }
                         }
                     }
@@ -777,7 +777,7 @@ impl GameLogic {
                                 object.set_weapon_condition_at_frame(3, true, self.frame);
                             }
                             if let Some(upgrade) = pending_upgrade {
-                                self.upgrade_module_residuals.record_weapon_set(upgrade);
+                                self.upgrade_module_log.record_weapon_set(upgrade);
                             }
                         }
                         AuthoredWeaponUpgradeKind::Bonus => {
@@ -792,7 +792,7 @@ impl GameLogic {
                                 self.notify_owned_weapon_bonus_change(object_id);
                             }
                             if let Some(upgrade) = pending_upgrade {
-                                self.upgrade_module_residuals.record_weapon_bonus(upgrade);
+                                self.upgrade_module_log.record_weapon_bonus(upgrade);
                             }
                         }
                     }

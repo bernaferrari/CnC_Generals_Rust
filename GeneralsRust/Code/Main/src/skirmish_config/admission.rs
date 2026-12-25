@@ -342,7 +342,7 @@ pub(super) fn admit_resolved_slots(
             .color
             .map(|color| color.night_rgb)
             .unwrap_or_else(|| {
-                crate::game_logic::host_gamedata_lobby_residual::multiplayer_night_rgb_for_day(
+                crate::game_logic::host_gamedata_lobby::multiplayer_night_rgb_for_day(
                     slot.color_rgb,
                 )
             });

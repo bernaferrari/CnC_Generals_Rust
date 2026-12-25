@@ -295,7 +295,7 @@ fn rpg_trooper_create_primary_comes_from_authored_weapon_set() {
 /// not a template-name gate; a FireBase-named unit with a foreign authored weapon
 /// takes the generic path.
 #[test]
-fn fire_base_object_hit_residual_keys_on_authored_weapon_not_template_name() {
+fn fire_base_object_hit_keys_on_authored_weapon_not_template_name() {
     use crate::fixture_content::{admit_fixture_content, FixtureObject, FixtureWeapon};
 
     let mut game_logic = GameLogic::new();
@@ -525,7 +525,7 @@ fn crusader_paladin_create_primary_comes_from_authored_weapon_set() {
 /// template authoring a non-Tomahawk PRIMARY must not route through the
 /// Tomahawk residual missile path on object hit.
 #[test]
-fn tomahawk_named_non_tomahawk_weapon_skips_tomahawk_object_hit_residual() {
+fn tomahawk_named_non_tomahawk_weapon_skips_tomahawk_object_hit() {
     use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
 
     ensure_host_weapon_store();
@@ -837,7 +837,7 @@ fn colonel_burton_create_primary_comes_from_authored_weapon_set() {
 /// template authoring a non-howitzer PRIMARY must not route through the
 /// Fire Base howitzer residual on object hit.
 #[test]
-fn fire_base_named_non_howitzer_weapon_skips_fire_base_object_hit_residual() {
+fn fire_base_named_non_howitzer_weapon_skips_fire_base_object_hit() {
     use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
 
     ensure_host_weapon_store();
@@ -926,7 +926,7 @@ fn fire_base_named_structure_non_howitzer_weapon_skips_base_defense_howitzer() {
     }
     for f in 50..60 {
         game_logic.set_current_frame(f);
-        game_logic.try_base_defense_residual_fire(fb_id);
+        game_logic.try_base_defense_fire(fb_id);
     }
     assert_eq!(
         game_logic.objects[&bystander].health.current,
@@ -1077,7 +1077,7 @@ fn minigunner_create_primary_comes_from_authored_weapon_set() {
 /// template authoring a non-OverlordTankGun PRIMARY must not route through
 /// the Overlord main-gun residual (OverlordTankShell) on object hit.
 #[test]
-fn overlord_named_non_overlord_gun_skips_overlord_object_hit_residual() {
+fn overlord_named_non_overlord_gun_skips_overlord_object_hit() {
     use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
 
     ensure_host_weapon_store();

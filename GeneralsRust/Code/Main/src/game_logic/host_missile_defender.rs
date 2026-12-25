@@ -219,7 +219,7 @@ pub fn missile_defender_splash_damage_at(
 
 /// Whether residual fire should apply Missile Defender residual path.
 #[cfg(test)]
-pub fn should_apply_missile_defender_residual(is_missile_defender: bool) -> bool {
+pub fn should_apply_missile_defender(is_missile_defender: bool) -> bool {
     is_missile_defender
 }
 
@@ -366,8 +366,8 @@ mod tests {
         assert!(!laser_guided_in_start_range(200.1));
         assert!(is_laser_guided_slot(1));
         assert!(!is_laser_guided_slot(0));
-        assert!(should_apply_missile_defender_residual(true));
-        assert!(!should_apply_missile_defender_residual(false));
+        assert!(should_apply_missile_defender(true));
+        assert!(!should_apply_missile_defender(false));
     }
 
     #[test]

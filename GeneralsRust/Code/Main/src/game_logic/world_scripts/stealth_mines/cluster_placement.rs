@@ -307,7 +307,7 @@ mod tests {
         bomb.movement.velocity = Vec3::ZERO;
         bomb.set_orientation_with_partition_owner(0.75, partition);
         expected_transform = glam::Mat3::from_mat4(
-            crate::game_logic::host_fx_list_dispatch::host_to_leftover_mat4(
+            crate::game_logic::host_fx_list_dispatch::host_to_native_mat4(
                 bomb.get_transform_matrix(),
             ),
         );

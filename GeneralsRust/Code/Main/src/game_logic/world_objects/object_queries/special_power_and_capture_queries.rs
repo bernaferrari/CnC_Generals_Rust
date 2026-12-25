@@ -41,7 +41,7 @@ impl GameLogic {
             .and_then(|module| module.required_science.as_deref())
             .or_else(|| {
                 (parsed_module.is_none()).then(|| {
-                    crate::game_logic::host_special_power_enum_residual::special_power_required_science(
+                    crate::game_logic::host_special_power_enum::special_power_required_science(
                         power,
                     )
                 })
@@ -60,7 +60,7 @@ impl GameLogic {
         let shared_n_sync = parsed_module
             .map(|module| module.shared_n_sync)
             .unwrap_or_else(|| {
-                crate::game_logic::host_special_power_enum_residual::special_power_uses_shared_synced_timer(
+                crate::game_logic::host_special_power_enum::special_power_uses_shared_synced_timer(
                     power,
                 )
             });
@@ -244,7 +244,7 @@ impl GameLogic {
         has_charge: impl FnOnce() -> bool,
     ) -> (bool, bool) {
         use crate::command_system::SpecialPowerType as CmdPower;
-        use crate::game_logic::host_hero_abilities::{LeftoverSaKind, LeftoverSaPhase};
+        use crate::game_logic::host_hero_abilities::{SpecialAbilityKind, SpecialAbilityPhase};
         use crate::game_logic::{
             CaptureChannelPhase, CapturePowerKind, HackerDisableChannelPhase,
             PendingSpecialAbility,
@@ -291,17 +291,17 @@ impl GameLogic {
 
         // 3. Leftover SpecialAbilityUpdate channel (Black Lotus steal/disable,
         //    Burton timed/remote charges, Missile Defender laser-guided)
-        if let Some(channel) = self.hero_abilities.leftover_channel(object_id) {
+        if let Some(channel) = self.hero_abilities.ability_channel(object_id) {
             let matches_channel = match channel.kind {
-                LeftoverSaKind::StealCash => {
+                SpecialAbilityKind::StealCash => {
                     module.command_power == Some(CmdPower::BlackLotusStealCash)
                         || template_lower.contains("stealcash")
                 }
-                LeftoverSaKind::DisableVehicle => {
+                SpecialAbilityKind::DisableVehicle => {
                     module.command_power == Some(CmdPower::BlackLotusDisableVehicle)
                         || template_lower.contains("disablevehicle")
                 }
-                LeftoverSaKind::PlantTimed => {
+                SpecialAbilityKind::PlantTimed => {
                     matches!(
                         module.command_power,
                         Some(
@@ -311,8 +311,8 @@ impl GameLogic {
                         )
                     ) || template_lower.contains("timedcharge")
                 }
-                LeftoverSaKind::PlantRemote => is_remote_charge,
-                LeftoverSaKind::LaserGuided => {
+                SpecialAbilityKind::PlantRemote => is_remote_charge,
+                SpecialAbilityKind::LaserGuided => {
                     matches!(
                         module.command_power,
                         Some(CmdPower::MissileDefenderLaserGuided | CmdPower::LaserGuidedHowitzer)
@@ -321,9 +321,9 @@ impl GameLogic {
             };
             if matches_channel {
                 let in_use = match channel.phase {
-                    LeftoverSaPhase::Facing => false,
-                    LeftoverSaPhase::Unpacking | LeftoverSaPhase::Preparing => true,
-                    LeftoverSaPhase::Packing => reload_time_frames > 0,
+                    SpecialAbilityPhase::Facing => false,
+                    SpecialAbilityPhase::Unpacking | SpecialAbilityPhase::Preparing => true,
+                    SpecialAbilityPhase::Packing => reload_time_frames > 0,
                 };
                 return (in_use, detonate_without_charges);
             }
@@ -425,7 +425,7 @@ impl GameLogic {
             .as_ref()
             .map(|module| module.reload_time_frames as f32 / 30.0)
             .unwrap_or_else(|| {
-                crate::game_logic::host_special_power_enum_residual::special_power_reload_seconds(
+                crate::game_logic::host_special_power_enum::special_power_reload_seconds(
                     power,
                 )
                 .unwrap_or_else(|| {
@@ -439,7 +439,7 @@ impl GameLogic {
             .as_ref()
             .map(|module| module.shared_n_sync)
             .unwrap_or_else(|| {
-                crate::game_logic::host_special_power_enum_residual::special_power_uses_shared_synced_timer(
+                crate::game_logic::host_special_power_enum::special_power_uses_shared_synced_timer(
                     power,
                 )
             });
@@ -661,7 +661,7 @@ impl GameLogic {
                 }
             }
             for power in player.tick_shared_special_power_timers(dt) {
-                use crate::game_logic::host_special_power_enum_residual::special_power_has_public_timer;
+                use crate::game_logic::host_special_power_enum::special_power_has_public_timer;
                 if !special_power_has_public_timer(&power) {
                     continue;
                 }

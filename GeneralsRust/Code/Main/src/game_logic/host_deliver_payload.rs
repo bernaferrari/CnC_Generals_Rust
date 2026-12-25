@@ -72,11 +72,11 @@ pub use cargo_delivery::{
 };
 pub use cargo_plane_flight::{
     HostCargoPlaneFlight, HostCargoPlaneFlightPhase, b52_max_speed_per_frame,
-    b52_max_turn_rate_rad_per_frame, b52_min_reapproach_dist_residual,
-    b52_min_turn_radius_residual, b52_recover_off_map_frames_residual,
-    calc_min_turn_radius_residual, create_at_edge_spawn_residual,
+    b52_max_turn_rate_rad_per_frame, b52_min_reapproach_dist,
+    b52_min_turn_radius, b52_recover_off_map_frames,
+    calc_min_turn_radius_residual, create_at_edge_spawn,
     find_closest_edge_point_residual, horizontal_distance_xz, is_close_enough_to_target_residual,
-    is_off_map_default_residual, reapproach_point_residual, tick_cargo_plane_approach,
+    is_off_map_default, reapproach_point, tick_cargo_plane_approach,
     tick_cargo_plane_heading,
 };
 pub use crate_parachute::{
@@ -89,7 +89,7 @@ pub use crate_parachute::{
 pub use registry::{
     HostDeliverPayloadDropPlan, HostDeliverPayloadItemPlan, HostDeliverPayloadKind,
     HostDeliverPayloadMission, HostDeliverPayloadPhase, HostDeliverPayloadRegistry,
-    drop_delay_frames_from_ms, residual_allowed_delivery_distance,
+    drop_delay_frames_from_ms, allowed_delivery_distance,
 };
 
 /// Logic frames per second (host fixed step).

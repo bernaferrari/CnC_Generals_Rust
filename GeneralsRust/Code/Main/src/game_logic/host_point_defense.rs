@@ -360,12 +360,12 @@ pub fn is_primary_intercept_target(
     if is_projectile_kind {
         return true;
     }
-    is_missile_name_residual(template_name)
+    is_missile_name(template_name)
 }
 
 /// Name residual for ballistic / small missiles without KindOf::Projectile.
 #[cfg(test)]
-pub fn is_missile_name_residual(template_name: &str) -> bool {
+pub fn is_missile_name(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     // Avoid false positives: MissileDefender infantry, Patriot Battery structure,
     // Stinger Site structure. Projectile names like PatriotMissileProjectile stay true.
@@ -490,16 +490,16 @@ mod tests {
     }
 
     #[test]
-    fn missile_name_residual_matrix() {
-        assert!(is_missile_name_residual("ScudMissile"));
-        assert!(is_missile_name_residual("TomahawkMissile"));
-        assert!(is_missile_name_residual("TestMissile"));
-        assert!(is_missile_name_residual("TestProjectile"));
-        assert!(is_missile_name_residual("PatriotMissileProjectile"));
-        assert!(!is_missile_name_residual("AmericaInfantryMissileDefender"));
-        assert!(!is_missile_name_residual("USA_Patriot"));
-        assert!(!is_missile_name_residual("GLA_StingerSite"));
-        assert!(!is_missile_name_residual("USA_Ranger"));
+    fn missile_name_matrix() {
+        assert!(is_missile_name("ScudMissile"));
+        assert!(is_missile_name("TomahawkMissile"));
+        assert!(is_missile_name("TestMissile"));
+        assert!(is_missile_name("TestProjectile"));
+        assert!(is_missile_name("PatriotMissileProjectile"));
+        assert!(!is_missile_name("AmericaInfantryMissileDefender"));
+        assert!(!is_missile_name("USA_Patriot"));
+        assert!(!is_missile_name("GLA_StingerSite"));
+        assert!(!is_missile_name("USA_Ranger"));
     }
 
     #[test]

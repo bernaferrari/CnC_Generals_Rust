@@ -1849,7 +1849,7 @@ fn btry_archive_round_trip_uses_typed_record_without_legacy_frame() {
     builder
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
-    let restored = receiving.booby_trap_residual();
+    let restored = receiving.booby_trap_registry();
     let plant = restored.plant(structure_id).expect("restored plant");
     assert_eq!(plant.planter_id, planter_id);
     assert_eq!(plant.charge_object_id, Some(charge_id));
@@ -1998,7 +1998,7 @@ fn archive_round_trip_preserves_object_weapon_sets() {
 #[test]
 fn archive_round_trip_preserves_object_ability_and_hijacker_state() {
     use crate::game_logic::host_hero_abilities::{
-        LeftoverSaChannel, LeftoverSaKind, LeftoverSaPhase,
+        SpecialAbilityChannel, SpecialAbilityKind, SpecialAbilityPhase,
     };
     use crate::game_logic::{CaptureChannelPhase, CaptureChannelState};
 
@@ -2085,12 +2085,12 @@ fn archive_round_trip_preserves_object_ability_and_hijacker_state() {
             target_id: barracks_id,
         },
     );
-    source.hero_abilities_mut().set_leftover_channel(
+    source.hero_abilities_mut().set_ability_channel(
         burton_id,
-        LeftoverSaChannel {
+        SpecialAbilityChannel {
             target_id: barracks_id,
-            kind: LeftoverSaKind::PlantTimed,
-            phase: LeftoverSaPhase::Unpacking,
+            kind: SpecialAbilityKind::PlantTimed,
+            phase: SpecialAbilityPhase::Unpacking,
             remaining_seconds: 2.5,
             unstealthed: true,
             special_object_id: Some(charge_id),
@@ -2148,8 +2148,8 @@ fn archive_round_trip_preserves_object_ability_and_hijacker_state() {
     );
     let leftover = burton_ability.plant_channel.expect("leftover plant channel");
     assert_eq!(leftover.target_id, barracks_id);
-    assert_eq!(leftover.kind, LeftoverSaKind::PlantTimed);
-    assert_eq!(leftover.phase, LeftoverSaPhase::Unpacking);
+    assert_eq!(leftover.kind, SpecialAbilityKind::PlantTimed);
+    assert_eq!(leftover.phase, SpecialAbilityPhase::Unpacking);
     assert_eq!(leftover.remaining_seconds.to_bits(), 2.5f32.to_bits());
     assert!(leftover.unstealthed);
     assert_eq!(leftover.special_object_id, Some(charge_id));
@@ -2207,12 +2207,12 @@ fn archive_round_trip_preserves_object_ability_and_hijacker_state() {
     );
     let leftover = receiving
         .hero_abilities()
-        .leftover_channel(burton_id)
+        .ability_channel(burton_id)
         .copied()
         .expect("restored leftover channel");
     assert_eq!(leftover.target_id, barracks_id);
-    assert_eq!(leftover.kind, LeftoverSaKind::PlantTimed);
-    assert_eq!(leftover.phase, LeftoverSaPhase::Unpacking);
+    assert_eq!(leftover.kind, SpecialAbilityKind::PlantTimed);
+    assert_eq!(leftover.phase, SpecialAbilityPhase::Unpacking);
     assert_eq!(leftover.remaining_seconds.to_bits(), 2.5f32.to_bits());
     assert!(leftover.unstealthed);
     assert_eq!(leftover.special_object_id, Some(charge_id));
@@ -2251,7 +2251,7 @@ fn archive_round_trip_preserves_object_ability_and_hijacker_state() {
 #[test]
 fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
     use crate::game_logic::host_leaflet_drop::HostLeafletDropKind;
-    use crate::game_logic::host_paradrop::{HostParadropKind, PARADROP_RESIDUAL_TEMPLATE};
+    use crate::game_logic::host_paradrop::{HostParadropKind, PARADROP_TEMPLATE};
     use generals_sim::sneak_attack::{
         GLA_SNEAK_TUNNEL_TEMPLATE, HostSneakAttackKind, PendingSneakShockwave,
     };
@@ -2263,7 +2263,7 @@ fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
         Team::USA,
         Vec3::new(-0.0, f32::MIN_POSITIVE, 1.0e-42f32),
         10,
-        PARADROP_RESIDUAL_TEMPLATE,
+        PARADROP_TEMPLATE,
     );
     source.host_paradrops.transports_spawned = 1;
     let leaflet_id = source.host_leaflet_drops.queue(

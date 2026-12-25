@@ -200,7 +200,7 @@ pub fn red_guard_bayonet_weapon() -> Weapon {
 ///
 /// Residual: target is living infantry, horizontal distance ≤ BAYONET_RANGE.
 #[cfg(test)]
-pub fn should_apply_bayonet_residual(
+pub fn should_apply_bayonet(
     is_red_guard: bool,
     target_is_infantry: bool,
     target_alive: bool,
@@ -275,13 +275,13 @@ mod tests {
     }
 
     #[test]
-    fn bayonet_residual_filters() {
-        assert!(should_apply_bayonet_residual(true, true, true, 1.5));
-        assert!(should_apply_bayonet_residual(true, true, true, 2.0));
-        assert!(!should_apply_bayonet_residual(true, true, true, 2.1));
-        assert!(!should_apply_bayonet_residual(true, false, true, 1.0));
-        assert!(!should_apply_bayonet_residual(false, true, true, 1.0));
-        assert!(!should_apply_bayonet_residual(true, true, false, 1.0));
+    fn bayonet_filters() {
+        assert!(should_apply_bayonet(true, true, true, 1.5));
+        assert!(should_apply_bayonet(true, true, true, 2.0));
+        assert!(!should_apply_bayonet(true, true, true, 2.1));
+        assert!(!should_apply_bayonet(true, false, true, 1.0));
+        assert!(!should_apply_bayonet(false, true, true, 1.0));
+        assert!(!should_apply_bayonet(true, true, false, 1.0));
         let w = red_guard_bayonet_weapon();
         assert!((w.damage - 10_000.0).abs() < 0.1);
         assert!((w.range - 2.0).abs() < 0.01);

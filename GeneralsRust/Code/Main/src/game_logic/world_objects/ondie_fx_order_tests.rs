@@ -28,7 +28,7 @@ fn residual_lethal_completes_ondie_before_session_damage_fx() {
             world.objects.insert(id, victim);
 
             let mut observed = false;
-            let destroyed = world.apply_residual_damage_owned_with_effects(
+            let destroyed = world.apply_settled_damage_owned_with_effects(
                 id,
                 50.0,
                 None,

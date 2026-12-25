@@ -3139,7 +3139,7 @@ fn upgrade_die_removes_producer_drone_upgrade() {
         .unwrap()
         .apply_upgrade_tag(crate::game_logic::host_slave_drones::UPGRADE_AMERICA_SCOUT_DRONE);
     let drone_id = game_logic
-        .residual_attach_slave_drone(
+        .attach_slave_drone(
             master_id,
             crate::game_logic::host_slave_drones::SlaveDroneKind::Scout,
         )
@@ -3177,7 +3177,7 @@ fn upgrade_die_removes_producer_drone_upgrade() {
 }
 
 #[test]
-fn residual_attach_slave_drone_uses_authored_upgrade_die_without_kind_name_fallback() {
+fn attach_slave_drone_uses_authored_upgrade_die_without_kind_name_fallback() {
     // C++ UpgradeDie is bound only from the drone Object's authored module
     // (UpgradeDieModuleData::m_upgradeName); attach never names one by kind.
     use crate::game_logic::host_slave_drones::SlaveDroneKind;
@@ -3211,7 +3211,7 @@ fn residual_attach_slave_drone_uses_authored_upgrade_die_without_kind_name_fallb
         .create_object("AmericaVehicleHumvee", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("humvee");
     let drone_id = game_logic
-        .residual_attach_slave_drone(master_id, SlaveDroneKind::Scout)
+        .attach_slave_drone(master_id, SlaveDroneKind::Scout)
         .expect("scout drone");
     assert!(
         game_logic.host_object(drone_id).unwrap().death_effects.upgrade_die.is_none(),
@@ -3223,7 +3223,7 @@ fn residual_attach_slave_drone_uses_authored_upgrade_die_without_kind_name_fallb
 mod tunnel_network;
 
 #[test]
-fn combat_chinook_residual_capacity_and_flags_installed() {
+fn combat_chinook_capacity_and_flags_installed() {
     let mut game_logic = GameLogic::new();
     let chinook_id = create_test_combat_chinook(&mut game_logic, Vec3::new(0.0, 0.0, 0.0));
     let chinook = game_logic.host_object(chinook_id).expect("chinook");
@@ -3243,7 +3243,7 @@ fn combat_chinook_residual_capacity_and_flags_installed() {
 }
 
 #[test]
-fn combat_chinook_residual_enter_sets_docked_and_upgrades_weapon_set() {
+fn combat_chinook_enter_sets_docked_and_upgrades_weapon_set() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -3310,19 +3310,19 @@ fn combat_chinook_residual_enter_sets_docked_and_upgrades_weapon_set() {
     let infantry = game_logic.host_object(infantry_id).expect("infantry after");
     assert_eq!(infantry.ai_state(), AIState::Docked);
     assert_eq!(infantry.contained_by, Some(chinook_id));
-    assert_eq!(game_logic.combat_chinook_residual_loads(), 1);
+    assert_eq!(game_logic.combat_chinook_loads(), 1);
     assert_eq!(
-        game_logic.transport_residual_loads(),
+        game_logic.transport_loads(),
         0,
         "Combat Chinook load must not count as generic transport load"
     );
     assert_eq!(
-        game_logic.battle_bus_residual_loads(),
+        game_logic.battle_bus_loads(),
         0,
         "Combat Chinook load must not count as Battle Bus load"
     );
     assert!(
-        game_logic.combat_chinook_residual_weapon_set_upgrades() >= 1,
+        game_logic.combat_chinook_weapon_set_upgrades() >= 1,
         "weapon-set upgrade residual counter must advance"
     );
 }

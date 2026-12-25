@@ -141,7 +141,7 @@ pub const SPY_DRONE_LOCOMOTOR: &str = "SpyDroneLocomotor";
 
 /// Wave 81/92/103 residual seed table: (name, Speed, Acceleration, TurnRate deg).
 /// Values match retail Locomotor.ini for common host units.
-pub const HOST_LOCOMOTOR_SEED_RESIDUAL_TABLE: &[(&str, f32, f32, f32)] = &[
+pub const HOST_LOCOMOTOR_SEED_TABLE: &[(&str, f32, f32, f32)] = &[
     (BASIC_HUMAN_LOCOMOTOR, 20.0, 100.0, 500.0),
     (REDGUARD_LOCOMOTOR, 25.0, 100.0, 500.0),
     (HUMVEE_LOCOMOTOR, 60.0, 1000.0, 180.0),
@@ -845,10 +845,10 @@ fn try_load_locomotor_ini_from_disk(store: &mut LocomotorStore) -> usize {
 /// Seed minimal retail-ish stats for host golden units when INI is unavailable.
 ///
 /// Values match retail Locomotor.ini Speed / Acceleration / TurnRate (dist/sec).
-/// Wave 81: uses [`HOST_LOCOMOTOR_SEED_RESIDUAL_TABLE`] (golden + common deepen).
+/// Wave 81: uses [`HOST_LOCOMOTOR_SEED_TABLE`] (golden + common deepen).
 fn seed_known_host_locomotors(store: &mut LocomotorStore) -> usize {
     let mut added = 0usize;
-    for &(name, speed, accel, turn_deg) in HOST_LOCOMOTOR_SEED_RESIDUAL_TABLE {
+    for &(name, speed, accel, turn_deg) in HOST_LOCOMOTOR_SEED_TABLE {
         if store.find_template(name).is_some() {
             continue;
         }
@@ -1752,7 +1752,7 @@ mod tests {
     }
 
     #[test]
-    fn slide_into_place_time_binds_leftover_duration_real() {
+    fn slide_into_place_time_binds_duration_real() {
         let mut properties = HashMap::new();
         properties.insert("Speed".to_string(), "150".to_string());
         properties.insert("Surfaces".to_string(), "AIR".to_string());
@@ -1844,7 +1844,7 @@ mod tests {
     }
 
     #[test]
-    fn close_enough_dist_3d_binds_and_arrival_is_leftover_2d_unless_flag() {
+    fn close_enough_dist_3d_binds_and_arrival_is_2d_unless_flag() {
         let mut properties = HashMap::new();
         properties.insert("Speed".to_string(), "20".to_string());
         properties.insert("Surfaces".to_string(), "GROUND".to_string());

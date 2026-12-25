@@ -225,7 +225,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gps_scrambler_constants_match_retail_residual() {
+    fn gps_scrambler_constants_match_retail() {
         assert!((HOST_GPS_SCRAMBLER_RADIUS - 100.0).abs() < 0.01);
         assert!((GPS_SCRAMBLER_START_RADIUS - 20.0).abs() < 0.01);
         assert!(!GPS_SCRAMBLER_ACTIVATE_AUDIO.is_empty());

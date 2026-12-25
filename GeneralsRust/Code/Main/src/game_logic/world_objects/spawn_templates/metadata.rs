@@ -303,11 +303,11 @@ impl GameLogic {
         special_powers::apply_authored_charge_plant_metadata(template, definition);
     }
 
-    pub(super) fn apply_authored_leftover_sa_trigger_sound(
+    pub(super) fn apply_authored_special_ability_trigger_sound(
         template: &mut ThingTemplate,
         definition: &ObjectDefinition,
     ) {
-        special_powers::apply_authored_leftover_sa_trigger_sound(template, definition);
+        special_powers::apply_authored_special_ability_trigger_sound(template, definition);
     }
 
     /// Retain the authored `Behavior = StealthUpdate` module data (C++

@@ -742,7 +742,7 @@ fn carpet_bomb_delayed_line_multi_strike_damage() {
 }
 
 #[test]
-fn carpet_bomb_drop_variance_residual_bounds() {
+fn carpet_bomb_drop_variance_bounds() {
     // C++ Random(-var, +var) residual bounds for host deterministic scatter.
     for i in 0..CARPET_BOMB_COUNT {
         let o = drop_variance_offset(
@@ -1548,7 +1548,7 @@ fn falloff_two_stage_matches_fab_shape() {
 }
 
 #[test]
-fn friendly_fire_allies_residual_and_source_excluded() {
+fn friendly_fire_allies_and_source_excluded() {
     // A10 no longer applies a delayed circle blast — OCL jets do the damage.
     let mut owner = crate::game_logic::GameLogic::new();
     let content = format!(
@@ -1703,7 +1703,7 @@ fn restore_from_snapshot_keeps_pending_impact_frame() {
     assert_eq!(loaded.next_id(), next);
 }
 #[test]
-fn scud_storm_multi_missile_scatter_and_poison_residual() {
+fn scud_storm_multi_missile_scatter_and_poison() {
     // ClipSize 9 + ScatterTarget + primary/secondary + LargePoisonField.
     assert_eq!(SCUD_STORM_MISSILE_COUNT, 9);
     assert!((SCUD_STORM_SCATTER_SCALAR - 120.0).abs() < 0.1);
@@ -1952,7 +1952,7 @@ fn toxin_tick_admission_uses_bounding_sphere_3d_and_airborne_filter() {
 }
 
 #[test]
-fn spectre_orbit_time_science_tier_residual() {
+fn spectre_orbit_time_science_tier() {
     assert_eq!(
         SpectreGunshipScienceTier::Level1.orbit_duration_frames(),
         300
@@ -2075,7 +2075,7 @@ fn spectre_gattling_and_howitzer() {
 }
 
 #[test]
-fn scud_storm_anthrax_upgrade_secondary_and_poison_residual() {
+fn scud_storm_anthrax_upgrade_secondary_and_poison() {
     // Base residual.
     assert!((ScudStormAnthraxTier::Base.secondary_damage() - 150.0).abs() < 0.1);
     assert!((ScudStormAnthraxTier::Base.poison_damage_per_tick() - 15.0).abs() < 0.1);
@@ -2280,7 +2280,7 @@ fn spectre_continuous_fire_rof() {
 }
 
 #[test]
-fn spectre_continuous_fire_coast_cooldown_residual() {
+fn spectre_continuous_fire_coast_cooldown() {
     // ContinuousFireCoast = 2000 ms → 60 frames @ 30 FPS.
     assert_eq!(SPECTRE_CONTINUOUS_FIRE_COAST_FRAMES, 60);
     // coast_until = frame + interval + coast

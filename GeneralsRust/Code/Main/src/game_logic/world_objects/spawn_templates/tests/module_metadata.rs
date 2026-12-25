@@ -688,7 +688,7 @@ End
 }
 
 #[test]
-fn leftover_prerequisites_parse_blocks_black_market_without_palace() {
+fn prerequisites_parse_blocks_black_market_without_palace() {
     let mut parser = crate::assets::IniParser::new();
     parser
         .parse_ini_content(

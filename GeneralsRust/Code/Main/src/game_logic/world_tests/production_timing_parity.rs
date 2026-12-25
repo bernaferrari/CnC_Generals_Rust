@@ -423,7 +423,7 @@ fn authored_production_module_world(module_body: &str) -> (GameLogic, ObjectId) 
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn authored_max_queue_entries_gates_unit_admission_residual() {
+fn authored_max_queue_entries_gates_unit_admission() {
     // C++ ProductionUpdate.cpp:229-230 compares m_productionCount with the
     // producer module's authored MaxQueueEntries (INI parse at :110-114),
     // not with the constructor default after an override is present.
@@ -450,7 +450,7 @@ fn authored_max_queue_entries_gates_unit_admission_residual() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn authored_quantity_modifier_releases_the_authored_batch_residual() {
+fn authored_quantity_modifier_releases_the_authored_batch() {
     // C++ ProductionUpdate.cpp:415-425 resolves the producer's authored
     // QuantityModifier row as a template and stores that quantity on the
     // production entry; completion releases the remaining batch (:722-854).

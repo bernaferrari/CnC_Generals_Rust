@@ -123,7 +123,7 @@ impl CnCGameEngine {
                             .filter(|n| *n > 1)
                     })
                     .unwrap_or(25_000);
-                self.host_ensure_player_min_supplies_residual(floor);
+                self.host_ensure_player_min_supplies(floor);
             }
             // Wave 725: soft template alias fallbacks are opt-in only (default fail-closed).
             // Retail commands use the exact requested template name.

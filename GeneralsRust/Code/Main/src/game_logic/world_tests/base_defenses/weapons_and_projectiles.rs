@@ -2,7 +2,7 @@
 use super::*;
 
 #[test]
-fn microwave_tank_residual_disables_enemy_structure() {
+fn microwave_tank_disables_enemy_structure() {
     use crate::game_logic::host_microwave::{HOST_MICROWAVE_DISABLE_RANGE, is_microwave_tank};
     use crate::game_logic::weapon_bootstrap::{
         MICROWAVE_BUILDING_CLEARER_WEAPON, ensure_host_weapon_store,
@@ -60,7 +60,7 @@ fn microwave_tank_residual_disables_enemy_structure() {
         b.set_status_under_construction(false);
     }
 
-    assert_eq!(game_logic.microwave_residual().disable_grants, 0);
+    assert_eq!(game_logic.microwave_registry().disable_grants, 0);
     assert!(
         !game_logic
             .host_object(barracks_id)
@@ -93,11 +93,11 @@ fn microwave_tank_residual_disables_enemy_structure() {
     game_logic.update_microwave_disable().unwrap();
 
     assert!(
-        game_logic.microwave_residual().disable_grants >= 1,
+        game_logic.microwave_registry().disable_grants >= 1,
         "microwave disable counter"
     );
     assert!(
-        game_logic.microwave_residual().disable_ticks >= 1,
+        game_logic.microwave_registry().disable_ticks >= 1,
         "microwave host path counter"
     );
     {
@@ -159,7 +159,7 @@ fn microwave_tank_residual_disables_enemy_structure() {
 }
 
 #[test]
-fn microwave_tank_residual_skips_non_microwave() {
+fn microwave_tank_skips_non_microwave() {
     let mut game_logic = GameLogic::new();
     ensure_test_tank_template(&mut game_logic);
 
@@ -198,7 +198,7 @@ fn microwave_tank_residual_skips_non_microwave() {
     game_logic.frame = 1;
     game_logic.update_microwave_disable().unwrap();
     assert!(
-        game_logic.microwave_residual().disable_grants == 0,
+        game_logic.microwave_registry().disable_grants == 0,
         "fail-closed: ordinary tank must not microwave-disable"
     );
     assert!(
@@ -210,7 +210,7 @@ fn microwave_tank_residual_skips_non_microwave() {
 }
 
 #[test]
-fn king_raptor_residual_laser_intercepts_missile() {
+fn king_raptor_laser_intercepts_missile() {
     use crate::game_logic::host_point_defense::{
         KING_RAPTOR_PDL_DELAY_FRAMES, KING_RAPTOR_PDL_FIRE_RANGE, is_king_raptor_carrier,
         is_point_defense_carrier,
@@ -269,13 +269,13 @@ fn king_raptor_residual_laser_intercepts_missile() {
             "King Raptor must be a PDL carrier residual"
         );
     }
-    assert_eq!(game_logic.point_defense_residual_intercepts(), 0);
+    assert_eq!(game_logic.point_defense_intercepts(), 0);
 
     game_logic.frame = 1;
     step_test_point_defense(&mut game_logic);
 
     assert!(
-        game_logic.point_defense_residual_intercepts() > 0,
+        game_logic.point_defense_intercepts() > 0,
         "intercept counter must advance"
     );
     if let Some(m) = game_logic.host_object(missile_id) {
@@ -289,14 +289,14 @@ fn king_raptor_residual_laser_intercepts_missile() {
     game_logic.process_destroy_list();
 
     // Reload residual: dual-laser residual delay (4 frames).
-    let intercepts_after_first = game_logic.point_defense_residual_intercepts();
+    let intercepts_after_first = game_logic.point_defense_intercepts();
     game_logic.frame = 2;
     let _missile2 = game_logic
         .create_object("TestMissile", Team::China, Vec3::new(20.0, 0.0, 0.0))
         .expect("missile2");
     step_test_point_defense(&mut game_logic);
     assert_eq!(
-        game_logic.point_defense_residual_intercepts(),
+        game_logic.point_defense_intercepts(),
         intercepts_after_first,
         "King Raptor PDL must respect residual dual-laser delay"
     );
@@ -306,13 +306,13 @@ fn king_raptor_residual_laser_intercepts_missile() {
         step_test_point_defense(&mut game_logic);
     }
     assert!(
-        game_logic.point_defense_residual_intercepts() > intercepts_after_first,
+        game_logic.point_defense_intercepts() > intercepts_after_first,
         "King Raptor PDL must fire again after residual delay"
     );
 }
 
 #[test]
-fn king_raptor_residual_skips_regular_raptor() {
+fn king_raptor_skips_regular_raptor() {
     use crate::game_logic::host_point_defense::{is_king_raptor_carrier, is_point_defense_carrier};
 
     let mut game_logic = GameLogic::new();
@@ -354,7 +354,7 @@ fn king_raptor_residual_skips_regular_raptor() {
     game_logic.frame = 1;
     game_logic.update_point_defense_intercept().unwrap();
     assert_eq!(
-        game_logic.point_defense_residual_intercepts(),
+        game_logic.point_defense_intercepts(),
         0,
         "fail-closed: regular Raptor must not PDL-intercept"
     );
@@ -419,14 +419,14 @@ fn comanche_rocket_pods_primary_does_not_area_attack() {
     let _ = game_logic.update_combat(&[comanche_id, infantry_id], LOGIC_FRAME_TIMESTEP);
 
     assert_eq!(
-        game_logic.comanche_rocket_pod_residual_area_attacks(),
+        game_logic.comanche_rocket_pod_area_attacks(),
         0,
         "primary slot must not apply rocket pods area residual"
     );
 }
 
 #[test]
-fn scud_launcher_residual_area_and_toxin() {
+fn scud_launcher_area_and_toxin() {
     use crate::game_logic::host_scud_launcher::{
         SCUD_ATTACK_RANGE, SCUD_EXP_PRIMARY_DAMAGE, SCUD_GUN_EXPLOSIVE, SCUD_GUN_TOXIN,
         SCUD_MIN_RANGE, SCUD_POISON_DAMAGE_PER_TICK, is_scud_launcher_template,
@@ -1094,7 +1094,7 @@ fn combat_chinook_pdl_carrier_requires_authored_point_defense_module() {
     without.frame = 1;
     step_test_point_defense(&mut without);
     assert_eq!(
-        without.point_defense_residual_intercepts(),
+        without.point_defense_intercepts(),
         0,
         "AirF_AmericaVehicleChinook name without PointDefenseLaserUpdate must not intercept"
     );
@@ -1103,7 +1103,7 @@ fn combat_chinook_pdl_carrier_requires_authored_point_defense_module() {
     with.frame = 1;
     step_test_point_defense(&mut with);
     assert!(
-        with.point_defense_residual_intercepts() > 0,
+        with.point_defense_intercepts() > 0,
         "authored PointDefenseLaserUpdate Combat Chinook must intercept"
     );
 }
@@ -1481,7 +1481,7 @@ fn point_defense_laser_shot_spawns_exactly_one_beam_object() {
     world.frame = 1;
     step_test_point_defense(&mut world);
 
-    assert_eq!(world.point_defense_residual_intercepts(), 1);
+    assert_eq!(world.point_defense_intercepts(), 1);
     assert_eq!(
         world.weapon_laser_beams_spawned, 1,
         "Weapon.cpp:1016-1031 creates exactly one LaserName object per accepted PDL shot"
@@ -1528,7 +1528,7 @@ fn point_defense_scan_uses_rationalized_fire_range_not_authored_edge() {
         300.0,
         "Weapon.cpp:437-445 undersizes 80.0 by 2.5, so 78.5 is outside the scan fire band"
     );
-    assert_eq!(world.point_defense_residual_intercepts(), 0);
+    assert_eq!(world.point_defense_intercepts(), 0);
 
     {
         let (object, partition) = world.host_object_and_partition_mut(target).unwrap();
@@ -1542,7 +1542,7 @@ fn point_defense_scan_uses_rationalized_fire_range_not_authored_edge() {
     world.frame = 2;
     step_test_point_defense(&mut world);
     assert_eq!(world.host_object(target).unwrap().health.current, 200.0);
-    assert_eq!(world.point_defense_residual_intercepts(), 1);
+    assert_eq!(world.point_defense_intercepts(), 1);
 }
 
 #[test]
@@ -1587,7 +1587,7 @@ fn point_defense_weapon_range_gate_rejects_tracked_out_of_range_target() {
     world.frame = 1;
     step_test_point_defense(&mut world);
     assert_eq!(world.host_object(target).unwrap().health.current, 900.0);
-    assert_eq!(world.point_defense_residual_intercepts(), 1);
+    assert_eq!(world.point_defense_intercepts(), 1);
 
     {
         let (object, partition) = world.host_object_and_partition_mut(target).unwrap();
@@ -1609,7 +1609,7 @@ fn point_defense_weapon_range_gate_rejects_tracked_out_of_range_target() {
         "WeaponTemplate::fireWeaponTemplate must reject the direct fire before damage"
     );
     assert_eq!(
-        world.point_defense_residual_intercepts(),
+        world.point_defense_intercepts(),
         1,
         "the range-rejected direct fire must not count as an emitted intercept"
     );
@@ -1841,7 +1841,7 @@ fn assert_fire_object_player_credit(world: &GameLogic, victim: ObjectId) {
 }
 
 #[test]
-fn firewall_segment_residual_kill_is_sourced_by_segment_not_caster() {
+fn firewall_segment_kill_is_sourced_by_segment_not_caster() {
     let mut world = GameLogic::new();
     install_fire_attribution_fixture(&mut world);
     let caster = world
@@ -1881,7 +1881,7 @@ fn firewall_segment_residual_kill_is_sourced_by_segment_not_caster() {
 }
 
 #[test]
-fn inferno_fire_field_residual_kill_is_sourced_by_field_not_caster() {
+fn inferno_fire_field_kill_is_sourced_by_field_not_caster() {
     let mut world = GameLogic::new();
     install_fire_attribution_fixture(&mut world);
     let caster = world

@@ -244,19 +244,19 @@ impl GameLogic {
 
     #[cfg(test)]
     /// Residual Black Market deposit count (observability).
-    pub fn black_market_residual_deposits(&self) -> u32 {
+    pub fn black_market_deposits(&self) -> u32 {
         self.black_markets.deposits()
     }
 
     #[cfg(test)]
     /// Total residual cash credited via Black Market AutoDeposit (observability).
-    pub fn black_market_residual_cash_total(&self) -> u32 {
+    pub fn black_market_cash_total(&self) -> u32 {
         self.black_markets.cash_total()
     }
 
     #[cfg(test)]
     /// Total residual cash from Oil Derrick periodic AutoDeposit (observability).
-    pub fn oil_derrick_residual_cash_total(&self) -> u32 {
+    pub fn oil_derrick_cash_total(&self) -> u32 {
         self.oil_derricks.cash_total()
     }
 
@@ -274,13 +274,13 @@ impl GameLogic {
 
     #[cfg(test)]
     /// Residual Hacker deposit count (observability).
-    pub fn hacker_residual_deposits(&self) -> u32 {
+    pub fn hacker_deposits(&self) -> u32 {
         self.hacker_income.deposits()
     }
 
     #[cfg(test)]
     /// Total residual cash from Hacker income (observability).
-    pub fn hacker_residual_cash_total(&self) -> u32 {
+    pub fn hacker_cash_total(&self) -> u32 {
         self.hacker_income.cash_total()
     }
 
@@ -293,19 +293,19 @@ impl GameLogic {
 
     #[cfg(test)]
     /// Residual Supply Drop Zone drop count (observability).
-    pub fn supply_drop_zone_residual_drops(&self) -> u32 {
+    pub fn supply_drop_zone_drops(&self) -> u32 {
         self.supply_drop_zones.drops()
     }
 
     #[cfg(test)]
     /// Residual Supply Drop Zone cargo flights started (observability).
-    pub fn supply_drop_zone_residual_flights(&self) -> u32 {
+    pub fn supply_drop_zone_flights(&self) -> u32 {
         self.supply_drop_zones.flights_started()
     }
 
     #[cfg(test)]
     /// Total residual cash credited via Supply Drop Zone OCL residual (observability).
-    pub fn supply_drop_zone_residual_cash_total(&self) -> u32 {
+    pub fn supply_drop_zone_cash_total(&self) -> u32 {
         self.supply_drop_zones.cash_total()
     }
 
@@ -325,59 +325,59 @@ impl GameLogic {
 
     #[cfg(test)]
     /// Residual garrison honesty: successful structure enter count.
-    pub fn garrison_residual_enters(&self) -> u32 {
-        self.garrison_residual_enters
+    pub fn garrison_enters(&self) -> u32 {
+        self.garrison_enters
     }
 
     #[cfg(test)]
     /// Residual garrison honesty: successful exit/evacuate count.
-    pub fn garrison_residual_exits(&self) -> u32 {
-        self.garrison_residual_exits
+    pub fn garrison_exits(&self) -> u32 {
+        self.garrison_exits
     }
 
     #[cfg(test)]
     /// Residual garrison honesty: fire-from-garrison shots applied.
-    pub fn garrison_residual_fires(&self) -> u32 {
-        self.garrison_residual_fires
+    pub fn garrison_fires(&self) -> u32 {
+        self.garrison_fires
     }
 
     #[cfg(test)]
     /// Residual transport honesty: successful vehicle load count.
-    pub fn transport_residual_loads(&self) -> u32 {
-        self.transport_residual_loads
+    pub fn transport_loads(&self) -> u32 {
+        self.transport_loads
     }
 
     #[cfg(test)]
     /// Residual transport honesty: successful unload/evacuate count.
-    pub fn transport_residual_unloads(&self) -> u32 {
-        self.transport_residual_unloads
+    pub fn transport_unloads(&self) -> u32 {
+        self.transport_unloads
     }
 
     #[cfg(test)]
     /// Residual Overlord BattleBunker honesty: successful infantry enter count.
-    pub fn overlord_bunker_residual_enters(&self) -> u32 {
-        self.overlord_bunker_residual_enters
+    pub fn overlord_bunker_enters(&self) -> u32 {
+        self.overlord_bunker_enters
     }
 
     #[cfg(test)]
     /// Residual Overlord BattleBunker honesty: successful exit/evacuate count.
-    pub fn overlord_bunker_residual_exits(&self) -> u32 {
-        self.overlord_bunker_residual_exits
+    pub fn overlord_bunker_exits(&self) -> u32 {
+        self.overlord_bunker_exits
     }
 
     /// Record a residual structure-garrison enter (tests / host path).
-    pub fn record_garrison_residual_enter(&mut self) {
-        #[cfg(test)] { self.garrison_residual_enters = self.garrison_residual_enters.saturating_add(1); }
+    pub fn record_garrison_enter(&mut self) {
+        #[cfg(test)] { self.garrison_enters = self.garrison_enters.saturating_add(1); }
     }
 
     /// Record a residual garrison exit (tests / host path).
-    pub fn record_garrison_residual_exit(&mut self) {
-        #[cfg(test)] { self.garrison_residual_exits = self.garrison_residual_exits.saturating_add(1); }
+    pub fn record_garrison_exit(&mut self) {
+        #[cfg(test)] { self.garrison_exits = self.garrison_exits.saturating_add(1); }
     }
 
     /// Record a residual transport load (tests / host path).
-    pub fn record_transport_residual_load(&mut self) {
-        #[cfg(test)] { self.transport_residual_loads = self.transport_residual_loads.saturating_add(1); }
+    pub fn record_transport_load(&mut self) {
+        #[cfg(test)] { self.transport_loads = self.transport_loads.saturating_add(1); }
     }
 
     #[cfg(test)]
@@ -388,29 +388,29 @@ impl GameLogic {
         )
     }
 
-    pub fn record_transport_residual_unload(&mut self) {
-        #[cfg(test)] { self.transport_residual_unloads = self.transport_residual_unloads.saturating_add(1); }
+    pub fn record_transport_unload(&mut self) {
+        #[cfg(test)] { self.transport_unloads = self.transport_unloads.saturating_add(1); }
     }
 
     #[cfg(test)]
     /// Residual Battle Bus honesty: successful infantry load count.
-    pub fn battle_bus_residual_loads(&self) -> u32 {
+    pub fn battle_bus_loads(&self) -> u32 {
         self.battle_bus.loads
     }
 
     #[cfg(test)]
     /// Residual Battle Bus honesty: successful unload/evacuate count.
-    pub fn battle_bus_residual_unloads(&self) -> u32 {
+    pub fn battle_bus_unloads(&self) -> u32 {
         self.battle_bus.unloads
     }
 
     /// Record a residual Battle Bus load (tests / host path).
-    pub fn record_battle_bus_residual_load(&mut self) {
+    pub fn record_battle_bus_load(&mut self) {
         self.battle_bus.record_load();
     }
 
     /// Record a residual Battle Bus unload/evacuate (tests / host path).
-    pub fn record_battle_bus_residual_unload(&mut self) {
+    pub fn record_battle_bus_unload(&mut self) {
         self.battle_bus.record_unload();
     }
 

@@ -1,5 +1,5 @@
 use generals_main::gameplay_layout::{
-    control_bar_layout_honesty_with_owner, control_bar_parent_is_live_with_owner,
+    control_bar_layout_report_with_owner, control_bar_parent_is_live_with_owner,
 };
 use std::process::Command;
 
@@ -10,7 +10,7 @@ fn control_bar_uses_receiving_window_resolver_when_cwd_has_no_assets() {
         let mut client = game_client::game_client::GameClient::new().unwrap();
         let owner = client.window_manager_owner();
         let result = client.with_window_event_effects(None, |effects| {
-            control_bar_layout_honesty_with_owner(true, effects)
+            control_bar_layout_report_with_owner(true, effects)
         });
         assert!(
             result.window_loaded,

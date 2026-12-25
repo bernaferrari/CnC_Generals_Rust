@@ -67,7 +67,7 @@ pub fn host_template_move_ambient(
     nonempty_audio_event_name(raw)
 }
 
-fn leftover_factory_move_ambient(
+fn factory_move_ambient(
     template_name: &str,
     slot: TemplateMoveAmbientSlot,
 ) -> Option<String> {
@@ -126,7 +126,7 @@ pub fn resolve_for_object(
             .and_then(|event| nonempty_audio_event_name(event.get_event_name()));
     }
     host_template_move_ambient(template, slot)
-        .or_else(|| leftover_factory_move_ambient(&template.name, slot))
+        .or_else(|| factory_move_ambient(&template.name, slot))
         .or_else(|| asset_definition_move_ambient(&template.name, slot))
 }
 

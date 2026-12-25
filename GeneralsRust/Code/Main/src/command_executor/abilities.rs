@@ -375,7 +375,7 @@ impl<'a> CommandExecutor<'a> {
             // contact radii+4. Already-in-range must not require a path to
             // the occupied vehicle cell.
             let in_killpilot_range =
-                crate::game_logic::host_hero_abilities::leftover_snipe_in_killpilot_range(
+                crate::game_logic::host_hero_abilities::snipe_in_killpilot_range(
                     unit_pos,
                     unit_radius,
                     target_pos,
@@ -514,7 +514,7 @@ impl<'a> CommandExecutor<'a> {
             None => return Ok(CommandResult::InvalidTarget),
         };
 
-        let valid_target = crate::game_logic::host_hero_abilities::leftover_charge_plant_target_ok(
+        let valid_target = crate::game_logic::host_hero_abilities::charge_plant_target_ok(
             target_alive,
             target_is_bridge,
             target_is_bridge_tower,
@@ -591,7 +591,7 @@ impl<'a> CommandExecutor<'a> {
             None => return Ok(CommandResult::InvalidTarget),
         };
 
-        let valid_target = crate::game_logic::host_hero_abilities::leftover_charge_plant_target_ok(
+        let valid_target = crate::game_logic::host_hero_abilities::charge_plant_target_ok(
             target_alive,
             target_is_bridge,
             target_is_bridge_tower,

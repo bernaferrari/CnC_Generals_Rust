@@ -1493,7 +1493,7 @@ mod tests {
     }
 
     #[test]
-    fn residual_recorders_track_counts() {
+    fn recorders_track_counts() {
         let mut reg = HostUsaPilotRegistry::new();
         reg.record_base_center_move();
         reg.record_auto_heal_order();

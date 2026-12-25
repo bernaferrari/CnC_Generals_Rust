@@ -72,7 +72,7 @@ pub fn bounce_normalize_to_range(v: f32, a: f32, b: f32, c: f32, d: f32) -> f32 
 }
 
 /// C++ doBounceSound volume residual from fall dy and mass.
-pub fn bounce_sound_volume_residual(fall_dy: f32, mass: f32) -> f32 {
+pub fn bounce_sound_volume(fall_dy: f32, mass: f32) -> f32 {
     let mut vel = fall_dy.abs();
     if vel > BOUNCE_NORMAL_VEL_Z {
         vel = BOUNCE_NORMAL_VEL_Z;

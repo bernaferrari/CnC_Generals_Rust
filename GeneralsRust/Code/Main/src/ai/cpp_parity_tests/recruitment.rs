@@ -415,7 +415,7 @@ fn recruitment_uses_receiving_team_facts_for_same_id_instances() {
 }
 
 #[test]
-fn try_to_recruit_ranks_leftover_xy_not_host_3d() {
+fn try_to_recruit_ranks_xy_not_host_3d() {
     // C++ Team.cpp:2357-2370 / leftover team_members.rs:241-264: leftover XY only.
     // Home leftover Z=80 → host Y=80. Ground unit at leftover XY=10 is nearer
     // than a same-height unit at leftover XY=50; 3D host length_squared flips it.

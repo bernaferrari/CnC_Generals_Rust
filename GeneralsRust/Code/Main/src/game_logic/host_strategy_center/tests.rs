@@ -22,7 +22,7 @@ fn idle_scan_random_draws_stay_with_the_receiving_world() {
 }
 
 #[test]
-fn battle_plan_constants_match_retail_residual() {
+fn battle_plan_constants_match_retail() {
     assert!((BOMBARDMENT_DAMAGE_MULT - 1.20).abs() < 0.001);
     assert!((HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR - 0.9).abs() < 0.001);
     assert!((SEARCH_AND_DESTROY_RANGE_MULT - 1.20).abs() < 0.001);
@@ -343,7 +343,7 @@ fn battle_plan_constants_match_retail_residual() {
 }
 
 #[test]
-fn door_residual_unpack_then_active_matrix() {
+fn door_unpack_then_active_matrix() {
     let mut state = HostBattlePlanDoorState::new(ObjectId(1), 0);
     state.begin_unpack(HostBattlePlan::Bombardment, 0);
     assert_eq!(state.status, HostBattlePlanTransition::Unpacking);
@@ -369,10 +369,10 @@ fn door_residual_unpack_then_active_matrix() {
 }
 
 #[test]
-fn door_residual_pack_then_unpack_switch_matrix() {
+fn door_pack_then_unpack_switch_matrix() {
     let mut reg = HostBattlePlanRegistry::new();
     let cid = ObjectId(7);
-    let events = reg.begin_door_residual(
+    let events = reg.begin_door(
         cid,
         0,
         HostBattlePlan::Bombardment,
@@ -389,7 +389,7 @@ fn door_residual_pack_then_unpack_switch_matrix() {
     )));
     assert_eq!(reg.door_transition_count(), 1);
     // Complete unpack residual.
-    let events = reg.tick_door_residuals(BATTLE_PLAN_ANIMATION_FRAMES);
+    let events = reg.tick_door(BATTLE_PLAN_ANIMATION_FRAMES);
     assert_eq!(reg.door_active_count(), 1);
     assert!(events.iter().any(|e| matches!(
         e,
@@ -402,7 +402,7 @@ fn door_residual_pack_then_unpack_switch_matrix() {
     assert_eq!(state.status, HostBattlePlanTransition::Active);
     assert_eq!(state.door, HostBattlePlanDoor::Door1WaitingToClose);
     // Switch to HoldTheLine with natural turret → PACKING door1 CLOSING.
-    let pack_events = reg.begin_door_residual(
+    let pack_events = reg.begin_door(
         cid,
         0,
         HostBattlePlan::HoldTheLine,
@@ -427,12 +427,12 @@ fn door_residual_pack_then_unpack_switch_matrix() {
     assert_eq!(state.door, HostBattlePlanDoor::Door1Closing);
     // Pack complete enters IDLE on that update; the next update unpacks
     // HoldTheLine even when TransitionIdleTime is zero.
-    let events = reg.tick_door_residuals(300 + BATTLE_PLAN_ANIMATION_FRAMES);
+    let events = reg.tick_door(300 + BATTLE_PLAN_ANIMATION_FRAMES);
     assert!(events.is_empty());
     let state = reg.door_state_for_center(cid).unwrap();
     assert_eq!(state.status, HostBattlePlanTransition::Idle);
     assert_eq!(state.door, HostBattlePlanDoor::None);
-    let events = reg.tick_door_residuals(301 + BATTLE_PLAN_ANIMATION_FRAMES);
+    let events = reg.tick_door(301 + BATTLE_PLAN_ANIMATION_FRAMES);
     assert!(events.iter().any(|e| matches!(
         e,
         HostBattlePlanDoorEvent::Audio {
@@ -446,10 +446,10 @@ fn door_residual_pack_then_unpack_switch_matrix() {
 }
 
 #[test]
-fn door_residual_bombardment_recenter_before_pack_matrix() {
+fn door_bombardment_recenter_before_pack_matrix() {
     let mut reg = HostBattlePlanRegistry::new();
     let cid = ObjectId(9);
-    let _ = reg.begin_door_residual(
+    let _ = reg.begin_door(
         cid,
         0,
         HostBattlePlan::Bombardment,
@@ -457,9 +457,9 @@ fn door_residual_bombardment_recenter_before_pack_matrix() {
         true,
         BATTLE_PLAN_TURRET_RECENTER_FRAMES,
     );
-    let _ = reg.tick_door_residuals(BATTLE_PLAN_ANIMATION_FRAMES);
+    let _ = reg.tick_door(BATTLE_PLAN_ANIMATION_FRAMES);
     // Non-natural turret → recenter residual (pack deferred).
-    let events = reg.begin_door_residual(
+    let events = reg.begin_door(
         cid,
         0,
         HostBattlePlan::HoldTheLine,
@@ -481,7 +481,7 @@ fn door_residual_bombardment_recenter_before_pack_matrix() {
         300 + BATTLE_PLAN_TURRET_RECENTER_FRAMES
     );
     // Recenter complete → PACKING.
-    let events = reg.tick_door_residuals(300 + BATTLE_PLAN_TURRET_RECENTER_FRAMES);
+    let events = reg.tick_door(300 + BATTLE_PLAN_TURRET_RECENTER_FRAMES);
     assert!(
         events
             .iter()

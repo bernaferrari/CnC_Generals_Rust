@@ -625,7 +625,7 @@ fn script_priority_set_applies_to_unit_via_host_api() {
 }
 
 #[test]
-fn set_default_and_kind_priority_residual() {
+fn set_default_and_kind_priority() {
     use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate};
     use game_engine::common::thing::thing_factory::get_thing_factory;
 

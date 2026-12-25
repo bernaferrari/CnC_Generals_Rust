@@ -20,12 +20,12 @@ pub(crate) struct FireWeaponWhenDeadResidual {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub(crate) struct CreateObjectDieTransferResidual {
+pub(crate) struct CreateObjectDieTransfer {
     pub transfer_damage: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub(crate) struct SpecialPowerCooldownResidual {
+pub(crate) struct SpecialPowerCooldown {
     pub ready: bool,
     pub cooldown: f32,
     pub remaining: f32,
@@ -43,14 +43,14 @@ pub(crate) struct WeaponLockResidual {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub(crate) struct EmoticonSurrenderResidual {
+pub(crate) struct EmoticonSurrender {
     pub emoticon_name: String,
     pub frames_left: i32,
     pub surrendered: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub(crate) struct ActiveBodyCrushResidual {
+pub(crate) struct ActiveBodyCrush {
     pub front_crushed: bool,
     pub back_crushed: bool,
     pub indestructible: bool,
@@ -98,7 +98,7 @@ impl FireWeaponWhenDeadResidual {
     }
 }
 
-impl CreateObjectDieTransferResidual {
+impl CreateObjectDieTransfer {
     pub(crate) fn present(object: &Object) -> bool {
         object.death_effects.create_object_die_transfer_damage != 0.0
     }
@@ -114,7 +114,7 @@ impl CreateObjectDieTransferResidual {
     }
 }
 
-impl SpecialPowerCooldownResidual {
+impl SpecialPowerCooldown {
     pub(crate) fn present(object: &Object) -> bool {
         !object.special_power_ready
             || object.special_power_cooldown != 0.0
@@ -191,7 +191,7 @@ impl WeaponLockResidual {
     }
 }
 
-impl EmoticonSurrenderResidual {
+impl EmoticonSurrender {
     pub(crate) fn present(object: &Object) -> bool {
         !object.emoticon.name.is_empty()
             || object.emoticon.frames_left != 0
@@ -213,7 +213,7 @@ impl EmoticonSurrenderResidual {
     }
 }
 
-impl ActiveBodyCrushResidual {
+impl ActiveBodyCrush {
     pub(crate) fn present(object: &Object) -> bool {
         object.active_body_ledger.front_crushed
             || object.active_body_ledger.back_crushed

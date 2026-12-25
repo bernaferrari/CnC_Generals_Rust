@@ -90,7 +90,7 @@ impl GameLogic {
 
         for plan in item_plans {
             if !self.templates.contains_key(&plan.payload_template) {
-                self.ensure_residual_supply_drop_crate_template();
+                self.ensure_supply_drop_crate_template();
             }
             let template_name = if self.templates.contains_key(&plan.payload_template) {
                 plan.payload_template.clone()
@@ -277,7 +277,7 @@ impl GameLogic {
     /// Attempt a single C++ `CrateCollide::onCollide` contact between a residual
     /// crate and a specific colliding picker. Uses real 3D geometry overlap
     /// (`host_geom_collides`) rather than fixed unit/building search radii.
-    pub(crate) fn try_residual_crate_contact_with_effects(
+    pub(crate) fn try_crate_contact_with_effects(
         &mut self,
         crate_id: ObjectId,
         picker_id: ObjectId,
@@ -773,7 +773,7 @@ impl GameLogic {
             }
 
             for picker_id in candidates {
-                if self.try_residual_crate_contact_with_effects(crate_id, picker_id, effects) {
+                if self.try_crate_contact_with_effects(crate_id, picker_id, effects) {
                     break;
                 }
             }
@@ -786,11 +786,11 @@ impl GameLogic {
     /// Applied to residual money crates that spawned from DeliverPayload cargo
     /// (PutInContainer AmericaCrateParachute). Fail-closed: not full container
     /// Object / W3D bone / CrateParachuteLocomotor force matrix.
-    pub(crate) fn tick_crate_parachute_residual(&mut self, crate_id: ObjectId) {
-        self.tick_crate_parachute_residual_with_effects(crate_id, &mut Default::default());
+    pub(crate) fn tick_crate_parachute(&mut self, crate_id: ObjectId) {
+        self.tick_crate_parachute_with_effects(crate_id, &mut Default::default());
     }
 
-    pub(crate) fn tick_crate_parachute_residual_with_effects(
+    pub(crate) fn tick_crate_parachute_with_effects(
         &mut self,
         crate_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,

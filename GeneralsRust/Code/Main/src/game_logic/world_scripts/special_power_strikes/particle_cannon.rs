@@ -266,7 +266,7 @@ impl GameLogic {
                     // C++ ParticleUplinkCannonUpdate.cpp:633-634 module DamageType/DeathType.
                     let killed = {
                         let owned_victim_id = target.id;
-                        self.apply_residual_damage_owned_with_effects(
+                        self.apply_settled_damage_owned_with_effects(
                             owned_victim_id,
                             hit.damage,
                             Some(plan.source_object),
@@ -681,7 +681,7 @@ impl GameLogic {
                     let killed = {
                         let owned_victim_id = target.id;
                         let owned_damage_type = damage_type;
-                        self.apply_residual_damage_owned_with_effects(
+                        self.apply_settled_damage_owned_with_effects(
                             owned_victim_id,
                             hit.damage,
                             Some(plan.source_object),

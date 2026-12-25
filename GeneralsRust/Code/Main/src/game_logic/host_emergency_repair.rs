@@ -286,7 +286,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn emergency_repair_constants_match_retail_residual() {
+    fn emergency_repair_constants_match_retail() {
         assert!((HOST_EMERGENCY_REPAIR_RADIUS - 100.0).abs() < 0.01);
         assert!((HostEmergencyRepairLevel::One.heal_amount() - 100.0).abs() < 0.01);
         assert!((HostEmergencyRepairLevel::Two.heal_amount() - 200.0).abs() < 0.01);

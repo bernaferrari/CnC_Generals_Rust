@@ -570,7 +570,7 @@ impl GameLogic {
                         let destroyed = {
                             let owned_victim_id = obj.id;
                             let owned_damage_type = crate::game_logic::combat::DamageType::Water;
-                            self.apply_residual_damage_owned_with_effects(
+                            self.apply_settled_damage_owned_with_effects(
                                 owned_victim_id,
                                 dmg,
                                 Some(gid),

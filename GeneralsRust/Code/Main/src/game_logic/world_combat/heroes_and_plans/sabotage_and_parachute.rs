@@ -58,11 +58,11 @@ impl GameLogic {
                 .collect();
             for power in leftover {
                 target.start_power_recharge(&power);
-                if crate::game_logic::host_special_power_enum_residual::special_power_uses_shared_synced_timer(
+                if crate::game_logic::host_special_power_enum::special_power_uses_shared_synced_timer(
                     &power,
                 ) && !shared_resets.iter().any(|(p, _)| p == &power)
                 {
-                    let reload = crate::game_logic::host_special_power_enum_residual::special_power_reload_seconds(
+                    let reload = crate::game_logic::host_special_power_enum::special_power_reload_seconds(
                         &power,
                     )
                     .unwrap_or(target.special_power_cooldown)
@@ -100,7 +100,7 @@ impl GameLogic {
         true
     }
 
-    pub(crate) fn apply_internet_center_sabotage_residual(
+    pub(crate) fn apply_internet_center_sabotage(
         &mut self,
         center_id: ObjectId,
         owner_team: Team,
@@ -302,7 +302,7 @@ impl GameLogic {
             r.set_status_no_collisions(false);
             // DAMAGE_FALLING / DEATH_SPLATTED residual if this kill finishes them.
             let receiving_damage_id = r.id;
-            let killed = self.apply_residual_damage_owned_with_effects(
+            let killed = self.apply_settled_damage_owned_with_effects(
                 receiving_damage_id,
                 dmg,
                 None,

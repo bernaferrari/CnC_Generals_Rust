@@ -417,7 +417,7 @@ fn factory_door_phases_use_ini_door_times() {
     use crate::game_logic::host_production_buildable_command_residual::{
         producer_door_phase_duration, producer_door_phase_frames,
     };
-    use crate::game_logic::host_structure_economy_residual::structure_economy_ms_to_frames;
+    use crate::game_logic::host_structure_economy::structure_economy_ms_to_frames;
     assert_eq!(
         producer_door_phase_frames("AmericaWarFactory"),
         (
@@ -432,7 +432,7 @@ fn factory_door_phases_use_ini_door_times() {
     );
     assert_eq!(
         producer_door_phase_duration("AmericaCommandCenter", 1),
-        crate::game_logic::host_structure_economy_residual::USA_CC_DOOR_OPENING_FRAMES
+        crate::game_logic::host_structure_economy::USA_CC_DOOR_OPENING_FRAMES
     );
     assert_eq!(producer_door_phase_frames("TestBarracks"), (0, 0, 0));
 

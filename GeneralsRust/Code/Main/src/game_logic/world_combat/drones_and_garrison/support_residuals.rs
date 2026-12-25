@@ -8,117 +8,117 @@ impl GameLogic {
 
     #[cfg(test)]
     /// Residual honesty: at least one mine/trap/charge was placed.
-    pub fn mine_residual_places(&self) -> u32 {
-        self.mine_residual_places
+    pub fn mine_places(&self) -> u32 {
+        self.mine_places
     }
 
     #[cfg(test)]
     /// Residual honesty: proximity-triggered detonations.
-    pub fn mine_residual_proximity_detonations(&self) -> u32 {
-        self.mine_residual_proximity_detonations
+    pub fn mine_proximity_detonations(&self) -> u32 {
+        self.mine_proximity_detonations
     }
 
     #[cfg(test)]
     /// Residual honesty: timed-charge detonations.
-    pub fn mine_residual_timed_detonations(&self) -> u32 {
-        self.mine_residual_timed_detonations
+    pub fn mine_timed_detonations(&self) -> u32 {
+        self.mine_timed_detonations
     }
 
     /// Residual honesty: manual detonations (demo trap command residual).
-    pub fn mine_residual_manual_detonations(&self) -> u32 {
-        self.mine_residual_manual_detonations
+    pub fn mine_manual_detonations(&self) -> u32 {
+        self.mine_manual_detonations
     }
 
     #[cfg(test)]
     /// Residual honesty: dozer/worker safe mine clears (disarm without detonation).
-    pub fn mine_residual_clears(&self) -> u32 {
-        self.mine_residual_clears
+    pub fn mine_clears(&self) -> u32 {
+        self.mine_clears
     }
 
     #[cfg(test)]
     /// Residual dozer structure-repair command accepts.
-    pub fn repair_residual_structure_commands(&self) -> u32 {
-        self.repair_residual_structure_commands
+    pub fn repair_structure_commands(&self) -> u32 {
+        self.repair_structure_commands
     }
 
     #[cfg(test)]
     /// Residual structure HP heal ticks applied by dozer Repairing state.
-    pub fn repair_residual_structure_heals(&self) -> u32 {
-        self.repair_residual_structure_heals
+    pub fn repair_structure_heals(&self) -> u32 {
+        self.repair_structure_heals
     }
 
     #[cfg(test)]
     /// Residual vehicle/aircraft SeekingRepair heal ticks at pad/war-factory/airfield.
-    pub fn repair_residual_vehicle_heals(&self) -> u32 {
-        self.repair_residual_vehicle_heals
+    pub fn repair_vehicle_heals(&self) -> u32 {
+        self.repair_vehicle_heals
     }
 
     /// Record a successful dozer structure Repair command acceptance.
-    pub fn record_structure_repair_residual_command(&mut self) {
+    pub fn record_structure_repair_command(&mut self) {
         #[cfg(test)] {
-        self.repair_residual_structure_commands =
-            self.repair_residual_structure_commands.saturating_add(1);
+        self.repair_structure_commands =
+            self.repair_structure_commands.saturating_add(1);
         }
     }
 
     /// Record a structure HP heal tick from dozer Repairing residual.
-    pub fn record_structure_repair_residual_heal(&mut self) {
+    pub fn record_structure_repair_heal(&mut self) {
         #[cfg(test)] {
-        self.repair_residual_structure_heals =
-            self.repair_residual_structure_heals.saturating_add(1);
+        self.repair_structure_heals =
+            self.repair_structure_heals.saturating_add(1);
         }
     }
 
     /// Record a vehicle/aircraft pad heal tick from SeekingRepair residual.
-    pub fn record_vehicle_repair_residual_heal(&mut self) {
-        #[cfg(test)] { self.repair_residual_vehicle_heals = self.repair_residual_vehicle_heals.saturating_add(1); }
+    pub fn record_vehicle_repair_heal(&mut self) {
+        #[cfg(test)] { self.repair_vehicle_heals = self.repair_vehicle_heals.saturating_add(1); }
     }
 
     #[cfg(test)]
     /// Residual ambulance AutoHeal infantry HP ticks applied.
-    pub fn heal_residual_ambulance_heals(&self) -> u32 {
-        self.heal_residual_ambulance_heals
+    pub fn heal_ambulance_heals(&self) -> u32 {
+        self.heal_ambulance_heals
     }
 
     #[cfg(test)]
     /// Residual HealContain occupant HP ticks applied.
-    pub fn heal_residual_heal_pad_heals(&self) -> u32 {
-        self.heal_residual_heal_pad_heals
+    pub fn heal_heal_pad_heals(&self) -> u32 {
+        self.heal_heal_pad_heals
     }
 
     /// Record an ambulance radius AutoHeal infantry HP tick.
-    pub fn record_ambulance_residual_heal(&mut self) {
-        #[cfg(test)] { self.heal_residual_ambulance_heals = self.heal_residual_ambulance_heals.saturating_add(1); }
+    pub fn record_ambulance_heal(&mut self) {
+        #[cfg(test)] { self.heal_ambulance_heals = self.heal_ambulance_heals.saturating_add(1); }
     }
 
     /// Record a HealContain occupant HP tick.
-    pub fn record_heal_pad_residual_heal(&mut self) {
-        #[cfg(test)] { self.heal_residual_heal_pad_heals = self.heal_residual_heal_pad_heals.saturating_add(1); }
+    pub fn record_heal_pad_heal(&mut self) {
+        #[cfg(test)] { self.heal_heal_pad_heals = self.heal_heal_pad_heals.saturating_add(1); }
     }
 
     #[cfg(test)]
     /// Host propaganda tower residual heal honesty ticks.
-    pub fn propaganda_residual_heals(&self) -> u32 {
-        self.propaganda_residual_heals
+    pub fn propaganda_heals(&self) -> u32 {
+        self.propaganda_heals
     }
 
     #[cfg(test)]
     /// Host propaganda tower residual buff honesty ticks.
-    pub fn propaganda_residual_buffs(&self) -> u32 {
-        self.propaganda_residual_buffs
+    pub fn propaganda_buffs(&self) -> u32 {
+        self.propaganda_buffs
     }
 
-    pub(in crate::game_logic) fn record_propaganda_residual_heal(&mut self) {
-        #[cfg(test)] { self.propaganda_residual_heals = self.propaganda_residual_heals.saturating_add(1); }
+    pub(in crate::game_logic) fn record_propaganda_heal(&mut self) {
+        #[cfg(test)] { self.propaganda_heals = self.propaganda_heals.saturating_add(1); }
     }
 
-    pub(in crate::game_logic) fn record_propaganda_residual_buff(&mut self) {
-        #[cfg(test)] { self.propaganda_residual_buffs = self.propaganda_residual_buffs.saturating_add(1); }
+    pub(in crate::game_logic) fn record_propaganda_buff(&mut self) {
+        #[cfg(test)] { self.propaganda_buffs = self.propaganda_buffs.saturating_add(1); }
     }
 
     #[cfg(test)]
     /// Host Microwave Tank residual registry.
-    pub fn microwave_residual(&self) -> &crate::game_logic::host_microwave::HostMicrowaveRegistry {
+    pub fn microwave_registry(&self) -> &crate::game_logic::host_microwave::HostMicrowaveRegistry {
         &self.microwaves
     }
 

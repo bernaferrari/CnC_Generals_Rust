@@ -475,7 +475,7 @@ impl GameLogic {
             .is_tunnel_contain()
         {
             let capacity = usize::try_from(self.tunnel_network.capacity()).unwrap_or(0);
-            object.install_tunnel_network_residual(capacity);
+            object.install_tunnel_network(capacity);
         }
 
         if object
@@ -487,7 +487,7 @@ impl GameLogic {
         {
             let cave_index = object.thing().template.contain_module.cave_index;
             let capacity = usize::try_from(self.cave_system.capacity()).unwrap_or(0);
-            object.install_cave_contain_residual(cave_index, capacity);
+            object.install_cave_contain(cave_index, capacity);
         }
 
         // Host residual: AirF Combat Chinook TransportContain Slots=8 + passenger fire.
@@ -599,7 +599,7 @@ impl GameLogic {
                 .is_none()
         {
             object.movement.max_speed =
-                crate::game_logic::host_gla_worker::worker_residual_speed(false);
+                crate::game_logic::host_gla_worker::worker_speed(false);
         }
 
         // Host residual: USA Missile Defender PRIMARY missile + SECONDARY laser guided.

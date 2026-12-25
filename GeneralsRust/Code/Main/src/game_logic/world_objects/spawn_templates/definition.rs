@@ -624,7 +624,7 @@ impl GameLogic {
             Self::apply_authored_special_power_module_metadata(&mut template, definition, receiving);
             Self::apply_authored_hacker_disable_building_metadata(&mut template, definition, receiving);
             Self::apply_authored_charge_plant_metadata(&mut template, definition);
-            Self::apply_authored_leftover_sa_trigger_sound(&mut template, definition);
+            Self::apply_authored_special_ability_trigger_sound(&mut template, definition);
 
             Self::apply_authored_overcharge_metadata(&mut template, definition);
             Self::apply_authored_power_plant_update_metadata(&mut template, definition);
@@ -732,7 +732,7 @@ impl GameLogic {
             }
 
             if let Some(sp) = Self::object_definition_attr(definition, "skillpointvalue") {
-                use crate::game_logic::host_rank_ui_residual::USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL;
+                use crate::game_logic::host_rank_ui::USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL;
                 let mut table = [USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL; 4];
                 for (i, tok) in sp.split_whitespace().take(4).enumerate() {
                     if tok.eq_ignore_ascii_case("USE_EXP_VALUE") || tok == "-999" {
@@ -976,7 +976,7 @@ impl GameLogic {
 
             // C++ AIUpdateInterface constructs its first set with SET_NORMAL.
             // The raw attribute map only retains the final row and cannot select it.
-            use crate::game_logic::host_upgrade_module_residuals::{
+            use crate::game_logic::host_upgrade_module::{
                 AuthoredLocomotorSet, HostLocomotorSetKind, locomotor_set_kind_from_token,
             };
             let sets: Vec<_> = definition

@@ -42,7 +42,7 @@ fn firewall_black_napalm_upgraded_segments_and_damage() {
     assert!(logic.fire_walls().upgraded_activations >= 1);
     assert!(
         logic.fire_walls().upgraded_activations >= 1
-            || logic.dragon_tank_residual_black_napalm_upgrades > 0
+            || logic.dragon_tank_black_napalm_upgrades > 0
     );
 
     let upgraded_segments = logic
@@ -122,7 +122,7 @@ fn firewall_inch_forward_moves_segment_objects() {
 }
 
 #[test]
-fn firewall_spawns_segment_objects_residual() {
+fn firewall_spawns_segment_objects() {
     use crate::game_logic::KindOf;
     use crate::game_logic::host_firewall::{FIREWALL_DURATION_FRAMES, FIREWALL_SEGMENT_TEMPLATE};
     let mut logic = GameLogic::new();

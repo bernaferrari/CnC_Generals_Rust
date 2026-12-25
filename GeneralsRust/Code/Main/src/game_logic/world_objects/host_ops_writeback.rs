@@ -533,18 +533,18 @@ impl GameLogic {
     }
 
     #[inline]
-    pub fn apply_host_residual_mutation_op(&mut self, op: HostResidualMutationOp) {
-        self.apply_host_residual_mutation_op_with_effects(op, &mut Default::default())
+    pub fn apply_host_mutation_op(&mut self, op: HostStateChange) {
+        self.apply_host_mutation_op_with_effects(op, &mut Default::default())
     }
 
-    pub(crate) fn apply_host_residual_mutation_op_with_effects(
+    pub(crate) fn apply_host_mutation_op_with_effects(
         &mut self,
-        op: HostResidualMutationOp,
+        op: HostStateChange,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let frame = self.frame;
         match op {
-            HostResidualMutationOp::DestroyBomb { id, mark_destroy } => {
+            HostStateChange::DestroyBomb { id, mark_destroy } => {
                 if let Some(obj) = self.host_objects_mut().get_mut(&id) {
                     obj.internal_change_health(-obj.health.current);
                     obj.status.destroyed = true;
@@ -553,7 +553,7 @@ impl GameLogic {
                     let _ = self.mark_object_for_destruction_with_effects(id, None, effects);
                 }
             }
-            HostResidualMutationOp::SetModelConditionBits {
+            HostStateChange::SetModelConditionBits {
                 id,
                 bits,
                 count_update: _,
@@ -562,7 +562,7 @@ impl GameLogic {
                     obj.model_condition_bits = bits;
                 }
             }
-            HostResidualMutationOp::PowerPlantRodsComplete {
+            HostStateChange::PowerPlantRodsComplete {
                 id,
                 model_condition_bits,
             } => {
@@ -583,7 +583,7 @@ impl GameLogic {
                 }
                 self.special_power_completion_log.record_rods_complete();
             }
-            HostResidualMutationOp::SetWeaponBonusHorde {
+            HostStateChange::SetWeaponBonusHorde {
                 id,
                 now_horde,
                 was_horde,
@@ -599,10 +599,10 @@ impl GameLogic {
                 let morale = self.owner_morale_upgrades(owner);
                 self.apply_owned_horde_morale(id, now_horde, morale);
                 if now_horde != was_horde || now_horde {
-                    self.refresh_horde_residual_weapon(id, false);
+                    self.refresh_horde_weapon(id, false);
                 }
             }
-            HostResidualMutationOp::SetPosition {
+            HostStateChange::SetPosition {
                 id,
                 position,
                 sticky_follow_tick,
@@ -612,7 +612,7 @@ impl GameLogic {
                     #[cfg(test)] { self.sticky_bomb_follow_ticks = self.sticky_bomb_follow_ticks.saturating_add(1); }
                 }
             }
-            HostResidualMutationOp::ConfigureSpawnedPayload {
+            HostStateChange::ConfigureSpawnedPayload {
                 id,
                 producer,
                 target,

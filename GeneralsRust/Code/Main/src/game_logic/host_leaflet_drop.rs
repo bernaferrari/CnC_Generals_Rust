@@ -434,7 +434,7 @@ mod tests {
     use crate::game_logic::Team;
 
     #[test]
-    fn leaflet_constants_match_retail_residual() {
+    fn leaflet_constants_match_retail() {
         assert!((HOST_LEAFLET_RADIUS - 110.0).abs() < 0.01);
         assert_eq!(LEAFLET_DELAY_FRAMES, 75);
         assert_eq!(LEAFLET_DISABLED_DURATION_FRAMES, 600);

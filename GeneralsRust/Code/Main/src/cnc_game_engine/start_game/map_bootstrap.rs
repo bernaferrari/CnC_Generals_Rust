@@ -176,7 +176,7 @@ pub(super) fn resolve_map_activation_lighting(
 
 impl CnCGameEngine {
     #[inline]
-    pub(in crate::cnc_game_engine) fn map_name_is_shell_residual(map: &str) -> bool {
+    pub(in crate::cnc_game_engine) fn map_name_is_shell(map: &str) -> bool {
         let trimmed = map.trim();
         if trimmed.is_empty() {
             return true;
@@ -197,7 +197,7 @@ impl CnCGameEngine {
         } else {
             map
         };
-        if mode != GameMode::Skirmish || !Self::map_name_is_shell_residual(&map_name) {
+        if mode != GameMode::Skirmish || !Self::map_name_is_shell(&map_name) {
             return map_name;
         }
         #[cfg(feature = "game_client")]
@@ -205,11 +205,11 @@ impl CnCGameEngine {
             let setup_handle = self.game_client.skirmish_setup();
             let setup = lock_or_recover(&setup_handle);
             let selected = setup.selected_map().trim().to_string();
-            if !Self::map_name_is_shell_residual(&selected) {
+            if !Self::map_name_is_shell(&selected) {
                 return selected;
             }
             let info_map = setup.lobby().get_map().trim().to_string();
-            if !Self::map_name_is_shell_residual(&info_map) {
+            if !Self::map_name_is_shell(&info_map) {
                 return info_map;
             }
         }

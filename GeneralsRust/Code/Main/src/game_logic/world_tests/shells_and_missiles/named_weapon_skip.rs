@@ -46,10 +46,10 @@ fn fire_named_template_with_humvee_gun(template: &str, team: Team) -> GameLogic 
 /// hq-2qedt.189: Helix-named template authoring a non-minigun PRIMARY
 /// must not route through the Helix minigun residual on object hit.
 #[test]
-fn helix_named_non_minigun_weapon_skips_helix_object_hit_residual() {
+fn helix_named_non_minigun_weapon_skips_helix_object_hit() {
     let gl = fire_named_template_with_humvee_gun("ChinaVehicleHelix", Team::USA);
     assert_eq!(
-        gl.helix_minigun_residual_fires(),
+        gl.helix_minigun_fires(),
         0,
         "Helix residual chosen by template-name peel"
     );
@@ -58,7 +58,7 @@ fn helix_named_non_minigun_weapon_skips_helix_object_hit_residual() {
 /// hq-2qedt.191: Troop Crawler-named transport authoring a non-assault PRIMARY
 /// must not route through the TroopCrawlerAssault DEPLOY residual on object hit.
 #[test]
-fn troop_crawler_named_non_assault_weapon_skips_assault_deploy_object_hit_residual() {
+fn troop_crawler_named_non_assault_weapon_skips_assault_deploy_object_hit() {
     use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
 
     ensure_host_weapon_store();
@@ -102,7 +102,7 @@ fn troop_crawler_named_non_assault_weapon_skips_assault_deploy_object_hit_residu
         let _ = game_logic.update_combat(&[id, enemy], LOGIC_FRAME_TIMESTEP);
     }
     assert_eq!(
-        game_logic.troop_crawler_residual_assault_deploys(),
+        game_logic.troop_crawler_assault_deploys(),
         0,
         "Troop Crawler DEPLOY residual chosen by template-name peel"
     );

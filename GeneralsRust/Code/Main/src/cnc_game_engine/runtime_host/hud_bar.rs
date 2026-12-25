@@ -102,7 +102,7 @@ impl CnCGameEngine {
                 }
                 // Wave 165: ControlBar.wnd headless materialise residual.
                 "resolve" | "validate" => {
-                    crate::gameplay_layout::control_bar_layout_honesty(false).shell_residual_ok()
+                    crate::gameplay_layout::control_bar_layout_report(false).shell_layout_ok()
                 }
                 #[cfg(feature = "game_client")]
                 "load" | "materialise" => self.with_receiving_menu_effects(|effects| {

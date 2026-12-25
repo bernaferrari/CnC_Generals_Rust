@@ -193,7 +193,7 @@ fn neutron_unman_deselects_and_idles_ai() {
 
 /// C++ OverlordContain.cpp:553 — BattleBunker infantry fire from the tank.
 #[test]
-fn overlord_bunker_infantry_residual_fire_without_helix_flag() {
+fn overlord_bunker_infantry_fire_without_helix_flag() {
     let mut logic = GameLogic::new();
     let mut overlord = ThingTemplate::new("ChinaTankOverlord");
     overlord
@@ -268,7 +268,7 @@ fn overlord_bunker_infantry_residual_fire_without_helix_flag() {
     let hp_before = logic.host_object(victim).unwrap().health.current;
     logic.set_current_frame(30);
     logic
-        .try_transport_passenger_residual_fire_with_effects(
+        .try_transport_passenger_fire_with_effects(
             rider,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
@@ -286,7 +286,7 @@ fn overlord_bunker_infantry_residual_fire_without_helix_flag() {
 
 /// C++ TransportContain::isPassengerAllowedToFire — vehicles ride silent.
 #[test]
-fn combat_chinook_vehicle_rider_does_not_residual_fire() {
+fn combat_chinook_vehicle_rider_does_not_fire() {
     let mut logic = GameLogic::new();
     let mut chinook = ThingTemplate::new("AirF_AmericaVehicleChinook");
     chinook
@@ -363,7 +363,7 @@ fn combat_chinook_vehicle_rider_does_not_residual_fire() {
     let hp_before = logic.host_object(victim).unwrap().health.current;
     logic.set_current_frame(30);
     logic
-        .try_transport_passenger_residual_fire_with_effects(
+        .try_transport_passenger_fire_with_effects(
             rider,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
@@ -377,7 +377,7 @@ fn combat_chinook_vehicle_rider_does_not_residual_fire() {
 
 /// C++ onSubdualChange → orderAllPassengersToIdle.
 #[test]
-fn subdued_transport_stops_passenger_residual_fire() {
+fn subdued_transport_stops_passenger_fire() {
     let mut logic = GameLogic::new();
     let mut humvee = ThingTemplate::new("AmericaVehicleHumvee");
     humvee
@@ -445,7 +445,7 @@ fn subdued_transport_stops_passenger_residual_fire() {
     let hp_before = logic.host_object(victim).unwrap().health.current;
     logic.set_current_frame(30);
     logic
-        .try_transport_passenger_residual_fire_with_effects(
+        .try_transport_passenger_fire_with_effects(
             rider,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
@@ -472,7 +472,7 @@ fn subdued_transport_stops_passenger_residual_fire() {
     }
     logic.set_current_frame(60);
     logic
-        .try_transport_passenger_residual_fire_with_effects(
+        .try_transport_passenger_fire_with_effects(
             rider,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
@@ -638,7 +638,7 @@ fn microwave_clearer_delay_is_100ms_one_occupant_per_shot() {
         1
     );
     logic.microwaves.record_clear_shot();
-    assert!(logic.microwave_residual().clear_shots > 0);
+    assert!(logic.microwave_registry().clear_shots > 0);
 }
 
 #[test]
@@ -1306,7 +1306,7 @@ fn garrison_fire_releases_old_firepoint_before_taking_closer() {
         .create_object("GLARebel", Team::GLA, Vec3::new(40.0, 0.0, 0.0))
         .unwrap();
     logic.set_current_frame(30);
-    logic.try_garrison_residual_fire(ranger);
+    logic.try_garrison_fire(ranger);
     let slots = logic
         .host_object(bunker)
         .and_then(|b| b.building_data.as_ref())
@@ -1371,7 +1371,7 @@ fn garrison_fire_frees_firepoint_when_no_in_range_victim() {
         }
     }
     logic.set_current_frame(30);
-    logic.try_garrison_residual_fire(ranger);
+    logic.try_garrison_fire(ranger);
     let slots = logic
         .host_object(bunker)
         .and_then(|b| b.building_data.as_ref())
@@ -1796,7 +1796,7 @@ fn walk_unit_via_open_contain_exit_keep_velocity_applies_authored_kick() {
 }
 
 #[test]
-fn walk_unit_via_open_contain_exit_opens_and_closes_leftover_door() {
+fn walk_unit_via_open_contain_exit_opens_and_closes_door() {
     // Leftover DoorOpenTime default 1 flashes OPENING then CLOSING.
     use crate::game_logic::host_enum_table_residual::{
         door_1_closing_model_bit, door_1_opening_model_bit,
@@ -1957,7 +1957,7 @@ fn walk_unit_via_open_contain_exit_copies_layer_and_gates_allow_to_fall() {
 }
 
 #[test]
-fn play_container_enter_sound_drains_leftover_template_sound_enter() {
+fn play_container_enter_sound_drains_template_sound_enter() {
     // The live entry operation admits the receiving template SoundEnter exactly once.
     use crate::game_logic::containment_audio_test_support as audio;
     let mut logic = GameLogic::new();
@@ -2138,7 +2138,7 @@ fn defector_uses_authored_special_power_detection_time() {
 
 /// Garrison auto-fire must skip undetected stealth (C++ acquire filters).
 #[test]
-fn garrison_residual_fire_skips_undetected_stealth() {
+fn garrison_fire_skips_undetected_stealth() {
     let mut logic = GameLogic::new();
     logic.templates.insert(
         "CivBunker".into(),
@@ -2190,20 +2190,20 @@ fn garrison_residual_fire_skips_undetected_stealth() {
 
     let hp_before = logic.host_object(rebel).unwrap().health.current;
     logic.set_current_frame(30);
-    logic.try_garrison_residual_fire(ranger);
+    logic.try_garrison_fire(ranger);
     let hp_after = logic.host_object(rebel).unwrap().health.current;
     assert!(
         (hp_after - hp_before).abs() < 0.01,
         "undetected stealth must not be auto-acquired (before={hp_before} after={hp_after})"
     );
-    assert_eq!(logic.garrison_residual_fires(), 0);
+    assert_eq!(logic.garrison_fires(), 0);
 
     {
         let e = logic.host_object_mut(rebel).unwrap();
         e.set_status_detected(true);
         assert!(!e.is_effectively_stealthed());
     }
-    logic.try_garrison_residual_fire(ranger);
+    logic.try_garrison_fire(ranger);
     let hp_detected = logic.host_object(rebel).unwrap().health.current;
     assert!(
         hp_detected < hp_before - 0.01,
@@ -2213,7 +2213,7 @@ fn garrison_residual_fire_skips_undetected_stealth() {
 
 /// Garrison fire uses GARRISONED 133% range, not raw weapon.range.
 #[test]
-fn garrison_residual_fire_uses_garrisoned_133_range() {
+fn garrison_fire_uses_garrisoned_133_range() {
     let mut logic = GameLogic::new();
     logic
         .admit_combat_bonus_ini_sources([
@@ -2275,18 +2275,18 @@ fn garrison_residual_fire_uses_garrisoned_133_range() {
 
     let hp_before = logic.host_object(enemy).unwrap().health.current;
     logic.set_current_frame(30);
-    logic.try_garrison_residual_fire(ranger);
+    logic.try_garrison_fire(ranger);
     let hp_after = logic.host_object(enemy).unwrap().health.current;
     assert!(
         hp_after < hp_before - 0.01,
         "garrisoned 133% range must reach 120 with base 100 (before={hp_before} after={hp_after})"
     );
-    assert!(logic.garrison_residual_fires() > 0);
+    assert!(logic.garrison_fires() > 0);
 }
 
 /// Helix infantry stay Docked but still get GARRISONED 133% range.
 #[test]
-fn helix_infantry_residual_fire_uses_garrisoned_133_range() {
+fn helix_infantry_fire_uses_garrisoned_133_range() {
     let mut logic = GameLogic::new();
     // The receiving world's GameData owns the GARRISONED multiplier; an
     // empty GameLogic intentionally has no implicit retail bonus rows.
@@ -2353,7 +2353,7 @@ fn helix_infantry_residual_fire_uses_garrisoned_133_range() {
     let hp_before = logic.host_object(victim).unwrap().health.current;
     logic.set_current_frame(30);
     logic
-        .try_transport_passenger_residual_fire_with_effects(
+        .try_transport_passenger_fire_with_effects(
             rider,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
@@ -2488,7 +2488,7 @@ fn tunnel_occupants_do_not_garrison_fire() {
     {
         let t = logic.host_object_mut(tunnel).unwrap();
         t.owner_player_id = Some(0);
-        t.install_tunnel_network_residual(10);
+        t.install_tunnel_network(10);
     }
     let rebel = logic
         .create_object("GLARebel", Team::GLA, Vec3::ZERO)
@@ -2528,13 +2528,13 @@ fn tunnel_occupants_do_not_garrison_fire() {
         .unwrap();
     let hp_before = logic.host_object(enemy).unwrap().health.current;
     logic.set_current_frame(30);
-    logic.try_garrison_residual_fire(rebel);
+    logic.try_garrison_fire(rebel);
     let hp_after = logic.host_object(enemy).unwrap().health.current;
     assert!(
         (hp_after - hp_before).abs() < 0.01,
         "tunnel occupants must not fire as garrison (before={hp_before} after={hp_after})"
     );
-    assert_eq!(logic.garrison_residual_fires(), 0);
+    assert_eq!(logic.garrison_fires(), 0);
 
     // Defense: even a wrongly stamped Garrisoned occupant stays silent.
     let frame = logic.frame;
@@ -2545,11 +2545,11 @@ fn tunnel_occupants_do_not_garrison_fire() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     }
-    logic.try_garrison_residual_fire(rebel);
+    logic.try_garrison_fire(rebel);
     let hp_forced = logic.host_object(enemy).unwrap().health.current;
     assert!(
         (hp_forced - hp_before).abs() < 0.01,
-        "try_garrison_residual_fire must refuse TunnelContain"
+        "try_garrison_fire must refuse TunnelContain"
     );
 }
 
@@ -2611,8 +2611,8 @@ fn firebase_does_not_spawn_garrison_gun() {
     assert!(logic.host_object_mut(fb).unwrap().add_occupant(ranger));
 
     logic.set_current_frame(30);
-    logic.try_garrison_residual_fire(ranger);
-    assert!(logic.garrison_residual_fires() > 0);
+    logic.try_garrison_fire(ranger);
+    assert!(logic.garrison_fires() > 0);
     let guns = logic
         .host_object(fb)
         .and_then(|c| c.building_data.as_ref())
@@ -2697,8 +2697,8 @@ fn poison_garrison_shot_skips_muzzle_flash() {
     assert!(logic.host_object_mut(bunker).unwrap().add_occupant(rebel));
 
     logic.set_current_frame(30);
-    logic.try_garrison_residual_fire(rebel);
-    assert!(logic.garrison_residual_fires() > 0);
+    logic.try_garrison_fire(rebel);
+    assert!(logic.garrison_fires() > 0);
     let gun_id = logic
         .host_object(bunker)
         .and_then(|c| c.building_data.as_ref())
@@ -2773,8 +2773,8 @@ fn garrison_gun_aims_at_occupant_target() {
     assert!(logic.host_object_mut(bunker).unwrap().add_occupant(ranger));
 
     logic.set_current_frame(30);
-    logic.try_garrison_residual_fire(ranger);
-    assert!(logic.garrison_residual_fires() > 0);
+    logic.try_garrison_fire(ranger);
+    assert!(logic.garrison_fires() > 0);
     let gun_id = logic
         .host_object(bunker)
         .and_then(|c| c.building_data.as_ref())

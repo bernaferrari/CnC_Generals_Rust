@@ -98,7 +98,7 @@ impl GameLogic {
             veterancy_health_bonus: [1.0; game_engine::common::global_data::LEVEL_COUNT],
             session_sell_percentage: 1.0,
             max_beacons_per_player:
-                crate::game_logic::host_gamedata_lobby_residual::MP_MAX_BEACONS_PER_PLAYER_RESIDUAL,
+                crate::game_logic::host_gamedata_lobby::MP_MAX_BEACONS_PER_PLAYER,
             projectile_definitions: Default::default(),
             body_damage_definitions: Default::default(),
             damage_fx_base: Default::default(),
@@ -236,19 +236,19 @@ impl GameLogic {
             supply_lines_bonus_cash_total: 0,
             cash_bounty: crate::game_logic::host_cash_bounty::HostCashBountyRegistry::new(),
             #[cfg(test)]
-            garrison_residual_enters: 0,
+            garrison_enters: 0,
             #[cfg(test)]
-            garrison_residual_exits: 0,
+            garrison_exits: 0,
             #[cfg(test)]
-            garrison_residual_fires: 0,
+            garrison_fires: 0,
             #[cfg(test)]
-            transport_residual_loads: 0,
+            transport_loads: 0,
             #[cfg(test)]
-            transport_residual_unloads: 0,
+            transport_unloads: 0,
             #[cfg(test)]
-            overlord_bunker_residual_enters: 0,
+            overlord_bunker_enters: 0,
             #[cfg(test)]
-            overlord_bunker_residual_exits: 0,
+            overlord_bunker_exits: 0,
             battle_bus: crate::game_logic::host_battle_bus::HostBattleBusRegistry::new(),
             deploy_style_reg: crate::game_logic::host_deploy_style::HostDeployStyleRegistry::new(),
             tensile_formation_reg: crate::game_logic::host_tensile_formation::HostTensileFormationRegistry::new(),
@@ -301,30 +301,30 @@ impl GameLogic {
                 crate::game_logic::host_listening_outpost::HostListeningOutpostRegistry::new(),
             troop_crawler: crate::game_logic::host_troop_crawler::HostTroopCrawlerRegistry::new(),
             #[cfg(test)]
-            mine_residual_places: 0,
+            mine_places: 0,
             #[cfg(test)]
-            mine_residual_proximity_detonations: 0,
+            mine_proximity_detonations: 0,
             #[cfg(test)]
-            mine_residual_timed_detonations: 0,
-            mine_residual_manual_detonations: 0,
+            mine_timed_detonations: 0,
+            mine_manual_detonations: 0,
             #[cfg(test)]
-            mine_residual_clears: 0,
+            mine_clears: 0,
             #[cfg(test)]
-            repair_residual_structure_commands: 0,
+            repair_structure_commands: 0,
             #[cfg(test)]
-            repair_residual_structure_heals: 0,
+            repair_structure_heals: 0,
             #[cfg(test)]
-            repair_residual_vehicle_heals: 0,
+            repair_vehicle_heals: 0,
             #[cfg(test)]
-            heal_residual_ambulance_heals: 0,
+            heal_ambulance_heals: 0,
             whole_player_auto_heal: Default::default(),
             #[cfg(test)]
-            heal_residual_heal_pad_heals: 0,
+            heal_heal_pad_heals: 0,
 
             #[cfg(test)]
-            propaganda_residual_heals: 0,
+            propaganda_heals: 0,
             #[cfg(test)]
-            propaganda_residual_buffs: 0,
+            propaganda_buffs: 0,
             propaganda_scan: crate::game_logic::host_propaganda::HostPropagandaScanState::new(),
 
             microwaves: crate::game_logic::host_microwave::HostMicrowaveRegistry::new(),
@@ -338,7 +338,7 @@ impl GameLogic {
             baikonur_launches:
                 crate::game_logic::host_baikonur_launch::HostBaikonurLaunchRegistry::new(),
             defector_special: crate::game_logic::host_defector_special_power::HostDefectorSpecialPowerRegistry::new(),
-            upgrade_module_residuals: crate::game_logic::host_upgrade_module_residuals::HostUpgradeModuleResidualLog::default(),
+            upgrade_module_log: crate::game_logic::host_upgrade_module::HostUpgradeModuleLog::default(),
             replace_grant_command_upgrades: crate::game_logic::host_replace_object_upgrade::HostReplaceGrantCommandUpgradeLog::default(),
             sub_objects_upgrades: crate::game_logic::host_sub_objects_upgrade::HostSubObjectsUpgradeLog::default(),
             frenzies: crate::game_logic::host_frenzy::HostFrenzyRegistry::new(),
@@ -348,28 +348,28 @@ impl GameLogic {
             cleanup_areas: crate::game_logic::host_cleanup_area::HostCleanupAreaRegistry::new(),
             gps_scramblers: crate::game_logic::host_gps_scrambler::HostGpsScramblerRegistry::new(),
             #[cfg(test)]
-            base_defense_residual_fires: 0,
+            base_defense_fires: 0,
             #[cfg(test)]
-            point_defense_residual_intercepts: 0,
+            point_defense_intercepts: 0,
             #[cfg(test)]
             ecm_missiles_jammed: 0,
             #[cfg(test)]
-            neutron_shell_residual_blasts: 0,
+            neutron_shell_blasts: 0,
             bunker_buster: crate::game_logic::host_bunker_buster::HostBunkerBusterRegistry::new(),
             #[cfg(test)]
-            comanche_rocket_pod_residual_area_attacks: 0,
+            comanche_rocket_pod_area_attacks: 0,
             #[cfg(test)]
-            sentry_drone_residual_auto_fires: 0,
+            sentry_drone_auto_fires: 0,
             #[cfg(test)]
-            sentry_drone_residual_detects: 0,
+            sentry_drone_detects: 0,
             #[cfg(test)]
-            scout_drone_residual_detects: 0,
+            scout_drone_detects: 0,
             #[cfg(test)]
-            scout_drone_residual_attaches: 0,
+            scout_drone_attaches: 0,
             #[cfg(test)]
-            hellfire_drone_residual_auto_fires: 0,
+            hellfire_drone_auto_fires: 0,
             #[cfg(test)]
-            hellfire_drone_residual_attaches: 0,
+            hellfire_drone_attaches: 0,
             radar_scans: crate::game_logic::host_radar_scan::HostRadarScanRegistry::new(),
             spy_satellites: crate::game_logic::host_spy_satellite::HostSpySatelliteRegistry::new(),
             spy_drones: crate::game_logic::host_spy_drone::HostSpyDroneRegistry::new(),
@@ -410,52 +410,52 @@ impl GameLogic {
             unit_training: crate::game_logic::host_unit_training::HostUnitTrainingRegistry::new(),
             #[cfg(test)]
             scud_poison_zones: crate::game_logic::host_scud_launcher::HostScudPoisonRegistry::new(),
-            nuke_cannon_residual: crate::game_logic::host_nuke_cannon::HostNukeCannonRegistry::new(
+            nuke_cannon_registry: crate::game_logic::host_nuke_cannon::HostNukeCannonRegistry::new(
             ),
             toxin_tractor: crate::game_logic::host_toxin_tractor::HostToxinTractorRegistry::new(),
             cleanup_stream_missiles_spawned: 0,
             #[cfg(test)]
             angry_mob_projectiles_spawned: 0,
             #[cfg(test)]
-            helix_minigun_residual_fires: 0,
+            helix_minigun_fires: 0,
             #[cfg(test)]
-            helix_minigun_residual_units_hit: 0,
+            helix_minigun_units_hit: 0,
             #[cfg(test)]
-            battle_drone_residual_attaches: 0,
+            battle_drone_attaches: 0,
             #[cfg(test)]
-            battle_drone_residual_fires: 0,
+            battle_drone_fires: 0,
             #[cfg(test)]
-            battle_drone_residual_repairs: 0,
+            battle_drone_repairs: 0,
             #[cfg(test)]
-            battle_drone_residual_repair_amount: 0.0,
+            battle_drone_repair_amount: 0.0,
             #[cfg(test)]
-            tank_hunter_residual_tnt_plants: 0,
+            tank_hunter_tnt_plants: 0,
             #[cfg(test)]
             hacker_disable_building_count: 0,
             #[cfg(test)]
-            missile_defender_residual_laser_specials: 0,
+            missile_defender_laser_specials: 0,
             #[cfg(test)]
             missile_defender_laser_beams_spawned: 0,
             #[cfg(test)]
-            dragon_tank_residual_black_napalm_upgrades: 0,
+            dragon_tank_black_napalm_upgrades: 0,
             #[cfg(test)]
-            gattling_building_residual_ground_fires: 0,
+            gattling_building_ground_fires: 0,
             #[cfg(test)]
-            gattling_building_residual_aa_fires: 0,
+            gattling_building_aa_fires: 0,
             #[cfg(test)]
-            gattling_building_residual_ramp_mean: 0,
+            gattling_building_ramp_mean: 0,
             #[cfg(test)]
-            gattling_building_residual_ramp_fast: 0,
+            gattling_building_ramp_fast: 0,
             #[cfg(test)]
-            patriot_residual_ground_fires: 0,
+            patriot_ground_fires: 0,
             #[cfg(test)]
-            patriot_residual_aa_fires: 0,
+            patriot_aa_fires: 0,
             #[cfg(test)]
             supw_patriot_emp_sparks_spawned: 0,
             #[cfg(test)]
-            patriot_assist_residual_requests: 0,
+            patriot_assist_requests: 0,
             #[cfg(test)]
-            patriot_assist_residual_accepts: 0,
+            patriot_assist_accepts: 0,
             weapon_lasers: Vec::new(),
             #[cfg(test)]
             weapon_laser_beams_spawned: 0,
@@ -910,7 +910,7 @@ impl GameLogic {
         self.reset_ocl_map_definitions();
         self.apply_aidata_enable_repulsors();
         self.refresh_pathfinding_ai_definitions();
-        Self::register_leftover_object_create_overrides_overlay();
+        Self::register_object_create_overrides_overlay();
         // Per-world shroud teardown — start_new_game /
         // clearGameData route through here (C++ GameLogic.cpp newGame calls
         // clearGameData before rebuilding the player list). Explicitly on
@@ -1038,13 +1038,13 @@ impl GameLogic {
         self.host_upgrades.clear();
         #[cfg(test)] { self.supply_lines_bonus_cash_total = 0; }
         self.cash_bounty.clear();
-        #[cfg(test)] { self.garrison_residual_enters = 0; }
-        #[cfg(test)] { self.garrison_residual_exits = 0; }
-        #[cfg(test)] { self.garrison_residual_fires = 0; }
-        #[cfg(test)] { self.transport_residual_loads = 0; }
-        #[cfg(test)] { self.transport_residual_unloads = 0; }
-        #[cfg(test)] { self.overlord_bunker_residual_enters = 0; }
-        #[cfg(test)] { self.overlord_bunker_residual_exits = 0; }
+        #[cfg(test)] { self.garrison_enters = 0; }
+        #[cfg(test)] { self.garrison_exits = 0; }
+        #[cfg(test)] { self.garrison_fires = 0; }
+        #[cfg(test)] { self.transport_loads = 0; }
+        #[cfg(test)] { self.transport_unloads = 0; }
+        #[cfg(test)] { self.overlord_bunker_enters = 0; }
+        #[cfg(test)] { self.overlord_bunker_exits = 0; }
         self.battle_bus.clear();
         self.deploy_style_reg.clear();
         self.tensile_formation_reg.clear();
@@ -1082,20 +1082,20 @@ impl GameLogic {
         self.combat_chinook.clear();
         self.listening_outpost.clear();
         self.troop_crawler.clear();
-        #[cfg(test)] { self.mine_residual_places = 0; }
-        #[cfg(test)] { self.mine_residual_proximity_detonations = 0; }
-        #[cfg(test)] { self.mine_residual_timed_detonations = 0; }
-        self.mine_residual_manual_detonations = 0;
-        #[cfg(test)] { self.mine_residual_clears = 0; }
-        #[cfg(test)] { self.repair_residual_structure_commands = 0; }
-        #[cfg(test)] { self.repair_residual_structure_heals = 0; }
-        #[cfg(test)] { self.repair_residual_vehicle_heals = 0; }
-        #[cfg(test)] { self.heal_residual_ambulance_heals = 0; }
+        #[cfg(test)] { self.mine_places = 0; }
+        #[cfg(test)] { self.mine_proximity_detonations = 0; }
+        #[cfg(test)] { self.mine_timed_detonations = 0; }
+        self.mine_manual_detonations = 0;
+        #[cfg(test)] { self.mine_clears = 0; }
+        #[cfg(test)] { self.repair_structure_commands = 0; }
+        #[cfg(test)] { self.repair_structure_heals = 0; }
+        #[cfg(test)] { self.repair_vehicle_heals = 0; }
+        #[cfg(test)] { self.heal_ambulance_heals = 0; }
         self.whole_player_auto_heal.clear();
-        #[cfg(test)] { self.heal_residual_heal_pad_heals = 0; }
+        #[cfg(test)] { self.heal_heal_pad_heals = 0; }
 
-        #[cfg(test)] { self.propaganda_residual_heals = 0; }
-        #[cfg(test)] { self.propaganda_residual_buffs = 0; }
+        #[cfg(test)] { self.propaganda_heals = 0; }
+        #[cfg(test)] { self.propaganda_buffs = 0; }
         self.propaganda_scan.clear();
 
         self.microwaves.clear();
@@ -1110,23 +1110,23 @@ impl GameLogic {
             crate::game_logic::host_baikonur_launch::HostBaikonurLaunchRegistry::new();
         self.defector_special =
             crate::game_logic::host_defector_special_power::HostDefectorSpecialPowerRegistry::new();
-        self.upgrade_module_residuals =
-            crate::game_logic::host_upgrade_module_residuals::HostUpgradeModuleResidualLog::default(
+        self.upgrade_module_log =
+            crate::game_logic::host_upgrade_module::HostUpgradeModuleLog::default(
             );
         self.frenzies.clear();
         self.cleanup_areas.clear();
-        #[cfg(test)] { self.base_defense_residual_fires = 0; }
-        #[cfg(test)] { self.point_defense_residual_intercepts = 0; }
+        #[cfg(test)] { self.base_defense_fires = 0; }
+        #[cfg(test)] { self.point_defense_intercepts = 0; }
         #[cfg(test)] { self.ecm_missiles_jammed = 0; }
-        #[cfg(test)] { self.neutron_shell_residual_blasts = 0; }
+        #[cfg(test)] { self.neutron_shell_blasts = 0; }
         self.bunker_buster.clear();
-        #[cfg(test)] { self.comanche_rocket_pod_residual_area_attacks = 0; }
-        #[cfg(test)] { self.sentry_drone_residual_auto_fires = 0; }
-        #[cfg(test)] { self.sentry_drone_residual_detects = 0; }
-        #[cfg(test)] { self.scout_drone_residual_detects = 0; }
-        #[cfg(test)] { self.scout_drone_residual_attaches = 0; }
-        #[cfg(test)] { self.hellfire_drone_residual_auto_fires = 0; }
-        #[cfg(test)] { self.hellfire_drone_residual_attaches = 0; }
+        #[cfg(test)] { self.comanche_rocket_pod_area_attacks = 0; }
+        #[cfg(test)] { self.sentry_drone_auto_fires = 0; }
+        #[cfg(test)] { self.sentry_drone_detects = 0; }
+        #[cfg(test)] { self.scout_drone_detects = 0; }
+        #[cfg(test)] { self.scout_drone_attaches = 0; }
+        #[cfg(test)] { self.hellfire_drone_auto_fires = 0; }
+        #[cfg(test)] { self.hellfire_drone_attaches = 0; }
         self.radar_scans.clear();
         self.spy_satellites.clear();
         self.spy_drones.clear();
@@ -1160,28 +1160,28 @@ impl GameLogic {
         self.unit_training.clear();
         #[cfg(test)]
         self.scud_poison_zones.clear();
-        self.nuke_cannon_residual.clear();
+        self.nuke_cannon_registry.clear();
         self.toxin_tractor.clear();
-        #[cfg(test)] { self.helix_minigun_residual_fires = 0; }
-        #[cfg(test)] { self.helix_minigun_residual_units_hit = 0; }
-        #[cfg(test)] { self.battle_drone_residual_attaches = 0; }
-        #[cfg(test)] { self.battle_drone_residual_fires = 0; }
-        #[cfg(test)] { self.battle_drone_residual_repairs = 0; }
-        #[cfg(test)] { self.battle_drone_residual_repair_amount = 0.0; }
-        #[cfg(test)] { self.tank_hunter_residual_tnt_plants = 0; }
+        #[cfg(test)] { self.helix_minigun_fires = 0; }
+        #[cfg(test)] { self.helix_minigun_units_hit = 0; }
+        #[cfg(test)] { self.battle_drone_attaches = 0; }
+        #[cfg(test)] { self.battle_drone_fires = 0; }
+        #[cfg(test)] { self.battle_drone_repairs = 0; }
+        #[cfg(test)] { self.battle_drone_repair_amount = 0.0; }
+        #[cfg(test)] { self.tank_hunter_tnt_plants = 0; }
         #[cfg(test)] { self.hacker_disable_building_count = 0; }
-        #[cfg(test)] { self.missile_defender_residual_laser_specials = 0; }
+        #[cfg(test)] { self.missile_defender_laser_specials = 0; }
         #[cfg(test)] { self.missile_defender_laser_beams_spawned = 0; }
-        #[cfg(test)] { self.dragon_tank_residual_black_napalm_upgrades = 0; }
-        #[cfg(test)] { self.gattling_building_residual_ground_fires = 0; }
-        #[cfg(test)] { self.gattling_building_residual_aa_fires = 0; }
-        #[cfg(test)] { self.gattling_building_residual_ramp_mean = 0; }
-        #[cfg(test)] { self.gattling_building_residual_ramp_fast = 0; }
-        #[cfg(test)] { self.patriot_residual_ground_fires = 0; }
-        #[cfg(test)] { self.patriot_residual_aa_fires = 0; }
+        #[cfg(test)] { self.dragon_tank_black_napalm_upgrades = 0; }
+        #[cfg(test)] { self.gattling_building_ground_fires = 0; }
+        #[cfg(test)] { self.gattling_building_aa_fires = 0; }
+        #[cfg(test)] { self.gattling_building_ramp_mean = 0; }
+        #[cfg(test)] { self.gattling_building_ramp_fast = 0; }
+        #[cfg(test)] { self.patriot_ground_fires = 0; }
+        #[cfg(test)] { self.patriot_aa_fires = 0; }
         #[cfg(test)] { self.supw_patriot_emp_sparks_spawned = 0; }
-        #[cfg(test)] { self.patriot_assist_residual_requests = 0; }
-        #[cfg(test)] { self.patriot_assist_residual_accepts = 0; }
+        #[cfg(test)] { self.patriot_assist_requests = 0; }
+        #[cfg(test)] { self.patriot_assist_accepts = 0; }
         self.pending_patriot_assists.clear();
         #[cfg(test)] { self.stealth_detector_rate_scans = 0; }
         // Restart this match's selected stream. Another world's setup or a

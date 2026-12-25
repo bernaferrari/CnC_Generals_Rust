@@ -366,7 +366,7 @@ mod tests {
     }
 
     #[test]
-    fn rider_weapons_residual() {
+    fn rider_weapons() {
         assert!(combat_cycle_weapon_for_rider(CombatCycleRider::None).is_none());
         assert!(combat_cycle_weapon_for_rider(CombatCycleRider::Worker).is_none());
         let rebel = combat_cycle_weapon_for_rider(CombatCycleRider::Rebel).expect("rebel");

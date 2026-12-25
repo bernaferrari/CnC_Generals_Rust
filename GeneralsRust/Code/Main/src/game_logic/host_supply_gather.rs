@@ -283,9 +283,9 @@ fn warehouse_boxes_from_cash(cash: i32, value_per_box: i32) -> Option<i32> {
 }
 
 pub(crate) const WAREHOUSE_HEALING_RULES: WarehouseHealingRules = WarehouseHealingRules {
-    suppression_frames: crate::game_logic::host_structure_economy_residual::SUPPLY_WAREHOUSE_SELF_HEAL_SUPPRESSION_FRAMES,
-    pulse_interval_frames: crate::game_logic::host_structure_economy_residual::SUPPLY_WAREHOUSE_SELF_HEAL_DELAY_FRAMES,
-    heal_amount: crate::game_logic::host_structure_economy_residual::SUPPLY_WAREHOUSE_SELF_HEAL_AMOUNT,
+    suppression_frames: crate::game_logic::host_structure_economy::SUPPLY_WAREHOUSE_SELF_HEAL_SUPPRESSION_FRAMES,
+    pulse_interval_frames: crate::game_logic::host_structure_economy::SUPPLY_WAREHOUSE_SELF_HEAL_DELAY_FRAMES,
+    heal_amount: crate::game_logic::host_structure_economy::SUPPLY_WAREHOUSE_SELF_HEAL_AMOUNT,
 };
 
 /// Resolve this warehouse's authored `SupplyWarehouseCripplingBehavior` data.

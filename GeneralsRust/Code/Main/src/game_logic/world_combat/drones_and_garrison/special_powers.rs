@@ -260,7 +260,7 @@ impl GameLogic {
         use crate::game_logic::host_emp_pulse::{
             EMP_PULSE_DISABLED_DURATION_FRAMES, HOST_EMP_PULSE_RADIUS, HostEmpPulse,
             in_emp_pulse_radius_from_bounding_sphere_3d, is_emp_hardened_name,
-            is_legal_emp_disable_target, leftover_emp_bounding_sphere_radius,
+            is_legal_emp_disable_target, emp_bounding_sphere_radius,
             should_emp_kill_airborne, should_emp_skip_hardened_airborne,
         };
 
@@ -281,7 +281,7 @@ impl GameLogic {
                     return None;
                 }
                 let pos = obj.get_position();
-                let sphere = leftover_emp_bounding_sphere_radius(
+                let sphere = emp_bounding_sphere_radius(
                     obj.thing().geometry.radius,
                     obj.thing().geometry.bounds_min,
                     obj.thing().geometry.bounds_max,

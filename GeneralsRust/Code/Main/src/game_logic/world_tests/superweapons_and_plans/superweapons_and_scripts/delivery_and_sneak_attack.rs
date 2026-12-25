@@ -347,7 +347,7 @@ fn sneak_attack_multi_pulse_shockwaves() {
 }
 
 #[test]
-fn sneak_attack_residual_spawns_tunnel_and_shockwave() {
+fn sneak_attack_spawns_tunnel_and_shockwave() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use generals_sim::sneak_attack::{
         HostSneakAttackKind, HostSneakAttackPhase, SNEAK_ATTACK_RESIDUAL_TEMPLATE,

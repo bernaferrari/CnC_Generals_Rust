@@ -358,7 +358,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn residual_peels_and_filters() {
+    fn peels_and_filters() {
         assert_eq!(COMMAND_BUTTON_HUNT_SCAN_FRAMES, 30);
         assert!((COMMAND_BUTTON_HUNT_SCAN_RANGE - 9999.0).abs() < 0.1);
         assert!(is_command_button_hunt_template("GLAInfantryHijacker"));

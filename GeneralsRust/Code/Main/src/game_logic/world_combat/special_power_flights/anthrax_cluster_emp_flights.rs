@@ -602,8 +602,8 @@ impl GameLogic {
     ) {
         use crate::game_logic::combat_particles::CombatParticleKind;
         use crate::game_logic::host_emp_pulse::{
-            leftover_emp_spark_dome_clamp, leftover_emp_spark_initial_delay,
-            leftover_emp_spark_lifetime, leftover_emp_spark_z,
+            emp_spark_dome_clamp, emp_spark_initial_delay,
+            emp_spark_lifetime, emp_spark_z,
         };
         use crate::game_logic::HostGeometryType;
 
@@ -624,21 +624,21 @@ impl GameLogic {
         let volume = footprint * height.min(10.0);
         let count = game_engine::base_type::real_to_int_ceil(sparks_per_cubic_foot * volume)
             .max(15);
-        let lifetime = leftover_emp_spark_lifetime(disabled_duration_frames);
+        let lifetime = emp_spark_lifetime(disabled_duration_frames);
         let frame = self.frame;
         let is_shrouded = self.host_fx_object_is_shrouded(victim_id.0);
         for _ in 0..count {
             let mut offset =
-                crate::game_logic::host_hero_abilities::leftover_disable_fx_footprint_offset(
+                crate::game_logic::host_hero_abilities::disable_fx_footprint_offset(
                     &geom,
                     &self.logic_random,
                 );
-            offset.y = leftover_emp_spark_z(height, &self.logic_random);
-            offset = leftover_emp_spark_dome_clamp(offset, height);
+            offset.y = emp_spark_z(height, &self.logic_random);
+            offset = emp_spark_dome_clamp(offset, height);
             // C++ EMPUpdate.cpp:294-312: draw initial delay from the logic RNG
             // unconditionally for every spark so headless/shrouded runs advance
             // the logic seed identically to full client builds.
-            let initial_delay = leftover_emp_spark_initial_delay(&self.logic_random);
+            let initial_delay = emp_spark_initial_delay(&self.logic_random);
             let Some(pid) = self
                 .combat_particles
                 .attach_named_to_object_local_with_visibility(
@@ -671,7 +671,7 @@ impl GameLogic {
             #[cfg(not(feature = "game_client"))]
             let _ = initial_delay;
             self.hero_abilities
-                .record_leftover_disable_fx_until(pid, frame.saturating_add(lifetime));
+                .record_disable_fx_until(pid, frame.saturating_add(lifetime));
             #[cfg(test)] {
             self.supw_patriot_emp_sparks_spawned =
                 self.supw_patriot_emp_sparks_spawned.saturating_add(1);

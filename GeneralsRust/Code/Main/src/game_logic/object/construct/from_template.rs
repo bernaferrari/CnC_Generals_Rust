@@ -604,7 +604,7 @@ impl Object {
                 opacity: if is_fs_fake { 1.0 } else { 0.0 },
                 ..Default::default()
             },
-            sub_object_visibility: crate::game_logic::host_battlemaster::leftover_horde_flag_visibility(
+            sub_object_visibility: crate::game_logic::host_battlemaster::horde_flag_visibility(
                 authors_horde_update,
             ),
             special_powers: Default::default(),

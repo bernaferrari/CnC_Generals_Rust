@@ -952,7 +952,7 @@ impl Object {
             self.plays(crate::game_logic::Role::HelicopterSlowDeath);
         if !helipad {
             // Retail AmericaAirfield ApproachHeight residual (jets only).
-            use crate::game_logic::host_dock_contain_exit_heal_residual::PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT;
+            use crate::game_logic::host_dock_contain_exit_heal::PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT;
             let mut pos = self.get_position();
             if pos.y < PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT {
                 pos.y = PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT;

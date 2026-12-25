@@ -1245,7 +1245,7 @@ impl Object {
         {
             self.apply_upgrade_tag(name);
             let _ =
-                crate::game_logic::host_upgrade_module_residuals::apply_locomotor_set_upgrade_in(
+                crate::game_logic::host_upgrade_module::apply_locomotor_set_upgrade_in(
                     self, name, locomotors,
                 );
         }

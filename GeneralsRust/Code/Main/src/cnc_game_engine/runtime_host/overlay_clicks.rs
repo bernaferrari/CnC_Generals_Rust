@@ -805,15 +805,15 @@ impl CnCGameEngine {
         let wnd_ok = match action.as_str() {
             "resolve" => {
                 crate::gameplay_layout::resolve_main_menu_wnd_path().is_some()
-                    || crate::gameplay_layout::main_menu_wnd_honesty().assets_unavailable
+                    || crate::gameplay_layout::main_menu_wnd_report().assets_unavailable
             }
             "validate" => {
-                let h = crate::gameplay_layout::main_menu_wnd_honesty();
-                h.shell_residual_ok()
+                let h = crate::gameplay_layout::main_menu_wnd_report();
+                h.shell_layout_ok()
             }
-            "load" => crate::gameplay_layout::simulate_main_menu_wnd_prepare_load_honesty(),
+            "load" => crate::gameplay_layout::simulate_main_menu_wnd_prepare_load_report(),
             "materialise" => false,
-            _ => crate::gameplay_layout::simulate_main_menu_wnd_prepare_honesty(),
+            _ => crate::gameplay_layout::simulate_main_menu_wnd_prepare_report(),
         };
         self.runtime_host_last_gameplay_cmd = if wnd_ok {
             format!("click_main_menu_wnd_ok_wnd_{action}")

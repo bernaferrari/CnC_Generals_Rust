@@ -24,7 +24,7 @@ fn public_drone_spawn_uses_each_receiving_world_for_same_ids() {
     assert_eq!(usa_master, china_master);
 
     let usa_drone = usa
-        .residual_attach_slave_drone(usa_master, SlaveDroneKind::Scout)
+        .attach_slave_drone(usa_master, SlaveDroneKind::Scout)
         .expect("receiving USA master should create and bind its scout");
     assert!(
         china
@@ -37,7 +37,7 @@ fn public_drone_spawn_uses_each_receiving_world_for_same_ids() {
     assert_eq!(usa_child.team, Team::USA);
 
     let china_drone = china
-        .residual_attach_slave_drone(china_master, SlaveDroneKind::Scout)
+        .attach_slave_drone(china_master, SlaveDroneKind::Scout)
         .expect("receiving China master should create and bind its scout");
     assert_eq!(usa_drone, china_drone);
     let china_child = china.host_object(china_drone).unwrap();
@@ -55,7 +55,7 @@ fn public_drone_spawn_uses_each_receiving_world_for_same_ids() {
     let (mut replacement, replacement_master) = world(Team::China, Vec3::new(480.0, 0.0, 690.0));
     assert_eq!(replacement_master, usa_master);
     let replacement_drone = replacement
-        .residual_attach_slave_drone(replacement_master, SlaveDroneKind::Scout)
+        .attach_slave_drone(replacement_master, SlaveDroneKind::Scout)
         .expect("replacement session creates its own slave after ID reuse");
     assert_eq!(replacement_drone, usa_drone);
     let replacement_child = replacement.host_object(replacement_drone).unwrap();

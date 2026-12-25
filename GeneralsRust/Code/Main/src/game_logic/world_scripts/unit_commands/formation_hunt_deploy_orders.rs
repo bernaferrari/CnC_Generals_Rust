@@ -728,7 +728,7 @@ impl GameLogic {
             let has_turret =
                 unit.turret_ai.turret_enabled || unit.turret_ai.turret_turn_rate_rad > 0.0;
             let turret_natural =
-                crate::game_logic::host_deploy_style::leftover_host_turret_is_in_natural_position(
+                crate::game_logic::host_deploy_style::host_turret_is_in_natural_position(
                     unit.status.under_construction,
                     unit.turret_ai.turret_angle_deg,
                     unit.turret_ai.turret_pitch_deg,
@@ -793,7 +793,7 @@ impl GameLogic {
                 }
             }
             if let Some(state) = unit.deploy_style.as_ref().map(|s| s.state) {
-                crate::game_logic::host_deploy_style::leftover_stamp_deploy_style_conditions(
+                crate::game_logic::host_deploy_style::stamp_deploy_style_conditions(
                     &mut unit.model_condition_bits,
                     state,
                 );

@@ -573,22 +573,22 @@ impl GameLogic {
                 .and_then(|child| child.contained_by)
                 .is_some_and(|outer| self.redirected_containment_owner(outer) == container_id)
             {
-                self.record_overlord_bunker_residual_exit();
+                self.record_overlord_bunker_exit();
             } else if container_is_combat_chinook {
                 // Hull-specific channel mirrors the load arm (update.rs:1442);
                 // a Combat Chinook unload is not a generic transport unload.
-                self.record_combat_chinook_residual_unload();
+                self.record_combat_chinook_unload();
             } else if container_is_battle_bus {
                 // Hull-specific channel mirrors the load arm (update.rs:1428);
                 // a Battle Bus unload is not a generic transport unload.
-                self.record_battle_bus_residual_unload();
+                self.record_battle_bus_unload();
             } else if container_is_troop_crawler {
                 // China Troop Crawler residual unload — mirrors the Combat
                 // Chinook / Battle Bus hull-specific honesty channels above
                 // (a Troop Crawler evac is not a generic transport unload).
-                self.record_troop_crawler_residual_unload();
+                self.record_troop_crawler_unload();
             } else {
-                self.record_transport_residual_unload();
+                self.record_transport_unload();
             }
         }
         if !self.objects.get(&container_id).is_some_and(|object| {
@@ -767,7 +767,7 @@ impl GameLogic {
             );
             p.status.moving = true;
         }
-        self.record_transport_residual_unload();
+        self.record_transport_unload();
         let more = self.objects.get(&container_id).is_some_and(|c| {
             c.contained_units().iter().any(|id| {
                 self.objects.get(id).is_some_and(|p| {
@@ -912,7 +912,7 @@ impl GameLogic {
         // rappeller, FXList::doFXObj on the building, even if the rappeller dies.
         if num_killed > 0 {
             if let Some(fx) = self.objects.get(&pid).and_then(|p| {
-                crate::game_logic::host_combat_chinook::leftover_combat_drop_kill_fx_name(
+                crate::game_logic::host_combat_chinook::combat_drop_kill_fx_name(
                     &p.template_name,
                 )
             }) {
@@ -1095,7 +1095,7 @@ impl GameLogic {
             obj.set_status_moving(false);
         }
         self.admit_object_drawable_deselection(pid);
-        self.record_garrison_residual_enter();
+        self.record_garrison_enter();
         // C++ OpenContain::addToContain doLoadSound.
         self.play_container_load_sound(bldg_id, presentation_effects);
         Ok(())

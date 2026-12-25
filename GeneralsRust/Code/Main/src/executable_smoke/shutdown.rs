@@ -58,7 +58,7 @@ fn append_smoke_failure_diagnostics(
 /// vertical gate. Always merge poll latches here — early child death /
 /// partial exit skips the phase-2 assignment block, and must not drop
 /// live_frame_ok / interactive_gameplay.
-fn merge_shutdown_residuals(result: &mut ExecutableSmokeResult, st: &SmokeRunState) {
+fn merge_shutdown(result: &mut ExecutableSmokeResult, st: &SmokeRunState) {
     result.presentation_frame_ok = result.presentation_frame_ok || st.saw_presentation_frame_ok;
     result.window_visible = result.window_visible || st.saw_window_visible;
     result.wnd_widget_tree_nav = result.wnd_widget_tree_nav || st.saw_wnd_widget_tree_nav;
@@ -112,7 +112,7 @@ fn runtime_host_wnd_enabled() -> bool {
 }
 
 /// When WND push is enabled, limited host_ok also requires shell_wnd residual.
-fn executable_host_ok_from_residuals(
+fn executable_host_ok_from_checks(
     wnd_enabled: bool,
     reached_ingame: bool,
     shell_wnd_ok: bool,

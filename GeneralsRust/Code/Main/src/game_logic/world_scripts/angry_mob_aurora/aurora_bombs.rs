@@ -422,7 +422,7 @@ impl GameLogic {
                     let destroyed = {
                         let owned_victim_id = target.id;
                         let owned_damage_type = crate::game_logic::combat::DamageType::Unresistable;
-                        self.apply_residual_damage_owned_with_effects(
+                        self.apply_settled_damage_owned_with_effects(
                             owned_victim_id,
                             hit.damage,
                             Some(plan.source_object),

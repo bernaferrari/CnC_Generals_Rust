@@ -33,7 +33,7 @@ pub const AMERICA_PARADROP_UNIT_COUNT: u32 = 5;
 pub const PARADROP_DROP_SPACING: f32 = 30.0;
 
 /// Residual infantry template used when retail AmericaInfantryRanger is unavailable.
-pub const PARADROP_RESIDUAL_TEMPLATE: &str = "TestInfantry";
+pub const PARADROP_TEMPLATE: &str = "TestInfantry";
 
 /// Preferred retail template name for America airborne residual.
 pub const AMERICA_RANGER_TEMPLATE: &str = "AmericaInfantryRanger";
@@ -794,7 +794,7 @@ mod tests {
             Team::USA,
             Vec3::new(100.0, 0.0, 50.0),
             0,
-            PARADROP_RESIDUAL_TEMPLATE,
+            PARADROP_TEMPLATE,
         );
         assert_eq!(reg.pending_of_kind(HostParadropKind::AmericaParadrop).len(), 1);
         assert!(reg.completed_of_kind(HostParadropKind::AmericaParadrop).is_empty());
@@ -850,7 +850,7 @@ mod tests {
             Team::USA,
             Vec3::new(1.0, 0.0, 2.0),
             10,
-            PARADROP_RESIDUAL_TEMPLATE,
+            PARADROP_TEMPLATE,
         );
         let snap = reg.missions_snapshot();
         let next = reg.next_id();

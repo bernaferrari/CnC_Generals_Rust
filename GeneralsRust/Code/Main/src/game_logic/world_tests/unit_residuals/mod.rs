@@ -28,4 +28,4 @@ fn strip_troop_crawler_payload(game_logic: &mut GameLogic, crawler_id: ObjectId)
 
 // Behavior-named suites keep each test file below the 4k LOC ceiling.
 mod infantry_and_transport;
-mod projectiles_and_vehicle_residuals;
+mod projectiles_and_vehicle;

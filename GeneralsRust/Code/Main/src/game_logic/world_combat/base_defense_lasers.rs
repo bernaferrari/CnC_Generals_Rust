@@ -11,38 +11,38 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    pub fn helix_minigun_residual_fires(&self) -> u32 {
-        self.helix_minigun_residual_fires
+    pub fn helix_minigun_fires(&self) -> u32 {
+        self.helix_minigun_fires
     }
 
     #[cfg(test)]
-    pub fn helix_minigun_residual_units_hit(&self) -> u32 {
-        self.helix_minigun_residual_units_hit
+    pub fn helix_minigun_units_hit(&self) -> u32 {
+        self.helix_minigun_units_hit
     }
 
     #[cfg(test)]
-    pub fn battle_drone_residual_attaches(&self) -> u32 {
-        self.battle_drone_residual_attaches
+    pub fn battle_drone_attaches(&self) -> u32 {
+        self.battle_drone_attaches
     }
 
     #[cfg(test)]
-    pub fn battle_drone_residual_fires(&self) -> u32 {
-        self.battle_drone_residual_fires
+    pub fn battle_drone_fires(&self) -> u32 {
+        self.battle_drone_fires
     }
 
     #[cfg(test)]
-    pub fn battle_drone_residual_repairs(&self) -> u32 {
-        self.battle_drone_residual_repairs
+    pub fn battle_drone_repairs(&self) -> u32 {
+        self.battle_drone_repairs
     }
 
     #[cfg(test)]
-    pub fn battle_drone_residual_repair_amount(&self) -> f32 {
-        self.battle_drone_residual_repair_amount
+    pub fn battle_drone_repair_amount(&self) -> f32 {
+        self.battle_drone_repair_amount
     }
 
     #[cfg(test)]
-    pub fn tank_hunter_residual_tnt_plants(&self) -> u32 {
-        self.tank_hunter_residual_tnt_plants
+    pub fn tank_hunter_tnt_plants(&self) -> u32 {
+        self.tank_hunter_tnt_plants
     }
 
     #[cfg(test)]
@@ -51,28 +51,28 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    pub fn gattling_building_residual_ground_fires(&self) -> u32 {
-        self.gattling_building_residual_ground_fires
+    pub fn gattling_building_ground_fires(&self) -> u32 {
+        self.gattling_building_ground_fires
     }
 
     #[cfg(test)]
-    pub fn gattling_building_residual_aa_fires(&self) -> u32 {
-        self.gattling_building_residual_aa_fires
+    pub fn gattling_building_aa_fires(&self) -> u32 {
+        self.gattling_building_aa_fires
     }
 
     #[cfg(test)]
-    pub fn gattling_building_residual_ramp_fast(&self) -> u32 {
-        self.gattling_building_residual_ramp_fast
+    pub fn gattling_building_ramp_fast(&self) -> u32 {
+        self.gattling_building_ramp_fast
     }
 
     #[cfg(test)]
-    pub fn patriot_residual_ground_fires(&self) -> u32 {
-        self.patriot_residual_ground_fires
+    pub fn patriot_ground_fires(&self) -> u32 {
+        self.patriot_ground_fires
     }
 
     #[cfg(test)]
-    pub fn patriot_residual_aa_fires(&self) -> u32 {
-        self.patriot_residual_aa_fires
+    pub fn patriot_aa_fires(&self) -> u32 {
+        self.patriot_aa_fires
     }
 
     #[cfg(test)]
@@ -81,13 +81,13 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    pub fn patriot_assist_residual_requests(&self) -> u32 {
-        self.patriot_assist_residual_requests
+    pub fn patriot_assist_requests(&self) -> u32 {
+        self.patriot_assist_requests
     }
 
     /// AssistingClipSize residual: real assist shots committed (fire commit,
     /// not command enqueue) plus legacy residual count.
-    pub fn patriot_assist_residual_fires(&self) -> u32 {
+    pub fn patriot_assist_fires(&self) -> u32 {
         self.objects
             .registered_values()
             .map(|o| o.assist_clip_fire_commits)
@@ -95,8 +95,8 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    pub fn patriot_assist_residual_accepts(&self) -> u32 {
-        self.patriot_assist_residual_accepts
+    pub fn patriot_assist_accepts(&self) -> u32 {
+        self.patriot_assist_accepts
     }
 
     /// Weapon.ini LaserName residual beams still live at the current frame.
@@ -126,7 +126,7 @@ impl GameLogic {
 
     pub fn active_weapon_lasers(
         &self,
-    ) -> &[crate::game_logic::host_weapon_laser::ResidualWeaponLaser] {
+    ) -> &[crate::game_logic::host_weapon_laser::WeaponLaserBeam] {
         &self.weapon_lasers
     }
 
@@ -134,7 +134,7 @@ impl GameLogic {
     ///
     /// Fail-closed: not full InGameUI GPU draw. Routes AutoDeposit residual into oil derrick
     /// registry (shared HostAutoDepositFloatingText type with black market).
-    pub fn push_residual_auto_deposit_floating_text_for_presentation(
+    pub fn push_auto_deposit_floating_text_for_presentation(
         &mut self,
         text: crate::game_logic::host_oil_derrick::HostAutoDepositFloatingText,
     ) {
@@ -142,7 +142,7 @@ impl GameLogic {
     }
 
     /// Presentation residual inject: record MoneyPickUp Anim2D + money floating text.
-    pub fn push_residual_money_pickup_presentation(
+    pub fn push_money_pickup_presentation(
         &mut self,
         anim: crate::game_logic::host_money_crate::HostMoneyPickUpAnim,
         text: crate::game_logic::host_money_crate::HostMoneyFloatingText,
@@ -152,7 +152,7 @@ impl GameLogic {
     }
 
     /// Clear residual floating text / world-anim host registries for dual-tick freeze tests.
-    pub fn clear_residual_floating_text_for_presentation(&mut self) {
+    pub fn clear_floating_text_for_presentation(&mut self) {
         self.oil_derricks.floating_texts.clear();
         self.oil_derricks.floating_texts_total = 0;
         self.black_markets.floating_texts.clear();

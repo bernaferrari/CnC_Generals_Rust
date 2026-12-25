@@ -119,7 +119,7 @@ fn controllerless_collision_entry_remembers_original_team_in_receiving_world() {
     assert!(owner.exit_cave_unit(rider, cave));
     assert_eq!(owner.host_object(cave).unwrap().team, Team::Neutral);
     assert_eq!(peer.host_object(cave).unwrap().team, Team::Neutral);
-    assert_eq!(peer.cave_system_residual().contain_count(4), 0);
+    assert_eq!(peer.cave_networks().contain_count(4), 0);
 }
 
 #[test]
@@ -150,9 +150,9 @@ fn collision_capture_and_cross_exit_are_isolated_between_worlds() {
     owner.dispatch_host_collide_modules(rider, first).unwrap();
     assert_eq!(owner.host_object(first).unwrap().team, Team::USA);
     assert_eq!(owner.host_object(second).unwrap().team, Team::USA);
-    assert_eq!(owner.cave_system_residual().contained_for_index(5), vec![rider]);
+    assert_eq!(owner.cave_networks().contained_for_index(5), vec![rider]);
     assert_eq!(peer.host_object(first).unwrap().team, Team::Neutral);
-    assert_eq!(peer.cave_system_residual().contain_count(5), 0);
+    assert_eq!(peer.cave_networks().contain_count(5), 0);
     assert!(owner.exit_cave_unit(rider, second));
     assert_eq!(owner.host_object(rider).unwrap().get_position(), Vec3::new(40.0, 0.0, 0.0));
     assert_eq!(owner.host_object(rider).unwrap().contained_by, None);
@@ -205,7 +205,7 @@ fn collision_into_new_entrance_of_occupied_network_restores_its_team() {
     assert_eq!(owner.host_object(second).unwrap().team, Team::Neutral);
     assert_eq!(peer.host_object(first).unwrap().team, Team::USA);
     assert_eq!(peer.host_object(second).unwrap().team, Team::Neutral);
-    assert_eq!(peer.cave_system_residual().contained_for_index(6), vec![first_rider]);
+    assert_eq!(peer.cave_networks().contained_for_index(6), vec![first_rider]);
     assert_eq!(peer.host_object(second_rider).unwrap().contained_by, None);
 }
 
@@ -305,10 +305,10 @@ fn collision_entered_rider_death_restores_only_receiving_world_caves() {
     owner.host_object_mut(rider).unwrap().health.current = 0.0;
     owner.mark_object_for_destruction(rider, None).unwrap();
     owner.process_destroy_list();
-    assert!(!owner.cave_system_residual().is_in_network(8, rider));
+    assert!(!owner.cave_networks().is_in_network(8, rider));
     assert_eq!(owner.host_object(first).unwrap().team, Team::Neutral);
     assert_eq!(owner.host_object(second).unwrap().team, Team::Neutral);
-    assert!(peer.cave_system_residual().is_in_network(8, rider));
+    assert!(peer.cave_networks().is_in_network(8, rider));
     assert_eq!(peer.host_object(rider).unwrap().contained_by, Some(first));
     assert_eq!(peer.host_object(first).unwrap().team, Team::USA);
     assert_eq!(peer.host_object(second).unwrap().team, Team::USA);

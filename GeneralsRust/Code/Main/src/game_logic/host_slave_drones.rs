@@ -760,7 +760,7 @@ End
         let (mut logic, mid) = receiving_drone_world();
         logic.templates.remove(SCOUT_DRONE_TEMPLATE);
         let scout = logic
-            .residual_attach_slave_drone(mid, SlaveDroneKind::Scout)
+            .attach_slave_drone(mid, SlaveDroneKind::Scout)
             .expect("missing host projection resolves from receiving owner");
         assert!(logic.objects[&scout].thing().template.slaved_update_metadata.is_some());
 
@@ -770,7 +770,7 @@ End
             crate::game_logic::ThingTemplate::new(BATTLE_DRONE_TEMPLATE),
         );
         let battle = logic
-            .residual_attach_slave_drone(mid, SlaveDroneKind::Battle)
+            .attach_slave_drone(mid, SlaveDroneKind::Battle)
             .expect("stale host projection resolves from receiving owner");
         assert!(logic.objects[&battle].thing().template.slaved_update_metadata.is_some());
     }
@@ -786,7 +786,7 @@ End
         for kind in kinds {
             let (mut logic, mid) = veteran_humvee();
             let drone = logic
-                .residual_attach_slave_drone(mid, kind)
+                .attach_slave_drone(mid, kind)
                 .expect("drone attach");
             assert_eq!(
                 logic.objects[&drone].experience.level,
@@ -801,7 +801,7 @@ End
         use crate::game_logic::VeterancyLevel;
         let (mut logic, mid) = receiving_drone_world();
         let drone = logic
-            .residual_attach_slave_drone(mid, SlaveDroneKind::Scout)
+            .attach_slave_drone(mid, SlaveDroneKind::Scout)
             .expect("scout attach");
         assert_eq!(
             logic.objects[&drone].experience.level,
@@ -834,7 +834,7 @@ End
         let tag = SlaveDroneKind::Scout.upgrade_name();
         assert!(!logic.objects[&mid].has_upgrade_tag(tag));
         logic
-            .residual_attach_slave_drone(mid, SlaveDroneKind::Scout)
+            .attach_slave_drone(mid, SlaveDroneKind::Scout)
             .expect("scout attach");
         assert!(
             !logic.objects[&mid].has_upgrade_tag(tag),

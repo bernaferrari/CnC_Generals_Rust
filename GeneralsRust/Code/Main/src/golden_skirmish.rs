@@ -2149,7 +2149,7 @@ mod tests {
 
     #[test]
 
-    fn host_construct_after_load_map_residual() {
+    fn host_construct_after_load_map() {
         let (map_identity, map_exists) = resolve_map(None);
         if !map_exists {
             return;
@@ -2188,7 +2188,7 @@ mod tests {
     }
 
     #[test]
-    fn load_map_start_vision_allows_build_residual() {
+    fn load_map_start_vision_allows_build() {
         let (map_identity, map_exists) = resolve_map(None);
         if !map_exists {
             eprintln!("retail map absent — skip start vision residual");
@@ -2380,7 +2380,7 @@ mod tests {
     }
 
     #[test]
-    fn map_sides_list_army_spawn_residual() {
+    fn map_sides_list_army_spawn() {
         let (map_identity, map_exists) = resolve_map(None);
         if !map_exists {
             return;

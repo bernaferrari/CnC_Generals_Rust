@@ -220,7 +220,7 @@ impl CnCGameEngine {
     /// Wave 909: runtime-host supplies floor residual.
     /// Skip authority write when presentation residual already meets floor.
     #[inline]
-    pub(in crate::cnc_game_engine) fn host_ensure_player_min_supplies_residual(&mut self, floor: u32) {
+    pub(in crate::cnc_game_engine) fn host_ensure_player_min_supplies(&mut self, floor: u32) {
         // Wave 909/921/934: supplies residual via host-support authority.
         let pid = self.current_player_id;
         if let Some(frame) = self.last_presentation_frame.as_ref() {
@@ -240,7 +240,7 @@ impl CnCGameEngine {
 
     /// Wave 871: clear all host_match_* residuals (reset/load/start boundaries).
     #[inline]
-    pub(in crate::cnc_game_engine) fn host_clear_match_residuals(&mut self) {
+    pub(in crate::cnc_game_engine) fn host_clear_match(&mut self) {
         // A completed/reset/replaced world must not leave a modal legacy popup
         // WND or its typed acknowledgement queued over the next match.  The
         // helper clears only popup-specific bridge work, not arbitrary HUD
@@ -296,7 +296,7 @@ impl CnCGameEngine {
 
     /// Wave 870: keep host_match_* sim timing residuals warm after host ticks.
     #[inline]
-    pub(in crate::cnc_game_engine) fn host_stamp_sim_timing_residuals(&mut self) {
+    pub(in crate::cnc_game_engine) fn host_stamp_sim_timing(&mut self) {
         // Wave 893/908/909: prefer presentation freeze; cold path keeps prior residual
         // or fail-closed zeros (ticks stamp via SimTimingSnapshot return — no live probe).
         if let Some(pres) = self.last_presentation_frame.as_ref() {
@@ -397,7 +397,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         self.render_pipeline.clear_native_terrain();
         self.invalidate_presentation_terrain_cache();
-        self.host_clear_match_residuals();
+        self.host_clear_match();
         self.selected_objects.clear();
         self.last_presentation_frame = None;
         self.last_tick_meta = None;
@@ -424,7 +424,7 @@ impl CnCGameEngine {
                 )
             });
             if self.last_presentation_frame.is_none() {
-                self.host_refresh_local_train_producer_residuals();
+                self.host_refresh_local_train_producer();
             }
         }
         // Drop destroyed id from selection residuals if present.
@@ -458,7 +458,7 @@ impl CnCGameEngine {
             crate::game_logic::ObjectLifecycleResult::Bool(true)
         );
         if ok && self.last_presentation_frame.is_none() {
-            self.host_refresh_local_train_producer_residuals();
+            self.host_refresh_local_train_producer();
         }
         ok
     }
@@ -490,7 +490,7 @@ impl CnCGameEngine {
             _ => None,
         };
         if r.is_some() && self.last_presentation_frame.is_none() {
-            self.host_refresh_local_train_producer_residuals();
+            self.host_refresh_local_train_producer();
         }
         r
     }
@@ -519,7 +519,7 @@ impl CnCGameEngine {
             crate::game_logic::ObjectLifecycleResult::Bool(true)
         );
         if ok && self.last_presentation_frame.is_none() {
-            self.host_refresh_local_train_producer_residuals();
+            self.host_refresh_local_train_producer();
         }
         ok
     }
@@ -531,7 +531,7 @@ impl CnCGameEngine {
         id: crate::game_logic::ObjectId,
     ) -> bool {
         // Wave 583/723/872/917/920/934: barracks ensure via host-support authority.
-        self.ensure_train_producer_residuals();
+        self.ensure_train_producer();
         if self
             .host_match_local_barracks_ids
             .as_ref()
@@ -546,7 +546,7 @@ impl CnCGameEngine {
             crate::game_logic::HostSupportResult::Bool(true)
         );
         if ok && self.last_presentation_frame.is_none() {
-            self.host_refresh_local_train_producer_residuals();
+            self.host_refresh_local_train_producer();
         }
         ok
     }
@@ -557,7 +557,7 @@ impl CnCGameEngine {
         id: crate::game_logic::ObjectId,
     ) -> bool {
         // Wave 834/872/917/920/934: force barracks ensure via host-support authority.
-        self.ensure_train_producer_residuals();
+        self.ensure_train_producer();
         if self
             .host_match_local_barracks_ids
             .as_ref()
@@ -572,7 +572,7 @@ impl CnCGameEngine {
             crate::game_logic::HostSupportResult::Bool(true)
         );
         if ok && self.last_presentation_frame.is_none() {
-            self.host_refresh_local_train_producer_residuals();
+            self.host_refresh_local_train_producer();
         }
         ok
     }
@@ -598,7 +598,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn host_stamp_after_authority_command(&mut self) {
         // Wave 917/927: skip mid-command stamp when presentation freeze owns clocks.
         if self.last_presentation_frame.is_none() {
-            self.host_stamp_sim_timing_residuals();
+            self.host_stamp_sim_timing();
         }
     }
 
@@ -780,7 +780,7 @@ impl CnCGameEngine {
             crate::game_logic::ObjectLifecycleResult::Bool(true)
         );
         if ok && self.last_presentation_frame.is_none() {
-            self.host_refresh_local_train_producer_residuals();
+            self.host_refresh_local_train_producer();
         }
         ok
     }
@@ -794,7 +794,7 @@ impl CnCGameEngine {
         let processed = self
             .host_apply_command_pipeline_op(crate::game_logic::CommandPipelineOp::ProcessIfNeeded);
         if processed && self.last_presentation_frame.is_none() {
-            self.host_stamp_sim_timing_residuals();
+            self.host_stamp_sim_timing();
         }
     }
 
@@ -823,7 +823,7 @@ impl CnCGameEngine {
             _ => None,
         };
         if id.is_some() && self.last_presentation_frame.is_none() {
-            self.host_refresh_local_train_producer_residuals();
+            self.host_refresh_local_train_producer();
         }
         id
     }
@@ -852,7 +852,7 @@ impl CnCGameEngine {
     /// Presentation freeze / host_match_over already own InGame outcomes; this only
     /// covers freeze-miss boot probes so match_over and winner share one evaluate.
     #[inline]
-    pub(in crate::cnc_game_engine) fn host_boot_victory_condition_residual(
+    pub(in crate::cnc_game_engine) fn host_boot_victory_condition(
         &mut self,
     ) -> Option<crate::game_logic::VictoryCondition> {
         if let Some(cached) = self.host_match_boot_victory_condition.as_ref() {
@@ -894,7 +894,7 @@ impl CnCGameEngine {
         }
         // Boot residual only — no presentation frame yet (single stamped evaluate).
         // Wave 855: boot residual via single stamped evaluate.
-        if let Some(v) = self.host_boot_victory_condition_residual() {
+        if let Some(v) = self.host_boot_victory_condition() {
             (true, format!("{v:?}"))
         } else {
             (false, String::new())

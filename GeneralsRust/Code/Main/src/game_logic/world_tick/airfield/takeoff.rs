@@ -107,7 +107,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
         let pose_frame = self.frame;
-        use crate::game_logic::host_dock_contain_exit_heal_residual::PARKING_PLACE_RUNWAY_PREP_SPACING;
+        use crate::game_logic::host_dock_contain_exit_heal::PARKING_PLACE_RUNWAY_PREP_SPACING;
         let (af_id, producer_birth, metadata, airfield_position) = {
             let Some(jet) = self.objects.get(&jet_id) else {
                 return false;
@@ -292,7 +292,7 @@ impl GameLogic {
 
     /// Release runway reservations once jets are clear of the airfield.
     pub(crate) fn tick_airfield_runway_clear(&mut self) {
-        use crate::game_logic::host_dock_contain_exit_heal_residual::PARKING_PLACE_RUNWAY_CLEAR_DIST;
+        use crate::game_logic::host_dock_contain_exit_heal::PARKING_PLACE_RUNWAY_CLEAR_DIST;
         let clear_sq = PARKING_PLACE_RUNWAY_CLEAR_DIST * PARKING_PLACE_RUNWAY_CLEAR_DIST;
         let mut to_clear: Vec<(ObjectId, usize, bool)> = Vec::new();
         let airfields: Vec<ObjectId> = self.airfield_runways.ids().collect();

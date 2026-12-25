@@ -297,7 +297,7 @@ impl GameLogic {
         batch: Option<&crate::game_logic::thing::ProductionCounts<'_>>,
     ) -> u32 {
         use crate::game_logic::host_production_buildable_command_residual::{
-            CANMAKE_OK, can_make_type_from_checks_residual,
+            CANMAKE_OK, can_make_type_from_checks,
         };
 
         let Some(template) = self.templates.get(template_name) else {
@@ -365,7 +365,7 @@ impl GameLogic {
         };
         let has_prereq = match owner_player_id {
             Some(player_id) => {
-                self.leftover_prereqs_satisfied(template_name, Some(player_id), None, batch)
+                self.prereqs_satisfied(template_name, Some(player_id), None, batch)
                     && self.can_start_superweapon_building_for_player(player_id, template_name)
             }
             None => {
@@ -431,7 +431,7 @@ impl GameLogic {
         // player-visible failure reason when a full authored airfield also
         // has a full generic queue.
         let queue_full_after_parking_gate = queue_full && !parking_full;
-        can_make_type_from_checks_residual(
+        can_make_type_from_checks(
             has_prereq,
             has_money,
             factory_disabled,
@@ -456,7 +456,7 @@ impl GameLogic {
         batch: Option<&crate::game_logic::thing::ProductionCounts<'_>>,
     ) -> u32 {
         use crate::game_logic::host_production_buildable_command_residual::{
-            CANMAKE_FACTORY_IS_DISABLED, CANMAKE_NO_PREREQ, can_make_type_from_checks_residual,
+            CANMAKE_FACTORY_IS_DISABLED, CANMAKE_NO_PREREQ, can_make_type_from_checks,
             command_set_allows_unit,
         };
 
@@ -484,7 +484,7 @@ impl GameLogic {
             producer.is_disabled() || producer.dozer_tasks.requests[0].target.is_some();
         let has_prereq = match owner_player_id {
             Some(player_id) => {
-                self.leftover_prereqs_satisfied(template_name, Some(player_id), None, batch)
+                self.prereqs_satisfied(template_name, Some(player_id), None, batch)
                     && self.can_start_superweapon_building_for_player(player_id, template_name)
             }
             None => {
@@ -516,7 +516,7 @@ impl GameLogic {
             None => false,
         };
         let maxed_out = !self.can_build_more_of_type(owner_player_id, team, template_name);
-        can_make_type_from_checks_residual(
+        can_make_type_from_checks(
             has_prereq,
             has_money,
             factory_disabled,

@@ -1321,7 +1321,7 @@ fn retail_scud_storm_uses_nine_authored_launch_bones_and_scatter_goals() {
             .iter()
             .map(|bone| {
                 (pad_world
-                    * crate::game_logic::host_fx_list_dispatch::host_to_leftover_mat4(*bone))
+                    * crate::game_logic::host_fx_list_dispatch::host_to_native_mat4(*bone))
                 .w_axis
                 .truncate()
             })

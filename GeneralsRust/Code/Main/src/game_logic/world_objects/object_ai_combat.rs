@@ -959,7 +959,7 @@ mod live_upgrade_mux_tests {
     }
 
     #[test]
-    fn emp_revokes_command_center_radar_via_leftover_disabled_edge() {
+    fn emp_revokes_command_center_radar_via_disabled_edge() {
         // leftover Object::on_disabled_edge removeRadar.
         let mut logic = GameLogic::new();
         add_player(&mut logic, 1, Team::USA);
@@ -1081,7 +1081,7 @@ mod live_upgrade_mux_tests {
     }
 
     #[test]
-    fn dead_producer_cancels_residual_research() {
+    fn dead_producer_cancels_research() {
         use crate::game_logic::host_upgrades::HostUpgradePhase;
         let mut logic = GameLogic::new();
         add_player(&mut logic, 0, Team::USA);
@@ -1123,7 +1123,7 @@ mod live_upgrade_mux_tests {
     }
 
     #[test]
-    fn vanished_producer_queue_does_not_complete_residual() {
+    fn vanished_producer_queue_does_not_complete() {
         // C++ ProductionUpdate.cpp:636-648 empty queue returns; 647-648 SOLD
         // freezes production; 1109-1112 onDie cancelAndRefundAllProduction.
         // Residual frames must not finish research after the queue vanishes.

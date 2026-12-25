@@ -153,7 +153,7 @@ pub fn is_legal_hacker_disable_target(
 
 /// C++ `NeedToFaceTarget` default TRUE for HDB.
 pub fn hacker_disable_need_to_face() -> bool {
-    crate::game_logic::host_hero_abilities::leftover_sa_need_to_face()
+    crate::game_logic::host_hero_abilities::special_ability_need_to_face()
 }
 
 /// C++ DisableFX small-building interleave (footprint < 300).
@@ -163,7 +163,7 @@ pub fn hacker_disable_fx_pulse(
     footprint_area: f32,
     is_structure: bool,
 ) -> (bool, bool, u32) {
-    crate::game_logic::host_hero_abilities::leftover_disable_fx_pulse(
+    crate::game_logic::host_hero_abilities::disable_fx_pulse(
         do_fx,
         footprint_area,
         is_structure,

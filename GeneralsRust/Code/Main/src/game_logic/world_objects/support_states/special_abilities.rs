@@ -11,7 +11,7 @@ pub(super) fn clear_raising_flag_model(object: &mut Object) {
     }
 }
 
-pub(super) enum LeftoverSaTick {
+pub(super) enum SpecialAbilityTick {
     Waiting,
     Trigger,
     Finished,
@@ -20,7 +20,7 @@ pub(super) enum LeftoverSaTick {
 use generals_sim::combat::laser_beam::LaserBeamKind;
 
 include!("special_abilities/channels_and_audio.rs");
-include!("special_abilities/leftover_fx_and_targeting.rs");
+include!("special_abilities/fx_and_targeting.rs");
 include!("special_abilities/leftover_lifecycle.rs");
 include!("special_abilities/rider_change.rs");
 include!("special_abilities/capture.rs");

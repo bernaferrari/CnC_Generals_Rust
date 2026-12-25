@@ -9,7 +9,7 @@ impl GameLogic {
     /// enemy in weapon range. HelixContain riders fire from hull origin +8 Y
     /// (`HelixContain::redeployOccupants`). Other transports use sequential
     /// `FIREPOINT` bones (`OpenContain::putObjAtNextFirePoint`); hull if none.
-    pub(in crate::game_logic) fn try_transport_passenger_residual_fire_with_effects(
+    pub(in crate::game_logic) fn try_transport_passenger_fire_with_effects(
         &mut self,
         passenger_id: ObjectId,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,

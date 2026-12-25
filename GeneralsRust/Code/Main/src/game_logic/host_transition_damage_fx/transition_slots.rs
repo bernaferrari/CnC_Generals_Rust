@@ -144,7 +144,7 @@ fn host_local_receiving(
                 match receiving_pristine_bone_transforms(source, bone, 1, 32, effects) {
                     Ok(positions) => positions
                         .into_iter()
-                        .map(leftover_translation_from_pristine_transform)
+                        .map(translation_from_pristine_transform)
                         .collect::<Vec<_>>(),
                     Err(error) => {
                         log::warn!(
@@ -162,7 +162,7 @@ fn host_local_receiving(
             }
         }
     };
-    leftover_to_host_local(local)
+    source_to_host_local(local)
 }
 
 fn receiving_pristine_bone_transforms(
@@ -198,13 +198,13 @@ fn receiving_pristine_bone_translation(
         .into_iter()
         .next()
         .ok_or_else(|| format!("pristine bone {bone} has no receiving transform"))?;
-    Ok(leftover_translation_from_pristine_transform(transform))
+    Ok(translation_from_pristine_transform(transform))
 }
 
 /// PristineBoneAssets returns source model-local C++ Z-up matrices. Keep the
-/// components in C++ Coord3D order here; `leftover_to_host_local` performs the
+/// components in C++ Coord3D order here; `source_to_host_local` performs the
 /// one required Y/Z swap at the host boundary.
-fn leftover_translation_from_pristine_transform(
+fn translation_from_pristine_transform(
     transform: glam::Mat4,
 ) -> glam::Vec3 {
     let translation = transform.w_axis.truncate();
@@ -646,10 +646,10 @@ mod tests {
     #[test]
     fn receiving_pristine_bone_translation_swaps_y_and_z_once() {
         let transform = glam::Mat4::from_translation(glam::Vec3::new(11.0, 22.0, 33.0));
-        let leftover = leftover_translation_from_pristine_transform(transform);
+        let leftover = translation_from_pristine_transform(transform);
         assert_eq!((leftover.x, leftover.y, leftover.z), (11.0, 22.0, 33.0));
         assert_eq!(
-            leftover_to_host_local(leftover),
+            source_to_host_local(leftover),
             glam::Vec3::new(11.0, 33.0, 22.0)
         );
     }

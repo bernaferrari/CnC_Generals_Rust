@@ -5,7 +5,7 @@ impl GameLogic {
     /// C++ `chooseLocomotorSet(PANIC/WANDER)` on one host unit.
     pub fn apply_unit_locomotor_set(&mut self, unit_id: ObjectId, set: &str) -> bool {
         self.with_own_services_mut(|this| {
-            use crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind;
+            use crate::game_logic::host_upgrade_module::HostLocomotorSetKind;
             let trimmed = set.trim();
             let (kind, panicking) = if trimmed.eq_ignore_ascii_case("panic") {
                 (HostLocomotorSetKind::Panic, true)
@@ -30,10 +30,10 @@ impl GameLogic {
     pub(crate) fn apply_host_locomotor_set_at_cell(
         &mut self,
         unit_id: ObjectId,
-        kind: crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind,
+        kind: crate::game_logic::host_upgrade_module::HostLocomotorSetKind,
         panicking: bool,
     ) -> bool {
-        use crate::game_logic::host_upgrade_module_residuals::apply_choose_locomotor_set_for_cell;
+        use crate::game_logic::host_upgrade_module::apply_choose_locomotor_set_for_cell;
         let Some((pos, layer)) = self
             .objects
             .get(&unit_id)
@@ -217,7 +217,7 @@ impl GameLogic {
         let offset_pts: Vec<glam::Vec3> = waypoints
             .iter()
             .copied()
-            .map(|p| leftover_apply_wander_group_offset(p, offset))
+            .map(|p| apply_wander_group_offset(p, offset))
             .collect();
         let Some(&goal) = offset_pts.last() else {
             return;
@@ -298,7 +298,7 @@ impl GameLogic {
         };
         self.apply_host_locomotor_set_at_cell(
             unit_id,
-            crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Panic,
+            crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Panic,
             true,
         );
         if let Some(u) = self.objects.get_mut(&unit_id) {
@@ -348,7 +348,7 @@ impl GameLogic {
                 let can_be = obj.is_kind_of(KindOf::CanBeRepulsed);
                 let vision = obj.vision_range;
                 let (new_timer, scan) = step_repulsor_timer(can_be, state.timer, state.wait_frames);
-                if scan && leftover_wander_has_repulsor(self, id, vision) {
+                if scan && wander_has_repulsor(self, id, vision) {
                     path_drop.push(id);
                     flee.push(id);
                     continue;
@@ -396,7 +396,7 @@ impl GameLogic {
             }
             let can_be = obj.is_kind_of(KindOf::CanBeRepulsed);
             let vision = obj.vision_range;
-            if state.tick_repulsor_timer(can_be) && leftover_wander_has_repulsor(self, id, vision) {
+            if state.tick_repulsor_timer(can_be) && wander_has_repulsor(self, id, vision) {
                 drop.push(id);
                 flee.push(id);
                 continue;

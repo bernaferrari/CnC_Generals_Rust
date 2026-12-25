@@ -1,8 +1,8 @@
 //! Imports for the live shell session probe.
 pub use crate::game_logic::GameLogic;
 pub use crate::gameplay_layout::GameplayLayoutStatus;
-pub use crate::gameplay_layout::control_bar_layout_honesty;
-pub use crate::gameplay_layout::format_control_bar_honesty;
+pub use crate::gameplay_layout::control_bar_layout_report;
+pub use crate::gameplay_layout::format_control_bar_report;
 pub use crate::map_frame_scenario::resolve_first_map;
 pub use crate::presentation_frame::PresentationFrame;
 pub use crate::skirmish_config::apply_skirmish_config;

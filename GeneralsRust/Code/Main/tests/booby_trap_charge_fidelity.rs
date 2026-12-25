@@ -633,7 +633,7 @@ fn detonation_kills_the_receiving_charge_through_its_authored_die_callback() {
     let (peer, peer_target, peer_charge) = world_with_authored_die();
     assert_eq!((target, charge), (peer_target, peer_charge));
     assert!(!first.host_object(charge).unwrap().payload.booby_trap_special);
-    assert!(!first.booby_trap_residual().is_booby_trapped(target));
+    assert!(!first.booby_trap_registry().is_booby_trapped(target));
 
     first.detonate_booby_trap_at(target, Vec3::new(8.0, 0.0, 0.0), None, false, true).unwrap();
 
@@ -678,7 +678,7 @@ fn saved_registry_metadata_does_not_repair_a_clear_status() {
     builder
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
-    assert!(restored.booby_trap_residual().is_booby_trapped(target));
+    assert!(restored.booby_trap_registry().is_booby_trapped(target));
     assert!(
         !restored
             .host_object(target)
@@ -924,7 +924,7 @@ fn lethal_sticky_damage_reentry_detonates_once() {
         .spawn_booby_trap_special_object(planter, Team::GLA, target)
         .expect("authored StickyBombUpdate charge");
     install_public_registry(&mut game, planter, target, Some(charge));
-    let detonations_before = game.booby_trap_residual().detonations_total;
+    let detonations_before = game.booby_trap_registry().detonations_total;
     game.host_object_mut(target).unwrap().health.current = 100.0;
 
     // The authored primary blast kills its own target. Death processing can
@@ -932,7 +932,7 @@ fn lethal_sticky_damage_reentry_detonates_once() {
     let _ = game.detonate_booby_trap_at(target, Vec3::new(8.0, 0.0, 0.0), None, false, true).unwrap();
 
     assert_eq!(
-        game.booby_trap_residual().detonations_total,
+        game.booby_trap_registry().detonations_total,
         detonations_before + 1,
         "same-target callback reentry is suppressed until original FX/status/charge completion"
     );

@@ -299,7 +299,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn residual_pack_and_mask_ops() {
+    fn pack_and_mask_ops() {
         let mut bits = 0u64;
         bits = apply_status_bits_upgrade(bits, &["NO_ATTACK"], &[]);
         assert!(status_bits_has(bits, "NO_ATTACK"));

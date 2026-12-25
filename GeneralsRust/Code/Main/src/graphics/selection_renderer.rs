@@ -864,10 +864,10 @@ fn collect_remaining_blob_shadows(
         .map(|u| {
             // The temporary projected shadow approximation uses authored decal
             // size or a bounding extent. Volume casters use the stencil pass.
-            let (sx, sy) = crate::game_logic::host_battlemaster::leftover_template_blob_shadow_size(
+            let (sx, sy) = crate::game_logic::host_battlemaster::template_blob_shadow_size(
                 &u.template_name,
             );
-            let (ox, oy) = crate::game_logic::host_battlemaster::leftover_template_shadow_offset(
+            let (ox, oy) = crate::game_logic::host_battlemaster::template_shadow_offset(
                 &u.template_name,
                 0.0,
                 0.0,
@@ -2149,7 +2149,7 @@ mod presentation_selection_tests {
 }
 
 #[cfg(test)]
-mod selection_shader_residual_tests {
+mod selection_shader_tests {
     use super::{
         DRAG_RECT_COLOR, DragSelectRect, RMB_SCROLL_ANCHOR_DROP_COLOR,
         RMB_SCROLL_ANCHOR_MAIN_COLOR, RmbScrollAnchorOverlay, drag_rect_screen_vertices,

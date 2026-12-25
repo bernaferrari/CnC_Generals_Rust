@@ -1911,7 +1911,7 @@ mod tests {
     }
 
     #[test]
-    fn patriot_assist_matrix_honesty() {
+    fn patriot_assist_matrix_report() {
         assert!((PATRIOT_REQUEST_ASSIST_RANGE - 200.0).abs() < 0.01);
         assert_eq!(PATRIOT_ASSISTING_CLIP_SIZE, 4);
         assert!((PATRIOT_ASSIST_RANGE - 450.0).abs() < 0.01);
@@ -2027,7 +2027,7 @@ mod tests {
     }
 
     #[test]
-    fn patriot_laser_arc_segment_honesty() {
+    fn patriot_laser_arc_segment_report() {
         // Cos arc: mid = ArcHeight, ends = 0.
         assert!((patriot_laser_arc_peak_boost(PATRIOT_LASER_ARC_HEIGHT) - 30.0).abs() < 0.001);
         assert!((patriot_laser_arc_z_boost(0.0, 30.0)).abs() < 0.001);

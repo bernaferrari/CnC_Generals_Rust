@@ -261,7 +261,7 @@ fn gattling_cannon_structure_create_weapons_come_from_authored_weapon_set_hq_2qe
 /// Residual: China Helix PRIMARY HelixMinigunWeapon intended-only combat residual.
 /// Fail-closed: not full ChinookAIUpdate / COMANCHE_VULCAN Stinger matrix.
 #[test]
-fn helix_minigun_residual_intended_only() {
+fn helix_minigun_intended_only() {
     use crate::game_logic::host_helix_minigun::{
         HELIX_MINIGUN_DAMAGE, HELIX_MINIGUN_RANGE, HELIX_MINIGUN_WEAPON,
     };
@@ -343,8 +343,8 @@ fn helix_minigun_residual_intended_only() {
     game_logic.set_current_frame(10);
     let _ = game_logic.update_combat(&[helix_id, enemy_id, neighbor_id], LOGIC_FRAME_TIMESTEP);
 
-    assert!(game_logic.helix_minigun_residual_fires() >= 1);
-    assert!(game_logic.helix_minigun_residual_units_hit() >= 1);
+    assert!(game_logic.helix_minigun_fires() >= 1);
+    assert!(game_logic.helix_minigun_units_hit() >= 1);
 
     let enemy_hp = game_logic.host_object(enemy_id).unwrap().health.current;
     let neighbor_hp = game_logic.host_object(neighbor_id).unwrap().health.current;
@@ -364,7 +364,7 @@ fn helix_minigun_residual_intended_only() {
 }
 
 #[test]
-fn battle_drone_residual_attach_fire_and_repair() {
+fn battle_drone_attach_fire_and_repair() {
     use crate::game_logic::host_slave_drones::{
         BATTLE_DRONE_GUN_DAMAGE, BATTLE_DRONE_MACHINE_GUN, SlaveDroneKind, is_battle_drone_template,
     };
@@ -414,9 +414,9 @@ fn battle_drone_residual_attach_fire_and_repair() {
         .unwrap()
         .apply_upgrade_tag(crate::game_logic::host_slave_drones::UPGRADE_AMERICA_BATTLE_DRONE);
     let drone_id = game_logic
-        .residual_attach_slave_drone(master_id, SlaveDroneKind::Battle)
+        .attach_slave_drone(master_id, SlaveDroneKind::Battle)
         .expect("battle drone attach");
-    assert!(game_logic.battle_drone_residual_attaches() > 0);
+    assert!(game_logic.battle_drone_attaches() > 0);
     {
         let d = game_logic.host_object(drone_id).expect("drone");
         assert!(is_battle_drone_template(&d.template_name));
@@ -467,11 +467,11 @@ fn battle_drone_residual_attach_fire_and_repair() {
         "battle drone repair residual ~10 HP/s (before={master_hp_before} after={master_hp_after})"
     );
     assert!(
-        game_logic.battle_drone_residual_repairs() > 0,
+        game_logic.battle_drone_repairs() > 0,
         "battle drone repair counter"
     );
     assert!(
-        game_logic.battle_drone_residual_repair_amount() > 5.0,
+        game_logic.battle_drone_repair_amount() > 5.0,
         "repair amount honesty"
     );
 
@@ -501,7 +501,7 @@ fn battle_drone_residual_attach_fire_and_repair() {
     game_logic.set_current_frame(80);
     let _ = game_logic.update_combat(&[drone_id, enemy, master_id], LOGIC_FRAME_TIMESTEP);
     assert!(
-        game_logic.battle_drone_residual_fires() > 0,
+        game_logic.battle_drone_fires() > 0,
         "battle drone fire honesty"
     );
     let enemy_hp_after = game_logic

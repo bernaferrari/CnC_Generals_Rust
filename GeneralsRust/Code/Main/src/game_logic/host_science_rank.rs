@@ -40,7 +40,7 @@ pub const SCIENCE_RANK5: &str = "SCIENCE_Rank5";
 
 /// One Rank.ini residual row (1-based level).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct RetailRankResidual {
+pub struct RetailRank {
     pub level: u32,
     pub skill_points_needed: i32,
     pub science_purchase_points_granted: i32,
@@ -49,36 +49,36 @@ pub struct RetailRankResidual {
 }
 
 /// Complete retail Rank.ini residual table (levels 1–5).
-pub const RETAIL_RANK_TABLE: [RetailRankResidual; 5] = [
-    RetailRankResidual {
+pub const RETAIL_RANK_TABLE: [RetailRank; 5] = [
+    RetailRank {
         level: 1,
         skill_points_needed: RANK1_SKILL_POINTS_NEEDED,
         science_purchase_points_granted: RANK_SCIENCE_POINTS_DEFAULT,
         rank_name_key: RANK1_NAME_KEY,
         science_granted: SCIENCE_RANK1,
     },
-    RetailRankResidual {
+    RetailRank {
         level: 2,
         skill_points_needed: RANK2_SKILL_POINTS_NEEDED,
         science_purchase_points_granted: RANK_SCIENCE_POINTS_DEFAULT,
         rank_name_key: RANK2_NAME_KEY,
         science_granted: SCIENCE_RANK2,
     },
-    RetailRankResidual {
+    RetailRank {
         level: 3,
         skill_points_needed: RANK3_SKILL_POINTS_NEEDED,
         science_purchase_points_granted: RANK_SCIENCE_POINTS_DEFAULT,
         rank_name_key: RANK3_NAME_KEY,
         science_granted: SCIENCE_RANK3,
     },
-    RetailRankResidual {
+    RetailRank {
         level: 4,
         skill_points_needed: RANK4_SKILL_POINTS_NEEDED,
         science_purchase_points_granted: RANK_SCIENCE_POINTS_DEFAULT,
         rank_name_key: RANK4_NAME_KEY,
         science_granted: SCIENCE_RANK4,
     },
-    RetailRankResidual {
+    RetailRank {
         level: 5,
         skill_points_needed: RANK5_SKILL_POINTS_NEEDED,
         science_purchase_points_granted: RANK5_SCIENCE_POINTS_GRANTED,
@@ -88,7 +88,7 @@ pub const RETAIL_RANK_TABLE: [RetailRankResidual; 5] = [
 ];
 
 /// Lookup residual rank row by 1-based level.
-pub fn retail_rank_for_level(level: u32) -> Option<&'static RetailRankResidual> {
+pub fn retail_rank_for_level(level: u32) -> Option<&'static RetailRank> {
     RETAIL_RANK_TABLE.iter().find(|r| r.level == level)
 }
 

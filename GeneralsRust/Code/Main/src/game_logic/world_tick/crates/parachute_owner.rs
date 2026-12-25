@@ -209,7 +209,7 @@ impl GameLogic {
         if data.kind != ContainModuleKind::Parachute
             || data.parachute.is_none()
             || !chute.occupants.is_empty()
-            || !data.leftover_kind_masks_admit(rider.kind_of_cpp_mask())
+            || !data.kind_masks_admit(rider.kind_of_cpp_mask())
         {
             return false;
         }

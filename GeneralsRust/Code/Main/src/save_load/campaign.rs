@@ -1105,7 +1105,7 @@ mod tests {
     }
 
     #[test]
-    fn campaign_ini_residual_mission_table() {
+    fn campaign_ini_mission_table() {
         let profile = tempfile::tempdir().unwrap();
         let mut manager = CampaignManager::with_campaign_directory(profile.path().to_owned());
         manager.init().expect("campaign manager init");

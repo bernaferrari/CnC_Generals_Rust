@@ -25,8 +25,8 @@ impl GameLogic {
             // force-Idles the unit and the new-order gate above then
             // aborts the channel one tick later, killing the whole
             // MissileDefender laser prep before triggerAbilityEffect.
-            let has_live_leftover = self.hero_abilities.leftover_channel(object_id).is_some();
-            if !has_live_leftover {
+            let has_live = self.hero_abilities.ability_channel(object_id).is_some();
+            if !has_live {
                 if let Some(obj) = self.objects.get_mut(&object_id) {
                     obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                         &mut self.queued_audio_events,
@@ -121,21 +121,21 @@ impl GameLogic {
             PendingSpecialAbility::PlantTimedDemoCharge { .. }
                 | PendingSpecialAbility::PlantRemoteDemoCharge { .. }
         );
-        let leftover_busy = self.hero_abilities.leftover_channel(object_id).is_some();
+        let leftover_busy = self.hero_abilities.ability_channel(object_id).is_some();
         let out_of_start_range = if plant_range {
-            !self.leftover_sa_within_start_range(
+            !self.special_ability_within_start_range(
                 object_id,
                 special_target_id,
                 crate::game_logic::host_hero_abilities::PLANT_START_ABILITY_RANGE,
             )
         } else if black_lotus_range {
-            !self.leftover_lotus_within_start_range(
+            !self.lotus_within_start_range(
                 object_id,
                 special_target_id,
                 crate::game_logic::host_hero_abilities::BLACK_LOTUS_START_ABILITY_RANGE,
             )
         } else if snipe_range {
-            crate::game_logic::host_hero_abilities::leftover_bounding_sphere_2d(
+            crate::game_logic::host_hero_abilities::distance_bounding_sphere_2d(
                 position,
                 selection_radius,
                 target_position,
@@ -273,14 +273,14 @@ impl GameLogic {
                 o.plays(crate::game_logic::Role::TankHunter)
             });
             let plant_ok = if is_tank_hunter {
-                crate::game_logic::host_hero_abilities::leftover_tank_hunter_tnt_target_ok(
+                crate::game_logic::host_hero_abilities::tank_hunter_tnt_target_ok(
                     target_alive,
                     target_is_structure,
                     target_is_vehicle,
                     target_is_airborne,
                 )
             } else {
-                crate::game_logic::host_hero_abilities::leftover_charge_plant_target_ok(
+                crate::game_logic::host_hero_abilities::charge_plant_target_ok(
                     target_alive,
                     self.objects
                         .get(&special_target_id)
@@ -356,17 +356,17 @@ impl GameLogic {
             }
         }
 
-        if let Some(kind) = Self::leftover_sa_kind(ability) {
-            match self.tick_leftover_special_ability_with_effects(
+        if let Some(kind) = Self::special_ability_kind(ability) {
+            match self.tick_special_ability_with_effects(
                 object_id,
                 special_target_id,
                 kind,
                 dt,
                 effects,
             )? {
-                LeftoverSaTick::Waiting | LeftoverSaTick::Finished => return Ok(()),
-                LeftoverSaTick::Trigger => {
-                    self.leftover_sa_queue_trigger_sound(object_id, kind);
+                SpecialAbilityTick::Waiting | SpecialAbilityTick::Finished => return Ok(()),
+                SpecialAbilityTick::Trigger => {
+                    self.special_ability_queue_trigger_sound(object_id, kind);
                 }
             }
         }
@@ -643,7 +643,7 @@ impl GameLogic {
                                     );
                                 let until = self.frame.saturating_add(duration);
                                 let (centers, hackers) = self
-                                    .apply_internet_center_sabotage_residual(
+                                    .apply_internet_center_sabotage(
                                         special_target_id,
                                         target_team,
                                         until,
@@ -669,7 +669,7 @@ impl GameLogic {
                                     target.health.maximum.max(target.max_health).max(1.0)
                                 });
                                 let destroyed = if let Some(max_hp) = max_hp {
-                                    self.apply_residual_damage_owned_with_effects(
+                                    self.apply_settled_damage_owned_with_effects(
                                         special_target_id,
                                         max_hp,
                                         Some(object_id),
@@ -793,13 +793,13 @@ impl GameLogic {
             }
             PendingSpecialAbility::PlantTimedDemoCharge { .. } => {
                 // C++ triggerAbilityEffect checkAndDetonateBoobyTrap before plant.
-                if self.leftover_probe_booby_at_target_with_effects(
+                if self.probe_booby_at_target_with_effects(
                     object_id,
                     special_target_id,
                     team,
                     effects,
                 )? {
-                    self.hero_abilities.take_leftover_channel(object_id);
+                    self.hero_abilities.take_ability_channel(object_id);
                     self.pending_special_abilities.remove(&object_id);
                     return Ok(());
                 }
@@ -823,8 +823,8 @@ impl GameLogic {
                     self.hero_abilities.record_timed_charge_plant();
                     if is_tank_hunter {
                         #[cfg(test)] {
-                        self.tank_hunter_residual_tnt_plants =
-                            self.tank_hunter_residual_tnt_plants.saturating_add(1);
+                        self.tank_hunter_tnt_plants =
+                            self.tank_hunter_tnt_plants.saturating_add(1);
                         }
                         self.queue_audio_event(
                             AudioEventRequest::new(
@@ -849,13 +849,13 @@ impl GameLogic {
                 }
             }
             PendingSpecialAbility::PlantRemoteDemoCharge { .. } => {
-                if self.leftover_probe_booby_at_target_with_effects(
+                if self.probe_booby_at_target_with_effects(
                     object_id,
                     special_target_id,
                     team,
                     effects,
                 )? {
-                    self.hero_abilities.take_leftover_channel(object_id);
+                    self.hero_abilities.take_ability_channel(object_id);
                     self.pending_special_abilities.remove(&object_id);
                     return Ok(());
                 }
@@ -885,7 +885,7 @@ impl GameLogic {
                 }
             }
             PendingSpecialAbility::StealCashHack { .. } => {
-                self.leftover_kill_special_objects_with_effects(object_id, effects);
+                self.kill_special_objects_with_effects(object_id, effects);
                 // C++ `triggerAbilityEffect` AwardXPForTriggering
                 // (`SpecialAbilityUpdate.cpp:1248-1253`). Retail
                 // `SpecialAbilityBlackLotusStealCashHack` = 20.
@@ -970,7 +970,7 @@ impl GameLogic {
                     if let Some(t) = self.objects.get_mut(&special_target_id) {
                         let receiving_damage_target_id = t.id;
                         let receiving_damage_argument_1 = t.health.maximum.max(1.0);
-                        let _ = self.apply_residual_damage_owned_with_effects(
+                        let _ = self.apply_settled_damage_owned_with_effects(
                             receiving_damage_target_id,
                             receiving_damage_argument_1,
                             Some(object_id),
@@ -985,7 +985,7 @@ impl GameLogic {
                     if let Some(b) = self.objects.get_mut(&object_id) {
                         let receiving_damage_target_id = b.id;
                         let receiving_damage_argument_1 = b.health.maximum.max(1.0);
-                        let _ = self.apply_residual_damage_owned_with_effects(
+                        let _ = self.apply_settled_damage_owned_with_effects(
                             receiving_damage_target_id,
                             receiving_damage_argument_1,
                             Some(special_target_id),
@@ -1141,10 +1141,10 @@ impl GameLogic {
                 self.apply_owned_hacked_disabled(special_target_id, until);
                 let do_fx = self
                     .hero_abilities
-                    .leftover_channel(object_id)
+                    .ability_channel(object_id)
                     .map(|ch| ch.do_disable_fx_particles)
                     .unwrap_or(true);
-                let new_do_fx = self.leftover_spawn_disable_fx(
+                let new_do_fx = self.spawn_disable_fx(
                     object_id,
                     special_target_id,
                     crate::game_logic::host_hero_abilities::LOTUS_DISABLE_FX_PARTICLE,
@@ -1152,11 +1152,11 @@ impl GameLogic {
                     do_fx,
                     effects,
                 );
-                if let Some(mut ch) = self.hero_abilities.leftover_channel(object_id).copied() {
+                if let Some(mut ch) = self.hero_abilities.ability_channel(object_id).copied() {
                     ch.do_disable_fx_particles = new_do_fx;
-                    self.hero_abilities.set_leftover_channel(object_id, ch);
+                    self.hero_abilities.set_ability_channel(object_id, ch);
                 }
-                self.leftover_kill_special_objects_with_effects(object_id, effects);
+                self.kill_special_objects_with_effects(object_id, effects);
                 self.hero_abilities.record_vehicle_disable();
                 let msg = localization::localize("hud.vehicle_hack.disabled", "Vehicle disabled");
                 self.queue_radar_message_for_team(team, msg);
@@ -1226,13 +1226,13 @@ impl GameLogic {
                 // C++ triggerAbilityEffect SPECIAL_BOOBY_TRAP:
                 // checkAndDetonateBoobyTrap first; cancel if either dies;
                 // refuse a second plant while BOOBY_TRAPPED remains.
-                if self.leftover_probe_booby_at_target_with_effects(
+                if self.probe_booby_at_target_with_effects(
                     object_id,
                     special_target_id,
                     team,
                     effects,
                 )? {
-                    self.hero_abilities.take_leftover_channel(object_id);
+                    self.hero_abilities.take_ability_channel(object_id);
                     self.pending_special_abilities.remove(&object_id);
                     return Ok(());
                 }
@@ -1304,10 +1304,10 @@ impl GameLogic {
             }
         }
 
-        if let Some(kind) = Self::leftover_sa_kind(ability) {
-            let (timings, variation) = self.leftover_timings_for(object_id, kind);
+        if let Some(kind) = Self::special_ability_kind(ability) {
+            let (timings, variation) = self.ability_timings_for(object_id, kind);
             if timings.flee_range > 0.0 {
-                self.leftover_flee_after_plant(
+                self.flee_after_plant(
                     object_id,
                     special_target_id,
                     team,
@@ -1320,7 +1320,7 @@ impl GameLogic {
                     variation,
                     &self.logic_random,
                 );
-                self.leftover_begin_packing_with_effects(
+                self.begin_packing_with_effects(
                     object_id,
                     special_target_id,
                     kind,

@@ -54,7 +54,7 @@ mod tests {
     }
 
     #[test]
-    fn radar_scan_dynamic_shroud_shrink_curve_residual() {
+    fn radar_scan_dynamic_shroud_shrink_curve() {
         // Instant full range (no grow).
         assert!((radar_scan_dynamic_shroud_radius_at_elapsed(0) - 150.0).abs() < 0.01);
         assert_eq!(

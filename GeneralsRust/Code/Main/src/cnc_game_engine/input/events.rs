@@ -680,7 +680,7 @@ impl CnCGameEngine {
         // InGame: leftover shell layouts (Skirmish/MainMenu) must not steal
         // world select/order. C++ hideShell removes them; we ignore those hits.
         #[cfg(feature = "game_client")]
-        let leftover_shell_hit = game_client::gui::os_wnd_widget_under_cursor_name_for_owner(
+        let shell_hit = game_client::gui::os_wnd_widget_under_cursor_name_for_owner(
             &receiving_window_manager,
             x,
             y,
@@ -695,9 +695,9 @@ impl CnCGameEngine {
         })
         .unwrap_or(true);
         #[cfg(not(feature = "game_client"))]
-        let leftover_shell_hit = false;
+        let shell_hit = false;
         let wnd_used = if in_world {
-            wnd_used_raw && (!live_hit_available || live_hit) && !leftover_shell_hit
+            wnd_used_raw && (!live_hit_available || live_hit) && !shell_hit
         } else {
             wnd_used_raw
         };

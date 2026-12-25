@@ -591,7 +591,7 @@ impl NativeInstalledPoseLoan<'_> {
                     }
                     let local = state
                         .installed_client_bone_at_index(self.animation_sync_ms, pivot as usize)?;
-                    world * crate::game_logic::host_fx_list_dispatch::host_to_leftover_mat4(local)
+                    world * crate::game_logic::host_fx_list_dispatch::host_to_native_mat4(local)
                 };
                 return Ok(Some(crate::game_logic::NativeDetonationFx {
                     pose: fx_pose,

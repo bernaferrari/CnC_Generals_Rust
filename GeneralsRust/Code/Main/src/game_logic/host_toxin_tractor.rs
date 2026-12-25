@@ -273,7 +273,7 @@ pub const TOXIN_LOGIC_FPS: f32 = 30.0;
 
 /// Anthrax residual combat tier (Beta = stock upgrade; Gamma = Chem general).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum AnthraxResidualTier {
+pub enum AnthraxFieldTier {
     #[default]
     None,
     /// Upgrade_GLAAnthraxBeta / Chem baseline upgraded weapons.
@@ -282,7 +282,7 @@ pub enum AnthraxResidualTier {
     Gamma,
 }
 
-impl AnthraxResidualTier {
+impl AnthraxFieldTier {
     pub fn is_upgraded(self) -> bool {
         !matches!(self, Self::None)
     }
@@ -336,13 +336,13 @@ pub fn anthrax_tier_from_flags(
     has_gamma: bool,
     has_beta: bool,
     chem_template_baseline: bool,
-) -> AnthraxResidualTier {
+) -> AnthraxFieldTier {
     if has_gamma {
-        AnthraxResidualTier::Gamma
+        AnthraxFieldTier::Gamma
     } else if has_beta || chem_template_baseline {
-        AnthraxResidualTier::Beta
+        AnthraxFieldTier::Beta
     } else {
-        AnthraxResidualTier::None
+        AnthraxFieldTier::None
     }
 }
 
@@ -359,19 +359,19 @@ pub fn toxin_ms_to_frames(ms: u32) -> u32 {
 /// - Beta 12.5 / 15 / 20
 /// - Gamma 20.5 / 24.5 / 28.5
 #[cfg(test)]
-pub fn toxin_stream_damage(tier: ToxinTractorSalvageTier, anthrax: AnthraxResidualTier) -> f32 {
+pub fn toxin_stream_damage(tier: ToxinTractorSalvageTier, anthrax: AnthraxFieldTier) -> f32 {
     match anthrax {
-        AnthraxResidualTier::Gamma => match tier {
+        AnthraxFieldTier::Gamma => match tier {
             ToxinTractorSalvageTier::Base => TOXIN_STREAM_DAMAGE_GAMMA,
             ToxinTractorSalvageTier::One => TOXIN_STREAM_DAMAGE_GAMMA_PLUS_ONE,
             ToxinTractorSalvageTier::Two => TOXIN_STREAM_DAMAGE_GAMMA_PLUS_TWO,
         },
-        AnthraxResidualTier::Beta => match tier {
+        AnthraxFieldTier::Beta => match tier {
             ToxinTractorSalvageTier::Base => TOXIN_STREAM_DAMAGE_UPGRADED,
             ToxinTractorSalvageTier::One => TOXIN_STREAM_DAMAGE_UPGRADED_PLUS_ONE,
             ToxinTractorSalvageTier::Two => TOXIN_STREAM_DAMAGE_UPGRADED_PLUS_TWO,
         },
-        AnthraxResidualTier::None => match tier {
+        AnthraxFieldTier::None => match tier {
             ToxinTractorSalvageTier::Base => TOXIN_STREAM_DAMAGE,
             ToxinTractorSalvageTier::One => TOXIN_STREAM_DAMAGE_PLUS_ONE,
             ToxinTractorSalvageTier::Two => TOXIN_STREAM_DAMAGE_PLUS_TWO,
@@ -388,20 +388,20 @@ pub fn toxin_stream_damage(tier: ToxinTractorSalvageTier, anthrax: AnthraxResidu
 #[cfg(test)]
 pub fn toxin_spray_damage_with_salvage(
     tier: ToxinTractorSalvageTier,
-    anthrax: AnthraxResidualTier,
+    anthrax: AnthraxFieldTier,
 ) -> f32 {
     match anthrax {
-        AnthraxResidualTier::None => match tier {
+        AnthraxFieldTier::None => match tier {
             ToxinTractorSalvageTier::Base => TOXIN_SPRAY_DAMAGE,
             ToxinTractorSalvageTier::One => TOXIN_SPRAY_DAMAGE_PLUS_ONE,
             ToxinTractorSalvageTier::Two => TOXIN_SPRAY_DAMAGE_PLUS_TWO,
         },
-        AnthraxResidualTier::Beta => match tier {
+        AnthraxFieldTier::Beta => match tier {
             ToxinTractorSalvageTier::Base => TOXIN_SPRAY_DAMAGE_UPGRADED,
             ToxinTractorSalvageTier::One => TOXIN_SPRAY_DAMAGE_UPGRADED_PLUS_ONE,
             ToxinTractorSalvageTier::Two => TOXIN_SPRAY_DAMAGE_UPGRADED_PLUS_TWO,
         },
-        AnthraxResidualTier::Gamma => match tier {
+        AnthraxFieldTier::Gamma => match tier {
             ToxinTractorSalvageTier::Base => TOXIN_SPRAY_DAMAGE_UPGRADED,
             ToxinTractorSalvageTier::One => TOXIN_SPRAY_DAMAGE_GAMMA_PLUS_ONE,
             ToxinTractorSalvageTier::Two => TOXIN_SPRAY_DAMAGE_GAMMA_PLUS_TWO,
@@ -410,65 +410,65 @@ pub fn toxin_spray_damage_with_salvage(
 }
 
 /// MediumPoisonField damage-per-tick residual.
-pub fn toxin_med_field_damage(anthrax: AnthraxResidualTier) -> f32 {
+pub fn toxin_med_field_damage(anthrax: AnthraxFieldTier) -> f32 {
     match anthrax {
-        AnthraxResidualTier::None => TOXIN_MED_FIELD_DAMAGE,
-        AnthraxResidualTier::Beta | AnthraxResidualTier::Gamma => TOXIN_MED_FIELD_DAMAGE_UPGRADED,
+        AnthraxFieldTier::None => TOXIN_MED_FIELD_DAMAGE,
+        AnthraxFieldTier::Beta | AnthraxFieldTier::Gamma => TOXIN_MED_FIELD_DAMAGE_UPGRADED,
     }
 }
 
 /// SmallPoisonField PrimaryDamageRadius residual (base 12 / upgraded+gamma 7.5).
 #[cfg(test)]
-pub fn toxin_small_field_radius(anthrax: AnthraxResidualTier) -> f32 {
+pub fn toxin_small_field_radius(anthrax: AnthraxFieldTier) -> f32 {
     match anthrax {
-        AnthraxResidualTier::None => TOXIN_SMALL_FIELD_RADIUS,
-        AnthraxResidualTier::Beta | AnthraxResidualTier::Gamma => TOXIN_SMALL_FIELD_RADIUS_UPGRADED,
+        AnthraxFieldTier::None => TOXIN_SMALL_FIELD_RADIUS,
+        AnthraxFieldTier::Beta | AnthraxFieldTier::Gamma => TOXIN_SMALL_FIELD_RADIUS_UPGRADED,
     }
 }
 
 /// DeathType residual name for stream/spray/field.
 #[cfg(test)]
-pub fn toxin_death_type_name(anthrax: AnthraxResidualTier) -> &'static str {
+pub fn toxin_death_type_name(anthrax: AnthraxFieldTier) -> &'static str {
     match anthrax {
-        AnthraxResidualTier::None => TOXIN_DEATH_TYPE_POISONED,
-        AnthraxResidualTier::Beta => TOXIN_DEATH_TYPE_POISONED_BETA,
-        AnthraxResidualTier::Gamma => TOXIN_DEATH_TYPE_POISONED_GAMMA,
+        AnthraxFieldTier::None => TOXIN_DEATH_TYPE_POISONED,
+        AnthraxFieldTier::Beta => TOXIN_DEATH_TYPE_POISONED_BETA,
+        AnthraxFieldTier::Gamma => TOXIN_DEATH_TYPE_POISONED_GAMMA,
     }
 }
 
 /// FireOCL residual for spray cooldown medium field.
 #[cfg(test)]
-pub fn toxin_spray_ocl_name(anthrax: AnthraxResidualTier) -> &'static str {
+pub fn toxin_spray_ocl_name(anthrax: AnthraxFieldTier) -> &'static str {
     match anthrax {
-        AnthraxResidualTier::None => TOXIN_OCL_POISON_FIELD_MEDIUM,
-        AnthraxResidualTier::Beta => TOXIN_OCL_POISON_FIELD_UPGRADED_MEDIUM,
-        AnthraxResidualTier::Gamma => TOXIN_OCL_POISON_FIELD_GAMMA_MEDIUM,
+        AnthraxFieldTier::None => TOXIN_OCL_POISON_FIELD_MEDIUM,
+        AnthraxFieldTier::Beta => TOXIN_OCL_POISON_FIELD_UPGRADED_MEDIUM,
+        AnthraxFieldTier::Gamma => TOXIN_OCL_POISON_FIELD_GAMMA_MEDIUM,
     }
 }
 
 /// FireOCL residual for death small field.
 #[cfg(test)]
-pub fn toxin_death_ocl_name(anthrax: AnthraxResidualTier) -> &'static str {
+pub fn toxin_death_ocl_name(anthrax: AnthraxFieldTier) -> &'static str {
     match anthrax {
-        AnthraxResidualTier::None => TOXIN_OCL_POISON_FIELD_SMALL,
-        AnthraxResidualTier::Beta => TOXIN_OCL_POISON_FIELD_UPGRADED_SMALL,
-        AnthraxResidualTier::Gamma => TOXIN_OCL_POISON_FIELD_GAMMA_SMALL,
+        AnthraxFieldTier::None => TOXIN_OCL_POISON_FIELD_SMALL,
+        AnthraxFieldTier::Beta => TOXIN_OCL_POISON_FIELD_UPGRADED_SMALL,
+        AnthraxFieldTier::Gamma => TOXIN_OCL_POISON_FIELD_GAMMA_SMALL,
     }
 }
 
 /// Death weapon residual name (FireWeaponWhenDead).
 #[cfg(test)]
-pub fn toxin_death_weapon_name(anthrax: AnthraxResidualTier) -> &'static str {
+pub fn toxin_death_weapon_name(anthrax: AnthraxFieldTier) -> &'static str {
     match anthrax {
-        AnthraxResidualTier::None => TOXIN_SHELL_WEAPON,
-        AnthraxResidualTier::Beta => TOXIN_SHELL_WEAPON_UPGRADED,
-        AnthraxResidualTier::Gamma => TOXIN_SHELL_WEAPON_GAMMA,
+        AnthraxFieldTier::None => TOXIN_SHELL_WEAPON,
+        AnthraxFieldTier::Beta => TOXIN_SHELL_WEAPON_UPGRADED,
+        AnthraxFieldTier::Gamma => TOXIN_SHELL_WEAPON_GAMMA,
     }
 }
 
 /// Poison-field ambient audio residual.
 #[cfg(test)]
-pub fn toxin_field_ambient_audio(anthrax: AnthraxResidualTier) -> &'static str {
+pub fn toxin_field_ambient_audio(anthrax: AnthraxFieldTier) -> &'static str {
     if anthrax.is_upgraded() {
         TOXIN_ANTHRAX_POOL_AUDIO
     } else {
@@ -522,7 +522,7 @@ pub struct HostToxinTractorPoisonZone {
     #[serde(default)]
     pub object_id: Option<ObjectId>,
     /// Anthrax residual tier for this field (Beta/Gamma use upgraded DoT).
-    pub anthrax_tier: AnthraxResidualTier,
+    pub anthrax_tier: AnthraxFieldTier,
     pub total_damage_applied: f32,
     pub damage_applications: u32,
     pub objects_destroyed: u32,
@@ -629,7 +629,7 @@ impl HostToxinTractorRegistry {
         source_team: super::Team,
         impact_pos: Vec3,
         activate_frame: u32,
-        anthrax: AnthraxResidualTier,
+        anthrax: AnthraxFieldTier,
     ) -> u32 {
         self.spawn_medium_field_lifetime(
             source_object,
@@ -648,7 +648,7 @@ impl HostToxinTractorRegistry {
         source_team: super::Team,
         impact_pos: Vec3,
         activate_frame: u32,
-        anthrax: AnthraxResidualTier,
+        anthrax: AnthraxFieldTier,
         lifetime_frames: u32,
     ) -> u32 {
         let id = self.alloc_id();
@@ -847,7 +847,7 @@ mod tests {
             Team::GLA,
             Vec3::ZERO,
             0,
-            AnthraxResidualTier::Gamma,
+            AnthraxFieldTier::Gamma,
         );
         assert_eq!(id, 0);
         assert!((reg.active_zones()[0].damage_per_tick - 2.5).abs() < 0.01);
@@ -861,7 +861,7 @@ mod tests {
             Team::GLA,
             Vec3::ZERO,
             0,
-            AnthraxResidualTier::None,
+            AnthraxFieldTier::None,
         );
         reg.record_spray_fire(2);
         assert_eq!(reg.spray_fires, 1);
@@ -896,9 +896,9 @@ mod tests {
             TOXIN_SMALL_FIELD_DURATION_FRAMES,
             toxin_ms_to_frames(TOXIN_SMALL_FIELD_LIFETIME_MS)
         );
-        assert!((toxin_small_field_radius(AnthraxResidualTier::None) - 12.0).abs() < 0.01);
-        assert!((toxin_small_field_radius(AnthraxResidualTier::Beta) - 7.5).abs() < 0.01);
-        assert!((toxin_small_field_radius(AnthraxResidualTier::Gamma) - 7.5).abs() < 0.01);
+        assert!((toxin_small_field_radius(AnthraxFieldTier::None) - 12.0).abs() < 0.01);
+        assert!((toxin_small_field_radius(AnthraxFieldTier::Beta) - 7.5).abs() < 0.01);
+        assert!((toxin_small_field_radius(AnthraxFieldTier::Gamma) - 7.5).abs() < 0.01);
         assert_eq!(TOXIN_OCL_POISON_FIELD_MEDIUM, "OCL_PoisonFieldMedium");
         assert_eq!(
             TOXIN_OCL_POISON_FIELD_UPGRADED_MEDIUM,
@@ -909,15 +909,15 @@ mod tests {
             "OCL_PoisonFieldGammaMedium"
         );
         assert_eq!(
-            toxin_spray_ocl_name(AnthraxResidualTier::None),
+            toxin_spray_ocl_name(AnthraxFieldTier::None),
             TOXIN_OCL_POISON_FIELD_MEDIUM
         );
         assert_eq!(
-            toxin_spray_ocl_name(AnthraxResidualTier::Beta),
+            toxin_spray_ocl_name(AnthraxFieldTier::Beta),
             TOXIN_OCL_POISON_FIELD_UPGRADED_MEDIUM
         );
         assert_eq!(
-            toxin_spray_ocl_name(AnthraxResidualTier::Gamma),
+            toxin_spray_ocl_name(AnthraxFieldTier::Gamma),
             TOXIN_OCL_POISON_FIELD_GAMMA_MEDIUM
         );
     }
@@ -947,7 +947,7 @@ mod tests {
         assert!(
             (toxin_spray_damage_with_salvage(
                 ToxinTractorSalvageTier::Two,
-                AnthraxResidualTier::None,
+                AnthraxFieldTier::None,
             ) - 3.0)
                 .abs()
                 < 0.01
@@ -955,7 +955,7 @@ mod tests {
         assert!(
             (toxin_spray_damage_with_salvage(
                 ToxinTractorSalvageTier::Two,
-                AnthraxResidualTier::Beta,
+                AnthraxFieldTier::Beta,
             ) - 4.0)
                 .abs()
                 < 0.01
@@ -963,7 +963,7 @@ mod tests {
         assert!(
             (toxin_spray_damage_with_salvage(
                 ToxinTractorSalvageTier::Two,
-                AnthraxResidualTier::Gamma,
+                AnthraxFieldTier::Gamma,
             ) - 4.5)
                 .abs()
                 < 0.01
@@ -974,53 +974,53 @@ mod tests {
     #[test]
     fn toxin_stream_cleanup_and_death_constant_matrix() {
         assert!(
-            (toxin_stream_damage(ToxinTractorSalvageTier::Base, AnthraxResidualTier::Beta) - 12.5)
+            (toxin_stream_damage(ToxinTractorSalvageTier::Base, AnthraxFieldTier::Beta) - 12.5)
                 .abs()
                 < 0.01
         );
         assert!(
-            (toxin_stream_damage(ToxinTractorSalvageTier::One, AnthraxResidualTier::Beta) - 15.0)
+            (toxin_stream_damage(ToxinTractorSalvageTier::One, AnthraxFieldTier::Beta) - 15.0)
                 .abs()
                 < 0.01
         );
         assert!(
-            (toxin_stream_damage(ToxinTractorSalvageTier::Two, AnthraxResidualTier::Beta) - 20.0)
+            (toxin_stream_damage(ToxinTractorSalvageTier::Two, AnthraxFieldTier::Beta) - 20.0)
                 .abs()
                 < 0.01
         );
         assert!(
-            (toxin_stream_damage(ToxinTractorSalvageTier::Base, AnthraxResidualTier::Gamma) - 20.5)
+            (toxin_stream_damage(ToxinTractorSalvageTier::Base, AnthraxFieldTier::Gamma) - 20.5)
                 .abs()
                 < 0.01
         );
         assert!(
-            (toxin_stream_damage(ToxinTractorSalvageTier::One, AnthraxResidualTier::Gamma) - 24.5)
+            (toxin_stream_damage(ToxinTractorSalvageTier::One, AnthraxFieldTier::Gamma) - 24.5)
                 .abs()
                 < 0.01
         );
         assert!(
-            (toxin_stream_damage(ToxinTractorSalvageTier::Two, AnthraxResidualTier::Gamma) - 28.5)
+            (toxin_stream_damage(ToxinTractorSalvageTier::Two, AnthraxFieldTier::Gamma) - 28.5)
                 .abs()
                 < 0.01
         );
-        assert_eq!(toxin_death_type_name(AnthraxResidualTier::None), "POISONED");
-        assert_eq!(toxin_death_type_name(AnthraxResidualTier::Beta), "POISONED_BETA");
-        assert_eq!(toxin_death_type_name(AnthraxResidualTier::Gamma), "POISONED_GAMMA");
-        assert_eq!(toxin_death_weapon_name(AnthraxResidualTier::None), TOXIN_SHELL_WEAPON);
+        assert_eq!(toxin_death_type_name(AnthraxFieldTier::None), "POISONED");
+        assert_eq!(toxin_death_type_name(AnthraxFieldTier::Beta), "POISONED_BETA");
+        assert_eq!(toxin_death_type_name(AnthraxFieldTier::Gamma), "POISONED_GAMMA");
+        assert_eq!(toxin_death_weapon_name(AnthraxFieldTier::None), TOXIN_SHELL_WEAPON);
         assert_eq!(
-            toxin_death_weapon_name(AnthraxResidualTier::Beta),
+            toxin_death_weapon_name(AnthraxFieldTier::Beta),
             TOXIN_SHELL_WEAPON_UPGRADED
         );
         assert_eq!(
-            toxin_death_weapon_name(AnthraxResidualTier::Gamma),
+            toxin_death_weapon_name(AnthraxFieldTier::Gamma),
             TOXIN_SHELL_WEAPON_GAMMA
         );
         assert_eq!(
-            toxin_death_ocl_name(AnthraxResidualTier::Gamma),
+            toxin_death_ocl_name(AnthraxFieldTier::Gamma),
             TOXIN_OCL_POISON_FIELD_GAMMA_SMALL
         );
-        assert_eq!(toxin_field_ambient_audio(AnthraxResidualTier::Beta), TOXIN_ANTHRAX_POOL_AUDIO);
-        assert_eq!(toxin_field_ambient_audio(AnthraxResidualTier::None), TOXIN_POISON_AUDIO);
+        assert_eq!(toxin_field_ambient_audio(AnthraxFieldTier::Beta), TOXIN_ANTHRAX_POOL_AUDIO);
+        assert_eq!(toxin_field_ambient_audio(AnthraxFieldTier::None), TOXIN_POISON_AUDIO);
         assert_eq!(TOXIN_STREAM_CLIP_SIZE, 30);
         assert_eq!(TOXIN_STREAM_DELAY_MS, 40);
         assert_eq!(TOXIN_STREAM_DELAY_FRAMES, toxin_ms_to_frames(TOXIN_STREAM_DELAY_MS));
@@ -1061,19 +1061,19 @@ mod tests {
     #[test]
     fn toxin_salvage_anthrax_matrix_and_cleanup() {
         assert!(
-            (toxin_stream_damage(ToxinTractorSalvageTier::Two, AnthraxResidualTier::Beta) - 20.0)
+            (toxin_stream_damage(ToxinTractorSalvageTier::Two, AnthraxFieldTier::Beta) - 20.0)
                 .abs()
                 < 0.01
         );
         assert!(
-            (toxin_stream_damage(ToxinTractorSalvageTier::Two, AnthraxResidualTier::Gamma) - 28.5)
+            (toxin_stream_damage(ToxinTractorSalvageTier::Two, AnthraxFieldTier::Gamma) - 28.5)
                 .abs()
                 < 0.01
         );
         assert!(
             (toxin_spray_damage_with_salvage(
                 ToxinTractorSalvageTier::One,
-                AnthraxResidualTier::Gamma
+                AnthraxFieldTier::Gamma
             ) - 3.5)
                 .abs()
                 < 0.01
@@ -1084,7 +1084,7 @@ mod tests {
             Team::GLA,
             Vec3::new(0.0, 0.0, 0.0),
             0,
-            AnthraxResidualTier::Beta,
+            AnthraxFieldTier::Beta,
         );
         let cleared = reg.clear_fields_in_radius((0.0, 0.0), 50.0);
         assert_eq!(cleared, 1);

@@ -39,12 +39,12 @@ use generals_sim::object::ai::{
     sample_wander_in_place_offset, step_repulsor_timer,
 };
 
-fn leftover_apply_wander_group_offset(pos: glam::Vec3, offset: glam::Vec2) -> glam::Vec3 {
+fn apply_wander_group_offset(pos: glam::Vec3, offset: glam::Vec2) -> glam::Vec3 {
     glam::Vec3::new(pos.x + offset.x, pos.y, pos.z + offset.y)
 }
 
 /// Leftover `the_ai.find_closest_repulsor` then live leftover-faithful host port.
-fn leftover_wander_has_repulsor(logic: &GameLogic, id: ObjectId, vision: f32) -> bool {
+fn wander_has_repulsor(logic: &GameLogic, id: ObjectId, vision: f32) -> bool {
     // Query the driving world's objects; `the_ai()` is a different owner and
     // can resolve a same-ID object from another match.
     logic.find_closest_repulsor(id, vision).is_some()
@@ -57,7 +57,7 @@ fn host_wander_choose_hop(
 ) -> glam::Vec3 {
     let radius = obj.selected_locomotor_definition.map(|binding| binding.wander_about_point_radius);
     let offset = sample_wander_in_place_offset(radius, |min, max| random.next_int(min, max));
-    leftover_apply_wander_group_offset(origin, offset)
+    apply_wander_group_offset(origin, offset)
 }
 
 fn host_wander_horiz_dist_sq(a: glam::Vec3, b: glam::Vec3) -> f32 {

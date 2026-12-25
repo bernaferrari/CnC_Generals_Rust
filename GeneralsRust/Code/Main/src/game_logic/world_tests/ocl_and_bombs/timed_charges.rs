@@ -2,7 +2,7 @@
 use super::*;
 
 #[test]
-fn timed_demo_charge_residual_detonates_after_delay() {
+fn timed_demo_charge_detonates_after_delay() {
     let mut game_logic = GameLogic::new();
     ensure_test_structure_template(&mut game_logic);
 
@@ -10,7 +10,7 @@ fn timed_demo_charge_residual_detonates_after_delay() {
     let charge_id = game_logic
         .place_timed_demo_charge(Team::USA, Vec3::new(0.0, 0.0, 0.0), None, None, Some(3))
         .expect("charge");
-    assert_eq!(game_logic.mine_residual_places(), 1);
+    assert_eq!(game_logic.mine_places(), 1);
 
     let building_id = game_logic
         .create_object("TestBuilding", Team::GLA, Vec3::new(5.0, 0.0, 0.0))
@@ -20,16 +20,16 @@ fn timed_demo_charge_residual_detonates_after_delay() {
     // Before deadline: no detonation.
     game_logic.frame = 1;
     game_logic.update_mines_and_demo_traps().unwrap();
-    assert_eq!(game_logic.mine_residual_timed_detonations(), 0);
+    assert_eq!(game_logic.mine_timed_detonations(), 0);
     assert!(game_logic.host_object(charge_id).unwrap().is_alive());
 
     // At deadline: detonate.
     game_logic.frame = 3;
     game_logic.update_mines_and_demo_traps().unwrap();
-    assert_eq!(game_logic.mine_residual_timed_detonations(), 1);
+    assert_eq!(game_logic.mine_timed_detonations(), 1);
     assert!(
-        game_logic.mine_residual_places() > 0
-        && game_logic.mine_residual_timed_detonations() > 0,
+        game_logic.mine_places() > 0
+        && game_logic.mine_timed_detonations() > 0,
         "timed charge honesty"
     );
 

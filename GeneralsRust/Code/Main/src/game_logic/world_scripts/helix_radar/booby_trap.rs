@@ -129,7 +129,7 @@ impl GameLogic {
     // -----------------------------------------------------------------------
 
     /// Host BoobyTrap residual registry.
-    pub fn booby_trap_residual(
+    pub fn booby_trap_registry(
         &self,
     ) -> &generals_sim::combat::booby_trap::BoobyTrapRegistry {
         &self.booby_trap

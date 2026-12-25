@@ -1181,16 +1181,16 @@ fn two_worlds_taking_turns_on_one_thread_read_only_their_own_control_bar() {
     for _turn in 0..3 {
         assert!(a.leftover_command_button_is_hunt_capable(SHARED));
         assert!(!b.leftover_command_button_is_hunt_capable(SHARED));
-        assert!(a.leftover_skirmish_command_button_exists(ONLY_A));
-        assert!(!b.leftover_skirmish_command_button_exists(ONLY_A));
+        assert!(a.skirmish_command_button_exists(ONLY_A));
+        assert!(!b.skirmish_command_button_exists(ONLY_A));
         // The peer published on this thread does not redirect the asker.
         b.with_own_services(|| {
             assert!(a.leftover_command_button_is_hunt_capable(SHARED));
-            assert!(a.leftover_skirmish_command_button_exists(ONLY_A));
+            assert!(a.skirmish_command_button_exists(ONLY_A));
         });
         a.with_own_services(|| {
             assert!(!b.leftover_command_button_is_hunt_capable(SHARED));
-            assert!(!b.leftover_skirmish_command_button_exists(ONLY_A));
+            assert!(!b.skirmish_command_button_exists(ONLY_A));
         });
     }
     // The bridges are the ones each world built, not rebuilt by the turns.

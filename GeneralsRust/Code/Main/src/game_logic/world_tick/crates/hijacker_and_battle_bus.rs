@@ -103,7 +103,7 @@ impl GameLogic {
                     let _ = {
                         let owned_victim_id = p.id;
                         let owned_damage_type = DamageType::Explosive;
-                        self.apply_residual_damage_owned_with_effects(
+                        self.apply_settled_damage_owned_with_effects(
                             owned_victim_id,
                             dmg,
                             None,

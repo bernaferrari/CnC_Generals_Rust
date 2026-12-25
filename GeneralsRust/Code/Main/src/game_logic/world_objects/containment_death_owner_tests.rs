@@ -428,7 +428,7 @@ fn selling_cave_orders_shared_riders_through_sold_entrance_without_immediate_rem
         .unwrap();
     let index = owner.host_object(first).unwrap().cave_index;
     let before = owner.host_object(rider).unwrap().get_position();
-    owner.on_selling_container_residual(second);
+    owner.on_selling_container(second);
     assert_eq!(owner.cave_system.contained_for_index(index), vec![rider]);
     let passenger = owner.host_object(rider).unwrap();
     assert_eq!(passenger.contained_by, Some(first));
@@ -460,7 +460,7 @@ fn selling_cave_leaves_passengers_without_ai_in_the_shared_tracker() {
     assert!(owner.cave_system.record_enter(index, passenger, cave, Team::USA).0);
     owner.set_fixture_object_contained_by(passenger, Some(cave));
     let position = owner.host_object(passenger).unwrap().get_position();
-    owner.on_selling_container_residual(cave);
+    owner.on_selling_container(cave);
     assert!(owner.cave_system.is_in_network(index, passenger));
     assert_eq!(owner.host_object(passenger).unwrap().contained_by, Some(cave));
     assert_eq!(owner.host_object(passenger).unwrap().get_position(), position);

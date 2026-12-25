@@ -171,7 +171,7 @@ mod tests {
     }
 
     #[test]
-    fn leftover_serialize_table_round_trips_through_leftover_api() {
+    fn serialize_table_round_trips_through_api() {
         let mut player = Player::new(2, Team::China, "China", true);
         player.add_money_earned(250);
         player.record_test_self_destroyed(false);

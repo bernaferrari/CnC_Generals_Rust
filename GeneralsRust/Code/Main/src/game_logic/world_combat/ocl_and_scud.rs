@@ -738,7 +738,7 @@ impl GameLogic {
         {
             let _ = self.apply_owned_damage_with_effects(
                 id,
-                crate::game_logic::host_partition_collision_physics_residual::PHYSICS_HUGE_DAMAGE_AMOUNT_RESIDUAL,
+                crate::game_logic::host_partition_collision_physics_residual::PHYSICS_HUGE_DAMAGE_AMOUNT,
                 None,
                 crate::game_logic::combat::DamageType::Water,
                 crate::game_logic::host_usa_pilot::HostDeathType::Flooded,
@@ -820,7 +820,7 @@ impl GameLogic {
                 let valid = self.objects.get(&container_id).zip(self.objects.get(&rider_id)).is_some_and(
                     |(container, rider)| {
                         let data = &container.thing().template.contain_module;
-                        if !data.leftover_kind_masks_admit(rider.kind_of_cpp_mask()) {
+                        if !data.kind_masks_admit(rider.kind_of_cpp_mask()) {
                             return false;
                         }
                         let capacity = container

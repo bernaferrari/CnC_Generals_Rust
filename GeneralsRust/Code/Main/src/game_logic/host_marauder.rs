@@ -198,7 +198,7 @@ pub fn marauder_splash_damage_at(is_intended_target: bool, distance_from_impact:
 
 /// Whether residual fire should apply Marauder residual path.
 #[cfg(test)]
-pub fn should_apply_marauder_residual(is_marauder: bool) -> bool {
+pub fn should_apply_marauder(is_marauder: bool) -> bool {
     is_marauder
 }
 
@@ -315,8 +315,8 @@ mod tests {
         assert!((marauder_splash_damage_at(true, 0.0) - 60.0).abs() < 0.01);
         assert!((marauder_splash_damage_at(false, 4.0) - 60.0).abs() < 0.01);
         assert!((marauder_splash_damage_at(false, 6.0)).abs() < 0.01);
-        assert!(should_apply_marauder_residual(true));
-        assert!(!should_apply_marauder_residual(false));
+        assert!(should_apply_marauder(true));
+        assert!(!should_apply_marauder(false));
     }
 
     #[test]

@@ -146,7 +146,7 @@ impl GameLogic {
         if value > 0 {
             value
         } else {
-            crate::game_logic::host_radar_stealth_vision_residual::GUARD_CHASE_UNIT_FRAMES_RESIDUAL
+            crate::game_logic::host_radar_stealth_vision::GUARD_CHASE_UNIT_FRAMES
         }
     }
 

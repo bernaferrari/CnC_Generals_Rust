@@ -1200,7 +1200,7 @@ fn internet_center_sabotage_disables_spy_vision_and_hackers() {
     }
 
     let until = logic.frame + SABOTEUR_INTERNET_DURATION_FRAMES;
-    let (centers, hackers) = logic.apply_internet_center_sabotage_residual(c1, Team::USA, until);
+    let (centers, hackers) = logic.apply_internet_center_sabotage(c1, Team::USA, until);
     assert!(centers >= 2, "both team internet centers spy-disabled");
     assert_eq!(hackers, 1, "contained hacker disabled");
     assert!(logic.objects[&c1].is_spy_vision_disabled(logic.frame));
@@ -1406,7 +1406,7 @@ fn america_parachute_midair_death_free_fall_damages_rider() {
         logic.destroy_eject_parachute_midair(chute_id).unwrap(),
         "chute mid-air death must FreeFallDamage rider"
     );
-    assert_eq!(logic.usa_pilot_residual().free_fall_damages, 1);
+    assert_eq!(logic.usa_pilot_registry().free_fall_damages, 1);
     let h = &logic.objects[&hid];
     assert!(h.contained_by.is_none(), "removeAllContained on chute die");
     assert!(!h.is_parachute_open(), "chute closed residual");
@@ -1494,8 +1494,8 @@ fn america_parachute_land_releases_hijacker() {
 
     // Sink until ground collide residual (freefall + open + land).
     for _ in 0..200 {
-        let _ = logic.tick_eject_parachute_residual(chute_id);
-        let _ = logic.tick_eject_parachute_residual(hid);
+        let _ = logic.tick_eject_parachute(chute_id);
+        let _ = logic.tick_eject_parachute(hid);
         if !logic
             .objects
             .get(&chute_id)
@@ -1606,8 +1606,8 @@ fn parachute_land_use_spawn_rally_point_walks_factory_exit() {
     }
 
     for _ in 0..200 {
-        let _ = logic.tick_eject_parachute_residual(chute_id);
-        let _ = logic.tick_eject_parachute_residual(rider_id);
+        let _ = logic.tick_eject_parachute(chute_id);
+        let _ = logic.tick_eject_parachute(rider_id);
         if logic
             .objects
             .get(&rider_id)
@@ -1725,8 +1725,8 @@ fn parachute_land_without_spawn_rally_idles_at_lz() {
     }
 
     for _ in 0..200 {
-        let _ = logic.tick_eject_parachute_residual(chute_id);
-        let _ = logic.tick_eject_parachute_residual(rider_id);
+        let _ = logic.tick_eject_parachute(chute_id);
+        let _ = logic.tick_eject_parachute(rider_id);
         if logic
             .objects
             .get(&rider_id)
@@ -1798,7 +1798,7 @@ fn america_parachute_empty_dies_midair_after_rider_loss() {
             fixture_partition_h,
         );
     }
-    let _ = logic.tick_eject_parachute_residual(chute_id);
+    let _ = logic.tick_eject_parachute(chute_id);
     assert!(
         logic.objects[&chute_id].is_alive() && !logic.objects[&chute_id].status.destroyed,
         "occupied chute must stay alive mid-air"
@@ -1811,7 +1811,7 @@ fn america_parachute_empty_dies_midair_after_rider_loss() {
         h.status.destroyed = true;
         h.status.effectively_dead = true;
     }
-    let _ = logic.tick_eject_parachute_residual(chute_id);
+    let _ = logic.tick_eject_parachute(chute_id);
     let chute_gone = logic
         .objects
         .get(&chute_id)
@@ -2478,7 +2478,7 @@ fn slave_drone_attach_inherits_master_rank() {
             &mut crate::game_logic::VeterancyFeedback::standalone(),
         );
     let drone = logic
-        .residual_attach_slave_drone(mid, SlaveDroneKind::Scout)
+        .attach_slave_drone(mid, SlaveDroneKind::Scout)
         .expect("scout attach");
     assert_eq!(
         logic.objects[&drone].experience.level,
@@ -3495,7 +3495,7 @@ fn unit_crate_missing_template_does_not_consume_and_zero_count_consumes() {
 }
 
 #[test]
-fn non_salvage_residual_crate_enforces_pickup_science() {
+fn non_salvage_crate_enforces_pickup_science() {
     use crate::game_logic::thing::{HostGeometryInfo, HostGeometryType};
     use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
 

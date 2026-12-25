@@ -206,7 +206,7 @@ pub fn burton_knife_weapon() -> Weapon {
 ///
 /// Residual: target is living infantry, horizontal distance ≤ BURTON_KNIFE_RANGE.
 #[cfg(test)]
-pub fn should_apply_burton_knife_residual(
+pub fn should_apply_burton_knife(
     is_burton: bool,
     target_is_infantry: bool,
     target_alive: bool,
@@ -303,12 +303,12 @@ mod tests {
         assert!((k.damage - 10_000.0).abs() < 0.1);
         assert!((k.range - 3.0).abs() < 0.01);
         assert!((k.pre_attack_delay - (25.0 / 30.0)).abs() < 0.05);
-        assert!(should_apply_burton_knife_residual(true, true, true, 2.5));
-        assert!(should_apply_burton_knife_residual(true, true, true, 3.0));
-        assert!(!should_apply_burton_knife_residual(true, true, true, 3.1));
-        assert!(!should_apply_burton_knife_residual(true, false, true, 1.0));
-        assert!(!should_apply_burton_knife_residual(false, true, true, 1.0));
-        assert!(!should_apply_burton_knife_residual(true, true, false, 1.0));
+        assert!(should_apply_burton_knife(true, true, true, 2.5));
+        assert!(should_apply_burton_knife(true, true, true, 3.0));
+        assert!(!should_apply_burton_knife(true, true, true, 3.1));
+        assert!(!should_apply_burton_knife(true, false, true, 1.0));
+        assert!(!should_apply_burton_knife(false, true, true, 1.0));
+        assert!(!should_apply_burton_knife(true, true, false, 1.0));
     }
 
     #[test]

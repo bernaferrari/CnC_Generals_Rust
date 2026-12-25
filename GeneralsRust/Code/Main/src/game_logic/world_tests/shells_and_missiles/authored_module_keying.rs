@@ -586,7 +586,7 @@ fn scorpion_create_primary_comes_from_authored_weapon_set() {
 /// StealthForbiddenConditions), as C++ StealthUpdate module data does, not a
 /// template-name sniff.
 #[test]
-fn stealth_fighter_innate_stealth_residual_keys_on_authored_stealth_update() {
+fn stealth_fighter_innate_stealth_keys_on_authored_stealth_update() {
     let mut game_logic = GameLogic::new();
     let mut named = crate::game_logic::ThingTemplate::new("AmericaJetStealthFighter");
     named
@@ -643,7 +643,7 @@ fn stealth_fighter_innate_stealth_residual_keys_on_authored_stealth_update() {
 /// and an authored foreign weapon both damage through the one generic path and
 /// neither takes a cannon-specific residual.
 #[test]
-fn comanche_cannon_object_hit_residual_keys_on_authored_weapon_not_template_name() {
+fn comanche_cannon_object_hit_keys_on_authored_weapon_not_template_name() {
     use crate::fixture_content::{admit_fixture_content, FixtureObject, FixtureWeapon};
 
     fn fire(name: &str, weapon: &str) -> f32 {

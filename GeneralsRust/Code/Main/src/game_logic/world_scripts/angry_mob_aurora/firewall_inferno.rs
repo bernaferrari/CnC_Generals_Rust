@@ -58,8 +58,8 @@ impl GameLogic {
         );
         if upgraded {
             #[cfg(test)] {
-            self.dragon_tank_residual_black_napalm_upgrades = self
-                .dragon_tank_residual_black_napalm_upgrades
+            self.dragon_tank_black_napalm_upgrades = self
+                .dragon_tank_black_napalm_upgrades
                 .saturating_add(1);
             }
         }
@@ -184,7 +184,7 @@ impl GameLogic {
                     let killed = {
                         let owned_victim_id = target.id;
                         let owned_damage_type = crate::game_logic::combat::DamageType::Flame;
-                        self.apply_residual_damage_owned_with_effects(
+                        self.apply_settled_damage_owned_with_effects(
                             owned_victim_id,
                             hit.damage,
                             Some(damage_source),
@@ -428,7 +428,7 @@ impl GameLogic {
                     let killed = {
                         let owned_victim_id = target.id;
                         let owned_damage_type = crate::game_logic::combat::DamageType::Flame;
-                        self.apply_residual_damage_owned_with_effects(
+                        self.apply_settled_damage_owned_with_effects(
                             owned_victim_id,
                             hit.damage,
                             Some(damage_source),

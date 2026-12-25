@@ -159,7 +159,7 @@ impl crate::game_logic::GameLogic {
 }
 
 /// Apply defect residual: change team + start undetected timer.
-pub fn defect_team_residual(
+pub fn defect_team(
     data: &mut HostDefectionHelperData,
     now: u32,
     protection_frames: u32,
@@ -203,7 +203,7 @@ mod tests {
     #[test]
     fn pilot_invulnerable_no_fx() {
         let mut d = HostDefectionHelperData::default();
-        defect_team_residual(&mut d, 10, PILOT_INVULNERABLE_DEFECTION_FRAMES, false);
+        defect_team(&mut d, 10, PILOT_INVULNERABLE_DEFECTION_FRAMES, false);
         assert!(d.is_undetected_defector());
         assert!(!d.do_defector_fx);
         assert_eq!(

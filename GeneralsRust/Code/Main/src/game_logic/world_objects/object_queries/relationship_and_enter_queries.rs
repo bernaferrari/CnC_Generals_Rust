@@ -1199,7 +1199,7 @@ impl GameLogic {
                 .thing()
                 .template
                 .contain_module
-                .leftover_kind_masks_admit(unit.kind_of_cpp_mask())
+                .kind_masks_admit(unit.kind_of_cpp_mask())
             {
                 return false;
             }

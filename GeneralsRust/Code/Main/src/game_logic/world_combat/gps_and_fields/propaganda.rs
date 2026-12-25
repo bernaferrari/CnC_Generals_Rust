@@ -329,10 +329,10 @@ impl GameLogic {
         }
 
         for _ in 0..heal_ticks {
-            self.record_propaganda_residual_heal();
+            self.record_propaganda_heal();
         }
         for _ in 0..buff_ticks {
-            self.record_propaganda_residual_buff();
+            self.record_propaganda_buff();
         }
         Ok(())
     }

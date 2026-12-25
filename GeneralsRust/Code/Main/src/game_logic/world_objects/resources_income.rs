@@ -1114,7 +1114,7 @@ impl GameLogic {
         if should_idle {
             self.set_ai_state_decision_aware_with_effects(hacker_id, AIState::Idle, effects)?;
         }
-        self.leftover_sa_set_pack_model(hacker_id, true, false, false);
+        self.special_ability_set_pack_model(hacker_id, true, false, false);
         self.queue_resolved_per_unit_sound(
             hacker_id,
             crate::game_logic::host_hacker_income::HACKER_UNIT_UNPACK_AUDIO,
@@ -1141,10 +1141,10 @@ impl GameLogic {
         let mut replay = Vec::new();
         for id in ids {
             if self.hacker_income.finish_unpack_if_due(id, frame) {
-                self.leftover_sa_set_pack_model(id, false, false, true);
+                self.special_ability_set_pack_model(id, false, false, true);
             }
             if let Some(pending) = self.hacker_income.take_finished_pack(id, frame) {
-                self.leftover_sa_set_pack_model(id, false, false, false);
+                self.special_ability_set_pack_model(id, false, false, false);
                 replay.push((id, pending));
             }
         }
@@ -1323,7 +1323,7 @@ impl GameLogic {
             let payload_template = if self.templates.contains_key(SUPPLY_DROP_PAYLOAD_TEMPLATE) {
                 SUPPLY_DROP_PAYLOAD_TEMPLATE.to_string()
             } else {
-                self.ensure_residual_supply_drop_crate_template();
+                self.ensure_supply_drop_crate_template();
                 SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE.to_string()
             };
 
@@ -1377,7 +1377,7 @@ impl GameLogic {
     }
 
     /// Ensure residual SupplyDropZoneCrate template for cargo DeliverPayload path.
-    pub(in super::super) fn ensure_residual_supply_drop_crate_template(&mut self) {
+    pub(in super::super) fn ensure_supply_drop_crate_template(&mut self) {
         use crate::game_logic::host_deliver_payload::SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE;
         if self
             .templates

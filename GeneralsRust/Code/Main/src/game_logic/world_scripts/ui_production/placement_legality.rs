@@ -195,9 +195,9 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> u32 {
         use crate::game_logic::host_production_buildable_command_residual::{
-            cell_shroud_blocks_build_residual, legal_build_objects_in_the_way_residual,
+            cell_shroud_blocks_build, legal_build_objects_in_the_way,
         };
-        use crate::game_logic::host_structure_economy_residual::SUPPLY_BUILD_BORDER;
+        use crate::game_logic::host_structure_economy::SUPPLY_BUILD_BORDER;
         let (min, max) = self.world_bounds();
         // Use real map extent (no generous pad) for C++ off-map / edge residual.
         let min_x = min.x;
@@ -523,7 +523,7 @@ impl GameLogic {
 
         let in_way = busy_ally_in_way
             || factory_in_way
-            || legal_build_objects_in_the_way_residual(
+            || legal_build_objects_in_the_way(
                 (position.x, position.z),
                 place_r,
                 &blockers,
@@ -613,12 +613,12 @@ impl GameLogic {
                 .or_else(|| self.unique_player_id_for_team(team))
                 .unwrap_or(0);
             let clear = self.is_build_location_shroud_clear(player_id, position);
-            cell_shroud_blocks_build_residual(clear)
+            cell_shroud_blocks_build(clear)
         };
         let no_clear = checks(LOCAL_LEGAL_CLEAR_PATH)
             && builder_id.is_some_and(|id| !self.builder_has_clear_path_to(id, position));
         use crate::game_logic::host_production_buildable_command_residual::LBC_OK;
-        let preceding = crate::game_logic::host_production_buildable_command_residual::legal_build_code_from_checks_with_path_residual(
+        let preceding = crate::game_logic::host_production_buildable_command_residual::legal_build_code_from_checks_with_path(
             in_bounds, shrouded, in_way, too_close, no_clear, false, false, false,
         );
         if preceding != LBC_OK || !checks(LOCAL_LEGAL_TERRAIN_RESTRICTIONS) {
@@ -684,7 +684,7 @@ impl GameLogic {
         use crate::game_logic::host_production_buildable_command_residual::{
             LBC_NOT_FLAT_ENOUGH, LBC_OK, LBC_RESTRICTED_TERRAIN,
         };
-        use crate::game_logic::host_structure_economy_residual::{
+        use crate::game_logic::host_structure_economy::{
             ALLOWED_HEIGHT_VARIATION_FOR_BUILDING, MIN_DIST_FROM_EDGE_OF_MAP_FOR_BUILD,
         };
         use game_engine::common::system::build_assistant::visit_footprint_samples;

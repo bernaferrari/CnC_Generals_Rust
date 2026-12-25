@@ -256,7 +256,7 @@ pub fn veterancy_rank(level: VeterancyLevel) -> u8 {
 
 /// XP seed so residual level does not immediately drop on first gain_experience.
 #[cfg(test)]
-pub fn residual_xp_seed_for_level(level: VeterancyLevel, thresholds: [f32; 3]) -> f32 {
+pub fn xp_seed_for_level(level: VeterancyLevel, thresholds: [f32; 3]) -> f32 {
     generals_sim::object::veterancy::experience_required_for_level(level, thresholds)
 }
 
@@ -489,7 +489,7 @@ pub fn should_queue_promote_fx(
 ///
 /// C++ ExperienceScalarUpgrade AddXPScalar **1.0** → gain × (1 + scalar) = **2×**.
 #[cfg(test)]
-pub fn residual_xp_gain_with_advanced_training(base_xp: f32, has_advanced_training: bool) -> f32 {
+pub fn xp_gain_with_advanced_training(base_xp: f32, has_advanced_training: bool) -> f32 {
     if has_advanced_training {
         base_xp * (1.0 + ADVANCED_TRAINING_ADD_XP_SCALAR)
     } else {
@@ -622,11 +622,11 @@ mod tests {
     fn xp_seed_and_rank() {
         let thr = [60.0, 150.0, 300.0];
         assert_eq!(
-            residual_xp_seed_for_level(VeterancyLevel::Veteran, thr),
+            xp_seed_for_level(VeterancyLevel::Veteran, thr),
             60.0
         );
         assert_eq!(
-            residual_xp_seed_for_level(VeterancyLevel::Elite, thr),
+            xp_seed_for_level(VeterancyLevel::Elite, thr),
             150.0
         );
         assert!(veterancy_rank(VeterancyLevel::Elite) > veterancy_rank(VeterancyLevel::Veteran));
@@ -668,9 +668,9 @@ mod tests {
     }
 
     #[test]
-    fn advanced_training_and_veterancy_bonus_residuals() {
-        assert!((residual_xp_gain_with_advanced_training(25.0, true) - 50.0).abs() < 0.001);
-        assert!((residual_xp_gain_with_advanced_training(25.0, false) - 25.0).abs() < 0.001);
+    fn advanced_training_and_veterancy_bonus() {
+        assert!((xp_gain_with_advanced_training(25.0, true) - 50.0).abs() < 0.001);
+        assert!((xp_gain_with_advanced_training(25.0, false) - 25.0).abs() < 0.001);
         assert!(is_advanced_training_upgrade(
             UPGRADE_AMERICA_ADVANCED_TRAINING
         ));

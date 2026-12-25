@@ -141,24 +141,24 @@ fn garrison_named_range_admits_exact_native_bonus_boundary() {
     let (mut logic, source, victim) = garrison_world(expected);
     // This is the live production garrison fire seam, after the real enter path;
     // it preserves current firepoint fallback and center-distance policies.
-    logic.try_garrison_residual_fire(source);
+    logic.try_garrison_fire(source);
     assert_eq!(
         logic.objects[&victim].health.current, 87.0,
         "one admitted native-boundary shot"
     );
-    assert!(logic.garrison_residual_fires() > 0);
+    assert!(logic.garrison_fires() > 0);
     assert_eq!(logic.objects[&source].ai_state(), AIState::Garrisoned);
 }
 
 #[test]
 fn garrison_named_range_rejects_beyond_native_bonus_boundary() {
     let (mut logic, source, victim) = garrison_world(130.51);
-    logic.try_garrison_residual_fire(source);
+    logic.try_garrison_fire(source);
     assert_eq!(
         logic.objects[&victim].health.current, 100.0,
         "raw100 * RANGE1.33 cannot admit beyond native130.5"
     );
-    assert_eq!(logic.garrison_residual_fires(), 0);
+    assert_eq!(logic.garrison_fires(), 0);
     assert_eq!(logic.objects[&source].ai_state(), AIState::Garrisoned);
 }
 
@@ -192,7 +192,7 @@ fn garrison_fire_does_not_target_enemy_inside_enclosing_garrison() {
     logic.frame = 600;
     let passenger_health = logic.objects[&passenger].health.current;
     let bunker_health = logic.objects[&bunker].health.current;
-    logic.try_garrison_residual_fire(source);
+    logic.try_garrison_fire(source);
     assert_eq!(logic.objects[&passenger].health.current, passenger_health);
     assert_eq!(logic.objects[&bunker].health.current, bunker_health - 13.0);
     assert_eq!(logic.objects[&passenger].contained_by, Some(bunker));

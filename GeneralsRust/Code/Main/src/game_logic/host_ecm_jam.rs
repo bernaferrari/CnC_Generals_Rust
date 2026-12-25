@@ -397,7 +397,7 @@ mod tests {
     }
 
     #[test]
-    fn ecm_vehicle_list_residual() {
+    fn ecm_vehicle_list() {
         assert!(is_ecm_tank_vehicle_list("ChinaTankECM"));
         assert!(is_ecm_tank_vehicle_list("Nuke_ChinaTankECM"));
         assert!(!is_ecm_tank_vehicle_list("DeadChinaECMTankHulk"));

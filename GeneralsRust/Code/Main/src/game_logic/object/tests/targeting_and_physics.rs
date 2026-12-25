@@ -294,7 +294,7 @@ fn empty_jet_circles_last_airfield_not_own_pos() {
 fn parked_jet_takeoff_on_attack_and_move() {
     let mut _attack_output = crate::game_logic::host_attack_log::AttackEvents::default();
 
-    use crate::game_logic::host_dock_contain_exit_heal_residual::PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT;
+    use crate::game_logic::host_dock_contain_exit_heal::PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT;
     use crate::game_logic::{KindOf, Team, ThingTemplate, Weapon};
     use glam::Vec3;
     let mut tmpl = ThingTemplate::new("AmericaJetRaptor");
@@ -563,10 +563,10 @@ fn crush_selects_front_or_back_by_approach() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     use crate::game_logic::host_partition_collision_physics_residual::{
-        select_crush_target_by_perp_residual, CrushTarget,
+        select_crush_target_by_perp, CrushTarget,
     };
     assert_eq!(
-        select_crush_target_by_perp_residual(
+        select_crush_target_by_perp(
             false,
             false,
             (4.0, 0.5),
@@ -913,7 +913,7 @@ fn first_crush_of_car_is_not_always_total() {
 fn scrub_velocity_and_structure_stiffness_bounce() {
     use crate::game_logic::host_partition_collision_physics_residual::{
         clamp_structure_stiffness, parachute_bounce_out_distance,
-        PHYSICS_STRUCTURE_STIFFNESS_DEFAULT_RESIDUAL,
+        PHYSICS_STRUCTURE_STIFFNESS_DEFAULT,
     };
     let mut tmpl = ThingTemplate::new("ScrubVic");
     tmpl.add_kind_of(KindOf::Vehicle);
@@ -956,7 +956,7 @@ fn scrub_velocity_and_structure_stiffness_bounce() {
 }
 
 #[test]
-fn vehicle_crash_into_structure_residual() {
+fn vehicle_crash_into_structure() {
     use crate::game_logic::host_partition_collision_physics_residual::{
         vehicle_crash_destroys_vehicle, vehicle_crash_weapon_name, VehicleCrashImmobileOutcome,
         PHYSICS_VEHICLE_CRASHES_INTO_BUILDING_WEAPON,
@@ -1001,7 +1001,7 @@ fn vehicle_crash_into_structure_residual() {
 }
 
 #[test]
-fn kill_when_resting_and_bounce_land_residual() {
+fn kill_when_resting_and_bounce_land() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     let mut tmpl = ThingTemplate::new("RestKillVic");
@@ -1078,8 +1078,8 @@ fn kill_when_resting_and_bounce_land_residual() {
     let (name, vol) = b.take_bounce_audio_pending().expect("pending");
     assert_eq!(name, BOUNCE_SOUND_DEFAULT);
     assert!((vol - b.landing_bounce.volume).abs() < 1e-5);
-    let v_small = bounce_sound_volume_residual(0.05, 1.0);
-    let v_big = bounce_sound_volume_residual(0.25, 50.0);
+    let v_small = bounce_sound_volume(0.05, 1.0);
+    let v_big = bounce_sound_volume(0.25, 50.0);
     assert!(v_big >= v_small);
 
     // Immune falling takes no damage.
@@ -1307,7 +1307,7 @@ fn stunned_off_map_cliff_water_kills_without_loco() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     use crate::game_logic::host_deliver_payload::{
-        is_off_map_default_residual, RESIDUAL_MAP_EXTENT_MAX_X,
+        is_off_map_default, RESIDUAL_MAP_EXTENT_MAX_X,
     };
     let mut tmpl = ThingTemplate::new("GroundTank");
     tmpl.add_kind_of(KindOf::Vehicle);
@@ -1318,7 +1318,7 @@ fn stunned_off_map_cliff_water_kills_without_loco() {
     assert!(!o.has_locomotor_for_surface(LOCO_SURFACE_CLIFF));
     assert!(!o.has_locomotor_for_surface(LOCO_SURFACE_WATER));
     o.set_position(glam::Vec3::new(RESIDUAL_MAP_EXTENT_MAX_X + 50.0, 0.0, 0.0));
-    assert!(is_off_map_default_residual(o.get_position()));
+    assert!(is_off_map_default(o.get_position()));
     assert!(o.test_stunned_unit_for_destruction(
         0,
         &mut health_events,
@@ -2234,7 +2234,7 @@ fn jet_takeoff_pause_afterburner_and_lift_ramp() {
             use glam::Vec3;
             // The ramp requires authored flight lift; a minimal name-only catalog
             // seed promises speed, not the complete retail Locomotor definition.
-            use crate::game_logic::host_upgrade_module_residuals::{
+            use crate::game_logic::host_upgrade_module::{
                 AuthoredLocomotorSet, HostLocomotorSetKind,
             };
             use game_engine::common::ini::ini_locomotor::parse_locomotor_template_definition;

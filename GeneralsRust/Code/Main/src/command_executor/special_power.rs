@@ -123,7 +123,7 @@ pub(super) fn leftover_can_do_special_power_at_object(
 /// C++ `Object::getRelationship` for the leftover object-click gate.
 /// Owner map / alliance_team wins when both sides have owners; otherwise
 /// leftover team fallback (same team ALLIES, Neutral team NEUTRAL, else ENEMIES).
-fn leftover_object_click_relationship(
+fn object_click_relationship(
     logic: &GameLogic,
     source: &crate::game_logic::Object,
     target: &crate::game_logic::Object,
@@ -143,7 +143,7 @@ fn leftover_object_click_relationship(
 
 /// Live replay of leftover `can_do_special_power_at_object` using host
 /// relationship, KindOf, dead, and `is_object_shrouded_for_action`.
-fn leftover_object_click_allowed(
+fn object_click_allowed(
     logic: &GameLogic,
     unit: &crate::game_logic::Object,
     target: &crate::game_logic::Object,
@@ -151,7 +151,7 @@ fn leftover_object_click_allowed(
 ) -> bool {
     leftover_can_do_special_power_at_object(
         power_type,
-        leftover_object_click_relationship(logic, unit, target),
+        object_click_relationship(logic, unit, target),
         target.is_kind_of(KindOf::Vehicle),
         !target.is_alive(),
         logic.is_object_shrouded_for_action(unit, target),
@@ -430,7 +430,7 @@ impl<'a> CommandExecutor<'a> {
                     self.game_logic.host_object(*target_id),
                 ) {
                     (Some(unit), Some(tgt)) => {
-                        leftover_object_click_allowed(self.game_logic, unit, tgt, power_type)
+                        object_click_allowed(self.game_logic, unit, tgt, power_type)
                     }
                     _ => false,
                 };
@@ -473,7 +473,7 @@ impl<'a> CommandExecutor<'a> {
                     self.game_logic.host_object(*target_id),
                 ) {
                     (Some(unit), Some(tgt)) => {
-                        leftover_object_click_allowed(self.game_logic, unit, tgt, power_type)
+                        object_click_allowed(self.game_logic, unit, tgt, power_type)
                     }
                     _ => false,
                 };
@@ -507,7 +507,7 @@ impl<'a> CommandExecutor<'a> {
                     self.game_logic.host_object(*tid),
                 ) {
                     (Some(unit), Some(tgt)) => {
-                        leftover_object_click_allowed(self.game_logic, unit, tgt, power_type)
+                        object_click_allowed(self.game_logic, unit, tgt, power_type)
                     }
                     _ => false,
                 };
@@ -1205,7 +1205,7 @@ impl<'a> CommandExecutor<'a> {
         let Some(target) = self.game_logic.host_object(target_id) else {
             return Ok(false);
         };
-        if !crate::game_logic::host_hero_abilities::leftover_charge_plant_target_ok(
+        if !crate::game_logic::host_hero_abilities::charge_plant_target_ok(
             target.is_alive(),
             target.is_kind_of(KindOf::Bridge),
             target.is_kind_of(KindOf::BridgeTower),
@@ -1251,7 +1251,7 @@ impl<'a> CommandExecutor<'a> {
         let Some(target) = self.game_logic.host_object(target_id) else {
             return Ok(false);
         };
-        if !crate::game_logic::host_hero_abilities::leftover_charge_plant_target_ok(
+        if !crate::game_logic::host_hero_abilities::charge_plant_target_ok(
             target.is_alive(),
             target.is_kind_of(KindOf::Bridge),
             target.is_kind_of(KindOf::BridgeTower),
@@ -1293,7 +1293,7 @@ impl<'a> CommandExecutor<'a> {
         let Some(target) = self.game_logic.host_object(target_id) else {
             return Ok(false);
         };
-        if !crate::game_logic::host_hero_abilities::leftover_tank_hunter_tnt_target_ok(
+        if !crate::game_logic::host_hero_abilities::tank_hunter_tnt_target_ok(
             target.is_alive(),
             target.is_kind_of(KindOf::Structure),
             target.is_kind_of(KindOf::Vehicle),

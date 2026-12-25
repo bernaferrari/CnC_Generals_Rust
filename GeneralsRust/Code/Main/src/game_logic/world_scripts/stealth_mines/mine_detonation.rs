@@ -132,7 +132,7 @@ impl GameLogic {
         }
 
         self.admit_object_drawable_deselection(mine_id);
-        #[cfg(test)] { self.mine_residual_clears = self.mine_residual_clears.saturating_add(1); }
+        #[cfg(test)] { self.mine_clears = self.mine_clears.saturating_add(1); }
 
         self.queue_audio_event(
             AudioEventRequest::new(MINE_CLEARED_AUDIO)
@@ -224,16 +224,16 @@ impl GameLogic {
                 match reason {
                     HostMineDetonateReason::Proximity => {
                         #[cfg(test)] {
-                            self.mine_residual_proximity_detonations = self.mine_residual_proximity_detonations.saturating_add(1);
+                            self.mine_proximity_detonations = self.mine_proximity_detonations.saturating_add(1);
                         }
                     }
                     HostMineDetonateReason::Timed => {
                         #[cfg(test)]
                         {
-                            self.mine_residual_timed_detonations = self.mine_residual_timed_detonations.saturating_add(1);
+                            self.mine_timed_detonations = self.mine_timed_detonations.saturating_add(1);
                         }
                     }
-                    HostMineDetonateReason::Manual | HostMineDetonateReason::Killed => self.mine_residual_manual_detonations = self.mine_residual_manual_detonations.saturating_add(1),
+                    HostMineDetonateReason::Manual | HostMineDetonateReason::Killed => self.mine_manual_detonations = self.mine_manual_detonations.saturating_add(1),
                 }
             }
             return Ok(killed);
@@ -314,19 +314,19 @@ impl GameLogic {
         match reason {
             HostMineDetonateReason::Proximity => {
                 #[cfg(test)] {
-                self.mine_residual_proximity_detonations =
-                    self.mine_residual_proximity_detonations.saturating_add(1);
+                self.mine_proximity_detonations =
+                    self.mine_proximity_detonations.saturating_add(1);
                 }
             }
             HostMineDetonateReason::Timed => {
                 #[cfg(test)] {
-                self.mine_residual_timed_detonations =
-                    self.mine_residual_timed_detonations.saturating_add(1);
+                self.mine_timed_detonations =
+                    self.mine_timed_detonations.saturating_add(1);
                 }
             }
             HostMineDetonateReason::Manual | HostMineDetonateReason::Killed => {
-                self.mine_residual_manual_detonations =
-                    self.mine_residual_manual_detonations.saturating_add(1);
+                self.mine_manual_detonations =
+                    self.mine_manual_detonations.saturating_add(1);
             }
         }
 
@@ -391,7 +391,7 @@ impl GameLogic {
                         } else {
                             crate::game_logic::combat::DamageType::Explosive
                         };
-                        self.apply_residual_damage_owned_with_effects(
+                        self.apply_settled_damage_owned_with_effects(
                             owned_victim_id,
                             dmg,
                             Some(mine_id),
@@ -578,7 +578,7 @@ impl GameLogic {
                         } else {
                             crate::game_logic::combat::DamageType::Explosive
                         };
-                    self.apply_residual_damage_owned_with_effects(
+                    self.apply_settled_damage_owned_with_effects(
                         owned_victim_id,
                         dmg,
                         Some(mine_id),

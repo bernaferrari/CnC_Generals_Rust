@@ -182,7 +182,7 @@ impl GameLogic {
         let live_side = self
             .player_template_identity(owner)
             .and_then(|identity| {
-                crate::game_logic::host_faction_skirmish_residual::find_player_template_residual(
+                crate::game_logic::host_faction_skirmish::find_player_template_info(
                     &identity.template_name,
                 )
                 .map(|residual| residual.side.to_string())

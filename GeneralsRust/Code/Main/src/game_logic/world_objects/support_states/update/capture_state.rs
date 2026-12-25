@@ -136,7 +136,7 @@ impl GameLogic {
         // authored StartAbilityRange, then ApproachRequiresLOS.
         if capture_channel.is_none()
             && can_move
-            && !self.leftover_sa_within_start_range(object_id, capture_target_id, authored_range)
+            && !self.special_ability_within_start_range(object_id, capture_target_id, authored_range)
         {
             if self.assign_unit_path_ignoring(
                 object_id,

@@ -229,13 +229,13 @@ impl Object {
     /// so mood/auto-acquire will not target mines after a detector reveals them.
     /// Players can still click-attack (`from_player` skips the mood bit check).
     pub fn apply_mine_innate_stealth(&mut self) {
-        use crate::game_logic::host_radar_stealth_vision_residual::MINE_STEALTH_OPACITY_RESIDUAL;
+        use crate::game_logic::host_radar_stealth_vision::MINE_STEALTH_OPACITY;
         self.innate_stealth = true;
         self.set_status_stealthed(true);
         self.set_status_detected(false);
         self.stealth_update.detection_expires_frame = 0;
         self.stealth_update.allowed_frame = 0;
-        self.camo_friendly_opacity = MINE_STEALTH_OPACITY_RESIDUAL;
+        self.camo_friendly_opacity = MINE_STEALTH_OPACITY;
         // Mines aren't auto-acquirable (MinefieldBehavior ctor).
         self.apply_mine_no_attack_from_ai();
     }
@@ -1284,7 +1284,7 @@ mod detector_material_tests {
     use crate::game_logic::{ObjectId, Team, ThingTemplate};
 
     #[test]
-    fn detector_material_excludes_only_mines_and_preserves_their_residual() {
+    fn detector_material_excludes_only_mines_and_preserves_their() {
         let mut object = Object::new(
             ThingTemplate::new("DetectorMaterial"),
             ObjectId(77),

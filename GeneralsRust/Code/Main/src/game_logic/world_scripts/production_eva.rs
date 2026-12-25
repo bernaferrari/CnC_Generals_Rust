@@ -85,7 +85,7 @@ impl GameLogic {
         {
             return Ok(false);
         }
-        if self.apply_residual_damage_owned_with_effects(
+        if self.apply_settled_damage_owned_with_effects(
             unit_id,
             HUGE_DAMAGE_AMOUNT,
             Some(unit_id),
@@ -727,7 +727,7 @@ impl GameLogic {
                     .filter(|science| !science.is_empty())
                     .or_else(|| {
                         module.command_power.as_ref().and_then(
-                            crate::game_logic::host_special_power_enum_residual::special_power_required_science,
+                            crate::game_logic::host_special_power_enum::special_power_required_science,
                         )
                     })
             });
@@ -764,7 +764,7 @@ impl GameLogic {
                     .filter(|science| !science.is_empty())
                     .or_else(|| {
                         module.command_power.as_ref().and_then(
-                            crate::game_logic::host_special_power_enum_residual::special_power_required_science,
+                            crate::game_logic::host_special_power_enum::special_power_required_science,
                         )
                     })
             });
@@ -1041,7 +1041,7 @@ impl GameLogic {
         else {
             return;
         };
-        self.apply_researched_player_upgrade_residuals_to_object_with_interpreter(
+        self.apply_researched_player_upgrade_to_object_with_interpreter(
             structure_id, interpreter, effects,
         );
         // C++ traverses once with the combined mask. It also admits grants
@@ -1054,7 +1054,7 @@ impl GameLogic {
         }
     }
 
-    pub(crate) fn apply_researched_player_upgrade_residuals_to_object_with_interpreter(
+    pub(crate) fn apply_researched_player_upgrade_to_object_with_interpreter(
         &mut self,
         structure_id: ObjectId,
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
@@ -1097,7 +1097,7 @@ impl GameLogic {
             if self.is_object_scoped_upgrade(&name) {
                 continue;
             }
-            self.apply_player_research_residuals_with_interpreter_checked(
+            self.apply_player_research_with_interpreter_checked(
                 structure_id,
                 &name,
                 interpreter,
@@ -1501,7 +1501,7 @@ impl GameLogic {
                         let _ = {
                             let owned_victim_id = obj.id;
                             let owned_damage_type = crate::game_logic::combat::DamageType::Penalty;
-                            self.apply_residual_damage_owned_with_effects(owned_victim_id, damage, Some(id), owned_damage_type, crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(owned_damage_type), None, effects)
+                            self.apply_settled_damage_owned_with_effects(owned_victim_id, damage, Some(id), owned_damage_type, crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(owned_damage_type), None, effects)
                         }?;
                     }
                     let Some(obj) = self.objects.get(&id) else {
@@ -2137,7 +2137,7 @@ impl GameLogic {
         if let Some((owner, _)) = owner_and_rebuild {
             if let Some(object) = self.objects.get(&structure_id) {
                 let mask =
-                    crate::game_logic::host_radar_stealth_vision_residual::live_object_kind_of_cpp_mask(
+                    crate::game_logic::host_radar_stealth_vision::live_object_kind_of_cpp_mask(
                         object.thing().template.kind_of.iter(),
                     );
                 let tunnel = object.is_tunnel_network;

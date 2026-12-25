@@ -569,7 +569,7 @@ impl CnCGameEngine {
         // end-game timer expires. QuitMenu Exit uses the same message. Consume
         // it here so scripted VICTORY/DEFEAT actually ends the live match even
         // when QuitMenu is not the poster.
-        self.host_consume_leftover_dispatch_messages();
+        self.host_consume_dispatch_messages();
         if self.host_consume_clear_game_data()? {
             return Ok(None);
         }
@@ -579,7 +579,7 @@ impl CnCGameEngine {
             // synchronous replay header can leave the native shell/score layout
             // visible while the host was previously InGame. Keep the client
             // phase alive without a second reset or fabricated world.
-            if let Err(error) = self.host_tick_menu_client_residuals(visual_dt, dt) {
+            if let Err(error) = self.host_tick_menu_client(visual_dt, dt) {
                 error!("Native shell simulation failed: {error}");
                 return Err(error);
             }
@@ -603,7 +603,7 @@ impl CnCGameEngine {
                     });
                 }
                 // Wave 605: Menu client residual via host helper.
-                match self.host_tick_menu_client_residuals(visual_dt, dt) {
+                match self.host_tick_menu_client(visual_dt, dt) {
                     Ok(true) => return Ok(None),
                     Ok(false) => {}
                     Err(error) => {
@@ -625,7 +625,7 @@ impl CnCGameEngine {
                     }.map(|()| None);
                 }
                 // Wave 604: loading client residual via host helper.
-                if let Err(err) = self.host_tick_loading_client_residuals() {
+                if let Err(err) = self.host_tick_loading_client() {
                     error!("Startup loading failed: {}", err);
                     return Err(err.to_string());
                 }
@@ -633,7 +633,7 @@ impl CnCGameEngine {
             }
             GameState::Paused => {
                 // Wave 603: paused client residual via host helper.
-                self.host_tick_paused_client_residuals(visual_dt, dt);
+                self.host_tick_paused_client(visual_dt, dt);
                 return Ok(None);
             }
             GameState::InGame => {
@@ -645,7 +645,7 @@ impl CnCGameEngine {
             }
             GameState::Victory | GameState::Defeat => {
                 // Wave 603: endgame client residual via host helper.
-                self.host_tick_endgame_client_residuals(visual_dt, dt);
+                self.host_tick_endgame_client(visual_dt, dt);
                 return Ok(None);
             }
             GameState::Initializing => {
@@ -848,9 +848,9 @@ impl CnCGameEngine {
         // Wave 598: InGame HUD presentation residual via host helper.
         self.host_apply_ingame_hud_from_presentation(dt);
         // Wave 600: post-HUD camera/audio/UI/popup-music residual via host helper.
-        self.host_tick_post_presentation_client_residuals(visual_dt, dt);
+        self.host_tick_post_presentation_client(visual_dt, dt);
         // Wave 599: defeat/alliance/victory broadcast residual via host helper.
-        self.host_broadcast_match_outcome_residuals();
+        self.host_broadcast_match_outcome();
         self.tick_autosave();
         if let Some((timings, started)) = self.runtime_host_update_timings.as_mut().zip(hud_started) {
             timings.hud_and_post_update = started.elapsed();

@@ -59,7 +59,7 @@ fn make_nexus_logic_with_member_fields(member_fields: &str) -> (GameLogic, Objec
     let mut logic = GameLogic::new();
     logic.set_ai_definition_base(game_engine::common::ini::AIData {
         guard_outer_modifier_ai:
-            crate::game_logic::host_radar_stealth_vision_residual::VISION_GUARD_OUTER_MODIFIER_AI_RESIDUAL,
+            crate::game_logic::host_radar_stealth_vision::VISION_GUARD_OUTER_MODIFIER_AI,
         ..Default::default()
     });
     logic

@@ -481,7 +481,7 @@ fn cia_intelligence_does_not_queue_superweapon_strike() {
 }
 
 #[test]
-fn cia_intelligence_bonus_duration_per_captured_residual() {
+fn cia_intelligence_bonus_duration_per_captured() {
     use crate::game_logic::KindOf;
     use crate::game_logic::host_cia_intelligence::{
         CIA_INTELLIGENCE_DURATION_FRAMES, CIA_INTELLIGENCE_MAX_DURATION_FRAMES,

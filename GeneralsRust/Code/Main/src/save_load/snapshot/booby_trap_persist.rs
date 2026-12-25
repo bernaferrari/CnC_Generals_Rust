@@ -79,7 +79,7 @@ fn capture(game_logic: &GameLogic) -> BoobyTrapRecordSnapshot {
         }
     }
     game_logic
-        .booby_trap_residual()
+        .booby_trap_registry()
         .capture_snapshot(trapped_ids)
 }
 
@@ -187,12 +187,12 @@ mod tests {
             .expect("restore");
         assert!(
             restored
-                .booby_trap_residual()
+                .booby_trap_registry()
                 .is_booby_trapped(structure_id),
             "planted booby registry must survive load"
         );
         let plant = restored
-            .booby_trap_residual()
+            .booby_trap_registry()
             .plant(structure_id)
             .expect("plant");
         assert_eq!(plant.planter_id, ObjectId(7));
@@ -309,7 +309,7 @@ mod tests {
         receiving.restore_booby_traps(HostBoobyTrapRegistry::new());
         apply(snapshot.lifecycle_records.booby_traps.as_ref(), &mut receiving).expect("BTRY restore");
 
-        assert!(receiving.booby_trap_residual().is_booby_trapped(structure));
+        assert!(receiving.booby_trap_registry().is_booby_trapped(structure));
         assert!(
             !receiving
                 .host_object(structure)

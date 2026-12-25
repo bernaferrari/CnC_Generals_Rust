@@ -149,8 +149,8 @@ fn authored_damage_order_observes_regen_clamp_before_later_reaction() {
             ammo(&peer, peer_id, peer_slot, Role::ReactionReallyDamaged),
             2
         );
-        assert_eq!(peer.mine_residual_proximity_detonations, 0);
-        assert_eq!(world.mine_residual_proximity_detonations, 8);
+        assert_eq!(peer.mine_proximity_detonations, 0);
+        assert_eq!(world.mine_proximity_detonations, 8);
     }
 }
 #[test]
@@ -208,6 +208,6 @@ fn canonical_healing_restores_virtual_count_immediately_without_firing_reaction(
         5
     );
     assert_eq!(ammo(&world, id, slot, Role::ReactionReallyDamaged), 2);
-    assert_eq!(world.mine_residual_proximity_detonations, 0);
+    assert_eq!(world.mine_proximity_detonations, 0);
     assert!(!world.host_object(id).unwrap().status.on_die_started);
 }

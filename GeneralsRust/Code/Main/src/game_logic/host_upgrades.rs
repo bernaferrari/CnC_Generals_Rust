@@ -991,7 +991,7 @@ mod tests {
     }
 
     #[test]
-    fn registry_queue_complete_honesty() {
+    fn registry_queue_complete_report() {
         let mut reg = HostUpgradeRegistry::new();
         let id = reg.record_queue(
             UPGRADE_AMERICA_FLASHBANG,
@@ -1645,7 +1645,7 @@ mod can_produce_upgrade_tests {
     }
 
     #[test]
-    fn supply_center_can_produce_supply_lines_residual() {
+    fn supply_center_can_produce_supply_lines() {
         let producer = structure("AmericaSupplyCenter", 1);
         assert!(object_can_produce_upgrade_receiving(
             None,
@@ -1656,7 +1656,7 @@ mod can_produce_upgrade_tests {
     }
 
     #[test]
-    fn barracks_cannot_produce_supply_lines_residual() {
+    fn barracks_cannot_produce_supply_lines() {
         let barracks = structure("AmericaBarracks", 2);
         assert!(
             !object_can_produce_upgrade_receiving(
@@ -1670,7 +1670,7 @@ mod can_produce_upgrade_tests {
     }
 
     #[test]
-    fn barracks_can_produce_capture_residual() {
+    fn barracks_can_produce_capture() {
         let barracks = structure("AmericaBarracks", 3);
         assert!(object_can_produce_upgrade_receiving(
             None,

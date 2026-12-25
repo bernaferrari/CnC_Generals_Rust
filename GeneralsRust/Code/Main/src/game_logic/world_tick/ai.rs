@@ -111,7 +111,7 @@ impl GameLogic {
         let dense_world = self.objects.registered_len() > 400;
 
         // BattlePlan pack/unpack door residual (AnimationTime 7000ms → 210 frames).
-        self.tick_battle_plan_door_residuals_with_effects(presentation_effects)?;
+        self.tick_battle_plan_door_with_effects(presentation_effects)?;
         // C++ ActiveBody.cpp:574-581 Player::setAttackedBy for PLAYER_ATTACKED_BY.
 
         #[cfg(feature = "game_client")]
@@ -343,7 +343,7 @@ impl GameLogic {
                 };
                 if let Some((dot, death_ty)) = poison_damage {
                     let _ = obj;
-                    poison_kill = self.apply_residual_damage_owned_with_effects(
+                    poison_kill = self.apply_settled_damage_owned_with_effects(
                         object_id,
                         dot,
                         None,
@@ -1422,7 +1422,7 @@ impl GameLogic {
                 self.tick_eject_parachute_residual_with_effects(object_id, presentation_effects)?;
                 // Separately tracked synthetic cargo residual; genuine authored
                 // ParachuteContain advances only through its selected locomotor/Physics.
-                self.tick_crate_parachute_residual_with_effects(object_id, presentation_effects);
+                self.tick_crate_parachute_with_effects(object_id, presentation_effects);
             }
             // C++ AIRappelState: combat-drop rappel dest Z / kill-2 / addToContain.
             if is_rappelling {
@@ -1430,12 +1430,12 @@ impl GameLogic {
             }
             // PilotFindVehicleUpdate checks the actor's authored scan and controller.
             if has_pilot_find_vehicle {
-                self.try_pilot_find_vehicle_residual(object_id);
+                self.try_pilot_find_vehicle(object_id);
             }
             // AutoFindHealingUpdate / AutoFindRepair residuals (30-frame cadence).
             if auto_heal_scan_due {
-                self.try_auto_find_healing_residual(object_id);
-                self.try_auto_find_repair_residual(object_id);
+                self.try_auto_find_healing(object_id);
+                self.try_auto_find_repair(object_id);
             }
             // C++ AIIdleState: CAN_BE_REPULSED idle units flee closest repulsor.
             if can_be_repulsed {

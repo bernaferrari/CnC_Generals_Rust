@@ -140,7 +140,7 @@ End
         "car bomb residual binds SuicideCarBomb weapon"
     );
     assert!(
-        game_logic.car_bomb_residual().conversions >= 1,
+        game_logic.car_bomb_registry().conversions >= 1,
         "carbomb convert counter"
     );
 

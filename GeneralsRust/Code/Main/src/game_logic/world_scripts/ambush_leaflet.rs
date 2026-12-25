@@ -35,7 +35,7 @@ impl GameLogic {
         target_position: Vec3,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<u32> {
-        use crate::game_logic::host_paradrop::{HostParadropKind, PARADROP_RESIDUAL_TEMPLATE};
+        use crate::game_logic::host_paradrop::{HostParadropKind, PARADROP_TEMPLATE};
         let kind = HostParadropKind::from_command_power(power)?;
         let (source_team, source_owner_player_id) = {
             let source = self.objects.get(&source_object)?;
@@ -187,7 +187,7 @@ impl GameLogic {
             let template_name = if self.templates.contains_key(&plan.unit_template) {
                 plan.unit_template.clone()
             } else {
-                crate::game_logic::host_paradrop::PARADROP_RESIDUAL_TEMPLATE.to_string()
+                crate::game_logic::host_paradrop::PARADROP_TEMPLATE.to_string()
             };
 
             let mut spawned: Vec<ObjectId> = Vec::with_capacity(plan.spawn_positions.len());
@@ -241,7 +241,7 @@ impl GameLogic {
             self.host_paradrops
                 .record_drop_complete(plan.mission_id, spawned);
 
-            self.complete_residual_paradrop_cargo(plan.source_object);
+            self.complete_paradrop_cargo(plan.source_object);
 
             log::info!(
                 "Host paradrop {} mission {} completed at {:?} (spawned={}/{})",
@@ -408,7 +408,7 @@ impl GameLogic {
         }
     }
 
-    fn complete_residual_paradrop_cargo(&mut self, source: ObjectId) {
+    fn complete_paradrop_cargo(&mut self, source: ObjectId) {
         use crate::game_logic::host_deliver_payload::HostDeliverPayloadKind;
         for cargo in self.host_deliver_payloads.plan_due_drops(self.frame) {
             if cargo.kind == HostDeliverPayloadKind::AmericaParadrop && cargo.source_object == source {
@@ -477,8 +477,8 @@ impl GameLogic {
         let unit_template = if self.templates.contains_key(&payload.unit_template) {
             payload.unit_template
         } else {
-            self.ensure_residual_ambush_infantry_template();
-            crate::game_logic::host_ambush::AMBUSH_RESIDUAL_TEMPLATE.to_string()
+            self.ensure_ambush_infantry_template();
+            crate::game_logic::host_ambush::AMBUSH_TEMPLATE.to_string()
         };
 
         let id = self.host_ambushes.queue_with_unit_count_for_owner(
@@ -528,9 +528,9 @@ impl GameLogic {
     }
 
     /// Ensure residual infantry template used by GLA Ambush spawn path.
-    pub(in super::super) fn ensure_residual_ambush_infantry_template(&mut self) {
-        use crate::game_logic::host_ambush::AMBUSH_RESIDUAL_TEMPLATE;
-        self.ensure_ambush_unit_template(AMBUSH_RESIDUAL_TEMPLATE);
+    pub(in super::super) fn ensure_ambush_infantry_template(&mut self) {
+        use crate::game_logic::host_ambush::AMBUSH_TEMPLATE;
+        self.ensure_ambush_unit_template(AMBUSH_TEMPLATE);
     }
 
     #[cfg(test)]
@@ -566,12 +566,12 @@ impl GameLogic {
         let plans = self.host_ambushes.plan_due_spawns(self.frame);
         for plan in plans {
             if !self.templates.contains_key(&plan.unit_template) {
-                self.ensure_residual_ambush_infantry_template();
+                self.ensure_ambush_infantry_template();
             }
             let template_name = if self.templates.contains_key(&plan.unit_template) {
                 plan.unit_template.clone()
             } else {
-                crate::game_logic::host_ambush::AMBUSH_RESIDUAL_TEMPLATE.to_string()
+                crate::game_logic::host_ambush::AMBUSH_TEMPLATE.to_string()
             };
 
             let mut spawned: Vec<ObjectId> = Vec::with_capacity(plan.spawn_positions.len());
@@ -929,7 +929,7 @@ impl GameLogic {
         let tunnel_template = if self.templates.contains_key(preferred) {
             preferred.to_string()
         } else {
-            self.ensure_residual_sneak_tunnel_template();
+            self.ensure_sneak_tunnel_template();
             SNEAK_ATTACK_RESIDUAL_TEMPLATE.to_string()
         };
 
@@ -989,7 +989,7 @@ impl GameLogic {
     }
 
     /// Ensure residual tunnel structure template used by GLA Sneak Attack spawn path.
-    pub(in super::super) fn ensure_residual_sneak_tunnel_template(&mut self) {
+    pub(in super::super) fn ensure_sneak_tunnel_template(&mut self) {
         use generals_sim::sneak_attack::SNEAK_ATTACK_RESIDUAL_TEMPLATE;
         if self.templates.contains_key(SNEAK_ATTACK_RESIDUAL_TEMPLATE) {
             return;
@@ -1058,7 +1058,7 @@ impl GameLogic {
                 let destroyed = {
                     let owned_victim_id = target.id;
                     let owned_damage_type = crate::game_logic::combat::DamageType::Unresistable;
-                    self.apply_residual_damage_owned_with_effects(
+                    self.apply_settled_damage_owned_with_effects(
                         owned_victim_id,
                         pulse.damage,
                         Some(pulse.source_object),
@@ -1097,7 +1097,7 @@ impl GameLogic {
         let plans = self.host_sneak_attacks.plan_due_spawns(self.frame);
         for plan in plans {
             if !self.templates.contains_key(&plan.tunnel_template) {
-                self.ensure_residual_sneak_tunnel_template();
+                self.ensure_sneak_tunnel_template();
             }
             let template_name = if self.templates.contains_key(&plan.tunnel_template) {
                 plan.tunnel_template.clone()
@@ -1262,7 +1262,7 @@ impl GameLogic {
     }
 
     /// Mutable CaveSystem for snapshot tests / restore helpers.
-    pub fn cave_system_residual_mut(&mut self) -> &mut generals_sim::cave::CaveSystem {
+    pub fn cave_networks_mut(&mut self) -> &mut generals_sim::cave::CaveSystem {
         &mut self.cave_system
     }
 
@@ -1286,7 +1286,7 @@ impl GameLogic {
     }
 
     /// Mutable tunnel pool for snapshot tests.
-    pub fn tunnel_network_residual_mut(
+    pub fn tunnel_network_mut(
         &mut self,
     ) -> &mut crate::game_logic::HostTunnelNetworkRegistry {
         &mut self.tunnel_network

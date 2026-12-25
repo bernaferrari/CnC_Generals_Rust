@@ -839,7 +839,7 @@ End\n";
 }
 
 #[cfg(test)]
-mod locate_map_file_workspace_residual_tests {
+mod locate_map_file_workspace_tests {
 
     #[test]
     fn find_map_file_resolves_shellmapmd_from_generals_ini_name() {

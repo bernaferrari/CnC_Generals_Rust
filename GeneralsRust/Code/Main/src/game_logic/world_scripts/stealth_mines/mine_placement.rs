@@ -92,7 +92,7 @@ impl GameLogic {
     ) -> Option<ObjectId> {
         use crate::game_logic::host_mines::{HostMineData, HostMineKind, demo_trap_profile};
 
-        self.ensure_residual_mine_template(template_name, HostMineKind::DemoTrap);
+        self.ensure_mine_template(template_name, HostMineKind::DemoTrap);
         // C++ SpecialAbilityUpdate.cpp:1628 createSpecialObject uses
         // `getObject()->getTeam()` — the demo trap joins the EXACT team of
         // the planter object, so with two same-faction players the owner is
@@ -138,7 +138,7 @@ impl GameLogic {
                 {
                     data.producer_id = producer;
                 }
-                #[cfg(test)] { self.mine_residual_places = self.mine_residual_places.saturating_add(1); }
+                #[cfg(test)] { self.mine_places = self.mine_places.saturating_add(1); }
                 return Some(id);
             }
         }
@@ -157,7 +157,7 @@ impl GameLogic {
             obj.template_mut().add_kind_of(KindOf::DemoTrap);
             obj.apply_mine_innate_stealth();
         }
-        #[cfg(test)] { self.mine_residual_places = self.mine_residual_places.saturating_add(1); }
+        #[cfg(test)] { self.mine_places = self.mine_places.saturating_add(1); }
         self.queue_audio_event(
             AudioEventRequest::new(HostMineKind::DemoTrap.place_audio())
                 .with_object(id)
@@ -591,7 +591,7 @@ impl GameLogic {
         }
     }
 
-    pub(in super::super::super) fn ensure_residual_mine_template(
+    pub(in super::super::super) fn ensure_mine_template(
         &mut self,
         template_name: &str,
         kind: crate::game_logic::host_mines::HostMineKind,
@@ -779,7 +779,7 @@ impl GameLogic {
         if kind == HostMineKind::RemoteDemoCharge {
             return None;
         }
-        self.ensure_residual_mine_template(template_name, kind);
+        self.ensure_mine_template(template_name, kind);
         // C++ GenerateMinefieldBehavior.cpp:229/291/319/384 placeMines uses
         // `obj->getControllingPlayer()->getDefaultTeam()` and
         // SpecialAbilityUpdate.cpp:1628 createSpecialObject uses
@@ -853,7 +853,7 @@ impl GameLogic {
             if let Some(start) = start {
                 self.apply_land_mine_scoot_with_effects(id, start, position, effects);
             }
-            #[cfg(test)] { self.mine_residual_places = self.mine_residual_places.saturating_add(1); }
+            #[cfg(test)] { self.mine_places = self.mine_places.saturating_add(1); }
             return Some(id);
         }
 
@@ -871,7 +871,7 @@ impl GameLogic {
         {
             let mine = self.objects.get_mut(&id)?;
             mine.producer_id = producer;
-            #[cfg(test)] { self.mine_residual_places = self.mine_residual_places.saturating_add(1); }
+            #[cfg(test)] { self.mine_places = self.mine_places.saturating_add(1); }
             return Some(id);
         }
 
@@ -946,7 +946,7 @@ impl GameLogic {
             }
         }
 
-        #[cfg(test)] { self.mine_residual_places = self.mine_residual_places.saturating_add(1); }
+        #[cfg(test)] { self.mine_places = self.mine_places.saturating_add(1); }
         self.queue_audio_event(
             AudioEventRequest::new(kind.place_audio())
                 .with_object(id)
@@ -1281,7 +1281,7 @@ impl GameLogic {
             }
             return None;
         }
-        #[cfg(test)] { self.mine_residual_places = self.mine_residual_places.saturating_add(1); }
+        #[cfg(test)] { self.mine_places = self.mine_places.saturating_add(1); }
         Some(id)
     }
 }

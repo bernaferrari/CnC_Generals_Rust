@@ -60,7 +60,7 @@ pub const NUCLEAR_MISSILE_KINDOF: &str = "PRELOAD STRUCTURE SELECTABLE IMMOBILE 
 
 /// Common superweapon building residual pack.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct SuperweaponBuildingKindOfResidual {
+pub struct SuperweaponBuildingKindOf {
     pub object_name: &'static str,
     pub kind_of: &'static str,
     pub build_cost: i32,
@@ -74,8 +74,8 @@ pub struct SuperweaponBuildingKindOfResidual {
 }
 
 /// America Particle Uplink residual pack.
-pub fn particle_cannon_kindof_residual() -> SuperweaponBuildingKindOfResidual {
-    SuperweaponBuildingKindOfResidual {
+pub fn particle_cannon_kindof() -> SuperweaponBuildingKindOf {
+    SuperweaponBuildingKindOf {
         object_name: AMERICA_PARTICLE_CANNON_UPLINK,
         kind_of: PARTICLE_CANNON_KINDOF,
         build_cost: SUPERWEAPON_BUILD_COST,
@@ -90,8 +90,8 @@ pub fn particle_cannon_kindof_residual() -> SuperweaponBuildingKindOfResidual {
 }
 
 /// GLA Scud Storm residual pack.
-pub fn scud_storm_kindof_residual() -> SuperweaponBuildingKindOfResidual {
-    SuperweaponBuildingKindOfResidual {
+pub fn scud_storm_kindof() -> SuperweaponBuildingKindOf {
+    SuperweaponBuildingKindOf {
         object_name: GLA_SCUD_STORM,
         kind_of: SCUD_STORM_KINDOF,
         build_cost: SUPERWEAPON_BUILD_COST,
@@ -106,8 +106,8 @@ pub fn scud_storm_kindof_residual() -> SuperweaponBuildingKindOfResidual {
 }
 
 /// China Nuclear Missile Launcher residual pack.
-pub fn nuclear_missile_kindof_residual() -> SuperweaponBuildingKindOfResidual {
-    SuperweaponBuildingKindOfResidual {
+pub fn nuclear_missile_kindof() -> SuperweaponBuildingKindOf {
+    SuperweaponBuildingKindOf {
         object_name: CHINA_NUCLEAR_MISSILE_LAUNCHER,
         kind_of: NUCLEAR_MISSILE_KINDOF,
         build_cost: SUPERWEAPON_BUILD_COST,
@@ -123,11 +123,11 @@ pub fn nuclear_missile_kindof_residual() -> SuperweaponBuildingKindOfResidual {
 
 /// All three common superweapon building residual packs.
 #[cfg(test)]
-pub fn common_superweapon_kindof_packs() -> [SuperweaponBuildingKindOfResidual; 3] {
+pub fn common_superweapon_kindof_packs() -> [SuperweaponBuildingKindOf; 3] {
     [
-        particle_cannon_kindof_residual(),
-        scud_storm_kindof_residual(),
-        nuclear_missile_kindof_residual(),
+        particle_cannon_kindof(),
+        scud_storm_kindof(),
+        nuclear_missile_kindof(),
     ]
 }
 
@@ -249,9 +249,9 @@ mod tests {
 
     #[test]
     fn common_superweapon_kindof_packs_retail_shapes() {
-        let puc = particle_cannon_kindof_residual();
-        let scud = scud_storm_kindof_residual();
-        let nuke = nuclear_missile_kindof_residual();
+        let puc = particle_cannon_kindof();
+        let scud = scud_storm_kindof();
+        let nuke = nuclear_missile_kindof();
         let packs = common_superweapon_kindof_packs();
         assert_eq!(packs.len(), 3);
         assert!(packs

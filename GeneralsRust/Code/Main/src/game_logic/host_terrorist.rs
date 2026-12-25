@@ -23,7 +23,7 @@
 //! - Body residual: MaxHealth **120**, Vision **150**, Shroud **200**, BuildCost **200**.
 
 use super::Weapon;
-use crate::game_logic::host_toxin_tractor::AnthraxResidualTier;
+use crate::game_logic::host_toxin_tractor::AnthraxFieldTier;
 
 /// Logic frames per second (host fixed step).
 #[cfg(test)]
@@ -114,11 +114,11 @@ impl TerroristDeathProfile {
     }
 
     /// Anthrax residual tier for poison field damage.
-    pub fn poison_anthrax_tier(self) -> AnthraxResidualTier {
+    pub fn poison_anthrax_tier(self) -> AnthraxFieldTier {
         match self {
-            Self::ChemGamma => AnthraxResidualTier::Gamma,
-            Self::ChemBeta => AnthraxResidualTier::Beta,
-            Self::Standard | Self::Demo => AnthraxResidualTier::None,
+            Self::ChemGamma => AnthraxFieldTier::Gamma,
+            Self::ChemBeta => AnthraxFieldTier::Beta,
+            Self::Standard | Self::Demo => AnthraxFieldTier::None,
         }
     }
 
@@ -273,7 +273,7 @@ pub fn is_legal_terrorist_aoe_target(
 
 /// Whether residual fire should apply Terrorist suicide residual path.
 #[cfg(test)]
-pub fn should_apply_terrorist_residual(is_terrorist: bool) -> bool {
+pub fn should_apply_terrorist(is_terrorist: bool) -> bool {
     is_terrorist
 }
 
@@ -346,8 +346,8 @@ mod tests {
 
     #[test]
     fn residual_gate() {
-        assert!(should_apply_terrorist_residual(true));
-        assert!(!should_apply_terrorist_residual(false));
+        assert!(should_apply_terrorist(true));
+        assert!(!should_apply_terrorist(false));
         assert!(is_legal_terrorist_aoe_target(true, false, false, true));
         assert!(!is_legal_terrorist_aoe_target(false, false, false, true));
         assert!(!is_legal_terrorist_aoe_target(true, true, false, true));

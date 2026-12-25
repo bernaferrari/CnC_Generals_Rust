@@ -606,7 +606,7 @@ fn owned_terrain_queries_ignore_foreign_waypoints_heights_and_bridge_snapshots()
             let active = second.world_services.clone();
             gamelogic::system::engine_stores::with_world_services(&active, || {
                 assert_eq!(
-                    first.leftover_named_waypoint_host_pos("Player_1_Rally"),
+                    first.named_waypoint_host_pos("Player_1_Rally"),
                     Some(glam::Vec3::new(20.0, 10.0, 20.0))
                 );
                 assert_eq!(
@@ -629,7 +629,7 @@ fn owned_terrain_queries_ignore_foreign_waypoints_heights_and_bridge_snapshots()
                 assert_eq!(bridges.len(), 1);
                 assert_eq!(bridges[0].0.y, 35.0);
                 assert_eq!(bridges[0].3, "FirstBridge");
-                assert!(first.leftover_named_waypoint_host_pos("Missing").is_none());
+                assert!(first.named_waypoint_host_pos("Missing").is_none());
             });
         },
     );

@@ -826,7 +826,7 @@ mod tests {
     }
 
     #[test]
-    fn floating_text_residual_green_z20() {
+    fn floating_text_green_z20() {
         assert_eq!(HACKER_FLOATING_TEXT_ADD_CASH_KEY, "GUI:AddCash");
         assert!((HACKER_FLOATING_TEXT_Z_OFFSET - 20.0).abs() < 0.01);
         assert_eq!(HACKER_FLOATING_TEXT_COLOR_RGBA, (0, 255, 0, 255));
@@ -843,7 +843,7 @@ mod tests {
     }
 
     #[test]
-    fn stealthed_local_display_gate_and_ic_scatter_residual() {
+    fn stealthed_local_display_gate_and_ic_scatter() {
         // Field: stealthed non-local undetected → hide.
         assert!(!should_display_hacker_floating_cash(
             true, false, false, false, false, false, false

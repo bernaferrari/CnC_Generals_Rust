@@ -473,13 +473,13 @@ impl CnCGameEngine {
 
     /// C++ GameLogicDispatch leftover MSG_* from TheMessageStream:
     /// SelfDestruct, EnableRetaliationMode, SwitchWeapons, beacon place/remove/text.
-    pub(super) fn host_consume_leftover_dispatch_messages(&mut self) {
+    pub(super) fn host_consume_dispatch_messages(&mut self) {
         if !matches!(self.current_state, GameState::InGame) {
             return;
         }
         let player_id = self.local_player_id_for_ui();
         let selected = self.ui_selected_ids(player_id);
-        let commands = crate::command_executor::take_leftover_dispatch_commands_from_common_stream(
+        let commands = crate::command_executor::take_dispatch_commands_from_common_stream(
             self.host_message_stream_mut(),
             &selected,
         );
@@ -1498,8 +1498,8 @@ impl CnCGameEngine {
     /// Unknown residual-audit host actions fail closed.
     /// Default production builds do not compile residual packs; callers pass `false`.
     #[inline]
-    pub(super) fn host_unknown_action_fail_closed(&self, residual_pack_ok: bool) -> bool {
-        residual_pack_ok
+    pub(super) fn host_unknown_action_fail_closed(&self, pack_ok: bool) -> bool {
+        pack_ok
     }
 
     pub(super) fn parse_runtime_host_mode(mode: Option<&str>) -> GameMode {

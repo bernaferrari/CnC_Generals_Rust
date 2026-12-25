@@ -460,7 +460,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cliff_and_water_surface_residual() {
+    fn cliff_and_water_surface() {
         // Flat heightmap: not cliff.
         #[cfg(feature = "game_client")]
         {

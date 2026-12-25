@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn healing_and_water_damage_residuals() {
+fn healing_and_water_damage() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     use crate::game_logic::combat::DamageType;
@@ -50,7 +50,7 @@ fn healing_and_water_damage_residuals() {
 }
 
 #[test]
-fn deploy_hack_surrender_kill_garrisoned_damage_residuals() {
+fn deploy_hack_surrender_kill_garrisoned_damage() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     use crate::game_logic::combat::DamageType;

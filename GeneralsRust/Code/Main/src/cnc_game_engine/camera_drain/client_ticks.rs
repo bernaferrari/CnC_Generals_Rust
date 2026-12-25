@@ -40,14 +40,14 @@ impl CnCGameEngine {
         // No completed presentation exists in boot; a follow lock is admitted by the
         // next receiving View update, never synthesized as a LookAt here.
         if let Some(pres) = self.last_presentation_frame.clone() {
-            self.apply_presentation_camera_residual(&pres);
+            self.apply_presentation_camera(&pres);
         }
     }
 
     /// Play presentation-frozen script/radar movies (C++ script display residual).
     /// Drains live pending movie queues after apply. Fail-closed: not full BINK parity.
-    /// Wave 567: pairs with `apply_boot_movie_residual` for freeze/boot split.
-    pub(in crate::cnc_game_engine) fn apply_presentation_movie_residual(
+    /// Wave 567: pairs with `apply_boot_movie` for freeze/boot split.
+    pub(in crate::cnc_game_engine) fn apply_presentation_movie(
         &mut self,
         pres: &crate::presentation_frame::PresentationFrame,
     ) {
@@ -101,12 +101,12 @@ impl CnCGameEngine {
     }
 
     /// Wave 567: boot residual movies when no presentation freeze is installed.
-    /// Presentation path uses `apply_presentation_movie_residual` (peek freeze + drain).
+    /// Presentation path uses `apply_presentation_movie` (peek freeze + drain).
     /// Fail-closed: not full BINK parity / playable_claim.
 
     /// Wave 571: presentation popup/music residual — apply freeze fields then drain live queues.
-    /// Callers should follow with `apply_presentation_movie_residual`.
-    pub(in crate::cnc_game_engine) fn apply_presentation_popup_music_residual(
+    /// Callers should follow with `apply_presentation_movie`.
+    pub(in crate::cnc_game_engine) fn apply_presentation_popup_music(
         &mut self,
         pres: &crate::presentation_frame::PresentationFrame,
     ) {
@@ -132,19 +132,19 @@ impl CnCGameEngine {
     }
 
     /// Wave 571: boot residual popup/music — live take only (no presentation freeze).
-    /// Callers should follow with `apply_boot_movie_residual`.
-    pub(in crate::cnc_game_engine) fn apply_boot_popup_music_residual(&mut self) {
+    /// Callers should follow with `apply_boot_movie`.
+    pub(in crate::cnc_game_engine) fn apply_boot_popup_music(&mut self) {
         // Wave 571/899: fail-closed no-op (no popup/music take dual-read).
-        // InGame uses apply_presentation_popup_music_residual when freeze is installed.
+        // InGame uses apply_presentation_popup_music when freeze is installed.
     }
 
-    pub(in crate::cnc_game_engine) fn apply_boot_movie_residual(&mut self) {
+    pub(in crate::cnc_game_engine) fn apply_boot_movie(&mut self) {
         // Wave 567/899: fail-closed no-op (no take_pending_* dual-read).
-        // InGame uses apply_presentation_movie_residual when freeze is installed.
+        // InGame uses apply_presentation_movie when freeze is installed.
     }
 
     /// Apply camera residual frozen on `PresentationFrame` (no live take dual-read).
-    pub(in crate::cnc_game_engine) fn apply_presentation_camera_residual(
+    pub(in crate::cnc_game_engine) fn apply_presentation_camera(
         &mut self,
         pres: &crate::presentation_frame::PresentationFrame,
     ) {
@@ -206,7 +206,7 @@ impl CnCGameEngine {
     /// Shell map tick + script FPS, menu commands, script camera, camera, slow-tick
     /// diagnostics, shell prewarm logs, MainMenu UI projection, and GameClient menu
     /// shell / NewGame drain. Returns `true` when a NewGame start consumed the frame.
-    pub(in crate::cnc_game_engine) fn host_tick_menu_client_residuals(
+    pub(in crate::cnc_game_engine) fn host_tick_menu_client(
         &mut self,
         visual_dt: f32,
         dt: f32,
@@ -228,7 +228,7 @@ impl CnCGameEngine {
         let in_shell = self.presentation_affirms_shell_or_boot();
         if in_shell && !self.game_paused {
             self.host_update_shell_with_budget(dt, 1)?;
-            self.apply_shell_script_fps_limit_residual();
+            self.apply_shell_script_fps_limit();
         }
         let shell_elapsed = shell_update_started.elapsed();
 
@@ -327,7 +327,7 @@ impl CnCGameEngine {
     ///
     /// Runs startup loading progress, then projects Loading UI when still in
     /// Loading after the tick (load may transition away mid-call).
-    pub(in crate::cnc_game_engine) fn host_tick_loading_client_residuals(&mut self) -> Result<()> {
+    pub(in crate::cnc_game_engine) fn host_tick_loading_client(&mut self) -> Result<()> {
         // Wave 604: loading client residual.
         // In loading: minimal updates, mainly for loading screen animations
         // C++ GameClient.cpp:560-565 — snow + Anim2D in every client state.
@@ -417,7 +417,7 @@ impl CnCGameEngine {
     }
 
     /// Wave 603: paused-state client residual (camera/audio/UI; no logic tick).
-    pub(in crate::cnc_game_engine) fn host_tick_paused_client_residuals(
+    pub(in crate::cnc_game_engine) fn host_tick_paused_client(
         &mut self,
         visual_dt: f32,
         dt: f32,
@@ -436,7 +436,7 @@ impl CnCGameEngine {
     }
 
     /// Wave 603: endgame client residual (Victory/Defeat score screen).
-    pub(in crate::cnc_game_engine) fn host_tick_endgame_client_residuals(
+    pub(in crate::cnc_game_engine) fn host_tick_endgame_client(
         &mut self,
         visual_dt: f32,
         dt: f32,

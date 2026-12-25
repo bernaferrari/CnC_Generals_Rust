@@ -692,7 +692,7 @@ impl<'a> CommandExecutor<'a> {
                 units,
                 crate::game_logic::audio_dispatch_impl::UnitVoiceSlot::Repair,
             );
-            self.game_logic.record_structure_repair_residual_command();
+            self.game_logic.record_structure_repair_command();
             Ok(CommandResult::Success)
         } else {
             Ok(CommandResult::InvalidCommand)
@@ -1791,7 +1791,7 @@ impl GameLogic {
     /// C++ `Player::update` (`Player.cpp:708-724`): once per second, if the
     /// local client Auto-Retaliate flag differs from the logical flag, post
     /// `MSG_ENABLE_RETALIATION_MODE` so `CommandExecutor` applies it.
-    pub fn leftover_dispatch_tick(&mut self) {
+    pub fn dispatch_tick(&mut self) {
         if self.frame == 0 || self.frame % 30 != 0 {
             return;
         }
@@ -1839,7 +1839,7 @@ pub fn host_rappeller_count(logic: &GameLogic, transport_id: ObjectId) -> usize 
 
 /// Convert crate `GameMessageType` leftovers into live host commands.
 /// C++ `GameLogicDispatch` is the only consumer of these MSG_* types.
-pub fn leftover_command_from_common_message(
+pub fn command_from_common_message(
     message: &game_engine::common::message_stream::GameMessage,
     selected: &[ObjectId],
 ) -> Option<crate::command_system::GameCommand> {
@@ -1887,7 +1887,7 @@ pub fn leftover_command_from_common_message(
 }
 
 /// Drain leftover dispatch messages from TheMessageStream into host commands.
-pub fn take_leftover_dispatch_commands_from_common_stream(
+pub fn take_dispatch_commands_from_common_stream(
     stream: &mut game_engine::common::message_stream::MessageStream,
     selected: &[ObjectId],
 ) -> Vec<crate::command_system::GameCommand> {
@@ -1895,7 +1895,7 @@ pub fn take_leftover_dispatch_commands_from_common_stream(
     let mut kept = Vec::new();
     let mut commands = Vec::new();
     for message in messages {
-        if let Some(command) = leftover_command_from_common_message(&message, selected) {
+        if let Some(command) = command_from_common_message(&message, selected) {
             commands.push(command);
         } else {
             kept.push(message);

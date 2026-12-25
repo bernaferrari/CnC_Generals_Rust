@@ -126,10 +126,10 @@ pub const PLANT_START_ABILITY_RANGE: f32 = 5.0;
 /// C++ `PATHFIND_CELL_SIZE_F` used to undersize contact-class start ranges.
 pub const SA_PATHFIND_CELL_SIZE_F: f32 = 10.0;
 /// C++ `SpecialAbilityMissileDefenderLaserGuidedMissiles` leftover timings.
-pub const LEFTOVER_LASER_START_RANGE: f32 = 200.0;
-pub const LEFTOVER_LASER_ABORT_RANGE: f32 = 250.0;
-pub const LEFTOVER_LASER_PREP_MS: u32 = 1_000;
-pub const LEFTOVER_LASER_PERSIST_MS: u32 = 500;
+pub const LASER_START_RANGE: f32 = 200.0;
+pub const LASER_ABORT_RANGE: f32 = 250.0;
+pub const LASER_PREP_MS: u32 = 1_000;
+pub const LASER_PERSIST_MS: u32 = 500;
 
 // --- Black Lotus body / stealth residual ---
 
@@ -389,65 +389,65 @@ pub fn horizontal_distance(a: Vec3, b: Vec3) -> f32 {
 }
 
 /// C++ `FROM_BOUNDINGSPHERE_2D` leftover: 2D center distance minus both radii.
-pub fn leftover_bounding_sphere_2d(a: Vec3, a_radius: f32, b: Vec3, b_radius: f32) -> f32 {
+pub fn distance_bounding_sphere_2d(a: Vec3, a_radius: f32, b: Vec3, b_radius: f32) -> f32 {
     (horizontal_distance(a, b) - a_radius.max(0.0) - b_radius.max(0.0)).max(0.0)
 }
 
 /// C++ `isWithinStartAbilityRange` distance gate (bounding-sphere 2D vs INI).
-pub fn leftover_within_start_ability_range(edge_distance: f32, start_ability_range: f32) -> bool {
+pub fn within_start_ability_range(edge_distance: f32, start_ability_range: f32) -> bool {
     edge_distance <= start_ability_range
 }
 
 /// C++ `ActionManager.cpp:1944-1950` + `GLAJarmenKellVehiclePilotSniperRifle`
 /// AttackRange **225**. MSG_DO_WEAPON_AT_OBJECT, not contact radii+4.
-pub fn leftover_snipe_in_killpilot_range(
+pub fn snipe_in_killpilot_range(
     sniper_pos: Vec3,
     sniper_radius: f32,
     target_pos: Vec3,
     target_radius: f32,
 ) -> bool {
-    leftover_bounding_sphere_2d(sniper_pos, sniper_radius, target_pos, target_radius)
+    distance_bounding_sphere_2d(sniper_pos, sniper_radius, target_pos, target_radius)
         <= crate::game_logic::host_jarmen_kell::JARMEN_PILOT_SNIPE_RANGE
 }
 
 /// C++ `SpecialAbilityUpdate.cpp:1394` `setSystemLifetime(effectDuration * interleave)`.
-pub fn leftover_disable_fx_system_lifetime(effect_duration_frames: u32, interleave: u32) -> u32 {
+pub fn disable_fx_system_lifetime(effect_duration_frames: u32, interleave: u32) -> u32 {
     effect_duration_frames
         .saturating_mul(interleave.max(1))
         .max(1)
 }
 
 /// C++ `isWithinAbilityAbortRange` (no start-range undersize).
-pub fn leftover_within_abort_range(edge_distance: f32, abort_range: f32) -> bool {
+pub fn within_abort_range(edge_distance: f32, abort_range: f32) -> bool {
     edge_distance <= abort_range
 }
 
 /// Undersized contact-class start range (`max(0, StartAbilityRange - cell/4)`).
-pub fn leftover_undersized_start_range(start_ability_range: f32) -> f32 {
+pub fn undersized_start_range(start_ability_range: f32) -> f32 {
     (start_ability_range - SA_PATHFIND_CELL_SIZE_F * 0.25).max(0.0)
 }
 
 /// C++ `SpecialAbilityUpdateModuleData::m_needToFaceTarget` default TRUE.
-pub fn leftover_sa_need_to_face() -> bool {
+pub fn special_ability_need_to_face() -> bool {
     true
 }
 
 /// C++ `SpecialAbilityUpdateModuleData::m_approachRequiresLOS` default TRUE.
-pub fn leftover_sa_approach_requires_los() -> bool {
+pub fn special_ability_approach_requires_los() -> bool {
     true
 }
 
 /// C++ LOS iterate range: undersized `StartAbilityRange - PATHFIND_CELL_SIZE_F/4`.
-pub fn leftover_sa_los_iterate_range(start_ability_range: f32) -> f32 {
-    leftover_undersized_start_range(start_ability_range)
+pub fn special_ability_los_iterate_range(start_ability_range: f32) -> f32 {
+    undersized_start_range(start_ability_range)
 }
 
 /// C++ `ActionManager::canDoSpecialPowerAtObject` charge cases
 /// (`SPECIAL_REMOTE_CHARGES` / `SPECIAL_TIMED_CHARGES` / `SPECIAL_HELIX_NAPALM_BOMB`):
 /// dead / `KINDOF_BRIDGE` / `KINDOF_BRIDGE_TOWER` are illegal; target must be
 /// Structure or Vehicle. Tank Hunter TNT is a separate arm — see
-/// `leftover_tank_hunter_tnt_target_ok`.
-pub fn leftover_charge_plant_target_ok(
+/// `tank_hunter_tnt_target_ok`.
+pub fn charge_plant_target_ok(
     alive: bool,
     is_bridge: bool,
     is_bridge_tower: bool,
@@ -460,7 +460,7 @@ pub fn leftover_charge_plant_target_ok(
 /// C++ `SPECIAL_TANKHUNTER_TNT_ATTACK` (`ActionManager.cpp:1604-1609`):
 /// Structure or (Vehicle && !Aircraft). Bridges are structures, so TNT is legal
 /// on them. Leftover `SpecialAbilityUpdate` plant does not re-test Bridge.
-pub fn leftover_tank_hunter_tnt_target_ok(
+pub fn tank_hunter_tnt_target_ok(
     alive: bool,
     is_structure: bool,
     is_vehicle: bool,
@@ -470,10 +470,10 @@ pub fn leftover_tank_hunter_tnt_target_ok(
 }
 
 /// C++ `isFacing` complete residual (~3 deg, matches `Object::face_position`).
-pub const LEFTOVER_SA_FACING_EPSILON: f32 = 0.05;
+pub const SA_FACING_EPSILON: f32 = 0.05;
 
 /// True when yaw already faces the target on the host XZ plane.
-pub fn leftover_sa_is_facing_target(pos: Vec3, yaw: f32, target: Vec3) -> bool {
+pub fn special_ability_is_facing_target(pos: Vec3, yaw: f32, target: Vec3) -> bool {
     let dx = target.x - pos.x;
     let dz = target.z - pos.z;
     if dx * dx + dz * dz < 1.0e-6 {
@@ -489,7 +489,7 @@ pub fn leftover_sa_is_facing_target(pos: Vec3, yaw: f32, target: Vec3) -> bool {
     while rel < -PI {
         rel += 2.0 * PI;
     }
-    rel.abs() < LEFTOVER_SA_FACING_EPSILON
+    rel.abs() < SA_FACING_EPSILON
 }
 
 /// C++ `SpecialAbilityUpdate.cpp:1371-1378` DisableFX interleave.
@@ -497,7 +497,7 @@ pub fn leftover_sa_is_facing_target(pos: Vec3, yaw: f32, target: Vec3) -> bool {
 /// Small structures (`footprint < 300` and KINDOF_STRUCTURE) toggle the
 /// emit flag and double system lifetime. Default `m_doDisableFXParticles`
 /// is TRUE, so the first small-building pulse is skipped.
-pub fn leftover_disable_fx_pulse(
+pub fn disable_fx_pulse(
     do_fx: bool,
     footprint_area: f32,
     is_structure: bool,
@@ -512,7 +512,7 @@ pub fn leftover_disable_fx_pulse(
 }
 
 /// Estimate C++ `GeometryInfo::getFootprintArea` from host radii.
-pub fn leftover_disable_fx_footprint_area(
+pub fn disable_fx_footprint_area(
     authored: bool,
     geom_type_u32: u32,
     major_radius: f32,
@@ -535,7 +535,7 @@ pub fn leftover_disable_fx_footprint_area(
 }
 
 /// C++ `GeometryInfo::makeRandomOffsetWithinFootprint` in host Y-up.
-pub fn leftover_disable_fx_footprint_offset(
+pub fn disable_fx_footprint_offset(
     geom: &crate::game_logic::HostGeometryInfo,
     random: &game_engine::common::random_value::SessionRandom,
 ) -> glam::Vec3 {
@@ -562,7 +562,7 @@ pub fn leftover_disable_fx_footprint_offset(
 
 /// C++ `LoseStealthOnTrigger` + `PreTriggerUnstealthTime` during unpack.
 /// `m_animFrames < preTriggerUnstealthFrames` → remaining seconds < 5.0s.
-pub fn leftover_should_unstealth_during_unpack(
+pub fn should_unstealth_during_unpack(
     remaining_seconds: f32,
     pre_trigger_ms: u32,
 ) -> bool {
@@ -570,7 +570,7 @@ pub fn leftover_should_unstealth_during_unpack(
 }
 
 /// C++ `finishAbility` flee point: ±facing * fleeRange, then off nearest own mine.
-pub fn leftover_flee_position(
+pub fn flee_position(
     pos: Vec3,
     dir_xz: (f32, f32),
     flee_range: f32,
@@ -631,7 +631,7 @@ pub(in crate::game_logic) fn capture_preparation_flash_edge(
 
 /// Leftover SpecialAbilityUpdate kind that needs unpack/prep/pack (or laser persist).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum LeftoverSaKind {
+pub enum SpecialAbilityKind {
     StealCash,
     DisableVehicle,
     PlantTimed,
@@ -641,7 +641,7 @@ pub enum LeftoverSaKind {
 
 /// C++ `PackingState` leftover subset plus NeedToFace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum LeftoverSaPhase {
+pub enum SpecialAbilityPhase {
     /// C++ `needToFace` / `startFacing` before unpack.
     Facing,
     #[default]
@@ -652,7 +652,7 @@ pub enum LeftoverSaPhase {
 
 /// Authored leftover SpecialAbilityUpdate timings (milliseconds / world units).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LeftoverSaTimings {
+pub struct SpecialAbilityTimings {
     pub unpack_ms: u32,
     pub prep_ms: u32,
     pub pack_ms: u32,
@@ -665,9 +665,9 @@ pub struct LeftoverSaTimings {
 }
 
 /// Retail leftover timings for each leftover SpecialAbilityUpdate kind.
-pub fn leftover_sa_timings(kind: LeftoverSaKind) -> LeftoverSaTimings {
+pub fn special_ability_timings(kind: SpecialAbilityKind) -> SpecialAbilityTimings {
     match kind {
-        LeftoverSaKind::StealCash => LeftoverSaTimings {
+        SpecialAbilityKind::StealCash => SpecialAbilityTimings {
             unpack_ms: LOTUS_STEAL_UNPACK_MS,
             prep_ms: LOTUS_STEAL_PREP_MS,
             pack_ms: LOTUS_STEAL_PACK_MS,
@@ -678,7 +678,7 @@ pub fn leftover_sa_timings(kind: LeftoverSaKind) -> LeftoverSaTimings {
             flip_after_unpack: false,
             persist_prep_ms: 0,
         },
-        LeftoverSaKind::DisableVehicle => LeftoverSaTimings {
+        SpecialAbilityKind::DisableVehicle => SpecialAbilityTimings {
             unpack_ms: LOTUS_DISABLE_UNPACK_MS,
             prep_ms: LOTUS_DISABLE_PREP_MS,
             pack_ms: LOTUS_DISABLE_PACK_MS,
@@ -689,7 +689,7 @@ pub fn leftover_sa_timings(kind: LeftoverSaKind) -> LeftoverSaTimings {
             flip_after_unpack: false,
             persist_prep_ms: 0,
         },
-        LeftoverSaKind::PlantTimed | LeftoverSaKind::PlantRemote => LeftoverSaTimings {
+        SpecialAbilityKind::PlantTimed | SpecialAbilityKind::PlantRemote => SpecialAbilityTimings {
             unpack_ms: BURTON_CHARGE_UNPACK_MS,
             prep_ms: 0,
             pack_ms: 0,
@@ -700,26 +700,26 @@ pub fn leftover_sa_timings(kind: LeftoverSaKind) -> LeftoverSaTimings {
             flip_after_unpack: true,
             persist_prep_ms: 0,
         },
-        LeftoverSaKind::LaserGuided => LeftoverSaTimings {
+        SpecialAbilityKind::LaserGuided => SpecialAbilityTimings {
             unpack_ms: 0,
-            prep_ms: LEFTOVER_LASER_PREP_MS,
+            prep_ms: LASER_PREP_MS,
             pack_ms: 0,
-            start_range: LEFTOVER_LASER_START_RANGE,
-            abort_range: LEFTOVER_LASER_ABORT_RANGE,
+            start_range: LASER_START_RANGE,
+            abort_range: LASER_ABORT_RANGE,
             flee_range: 0.0,
             pre_trigger_unstealth_ms: 0,
             flip_after_unpack: false,
-            persist_prep_ms: LEFTOVER_LASER_PERSIST_MS,
+            persist_prep_ms: LASER_PERSIST_MS,
         },
     }
 }
 
 /// C++ `SpecialAbilityUpdateModuleData::m_triggerSound` (INI `TriggerSound`).
 /// Retail Lotus steal/disable author `BlackLotusTrigger`. Plant/laser omit it.
-pub fn leftover_sa_trigger_sound(kind: LeftoverSaKind) -> Option<&'static str> {
+pub fn leftover_sa_trigger_sound(kind: SpecialAbilityKind) -> Option<&'static str> {
     match kind {
-        LeftoverSaKind::StealCash | LeftoverSaKind::DisableVehicle => Some(LOTUS_TRIGGER_SOUND),
-        LeftoverSaKind::PlantTimed | LeftoverSaKind::PlantRemote | LeftoverSaKind::LaserGuided => {
+        SpecialAbilityKind::StealCash | SpecialAbilityKind::DisableVehicle => Some(LOTUS_TRIGGER_SOUND),
+        SpecialAbilityKind::PlantTimed | SpecialAbilityKind::PlantRemote | SpecialAbilityKind::LaserGuided => {
             None
         }
     }
@@ -727,10 +727,10 @@ pub fn leftover_sa_trigger_sound(kind: LeftoverSaKind) -> Option<&'static str> {
 
 /// Persistent leftover SpecialAbilityUpdate channel (steal/disable/plant/laser).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct LeftoverSaChannel {
+pub struct SpecialAbilityChannel {
     pub target_id: ObjectId,
-    pub kind: LeftoverSaKind,
-    pub phase: LeftoverSaPhase,
+    pub kind: SpecialAbilityKind,
+    pub phase: SpecialAbilityPhase,
     pub remaining_seconds: f32,
     pub unstealthed: bool,
     /// C++ special-object id for BinaryDataStream / LaserBeam.
@@ -745,11 +745,11 @@ fn leftover_sa_default_do_disable_fx() -> bool {
     true
 }
 
-impl LeftoverSaChannel {
+impl SpecialAbilityChannel {
     pub fn new(
-        kind: LeftoverSaKind,
+        kind: SpecialAbilityKind,
         target_id: ObjectId,
-        phase: LeftoverSaPhase,
+        phase: SpecialAbilityPhase,
         duration_ms: u32,
     ) -> Self {
         Self {
@@ -791,7 +791,7 @@ pub struct HostHeroAbilityRegistry {
     pub black_market_emergency_steals: u32,
     /// Leftover SpecialAbilityUpdate channels (steal/disable/plant/laser).
     #[serde(default)]
-    pub leftover_channels: HashMap<ObjectId, LeftoverSaChannel>,
+    pub leftover_channels: HashMap<ObjectId, SpecialAbilityChannel>,
     /// C++ `createSpecialObject` + `initLaser` BinaryDataStream residual.
     #[serde(default)]
     pub leftover_binary_streams_spawned: u32,
@@ -861,17 +861,17 @@ impl HostHeroAbilityRegistry {
         self.eva_building_stolen = self.eva_building_stolen.saturating_add(1);
     }
 
-    pub fn record_leftover_binary_stream(&mut self) {
+    pub fn record_binary_stream(&mut self) {
         self.leftover_binary_streams_spawned =
             self.leftover_binary_streams_spawned.saturating_add(1);
     }
 
-    pub fn record_leftover_disable_fx(&mut self) {
+    pub fn record_disable_fx(&mut self) {
         self.leftover_disable_fx_spawned = self.leftover_disable_fx_spawned.saturating_add(1);
     }
 
     /// C++ `setSystemLifetime` residual: keep the shower until EffectDuration.
-    pub fn record_leftover_disable_fx_until(&mut self, particle_id: u32, expires_frame: u32) {
+    pub fn record_disable_fx_until(&mut self, particle_id: u32, expires_frame: u32) {
         self.leftover_disable_fx_until
             .push((particle_id, expires_frame));
     }
@@ -890,24 +890,24 @@ impl HostHeroAbilityRegistry {
         expired
     }
 
-    pub fn record_leftover_infiltration(&mut self) {
+    pub fn record_infiltration(&mut self) {
         self.leftover_infiltration_events = self.leftover_infiltration_events.saturating_add(1);
     }
 
     #[inline]
-    pub fn has_any_leftover_channels(&self) -> bool {
+    pub fn has_any_ability_channels(&self) -> bool {
         !self.leftover_channels.is_empty()
     }
 
-    pub fn leftover_channel(&self, id: ObjectId) -> Option<&LeftoverSaChannel> {
+    pub fn ability_channel(&self, id: ObjectId) -> Option<&SpecialAbilityChannel> {
         self.leftover_channels.get(&id)
     }
 
-    pub fn set_leftover_channel(&mut self, id: ObjectId, channel: LeftoverSaChannel) {
+    pub fn set_ability_channel(&mut self, id: ObjectId, channel: SpecialAbilityChannel) {
         self.leftover_channels.insert(id, channel);
     }
 
-    pub fn take_leftover_channel(&mut self, id: ObjectId) -> Option<LeftoverSaChannel> {
+    pub fn take_ability_channel(&mut self, id: ObjectId) -> Option<SpecialAbilityChannel> {
         self.leftover_channels.remove(&id)
     }
 
@@ -1039,124 +1039,124 @@ mod tests {
     }
 
     #[test]
-    fn leftover_sa_range_flee_and_flash() {
+    fn special_ability_range_flee_and_flash() {
         assert!((PLANT_START_ABILITY_RANGE - 5.0).abs() < 0.01);
-        assert!(leftover_within_start_ability_range(
+        assert!(within_start_ability_range(
             5.0,
             PLANT_START_ABILITY_RANGE
         ));
-        assert!(!leftover_within_start_ability_range(
+        assert!(!within_start_ability_range(
             5.1,
             PLANT_START_ABILITY_RANGE
         ));
-        let edge = leftover_bounding_sphere_2d(
+        let edge = distance_bounding_sphere_2d(
             Vec3::new(0.0, 0.0, 0.0),
             2.0,
             Vec3::new(10.0, 0.0, 0.0),
             3.0,
         );
         assert!((edge - 5.0).abs() < 1e-4);
-        assert!(leftover_should_unstealth_during_unpack(4.9, 5_000));
-        assert!(!leftover_should_unstealth_during_unpack(5.0, 5_000));
-        let flee = leftover_flee_position(Vec3::new(0.0, 0.0, 0.0), (1.0, 0.0), 100.0, true, None);
+        assert!(should_unstealth_during_unpack(4.9, 5_000));
+        assert!(!should_unstealth_during_unpack(5.0, 5_000));
+        let flee = flee_position(Vec3::new(0.0, 0.0, 0.0), (1.0, 0.0), 100.0, true, None);
         assert!((flee.x - 100.0).abs() < 1e-4);
         let mut phase = 1.4_f32;
         let flashed = capture_preparation_flash_edge(&mut phase, 30, 180);
         let _ = flashed;
-        let steal = leftover_sa_timings(LeftoverSaKind::StealCash);
+        let steal = special_ability_timings(SpecialAbilityKind::StealCash);
         assert_eq!(steal.unpack_ms, 6_730);
         assert_eq!(steal.prep_ms, 6_000);
         assert_eq!(steal.pack_ms, 5_800);
-        let plant = leftover_sa_timings(LeftoverSaKind::PlantTimed);
+        let plant = special_ability_timings(SpecialAbilityKind::PlantTimed);
         assert_eq!(plant.unpack_ms, 5_500);
         assert!((plant.flee_range - 100.0).abs() < 0.01);
-        let laser = leftover_sa_timings(LeftoverSaKind::LaserGuided);
+        let laser = special_ability_timings(SpecialAbilityKind::LaserGuided);
         assert_eq!(laser.prep_ms, 1_000);
         assert_eq!(laser.persist_prep_ms, 500);
         assert!((laser.start_range - 200.0).abs() < 0.01);
         assert!((laser.abort_range - 250.0).abs() < 0.01);
-        assert!(leftover_sa_need_to_face());
+        assert!(special_ability_need_to_face());
         assert_eq!(
-            leftover_sa_trigger_sound(LeftoverSaKind::StealCash),
+            leftover_sa_trigger_sound(SpecialAbilityKind::StealCash),
             Some(LOTUS_TRIGGER_SOUND)
         );
         assert_eq!(
-            leftover_sa_trigger_sound(LeftoverSaKind::DisableVehicle),
+            leftover_sa_trigger_sound(SpecialAbilityKind::DisableVehicle),
             Some(LOTUS_TRIGGER_SOUND)
         );
-        assert_eq!(leftover_sa_trigger_sound(LeftoverSaKind::PlantTimed), None);
-        assert_eq!(leftover_sa_trigger_sound(LeftoverSaKind::LaserGuided), None);
+        assert_eq!(leftover_sa_trigger_sound(SpecialAbilityKind::PlantTimed), None);
+        assert_eq!(leftover_sa_trigger_sound(SpecialAbilityKind::LaserGuided), None);
 
         // C++ ActionManager.cpp:1944-1950 KILLPILOT weapon range 225, not radii+4.
-        assert!(leftover_snipe_in_killpilot_range(
+        assert!(snipe_in_killpilot_range(
             Vec3::new(200.0, 0.0, 0.0),
             5.0,
             Vec3::new(0.0, 0.0, 0.0),
             10.0,
         ));
-        assert!(!leftover_snipe_in_killpilot_range(
+        assert!(!snipe_in_killpilot_range(
             Vec3::new(300.0, 0.0, 0.0),
             5.0,
             Vec3::new(0.0, 0.0, 0.0),
             10.0,
         ));
         // C++ SpecialAbilityUpdate.cpp:1394 lifetime = EffectDuration * interleave.
-        assert_eq!(leftover_disable_fx_system_lifetime(450, 1), 450);
-        assert_eq!(leftover_disable_fx_system_lifetime(60, 2), 120);
+        assert_eq!(disable_fx_system_lifetime(450, 1), 450);
+        assert_eq!(disable_fx_system_lifetime(60, 2), 120);
         let mut fx_reg = HostHeroAbilityRegistry::new();
-        fx_reg.record_leftover_disable_fx_until(7, 110);
+        fx_reg.record_disable_fx_until(7, 110);
         assert!(fx_reg.take_expired_disable_fx(100).is_empty());
         assert_eq!(fx_reg.take_expired_disable_fx(110), vec![7]);
 
-        assert!(leftover_sa_approach_requires_los());
-        assert!((leftover_sa_los_iterate_range(150.0) - 147.5).abs() < 1e-4);
-        assert!((leftover_sa_los_iterate_range(PLANT_START_ABILITY_RANGE) - 2.5).abs() < 1e-4);
-        assert!(leftover_charge_plant_target_ok(
+        assert!(special_ability_approach_requires_los());
+        assert!((special_ability_los_iterate_range(150.0) - 147.5).abs() < 1e-4);
+        assert!((special_ability_los_iterate_range(PLANT_START_ABILITY_RANGE) - 2.5).abs() < 1e-4);
+        assert!(charge_plant_target_ok(
             true, false, false, true, false
         ));
-        assert!(leftover_charge_plant_target_ok(
+        assert!(charge_plant_target_ok(
             true, false, false, false, true
         ));
-        assert!(!leftover_charge_plant_target_ok(
+        assert!(!charge_plant_target_ok(
             false, false, false, true, false
         ));
-        assert!(!leftover_charge_plant_target_ok(
+        assert!(!charge_plant_target_ok(
             true, true, false, true, false
         ));
-        assert!(!leftover_charge_plant_target_ok(
+        assert!(!charge_plant_target_ok(
             true, false, true, true, false
         ));
-        assert!(!leftover_charge_plant_target_ok(
+        assert!(!charge_plant_target_ok(
             true, false, false, false, false
         ));
         // C++ TankHunter arm allows Structure including KINDOF_BRIDGE.
-        assert!(leftover_tank_hunter_tnt_target_ok(true, true, false, false));
-        assert!(leftover_tank_hunter_tnt_target_ok(true, false, true, false));
-        assert!(!leftover_tank_hunter_tnt_target_ok(true, false, true, true));
-        assert!(!leftover_tank_hunter_tnt_target_ok(
+        assert!(tank_hunter_tnt_target_ok(true, true, false, false));
+        assert!(tank_hunter_tnt_target_ok(true, false, true, false));
+        assert!(!tank_hunter_tnt_target_ok(true, false, true, true));
+        assert!(!tank_hunter_tnt_target_ok(
             false, true, false, false
         ));
-        assert!(!leftover_tank_hunter_tnt_target_ok(
+        assert!(!tank_hunter_tnt_target_ok(
             true, false, false, false
         ));
-        assert!(leftover_sa_is_facing_target(
+        assert!(special_ability_is_facing_target(
             Vec3::new(0.0, 0.0, 0.0),
             0.0,
             Vec3::new(10.0, 0.0, 0.0),
         ));
-        assert!(!leftover_sa_is_facing_target(
+        assert!(!special_ability_is_facing_target(
             Vec3::new(0.0, 0.0, 0.0),
             0.0,
             Vec3::new(-10.0, 0.0, 0.0),
         ));
-        let (toggle, emit, interleave) = leftover_disable_fx_pulse(true, 100.0, true);
+        let (toggle, emit, interleave) = disable_fx_pulse(true, 100.0, true);
         assert!(!toggle && !emit && interleave == 2);
-        let (toggle2, emit2, interleave2) = leftover_disable_fx_pulse(false, 100.0, true);
+        let (toggle2, emit2, interleave2) = disable_fx_pulse(false, 100.0, true);
         assert!(toggle2 && emit2 && interleave2 == 2);
-        let (toggle3, emit3, interleave3) = leftover_disable_fx_pulse(true, 400.0, true);
+        let (toggle3, emit3, interleave3) = disable_fx_pulse(true, 400.0, true);
         assert!(toggle3 && emit3 && interleave3 == 1);
-        let (toggle4, emit4, interleave4) = leftover_disable_fx_pulse(true, 50.0, false);
+        let (toggle4, emit4, interleave4) = disable_fx_pulse(true, 50.0, false);
         assert!(toggle4 && emit4 && interleave4 == 1);
-        assert_eq!(LeftoverSaPhase::default(), LeftoverSaPhase::Unpacking);
+        assert_eq!(SpecialAbilityPhase::default(), SpecialAbilityPhase::Unpacking);
     }
 }

@@ -1,7 +1,7 @@
 //! Construction-site occupant clearing, terrain flattening, shroud, and clear-path checks.
 #![allow(unused_imports, non_snake_case)]
 use super::*;
-use super::build_prerequisites::{leftover_has_ai_update, leftover_kindof_bits};
+use super::build_prerequisites::{leftover_has_ai_update, kindof_bits};
 use super::placement_geometry::{placement_plane_angle, xy_shapes_collide};
 
 impl GameLogic {
@@ -60,7 +60,7 @@ impl GameLogic {
             if builder_id == Some(*id) || !obj.is_alive() {
                 continue;
             }
-            let leftover = leftover_kindof_bits(&obj.template_name);
+            let leftover = kindof_bits(&obj.template_name);
             if obj.is_kind_of(KindOf::Mine)
                 || obj.is_kind_of(KindOf::Inert)
                 || leftover & (KindOfMask::MINE.bits() | KindOfMask::INERT.bits()) != 0
@@ -172,7 +172,7 @@ impl GameLogic {
         if obj.is_kind_of(KindOf::Inert) {
             return false;
         }
-        let leftover = leftover_kindof_bits(&obj.template_name);
+        let leftover = kindof_bits(&obj.template_name);
         if leftover & KindOfMask::INERT.bits() != 0 {
             return false;
         }
@@ -302,11 +302,11 @@ impl GameLogic {
         // AIPlayer.cpp:596 dozer teleport-check site, NOT the build gate —
         // using it here walled the pad scan behind the base's own
         // Structure-kindof ring (LBC_NO_CLEAR_PATH at every out-of-pocket pad).
-        self.quick_path_available_residual(start, goal)
+        self.quick_path_available(start, goal)
     }
 
     /// C++ Pathfinder::clientSafeQuickDoesPathExistForUI residual.
-    pub(in super::super::super) fn quick_path_available_residual(
+    pub(in super::super::super) fn quick_path_available(
         &self,
         start: glam::Vec3,
         goal: glam::Vec3,

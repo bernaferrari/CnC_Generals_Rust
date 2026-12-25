@@ -2,7 +2,7 @@
 use super::*;
 
 #[test]
-fn combat_chinook_residual_load_two_unload_both_free() {
+fn combat_chinook_load_two_unload_both_free() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -51,7 +51,7 @@ fn combat_chinook_residual_load_two_unload_both_free() {
         "both infantry must be loaded into Combat Chinook residual"
     );
     assert_eq!(chinook.transport_count(), 2);
-    assert_eq!(game_logic.combat_chinook_residual_loads(), 2);
+    assert_eq!(game_logic.combat_chinook_loads(), 2);
     assert!(chinook.test_weapon_condition(3));
 
     for unit_id in [unit_a, unit_b] {
@@ -121,31 +121,31 @@ fn combat_chinook_residual_load_two_unload_both_free() {
         assert!(unit.can_move(), "unloaded unit must be free to move");
     }
 
-    assert_eq!(game_logic.combat_chinook_residual_unloads(), 2);
+    assert_eq!(game_logic.combat_chinook_unloads(), 2);
     assert!(
-        game_logic.combat_chinook_residual_loads() >= 1
-            && game_logic.combat_chinook_residual_unloads() >= 1,
+        game_logic.combat_chinook_loads() >= 1
+            && game_logic.combat_chinook_unloads() >= 1,
         "load+unload residual counters must both advance"
     );
     assert_eq!(
-        game_logic.transport_residual_unloads(),
+        game_logic.transport_unloads(),
         0,
         "Combat Chinook unload must not count as generic transport unload"
     );
     assert_eq!(
-        game_logic.battle_bus_residual_unloads(),
+        game_logic.battle_bus_unloads(),
         0,
         "Combat Chinook unload must not count as Battle Bus unload"
     );
     assert_eq!(
-        game_logic.garrison_residual_exits(),
+        game_logic.garrison_exits(),
         0,
         "Combat Chinook unload must not count as garrison exit"
     );
 }
 
 #[test]
-fn combat_chinook_residual_passenger_fire_damages_nearby_enemy() {
+fn combat_chinook_passenger_fire_damages_nearby_enemy() {
     let mut game_logic = GameLogic::new();
     // Ownership pair so USA passenger vs GLA enemy resolve to ENEMIES.
     game_logic.add_player(crate::game_logic::Player::new(0, crate::game_logic::Team::USA, "USA", true));
@@ -232,7 +232,7 @@ fn combat_chinook_residual_passenger_fire_damages_nearby_enemy() {
         "Combat Chinook passenger residual fire must damage nearby enemy (before={enemy_hp_before}, after={enemy_hp_after})"
     );
     assert!(
-        game_logic.combat_chinook_residual_passenger_fires() >= 1,
+        game_logic.combat_chinook_passenger_fires() >= 1,
         "passenger fire residual counter must advance"
     );
     assert_eq!(
@@ -247,7 +247,7 @@ fn combat_chinook_residual_passenger_fire_damages_nearby_enemy() {
 }
 
 #[test]
-fn combat_chinook_residual_capacity_full_rejects_enter() {
+fn combat_chinook_capacity_full_rejects_enter() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -318,7 +318,7 @@ fn combat_chinook_residual_capacity_full_rejects_enter() {
 }
 
 #[test]
-fn combat_chinook_residual_allows_vehicle_enter() {
+fn combat_chinook_allows_vehicle_enter() {
     let mut game_logic = GameLogic::new();
     // C++ TransportContain.cpp:105 "only OUR OWN units can be transported":
     // the exact-controller gate needs a registered controlling player.
@@ -348,7 +348,7 @@ fn combat_chinook_residual_allows_vehicle_enter() {
         chinook.contained_units().contains(&tank_id),
         "vehicles may enter Combat Chinook residual"
     );
-    assert_eq!(game_logic.combat_chinook_residual_loads(), 1);
+    assert_eq!(game_logic.combat_chinook_loads(), 1);
     let tank = game_logic.host_object(tank_id).expect("tank");
     assert_eq!(tank.ai_state(), AIState::Docked);
 }
@@ -451,7 +451,7 @@ fn armed_transport_uses_every_installed_rider_slot_and_exact_damage_rules() {
 }
 
 #[test]
-fn listening_outpost_residual_capacity_detect_and_payload() {
+fn listening_outpost_capacity_detect_and_payload() {
     use crate::game_logic::host_listening_outpost::{
         LISTENING_OUTPOST_DETECTION_RANGE, LISTENING_OUTPOST_INITIAL_PAYLOAD_COUNT,
         LISTENING_OUTPOST_STEALTH_DELAY_FRAMES, LISTENING_OUTPOST_TRANSPORT_SLOTS,
@@ -488,14 +488,14 @@ fn listening_outpost_residual_capacity_detect_and_payload() {
     // InitialPayload TankHunter × 2 residual docks when payload template available.
     assert!(
         outpost.transport_count() == LISTENING_OUTPOST_INITIAL_PAYLOAD_COUNT
-            || game_logic.listening_outpost_residual_initial_payload_docks()
+            || game_logic.listening_outpost_initial_payload_docks()
                 == LISTENING_OUTPOST_INITIAL_PAYLOAD_COUNT as u32,
         "InitialPayload residual docks 2 TankHunters (count={}, docks={})",
         outpost.transport_count(),
-        game_logic.listening_outpost_residual_initial_payload_docks()
+        game_logic.listening_outpost_initial_payload_docks()
     );
     assert!(
-        game_logic.listening_outpost_residual_initial_payload_docks() >= 1
+        game_logic.listening_outpost_initial_payload_docks() >= 1
             || outpost.transport_count() == LISTENING_OUTPOST_INITIAL_PAYLOAD_COUNT,
         "InitialPayload dock counter/state"
     );
@@ -519,7 +519,7 @@ fn listening_outpost_residual_capacity_detect_and_payload() {
 }
 
 #[test]
-fn listening_outpost_residual_detect_stealth_in_range() {
+fn listening_outpost_detect_stealth_in_range() {
     use crate::game_logic::host_listening_outpost::LISTENING_OUTPOST_DETECTION_RANGE;
 
     let mut game_logic = GameLogic::new();

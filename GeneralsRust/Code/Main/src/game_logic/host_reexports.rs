@@ -3,7 +3,7 @@
 //! Keeps public paths such as `crate::game_logic::HostAmbushKind`.
 
 pub use super::host_ambush::{
-    AMBUSH_RESIDUAL_TEMPLATE, GLA_AMBUSH1_UNIT_COUNT, HostAmbushKind, HostAmbushPhase,
+    AMBUSH_TEMPLATE, GLA_AMBUSH1_UNIT_COUNT, HostAmbushKind, HostAmbushPhase,
     HostAmbushRegistry,
 };
 pub use super::host_angry_mob::{
@@ -89,7 +89,7 @@ pub use super::host_deliver_payload::{
     SUPPLY_DROP_DROP_DELAY_FRAMES, SUPPLY_DROP_DROP_DELAY_MS, SUPPLY_DROP_DROP_OFFSET_Y,
     SUPPLY_DROP_MAX_ATTEMPTS, SUPPLY_DROP_PAYLOAD_COUNT, SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE,
     SUPPLY_DROP_PAYLOAD_TEMPLATE, SUPPLY_DROP_PRE_OPEN_DISTANCE, SUPPLY_DROP_PUT_IN_CONTAINER,
-    drop_delay_frames_from_ms, residual_allowed_delivery_distance,
+    drop_delay_frames_from_ms, allowed_delivery_distance,
 };
 pub use super::host_dragon_tank::{
     DRAGON_TANK_FLAME_WEAPON, DRAGON_TANK_FLAME_WEAPON_UPGRADED, UPGRADE_CHINA_BLACK_NAPALM,
@@ -124,7 +124,7 @@ pub use super::host_gattling_tank::{
 pub use super::host_gla_rebel::{REBEL_MACHINE_GUN, is_gla_rebel_template, rebel_weapon};
 pub use super::host_gla_worker::{
     HostGlaWorkerRegistry, UPGRADE_GLA_WORKER_SHOES, WORKER_SHOES_SPEED, is_gla_worker_template,
-    worker_residual_speed,
+    worker_speed,
 };
 pub use super::host_gps_scrambler::{
     GPS_SCRAMBLER_ACTIVATE_AUDIO, HOST_GPS_SCRAMBLER_RADIUS, HostGpsScrambler,
@@ -213,7 +213,7 @@ pub use super::host_overlord_addons::{
 };
 pub use super::host_paradrop::{
     AMERICA_PARADROP_UNIT_COUNT, HostParadropKind, HostParadropMission, HostParadropPhase,
-    HostParadropRegistry, PARADROP_RESIDUAL_TEMPLATE,
+    HostParadropRegistry, PARADROP_TEMPLATE,
 };
 pub use super::host_point_defense::{
     AVENGER_PDL_FIRE_RANGE, PALADIN_PDL_FIRE_RANGE, is_point_defense_carrier,
@@ -284,7 +284,7 @@ pub use super::host_strategy_center::{
     SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR, battle_plan_paralyze_until_frame,
     is_strategy_center_template,
 };
-pub use super::host_structure_economy_residual::MIN_DIST_FROM_EDGE_OF_MAP_FOR_BUILD;
+pub use super::host_structure_economy::MIN_DIST_FROM_EDGE_OF_MAP_FOR_BUILD;
 pub use super::host_supply_drop_zone::{
     HostSupplyDropZoneRegistry, SUPPLY_DROP_ZONE_DROP_CASH,
     SUPPLY_DROP_ZONE_DROP_CASH_WITH_SUPPLY_LINES, SUPPLY_DROP_ZONE_INTERVAL_FRAMES,

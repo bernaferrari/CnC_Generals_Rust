@@ -32,7 +32,7 @@ fn default_leftover_damage_type_flags() -> u64 {
     generals_sim::damage::DAMAGE_TYPE_FLAGS_ALL.bits()
 }
 
-fn leftover_damage_type_flags(bits: u64) -> generals_sim::damage::DamageTypeFlags {
+fn damage_type_flags(bits: u64) -> generals_sim::damage::DamageTypeFlags {
     generals_sim::damage::DamageTypeFlags::from_bits_truncate(bits)
 }
 
@@ -43,7 +43,7 @@ pub fn leftover_should_play_for_damage_type(
 ) -> bool {
     match last_damage {
         Some(info) => {
-            generals_sim::damage::get_damage_type_flag(leftover_damage_type_flags(mask_bits), info)
+            generals_sim::damage::get_damage_type_flag(damage_type_flags(mask_bits), info)
         }
         None => true,
     }
@@ -178,7 +178,7 @@ impl HostTransitionLoc {
 }
 
 impl HostTransitionDamageFxData {
-    pub fn generic_structure_residual() -> Self {
+    pub fn generic_structure() -> Self {
         // C++ TransitionDamageFX plays only authored PSys slots. Inventing
         // BuildingDamageSmoke/Fire (not in ParticleSystem.ini) made every
         // structure billow generic smoke. Audio is ActiveBody.
@@ -190,7 +190,7 @@ impl HostTransitionDamageFxData {
         }
     }
 
-    pub fn toxic_bunker_residual() -> Self {
+    pub fn toxic_bunker() -> Self {
         Self {
             enabled: true,
             fx_for_state: [None, None, None, None],
@@ -208,7 +208,7 @@ impl HostTransitionDamageFxData {
         }
     }
 
-    pub fn infantry_audio_residual() -> Self {
+    pub fn infantry_audio() -> Self {
         Self {
             enabled: true,
             fx_for_state: [None, None, None, None],
@@ -432,9 +432,9 @@ pub(crate) fn transition_damage_fx_config_for_template(
     let n = template.name.to_ascii_lowercase();
     let fallback = || {
         if n.contains("toxic") && n.contains("bunker") {
-            HostTransitionDamageFxData::toxic_bunker_residual()
+            HostTransitionDamageFxData::toxic_bunker()
         } else if is_structure {
-            HostTransitionDamageFxData::generic_structure_residual()
+            HostTransitionDamageFxData::generic_structure()
         } else if is_vehicle
             || n.contains("tank")
             || n.contains("vehicle")
@@ -444,7 +444,7 @@ pub(crate) fn transition_damage_fx_config_for_template(
             HostTransitionDamageFxData::vehicle_residual()
         } else {
             // Infantry / everything else: still emit template SoundOnDamaged.
-            HostTransitionDamageFxData::infantry_audio_residual()
+            HostTransitionDamageFxData::infantry_audio()
         }
     };
     let mut data = template
@@ -470,7 +470,7 @@ pub(crate) fn transition_damage_fx_config_for_template(
 pub(crate) fn transition_damage_fx_config_for_definition(
     definition: &crate::assets::ObjectDefinition,
 ) -> HostTransitionDamageFxData {
-    let mut data = HostTransitionDamageFxData::generic_structure_residual();
+    let mut data = HostTransitionDamageFxData::generic_structure();
     for (state, field) in [
         (BodyDamageType::Damaged, "SoundOnDamaged"),
         (BodyDamageType::ReallyDamaged, "SoundOnReallyDamaged"),
@@ -640,7 +640,7 @@ pub(crate) fn dispatch_detached_transition_fx(
     for_each_transition_slot(event, |effect| {
         if let TransitionSlotEffect::Fx { name, loc, .. } = effect {
             let local = loc
-                .map(|loc| leftover_to_host_local(glam::Vec3::from_array(loc.loc)))
+                .map(|loc| source_to_host_local(glam::Vec3::from_array(loc.loc)))
                 .unwrap_or_default();
             dispatch(name, matrix.transform_point3(local));
         }
@@ -716,7 +716,7 @@ pub fn parse_transition_particle_attr(raw: &str) -> Option<HostTransitionParticl
     })
 }
 
-fn leftover_to_host_local(pos: glam::Vec3) -> glam::Vec3 {
+fn source_to_host_local(pos: glam::Vec3) -> glam::Vec3 {
     glam::Vec3::new(pos.x, pos.z, pos.y)
 }
 
@@ -1017,7 +1017,7 @@ mod tests {
 
     #[test]
     fn worse_transition_does_not_invent_structure_smoke() {
-        let d = HostTransitionDamageFxData::generic_structure_residual();
+        let d = HostTransitionDamageFxData::generic_structure();
         assert!(
             transition_event(
                 &d,
@@ -1040,7 +1040,7 @@ mod tests {
 
     #[test]
     fn authored_transition_particles_still_emit() {
-        let mut d = HostTransitionDamageFxData::generic_structure_residual();
+        let mut d = HostTransitionDamageFxData::generic_structure();
         d.particles_for_state[BodyDamageType::Damaged.ordinal() as usize] =
             vec![HostTransitionParticle {
                 name: "AuthoredDamagedPSys".into(),
@@ -1061,7 +1061,7 @@ mod tests {
 
     #[test]
     fn heal_clears_old_state_particles_and_plays_entry_audio() {
-        let mut d = HostTransitionDamageFxData::generic_structure_residual();
+        let mut d = HostTransitionDamageFxData::generic_structure();
         d.audio_for_state[BodyDamageType::Damaged.ordinal() as usize] =
             Some("RepairCrossedDamaged".into());
         let e = on_body_damage_state_change(
@@ -1179,7 +1179,7 @@ mod tests {
     }
 
     #[test]
-    fn leftover_damage_fx_types_gate_fx_not_ocl() {
+    fn damage_fx_types_gate_fx_not_ocl() {
         let mut d = HostTransitionDamageFxData::vehicle_residual();
         let damaged = BodyDamageType::Damaged.ordinal() as usize;
         d.fx_lists_for_state[damaged] = vec!["FX_AuthoredDamaged".into()];
@@ -1216,7 +1216,7 @@ mod tests {
     }
 
     #[test]
-    fn leftover_fxlist_and_ocl_loc_info_is_parsed() {
+    fn fxlist_and_ocl_loc_info_is_parsed() {
         let fx = parse_transition_loc_attr("Bone:FXBone01 RandomBone:No FXList:FX_AuthoredDamaged");
         assert_eq!(fx.bone.as_deref(), Some("FXBone01"));
         assert!(!fx.random_bone);

@@ -44,7 +44,7 @@ impl GameLogic {
     }
     pub(crate) fn human_control_bar_buildable_hidden(&self, template: &str) -> bool {
         self.templates.get(template).is_some_and(|definition| {
-            !crate::game_logic::host_production_buildable_command_residual::buildable_status_allows_human_residual(
+            !crate::game_logic::host_production_buildable_command_residual::buildable_status_allows_human(
                 self.effective_buildable_status(template, definition.buildable_status))
         })
     }

@@ -162,10 +162,10 @@ pub const PARKING_PLACE_HELIX_HEAL_AMOUNT_PER_SEC: f32 = 20.0;
 
 /// DamageType residual token for heal attempt (Damage.h DAMAGE_HEALING).
 #[cfg(test)]
-pub const HEAL_DAMAGE_TYPE_NAME_RESIDUAL: &str = "HEALING";
+pub const HEAL_DAMAGE_TYPE_NAME: &str = "HEALING";
 /// DeathType residual for heal attempt (DEATH_NONE).
 #[cfg(test)]
-pub const HEAL_DEATH_TYPE_NAME_RESIDUAL: &str = "NONE";
+pub const HEAL_DEATH_TYPE_NAME: &str = "NONE";
 
 /// Parking-place residual HP/sec → per-frame amount.
 pub fn parking_place_heal_per_frame(heal_amount_per_sec: f32) -> f32 {
@@ -227,8 +227,8 @@ mod tests {
                 && PARKING_PLACE_AIRFIELD_HAS_RUNWAYS
                 && (PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT - 50.0).abs() < 0.001
                 && (PARKING_PLACE_HELIX_HEAL_AMOUNT_PER_SEC - 20.0).abs() < 0.001
-                && HEAL_DAMAGE_TYPE_NAME_RESIDUAL == "HEALING"
-                && HEAL_DEATH_TYPE_NAME_RESIDUAL == "NONE"
+                && HEAL_DAMAGE_TYPE_NAME == "HEALING"
+                && HEAL_DEATH_TYPE_NAME == "NONE"
                 && (parking_place_heal_per_frame(10.0) - (10.0 / 30.0)).abs() < 0.0001
                 && (parking_place_heal_per_frame(20.0) - (20.0 / 30.0)).abs() < 0.0001
                 // AutoFindHealing residual decision matrix.

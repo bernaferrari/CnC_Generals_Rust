@@ -493,7 +493,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn delivery_band_is_authored_250_not_residual_80() {
+    fn delivery_band_is_authored_250_not_80() {
         // C++ DeliveringState isCloseEnoughToTarget uses the authored
         // DeliveryDistance 250 (SUPERWEAPON_ArtilleryBarrage1), not the
         // mis-ported 80; exactly 250 is outside the strict band.

@@ -509,15 +509,15 @@ impl GameLogic {
     /// (setBattlePlan NONE + paralyze). Recenter residual may delay pack.
     /// While recentering, steps Strategy Center turret pitch/yaw toward natural.
     /// Also ticks TurretAI idle-scan residual for Bombardment ACTIVE centers.
-    pub(in super::super::super) fn tick_battle_plan_door_residuals(
+    pub(in super::super::super) fn tick_battle_plan_door(
         &mut self,
     ) -> generals_sim::GameLogicResult<()> {
-        self.tick_battle_plan_door_residuals_with_effects(
+        self.tick_battle_plan_door_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
     }
 
-    pub(in super::super::super) fn tick_battle_plan_door_residuals_with_effects(
+    pub(in super::super::super) fn tick_battle_plan_door_with_effects(
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
@@ -571,7 +571,7 @@ impl GameLogic {
         let mut events = Vec::new();
         for (center_id, player_id, desired) in switch_requests {
             let (turret_natural, recenter_frames) = self.battle_plan_turret_pack_facts(center_id);
-            events.extend(self.battle_plans.begin_door_residual(
+            events.extend(self.battle_plans.begin_door(
                 center_id,
                 player_id,
                 desired,
@@ -580,7 +580,7 @@ impl GameLogic {
                 recenter_frames,
             ));
         }
-        events.extend(self.battle_plans.tick_door_residuals(frame));
+        events.extend(self.battle_plans.tick_door(frame));
         for event in events {
             match event {
                 HostBattlePlanDoorEvent::BeganUnpacking {
@@ -639,7 +639,7 @@ impl GameLogic {
                     }
                 }
                 HostBattlePlanDoorEvent::BeganRecenter { .. } => {
-                    // Counter already recorded in begin_door_residual.
+                    // Counter already recorded in begin_door.
                 }
             }
         }
@@ -1127,7 +1127,7 @@ impl GameLogic {
         );
 
         // Start door residual (UNPACKING or PACKING / recenter).
-        let door_events = self.battle_plans.begin_door_residual(
+        let door_events = self.battle_plans.begin_door(
             center_id,
             player_id,
             plan,
@@ -1178,10 +1178,10 @@ impl GameLogic {
                     }
                 }
                 HostBattlePlanDoorEvent::BeganRecenter { .. } => {
-                    // Counter recorded in begin_door_residual.
+                    // Counter recorded in begin_door.
                 }
                 HostBattlePlanDoorEvent::BecameActive { .. } => {
-                    // Not emitted from begin_door_residual.
+                    // Not emitted from begin_door.
                 }
             }
         }

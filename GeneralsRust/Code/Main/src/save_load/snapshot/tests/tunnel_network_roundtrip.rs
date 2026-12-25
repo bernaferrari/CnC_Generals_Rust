@@ -74,7 +74,7 @@ fn tunnel_saved_passenger_is_removed_from_world_membership_after_restore() {
 
             assert!(
                 receiving
-                    .tunnel_network_residual()
+                    .tunnel_network_registry()
                     .is_in_network(1, rider)
             );
             let rider_object = receiving.host_object(rider).unwrap();

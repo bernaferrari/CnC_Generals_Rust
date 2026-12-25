@@ -600,7 +600,7 @@ impl GameLogic {
         }
         let damage = self.objects.get(&jet_id).map_or(0.0, Object::circling_fuel_damage);
         if damage > 0.0 {
-            self.apply_residual_damage_owned_with_effects(
+            self.apply_settled_damage_owned_with_effects(
                 jet_id,
                 damage,
                 None,

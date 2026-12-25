@@ -424,7 +424,7 @@ mod tests {
     }
 
     #[test]
-    fn spy_satellite_dynamic_shroud_grow_shrink_curve_residual() {
+    fn spy_satellite_dynamic_shroud_grow_shrink_curve() {
         // t=0: start grow near 0.
         let r0 = spy_satellite_dynamic_shroud_radius_at_elapsed(0);
         assert!(r0 < 1.0, "grow start near 0, got {r0}");

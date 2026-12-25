@@ -762,12 +762,12 @@ impl CnCGameEngine {
             let facts = self.receiving_menu_world_facts();
             self.game_client
                 .with_window_event_effects(Some(facts), |effects| {
-                    crate::gameplay_layout::control_bar_layout_honesty_with_owner(true, effects)
+                    crate::gameplay_layout::control_bar_layout_report_with_owner(true, effects)
                 })
         };
         #[cfg(not(feature = "game_client"))]
-        let honesty = crate::gameplay_layout::control_bar_layout_honesty(true);
-        let report = crate::gameplay_layout::format_control_bar_honesty(&honesty);
+        let honesty = crate::gameplay_layout::control_bar_layout_report(true);
+        let report = crate::gameplay_layout::format_control_bar_report(&honesty);
         match &honesty.status {
             crate::gameplay_layout::GameplayLayoutStatus::Ready { path, loaded } => {
                 info!(

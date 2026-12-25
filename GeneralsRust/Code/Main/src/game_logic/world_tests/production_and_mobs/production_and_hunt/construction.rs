@@ -187,7 +187,7 @@ fn cancel_production_requotes_unit_cost_for_current_player_modifiers() {
 
 #[test]
 fn exact_player_template_production_maps_keep_cpp_name_semantics() {
-    use crate::game_logic::host_upgrade_module_residuals::apply_production_cost_factor;
+    use crate::game_logic::host_upgrade_module::apply_production_cost_factor;
     use game_engine::common::game_common::VeterancyLevel as CommonVeterancyLevel;
     use game_engine::common::rts::player_template::PlayerTemplate;
     use generals_sim::production::production_total_logic_frames;

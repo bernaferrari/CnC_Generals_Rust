@@ -15,11 +15,11 @@
 // ---------------------------------------------------------------------------
 
 /// ControlBar rank progress residual: full bar is 100.
-pub const RANK_PROGRESS_FULL_PERCENT_RESIDUAL: i32 = 100;
+pub const RANK_PROGRESS_FULL_PERCENT: i32 = 100;
 
 /// Host residual rank state after skill-point application (mirrors Player rank fields).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RankSkillStateResidual {
+pub struct RankSkillState {
     pub rank_level: u32,
     pub skill_points: i32,
     pub science_purchase_points: i32,
@@ -29,20 +29,20 @@ pub struct RankSkillStateResidual {
 
 /// ControlBar rank progress residual:
 /// `((skill - levelDown) * 100) / (levelUp - levelDown)` when span > 0.
-pub fn rank_progress_percent_residual(state: &RankSkillStateResidual) -> i32 {
+pub fn rank_progress_percent_residual(state: &RankSkillState) -> i32 {
     // Player uses INT_MAX as the next threshold at maximum rank.
     let span = i64::from(state.level_up) - i64::from(state.level_down);
     if span <= 0 {
         return 0;
     }
     let earned = i64::from(state.skill_points) - i64::from(state.level_down);
-    let full = i64::from(RANK_PROGRESS_FULL_PERCENT_RESIDUAL);
+    let full = i64::from(RANK_PROGRESS_FULL_PERCENT);
     ((earned * full) / span).clamp(0, full) as i32
 }
 
 #[test]
 fn rank_progress_resets_at_final_promotion() {
-    let mut state = RankSkillStateResidual {
+    let mut state = RankSkillState {
         rank_level: 4,
         skill_points: 4000,
         science_purchase_points: 1,
@@ -76,42 +76,42 @@ pub const USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL: i32 = -999;
 
 /// Default ExperienceTracker scalar residual.
 #[cfg(test)]
-pub const EXPERIENCE_SCALAR_DEFAULT_RESIDUAL: f32 = 1.0;
+pub const EXPERIENCE_SCALAR_DEFAULT: f32 = 1.0;
 
 /// Retail GameData.ini HealthBonus residual (Regular defaults 100% in C++ ctor).
 #[cfg(test)]
-pub const HEALTH_BONUS_REGULAR_RESIDUAL: f32 = 1.0;
+pub const HEALTH_BONUS_REGULAR: f32 = 1.0;
 #[cfg(test)]
-pub const HEALTH_BONUS_VETERAN_RESIDUAL: f32 = 1.20;
+pub const HEALTH_BONUS_VETERAN: f32 = 1.20;
 #[cfg(test)]
-pub const HEALTH_BONUS_ELITE_RESIDUAL: f32 = 1.30;
+pub const HEALTH_BONUS_ELITE: f32 = 1.30;
 #[cfg(test)]
-pub const HEALTH_BONUS_HEROIC_RESIDUAL: f32 = 1.50;
+pub const HEALTH_BONUS_HEROIC: f32 = 1.50;
 
 /// Common ExperienceRequired residual ladders (Regular/Vet/Elite/Heroic thresholds).
 #[cfg(test)]
-pub const EXP_REQUIRED_LIGHT_INFANTRY_RESIDUAL: [i32; 4] = [0, 40, 60, 120];
+pub const EXP_REQUIRED_LIGHT_INFANTRY: [i32; 4] = [0, 40, 60, 120];
 #[cfg(test)]
-pub const EXP_REQUIRED_STANDARD_RESIDUAL: [i32; 4] = [0, 100, 200, 400];
+pub const EXP_REQUIRED_STANDARD: [i32; 4] = [0, 100, 200, 400];
 #[cfg(test)]
-pub const EXP_REQUIRED_HEAVY_RESIDUAL: [i32; 4] = [0, 200, 400, 800];
+pub const EXP_REQUIRED_HEAVY: [i32; 4] = [0, 200, 400, 800];
 #[cfg(test)]
-pub const EXP_REQUIRED_VEHICLE_ALT_RESIDUAL: [i32; 4] = [0, 100, 150, 300];
+pub const EXP_REQUIRED_VEHICLE_ALT: [i32; 4] = [0, 100, 150, 300];
 
 /// Common ExperienceValue residual packs (what killer earns at victim's level).
-pub const EXP_VALUE_RANGER_RESIDUAL: [i32; 4] = [20, 20, 40, 60];
-pub const EXP_VALUE_STANDARD_AIR_RESIDUAL: [i32; 4] = [50, 100, 150, 200];
-pub const EXP_VALUE_STRUCTURE_FLAT_RESIDUAL: [i32; 4] = [200, 200, 200, 200];
+pub const EXP_VALUE_RANGER: [i32; 4] = [20, 20, 40, 60];
+pub const EXP_VALUE_STANDARD_AIR: [i32; 4] = [50, 100, 150, 200];
+pub const EXP_VALUE_STRUCTURE_FLAT: [i32; 4] = [200, 200, 200, 200];
 
 /// AmericaInfantryRanger ExperienceRequired residual (retail AmericaInfantry.ini).
 #[cfg(test)]
-pub const RANGER_EXPERIENCE_REQUIRED_RESIDUAL: [i32; 4] = [0, 40, 60, 120];
+pub const RANGER_EXPERIENCE_REQUIRED: [i32; 4] = [0, 40, 60, 120];
 /// AmericaInfantryRanger ExperienceValue residual.
 #[cfg(test)]
-pub const RANGER_EXPERIENCE_VALUE_RESIDUAL: [i32; 4] = [20, 20, 40, 60];
+pub const RANGER_EXPERIENCE_VALUE: [i32; 4] = [20, 20, 40, 60];
 
 /// Resolve skill-point value residual (ThingTemplate::getSkillPointValue).
-pub fn skill_point_value_residual(
+pub fn skill_point_value(
     skill_point_values: [i32; 4],
     experience_values: [i32; 4],
     level: i32,
@@ -142,7 +142,7 @@ pub fn experience_level_for_points(required: [i32; 4], experience: i32) -> i32 {
 
 /// Apply experience gain residual (ExperienceTracker::addExperiencePoints core).
 #[cfg(test)]
-pub fn add_experience_points_residual(
+pub fn add_experience_points(
     current_experience: i32,
     gain: i32,
     scalar: f32,
@@ -161,18 +161,18 @@ pub fn add_experience_points_residual(
 
 /// Health bonus residual for a veterancy level.
 #[cfg(test)]
-pub fn health_bonus_for_level_residual(level: i32) -> f32 {
+pub fn health_bonus_for_level(level: i32) -> f32 {
     match level {
-        LEVEL_VETERAN_RESIDUAL => HEALTH_BONUS_VETERAN_RESIDUAL,
-        LEVEL_ELITE_RESIDUAL => HEALTH_BONUS_ELITE_RESIDUAL,
-        LEVEL_HEROIC_RESIDUAL => HEALTH_BONUS_HEROIC_RESIDUAL,
-        _ => HEALTH_BONUS_REGULAR_RESIDUAL,
+        LEVEL_VETERAN_RESIDUAL => HEALTH_BONUS_VETERAN,
+        LEVEL_ELITE_RESIDUAL => HEALTH_BONUS_ELITE,
+        LEVEL_HEROIC_RESIDUAL => HEALTH_BONUS_HEROIC,
+        _ => HEALTH_BONUS_REGULAR,
     }
 }
 
 /// Ally kill experience residual is always 0 (ExperienceTracker::getExperienceValue).
 #[cfg(test)]
-pub fn experience_value_for_kill_residual(
+pub fn experience_value_for_kill(
     experience_values: [i32; 4],
     victim_level: i32,
     killer_is_ally: bool,
@@ -194,7 +194,7 @@ pub fn experience_value_for_kill_residual(
 /// - Vehicle / aircraft: standard air residual Regular **50**
 /// - Structure: flat **200**
 /// Under-construction victims yield **0** (caller must gate).
-pub fn skill_points_for_kill_residual(
+pub fn skill_points_for_kill(
     is_structure: bool,
     is_aircraft: bool,
     is_vehicle: bool,
@@ -202,38 +202,38 @@ pub fn skill_points_for_kill_residual(
 ) -> i32 {
     let level = victim_veterancy_level.clamp(LEVEL_REGULAR_RESIDUAL, LEVEL_HEROIC_RESIDUAL);
     if is_structure {
-        return skill_point_value_residual(
+        return skill_point_value(
             [
                 USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL,
                 USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL,
                 USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL,
                 USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL,
             ],
-            EXP_VALUE_STRUCTURE_FLAT_RESIDUAL,
+            EXP_VALUE_STRUCTURE_FLAT,
             level,
         );
     }
     if is_aircraft || is_vehicle {
-        return skill_point_value_residual(
+        return skill_point_value(
             [
                 USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL,
                 USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL,
                 USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL,
                 USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL,
             ],
-            EXP_VALUE_STANDARD_AIR_RESIDUAL,
+            EXP_VALUE_STANDARD_AIR,
             level,
         );
     }
     // Infantry / default residual.
-    skill_point_value_residual(
+    skill_point_value(
         [
             USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL,
             USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL,
             USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL,
             USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL,
         ],
-        EXP_VALUE_RANGER_RESIDUAL,
+        EXP_VALUE_RANGER,
         level,
     )
 }
@@ -244,17 +244,17 @@ pub fn skill_points_for_kill_residual(
 
 /// Retail English CommandMap.ini active CommandMap count residual.
 #[cfg(test)]
-pub const COMMAND_MAP_ACTIVE_COUNT_RESIDUAL: u32 = 96;
+pub const COMMAND_MAP_ACTIVE_COUNT: u32 = 96;
 /// Control groups residual (CREATE_TEAM0..9 / SELECT_TEAM0..9).
 #[cfg(test)]
-pub const CONTROL_GROUP_COUNT_RESIDUAL: u32 = 10;
+pub const CONTROL_GROUP_COUNT: u32 = 10;
 /// Save-view slots residual (SAVE_VIEW1..8 / VIEW_VIEW1..8).
 #[cfg(test)]
-pub const SAVE_VIEW_COUNT_RESIDUAL: u32 = 8;
+pub const SAVE_VIEW_COUNT: u32 = 8;
 
 /// CommandMap meta anchors residual (name, key token, modifiers token).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CommandMapAnchorResidual {
+pub struct CommandMapAnchor {
     pub name: &'static str,
     pub key: &'static str,
     pub modifiers: &'static str,
@@ -262,63 +262,63 @@ pub struct CommandMapAnchorResidual {
 
 /// Host residual CommandMap anchors (EnglishZH CommandMap.ini).
 #[cfg(test)]
-pub const COMMAND_MAP_ANCHORS_RESIDUAL: [CommandMapAnchorResidual; 12] = [
-    CommandMapAnchorResidual {
+pub const COMMAND_MAP_ANCHORS: [CommandMapAnchor; 12] = [
+    CommandMapAnchor {
         name: "CHAT_ALLIES",
         key: "KEY_BACKSPACE",
         modifiers: "NONE",
     },
-    CommandMapAnchorResidual {
+    CommandMapAnchor {
         name: "CHAT_EVERYONE",
         key: "KEY_ENTER",
         modifiers: "NONE",
     },
-    CommandMapAnchorResidual {
+    CommandMapAnchor {
         name: "SELECT_MATCHING_UNITS",
         key: "KEY_E",
         modifiers: "NONE",
     },
-    CommandMapAnchorResidual {
+    CommandMapAnchor {
         name: "CREATE_TEAM0",
         key: "KEY_0",
         modifiers: "CTRL",
     },
-    CommandMapAnchorResidual {
+    CommandMapAnchor {
         name: "SELECT_TEAM0",
         key: "KEY_0",
         modifiers: "NONE",
     },
-    CommandMapAnchorResidual {
+    CommandMapAnchor {
         name: "PLACE_BEACON",
         key: "KEY_B",
         modifiers: "CTRL",
     },
-    CommandMapAnchorResidual {
+    CommandMapAnchor {
         name: "TOGGLE_CONTROL_BAR",
         key: "KEY_F9",
         modifiers: "NONE",
     },
-    CommandMapAnchorResidual {
+    CommandMapAnchor {
         name: "TOGGLE_FAST_FORWARD_REPLAY",
         key: "KEY_F",
         modifiers: "NONE",
     },
-    CommandMapAnchorResidual {
+    CommandMapAnchor {
         name: "DIPLOMACY",
         key: "KEY_TAB",
         modifiers: "NONE",
     },
-    CommandMapAnchorResidual {
+    CommandMapAnchor {
         name: "SAVE_VIEW1",
         key: "KEY_F1",
         modifiers: "CTRL",
     },
-    CommandMapAnchorResidual {
+    CommandMapAnchor {
         name: "VIEW_VIEW1",
         key: "KEY_F1",
         modifiers: "NONE",
     },
-    CommandMapAnchorResidual {
+    CommandMapAnchor {
         name: "DEMO_INSTANT_QUIT",
         key: "KEY_BACKSPACE",
         modifiers: "SHIFT_CTRL",
@@ -328,18 +328,18 @@ pub const COMMAND_MAP_ANCHORS_RESIDUAL: [CommandMapAnchorResidual; 12] = [
 /// HotKeyManager residual: keys stored lowercased; execute rejects modifier combos
 /// on the raw key translator path (CTRL/SHIFT/ALT must be 0).
 #[cfg(test)]
-pub const HOTKEY_STORE_LOWERCASE_RESIDUAL: bool = true;
+pub const HOTKEY_STORE_LOWERCASE: bool = true;
 #[cfg(test)]
-pub const HOTKEY_RAW_KEY_REQUIRES_NO_MODIFIERS_RESIDUAL: bool = true;
+pub const HOTKEY_RAW_KEY_REQUIRES_NO_MODIFIERS: bool = true;
 
 /// CHAT_PLAYERS CommandMap residual is **commented out** in retail English map.
 #[cfg(test)]
-pub const CHAT_PLAYERS_COMMANDMAP_COMMENTED_RESIDUAL: bool = true;
+pub const CHAT_PLAYERS_COMMANDMAP_COMMENTED: bool = true;
 
 /// Lookup residual CommandMap anchor by name.
 #[cfg(test)]
-pub fn command_map_anchor_residual(name: &str) -> Option<&'static CommandMapAnchorResidual> {
-    COMMAND_MAP_ANCHORS_RESIDUAL.iter().find(|a| a.name == name)
+pub fn command_map_anchor(name: &str) -> Option<&'static CommandMapAnchor> {
+    COMMAND_MAP_ANCHORS.iter().find(|a| a.name == name)
 }
 
 // ---------------------------------------------------------------------------
@@ -350,71 +350,71 @@ pub fn command_map_anchor_residual(name: &str) -> Option<&'static CommandMapAnch
 #[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
-pub enum InGameChatTypeResidual {
+pub enum InGameChatChannel {
     Allies = 0,
     Everyone = 1,
     Players = 2,
 }
 
 #[cfg(test)]
-pub const INGAME_CHAT_TYPE_COUNT_RESIDUAL: i32 = 3;
+pub const INGAME_CHAT_TYPE_COUNT: i32 = 3;
 #[cfg(test)]
-pub const INGAME_CHAT_WND_RESIDUAL: &str = "InGameChat.wnd";
+pub const INGAME_CHAT_WND: &str = "InGameChat.wnd";
 #[cfg(test)]
-pub const INGAME_CHAT_TEXT_ENTRY_ID_RESIDUAL: &str = "InGameChat.wnd:TextEntryChat";
+pub const INGAME_CHAT_TEXT_ENTRY_ID: &str = "InGameChat.wnd:TextEntryChat";
 #[cfg(test)]
-pub const INGAME_CHAT_TYPE_STATIC_ID_RESIDUAL: &str = "InGameChat.wnd:StaticTextChatType";
+pub const INGAME_CHAT_TYPE_STATIC_ID: &str = "InGameChat.wnd:StaticTextChatType";
 
 #[cfg(test)]
-pub const CHAT_LABEL_EVERYONE_RESIDUAL: &str = "Chat:Everyone";
+pub const CHAT_LABEL_EVERYONE: &str = "Chat:Everyone";
 #[cfg(test)]
-pub const CHAT_LABEL_ALLIES_RESIDUAL: &str = "Chat:Allies";
+pub const CHAT_LABEL_ALLIES: &str = "Chat:Allies";
 #[cfg(test)]
-pub const CHAT_LABEL_PLAYERS_RESIDUAL: &str = "Chat:Players";
+pub const CHAT_LABEL_PLAYERS: &str = "Chat:Players";
 #[cfg(test)]
-pub const CHAT_LABEL_OBSERVERS_RESIDUAL: &str = "Chat:Observers";
+pub const CHAT_LABEL_OBSERVERS: &str = "Chat:Observers";
 
 /// Multiplayer slot residual (MAX_SLOTS = MAX_PLAYER+1 = 8).
 #[cfg(test)]
 pub const MAX_SLOTS_RESIDUAL: i32 = 8;
 /// Chat is blocked during local replay residual.
 #[cfg(test)]
-pub const CHAT_BLOCKED_IN_REPLAY_RESIDUAL: bool = true;
+pub const CHAT_BLOCKED_IN_REPLAY: bool = true;
 /// Default ShowInGameChat sets EVERYONE residual.
 #[cfg(test)]
-pub const CHAT_DEFAULT_TYPE_ON_SHOW_RESIDUAL: InGameChatTypeResidual =
-    InGameChatTypeResidual::Everyone;
+pub const CHAT_DEFAULT_TYPE_ON_SHOW: InGameChatChannel =
+    InGameChatChannel::Everyone;
 
 /// MetaEvent chat command residual names.
 #[cfg(test)]
-pub const META_CHAT_PLAYERS_RESIDUAL: &str = "CHAT_PLAYERS";
+pub const META_CHAT_PLAYERS: &str = "CHAT_PLAYERS";
 #[cfg(test)]
-pub const META_CHAT_ALLIES_RESIDUAL: &str = "CHAT_ALLIES";
+pub const META_CHAT_ALLIES: &str = "CHAT_ALLIES";
 #[cfg(test)]
-pub const META_CHAT_EVERYONE_RESIDUAL: &str = "CHAT_EVERYONE";
+pub const META_CHAT_EVERYONE: &str = "CHAT_EVERYONE";
 
 /// Chat type label residual (active player → Everyone; inactive → Observers).
 #[cfg(test)]
 pub fn chat_type_label_residual(
-    chat_type: InGameChatTypeResidual,
+    chat_type: InGameChatChannel,
     local_player_active: bool,
 ) -> &'static str {
     match chat_type {
-        InGameChatTypeResidual::Everyone => {
+        InGameChatChannel::Everyone => {
             if local_player_active {
-                CHAT_LABEL_EVERYONE_RESIDUAL
+                CHAT_LABEL_EVERYONE
             } else {
-                CHAT_LABEL_OBSERVERS_RESIDUAL
+                CHAT_LABEL_OBSERVERS
             }
         }
-        InGameChatTypeResidual::Allies => CHAT_LABEL_ALLIES_RESIDUAL,
-        InGameChatTypeResidual::Players => CHAT_LABEL_PLAYERS_RESIDUAL,
+        InGameChatChannel::Allies => CHAT_LABEL_ALLIES,
+        InGameChatChannel::Players => CHAT_LABEL_PLAYERS,
     }
 }
 
 /// Host residual: may show in-game chat (blocked in replay).
 #[cfg(test)]
-pub fn can_show_ingame_chat_residual(in_replay_game: bool) -> bool {
+pub fn can_show_ingame_chat(in_replay_game: bool) -> bool {
     // C++ ShowInGameChat / ToggleInGameChat: early-return when isInReplayGame().
     !in_replay_game
 }
@@ -436,18 +436,18 @@ pub enum RecorderModeTypeResidual {
 #[cfg(test)]
 pub const REPLAY_EXTENSION_RESIDUAL: &str = ".rep";
 #[cfg(test)]
-pub const REPLAY_DIR_NAME_RESIDUAL: &str = "Replays\\";
+pub const REPLAY_DIR_NAME: &str = "Replays\\";
 #[cfg(test)]
-pub const LAST_REPLAY_FILE_NAME_RESIDUAL: &str = "00000000";
+pub const LAST_REPLAY_FILE_NAME: &str = "00000000";
 /// OptionPreferences SaveCameraInReplays default residual (missing key → TRUE).
 #[cfg(test)]
-pub const SAVE_CAMERA_IN_REPLAYS_DEFAULT_RESIDUAL: bool = true;
+pub const SAVE_CAMERA_IN_REPLAYS_DEFAULT: bool = true;
 /// OptionPreferences UseCameraInReplays default residual (missing key → TRUE).
 #[cfg(test)]
-pub const USE_CAMERA_IN_REPLAYS_DEFAULT_RESIDUAL: bool = true;
+pub const USE_CAMERA_IN_REPLAYS_DEFAULT: bool = true;
 /// TiVo fast-forward CommandMap residual name.
 #[cfg(test)]
-pub const TOGGLE_FAST_FORWARD_REPLAY_META_RESIDUAL: &str = "TOGGLE_FAST_FORWARD_REPLAY";
+pub const TOGGLE_FAST_FORWARD_REPLAY_META: &str = "TOGGLE_FAST_FORWARD_REPLAY";
 
 /// Host residual: compose replay path under user data.
 #[cfg(test)]
@@ -455,7 +455,7 @@ pub fn replay_path_residual(user_data: &str, file_stem: &str) -> String {
     // C++ concat is literal `Replays\` after the user-data path.
     format!(
         "{}{}{}{}",
-        user_data, REPLAY_DIR_NAME_RESIDUAL, file_stem, REPLAY_EXTENSION_RESIDUAL
+        user_data, REPLAY_DIR_NAME, file_stem, REPLAY_EXTENSION_RESIDUAL
     )
 }
 
@@ -465,41 +465,41 @@ pub fn replay_path_residual(user_data: &str, file_stem: &str) -> String {
 
 /// AudioSettings.ini default volume residual (percent of full, as OptionPreferences 0..100).
 #[cfg(test)]
-pub const DEFAULT_MUSIC_VOLUME_PERCENT_RESIDUAL: f32 = 55.0;
+pub const DEFAULT_MUSIC_VOLUME_PERCENT: f32 = 55.0;
 #[cfg(test)]
-pub const DEFAULT_SPEECH_VOLUME_PERCENT_RESIDUAL: f32 = 70.0;
+pub const DEFAULT_SPEECH_VOLUME_PERCENT: f32 = 70.0;
 #[cfg(test)]
-pub const DEFAULT_SOUND_VOLUME_PERCENT_RESIDUAL: f32 = 80.0;
+pub const DEFAULT_SOUND_VOLUME_PERCENT: f32 = 80.0;
 #[cfg(test)]
-pub const DEFAULT_3D_SOUND_VOLUME_PERCENT_RESIDUAL: f32 = 80.0;
+pub const DEFAULT_3D_SOUND_VOLUME_PERCENT: f32 = 80.0;
 /// Relative2DVolume residual −10% (AudioSettings.ini).
 #[cfg(test)]
-pub const RELATIVE_2D_VOLUME_RESIDUAL: f32 = -0.10;
+pub const RELATIVE_2D_VOLUME: f32 = -0.10;
 
 /// OptionPreferences Gamma default residual (missing key → 50).
 #[cfg(test)]
-pub const OPTIONS_GAMMA_DEFAULT_RESIDUAL: f32 = 50.0;
+pub const OPTIONS_GAMMA_DEFAULT: f32 = 50.0;
 /// KeyboardDefaultScrollSpeedFactor / getScrollFactor default residual 0.5 → 50%.
 #[cfg(test)]
-pub const OPTIONS_SCROLL_FACTOR_DEFAULT_RESIDUAL: f32 = 0.5;
+pub const OPTIONS_SCROLL_FACTOR_DEFAULT: f32 = 0.5;
 /// Language filter checkbox default residual Yes.
 #[cfg(test)]
-pub const OPTIONS_LANGUAGE_FILTER_DEFAULT_RESIDUAL: bool = true;
+pub const OPTIONS_LANGUAGE_FILTER_DEFAULT: bool = true;
 /// SendDelay checkbox default residual No.
 #[cfg(test)]
-pub const OPTIONS_SEND_DELAY_DEFAULT_RESIDUAL: bool = false;
+pub const OPTIONS_SEND_DELAY_DEFAULT: bool = false;
 /// UseSystemMapDir default residual Yes.
 #[cfg(test)]
-pub const OPTIONS_USE_SYSTEM_MAP_DIR_DEFAULT_RESIDUAL: bool = true;
+pub const OPTIONS_USE_SYSTEM_MAP_DIR_DEFAULT: bool = true;
 /// FPSLimit default residual follows GameData UseFPSLimit Yes.
 #[cfg(test)]
-pub const OPTIONS_FPS_LIMIT_DEFAULT_RESIDUAL: bool = true;
+pub const OPTIONS_FPS_LIMIT_DEFAULT: bool = true;
 /// Particle cap clamp residual minimum 100.
 #[cfg(test)]
-pub const OPTIONS_PARTICLE_CAP_MIN_RESIDUAL: i32 = 100;
+pub const OPTIONS_PARTICLE_CAP_MIN: i32 = 100;
 /// TextureReduction clamp residual max 2.
 #[cfg(test)]
-pub const OPTIONS_TEXTURE_REDUCTION_MAX_RESIDUAL: i32 = 2;
+pub const OPTIONS_TEXTURE_REDUCTION_MAX: i32 = 2;
 
 /// Option preference key residual anchors.
 #[cfg(test)]
@@ -525,18 +525,18 @@ pub const OPT_KEY_SEND_DELAY: &str = "SendDelay";
 
 /// Scroll factor residual clamp 0..100 → 0.0..1.0.
 #[cfg(test)]
-pub fn options_scroll_factor_from_percent_residual(percent: i32) -> f32 {
+pub fn options_scroll_factor_from_percent(percent: i32) -> f32 {
     percent.clamp(0, 100) as f32 / 100.0
 }
 
 /// Default 2D sound volume residual with Relative2DVolume scale (OptionPreferences).
 #[cfg(test)]
-pub fn options_default_sound_volume_residual() -> f32 {
-    let relative = RELATIVE_2D_VOLUME_RESIDUAL;
+pub fn options_default_sound_volume() -> f32 {
+    let relative = RELATIVE_2D_VOLUME;
     if relative < 0.0 {
-        DEFAULT_SOUND_VOLUME_PERCENT_RESIDUAL * (1.0 + relative)
+        DEFAULT_SOUND_VOLUME_PERCENT * (1.0 + relative)
     } else {
-        DEFAULT_SOUND_VOLUME_PERCENT_RESIDUAL
+        DEFAULT_SOUND_VOLUME_PERCENT
     }
 }
 
@@ -547,82 +547,82 @@ mod tests {
     #[test]
     fn experience_awards_and_rank_thresholds() {
         assert!({
-            let ranger_level = experience_level_for_points(RANGER_EXPERIENCE_REQUIRED_RESIDUAL, 40)
+            let ranger_level = experience_level_for_points(RANGER_EXPERIENCE_REQUIRED, 40)
                 == LEVEL_VETERAN_RESIDUAL
-                && experience_level_for_points(RANGER_EXPERIENCE_REQUIRED_RESIDUAL, 39)
+                && experience_level_for_points(RANGER_EXPERIENCE_REQUIRED, 39)
                     == LEVEL_REGULAR_RESIDUAL
-                && experience_level_for_points(RANGER_EXPERIENCE_REQUIRED_RESIDUAL, 60)
+                && experience_level_for_points(RANGER_EXPERIENCE_REQUIRED, 60)
                     == LEVEL_ELITE_RESIDUAL
-                && experience_level_for_points(RANGER_EXPERIENCE_REQUIRED_RESIDUAL, 120)
+                && experience_level_for_points(RANGER_EXPERIENCE_REQUIRED, 120)
                     == LEVEL_HEROIC_RESIDUAL
-                && experience_level_for_points(RANGER_EXPERIENCE_REQUIRED_RESIDUAL, 999)
+                && experience_level_for_points(RANGER_EXPERIENCE_REQUIRED, 999)
                     == LEVEL_HEROIC_RESIDUAL;
-            let skill_from_exp = skill_point_value_residual(
+            let skill_from_exp = skill_point_value(
                 [
                     USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL,
                     USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL,
                     USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL,
                     USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL,
                 ],
-                RANGER_EXPERIENCE_VALUE_RESIDUAL,
+                RANGER_EXPERIENCE_VALUE,
                 LEVEL_ELITE_RESIDUAL,
             ) == 40
-                && skill_point_value_residual([5, 5, 5, 5], RANGER_EXPERIENCE_VALUE_RESIDUAL, 0) == 5;
+                && skill_point_value([5, 5, 5, 5], RANGER_EXPERIENCE_VALUE, 0) == 5;
             let add_xp = {
-                let (xp, lvl) = add_experience_points_residual(
+                let (xp, lvl) = add_experience_points(
                     0,
                     40,
-                    EXPERIENCE_SCALAR_DEFAULT_RESIDUAL,
+                    EXPERIENCE_SCALAR_DEFAULT,
                     true,
-                    RANGER_EXPERIENCE_REQUIRED_RESIDUAL,
+                    RANGER_EXPERIENCE_REQUIRED,
                 );
                 xp == 40 && lvl == LEVEL_VETERAN_RESIDUAL
             };
             let scaled = {
                 // AdvancedTraining AddXPScalar 1.0 → total scalar 2.0 residual path example.
                 let (xp, lvl) =
-                    add_experience_points_residual(0, 40, 2.0, true, RANGER_EXPERIENCE_REQUIRED_RESIDUAL);
+                    add_experience_points(0, 40, 2.0, true, RANGER_EXPERIENCE_REQUIRED);
                 xp == 80 && lvl == LEVEL_ELITE_RESIDUAL
             };
             let no_scale = {
                 let (xp, _) =
-                    add_experience_points_residual(0, 40, 2.0, false, RANGER_EXPERIENCE_REQUIRED_RESIDUAL);
+                    add_experience_points(0, 40, 2.0, false, RANGER_EXPERIENCE_REQUIRED);
                 xp == 40
             };
-            let ally_zero = experience_value_for_kill_residual(
-                RANGER_EXPERIENCE_VALUE_RESIDUAL,
+            let ally_zero = experience_value_for_kill(
+                RANGER_EXPERIENCE_VALUE,
                 LEVEL_HEROIC_RESIDUAL,
                 true,
             ) == 0
-                && experience_value_for_kill_residual(
-                    RANGER_EXPERIENCE_VALUE_RESIDUAL,
+                && experience_value_for_kill(
+                    RANGER_EXPERIENCE_VALUE,
                     LEVEL_REGULAR_RESIDUAL,
                     false,
                 ) == 20;
-            let ladders_monotonic = EXP_REQUIRED_LIGHT_INFANTRY_RESIDUAL
+            let ladders_monotonic = EXP_REQUIRED_LIGHT_INFANTRY
                 .windows(2)
                 .all(|w| w[0] < w[1])
-                && EXP_REQUIRED_STANDARD_RESIDUAL
+                && EXP_REQUIRED_STANDARD
                     .windows(2)
                     .all(|w| w[0] < w[1])
-                && EXP_REQUIRED_HEAVY_RESIDUAL.windows(2).all(|w| w[0] < w[1])
-                && EXP_REQUIRED_VEHICLE_ALT_RESIDUAL
+                && EXP_REQUIRED_HEAVY.windows(2).all(|w| w[0] < w[1])
+                && EXP_REQUIRED_VEHICLE_ALT
                     .windows(2)
                     .all(|w| w[0] < w[1]);
             LEVEL_COUNT_RESIDUAL == 4
                 && LEVEL_LAST_RESIDUAL == 3
                 && USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL == -999
-                && (EXPERIENCE_SCALAR_DEFAULT_RESIDUAL - 1.0).abs() < 1e-5
-                && (HEALTH_BONUS_REGULAR_RESIDUAL - 1.0).abs() < 1e-5
-                && (HEALTH_BONUS_VETERAN_RESIDUAL - 1.20).abs() < 1e-5
-                && (HEALTH_BONUS_ELITE_RESIDUAL - 1.30).abs() < 1e-5
-                && (HEALTH_BONUS_HEROIC_RESIDUAL - 1.50).abs() < 1e-5
-                && health_bonus_for_level_residual(LEVEL_VETERAN_RESIDUAL) == HEALTH_BONUS_VETERAN_RESIDUAL
-                && health_bonus_for_level_residual(LEVEL_HEROIC_RESIDUAL) == HEALTH_BONUS_HEROIC_RESIDUAL
-                && RANGER_EXPERIENCE_REQUIRED_RESIDUAL == EXP_REQUIRED_LIGHT_INFANTRY_RESIDUAL
-                && RANGER_EXPERIENCE_VALUE_RESIDUAL == EXP_VALUE_RANGER_RESIDUAL
-                && EXP_VALUE_STANDARD_AIR_RESIDUAL == [50, 100, 150, 200]
-                && EXP_VALUE_STRUCTURE_FLAT_RESIDUAL == [200, 200, 200, 200]
+                && (EXPERIENCE_SCALAR_DEFAULT - 1.0).abs() < 1e-5
+                && (HEALTH_BONUS_REGULAR - 1.0).abs() < 1e-5
+                && (HEALTH_BONUS_VETERAN - 1.20).abs() < 1e-5
+                && (HEALTH_BONUS_ELITE - 1.30).abs() < 1e-5
+                && (HEALTH_BONUS_HEROIC - 1.50).abs() < 1e-5
+                && health_bonus_for_level(LEVEL_VETERAN_RESIDUAL) == HEALTH_BONUS_VETERAN
+                && health_bonus_for_level(LEVEL_HEROIC_RESIDUAL) == HEALTH_BONUS_HEROIC
+                && RANGER_EXPERIENCE_REQUIRED == EXP_REQUIRED_LIGHT_INFANTRY
+                && RANGER_EXPERIENCE_VALUE == EXP_VALUE_RANGER
+                && EXP_VALUE_STANDARD_AIR == [50, 100, 150, 200]
+                && EXP_VALUE_STRUCTURE_FLAT == [200, 200, 200, 200]
                 && ranger_level
                 && skill_from_exp
                 && add_xp
@@ -636,68 +636,68 @@ mod tests {
     #[test]
     fn command_map_resolves_original_hotkey_anchors() {
         assert!({
-            COMMAND_MAP_ACTIVE_COUNT_RESIDUAL == 96
-                && CONTROL_GROUP_COUNT_RESIDUAL == 10
-                && SAVE_VIEW_COUNT_RESIDUAL == 8
-                && COMMAND_MAP_ANCHORS_RESIDUAL.len() == 12
-                && HOTKEY_STORE_LOWERCASE_RESIDUAL
-                && HOTKEY_RAW_KEY_REQUIRES_NO_MODIFIERS_RESIDUAL
-                && CHAT_PLAYERS_COMMANDMAP_COMMENTED_RESIDUAL
-                && command_map_anchor_residual("CHAT_ALLIES")
+            COMMAND_MAP_ACTIVE_COUNT == 96
+                && CONTROL_GROUP_COUNT == 10
+                && SAVE_VIEW_COUNT == 8
+                && COMMAND_MAP_ANCHORS.len() == 12
+                && HOTKEY_STORE_LOWERCASE
+                && HOTKEY_RAW_KEY_REQUIRES_NO_MODIFIERS
+                && CHAT_PLAYERS_COMMANDMAP_COMMENTED
+                && command_map_anchor("CHAT_ALLIES")
                     .map(|a| a.key == "KEY_BACKSPACE" && a.modifiers == "NONE")
                     == Some(true)
-                && command_map_anchor_residual("CHAT_EVERYONE")
+                && command_map_anchor("CHAT_EVERYONE")
                     .map(|a| a.key == "KEY_ENTER")
                     == Some(true)
-                && command_map_anchor_residual("SELECT_MATCHING_UNITS")
+                && command_map_anchor("SELECT_MATCHING_UNITS")
                     .map(|a| a.key == "KEY_E")
                     == Some(true)
-                && command_map_anchor_residual("CREATE_TEAM0")
+                && command_map_anchor("CREATE_TEAM0")
                     .map(|a| a.modifiers == "CTRL")
                     == Some(true)
-                && command_map_anchor_residual("SELECT_TEAM0")
+                && command_map_anchor("SELECT_TEAM0")
                     .map(|a| a.modifiers == "NONE")
                     == Some(true)
-                && command_map_anchor_residual("PLACE_BEACON")
+                && command_map_anchor("PLACE_BEACON")
                     .map(|a| a.key == "KEY_B" && a.modifiers == "CTRL")
                     == Some(true)
-                && command_map_anchor_residual("TOGGLE_FAST_FORWARD_REPLAY")
+                && command_map_anchor("TOGGLE_FAST_FORWARD_REPLAY")
                     .map(|a| a.key == "KEY_F")
                     == Some(true)
-                && command_map_anchor_residual("CHAT_PLAYERS").is_none()
+                && command_map_anchor("CHAT_PLAYERS").is_none()
                 // SAVE_VIEW1 vs VIEW_VIEW1 share KEY_F1, distinguished by modifiers.
-                && command_map_anchor_residual("SAVE_VIEW1").map(|a| a.modifiers) == Some("CTRL")
-                && command_map_anchor_residual("VIEW_VIEW1").map(|a| a.modifiers) == Some("NONE")
+                && command_map_anchor("SAVE_VIEW1").map(|a| a.modifiers) == Some("CTRL")
+                && command_map_anchor("VIEW_VIEW1").map(|a| a.modifiers) == Some("NONE")
         });
     }
 
     #[test]
     fn chat_label_and_visibility_follow_player_state() {
         assert!({
-            InGameChatTypeResidual::Allies as i32 == 0
-                && InGameChatTypeResidual::Everyone as i32 == 1
-                && InGameChatTypeResidual::Players as i32 == 2
-                && INGAME_CHAT_TYPE_COUNT_RESIDUAL == 3
-                && INGAME_CHAT_WND_RESIDUAL == "InGameChat.wnd"
-                && INGAME_CHAT_TEXT_ENTRY_ID_RESIDUAL.ends_with("TextEntryChat")
-                && INGAME_CHAT_TYPE_STATIC_ID_RESIDUAL.ends_with("StaticTextChatType")
-                && CHAT_DEFAULT_TYPE_ON_SHOW_RESIDUAL == InGameChatTypeResidual::Everyone
-                && CHAT_BLOCKED_IN_REPLAY_RESIDUAL
+            InGameChatChannel::Allies as i32 == 0
+                && InGameChatChannel::Everyone as i32 == 1
+                && InGameChatChannel::Players as i32 == 2
+                && INGAME_CHAT_TYPE_COUNT == 3
+                && INGAME_CHAT_WND == "InGameChat.wnd"
+                && INGAME_CHAT_TEXT_ENTRY_ID.ends_with("TextEntryChat")
+                && INGAME_CHAT_TYPE_STATIC_ID.ends_with("StaticTextChatType")
+                && CHAT_DEFAULT_TYPE_ON_SHOW == InGameChatChannel::Everyone
+                && CHAT_BLOCKED_IN_REPLAY
                 && MAX_SLOTS_RESIDUAL == 8
-                && chat_type_label_residual(InGameChatTypeResidual::Everyone, true)
+                && chat_type_label_residual(InGameChatChannel::Everyone, true)
                     == "Chat:Everyone"
-                && chat_type_label_residual(InGameChatTypeResidual::Everyone, false)
+                && chat_type_label_residual(InGameChatChannel::Everyone, false)
                     == "Chat:Observers"
-                && chat_type_label_residual(InGameChatTypeResidual::Allies, true) == "Chat:Allies"
-                && chat_type_label_residual(InGameChatTypeResidual::Players, true) == "Chat:Players"
-                && can_show_ingame_chat_residual(false)
-                && !can_show_ingame_chat_residual(true)
-                && META_CHAT_ALLIES_RESIDUAL == "CHAT_ALLIES"
-                && META_CHAT_EVERYONE_RESIDUAL == "CHAT_EVERYONE"
-                && META_CHAT_PLAYERS_RESIDUAL == "CHAT_PLAYERS"
+                && chat_type_label_residual(InGameChatChannel::Allies, true) == "Chat:Allies"
+                && chat_type_label_residual(InGameChatChannel::Players, true) == "Chat:Players"
+                && can_show_ingame_chat(false)
+                && !can_show_ingame_chat(true)
+                && META_CHAT_ALLIES == "CHAT_ALLIES"
+                && META_CHAT_EVERYONE == "CHAT_EVERYONE"
+                && META_CHAT_PLAYERS == "CHAT_PLAYERS"
                 // Chat meta keys exist in CommandMap residual anchors.
-                && command_map_anchor_residual("CHAT_ALLIES").is_some()
-                && command_map_anchor_residual("CHAT_EVERYONE").is_some()
+                && command_map_anchor("CHAT_ALLIES").is_some()
+                && command_map_anchor("CHAT_EVERYONE").is_some()
         });
     }
 
@@ -708,42 +708,42 @@ mod tests {
                 && RecorderModeTypeResidual::Playback as i32 == 1
                 && RecorderModeTypeResidual::None as i32 == 2
                 && REPLAY_EXTENSION_RESIDUAL == ".rep"
-                && REPLAY_DIR_NAME_RESIDUAL == "Replays\\"
-                && LAST_REPLAY_FILE_NAME_RESIDUAL == "00000000"
-                && SAVE_CAMERA_IN_REPLAYS_DEFAULT_RESIDUAL
-                && USE_CAMERA_IN_REPLAYS_DEFAULT_RESIDUAL
-                && TOGGLE_FAST_FORWARD_REPLAY_META_RESIDUAL == "TOGGLE_FAST_FORWARD_REPLAY"
-                && command_map_anchor_residual("TOGGLE_FAST_FORWARD_REPLAY")
+                && REPLAY_DIR_NAME == "Replays\\"
+                && LAST_REPLAY_FILE_NAME == "00000000"
+                && SAVE_CAMERA_IN_REPLAYS_DEFAULT
+                && USE_CAMERA_IN_REPLAYS_DEFAULT
+                && TOGGLE_FAST_FORWARD_REPLAY_META == "TOGGLE_FAST_FORWARD_REPLAY"
+                && command_map_anchor("TOGGLE_FAST_FORWARD_REPLAY")
                     .map(|a| a.key == "KEY_F" && a.modifiers == "NONE")
                     == Some(true)
-                && replay_path_residual("UserData\\", LAST_REPLAY_FILE_NAME_RESIDUAL)
+                && replay_path_residual("UserData\\", LAST_REPLAY_FILE_NAME)
                     == "UserData\\Replays\\00000000.rep"
                 // Chat residual reuses replay block.
-                && CHAT_BLOCKED_IN_REPLAY_RESIDUAL
-                && !can_show_ingame_chat_residual(true)
+                && CHAT_BLOCKED_IN_REPLAY
+                && !can_show_ingame_chat(true)
         });
     }
 
     #[test]
     fn option_defaults_and_scaled_values() {
         assert!({
-            (DEFAULT_MUSIC_VOLUME_PERCENT_RESIDUAL - 55.0).abs() < 1e-5
-                && (DEFAULT_SPEECH_VOLUME_PERCENT_RESIDUAL - 70.0).abs() < 1e-5
-                && (DEFAULT_SOUND_VOLUME_PERCENT_RESIDUAL - 80.0).abs() < 1e-5
-                && (DEFAULT_3D_SOUND_VOLUME_PERCENT_RESIDUAL - 80.0).abs() < 1e-5
-                && (RELATIVE_2D_VOLUME_RESIDUAL - (-0.10)).abs() < 1e-5
-                && (OPTIONS_GAMMA_DEFAULT_RESIDUAL - 50.0).abs() < 1e-5
-                && (OPTIONS_SCROLL_FACTOR_DEFAULT_RESIDUAL - 0.5).abs() < 1e-5
-                && OPTIONS_LANGUAGE_FILTER_DEFAULT_RESIDUAL
-                && !OPTIONS_SEND_DELAY_DEFAULT_RESIDUAL
-                && OPTIONS_USE_SYSTEM_MAP_DIR_DEFAULT_RESIDUAL
-                && OPTIONS_FPS_LIMIT_DEFAULT_RESIDUAL
-                && OPTIONS_PARTICLE_CAP_MIN_RESIDUAL == 100
-                && OPTIONS_TEXTURE_REDUCTION_MAX_RESIDUAL == 2
-                && options_scroll_factor_from_percent_residual(50) == 0.5
-                && options_scroll_factor_from_percent_residual(-10) == 0.0
-                && options_scroll_factor_from_percent_residual(150) == 1.0
-                && (options_default_sound_volume_residual() - 72.0).abs() < 1e-4
+            (DEFAULT_MUSIC_VOLUME_PERCENT - 55.0).abs() < 1e-5
+                && (DEFAULT_SPEECH_VOLUME_PERCENT - 70.0).abs() < 1e-5
+                && (DEFAULT_SOUND_VOLUME_PERCENT - 80.0).abs() < 1e-5
+                && (DEFAULT_3D_SOUND_VOLUME_PERCENT - 80.0).abs() < 1e-5
+                && (RELATIVE_2D_VOLUME - (-0.10)).abs() < 1e-5
+                && (OPTIONS_GAMMA_DEFAULT - 50.0).abs() < 1e-5
+                && (OPTIONS_SCROLL_FACTOR_DEFAULT - 0.5).abs() < 1e-5
+                && OPTIONS_LANGUAGE_FILTER_DEFAULT
+                && !OPTIONS_SEND_DELAY_DEFAULT
+                && OPTIONS_USE_SYSTEM_MAP_DIR_DEFAULT
+                && OPTIONS_FPS_LIMIT_DEFAULT
+                && OPTIONS_PARTICLE_CAP_MIN == 100
+                && OPTIONS_TEXTURE_REDUCTION_MAX == 2
+                && options_scroll_factor_from_percent(50) == 0.5
+                && options_scroll_factor_from_percent(-10) == 0.0
+                && options_scroll_factor_from_percent(150) == 1.0
+                && (options_default_sound_volume() - 72.0).abs() < 1e-4
                 && OPT_KEY_MUSIC_VOLUME == "MusicVolume"
                 && OPT_KEY_SFX_VOLUME == "SFXVolume"
                 && OPT_KEY_VOICE_VOLUME == "VoiceVolume"
@@ -754,8 +754,8 @@ mod tests {
                 && OPT_KEY_FPS_LIMIT == "FPSLimit"
                 && OPT_KEY_SEND_DELAY == "SendDelay"
                 && OPT_KEY_SFX3D_VOLUME == "SFX3DVolume"
-                && SAVE_CAMERA_IN_REPLAYS_DEFAULT_RESIDUAL
-                && USE_CAMERA_IN_REPLAYS_DEFAULT_RESIDUAL
+                && SAVE_CAMERA_IN_REPLAYS_DEFAULT
+                && USE_CAMERA_IN_REPLAYS_DEFAULT
         });
     }
 

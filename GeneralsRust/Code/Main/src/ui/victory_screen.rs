@@ -338,7 +338,7 @@ mod tests {
     use crate::ui::{KeyCode, MouseButton, UIEvent};
 
     #[test]
-    fn continue_emits_exit_to_menu_residual() {
+    fn continue_emits_exit_to_menu() {
         let mut vs = VictoryScreen::new();
         assert!(vs.handle_mouse_click(0, 0, MouseButton::Left).is_none());
         vs.set_defeat();

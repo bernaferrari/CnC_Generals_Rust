@@ -120,7 +120,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn residual_pack_and_lerp() {
+    fn pack_and_lerp() {
         let mut d = HostSmartBombTargetHomingData::with_scalar(0.99);
         assert!(d.set_target_position(Vec3::new(100.0, 0.0, 0.0)));
         assert!(!d.set_target_position(Vec3::ZERO));

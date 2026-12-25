@@ -343,7 +343,7 @@ impl GameLogic {
                     // CPP AutoHealBehavior284: direct healing, self benefactor.
                     self.apply_owned_healing_with_effects(id, amount, Some(id), effects)?;
                 } else {
-                    self.apply_residual_damage_owned_with_effects(
+                    self.apply_settled_damage_owned_with_effects(
                         id,
                         amount,
                         Some(id),
@@ -909,8 +909,8 @@ impl GameLogic {
             data.producer_id,
         );
         #[cfg(test)] {
-        self.mine_residual_proximity_detonations =
-            self.mine_residual_proximity_detonations.saturating_add(1);
+        self.mine_proximity_detonations =
+            self.mine_proximity_detonations.saturating_add(1);
         }
         self.apply_mine_splash_with_effects(
             mine_id, blast_pos, damage, radius, kind, mine_team, producer, effects,
@@ -993,7 +993,7 @@ impl GameLogic {
             data.ignore_damage = true;
             previous
         };
-        let result = self.apply_residual_damage_owned_with_effects(
+        let result = self.apply_settled_damage_owned_with_effects(
             mine_id,
             amount,
             Some(mine_id),

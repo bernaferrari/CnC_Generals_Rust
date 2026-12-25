@@ -243,7 +243,7 @@ impl CnCGameEngine {
     ///
     /// After HUD apply: non-Menu camera + SFX cleanup, InGame UI projection,
     /// script camera residual, and presentation-or-boot popup/music/movies.
-    pub(in crate::cnc_game_engine) fn host_tick_post_presentation_client_residuals(
+    pub(in crate::cnc_game_engine) fn host_tick_post_presentation_client(
         &mut self,
         visual_dt: f32,
         dt: f32,
@@ -275,19 +275,19 @@ impl CnCGameEngine {
 
         // Wave 571: presentation-or-boot popup/music residual via helpers.
         if let Some(pres) = self.last_presentation_frame.clone() {
-            self.apply_presentation_popup_music_residual(&pres);
+            self.apply_presentation_popup_music(&pres);
             // Presentation movie residual: play via GameClient script display, then drain.
-            self.apply_presentation_movie_residual(&pres);
+            self.apply_presentation_movie(&pres);
         } else {
-            self.apply_boot_popup_music_residual();
+            self.apply_boot_popup_music();
             // Wave 567: boot residual movies via helper (no presentation frame).
-            self.apply_boot_movie_residual();
+            self.apply_boot_movie();
         }
     }
 
     /// Deliver each match outcome event once. The latest presentation frame
     /// supplies roster labels while the active world owns the pending events.
-    pub(in crate::cnc_game_engine) fn host_broadcast_match_outcome_residuals(&mut self) {
+    pub(in crate::cnc_game_engine) fn host_broadcast_match_outcome(&mut self) {
         let world = self.host_game_logic_mut();
         let defeated_players = world.take_defeat_events();
         let alliance_events = world.take_alliance_events();
@@ -532,10 +532,10 @@ impl CnCGameEngine {
         self.render_pipeline
             .set_presentation_frame(self.last_presentation_frame.clone());
         // Wave 844: keep host sim residuals current for freeze-miss peels.
-        self.host_refresh_match_sim_residuals_from_logic();
+        self.host_refresh_match_sim_from_logic();
 
         // Wave 568: InGame script FPS residual via helper.
-        self.apply_ingame_script_fps_limit_residual();
+        self.apply_ingame_script_fps_limit();
         Ok(())
     }
 

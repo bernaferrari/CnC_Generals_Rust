@@ -184,7 +184,7 @@ impl GameLogic {
             return Ok(());
         }
         if healed {
-            self.record_structure_repair_residual_heal();
+            self.record_structure_repair_heal();
         }
         if target_full {
             // C++ DOZER:RepairComplete residual.
@@ -378,7 +378,7 @@ impl GameLogic {
         }
         if !repair_continues {
             let passthrough = self.objects.get(&support_target_id).is_some_and(|dock| {
-                crate::game_logic::host_dock_contain_exit_heal_residual::dock_allows_passthrough(
+                crate::game_logic::host_dock_contain_exit_heal::dock_allows_passthrough(
                     &dock.template_name,
                 )
             });
@@ -406,7 +406,7 @@ impl GameLogic {
         }
 
         if vehicle_healed {
-            self.record_vehicle_repair_residual_heal();
+            self.record_vehicle_repair_heal();
         }
         Ok(())
     }

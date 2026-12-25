@@ -3,7 +3,7 @@ use super::*;
 
 #[test]
 fn airfield_parking_rearm_docks_and_heals() {
-    use crate::game_logic::host_dock_contain_exit_heal_residual::{
+    use crate::game_logic::host_dock_contain_exit_heal::{
         PARKING_PLACE_AIRFIELD_HEAL_AMOUNT_PER_SEC, parking_place_heal_per_frame,
     };
     use crate::game_logic::{KindOf, ParkingPlaceMetadata, Team, ThingTemplate, Weapon};

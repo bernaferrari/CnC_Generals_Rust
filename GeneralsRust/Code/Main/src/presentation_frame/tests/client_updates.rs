@@ -98,7 +98,7 @@ fn apply_to_ui_state_copies_scripted_camera_fade() {
 }
 
 #[test]
-fn path_and_beacon_presentation_residual() {
+fn path_and_beacon_presentation() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = crate::game_logic::GameLogic::new();
     let mut t = ThingTemplate::new("PathUnit");
@@ -136,7 +136,7 @@ fn path_and_beacon_presentation_residual() {
 }
 
 #[test]
-fn unit_command_cancel_upgrade_when_researching_residual() {
+fn unit_command_cancel_upgrade_when_researching() {
     use crate::command_system::{CommandType, GameCommand};
     use crate::game_logic::host_upgrades::UPGRADE_AMERICA_FLASHBANG;
     use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
@@ -204,7 +204,7 @@ fn unit_command_cancel_upgrade_when_researching_residual() {
 }
 
 #[test]
-fn structure_exposes_command_sell_residual() {
+fn structure_exposes_command_sell() {
     use crate::game_logic::{
         KindOf, Player, Team, ThingTemplate,
         buildings::{BuildingData, BuildingType},
@@ -579,7 +579,7 @@ fn presentation_feeds_unit_command_panel_buttons() {
 }
 
 #[test]
-fn unit_command_exposes_deploy_for_sentry_residual() {
+fn unit_command_exposes_deploy_for_sentry() {
     use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "USA", true));
@@ -616,7 +616,7 @@ fn unit_command_exposes_deploy_for_sentry_residual() {
 }
 
 #[test]
-fn presentation_applies_unit_commands_to_game_hud_residual() {
+fn presentation_applies_unit_commands_to_game_hud() {
     use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "USA", true));
@@ -1438,7 +1438,7 @@ fn presentation_frame_freezes_floating_text_and_world_anim() {
         frame,
         false,
     );
-    logic.push_residual_auto_deposit_floating_text_for_presentation(oil_ft);
+    logic.push_auto_deposit_floating_text_for_presentation(oil_ft);
 
     let anim = HostMoneyCrateRegistry::money_pickup_anim(
         ObjectId(21),
@@ -1453,7 +1453,7 @@ fn presentation_frame_freezes_floating_text_and_world_anim() {
         125,
         frame,
     );
-    logic.push_residual_money_pickup_presentation(anim, money_ft);
+    logic.push_money_pickup_presentation(anim, money_ft);
 
     let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
@@ -1495,7 +1495,7 @@ fn presentation_frame_freezes_floating_text_and_world_anim() {
     // Snapshot stays frozen after host clears residual registries.
     let frozen_count = snap.floating_texts.len();
     let frozen_anims = snap.world_anims.len();
-    logic.clear_residual_floating_text_for_presentation();
+    logic.clear_floating_text_for_presentation();
     assert_eq!(snap.floating_texts.len(), frozen_count);
     assert_eq!(snap.world_anims.len(), frozen_anims);
     let after = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -1587,7 +1587,7 @@ fn hitscan_projectile_has_no_mesh_input() {
 
 #[test]
 fn weapon_laser_presentation_freezes_laser_name() {
-    let l = crate::game_logic::host_weapon_laser::ResidualWeaponLaser::new(
+    let l = crate::game_logic::host_weapon_laser::WeaponLaserBeam::new(
         "PointDefenseLaserBeam",
         ObjectId(1),
         Some(ObjectId(2)),
@@ -1601,7 +1601,7 @@ fn weapon_laser_presentation_freezes_laser_name() {
     assert!(beam.laser_bone_name.is_empty() || beam.laser_bone_name == "LASER");
     assert!(!beam.segments.is_empty());
 
-    let l2 = crate::game_logic::host_weapon_laser::ResidualWeaponLaser::with_bone(
+    let l2 = crate::game_logic::host_weapon_laser::WeaponLaserBeam::with_bone(
         "PointDefenseLaserBeam",
         "LASER",
         ObjectId(1),
@@ -2194,7 +2194,7 @@ fn command_set_strip_keeps_authored_holes() {
 }
 
 #[test]
-fn leftover_control_bar_override_hides_and_replaces_strip_slots() {
+fn control_bar_override_hides_and_replaces_strip_slots() {
     const FIXTURE_SET: &str = "FixtureOverrideRangerCommandSet";
     const FIXTURE_TEMPLATE: &str = "FixtureOverrideRanger";
     // Admit the actual authored Ranger slots under a private definition name.
@@ -2436,7 +2436,7 @@ fn command_availability_hides_script_unsellable() {
 }
 
 #[test]
-fn leftover_wnd_stamps_single_use_subdued_and_unsellable() {
+fn wnd_stamps_single_use_subdued_and_unsellable() {
     let mut logic = GameLogic::new();
     // C++ setPortraitByObject / WND stamping runs on the local player's
     // selected object (ControlBar.cpp:2567+); a playerless world has no analog.
@@ -2488,7 +2488,7 @@ fn leftover_wnd_stamps_single_use_subdued_and_unsellable() {
 }
 
 #[test]
-fn leftover_strip_single_use_restricts_whole_strip() {
+fn strip_single_use_restricts_whole_strip() {
     let mut logic = GameLogic::new();
     // C++ hasSingleUseCommandBeenUsed restriction runs on the local player's
     // selection (ControlBarCommand.cpp:1033-1036).
@@ -2524,7 +2524,7 @@ fn leftover_strip_single_use_restricts_whole_strip() {
 }
 
 #[test]
-fn leftover_strip_subdued_restricts_sell_and_evacuate() {
+fn strip_subdued_restricts_sell_and_evacuate() {
     let mut logic = GameLogic::new();
     // C++ DISABLED_SUBDUED sell/evacuate restrictions run on the local player's
     // selection (ControlBarCommand.cpp:1164-1165, 1368-1369).

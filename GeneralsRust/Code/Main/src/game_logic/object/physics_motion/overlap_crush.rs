@@ -52,7 +52,7 @@ impl Object {
         resume: OverlapCrushResume,
     ) -> OverlapCrushStep {
         use crate::game_logic::host_partition_collision_physics_residual::{
-            CrushTarget, PHYSICS_HUGE_DAMAGE_AMOUNT_RESIDUAL, past_crush_point_residual,
+            CrushTarget, PHYSICS_HUGE_DAMAGE_AMOUNT, past_crush_point,
         };
         match resume {
             OverlapCrushResume::AfterFullCrush { .. } => return OverlapCrushStep::Complete(true),
@@ -111,8 +111,8 @@ impl Object {
         let offset = major / 2.0;
         let crushee_facing = other.unit_direction_xz();
         let target = {
-            use crate::game_logic::host_partition_collision_physics_residual::select_crush_target_by_perp_residual;
-            select_crush_target_by_perp_residual(
+            use crate::game_logic::host_partition_collision_physics_residual::select_crush_target_by_perp;
+            select_crush_target_by_perp(
                 other.front_crushed,
                 other.back_crushed,
                 (us.x, us.z),
@@ -136,7 +136,7 @@ impl Object {
             ),
             CrushTarget::TotalCrush | CrushTarget::NoCrush => (them.x, them.z),
         };
-        if past_crush_point_residual((us.x, us.z), point, (dx_f, dz_f), offset) {
+        if past_crush_point((us.x, us.z), point, (dx_f, dz_f), offset) {
             // C++ applies HUGE crush damage only. CrushDie::onDie writes
             // FRONT/BACK/TOTAL from the previous (usually unset) flags.
             #[cfg(test)]
@@ -145,7 +145,7 @@ impl Object {
                 request: OverlapCrushDamage::new(
                     self.id,
                     other.id,
-                    PHYSICS_HUGE_DAMAGE_AMOUNT_RESIDUAL,
+                    PHYSICS_HUGE_DAMAGE_AMOUNT,
                 ),
                 resume: OverlapCrushResume::AfterFullCrush {
                     #[cfg(test)]

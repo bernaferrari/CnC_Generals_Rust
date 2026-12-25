@@ -83,7 +83,7 @@ fn add_authored_team_member(world: &mut GameLogic) -> generals_main::game_logic:
         .unwrap();
     let object = world.host_object_mut(id).unwrap();
     object.team_instance_name = "SameNamedCallbackTeam".into();
-    world.activate_leftover_team_for_host_object(id);
+    world.activate_team_for_host_object(id);
     id
 }
 

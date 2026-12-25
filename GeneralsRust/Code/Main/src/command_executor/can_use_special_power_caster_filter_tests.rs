@@ -402,7 +402,7 @@ fn battleship_object_target_locks_object_not_position() {
 }
 
 #[test]
-fn leftover_object_click_gates_match_action_manager() {
+fn object_click_gates_match_action_manager() {
     use crate::command_executor::special_power::{
         leftover_can_do_special_power_at_location, leftover_can_do_special_power_at_object,
     };
@@ -814,7 +814,7 @@ fn object_target_click_rejects_fogged_ghost() {
 }
 
 #[test]
-fn location_power_unit_click_leftover_gates_shroud() {
+fn location_power_unit_click_gates_shroud() {
     use crate::command_system::PowerTarget;
     use crate::game_logic::KindOf;
 
@@ -872,7 +872,7 @@ fn location_power_unit_click_leftover_gates_shroud() {
 }
 
 #[test]
-fn location_power_unit_click_leftover_gates_underwater_paradrop() {
+fn location_power_unit_click_gates_underwater_paradrop() {
     use crate::command_system::PowerTarget;
     use crate::game_logic::KindOf;
     use game_engine::common::ascii_string::AsciiString;

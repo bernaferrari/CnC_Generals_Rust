@@ -536,7 +536,7 @@ fn placement_rotate_uses_5px_screen_not_1wu() {
 }
 
 #[test]
-fn select_p2_leftover_double_click_and_sound_match_cpp() {
+fn select_p2_double_click_and_sound_match_cpp() {
     // hq-kmgkv: 3–4px is still a click (Mouse.ini DragTolerance default 5).
     assert!(host_screen_drag_is_click(4.0, 0.0));
     assert!(host_screen_drag_is_click(0.0, 4.0));

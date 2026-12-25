@@ -117,8 +117,8 @@ fn pilot_admission_and_acquisition_observe_selected_air_not_targeting_status() {
         world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
         world.frame = 30;
     }
-    air.try_pilot_find_vehicle_residual(peer_pilot);
-    ground.try_pilot_find_vehicle_residual(pilot);
+    air.try_pilot_find_vehicle(peer_pilot);
+    ground.try_pilot_find_vehicle(pilot);
     assert_eq!(ground.host_object(pilot).unwrap().target, Some(vehicle));
     assert_eq!(air.host_object(peer_pilot).unwrap().target, None);
     assert_eq!(
@@ -167,7 +167,7 @@ fn selected_air_admission_reconstructs_through_normal_world_save() {
     );
     assert!(!restored.can_execute_pilot_recrew(pilot, vehicle));
     restored.frame = 30;
-    restored.try_pilot_find_vehicle_residual(pilot);
+    restored.try_pilot_find_vehicle(pilot);
     assert_eq!(restored.host_object(pilot).unwrap().target, None);
 }
 
@@ -199,7 +199,7 @@ fn parsed_nontrainable_ground_vehicle_rejects_pilot_entry() {
     assert!(!target.is_trainable());
     assert!(!owner.can_execute_pilot_recrew(pilot, vehicle));
     owner.frame = 30;
-    owner.try_pilot_find_vehicle_residual(pilot);
+    owner.try_pilot_find_vehicle(pilot);
     assert_eq!(owner.host_object(pilot).unwrap().target, None);
 }
 
@@ -380,7 +380,7 @@ fn ai_pilot_selects_closest_eligible_occupied_vehicle() {
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
     world.frame = 30;
-    world.try_pilot_find_vehicle_residual(pilot);
+    world.try_pilot_find_vehicle(pilot);
     assert_eq!(world.host_object(pilot).unwrap().target, Some(nearest));
 }
 
@@ -400,7 +400,7 @@ fn pilot_scan_uses_birth_relative_wake_frame_across_save() {
         .unwrap();
     let first_scan = birth_frame + 1;
     source.frame = first_scan;
-    source.try_pilot_find_vehicle_residual(pilot);
+    source.try_pilot_find_vehicle(pilot);
     assert_eq!(source.host_object(pilot).unwrap().target, None);
 
     let vehicle = source
@@ -424,7 +424,7 @@ fn pilot_scan_uses_birth_relative_wake_frame_across_save() {
     for world in [&mut source, &mut restored] {
         for early_frame in [scan_frames, scan_frames + 1, first_scan + scan_frames - 1] {
             world.frame = early_frame;
-            world.try_pilot_find_vehicle_residual(pilot);
+            world.try_pilot_find_vehicle(pilot);
             assert_eq!(
                 world.host_object(pilot).unwrap().target,
                 None,
@@ -432,7 +432,7 @@ fn pilot_scan_uses_birth_relative_wake_frame_across_save() {
             );
         }
         world.frame = first_scan + scan_frames;
-        world.try_pilot_find_vehicle_residual(pilot);
+        world.try_pilot_find_vehicle(pilot);
         assert_eq!(world.host_object(pilot).unwrap().target, Some(vehicle));
     }
 }
@@ -458,7 +458,7 @@ fn disabled_pilot_retries_next_frame_and_human_pilot_stays_asleep() {
             .set_status_disabled_emp(!human);
 
         world.frame = 18;
-        world.try_pilot_find_vehicle_residual(pilot);
+        world.try_pilot_find_vehicle(pilot);
         assert_eq!(world.host_object(pilot).unwrap().target, None);
 
         world.get_player_mut(1).unwrap().is_human = false;
@@ -467,7 +467,7 @@ fn disabled_pilot_retries_next_frame_and_human_pilot_stays_asleep() {
             .unwrap()
             .set_status_disabled_emp(false);
         world.frame = 19;
-        world.try_pilot_find_vehicle_residual(pilot);
+        world.try_pilot_find_vehicle(pilot);
         assert_eq!(
             world.host_object(pilot).unwrap().target,
             (!human).then_some(vehicle)
@@ -475,7 +475,7 @@ fn disabled_pilot_retries_next_frame_and_human_pilot_stays_asleep() {
 
         if human {
             world.frame = 60;
-            world.try_pilot_find_vehicle_residual(pilot);
+            world.try_pilot_find_vehicle(pilot);
             assert_eq!(world.host_object(pilot).unwrap().target, None);
         }
     }

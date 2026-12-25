@@ -223,7 +223,7 @@ pub fn repair_action_range(target_selection_radius: f32) -> f32 {
 #[inline]
 pub fn dozer_within_action_dock(dozer_pos: Vec3, dozer_radius: f32, dock: Vec3) -> bool {
     let radius = dozer_radius.max(0.0);
-    let gap = crate::game_logic::host_hero_abilities::leftover_bounding_sphere_2d(
+    let gap = crate::game_logic::host_hero_abilities::distance_bounding_sphere_2d(
         dozer_pos, radius, dock, 0.0,
     );
     let allowance = DOZER_MIN_ACTION_TOLERANCE.max(radius + DOZER_ACTION_SLOP);

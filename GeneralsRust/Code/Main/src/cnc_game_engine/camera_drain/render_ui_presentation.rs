@@ -341,7 +341,7 @@ impl CnCGameEngine {
             }
         }
         // Wave 844: stamp host sim residuals after match-start seed.
-        self.host_refresh_match_sim_residuals_from_logic();
+        self.host_refresh_match_sim_from_logic();
         Ok(())
     }
 

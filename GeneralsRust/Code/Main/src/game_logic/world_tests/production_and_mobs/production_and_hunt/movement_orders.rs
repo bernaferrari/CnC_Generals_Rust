@@ -75,7 +75,7 @@ End
 }
 
 #[test]
-fn hijack_capability_residual_follows_crate_collide_module_not_template_name() {
+fn hijack_capability_follows_crate_collide_module_not_template_name() {
     use crate::game_logic::Player;
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "P0", true));
@@ -1341,7 +1341,7 @@ fn reissued_enter_crosses_the_carrier() {
 
 #[test]
 fn cliff_cell_picks_the_cliff_member_when_the_set_changes() {
-    use crate::game_logic::host_upgrade_module_residuals::{
+    use crate::game_logic::host_upgrade_module::{
         AuthoredLocomotorSet, HostLocomotorSetKind,
     };
     use crate::game_logic::{KindOf, Player, ThingTemplate};

@@ -396,7 +396,7 @@ impl GameLogic {
                 if let Some(rider) = self.objects.get(id) {
                     let damage = rider.max_health * damage_percentage;
                     let receiving_damage_id = rider.id;
-                    died = self.apply_residual_damage_owned_with_effects(
+                    died = self.apply_settled_damage_owned_with_effects(
                         receiving_damage_id,
                         damage,
                         Some(container_id),

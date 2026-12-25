@@ -1498,8 +1498,8 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_faction_skirmish_residual::{
-            find_player_template_by_side, find_player_template_residual,
+        use crate::game_logic::host_faction_skirmish::{
+            find_player_template_by_side, find_player_template_info,
         };
 
         let mut player_ids: Vec<u32> = self.players.keys().copied().collect();
@@ -1549,7 +1549,7 @@ impl GameLogic {
                     Team::Neutral => continue,
                 };
                 let residual = find_player_template_by_side(side)
-                    .or_else(|| find_player_template_residual("FactionAmerica"));
+                    .or_else(|| find_player_template_info("FactionAmerica"));
                 let Some(residual) = residual else {
                     log::warn!(
                         "Skirmish starting unit residual: no player template for side={} player={}",

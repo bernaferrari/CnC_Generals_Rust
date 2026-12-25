@@ -87,7 +87,7 @@ fn check_queued_teams_disbands_expired_incomplete_team() {
         "disband must transfer recruits to the default team"
     );
     assert!(
-        ai.leftover_team_instance_gone(inst_id),
+        ai.team_instance_gone(inst_id),
         "non-singleton leftover instance must be deleted on disband"
     );
 }

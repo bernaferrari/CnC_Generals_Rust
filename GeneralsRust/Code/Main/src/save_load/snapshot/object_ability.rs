@@ -1,7 +1,7 @@
 //! Object continuations for SpecialAbilityUpdate and HijackerUpdate.
 
 use super::object_lifecycle::ObjectLifecycleSnapshot;
-use crate::game_logic::host_hero_abilities::{LeftoverSaChannel, LeftoverSaKind, LeftoverSaPhase};
+use crate::game_logic::host_hero_abilities::{SpecialAbilityChannel, SpecialAbilityKind, SpecialAbilityPhase};
 use crate::game_logic::{GameLogic, Object, ObjectId, PendingSpecialAbility};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use generals_sim::hijacker::HijackerState;
@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) struct ObjectAbilitySnapshot {
     pub(crate) capture_flash_phase: f32,
     pub(crate) charge_plant_unpack: Option<f32>,
-    pub(crate) plant_channel: Option<LeftoverSaChannel>,
+    pub(crate) plant_channel: Option<SpecialAbilityChannel>,
     pub(crate) pending_plant: Option<PendingPlant>,
     pub(crate) using_ability: bool,
 }
@@ -37,10 +37,10 @@ impl PendingPlant {
     }
 }
 
-fn is_plant(kind: LeftoverSaKind) -> bool {
+fn is_plant(kind: SpecialAbilityKind) -> bool {
     matches!(
         kind,
-        LeftoverSaKind::PlantTimed | LeftoverSaKind::PlantRemote
+        SpecialAbilityKind::PlantTimed | SpecialAbilityKind::PlantRemote
     )
 }
 
@@ -48,7 +48,7 @@ impl ObjectAbilitySnapshot {
     pub(super) fn capture(world: &GameLogic, object: &Object) -> Option<Self> {
         let plant_channel = world
             .hero_abilities()
-            .leftover_channel(object.id)
+            .ability_channel(object.id)
             .copied()
             .filter(|channel| is_plant(channel.kind));
         let pending_plant = match world.pending_special_ability(object.id) {
@@ -62,7 +62,7 @@ impl ObjectAbilitySnapshot {
         };
         let charge_plant_unpack = object.charge_plant_unpack_remaining_seconds.or_else(|| {
             plant_channel
-                .filter(|channel| channel.phase == LeftoverSaPhase::Unpacking)
+                .filter(|channel| channel.phase == SpecialAbilityPhase::Unpacking)
                 .map(|channel| channel.remaining_seconds)
         });
         (object.capture_channel.is_some()
@@ -84,13 +84,13 @@ impl ObjectAbilitySnapshot {
             world.restore_pending_special_ability(id, plant.ability());
         }
         if let Some(channel) = self.plant_channel {
-            world.hero_abilities_mut().set_leftover_channel(id, channel);
+            world.hero_abilities_mut().set_ability_channel(id, channel);
         }
         if let Some(object) = world.host_object_mut(id) {
             object.capture_flash_phase = self.capture_flash_phase;
             object.charge_plant_unpack_remaining_seconds = self.charge_plant_unpack.or_else(|| {
                 self.plant_channel
-                    .filter(|channel| channel.phase == LeftoverSaPhase::Unpacking)
+                    .filter(|channel| channel.phase == SpecialAbilityPhase::Unpacking)
                     .map(|channel| channel.remaining_seconds)
             });
             object.set_status_using_ability(self.using_ability);
@@ -175,7 +175,7 @@ fn corrupted(message: &str) -> SaveLoadError {
 mod tests {
     use super::*;
     use crate::game_logic::host_hero_abilities::{
-        LeftoverSaChannel, LeftoverSaKind, LeftoverSaPhase,
+        SpecialAbilityChannel, SpecialAbilityKind, SpecialAbilityPhase,
     };
     use crate::game_logic::{
         AIState, CaptureChannelPhase, CaptureChannelState, Player, Team, ThingTemplate,
@@ -264,12 +264,12 @@ mod tests {
                 target_id: barracks_id,
             },
         );
-        source.hero_abilities_mut().set_leftover_channel(
+        source.hero_abilities_mut().set_ability_channel(
             burton_id,
-            LeftoverSaChannel::new(
-                LeftoverSaKind::PlantTimed,
+            SpecialAbilityChannel::new(
+                SpecialAbilityKind::PlantTimed,
                 barracks_id,
-                LeftoverSaPhase::Unpacking,
+                SpecialAbilityPhase::Unpacking,
                 2_200,
             ),
         );
@@ -313,11 +313,11 @@ mod tests {
         );
         let leftover = restored
             .hero_abilities()
-            .leftover_channel(burton_id)
+            .ability_channel(burton_id)
             .copied()
             .expect("leftover plant channel");
-        assert_eq!(leftover.kind, LeftoverSaKind::PlantTimed);
-        assert_eq!(leftover.phase, LeftoverSaPhase::Unpacking);
+        assert_eq!(leftover.kind, SpecialAbilityKind::PlantTimed);
+        assert_eq!(leftover.phase, SpecialAbilityPhase::Unpacking);
         assert!((leftover.remaining_seconds - 2.2).abs() < 1e-3);
         assert_eq!(leftover.target_id, barracks_id);
         assert_eq!(

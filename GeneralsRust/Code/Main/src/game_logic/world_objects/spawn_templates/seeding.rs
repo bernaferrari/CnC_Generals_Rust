@@ -539,7 +539,7 @@ impl GameLogic {
                     receiving,
                 );
                 Self::apply_authored_charge_plant_metadata(template, &definition);
-                Self::apply_authored_leftover_sa_trigger_sound(template, &definition);
+                Self::apply_authored_special_ability_trigger_sound(template, &definition);
 
                 Self::apply_authored_overcharge_metadata(template, &definition);
                 Self::apply_authored_power_plant_update_metadata(template, &definition);
@@ -641,22 +641,22 @@ impl GameLogic {
         Ok(inserted)
     }
 
-    pub(in super::super::super) fn register_leftover_object_create_overrides_overlay() {
+    pub(in super::super::super) fn register_object_create_overrides_overlay() {
         game_engine::common::thing::register_object_create_overrides_live_overlay(
-            overlay_leftover_object_create_overrides_to_live,
+            overlay_object_create_overrides_to_live,
         );
     }
 
     #[cfg(test)]
-    pub(in super::super::super) fn apply_all_leftover_object_create_overrides(&mut self) -> usize {
+    pub(in super::super::super) fn apply_all_object_create_overrides(&mut self) -> usize {
         if self.receiving_module_content.is_some() {
             self.refresh_receiving_client_templates();
             return 0;
         }
-        Self::register_leftover_object_create_overrides_overlay();
+        Self::register_object_create_overrides_overlay();
         let overrides = game_engine::common::thing::leftover_object_create_overrides();
         for entry in &overrides {
-            self.apply_leftover_object_create_override(
+            self.apply_object_create_override(
                 &entry.name,
                 &entry.reskin_from,
                 &entry.properties,
@@ -665,7 +665,7 @@ impl GameLogic {
         overrides.len()
     }
 
-    pub(in super::super::super) fn apply_pending_leftover_object_override(
+    pub(in super::super::super) fn apply_pending_object_override(
         &mut self,
         template_name: &str,
     ) {
@@ -676,7 +676,7 @@ impl GameLogic {
         if let Some(entry) =
             game_engine::common::thing::leftover_object_create_override(template_name)
         {
-            self.apply_leftover_object_create_override(
+            self.apply_object_create_override(
                 &entry.name,
                 &entry.reskin_from,
                 &entry.properties,
@@ -684,7 +684,7 @@ impl GameLogic {
         }
     }
 
-    pub(in super::super::super) fn apply_leftover_object_create_override(
+    pub(in super::super::super) fn apply_object_create_override(
         &mut self,
         name: &str,
         reskin_from: &str,
@@ -695,7 +695,7 @@ impl GameLogic {
         }
         // Common record_object_create_override already overlaid the live
         // catalog once (C++ parseObjectDefinition -> newOverride). Read it.
-        let definition = leftover_object_definition_for_live(name, reskin_from, properties);
+        let definition = object_definition_for_live(name, reskin_from, properties);
         let existing_key = if self.templates.contains_key(name) {
             Some(name.to_string())
         } else {
@@ -1004,7 +1004,7 @@ impl GameLogic {
         Self::apply_authored_special_power_module_metadata(template, definition, receiving);
         Self::apply_authored_hacker_disable_building_metadata(template, definition, receiving);
         Self::apply_authored_charge_plant_metadata(template, definition);
-        Self::apply_authored_leftover_sa_trigger_sound(template, definition);
+        Self::apply_authored_special_ability_trigger_sound(template, definition);
 
         Self::apply_authored_overcharge_metadata(template, definition);
         Self::apply_authored_power_plant_update_metadata(template, definition);

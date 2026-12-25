@@ -28,7 +28,7 @@ pub const GLA_AMBUSH1_UNIT_COUNT: u32 = 4;
 pub const AMBUSH_SPAWN_RADIUS: f32 = 40.0;
 
 /// Residual infantry template used when retail GLAInfantryRebel is unavailable.
-pub const AMBUSH_RESIDUAL_TEMPLATE: &str = "TestInfantry";
+pub const AMBUSH_TEMPLATE: &str = "TestInfantry";
 
 /// Preferred retail template name for GLA ambush residual.
 pub const GLA_REBEL_TEMPLATE: &str = "GLAInfantryRebel";
@@ -651,7 +651,7 @@ mod tests {
             Team::GLA,
             Vec3::new(100.0, 0.0, 50.0),
             0,
-            AMBUSH_RESIDUAL_TEMPLATE,
+            AMBUSH_TEMPLATE,
         );
         assert_eq!(
             reg.pending_of_kind(HostAmbushKind::GLARebelAmbush).len(),
@@ -715,7 +715,7 @@ mod tests {
             Team::GLA,
             Vec3::new(1.0, 0.0, 2.0),
             10,
-            AMBUSH_RESIDUAL_TEMPLATE,
+            AMBUSH_TEMPLATE,
         );
         let snap = reg.missions_snapshot();
         let next = reg.next_id();
@@ -780,7 +780,7 @@ mod tests {
     }
 
     #[test]
-    fn leftover_upgrade_ocl_picks_chem_demo_slth_templates() {
+    fn upgrade_ocl_picks_chem_demo_slth_templates() {
         let chem = resolve_ambush_ocl_payload(["Chem_SCIENCE_RebelAmbush3"]);
         assert_eq!(chem.ocl_name, "Chem_SUPERWEAPON_RebelAmbush3");
         assert_eq!(chem.unit_template, "Chem_GLAInfantryRebel");

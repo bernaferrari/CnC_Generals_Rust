@@ -166,7 +166,7 @@ fn camo_netting_upgrade_stealths_gla_structures() {
 }
 
 #[test]
-fn stealth_fighter_science_production_gate_residual() {
+fn stealth_fighter_science_production_gate() {
     use crate::game_logic::host_stealth_fighter::{
         SCIENCE_STEALTH_FIGHTER, STEALTH_FIGHTER_BUILD_COST,
     };
@@ -255,7 +255,7 @@ fn stealth_fighter_science_production_gate_residual() {
 }
 
 #[test]
-fn chem_demo_trap_gamma_and_demo_he_residual() {
+fn chem_demo_trap_gamma_and_demo_he() {
     use crate::game_logic::host_mines::DemoTrapProfile;
 
     let mut game_logic = GameLogic::new();
@@ -287,7 +287,7 @@ fn chem_demo_trap_gamma_and_demo_he_residual() {
         .frame
         .saturating_add(crate::game_logic::host_mines::DEMO_TRAP_DESTRUCTION_DELAY_FRAMES);
     game_logic.update_mines_and_demo_traps().unwrap();
-    assert_eq!(game_logic.mine_residual_proximity_detonations(), 1);
+    assert_eq!(game_logic.mine_proximity_detonations(), 1);
     let enemy_after = game_logic.host_object(enemy);
     let damaged = enemy_after
         .map(|e| e.health.current < hp_before || e.status.destroyed)
@@ -330,7 +330,7 @@ fn chem_demo_trap_gamma_and_demo_he_residual() {
         .saturating_add(crate::game_logic::host_mines::DEMO_TRAP_DESTRUCTION_DELAY_FRAMES);
     game_logic.update_mines_and_demo_traps().unwrap();
     assert!(
-        game_logic.mine_residual_proximity_detonations() >= 2,
+        game_logic.mine_proximity_detonations() >= 2,
         "Demo HE trap must proximity detonate"
     );
     let far_after = game_logic.host_object(far2);
@@ -347,7 +347,7 @@ fn chem_demo_trap_gamma_and_demo_he_residual() {
 }
 
 #[test]
-fn unit_training_science_veterancy_grant_residual() {
+fn unit_training_science_veterancy_grant() {
     use crate::game_logic::VeterancyLevel;
     use crate::game_logic::host_unit_training::{
         SCIENCE_BATTLEMASTER_TRAINING, SCIENCE_RED_GUARD_TRAINING,

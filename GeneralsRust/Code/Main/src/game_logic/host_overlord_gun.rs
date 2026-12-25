@@ -117,7 +117,7 @@ pub fn is_overlord_gun_chassis(template_name: &str) -> bool {
 ///
 /// Callers should skip when portable gattling exclusive residual is active.
 #[cfg(test)]
-pub fn should_apply_overlord_gun_residual(is_chassis: bool, has_gattling_addon: bool) -> bool {
+pub fn should_apply_overlord_gun(is_chassis: bool, has_gattling_addon: bool) -> bool {
     is_chassis && !has_gattling_addon
 }
 
@@ -285,9 +285,9 @@ mod tests {
         assert!((overlord_damage_at(12.0, false)).abs() < 0.01);
         assert!((overlord_damage_at(8.0, true) - 25.0).abs() < 0.01);
 
-        assert!(should_apply_overlord_gun_residual(true, false));
-        assert!(!should_apply_overlord_gun_residual(true, true));
-        assert!(!should_apply_overlord_gun_residual(false, false));
+        assert!(should_apply_overlord_gun(true, false));
+        assert!(!should_apply_overlord_gun(true, true));
+        assert!(!should_apply_overlord_gun(false, false));
     }
 
     #[test]

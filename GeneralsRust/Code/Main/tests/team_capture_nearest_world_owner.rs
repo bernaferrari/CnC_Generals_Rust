@@ -75,7 +75,7 @@ fn add_roster_member(world: &mut GameLogic) -> generals_main::game_logic::Object
         .create_object_for_player("CaptureRanger", 1, Vec3::new(10.0, 0.0, 50.0))
         .unwrap();
     world.host_object_mut(id).unwrap().team_instance_name = "CaptureRoster".into();
-    world.activate_leftover_team_for_host_object(id);
+    world.activate_team_for_host_object(id);
     id
 }
 
@@ -181,7 +181,7 @@ fn capture_uses_ai_member_center_and_rejects_allied_unmanned_units() {
             .create_object_for_player("CaptureStatic", 1, Vec3::new(300.0, 0.0, 50.0))
             .unwrap();
         world.host_object_mut(structure).unwrap().team_instance_name = "CaptureRoster".into();
-        world.activate_leftover_team_for_host_object(structure);
+        world.activate_team_for_host_object(structure);
         world.add_player(
             generals_main::game_logic::Player::new(3, Team::USA, "Ally", false)
                 .with_script_identity("Ally"),

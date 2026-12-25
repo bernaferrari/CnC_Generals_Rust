@@ -355,7 +355,7 @@ fn script_indestructible_panel_flag_sets_body() {
 }
 
 #[test]
-fn leftover_sa_player_targetable_sets_script_targetable() {
+fn special_ability_player_targetable_sets_script_targetable() {
     let mut obj = make_test_object();
     assert!(!obj.is_script_targetable());
     obj.apply_object_panel_flag("Player Targetable", true);

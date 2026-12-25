@@ -64,7 +64,7 @@ impl GameLogic {
     /// for every template. Empty leftover/live prereq lists are satisfied.
     pub fn team_satisfies_build_prerequisites(&self, team: Team, template_name: &str) -> bool {
         let player_id = self.get_player_by_team(team).map(|player| player.id);
-        self.leftover_prereqs_satisfied(template_name, player_id, Some(team), None)
+        self.prereqs_satisfied(template_name, player_id, Some(team), None)
     }
 
     #[cfg(gpui_menu_native)]
@@ -80,10 +80,10 @@ impl GameLogic {
         player_id: u32,
         template_name: &str,
     ) -> bool {
-        self.leftover_prereqs_satisfied(template_name, Some(player_id), None, None)
+        self.prereqs_satisfied(template_name, Some(player_id), None, None)
     }
 
-    pub(super) fn leftover_prereqs_satisfied(
+    pub(super) fn prereqs_satisfied(
         &self,
         template_name: &str,
         player_id: Option<u32>,
@@ -106,7 +106,7 @@ impl GameLogic {
                 .is_some_and(|player| template.prerequisites_with_counts(self, player, batch));
         }
         let prereqs =
-            leftover_or_live_production_prereqs(template_name, self.templates.get(template_name));
+            live_or_authored_production_prereqs(template_name, self.templates.get(template_name));
         for prereq in &prereqs {
             if !prereq.is_satisfied_with_counter(
                 |science| self.host_player_has_prereq_science(player_id, team, science),
@@ -172,7 +172,7 @@ impl GameLogic {
             if i >= counts.len() {
                 break;
             }
-            let required = leftover_template_name_for_handle(*handle)
+            let required = template_name_for_handle(*handle)
                 .or_else(|| {
                     units
                         .get(i)
@@ -570,7 +570,7 @@ impl GameLogic {
                             });
                             match names {
                                 Some(names) => names.get(&id).cloned(),
-                                None => leftover_template_name_for_handle(handle),
+                                None => template_name_for_handle(handle),
                             }
                         })
                         .or_else(|| (!rec.name.is_empty()).then(|| rec.name.clone()));
@@ -584,7 +584,7 @@ impl GameLogic {
     }
 }
 
-pub(super) fn leftover_kindof_bits(template_name: &str) -> u128 {
+pub(super) fn kindof_bits(template_name: &str) -> u128 {
     leftover_thing_template(template_name)
         .map(|tmpl| tmpl.get_kindof_bits())
         .unwrap_or(0)
@@ -608,7 +608,7 @@ fn leftover_thing_template(
     factory.find_effective_template(name)
 }
 
-fn leftover_or_live_production_prereqs(
+fn live_or_authored_production_prereqs(
     template_name: &str,
     live: Option<&ThingTemplate>,
 ) -> Vec<game_engine::common::rts::ProductionPrerequisite> {
@@ -625,7 +625,7 @@ fn leftover_or_live_production_prereqs(
     // table apply when neither the leftover factory nor the live template
     // authored Prerequisites (C++ Player::canBuild →
     // ProductionPrerequisite::isSatisfied).
-    if let Some(row) = crate::game_logic::host_production_buildable_command_residual::prereq_row_for_template_residual(template_name)
+    if let Some(row) = crate::game_logic::host_production_buildable_command_residual::prereq_row_for_template(template_name)
     {
         let mut prereq = game_engine::common::rts::ProductionPrerequisite::new();
         for (index, required) in row.prereq_objects.iter().enumerate() {
@@ -638,7 +638,7 @@ fn leftover_or_live_production_prereqs(
     Vec::new()
 }
 
-fn leftover_template_name_for_handle(
+fn template_name_for_handle(
     handle: game_engine::common::rts::ThingTemplateHandle,
 ) -> Option<String> {
     if !handle.is_valid() {

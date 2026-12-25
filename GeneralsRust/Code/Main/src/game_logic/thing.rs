@@ -35,7 +35,7 @@ mod build_prerequisites;
 pub(crate) use build_prerequisites::{PrerequisiteDefinitions, ProductionCounts};
 
 /// Leftover Common ThingTemplate::getThreatValue when the factory is live.
-fn leftover_template_threat_value(template_name: &str) -> Option<u16> {
+fn template_threat_value(template_name: &str) -> Option<u16> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
     let tmpl = factory.find_effective_template(template_name)?;
@@ -131,7 +131,7 @@ fn default_template_shroud_clearing_range() -> f32 {
 }
 
 fn default_template_skill_point_values() -> [i32; 4] {
-    [crate::game_logic::host_rank_ui_residual::USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL; 4]
+    [crate::game_logic::host_rank_ui::USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL; 4]
 }
 
 fn default_template_shroud_reveal_to_all_range() -> f32 {

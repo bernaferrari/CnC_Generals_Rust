@@ -192,7 +192,7 @@ impl GameLogic {
                     };
                     if facts.claim_valid {
                         let gap =
-                            crate::game_logic::host_hero_abilities::leftover_bounding_sphere_2d(
+                            crate::game_logic::host_hero_abilities::distance_bounding_sphere_2d(
                                 position, radius, goal, 0.0,
                             );
                         facts.distance_squared = gap * gap;
@@ -380,8 +380,8 @@ impl GameLogic {
                     }
                     if healed {
                         // Same heal-tick telemetry the command boundary pairs
-                        // with record_structure_repair_residual_command.
-                        self.record_structure_repair_residual_heal();
+                        // with record_structure_repair_command.
+                        self.record_structure_repair_heal();
                     }
                     if !healed {
                         self.dozer_internal_task_complete(id, true);

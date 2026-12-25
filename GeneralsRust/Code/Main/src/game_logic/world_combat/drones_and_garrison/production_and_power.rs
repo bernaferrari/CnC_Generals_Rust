@@ -104,7 +104,7 @@ impl GameLogic {
     }
 
     pub(in crate::game_logic) fn init_supply_warehouse_create(&mut self, object_id: ObjectId) {
-        use crate::game_logic::host_structure_economy_residual::starting_supplies_for_template;
+        use crate::game_logic::host_structure_economy::starting_supplies_for_template;
         let Some(obj) = self.objects.get_mut(&object_id) else {
             return;
         };
@@ -255,7 +255,7 @@ impl GameLogic {
         template_name: &str,
         base_supplies: u32,
     ) -> u32 {
-        use crate::game_logic::host_upgrade_module_residuals::kindof_cost_tokens;
+        use crate::game_logic::host_upgrade_module::kindof_cost_tokens;
         use generals_sim::production::build_cost::apply_build_cost_modifiers;
         let Some(player) = self.players.get(&player_id) else {
             return base_supplies;

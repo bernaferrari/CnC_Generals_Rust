@@ -826,7 +826,7 @@ impl GameLogic {
         } else if container_is_heal_contain {
             // C++ HealContain is not a garrison / transport load.
         } else if container_is_structure {
-            self.record_garrison_residual_enter();
+            self.record_garrison_enter();
             self.apply_garrison_contain_on_enter_with_effects(container_id, object_id, effects)?;
             if let Some(pid) = occupant_owner {
                 if let Some(player) = self.players.get_mut(&pid) {
@@ -836,25 +836,25 @@ impl GameLogic {
             self.admit_local_drawable_deselected(object_id);
         } else if container_is_overlord_bunker {
             // China Overlord BattleBunker load (redirected bunker slots).
-            self.record_overlord_bunker_residual_enter();
+            self.record_overlord_bunker_enter();
         } else if container_is_battle_bus {
             // GLA Battle Bus load (Slots=8 infantry transport).
-            self.record_battle_bus_residual_load();
+            self.record_battle_bus_load();
         } else if container_is_technical {
         } else if container_is_combat_cycle {
             self.refresh_combat_cycle_rider_weapon(container_id);
         } else if container_is_combat_chinook {
             // AirF Combat Chinook load (Slots=8 + passenger fire).
-            self.record_combat_chinook_residual_load();
+            self.record_combat_chinook_load();
         } else if container_is_listening_outpost {
             // China Listening Outpost load (Slots=2 + passenger fire).
-            self.record_listening_outpost_residual_load();
+            self.record_listening_outpost_load();
         } else if container_is_troop_crawler {
             // China Troop Crawler load (Slots=8; exit-to-fight).
-            self.record_troop_crawler_residual_load();
+            self.record_troop_crawler_load();
         } else {
             // Vehicle transport load (Humvee / generic transport).
-            self.record_transport_residual_load();
+            self.record_transport_load();
         }
         // Unauthored hulls still use their original refresh route.
         if !transport_callback && !container_is_structure {

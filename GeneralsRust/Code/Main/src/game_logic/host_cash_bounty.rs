@@ -214,7 +214,7 @@ mod tests {
     }
 
     #[test]
-    fn floating_text_residual_yellow_z10() {
+    fn floating_text_yellow_z10() {
         assert_eq!(CASH_BOUNTY_FLOATING_TEXT_ADD_CASH_KEY, "GUI:AddCash");
         assert!((CASH_BOUNTY_FLOATING_TEXT_Z_OFFSET - 10.0).abs() < 0.01);
         assert_eq!(CASH_BOUNTY_FLOATING_TEXT_COLOR_RGBA, (255, 255, 0, 255));

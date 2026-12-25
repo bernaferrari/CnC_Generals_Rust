@@ -56,7 +56,7 @@ pub struct MainServices {
     pub debug_camera_move_logs: AtomicUsize,
     pub debug_camera_move_to_logs: AtomicUsize,
     #[cfg(test)]
-    pub host_state_residual_test_env_lock: Arc<parking_lot::Mutex<()>>,
+    pub host_state_test_env_lock: Arc<parking_lot::Mutex<()>>,
     #[cfg(test)]
     pub hud_feedback_chain_lock: Arc<parking_lot::Mutex<()>>,
 }
@@ -98,7 +98,7 @@ impl MainServices {
             debug_camera_move_logs: AtomicUsize::new(0),
             debug_camera_move_to_logs: AtomicUsize::new(0),
             #[cfg(test)]
-            host_state_residual_test_env_lock: Arc::new(parking_lot::Mutex::new(())),
+            host_state_test_env_lock: Arc::new(parking_lot::Mutex::new(())),
             #[cfg(test)]
             hud_feedback_chain_lock: Arc::new(parking_lot::Mutex::new(())),
         }

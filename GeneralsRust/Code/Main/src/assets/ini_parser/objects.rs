@@ -800,7 +800,7 @@ impl ObjectDefinition {
             let flat = fields.flattened_properties();
             if flat
                 .iter()
-                .any(|(key, _)| leftover_prereq_field(key).is_some())
+                .any(|(key, _)| prereq_field(key).is_some())
             {
                 self.prerequisite_lines.clear();
             }
@@ -961,7 +961,7 @@ impl ObjectDefinition {
         if base.ends_with(".__body") || base.ends_with(".<raw>") {
             return;
         }
-        if let Some(field) = leftover_prereq_field(base) {
+        if let Some(field) = prereq_field(base) {
             if field.eq_ignore_ascii_case("Object") || field.eq_ignore_ascii_case("Science") {
                 self.prerequisite_lines
                     .push((field.to_string(), trimmed.to_string()));
@@ -969,7 +969,7 @@ impl ObjectDefinition {
             return;
         }
 
-        if let Some((index, field)) = leftover_weapon_set_key(base) {
+        if let Some((index, field)) = weapon_set_key(base) {
             while self.weapon_sets.len() <= index {
                 self.weapon_sets.push(WeaponSetDefinition::default());
             }
@@ -991,13 +991,13 @@ impl ObjectDefinition {
             return;
         }
 
-        if leftover_field_is(base, "DisplayName") {
+        if module_field_is(base, "DisplayName") {
             self.display_name = object_display_label(trimmed);
             self.attributes
                 .insert("DisplayName".to_string(), trimmed.to_string());
             return;
         }
-        if leftover_field_is(base, "Scale") {
+        if module_field_is(base, "Scale") {
             if let Ok(scale) = trimmed.parse::<f32>() {
                 if scale.is_finite() {
                     self.scale = scale;
@@ -1008,7 +1008,7 @@ impl ObjectDefinition {
                 .insert("Scale".to_string(), trimmed.to_string());
             return;
         }
-        if leftover_field_ends_with(base, "MaxHealth") && !leftover_is_behavior_field(base) {
+        if module_field_ends_with(base, "MaxHealth") && !is_behavior_field(base) {
             if let Ok(hit_points) = game_engine::common::ini::INI::parse_real(trimmed) {
                 if hit_points.is_finite() {
                     self.hit_points = Some(hit_points);
@@ -1018,7 +1018,7 @@ impl ObjectDefinition {
                 .insert("MaxHealth".to_string(), trimmed.to_string());
             return;
         }
-        if leftover_field_is(base, "Locomotor") {
+        if module_field_is(base, "Locomotor") {
             self.locomotor_sets
                 .push(LocomotorSetDefinition::from_leftover_row(trimmed));
             self.attributes
@@ -1026,9 +1026,9 @@ impl ObjectDefinition {
             return;
         }
 
-        if leftover_is_behavior_header(base) {
+        if is_behavior_header(base) {
             if let Some(module) = BehaviorModuleDefinition::parse(trimmed) {
-                if leftover_field_starts_with(base, "ReplaceModule") {
+                if module_field_starts_with(base, "ReplaceModule") {
                     if let Some(tag) = module.module_tag.clone() {
                         self.behavior_modules.retain(|existing| {
                             existing.module_tag.as_deref() != Some(tag.as_str())
@@ -1043,13 +1043,13 @@ impl ObjectDefinition {
             }
             return;
         }
-        if leftover_is_behavior_field(base) {
+        if is_behavior_field(base) {
             if let Some(module) = self.behavior_modules.last_mut() {
-                if let Some(field) = leftover_module_field_name(base) {
+                if let Some(field) = module_field_name(base) {
                     module.insert_attribute(field.to_string(), trimmed.to_string());
                 }
             }
-            if leftover_field_ends_with(base, "MaxHealth") {
+            if module_field_ends_with(base, "MaxHealth") {
                 if let Ok(hit_points) = game_engine::common::ini::INI::parse_real(trimmed) {
                     if hit_points.is_finite() {
                         self.hit_points = Some(hit_points);
@@ -1058,7 +1058,7 @@ impl ObjectDefinition {
             }
             return;
         }
-        if leftover_field_is(base, "ReplaceModule") || leftover_field_is(base, "RemoveModule") {
+        if module_field_is(base, "ReplaceModule") || module_field_is(base, "RemoveModule") {
             let tag = trimmed;
             if !tag.is_empty() {
                 self.behavior_modules
@@ -1069,14 +1069,14 @@ impl ObjectDefinition {
             return;
         }
 
-        if leftover_field_is(base, "Model") || leftover_field_ends_with(base, "Model") {
+        if module_field_is(base, "Model") || module_field_ends_with(base, "Model") {
             if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("none") {
                 self.model_name = Some(trimmed.to_string());
             }
         }
 
         self.attributes
-            .insert(leftover_attribute_key(base), trimmed.to_string());
+            .insert(attribute_key(base), trimmed.to_string());
     }
 }
 
@@ -1085,55 +1085,55 @@ fn leftover_optional_name(value: &str) -> Option<String> {
     (!name.is_empty() && !name.eq_ignore_ascii_case("none")).then(|| name.to_string())
 }
 
-fn leftover_weapon_set_key(key: &str) -> Option<(usize, &str)> {
+fn weapon_set_key(key: &str) -> Option<(usize, &str)> {
     let rest = key.strip_prefix("WeaponSet")?;
     let (index, field) = rest.split_once('.')?;
     Some((index.parse().ok()?, field))
 }
 
-fn leftover_field_is(key: &str, name: &str) -> bool {
+fn module_field_is(key: &str, name: &str) -> bool {
     key.eq_ignore_ascii_case(name)
 }
 
-fn leftover_field_starts_with(key: &str, prefix: &str) -> bool {
+fn module_field_starts_with(key: &str, prefix: &str) -> bool {
     key.len() >= prefix.len() && key[..prefix.len()].eq_ignore_ascii_case(prefix)
 }
 
-fn leftover_field_ends_with(key: &str, suffix: &str) -> bool {
+fn module_field_ends_with(key: &str, suffix: &str) -> bool {
     let last = key.rsplit(['.', '#']).next().unwrap_or(key);
     last.eq_ignore_ascii_case(suffix)
 }
 
-fn leftover_is_behavior_header(key: &str) -> bool {
+fn is_behavior_header(key: &str) -> bool {
     let lower = key.to_ascii_lowercase();
     matches!(
         lower.as_str(),
         "behavior" | "body" | "addmodule" | "replacemodule.behavior" | "addmodule.behavior"
-    ) || (leftover_field_ends_with(key, "Behavior")
-        && leftover_field_starts_with(key, "ReplaceModule"))
-        || (leftover_field_ends_with(key, "Behavior")
-            && leftover_field_starts_with(key, "AddModule"))
-        || (leftover_field_ends_with(key, "Body")
-            && leftover_field_starts_with(key, "ReplaceModule"))
+    ) || (module_field_ends_with(key, "Behavior")
+        && module_field_starts_with(key, "ReplaceModule"))
+        || (module_field_ends_with(key, "Behavior")
+            && module_field_starts_with(key, "AddModule"))
+        || (module_field_ends_with(key, "Body")
+            && module_field_starts_with(key, "ReplaceModule"))
 }
 
-fn leftover_is_behavior_field(key: &str) -> bool {
+fn is_behavior_field(key: &str) -> bool {
     key.contains('.')
-        && (leftover_field_starts_with(key, "Behavior")
-            || leftover_field_starts_with(key, "Body")
-            || leftover_field_starts_with(key, "ReplaceModule")
-            || leftover_field_starts_with(key, "AddModule"))
+        && (module_field_starts_with(key, "Behavior")
+            || module_field_starts_with(key, "Body")
+            || module_field_starts_with(key, "ReplaceModule")
+            || module_field_starts_with(key, "AddModule"))
 }
 
-fn leftover_module_field_name(key: &str) -> Option<&str> {
+fn module_field_name(key: &str) -> Option<&str> {
     key.rsplit(['.', '#']).next()
 }
 
-fn leftover_attribute_key(key: &str) -> String {
+fn attribute_key(key: &str) -> String {
     key.rsplit(['.', '#']).next().unwrap_or(key).to_string()
 }
 
-fn leftover_prereq_field(key: &str) -> Option<&str> {
+fn prereq_field(key: &str) -> Option<&str> {
     let base = key.split('#').next().unwrap_or(key);
     let (prefix, field) = base.split_once('.')?;
     prefix

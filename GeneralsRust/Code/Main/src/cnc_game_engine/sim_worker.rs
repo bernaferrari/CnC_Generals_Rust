@@ -1296,8 +1296,8 @@ impl super::CnCGameEngine {
         self.last_tick_meta = Some(meta);
         self.render_pipeline
             .set_presentation_frame(self.last_presentation_frame.clone());
-        self.host_refresh_match_sim_residuals_from_logic();
-        self.apply_ingame_script_fps_limit_residual();
+        self.host_refresh_match_sim_from_logic();
+        self.apply_ingame_script_fps_limit();
         Ok(true)
     }
 

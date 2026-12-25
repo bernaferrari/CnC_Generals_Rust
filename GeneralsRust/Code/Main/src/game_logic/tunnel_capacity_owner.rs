@@ -3,11 +3,11 @@ use game_engine::common::ini::ini_game_data::TunnelCapacityRules;
 
 impl super::GameLogic {
     pub(crate) fn effective_tunnel_capacity(&self) -> usize {
-        usize::try_from(self.cave_system_residual().capacity()).unwrap_or(0)
+        usize::try_from(self.cave_networks().capacity()).unwrap_or(0)
     }
 
     fn install_tunnel_capacity(&mut self, capacity: i32) {
-        self.cave_system_residual_mut().set_capacity(capacity);
+        self.cave_networks_mut().set_capacity(capacity);
         self.tunnel_network.set_capacity(capacity);
     }
 

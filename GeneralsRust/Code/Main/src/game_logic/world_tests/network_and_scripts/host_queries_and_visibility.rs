@@ -239,7 +239,7 @@ fn live_executor_named_team_conditions_use_host_snapshot() {
 }
 
 #[test]
-fn unit_health_injects_leftover_initial_health_not_current_max() {
+fn unit_health_injects_initial_health_not_current_max() {
     // hq-um3v2: C++ evaluateUnitHealth divides by BodyModule::getInitialHealth,
     // not current max. Live inject used to send max, so INI InitialHealth 80 /
     // MaxHealth 100 at authored start fired at ~80% instead of 100%.
@@ -661,7 +661,7 @@ fn live_host_team_hooks_add_member_and_notify_death_once() {
         );
     }
 
-    logic.activate_leftover_team_for_host_object(id);
+    logic.activate_team_for_host_object(id);
     logic.inject_host_script_query_snapshot();
     {
         let mut factory = logic.team_factory.lock().expect("world team factory");
@@ -2338,7 +2338,7 @@ fn capture_trigger_awards_ranger_award_xp_for_triggering() {
         .expect("captor after trigger");
     assert_eq!(
         captor.experience.current,
-        crate::game_logic::host_structure_economy_residual::CAPTURE_AWARD_XP as f32,
+        crate::game_logic::host_structure_economy::CAPTURE_AWARD_XP as f32,
         "Ranger capture must grant AwardXPForTriggering=15"
     );
     assert_eq!(

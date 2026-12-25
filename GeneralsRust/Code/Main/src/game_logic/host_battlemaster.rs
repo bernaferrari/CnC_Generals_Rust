@@ -179,7 +179,7 @@ pub fn has_fanaticism_upgrade(applied_upgrades: &std::collections::HashSet<Strin
 }
 
 /// C++ `evaluateMoraleBonus` nesting: FANATICISM only while NATIONALISM is set.
-pub fn leftover_horde_fanaticism_bonus(
+pub fn horde_fanaticism_bonus(
     has_nationalism: bool,
     has_fanaticism_upgrade: bool,
 ) -> bool {
@@ -295,14 +295,14 @@ pub fn distance_2d(ax: f32, az: f32, bx: f32, bz: f32) -> f32 {
 /// C++ `HordeUpdate` membership: Count-1 neighbors → true member; else honorary
 /// if 2D-center distance to a true member ≤ `RubOffRadius`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LeftoverHordeMembership {
+pub struct HordeMembership {
     pub in_horde: bool,
     pub true_member: bool,
 }
 
 /// C++ `iterateObjectsInRange(..., FROM_BOUNDINGSPHERE_3D)` input.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LeftoverHordeScanUnit {
+pub struct HordeScanUnit {
     pub x: f32,
     pub y: f32,
     pub z: f32,
@@ -310,7 +310,7 @@ pub struct LeftoverHordeScanUnit {
     pub alive: bool,
 }
 
-impl LeftoverHordeScanUnit {
+impl HordeScanUnit {
     pub fn xz(x: f32, z: f32, alive: bool) -> Self {
         Self {
             x,
@@ -323,9 +323,9 @@ impl LeftoverHordeScanUnit {
 }
 
 /// C++ `FROM_BOUNDINGSPHERE_3D`: 3D center-to-center minus both sphere radii.
-pub fn leftover_from_bounding_sphere_3d(
-    a: &LeftoverHordeScanUnit,
-    b: &LeftoverHordeScanUnit,
+pub fn distance_from_bounding_sphere_3d(
+    a: &HordeScanUnit,
+    b: &HordeScanUnit,
 ) -> f32 {
     let dx = a.x - b.x;
     let dy = a.y - b.y;
@@ -335,7 +335,7 @@ pub fn leftover_from_bounding_sphere_3d(
     (center - combined).max(0.0)
 }
 
-pub fn leftover_horde_major_radius(
+pub fn horde_major_radius(
     authored: bool,
     major_radius: f32,
     selection_radius: f32,
@@ -347,7 +347,7 @@ pub fn leftover_horde_major_radius(
     }
 }
 
-pub fn leftover_horde_bounding_sphere_radius(
+pub fn horde_bounding_sphere_radius(
     authored: bool,
     bounding_sphere: f32,
     selection_radius: f32,
@@ -360,14 +360,14 @@ pub fn leftover_horde_bounding_sphere_radius(
 }
 
 #[cfg(test)]
-pub fn evaluate_leftover_horde_membership(
+pub fn evaluate_horde_membership(
     nearby_within_radius: u32,
     min_count: u32,
     nearest_true_member_dist: Option<f32>,
     rub_off_radius: f32,
-) -> LeftoverHordeMembership {
+) -> HordeMembership {
     if nearby_within_radius + 1 >= min_count {
-        LeftoverHordeMembership {
+        HordeMembership {
             in_horde: true,
             true_member: true,
         }
@@ -375,12 +375,12 @@ pub fn evaluate_leftover_horde_membership(
         .map(|d| d >= 0.0 && d <= rub_off_radius)
         .unwrap_or(false)
     {
-        LeftoverHordeMembership {
+        HordeMembership {
             in_horde: true,
             true_member: false,
         }
     } else {
-        LeftoverHordeMembership {
+        HordeMembership {
             in_horde: false,
             true_member: false,
         }
@@ -390,22 +390,22 @@ pub fn evaluate_leftover_horde_membership(
 /// Two-pass leftover blob: true members first, then RubOff honorary.
 /// XZ-only wrapper (sphere 0) for tests; live host uses `_scan`.
 #[cfg(test)]
-pub fn evaluate_leftover_horde_blob<F>(
+pub fn evaluate_horde_blob<F>(
     units: &[(f32, f32, bool)],
     min_count: u32,
     _radius: f32,
     rub_off_radius: f32,
     counts_toward: F,
-) -> Vec<LeftoverHordeMembership>
+) -> Vec<HordeMembership>
 where
     F: FnMut(usize, usize, f32) -> bool,
 {
-    let scan: Vec<LeftoverHordeScanUnit> = units
+    let scan: Vec<HordeScanUnit> = units
         .iter()
-        .map(|(x, z, alive)| LeftoverHordeScanUnit::xz(*x, *z, *alive))
+        .map(|(x, z, alive)| HordeScanUnit::xz(*x, *z, *alive))
         .collect();
     let count = i32::try_from(min_count).unwrap_or(i32::MAX);
-    evaluate_leftover_horde_blob_scan(&scan, |_| (count, rub_off_radius), counts_toward)
+    evaluate_horde_blob_scan(&scan, |_| (count, rub_off_radius), counts_toward)
 }
 
 /// C++ `HordeUpdate::update` (HordeUpdate.cpp:253-286): Count uses
@@ -414,11 +414,11 @@ where
 /// (`Count`, `RubOffRadius`); `counts_toward(i, j, dist)` is unit `i`'s
 /// `PartitionFilterHordeMember` plus its `Radius` range test.
 #[cfg(test)]
-pub fn evaluate_leftover_horde_blob_scan<P, F>(
-    units: &[LeftoverHordeScanUnit],
+pub fn evaluate_horde_blob_scan<P, F>(
+    units: &[HordeScanUnit],
     params: P,
     mut counts_toward: F,
-) -> Vec<LeftoverHordeMembership>
+) -> Vec<HordeMembership>
 where
     P: Fn(usize) -> (i32, f32),
     F: FnMut(usize, usize, f32) -> bool,
@@ -426,7 +426,7 @@ where
     let n = units.len();
     let mut true_member = vec![false; n];
     let mut out = vec![
-        LeftoverHordeMembership {
+        HordeMembership {
             in_horde: false,
             true_member: false,
         };
@@ -441,7 +441,7 @@ where
             if i == j {
                 continue;
             }
-            let dist = leftover_from_bounding_sphere_3d(&units[i], &units[j]);
+            let dist = distance_from_bounding_sphere_3d(&units[i], &units[j]);
             if counts_toward(i, j, dist) {
                 nearby += 1;
             }
@@ -449,7 +449,7 @@ where
         // `iter->getCount() >= md->m_minCount - 1`
         if nearby >= i64::from(params(i).0) - 1 {
             true_member[i] = true;
-            out[i] = LeftoverHordeMembership {
+            out[i] = HordeMembership {
                 in_horde: true,
                 true_member: true,
             };
@@ -464,13 +464,13 @@ where
             if i == j || !true_member[j] {
                 continue;
             }
-            let scan_dist = leftover_from_bounding_sphere_3d(&units[i], &units[j]);
+            let scan_dist = distance_from_bounding_sphere_3d(&units[i], &units[j]);
             if !counts_toward(i, j, scan_dist) {
                 continue;
             }
             let dist_2d = distance_2d(units[i].x, units[i].z, units[j].x, units[j].z);
             if dist_2d <= rub_off_radius {
-                out[i] = LeftoverHordeMembership {
+                out[i] = HordeMembership {
                     in_horde: true,
                     true_member: false,
                 };
@@ -482,7 +482,7 @@ where
 }
 
 /// C++ HordeUpdate infantry/vehicle terrain-decal matrix.
-pub fn leftover_horde_decal_type(
+pub fn horde_decal_type(
     is_infantry: bool,
     has_nationalism: bool,
     has_fanaticism: bool,
@@ -500,12 +500,12 @@ pub fn leftover_horde_decal_type(
     }
 }
 
-pub fn leftover_vehicle_horde_decal_size(major_radius: f32) -> f32 {
+pub fn vehicle_horde_decal_size(major_radius: f32) -> f32 {
     VEHICLE_HORDE_DECAL_SIZE_MULT * major_radius.max(0.0)
 }
 
 /// C++ `W3DModelDraw::setTerrainDecal` infantry size from ShadowSize (never invent 40wu).
-pub fn leftover_infantry_horde_decal_size(shadow_size_x: f32, shadow_size_y: f32) -> f32 {
+pub fn infantry_horde_decal_size(shadow_size_x: f32, shadow_size_y: f32) -> f32 {
     if shadow_size_x > 0.0 {
         shadow_size_x
     } else {
@@ -515,13 +515,13 @@ pub fn leftover_infantry_horde_decal_size(shadow_size_x: f32, shadow_size_y: f32
 
 /// C++ `W3DProjectedShadowManager::addDecal`: when ShadowSize is 0, size is
 /// object-space bbox `Extent * 2`. Infantry EXHorde uses this fallback.
-pub fn leftover_infantry_horde_decal_size_or_bbox(
+pub fn infantry_horde_decal_size_or_bbox(
     shadow_size_x: f32,
     shadow_size_y: f32,
     bbox_extent_x: f32,
     bbox_extent_y: f32,
 ) -> f32 {
-    let size = leftover_infantry_horde_decal_size(shadow_size_x, shadow_size_y);
+    let size = infantry_horde_decal_size(shadow_size_x, shadow_size_y);
     if size > 0.0 {
         return size;
     }
@@ -539,7 +539,7 @@ pub fn leftover_infantry_horde_decal_size_or_bbox(
 }
 
 /// C++ `HordeUpdate.cpp:253` vehicle membership gate.
-pub fn leftover_vehicle_horde_membership_due(
+pub fn vehicle_horde_membership_due(
     current_frame: u32,
     last_horde_refresh_frame: u32,
     update_rate: u32,
@@ -552,7 +552,7 @@ pub fn leftover_vehicle_horde_membership_due(
 /// every frame once awake but rescan only when `frame > last + UpdateRate`.
 ///
 /// Returns `(module_awake, scan_due, initialized, last_refresh, next_wake)`.
-pub fn leftover_horde_take_wake(
+pub fn horde_take_wake(
     initialized: bool,
     is_infantry: bool,
     current_frame: u32,
@@ -573,7 +573,7 @@ pub fn leftover_horde_take_wake(
                 current_frame.saturating_add(update_rate.max(1)),
             );
         }
-        let scan = leftover_vehicle_horde_membership_due(current_frame, last_refresh, update_rate);
+        let scan = vehicle_horde_membership_due(current_frame, last_refresh, update_rate);
         return (
             true,
             scan,
@@ -595,7 +595,7 @@ pub fn leftover_horde_take_wake(
             (false, false, true, last_refresh, next_wake)
         }
     } else {
-        let scan = leftover_vehicle_horde_membership_due(current_frame, last_refresh, update_rate);
+        let scan = vehicle_horde_membership_due(current_frame, last_refresh, update_rate);
         (
             true,
             scan,
@@ -607,7 +607,7 @@ pub fn leftover_horde_take_wake(
 }
 
 /// Resolve Object INI ShadowSize without inventing a 40wu fallback.
-pub fn leftover_template_shadow_size(
+pub fn template_shadow_size(
     template_name: &str,
     authored_x: f32,
     authored_y: f32,
@@ -667,7 +667,7 @@ fn leftover_parse_real_residual(v: &str) -> Option<f32> {
 /// object-space bounding box `Extent * 2`; the template GeometryInfo
 /// major/minor radii are those half-extents. Minor falls back to major
 /// (C++ `GeometryInfo` ctor). Zero/negative radii yield no extent.
-pub fn leftover_template_shadow_geometry_extent_from_radii(major: f32, minor: f32) -> (f32, f32) {
+pub fn template_shadow_geometry_extent_from_radii(major: f32, minor: f32) -> (f32, f32) {
     let major = major.max(0.0);
     if major <= 0.0 {
         return (0.0, 0.0);
@@ -678,14 +678,14 @@ pub fn leftover_template_shadow_geometry_extent_from_radii(major: f32, minor: f3
 
 /// Resolve the bounding-geometry decal extent for `template_name` (factory
 /// template first, then the lossy INI attribute map). `(0, 0)` when nothing is
-/// authored; `leftover_template_blob_shadow_size` owns the never-zero floor.
-pub fn leftover_template_shadow_geometry_extent(template_name: &str) -> (f32, f32) {
+/// authored; `template_blob_shadow_size` owns the never-zero floor.
+pub fn template_shadow_geometry_extent(template_name: &str) -> (f32, f32) {
     if let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory() {
         if let Some(factory) = guard.as_ref() {
             if let Some(tmpl) = factory.find_effective_template(template_name) {
                 let geom = tmpl.get_template_geometry_info();
                 let extent =
-                    leftover_template_shadow_geometry_extent_from_radii(geom.width, geom.depth);
+                    template_shadow_geometry_extent_from_radii(geom.width, geom.depth);
                 if extent.0 > 0.0 || extent.1 > 0.0 {
                     return extent;
                 }
@@ -705,7 +705,7 @@ pub fn leftover_template_shadow_geometry_extent(template_name: &str) -> (f32, f3
                         })
                         .unwrap_or(0.0)
                 };
-                let extent = leftover_template_shadow_geometry_extent_from_radii(
+                let extent = template_shadow_geometry_extent_from_radii(
                     parse("GeometryMajorRadius"),
                     parse("GeometryMinorRadius"),
                 );
@@ -745,15 +745,15 @@ pub fn leftover_template_blob_shadow_size_for(
 
 /// Resolve the retail blob-disc extent from live template sources. Used by the
 /// presentation blob-decal collector; never returns (0, 0).
-pub fn leftover_template_blob_shadow_size(template_name: &str) -> (f32, f32) {
-    let bits = leftover_template_shadow_type(template_name, 0);
-    let decal_size = leftover_template_shadow_size(template_name, 0.0, 0.0);
-    let geometry_extent = leftover_template_shadow_geometry_extent(template_name);
+pub fn template_blob_shadow_size(template_name: &str) -> (f32, f32) {
+    let bits = template_shadow_type(template_name, 0);
+    let decal_size = template_shadow_size(template_name, 0.0, 0.0);
+    let geometry_extent = template_shadow_geometry_extent(template_name);
     leftover_template_blob_shadow_size_for(bits, decal_size, geometry_extent)
 }
 
 /// Resolve Object INI `Shadow` bits. Authored live bits win; else leftover factory / INI.
-pub fn leftover_template_shadow_type(template_name: &str, authored: u32) -> u32 {
+pub fn template_shadow_type(template_name: &str, authored: u32) -> u32 {
     if authored != 0 {
         return authored;
     }
@@ -786,7 +786,7 @@ pub fn leftover_template_shadow_type(template_name: &str, authored: u32) -> u32 
 }
 
 /// Resolve Object INI ShadowOffset without inventing a shift.
-pub fn leftover_template_shadow_offset(
+pub fn template_shadow_offset(
     template_name: &str,
     authored_x: f32,
     authored_y: f32,
@@ -826,7 +826,7 @@ pub fn leftover_template_shadow_offset(
 }
 
 /// C++ join/leave fade. `None` when membership did not change.
-pub fn leftover_horde_decal_fade(was_in_horde: bool, now_in_horde: bool) -> Option<(f32, f32)> {
+pub fn horde_decal_fade(was_in_horde: bool, now_in_horde: bool) -> Option<(f32, f32)> {
     if !was_in_horde && now_in_horde {
         Some((1.0, HORDE_DECAL_FADE_IN_RATE))
     } else if was_in_horde && !now_in_horde {
@@ -839,19 +839,19 @@ pub fn leftover_horde_decal_fade(was_in_horde: bool, now_in_horde: bool) -> Opti
 /// C++ INI `FlagSubObjectNames` leftover meshes (HordeFlag.W3D / FLAG).
 pub const HORDE_FLAG_SUB_OBJECT_NAMES: &[&str] = &["FLAG", "HordeFlag", "HordeFlag2"];
 
-pub fn hide_leftover_horde_flag_subobjects(
+pub fn hide_horde_flag_subobjects(
     vis: &mut crate::game_logic::host_sub_objects_upgrade::HostSubObjectVisibility,
 ) {
     vis.apply_show_hide(&[], HORDE_FLAG_SUB_OBJECT_NAMES);
 }
 
 /// Initial drawable flag hiding for an Object authoring a HordeUpdate module.
-pub fn leftover_horde_flag_visibility(
+pub fn horde_flag_visibility(
     authors_horde_update: bool,
 ) -> crate::game_logic::host_sub_objects_upgrade::HostSubObjectVisibility {
     let mut vis = crate::game_logic::host_sub_objects_upgrade::HostSubObjectVisibility::default();
     if authors_horde_update {
-        hide_leftover_horde_flag_subobjects(&mut vis);
+        hide_horde_flag_subobjects(&mut vis);
     }
     vis
 }
@@ -967,32 +967,32 @@ mod tests {
     #[test]
     fn horde_decal_matrix() {
         assert_eq!(
-            leftover_horde_decal_type(true, false, false),
+            horde_decal_type(true, false, false),
             TERRAIN_DECAL_HORDE
         );
         assert_eq!(
-            leftover_horde_decal_type(false, false, false),
+            horde_decal_type(false, false, false),
             TERRAIN_DECAL_HORDE_VEHICLE
         );
         assert_eq!(
-            leftover_horde_decal_type(false, true, false),
+            horde_decal_type(false, true, false),
             TERRAIN_DECAL_HORDE_WITH_NATIONALISM
         );
         assert_eq!(
-            leftover_horde_decal_type(true, false, true),
+            horde_decal_type(true, false, true),
             TERRAIN_DECAL_HORDE
         );
         assert_eq!(
-            leftover_horde_decal_type(true, true, true),
+            horde_decal_type(true, true, true),
             TERRAIN_DECAL_HORDE_WITH_FANATICISM
         );
-        assert_eq!(leftover_infantry_horde_decal_size(14.0, 12.0), 14.0);
-        assert_eq!(leftover_infantry_horde_decal_size(0.0, 0.0), 0.0);
-        assert!(!leftover_vehicle_horde_membership_due(0, 0, 30));
-        assert!(leftover_vehicle_horde_membership_due(31, 0, 30));
-        assert_eq!(leftover_horde_decal_fade(false, true), Some((1.0, 0.03)));
-        assert_eq!(leftover_horde_decal_fade(true, false), Some((0.0, -0.03)));
-        assert_eq!(leftover_horde_decal_fade(true, true), None);
+        assert_eq!(infantry_horde_decal_size(14.0, 12.0), 14.0);
+        assert_eq!(infantry_horde_decal_size(0.0, 0.0), 0.0);
+        assert!(!vehicle_horde_membership_due(0, 0, 30));
+        assert!(vehicle_horde_membership_due(31, 0, 30));
+        assert_eq!(horde_decal_fade(false, true), Some((1.0, 0.03)));
+        assert_eq!(horde_decal_fade(true, false), Some((0.0, -0.03)));
+        assert_eq!(horde_decal_fade(true, true), None);
     }
 
     #[test]
@@ -1017,7 +1017,7 @@ mod tests {
     fn rub_off_honorary_membership() {
         let units = [(0.0, 0.0, true), (10.0, 0.0, true), (15.0, 0.0, true)];
         // Three units all within radius of each other but Count=5 → no true members.
-        let none = evaluate_leftover_horde_blob(&units, 5, 75.0, 20.0, |_, _, dist| dist <= 75.0);
+        let none = evaluate_horde_blob(&units, 5, 75.0, 20.0, |_, _, dist| dist <= 75.0);
         assert!(none.iter().all(|m| !m.in_horde && !m.true_member));
 
         // HordeUpdate.cpp:259 counts neighbours inside the module `Radius` and
@@ -1031,39 +1031,39 @@ mod tests {
             (5.0, 5.0, true),
             (18.0, 0.0, true),
         ];
-        let mem = evaluate_leftover_horde_blob(&blob, 5, 15.0, 20.0, |_, _, dist| dist <= 15.0);
+        let mem = evaluate_horde_blob(&blob, 5, 15.0, 20.0, |_, _, dist| dist <= 15.0);
         assert!(mem[0].true_member);
         assert!(mem[5].in_horde && !mem[5].true_member);
 
-        let edge = evaluate_leftover_horde_membership(1, 5, Some(25.0), 20.0);
+        let edge = evaluate_horde_membership(1, 5, Some(25.0), 20.0);
         assert!(!edge.in_horde);
     }
 
     #[test]
     fn horde_decal_matrix_core_transitions() {
         assert_eq!(
-            leftover_horde_decal_type(true, false, false),
+            horde_decal_type(true, false, false),
             TERRAIN_DECAL_HORDE
         );
         assert_eq!(
-            leftover_horde_decal_type(false, false, false),
+            horde_decal_type(false, false, false),
             TERRAIN_DECAL_HORDE_VEHICLE
         );
         assert_eq!(
-            leftover_horde_decal_type(false, true, false),
+            horde_decal_type(false, true, false),
             TERRAIN_DECAL_HORDE_WITH_NATIONALISM
         );
-        assert_eq!(leftover_horde_decal_fade(false, true), Some((1.0, 0.03)));
-        assert_eq!(leftover_horde_decal_fade(true, false), Some((0.0, -0.03)));
-        assert_eq!(leftover_horde_decal_fade(true, true), None);
+        assert_eq!(horde_decal_fade(false, true), Some((1.0, 0.03)));
+        assert_eq!(horde_decal_fade(true, false), Some((0.0, -0.03)));
+        assert_eq!(horde_decal_fade(true, true), None);
     }
 
     #[test]
     fn bounding_sphere_3d_count_includes_slack() {
         // Centers 80 apart: 2D fails Radius 75; sphere 13+13 makes boundary 54.
-        let line: Vec<LeftoverHordeScanUnit> = [0.0, 20.0, 40.0, 60.0, 80.0]
+        let line: Vec<HordeScanUnit> = [0.0, 20.0, 40.0, 60.0, 80.0]
             .into_iter()
-            .map(|x| LeftoverHordeScanUnit {
+            .map(|x| HordeScanUnit {
                 x,
                 y: 0.0,
                 z: 0.0,
@@ -1072,28 +1072,28 @@ mod tests {
             })
             .collect();
         let with_sphere =
-            evaluate_leftover_horde_blob_scan(&line, |_| (5, 20.0), |_, _, dist| dist <= 75.0);
+            evaluate_horde_blob_scan(&line, |_| (5, 20.0), |_, _, dist| dist <= 75.0);
         assert!(with_sphere.iter().all(|m| m.true_member));
 
-        let no_slack: Vec<LeftoverHordeScanUnit> = [0.0, 20.0, 40.0, 60.0, 80.0]
+        let no_slack: Vec<HordeScanUnit> = [0.0, 20.0, 40.0, 60.0, 80.0]
             .into_iter()
-            .map(|x| LeftoverHordeScanUnit::xz(x, 0.0, true))
+            .map(|x| HordeScanUnit::xz(x, 0.0, true))
             .collect();
         let without =
-            evaluate_leftover_horde_blob_scan(&no_slack, |_| (5, 20.0), |_, _, dist| dist <= 75.0);
+            evaluate_horde_blob_scan(&no_slack, |_| (5, 20.0), |_, _, dist| dist <= 75.0);
         assert!(!without[0].true_member);
-        assert!((leftover_from_bounding_sphere_3d(&line[0], &line[4]) - 54.0).abs() < 0.01);
+        assert!((distance_from_bounding_sphere_3d(&line[0], &line[4]) - 54.0).abs() < 0.01);
     }
 
     #[test]
     fn horde_flag_subobjects_hidden() {
-        let vis = leftover_horde_flag_visibility(true);
+        let vis = horde_flag_visibility(true);
         assert!(vis.is_hidden("FLAG"));
         assert!(vis.is_hidden("HordeFlag"));
-        let empty = leftover_horde_flag_visibility(false);
+        let empty = horde_flag_visibility(false);
         assert!(!empty.is_hidden("FLAG"));
-        assert!((leftover_horde_major_radius(true, 13.0, 15.81) - 13.0).abs() < 0.01);
-        assert!((leftover_vehicle_horde_decal_size(13.0) - 45.5).abs() < 0.01);
+        assert!((horde_major_radius(true, 13.0, 15.81) - 13.0).abs() < 0.01);
+        assert!((vehicle_horde_decal_size(13.0) - 45.5).abs() < 0.01);
     }
 
     #[test]
@@ -1131,7 +1131,7 @@ mod tests {
         let ranger_size = leftover_template_blob_shadow_size_for(
             ranger_bits,
             (ranger.get_shadow_size_x(), ranger.get_shadow_size_y()),
-            leftover_template_shadow_geometry_extent_from_radii(
+            template_shadow_geometry_extent_from_radii(
                 ranger_geom.width,
                 ranger_geom.depth,
             ),
@@ -1149,7 +1149,7 @@ mod tests {
         let crusader_size = leftover_template_blob_shadow_size_for(
             crusader_bits,
             (crusader.get_shadow_size_x(), crusader.get_shadow_size_y()),
-            leftover_template_shadow_geometry_extent_from_radii(
+            template_shadow_geometry_extent_from_radii(
                 crusader_geom.width,
                 crusader_geom.depth,
             ),
@@ -1169,12 +1169,12 @@ mod tests {
         assert_eq!((sx, sy), (30.0, 20.0));
         // Zero/negative geometry half-extents yield no extent (caller floors it).
         assert_eq!(
-            leftover_template_shadow_geometry_extent_from_radii(0.0, -4.0),
+            template_shadow_geometry_extent_from_radii(0.0, -4.0),
             (0.0, 0.0)
         );
         // Unknown template through live sources (no factory/INI entry): the
         // createDecalShadow default keeps the disc measurable.
-        let (sx, sy) = leftover_template_blob_shadow_size("NoSuchTemplateAnyWhere123");
+        let (sx, sy) = template_blob_shadow_size("NoSuchTemplateAnyWhere123");
         assert!((sx - 20.0).abs() < 0.01 && (sy - 20.0).abs() < 0.01);
     }
 }

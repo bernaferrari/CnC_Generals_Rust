@@ -139,7 +139,7 @@ impl HostScriptExecutionDriver<'_> {
                     }
                 }
                 ScriptPlayerAreaQuery::Kind(kind) => {
-                    let mask = crate::game_logic::host_radar_stealth_vision_residual::live_object_kind_of_cpp_mask(object.thing().template.kind_of.iter());
+                    let mask = crate::game_logic::host_radar_stealth_vision::live_object_kind_of_cpp_mask(object.thing().template.kind_of.iter());
                     let matches = generals_sim::kind_of::classic::kind_of_indices(*kind)
                         .iter()
                         .any(|index| mask & (1u128 << index) != 0);

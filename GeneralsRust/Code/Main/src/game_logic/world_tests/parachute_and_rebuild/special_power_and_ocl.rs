@@ -3,7 +3,7 @@ use generals_sim::scripting::events::PlayerEventKind;
 use super::*;
 
 #[test]
-fn tank_hunter_tnt_and_laser_howitzer_special_power_residuals() {
+fn tank_hunter_tnt_and_laser_howitzer_special_power() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::host_missile_defender::{
         is_missile_defender_template, missile_defender_laser_guided_weapon,
@@ -212,7 +212,7 @@ fn missile_defender_laser_endpoints_follow_moving_target() {
             fixture_partition_o,
         );
     }
-    logic.update_leftover_laser_guided_channels(0.1);
+    logic.update_laser_guided_channels(0.1);
     let second = logic
         .weapon_lasers
         .iter()
@@ -292,7 +292,7 @@ fn missile_defender_laser_trigger_sets_temporary_secondary_weapon_lock() {
 
     assert!(logic.activate_missile_defender_laser_guided(shooter, target));
     // Exhaust the 1000ms preparation window to reach the trigger tick.
-    logic.update_leftover_laser_guided_channels(2.0);
+    logic.update_laser_guided_channels(2.0);
     let o = logic.host_object(shooter).unwrap();
     assert_eq!(o.weapon_lock_type, WeaponLockType::LockedTemporarily);
     assert_eq!(o.weapon_lock_slot, 1);
@@ -329,7 +329,7 @@ fn missile_defender_laser_never_overrides_permanent_user_weapon_lock() {
         .unwrap();
 
     assert!(logic.activate_missile_defender_laser_guided(shooter, target));
-    logic.update_leftover_laser_guided_channels(2.0);
+    logic.update_laser_guided_channels(2.0);
     let o = logic.host_object(shooter).unwrap();
     assert_eq!(o.weapon_lock_type, WeaponLockType::LockedPermanently);
     assert_eq!(o.weapon_lock_slot, 0);
@@ -340,7 +340,7 @@ fn missile_defender_laser_never_overrides_permanent_user_weapon_lock() {
 #[test]
 fn lotus_disable_laser_endpoints_follow_moving_vehicle() {
     use crate::game_logic::host_hero_abilities::LOTUS_DISABLE_SPECIAL_OBJECT;
-    use crate::game_logic::host_weapon_laser::ResidualWeaponLaser;
+    use crate::game_logic::host_weapon_laser::WeaponLaserBeam;
     use crate::game_logic::{KindOf, Team, ThingTemplate};
 
     let mut logic = GameLogic::new();
@@ -364,7 +364,7 @@ fn lotus_disable_laser_endpoints_follow_moving_vehicle() {
     let (from, to) = logic
         .special_ability_laser_endpoints(caster, target)
         .expect("endpoints");
-    logic.weapon_lasers.push(ResidualWeaponLaser {
+    logic.weapon_lasers.push(WeaponLaserBeam {
         laser_name: LOTUS_DISABLE_SPECIAL_OBJECT.to_string(),
         laser_bone_name: String::new(),
         from_id: caster,
@@ -436,13 +436,13 @@ fn missile_defender_laser_guided_special_locks_secondary() {
     let o = logic.host_object(src).unwrap();
     assert_eq!(o.active_weapon_slot, 1);
     assert_eq!(o.target, Some(tgt));
-    assert!(logic.missile_defender_residual_laser_specials >= 1);
+    assert!(logic.missile_defender_laser_specials >= 1);
     let _ = SpecialPowerType::MissileDefenderLaserGuided;
 }
 
 #[test]
 fn missile_defender_laser_oor_click_approaches() {
-    use crate::game_logic::host_hero_abilities::{LeftoverSaKind, LeftoverSaPhase};
+    use crate::game_logic::host_hero_abilities::{SpecialAbilityKind, SpecialAbilityPhase};
     use crate::game_logic::host_missile_defender::{
         LASER_GUIDED_START_ABILITY_RANGE, missile_defender_laser_guided_weapon,
         missile_defender_primary_weapon,
@@ -481,11 +481,11 @@ fn missile_defender_laser_oor_click_approaches() {
     );
     let ch = logic
         .hero_abilities
-        .leftover_channel(src)
+        .ability_channel(src)
         .copied()
         .expect("approach channel");
-    assert_eq!(ch.kind, LeftoverSaKind::LaserGuided);
-    assert_eq!(ch.phase, LeftoverSaPhase::Facing);
+    assert_eq!(ch.kind, SpecialAbilityKind::LaserGuided);
+    assert_eq!(ch.phase, SpecialAbilityPhase::Facing);
     assert_eq!(
         logic.missile_defender_laser_beams_spawned, 0,
         "beam waits for StartAbilityRange"
@@ -500,7 +500,7 @@ fn missile_defender_laser_oor_click_approaches() {
 
 #[test]
 fn missile_defender_laser_persist_survives_attacking() {
-    use crate::game_logic::host_hero_abilities::{LeftoverSaKind, LeftoverSaPhase};
+    use crate::game_logic::host_hero_abilities::{SpecialAbilityKind, SpecialAbilityPhase};
     use crate::game_logic::host_missile_defender::{
         LASER_GUIDED_START_ABILITY_RANGE, missile_defender_laser_guided_weapon,
         missile_defender_primary_weapon,
@@ -537,19 +537,19 @@ fn missile_defender_laser_persist_survives_attacking() {
     logic
         .update_ai(&[src, tgt], 1.1)
         .expect("receiving AI operation succeeds");
-    assert!(logic.missile_defender_residual_laser_specials >= 1);
+    assert!(logic.missile_defender_laser_specials >= 1);
     let ch = logic
         .hero_abilities
-        .leftover_channel(src)
+        .ability_channel(src)
         .copied()
         .expect("persist channel");
-    assert_eq!(ch.kind, LeftoverSaKind::LaserGuided);
-    assert_eq!(ch.phase, LeftoverSaPhase::Preparing);
+    assert_eq!(ch.kind, SpecialAbilityKind::LaserGuided);
+    assert_eq!(ch.phase, SpecialAbilityPhase::Preparing);
     logic
         .update_ai(&[src, tgt], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
     assert!(
-        logic.hero_abilities.leftover_channel(src).is_some(),
+        logic.hero_abilities.ability_channel(src).is_some(),
         "CMD_FROM_AI Attacking must not abort PersistentPrepTime"
     );
 }
@@ -662,7 +662,7 @@ fn host_upgrade_complete_helix_nuke_bomb_tags_helix() {
 }
 
 #[test]
-fn helix_nuke_bomb_maps_to_helix_napalm_residual() {
+fn helix_nuke_bomb_maps_to_helix_napalm() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::host_helix_napalm::UPGRADE_HELIX_NUKE_BOMB;
     use generals_sim::command::cpp_special_power_name;
@@ -713,7 +713,7 @@ fn helix_nuke_bomb_maps_to_helix_napalm_residual() {
 }
 
 #[test]
-fn communications_download_maps_to_cia_intelligence_residual() {
+fn communications_download_maps_to_cia_intelligence() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::host_cia_intelligence::{
         COMMUNICATIONS_DOWNLOAD_RELOAD_MS, COMMUNICATIONS_DOWNLOAD_SPECIAL_ENUM,
@@ -758,7 +758,7 @@ fn communications_download_maps_to_cia_intelligence_residual() {
 }
 
 #[test]
-fn general_special_power_aliases_map_to_host_residuals() {
+fn general_special_power_aliases_map_to_host() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::special_power_strikes::{CarpetBombFactionTier, HostSuperweaponKind};
     use crate::game_logic::{KindOf, Team, ThingTemplate};
@@ -861,7 +861,7 @@ fn superweapon_crate_drop_spawns_ten_200_dollar_crates() {
 }
 
 #[test]
-fn napalm_strike_and_general_paradrop_terror_cell_map_host_residuals() {
+fn napalm_strike_and_general_paradrop_terror_cell_map_host() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::host_ambush::HostAmbushKind;
     use crate::game_logic::host_paradrop::HostParadropKind;
@@ -960,7 +960,7 @@ fn napalm_strike_and_general_paradrop_terror_cell_map_host_residuals() {
 }
 
 #[test]
-fn black_market_and_dirty_nuke_queue_nuclear_missile_residual() {
+fn black_market_and_dirty_nuke_queue_nuclear_missile() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::special_power_strikes::{
         BLACK_MARKET_NUKE_RELOAD_MS, DIRTY_NUKE_RELOAD_MS, HostSuperweaponKind,
@@ -1183,7 +1183,7 @@ fn early_frenzy_and_emergency_repair_powers_activate() {
 }
 
 #[test]
-fn early_leaflet_drop_queues_same_delay_residual() {
+fn early_leaflet_drop_queues_same_delay() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::host_leaflet_drop::{
         HostLeafletDropKind, LEAFLET_DELAY_FRAMES,
@@ -1221,8 +1221,8 @@ fn early_leaflet_drop_queues_same_delay_residual() {
 #[test]
 fn host_upgrade_complete_fanaticism_does_not_map_to_nationalism() {
     use crate::game_logic::host_battlemaster::{
-        TERRAIN_DECAL_HORDE, UPGRADE_FANATICISM, leftover_horde_decal_type,
-        leftover_horde_fanaticism_bonus,
+        TERRAIN_DECAL_HORDE, UPGRADE_FANATICISM, horde_decal_type,
+        horde_fanaticism_bonus,
     };
     use crate::game_logic::host_upgrades::HostUpgradeKind;
     use crate::game_logic::{KindOf, Team, ThingTemplate};
@@ -1234,9 +1234,9 @@ fn host_upgrade_complete_fanaticism_does_not_map_to_nationalism() {
         HostUpgradeKind::from_name("Upgrade_ChinaNationalism"),
         HostUpgradeKind::Nationalism
     );
-    assert!(!leftover_horde_fanaticism_bonus(false, true));
+    assert!(!horde_fanaticism_bonus(false, true));
     assert_eq!(
-        leftover_horde_decal_type(true, false, true),
+        horde_decal_type(true, false, true),
         TERRAIN_DECAL_HORDE
     );
 

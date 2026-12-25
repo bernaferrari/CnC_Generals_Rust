@@ -222,11 +222,11 @@ impl GameLogic {
         }
         let _ = object;
         if lotus {
-            self.leftover_sa_set_pack_model(object_id, false, false, true);
+            self.special_ability_set_pack_model(object_id, false, false, true);
             let prep_frames =
                 crate::game_logic::host_hero_abilities::hero_ms_to_frames(preparation_time_ms)
                     .max(1);
-            let _ = self.leftover_spawn_binary_data_stream_with_effects(
+            let _ = self.spawn_binary_data_stream_with_effects(
                 object_id,
                 target_id,
                 prep_frames,

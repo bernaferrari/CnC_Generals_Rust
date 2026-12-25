@@ -40,7 +40,7 @@ fn is_none_fx_list(name: &str) -> bool {
 /// Host world is Y-up `(x, height, z_ground)`. Leftover / C++ `Coord3D`
 /// is Z-up `(x, y_ground, z_height)` so shroud + particle nuggets land
 /// on the C++ XY ground plane.
-fn host_to_leftover_coord(pos: Vec3) -> glam::Vec3 {
+fn host_to_native_coord(pos: Vec3) -> glam::Vec3 {
     glam::Vec3::new(pos.x, pos.z, pos.y)
 }
 
@@ -48,7 +48,7 @@ fn host_to_leftover_coord(pos: Vec3) -> glam::Vec3 {
 ///
 /// C++ `Weapon.cpp:939` passes `sourceObj->getDrawable()->getTransformMatrix()`
 /// so ParticleSystem Offset / OrientToObject follow the unit, not world axes.
-pub fn host_to_leftover_mat4(host: glam::Mat4) -> glam::Mat4 {
+pub fn host_to_native_mat4(host: glam::Mat4) -> glam::Mat4 {
     generals_sim::combat::projectile_flight::swap_transform_yz(host)
 }
 
@@ -91,12 +91,12 @@ pub fn dispatch_fx_list_at_pos_oriented(
     let Some(fx) = gamelogic::helpers::TheFXList::get() else {
         return false;
     };
-    let leftover_pos = host_to_leftover_coord(pos);
-    let leftover_secondary = secondary.map(host_to_leftover_coord);
-    let leftover_matrix = matrix.map(host_to_leftover_mat4);
+    let legacy_pos = host_to_native_coord(pos);
+    let leftover_secondary = secondary.map(host_to_native_coord);
+    let leftover_matrix = matrix.map(host_to_native_mat4);
     fx.do_fx_at_position_ex(
         name,
-        &leftover_pos,
+        &legacy_pos,
         leftover_secondary.as_ref(),
         primary_speed,
         override_radius,
@@ -175,7 +175,7 @@ pub(in crate::game_logic) fn queue_detached_fx(
             None,
             viewer.is_some_and(|viewer| {
                 shroud.lock().is_ok_and(|shroud| {
-                    shroud.get_shroud_state(viewer, &host_to_leftover_coord(position))
+                    shroud.get_shroud_state(viewer, &host_to_native_coord(position))
                         == ShroudState::Visible
                 })
             }),
@@ -296,7 +296,7 @@ pub(super) fn host_fx_object_pose(
     bounding_circle_radius: f32,
     is_shrouded: bool,
 ) -> HostFxObjectPose {
-    let position = host_to_leftover_coord(pos);
+    let position = host_to_native_coord(pos);
     HostFxObjectPose {
         id,
         position,
@@ -377,9 +377,9 @@ impl crate::game_logic::GameLogic {
         #[cfg(feature = "game_client")]
         {
             let source = game_client::fx_list::FxSource::Position {
-                primary: Some(host_to_leftover_coord(position)),
-                matrix: matrix.map(host_to_leftover_mat4),
-                secondary: secondary.map(host_to_leftover_coord),
+                primary: Some(host_to_native_coord(position)),
+                matrix: matrix.map(host_to_native_mat4),
+                secondary: secondary.map(host_to_native_coord),
                 speed,
                 radius,
             };
@@ -644,8 +644,8 @@ impl crate::game_logic::GameLogic {
     ) -> HostFxObjectPose {
         HostFxObjectPose {
             id: object.id.0,
-            position: host_to_leftover_coord(object.get_position()),
-            transform: host_to_leftover_mat4(object.get_transform_matrix()),
+            position: host_to_native_coord(object.get_position()),
+            transform: host_to_native_mat4(object.get_transform_matrix()),
             player_index: object.owner_player_id.map(|p| p as i32).unwrap_or(-1),
             bounding_circle_radius: host_object_fx_radius(object),
             is_shrouded: Self::host_fx_visibility_for(player, shroud, object.id.0),
@@ -834,17 +834,17 @@ mod tests {
     }
 
     #[test]
-    fn leftover_coord_swizzle_is_z_up() {
-        let leftover = host_to_leftover_coord(Vec3::new(10.0, 20.0, 30.0));
+    fn coord_swizzle_is_z_up() {
+        let leftover = host_to_native_coord(Vec3::new(10.0, 20.0, 30.0));
         assert!((leftover.x - 10.0).abs() < f32::EPSILON);
         assert!((leftover.y - 30.0).abs() < f32::EPSILON);
         assert!((leftover.z - 20.0).abs() < f32::EPSILON);
     }
 
     #[test]
-    fn host_to_leftover_mat4_swaps_y_up_to_z_up() {
+    fn host_to_mat4_swaps_y_up_to_z_up() {
         let host = glam::Mat4::from_translation(glam::Vec3::new(10.0, 20.0, 30.0));
-        let leftover = host_to_leftover_mat4(host);
+        let leftover = host_to_native_mat4(host);
         let t = leftover.w_axis;
         assert!((t.x - 10.0).abs() < f32::EPSILON);
         assert!((t.y - 30.0).abs() < f32::EPSILON);

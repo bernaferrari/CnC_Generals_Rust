@@ -486,7 +486,7 @@ impl HostScriptExecutionDriver<'_> {
         &self,
         kind: game_engine::common::system::kind_of::KindOfMask,
     ) -> ScriptOwnerQuery<Vec<String>> {
-        use crate::game_logic::host_radar_stealth_vision_residual::kind_of_set_cpp_mask;
+        use crate::game_logic::host_radar_stealth_vision::kind_of_set_cpp_mask;
 
         ScriptOwnerQuery::Present(self.world.templates.values()
             .filter(|template| kind_of_set_cpp_mask(&template.kind_of) & kind.bits() != 0)

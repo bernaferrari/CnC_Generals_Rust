@@ -222,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn clip_upgrade_residual() {
+    fn clip_upgrade() {
         assert_eq!(rocket_buggy_clip_size(false), BUGGY_CLIP_SIZE);
         assert_eq!(rocket_buggy_clip_size(true), BUGGY_CLIP_SIZE_UPGRADED);
     }

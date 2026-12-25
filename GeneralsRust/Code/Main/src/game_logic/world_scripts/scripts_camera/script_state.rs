@@ -526,7 +526,7 @@ impl GameLogic {
                 .unwrap_or_default(),
             kind_structure: obj.is_kind_of(crate::game_logic::KindOf::Structure),
             kind_projectile: obj.is_kind_of(crate::game_logic::KindOf::Projectile),
-            kind_inert: leftover_host_template_is_inert(&obj.template_name),
+            kind_inert: host_template_is_inert(&obj.template_name),
             kind_mine: obj.is_kind_of(crate::game_logic::KindOf::Mine),
             held: obj.status.disabled_held,
             stealthed_hidden: obj.is_effectively_stealthed(),
@@ -717,7 +717,7 @@ impl GameLogic {
                 && !obj.is_kind_of(KindOf::SmallMissile)
                 && !obj.is_kind_of(KindOf::BallisticMissile)
                 && !obj.is_kind_of(KindOf::Inert)
-                && !leftover_host_template_is_inert(&obj.template_name)
+                && !host_template_is_inert(&obj.template_name)
             {
                 census.has_any_objects = true;
             }
@@ -799,7 +799,7 @@ impl GameLogic {
                     .and_then(|pid| self.player_name(pid))
                     .unwrap_or_default(),
                 team: obj.team as u32,
-                off_map: crate::game_logic::host_deliver_payload::is_off_map_default_residual(
+                off_map: crate::game_logic::host_deliver_payload::is_off_map_default(
                     obj.get_position(),
                 ),
             });

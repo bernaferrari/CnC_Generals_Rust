@@ -372,7 +372,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn frenzy_constants_match_retail_residual() {
+    fn frenzy_constants_match_retail() {
         assert!((HOST_FRENZY_RADIUS - 200.0).abs() < 0.01);
         assert_eq!(HostFrenzyLevel::One.duration_frames(), 300);
         assert_eq!(HostFrenzyLevel::Two.duration_frames(), 600);

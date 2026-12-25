@@ -1571,7 +1571,7 @@ pub(in crate::game_logic) mod tests {
     }
 
     #[test]
-    fn dual_ring_secondary_damage_residual() {
+    fn dual_ring_secondary_damage() {
         let mut _ownership_output = crate::game_logic::host_owner_log::OwnershipEvents::default();
 
         let mut health_events = crate::game_logic::HostHealthEvents::default();
@@ -3015,7 +3015,7 @@ pub(in crate::game_logic) mod tests {
     }
 
     #[test]
-    fn projectileless_finite_speed_queues_leftover_delayed_damage() {
+    fn projectileless_finite_speed_queues_delayed_damage() {
         let mut _ownership_output = crate::game_logic::host_owner_log::OwnershipEvents::default();
 
         let mut health_events = crate::game_logic::HostHealthEvents::default();
@@ -3033,7 +3033,7 @@ pub(in crate::game_logic) mod tests {
             template.primary_damage = 40.0;
             store.add_weapon_template(template);
         });
-        let leftover_before = leftover_delayed_damage_count_for_test();
+        let leftover_before = delayed_damage_count_for_test();
 
         let mut objects = crate::game_logic::HostObjectStore::new();
         objects.insert(
@@ -3065,7 +3065,7 @@ pub(in crate::game_logic) mod tests {
             "projectileless fire must not spawn a dummy CombatSystem projectile"
         );
         assert_eq!(
-            leftover_delayed_damage_count_for_test(),
+            delayed_damage_count_for_test(),
             leftover_before,
             "receiving Main delayed damage must not append a second Core delivery"
         );
@@ -3110,7 +3110,7 @@ pub(in crate::game_logic) mod tests {
         let mut combat = CombatSystem::new();
         let _combat_serial = combat_test_guard();
 
-        let leftover_before = leftover_delayed_damage_count_for_test();
+        let leftover_before = delayed_damage_count_for_test();
 
         let mut objects = crate::game_logic::HostObjectStore::new();
         objects.insert(
@@ -3137,7 +3137,7 @@ pub(in crate::game_logic) mod tests {
         );
         assert_eq!(combat.projectile_count(), 0);
         assert_eq!(
-            leftover_delayed_damage_count_for_test(),
+            delayed_damage_count_for_test(),
             leftover_before,
             "sub-frame travel must dealDamageInternal now, not setDelayedDamage"
         );
@@ -3225,7 +3225,7 @@ pub(in crate::game_logic) mod tests {
 
         let _ = crate::game_logic::weapon_bootstrap::ensure_host_weapon_store();
         const NAME: &str = "Hq0c9b4CombatRifleFireAt";
-        let leftover_before = leftover_delayed_damage_count_for_test();
+        let leftover_before = delayed_damage_count_for_test();
         let _ = gamelogic::weapon::with_weapon_store_mut(|store| {
             let mut template = generals_sim::weapon::WeaponDefinition::new(NAME.to_string());
             template.weapon_speed = 10.0;
@@ -3295,7 +3295,7 @@ pub(in crate::game_logic) mod tests {
         });
 
         assert_eq!(combat.projectile_count(), 0);
-        assert_eq!(leftover_delayed_damage_count_for_test(), leftover_before);
+        assert_eq!(delayed_damage_count_for_test(), leftover_before);
         assert!(take_ready_projectileless_delayed_damage(&mut combat, 3).is_empty());
         assert_eq!(live_projectileless_delayed_count_for_test(&combat), 1);
     }

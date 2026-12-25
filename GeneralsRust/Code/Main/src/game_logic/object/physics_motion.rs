@@ -166,9 +166,9 @@ impl Object {
                     self.set_status_moving(false);
                 }
                 if self.is_panicking {
-                    crate::game_logic::host_upgrade_module_residuals::apply_choose_locomotor_set_in(
+                    crate::game_logic::host_upgrade_module::apply_choose_locomotor_set_in(
                         self,
-                        crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Normal,
+                        crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Normal,
                         false,
                         locomotors,
                     );
@@ -198,9 +198,9 @@ impl Object {
             return;
         }
         if chinook_landed {
-            let _ = crate::game_logic::host_upgrade_module_residuals::apply_locomotor_set_kind_for_surfaces_in(
+            let _ = crate::game_logic::host_upgrade_module::apply_locomotor_set_kind_for_surfaces_in(
                 self,
-                crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Taxiing,
+                crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Taxiing,
                 0,
                 locomotors,
             );
@@ -465,7 +465,7 @@ impl Object {
     ) -> crate::game_logic::host_partition_collision_physics_residual::VehicleCrashImmobileOutcome
     {
         use crate::game_logic::host_partition_collision_physics_residual::{
-            vehicle_crash_into_immobile_outcome, PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT_RESIDUAL,
+            vehicle_crash_into_immobile_outcome, PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT,
         };
         let is_vehicle = self.is_kind_of(KindOf::Vehicle);
         let other_structure = other.is_kind_of(KindOf::Structure);
@@ -488,14 +488,14 @@ impl Object {
             other_immobile,
             falling,
             self.get_position().y,
-            PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT_RESIDUAL,
+            PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT,
         )
     }
 
     pub fn record_bounce_land(&mut self, prev_y: f32) {
         let dy = (prev_y - self.get_position().y).abs();
         self.landing_bounce.fall_dy = dy;
-        self.landing_bounce.volume = bounce_sound_volume_residual(dy, Self::SHOCK_MASS);
+        self.landing_bounce.volume = bounce_sound_volume(dy, Self::SHOCK_MASS);
         self.landing_bounce.events = self.landing_bounce.events.saturating_add(1);
         // C++ doBounceSound returns immediately unless m_bounceSound was authored.
         if !self.landing_bounce.sound_name.is_empty() {

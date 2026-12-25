@@ -94,7 +94,7 @@ mod tests {
     }
 
     #[test]
-    fn leftover_no_target_special_powers_do_not_invent_need_pos() {
+    fn no_target_special_powers_do_not_invent_need_pos() {
         use crate::command_system::SpecialPowerType as P;
         const NEED_POS: u32 = 0x0000_0020;
         for power in [
@@ -312,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn leftover_radius_cursor_attack_ground_is_not_table_zero() {
+    fn radius_cursor_attack_ground_is_not_table_zero() {
         assert_eq!(
             receiving_special_radius_for_type(
                 &crate::game_logic::GameLogic::new(),

@@ -122,7 +122,7 @@ impl CnCGameEngine {
         self.play_sound_effect(SoundType::Command);
         // Skip mid-command stamp when presentation freeze owns clocks.
         if self.last_presentation_frame.is_none() {
-            self.host_stamp_sim_timing_residuals();
+            self.host_stamp_sim_timing();
         }
     }
 
@@ -231,7 +231,7 @@ impl CnCGameEngine {
             crate::game_logic::CommandPipelineOp::QueueAndProcess { command },
         );
         if processed && self.last_presentation_frame.is_none() {
-            self.host_stamp_sim_timing_residuals();
+            self.host_stamp_sim_timing();
         }
     }
 
@@ -631,7 +631,7 @@ impl CnCGameEngine {
         // Wave 215: presentation freeze owns InGame selection residual (fail-closed)
         // even if empty). No GameLogic get_player / player_selected_objects dual-read.
         let _ = player_id;
-        crate::game_logic::host_ui_selected_ids_from_residuals(
+        crate::game_logic::host_ui_selected_ids_from_state(
             self.last_presentation_frame.as_deref(),
             &self.selected_objects,
             self.host_match_selected_ids.as_deref(),

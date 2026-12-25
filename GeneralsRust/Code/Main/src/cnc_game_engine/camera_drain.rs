@@ -62,7 +62,7 @@ fn superweapon_countdown_text(remaining: f32) -> String {
 }
 
 mod client_command_pump;
-mod client_residual_ticks;
+mod client_ticks;
 mod presentation_or_boot_residuals;
 mod presentation_sync_and_broadcast;
 mod render_ui_presentation;
