@@ -20,6 +20,12 @@ fn projected_scale_bounds_the_nearest_grass_even_across_the_eye_plane() {
     assert!(scale(2500.) < 0.0011);
     assert!(scale(1000.) >= vp.y_axis.y / 1000.);
     assert!(scale(-1.) > 1.);
+    let pitched = vp * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2);
+    let bounds = ChunkLightBounds { min: [-5., -5., -500.], max: [5., 5., -480.] };
+    let center = pitched * Vec3::new(0., -490., 0.).extend(1.);
+    let gpu_scale = Vec3::new(pitched.x_axis.y, pitched.y_axis.y, pitched.z_axis.y).length() / center.w;
+    assert!(gpu_scale > 0.0013);
+    assert!(bounds.projected_scale(&pitched).unwrap() >= gpu_scale);
 }
 
 #[test]

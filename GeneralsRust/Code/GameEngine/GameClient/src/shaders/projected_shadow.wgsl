@@ -6,7 +6,7 @@ struct Camera {
 @group(1) @binding(1) var shadow_sampler: sampler;
 
 struct ShadowPose { left: vec4f, right: vec4f, hip: vec4f, head: vec4f };
-@group(2) @binding(0) var<storage, read> poses: array<ShadowPose>;
+@group(3) @binding(0) var<storage, read> poses: array<ShadowPose>;
 
 struct ProjectedVertex {
     @builtin(position) clip_position: vec4<f32>,
@@ -22,15 +22,20 @@ struct ProjectedVertex {
 
 @vertex
 fn vs_main(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>,
-           @location(2) lift: f32, @location(3) pose: u32, @location(4) opacity: f32) -> ProjectedVertex {
+           @location(2) receiver: vec2f, @location(3) pose: u32, @location(4) opacity: f32) -> ProjectedVertex {
     let joints = poses[pose];
     // Shade the grass standing on the receiver as well. Keep the picture and
     // move only its depth toward the eye, by about the height of a blade.
-    var clip = camera.view_proj * vec4f(position, 1.0);
-    let raised = camera.view_proj * vec4f(position + 4.5 * normalize(camera.position.xyz - position), 1.0);
+    // Cached receiver geometry stays valid as ruts deepen. Bridges carry
+    // zero scale, so the ground beneath them cannot move their shadows.
+    var p = position;
+    if receiver.y > 0. { p = ground_vertex(position); }
+    let lift = receiver.x + (position.y - p.y) * receiver.y;
+    var clip = camera.view_proj * vec4f(p, 1.0);
+    let raised = camera.view_proj * vec4f(p + 4.5 * normalize(camera.position.xyz - p), 1.0);
     clip.z = raised.z / raised.w * clip.w;
     return ProjectedVertex(clip, uv, lift,
-                           position, joints.left, joints.right, joints.hip, joints.head, opacity);
+                           p, joints.left, joints.right, joints.hip, joints.head, opacity);
 }
 
 // Projected joints already carry their sun displacement. Evaluate one

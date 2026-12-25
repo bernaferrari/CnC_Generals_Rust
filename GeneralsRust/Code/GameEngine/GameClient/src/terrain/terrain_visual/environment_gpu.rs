@@ -2,14 +2,12 @@
 // word per 16-unit cell of the shared `EnvironmentField` (heat, wetness,
 // disturbance, scorch), plus the field's finer crater/rut relief. The material group already uses all sixteen sampled
 // textures, so the cells live in a read-only storage buffer and the shader
-// filters them itself. Classic binds a zero word with zeroed parameters, and
-// the shader only reads group 2 inside enhanced surface detail.
+// filters them itself. Without an attached field, zeroed parameters disable reads.
 
-/// The field changes over seconds; refresh it every few presented frames.
-const GROUND_MEMORY_UPLOAD_INTERVAL: u32 = 4;
-
+// The CPU and the GPU sample the same published field. Repeated draws of
+// a snapshot are free of uploads; a new revision sends only changed rows.
 /// Inclusive of every nonzero texel, including gaps between marks. Maintained
-/// from the actual uploads so the coverage never leads a throttled GPU field.
+/// from the same packed words as the GPU field.
 #[derive(Default)]
 struct MarkedRows {
     cols: usize,
@@ -74,7 +72,7 @@ struct GroundMemoryGpuState {
     relief_revision: u64,
     /// Cell revision already on the GPU.
     cell_revision: u64,
-    /// Reusable packing buffer for row-incremental cell uploads.
+    deck_revision: u64,
     /// What lies on bridges, in the layout of the ground's own words. Only
     /// allocated once something has happened on one.
     deck_cells: Option<Buffer>,
@@ -82,11 +80,11 @@ struct GroundMemoryGpuState {
     deck_rows: Option<(usize, usize)>,
     upload_scratch: Vec<u32>,
     taint_scratch: Vec<u32>,
-    /// Some cell of this map has been contaminated.
-    tainted: bool,
+    /// Rows still containing a stain or a live dose, including skipped ticks.
+    tainted_rows: Vec<bool>,
+    tainted_count: usize,
     /// Parameters already written to the uniform; skipped while unchanged.
     last_params: Option<GroundMemoryParams>,
-    frames: u32,
 }
 
 /// `GroundMemory` in `ground_memory.wgsl`.
@@ -240,7 +238,7 @@ impl TerrainVisualImpl {
         })
     }
 
-    /// Zeroed parameters disable every group 2 read (Classic and neutral).
+    /// Zeroed parameters disable every group 2 read.
     fn ground_memory_params(device: &wgpu::Device) -> Buffer {
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Terrain ground memory params"),
@@ -311,39 +309,40 @@ impl TerrainVisualImpl {
             state.source = Some(Arc::clone(ground.revision_source()));
             state.relief_revision = 0;
             state.cell_revision = 0;
-            state.tainted = false;
+            state.deck_revision = 0;
+            state.tainted_count = 0;
+            state.tainted_rows.clear();
+            state.tainted_rows.resize(rows, false);
             state.last_params = None;
-            state.frames = 0;
         }
-        state.frames = state.frames.wrapping_add(1);
-        if !fresh && state.frames % GROUND_MEMORY_UPLOAD_INTERVAL != 0 {
+        if !fresh && state.cell_revision == ground.cell_revision()
+            && state.relief_revision == relief.revision()
+            && state.deck_revision == ground.deck_revision()
+            && state.last_params.is_some_and(|p| p.light[..3] == light[..3])
+        {
             return;
-        }
-        if let Some(params) = &state.params {
-            let relief_origin = relief.origin();
-            let data = GroundMemoryParams {
-                origin: [origin.x, origin.y],
-                size: [cols as f32, rows as f32],
-                relief_origin: [relief_origin.x, relief_origin.y],
-                relief_size: [relief_cols as f32, relief_rows as f32],
-                light: [light[0], light[1], light[2], f32::from(state.tainted)],
-            };
-            if state.last_params != Some(data) {
-                queue.write_buffer(params, 0, bytemuck::bytes_of(&data));
-                state.last_params = Some(data);
-            }
         }
         if let Some(cells) = &state.cells {
             // Contamination follows the whole grid of surface words.
             let (marks, words, taint) = (&mut state.surface_marks, &mut state.upload_scratch, &mut state.taint_scratch);
-            let tainted = &mut state.tainted;
+            let (stains, count) = (&mut state.tainted_rows, &mut state.tainted_count);
             let mut upload = |r0: usize, r1: usize| {
                 ground.pack_rows_into(r0, r1, words);
                 ground.pack_taint_into(r0, r1, taint);
                 let offset = |row: usize| (4 * row * cols) as u64;
                 queue.write_buffer(cells, offset(r0), bytemuck::cast_slice(words));
-                queue.write_buffer(cells, offset(rows + r0), bytemuck::cast_slice(taint));
-                *tainted |= taint.iter().any(|&stain| stain != 0);
+                // New GPU buffers start clear. Send clean rows only to erase
+                // earlier deposits, including the final fading trace.
+                let mut write_taint = false;
+                for (old, row) in stains[r0..=r1].iter_mut().zip(taint.chunks_exact(cols)) {
+                    let active = row.iter().any(|&word| word != 0);
+                    write_taint |= *old || active;
+                    *count = *count - usize::from(*old) + usize::from(active);
+                    *old = active;
+                }
+                if write_taint {
+                    queue.write_buffer(cells, offset(rows + r0), bytemuck::cast_slice(taint));
+                }
                 for (word, stain) in words.iter_mut().zip(taint.iter()) { *word |= stain; }
                 marks.update(r0, words);
             };
@@ -361,35 +360,53 @@ impl TerrainVisualImpl {
                 state.cell_revision = ground.cell_revision();
             }
         }
+        // Publish the danger flag after packing, in the same draw as its first dose.
+        if let Some(params) = &state.params {
+            let relief_origin = relief.origin();
+            let data = GroundMemoryParams {
+                origin: [origin.x, origin.y],
+                size: [cols as f32, rows as f32],
+                relief_origin: [relief_origin.x, relief_origin.y],
+                relief_size: [relief_cols as f32, relief_rows as f32],
+                light: [light[0], light[1], light[2], f32::from(state.tainted_count != 0)],
+            };
+            if state.last_params != Some(data) {
+                queue.write_buffer(params, 0, bytemuck::bytes_of(&data));
+                state.last_params = Some(data);
+            }
+        }
         // Bridges carry their own memory, laid out like the ground's.
-        let marked = ground.deck_rows();
-        if let Some(r0) = marked.map(|r| r.0).into_iter().chain(state.deck_rows.map(|r| r.0)).min() {
-            let r1 = marked.map(|r| r.1).into_iter().chain(state.deck_rows.map(|r| r.1)).max().unwrap_or(r0);
-            let cells = state.deck_cells.get_or_insert_with(|| {
-                Self::ground_memory_words(&device, "Bridge deck memory", 2 * cols * rows)
-            });
-            ground.pack_decks_into(r0, r1, &mut state.upload_scratch, &mut state.taint_scratch);
-            let offset = |row: usize| (4 * row * cols) as u64;
-            queue.write_buffer(cells, offset(r0), bytemuck::cast_slice(&state.upload_scratch));
-            queue.write_buffer(cells, offset(rows + r0), bytemuck::cast_slice(&state.taint_scratch));
-            state.deck_rows = marked;
-            if state.deck_group.is_none() {
-                let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("Bridge deck params"),
-                    contents: bytemuck::bytes_of(&GroundMemoryParams {
-                        origin: [origin.x, origin.y],
-                        size: [cols as f32, rows as f32],
-                        relief_origin: [0.; 2],
-                        // Negative: a built deck, not worked earth.
-                        relief_size: [-1.; 2],
-                        light: [light[0], light[1], light[2], 1.],
-                    }),
-                    usage: wgpu::BufferUsages::UNIFORM,
+        if fresh || state.deck_revision != ground.deck_revision() {
+            state.deck_revision = ground.deck_revision();
+            let marked = ground.deck_rows();
+            if let Some(r0) = marked.map(|r| r.0).into_iter().chain(state.deck_rows.map(|r| r.0)).min() {
+                let r1 = marked.map(|r| r.1).into_iter().chain(state.deck_rows.map(|r| r.1)).max().unwrap_or(r0);
+                let cells = state.deck_cells.get_or_insert_with(|| {
+                    Self::ground_memory_words(&device, "Bridge deck memory", 2 * cols * rows)
                 });
-                let flat = Self::ground_memory_words(&device, "Bridge deck relief", 1);
-                state.deck_group = Some(Self::ground_memory_bind_group(&device, &layout, cells, &params, &flat,
-                    state.foundations.as_ref().expect("ground layout initializes foundations"),
-                    state.lattice.as_ref().expect("ground layout initializes lattice")));
+                ground.pack_decks_into(r0, r1, &mut state.upload_scratch, &mut state.taint_scratch);
+                let offset = |row: usize| (4 * row * cols) as u64;
+                queue.write_buffer(cells, offset(r0), bytemuck::cast_slice(&state.upload_scratch));
+                queue.write_buffer(cells, offset(rows + r0), bytemuck::cast_slice(&state.taint_scratch));
+                state.deck_rows = marked;
+                if state.deck_group.is_none() {
+                    let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("Bridge deck params"),
+                        contents: bytemuck::bytes_of(&GroundMemoryParams {
+                            origin: [origin.x, origin.y],
+                            size: [cols as f32, rows as f32],
+                            relief_origin: [0.; 2],
+                            // Negative: a built deck, not worked earth.
+                            relief_size: [-1.; 2],
+                            light: [light[0], light[1], light[2], 1.],
+                        }),
+                        usage: wgpu::BufferUsages::UNIFORM,
+                    });
+                    let flat = Self::ground_memory_words(&device, "Bridge deck relief", 1);
+                    state.deck_group = Some(Self::ground_memory_bind_group(&device, &layout, cells, &params, &flat,
+                        state.foundations.as_ref().expect("ground layout initializes foundations"),
+                        state.lattice.as_ref().expect("ground layout initializes lattice")));
+                }
             }
         }
         // Craters and ruts only touch a few rows; upload just those.
@@ -397,9 +414,9 @@ impl TerrainVisualImpl {
             if relief.revision() != state.relief_revision {
                 for (r0, r1) in relief.changed_rows(state.relief_revision) {
                     let offset = (4 * r0 * relief_cols) as u64;
-                    let packed = relief.packed_rows(r0, r1);
-                    state.relief_marks.update(r0, &packed);
-                    queue.write_buffer(words, offset, bytemuck::cast_slice(&packed));
+                    relief.pack_rows_into(r0, r1, &mut state.upload_scratch);
+                    state.relief_marks.update(r0, &state.upload_scratch);
+                    queue.write_buffer(words, offset, bytemuck::cast_slice(&state.upload_scratch));
                 }
                 state.relief_revision = relief.revision();
             }
@@ -445,7 +462,7 @@ mod ground_memory_gpu_tests {
 
     #[test]
     #[ignore = "requires a serialized native GPU"]
-    fn enhanced_terrain_binds_ground_memory_and_classic_keeps_the_zero_texel() {
+    fn terrain_binds_each_ground_revision_and_clears_to_neutral() {
         let instance = wgpu::Instance::default();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
         let (device, queue) =
@@ -465,8 +482,8 @@ mod ground_memory_gpu_tests {
         field.set_materials(|_| Material::Turf);
         field.blast(Vec2::new(100., 80.), 30., 1.);
 
-        visual.sync_ground_memory(Some(&field));
-        assert!(visual.ground_memory_gpu.bind_group.is_none(), "Classic never binds the field");
+        visual.sync_ground_memory(None);
+        assert!(visual.ground_memory_gpu.bind_group.is_none());
         assert!(visual.ground_memory_binding().is_some(), "the zero texel keeps group 2 valid");
 
         visual.hold_still(false);
@@ -481,6 +498,22 @@ mod ground_memory_gpu_tests {
         let (cols, rows) = field.relief().dimensions();
         assert_eq!(visual.ground_memory_gpu.key.unwrap().3, [cols as u32, rows as u32]);
         assert_eq!(visual.ground_memory_gpu.relief_revision, field.relief().revision());
+        check_surface(&visual, &field, false);
+        let mut stain = generals_sim::environment::landscape::Cell::default();
+        stain.fallout = 1.;
+        field.remember_ground(Vec2::new(104., 88.), &stain);
+        field.crater(Vec2::new(120., 80.), 18., 1.);
+        visual.sync_ground_memory(Some(&field));
+        check_surface(&visual, &field, true);
+        field.heat_on(generals_sim::environment::Receiver::Layer(1), Vec2::new(100., 80.), 30., 1.);
+        visual.sync_ground_memory(Some(&field));
+        assert!(visual.ground_memory_gpu.deck_rows.is_some());
+        field.reconcile_floors(|_| None);
+        visual.sync_ground_memory(Some(&field));
+        assert!(visual.ground_memory_gpu.deck_rows.is_none());
+        field.advance(600.);
+        visual.sync_ground_memory(Some(&field));
+        check_surface(&visual, &field, false);
         let live = visual.ground_memory_binding().unwrap() as *const BindGroup;
         assert_ne!(Some(live), visual.ground_memory_gpu.neutral.as_ref().map(|b| b as *const _));
         visual.sync_ground_memory(None);
@@ -500,6 +533,81 @@ mod ground_memory_gpu_tests {
 
     /// Draw one white terrain triangle through the shipped pipeline and read
     /// back its centre pixel. `mode` is the packed surface-detail word.
+    // Run the actual terrain vertex displacement and contamination reads against
+    // the live bindings. A CPU-side revision check alone misses stale GPU bytes.
+    fn check_surface(visual: &TerrainVisualImpl, field: &EnvironmentField, tainted: bool) {
+        let device = visual.device.as_ref().unwrap();
+        let queue = visual.queue.as_ref().unwrap();
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Ground agreement probe"),
+            source: wgpu::ShaderSource::Wgsl(concat!(
+                include_str!("../../shaders/ground_memory.wgsl"),
+                include_str!("../../shaders/ground_relief.wgsl"),
+                r#"
+                @group(0) @binding(0) var<storage, read_write> samples: array<vec4f>;
+                @compute @workgroup_size(1)
+                fn probe(@builtin(global_invocation_id) id: vec3u) {
+                    let p = samples[id.x].xy;
+                    samples[id.x] = vec4f(ground_vertex(vec3f(p.x, 0., p.y)).y,
+                        ground_memory_params.light.w, ground_taint_at(p));
+                }
+                "#
+            ).into()),
+        });
+        let output = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0, visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: false },
+                    has_dynamic_offset: false, min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None, immediate_size: 0,
+            bind_group_layouts: &[Some(&output), None, visual.ground_memory_gpu.layout.as_deref()],
+        });
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: None, layout: Some(&layout), module: &shader, entry_point: Some("probe"),
+            compilation_options: Default::default(), cache: None,
+        });
+        let points = [[104f32, 88., 0., 0.], [120., 80., 0., 0.], [113.5, 84.5, 0., 0.], [-32., 16., 0., 0.]];
+        let samples = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None, contents: bytemuck::cast_slice(&points),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None, layout: &output,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: samples.as_entire_binding() }],
+        });
+        let read = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None, size: samples.size(), mapped_at_creation: false,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.set_bind_group(2, visual.ground_memory_binding().unwrap(), &[]);
+            pass.dispatch_workgroups(points.len() as u32, 1, 1);
+        }
+        encoder.copy_buffer_to_buffer(&samples, 0, &read, 0, read.size());
+        queue.submit([encoder.finish()]);
+        read.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let bytes = read.slice(..).get_mapped_range().unwrap();
+        let results: &[[f32; 4]] = bytemuck::cast_slice(&bytes);
+        for ([x, z, ..], &[gpu, flag, ..]) in points.into_iter().zip(results) {
+            let cpu = field.relief().sink_at(Vec2::new(x, z));
+            assert!((cpu - gpu).abs() < 0.0002, "({x},{z}) CPU {cpu} GPU {gpu}");
+            assert_eq!(flag, f32::from(tainted));
+        }
+        assert_eq!(results[0][2] > 0., tainted);
+    }
+
     fn centre_pixel(visual: &TerrainVisualImpl, device: &wgpu::Device, queue: &wgpu::Queue, mode: f32) -> [u8; 4] {
         let extent = wgpu::Extent3d { width: 4, height: 4, depth_or_array_layers: 1 };
         let texture = |format, usage| device.create_texture(&wgpu::TextureDescriptor {
@@ -575,7 +683,7 @@ mod ground_memory_gpu_tests {
 
     #[test]
     #[ignore = "requires a serialized native GPU"]
-    fn scorched_memory_darkens_only_enhanced_terrain_pixels() {
+    fn scorched_memory_darkens_pixels_until_the_field_is_detached() {
         let instance = wgpu::Instance::default();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
         let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
@@ -584,7 +692,6 @@ mod ground_memory_gpu_tests {
         visual.create_terrain_pipeline(&device).unwrap();
         visual.device = Some(Arc::clone(&device));
         visual.queue = Some(Arc::clone(&queue));
-        let classic = centre_pixel(&visual, &device, &queue, 0.);
         let enhanced = centre_pixel(&visual, &device, &queue, 4.);
 
         let mut field = EnvironmentField::new(Vec2::splat(-64.), 128., 128.);
@@ -593,15 +700,15 @@ mod ground_memory_gpu_tests {
         field.wet(Vec2::ZERO, 60., 0.8);
         visual.sync_ground_memory(Some(&field));
         let slush = centre_pixel(&visual, &device, &queue, 4.);
-        // The render target is BGRA. Meltwater darkens red more than blue.
-        assert!(slush[2] < enhanced[2] && slush[0] > slush[2], "{slush:?} vs {enhanced:?}");
+        // BGRA. Compare changes from the warm dry surface, not absolute channels.
+        assert!(slush[0] < enhanced[0] && slush[2] < enhanced[2]);
+        assert!(enhanced[2] - slush[2] > enhanced[0] - slush[0], "{slush:?} vs {enhanced:?}");
 
         field.blast(Vec2::ZERO, 60., 1.5);
-        for _ in 0..GROUND_MEMORY_UPLOAD_INTERVAL {
-            visual.sync_ground_memory(Some(&field));
-        }
+        visual.sync_ground_memory(Some(&field));
         let scorched = centre_pixel(&visual, &device, &queue, 4.);
-        assert_eq!(centre_pixel(&visual, &device, &queue, 0.), classic, "Classic never reads ground memory");
+        visual.sync_ground_memory(None);
+        assert_eq!(centre_pixel(&visual, &device, &queue, 4.), enhanced);
         let luma = |p: [u8; 4]| p[0] as u32 + p[1] as u32 + p[2] as u32;
         assert!(luma(enhanced) > 0, "the witness draws terrain");
         assert!(luma(scorched) * 2 < luma(enhanced), "{scorched:?} vs {enhanced:?}");

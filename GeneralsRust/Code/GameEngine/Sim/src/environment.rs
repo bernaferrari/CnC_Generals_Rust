@@ -304,6 +304,7 @@ pub struct EnvironmentField {
     ambient: [EnvCell; Material::ALL.len()],
     materials: Vec<Material>,
     upper: Vec<FloorMemory>,
+    deck_revision: u64,
     active: Vec<usize>,
     scheduled: Vec<bool>,
     wind: Vec2,
@@ -336,6 +337,7 @@ impl EnvironmentField {
             wind: Vec2::ZERO,
             rain: 0.,
             upper: Default::default(),
+            deck_revision: 0,
             active: Vec::new(),
             scheduled: vec![false; cols * rows],
             dirty: None,
@@ -529,6 +531,11 @@ impl EnvironmentField {
         out.extend(self.cells[rows].iter().map(|cell| q(cell.taint.x) | q(cell.taint.y) << 8 | q(cell.dose.x) << 16 | q(cell.dose.y) << 24));
     }
 
+    /// Separate from terrain stamps: decks may clear without disturbing the soil.
+    pub fn deck_revision(&self) -> u64 {
+        self.deck_revision
+    }
+
     /// Rows holding anything that happened on a deck.
     pub fn deck_rows(&self) -> Option<(usize, usize)> {
         let mut rows = self.upper.iter().flat_map(|f| f.cells.keys()).map(|i| i / self.cols);
@@ -562,10 +569,14 @@ impl EnvironmentField {
     /// Bind new deposits after observation. Recheck on each completed tick,
     /// even when the renderer skipped the frame in which a floor disappeared.
     pub fn reconcile_floors(&mut self, mut current: impl FnMut(u8) -> Option<u64>) {
+        let previous = self.upper.len();
         self.upper.retain_mut(|floor| {
             let Some(stamp) = current(floor.layer) else { return false };
             *floor.stamp.get_or_insert(stamp) == stamp
         });
+        if previous != self.upper.len() {
+            self.deck_revision += 1;
+        }
     }
 
     /// Consume the changed rectangle for a partial GPU upload.
@@ -669,14 +680,18 @@ impl EnvironmentField {
             }
             *cell != before
         };
+        let mut deck_changed = false;
         self.upper.retain_mut(|floor| {
             floor.cells.retain(|_, cell| {
-                evolve(cell, Material::Stone);
+                deck_changed |= evolve(cell, Material::Stone);
                 *cell != EnvCell::default()
             });
             !floor.cells.is_empty()
         });
 
+        if deck_changed {
+            self.deck_revision += 1;
+        }
         let mut weather_changed = false;
         for material in Material::ALL {
             if material == Material::Water { continue; }
@@ -827,13 +842,20 @@ impl EnvironmentField {
                     }
                     Some(index) => {
                         let floor = &mut self.upper[index];
-                        f(floor.cells.entry(i).or_default(), Material::Stone, w, point);
+                        let cell = floor.cells.entry(i).or_default();
+                        let before = *cell;
+                        f(cell, Material::Stone, w, point);
+                        any |= *cell != before;
                     }
                 }
             }
         }
         if any {
-            self.mark(c0, r0, c1, r1);
+            if floor_index.is_some() {
+                self.deck_revision += 1;
+            } else {
+                self.mark(c0, r0, c1, r1);
+            }
         }
     }
 

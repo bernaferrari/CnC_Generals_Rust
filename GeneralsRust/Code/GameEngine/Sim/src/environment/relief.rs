@@ -322,13 +322,18 @@ impl GroundRelief {
 
     /// One word per cell for rows `r0..=r1`: `pack2x16snorm(crater / CRATER_RANGE, rut / RUT_RANGE)`.
     pub fn packed_rows(&self, r0: usize, r1: usize) -> Vec<u32> {
-        if self.is_empty() {
-            return Vec::new();
-        }
-        let r1 = r1.min(self.rows - 1);
-        (r0 * self.cols..(r1 + 1) * self.cols)
-            .map(|i| pack2x16snorm(self.crater[i] / CRATER_RANGE, self.rut[i] / RUT_RANGE))
-            .collect()
+        let mut out = Vec::new();
+        self.pack_rows_into(r0, r1, &mut out);
+        out
+    }
+
+    /// Reuse the renderer's upload allocation across disjoint dirty ranges.
+    pub fn pack_rows_into(&self, r0: usize, r1: usize, out: &mut Vec<u32>) {
+        out.clear();
+        if self.is_empty() || r0 >= self.rows { return; }
+        let end = (r1.min(self.rows - 1) + 1) * self.cols;
+        out.extend((r0 * self.cols..end)
+            .map(|i| pack2x16snorm(self.crater[i] / CRATER_RANGE, self.rut[i] / RUT_RANGE)));
     }
 }
 

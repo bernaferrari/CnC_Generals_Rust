@@ -137,6 +137,12 @@ const SETTINGS: &[Choice] = &[
         labels: &["Enhanced", "Gentle", "Original"],
     },
     Choice {
+        key: "SceneGrass",
+        title: "3D grass",
+        values: &[1, 0],
+        labels: &["On", "Off"],
+    },
+    Choice {
         key: "SceneAA",
         title: "Anti-aliasing",
         values: &[-1, 0, 1, 2],
@@ -477,9 +483,10 @@ impl PlayOptions {
             if matches!(s.key, "HudPosition" | "ModernBuildGrid" | "ModernPlanReserve") && !native_hud {
                 continue;
             }
-            if matches!(s.key, "ParticleEffects" | "SceneAA" | "SceneOcclusion" | "SceneBloom" | "HudPosition") {
+            if matches!(s.key, "ParticleEffects" | "SceneGrass" | "SceneAA" | "SceneOcclusion" | "SceneBloom" | "HudPosition") {
                 if let Some(display) = sections.iter_mut().find(|section| section.area == OptionsArea::Display) {
                     let hint = match (s.key, self.value(s.key)) {
+                        ("SceneGrass", _) => "Turn off individual blades to save GPU time. Ground textures, tracks and scorch marks stay visible.",
                         ("SceneAA", -1) => "Temporal smoothing, the look the game is made for.",
                         ("SceneAA", _) => "FXAA smooths one frame. Temporal combines frames to reduce shimmer in motion.",
                         ("SceneOcclusion", -1) => "Medium shading where surfaces meet, the look the game is made for.",
@@ -635,8 +642,11 @@ mod tests {
                 assert_eq!(host.play.value(key), -1);
                 assert!(host.select_option(&format!("GPUI:Play:{key}"), index, &mut 60));
             }
+            assert!(host.select_option("GPUI:Play:SceneGrass", 1, &mut 60));
+            assert_eq!(host.play.value("SceneGrass"), 1);
             host.draft.save(&mut profile);
             let loaded = PlayOptions::read(&profile);
+            assert_eq!(loaded.value("SceneGrass"), 0);
             assert_eq!(loaded.value("SceneAA"), 2);
             assert_eq!(loaded.value("SceneOcclusion"), 0);
             assert_eq!(loaded.value("SceneBloom"), 3);
@@ -645,6 +655,9 @@ mod tests {
                 area: OptionsArea::Display, heading: "DISPLAY".into(), rows: vec![],
             }];
             host.draft.project(&mut controls, &mut sections, modern, true);
+            let grass = sections[0].rows.iter().find(|row| row.caption.as_deref() == Some("3D grass")).unwrap();
+            let MenuControl::Choices(choice) = &controls[grass.index] else { panic!("missing grass picker") };
+            assert_eq!(choice.current_text, "Off");
             let row = &sections[0].rows[0];
             assert_eq!(row.caption.as_deref(), Some("Particle effects"));
             let MenuControl::Choices(choices) = &controls[row.index] else { panic!("missing picker") };

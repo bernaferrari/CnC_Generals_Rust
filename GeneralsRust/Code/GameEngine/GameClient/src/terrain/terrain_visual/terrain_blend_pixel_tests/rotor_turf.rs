@@ -47,6 +47,30 @@ fn meadow_follows_map_wind_and_respects_reduced_motion() {
     assert!(render(glam::Vec2::X, true) == render(glam::Vec2::Y, true));
 }
 
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn grass_toggle_skips_growth_and_draw_and_restores_the_same_stand() {
+    let (device, queue) = terrain_pixel_device();
+    let classes = [(TerrainSourceTileClass {
+        first_tile: 0, num_tiles: 1, width: 1, name: "Grass".into(),
+    }, [70, 140, 55])];
+    let mut visual = live_terrain_visual(&device, &queue, &classes, HeightMap::new(8, 8, 0., 10.), 1.);
+    visual.create_shroud_overlay_pipelines(&device).unwrap();
+    visual.hold_still(true);
+    let draw = |v: &mut TerrainVisualImpl| render_terrain_in_wind(&device, &queue, v, top_down(), 256, 256, [0.; 4]);
+    let on = draw(&mut visual);
+    let count = blades(&device, &queue, &visual);
+    assert!(count > 0);
+    visual.set_grass_enabled(false);
+    let off = draw(&mut visual);
+    assert!(visual.visible_ground().meadow.is_empty());
+    assert!(mean(&off, 0, 0, 256, 256) > 20.);
+    assert!(off != on, "a previous indirect draw must not leak through");
+    visual.set_grass_enabled(true);
+    assert!(draw(&mut visual) != off);
+    assert_eq!(blades(&device, &queue, &visual), count);
+}
+
 /// Blades standing in view, read back from the indirect draw.
 fn blades(device: &wgpu::Device, queue: &wgpu::Queue, visual: &TerrainVisualImpl) -> u32 {
     let read = device.create_buffer(&wgpu::BufferDescriptor {
@@ -76,7 +100,7 @@ fn grass_stands_on_turf_and_leaves_room_for_fire_craters_and_roads() {
                 curve_radius: 0.,
             }], &[]).unwrap();
         }
-        for _ in 0..=GROUND_MEMORY_UPLOAD_INTERVAL { visual.sync_ground_memory(field); }
+        visual.sync_ground_memory(field);
         let mut camera = top_down();
         camera.y_axis.y = 0.045;
         render_terrain_in_wind(&device, &queue, &mut visual, camera, 256, 256, [1., 0., 0.4, 0.18]);
@@ -109,9 +133,7 @@ fn surface_motion_uses_the_contact_material_and_respects_wetness_and_reduced_mot
         let mut render = |field: &EnvironmentField, time, reduced, axis: f32| {
             visual.time = time;
             visual.hold_still(reduced);
-            for _ in 0..GROUND_MEMORY_UPLOAD_INTERVAL {
-                visual.sync_ground_memory(Some(field));
-            }
+            visual.sync_ground_memory(Some(field));
             render_terrain_in_wind(&device, &queue, &mut visual, top_down(), 256, 256,
                 [axis, 0., 0.4 * axis, 0.4 * axis])
         };

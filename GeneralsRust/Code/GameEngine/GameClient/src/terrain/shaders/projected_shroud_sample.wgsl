@@ -54,7 +54,7 @@ fn sample_projected_shroud(
         return color * (level + lift * level * (1. - level));
     }
     if all(tint == vec3<f32>(1.0)) {
-        return vec3f(textureSample(mask, mask_sampler, uv).r);
+        return vec3f(textureSampleLevel(mask, mask_sampler, uv, 0.).r);
     }
 
     let texel = uv * shroud.tex_size - vec2<f32>(0.5);

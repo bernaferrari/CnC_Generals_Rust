@@ -78,6 +78,12 @@ fn relief_slope(ground: vec2<f32>) -> vec2<f32> {
                      relief_height(ground + dz) - relief_height(ground - dz)) / (2.0 * RELIEF_STEP);
 }
 
+// Shared by the base mesh, its shroud replay and projected shadows.
+fn ground_vertex(position: vec3f) -> vec3f {
+    if !relief_enabled() { return position; }
+    return position + vec3f(0., relief_sink(position.xz), 0.);
+}
+
 // How far the mesh sinks into a bowl or rut; never raised.
 fn relief_sink(ground: vec2<f32>) -> f32 {
     return clamp(relief_height(ground), -RELIEF_MAX_SINK, 0.0);

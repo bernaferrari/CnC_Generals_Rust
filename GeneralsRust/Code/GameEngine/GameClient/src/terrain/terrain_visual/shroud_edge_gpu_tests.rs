@@ -31,11 +31,11 @@ fn shroud_visual() -> (TerrainVisualImpl, Arc<wgpu::Device>, Arc<wgpu::Queue>) {
 }
 
 fn draw_shroud_row(visual: &TerrainVisualImpl, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<u8> {
-    // World x in [0, 80] spans the target; world z follows clip y; depth 0.5.
+    // World x in [0, 80] spans the target; world z follows clip y. A dent moves behind the depth limit.
     let span = (CELLS as f32) * 10.0;
     let view_proj = Mat4::from_cols(
         glam::Vec4::new(2.0 / span, 0., 0., 0.),
-        glam::Vec4::ZERO,
+        glam::Vec4::new(0., 0., -0.1, 0.),
         glam::Vec4::new(0., 2.0 / span, 0., 0.),
         glam::Vec4::new(-1., -1., 0.5, 1.),
     );
@@ -83,7 +83,7 @@ fn draw_shroud_row(visual: &TerrainVisualImpl, device: &wgpu::Device, queue: &wg
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &depth_view,
-                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.), store: wgpu::StoreOp::Discard }),
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.51), store: wgpu::StoreOp::Discard }),
                 stencil_ops: None,
             }),
             timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
@@ -91,6 +91,7 @@ fn draw_shroud_row(visual: &TerrainVisualImpl, device: &wgpu::Device, queue: &wg
         pass.set_pipeline(visual.shroud_gpu.terrain_pipeline.as_ref().unwrap());
         pass.set_bind_group(0, &camera, &[]);
         pass.set_bind_group(1, visual.shroud_gpu.bind_group.as_ref().unwrap(), &[]);
+        pass.set_bind_group(2, visual.ground_memory_binding().unwrap(), &[]);
         pass.set_vertex_buffer(0, vertex.slice(..));
         pass.draw(0..6, 0..1);
     }
@@ -111,13 +112,28 @@ fn draw_shroud_row(visual: &TerrainVisualImpl, device: &wgpu::Device, queue: &wg
 
 #[test]
 fn shroud_ground_shader_validates() {
-    let source = concat!(
-        include_str!("../shaders/projected_shroud_sample.wgsl"),
-        include_str!("../shaders/shroud_overlay.wgsl"),
-    );
-    let module = naga::front::wgsl::parse_str(source).expect("shroud overlay parses");
+    let module = naga::front::wgsl::parse_str(SHROUD_SHADER).expect("shroud overlay parses");
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
         .validate(&module)
         .expect("shroud overlay validates");
 }
 
+
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn shroud_ground_depth_follows_craters() {
+    use generals_sim::{environment::EnvironmentField, material::Material};
+    let (mut visual, device, queue) = shroud_visual();
+    let flat = draw_shroud_row(&visual, &device, &queue);
+    assert!(flat[12] < 128 && flat[52] > 200, "{flat:?}");
+
+    // All four receiver vertices are inside a broad, deep bowl. An occluder
+    // between the two heights must hide the entire displaced fog overlay.
+    let mut field = EnvironmentField::new(Vec2::splat(-80.), 240., 240.);
+    field.set_materials(|_| Material::Turf);
+    field.crater(Vec2::splat(40.), 180., 2.);
+    assert!(field.relief().sink_at(Vec2::ZERO) < -0.2);
+    visual.sync_ground_memory(Some(&field));
+    let dented = draw_shroud_row(&visual, &device, &queue);
+    assert!(dented.iter().all(|&red| red == 255), "{dented:?}");
+}

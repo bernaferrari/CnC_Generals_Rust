@@ -232,6 +232,7 @@ pub struct TerrainVisualImpl {
 
     /// Terrain shaders
     meadow: Option<Meadow>,
+    grass_enabled: bool,
     terrain_pipeline: Option<GroundPipelines>,
     single_top_pipelines: Option<GroundPipelines>,
     terrain_depth_pipeline: Option<wgpu::RenderPipeline>,

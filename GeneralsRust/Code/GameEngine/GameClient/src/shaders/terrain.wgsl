@@ -79,11 +79,7 @@ override single_top: bool = false;
 fn terrain_vertex(vertex: TerrainVertex) -> VertexOutput {
     var out: VertexOutput;
     
-    var world_position = vertex.position;
-    // Craters and ruts sink the mesh.
-    if relief_enabled() {
-        world_position.y += relief_sink(world_position.xz);
-    }
+    let world_position = ground_vertex(vertex.position);
     out.world_position = world_position;
     // The outcrops and scattered rocks are separate terrain and model draws.
     // Interpolate proximity on the terrain mesh, not per fragment at 4K.

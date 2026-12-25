@@ -970,7 +970,9 @@ def game_session(args, *, reuse=False, trace=False):
         directory = Path(temp)
         user = directory / "user"
         user.mkdir()
-        (user / "Options.ini").write_text(f"ParticleEffects = {args.particles}\n")
+        (user / "Options.ini").write_text(
+            f"ParticleEffects = {args.particles}\nSceneGrass = {int(not args.no_blades)}\n"
+        )
         (user / "RenderLimit.txt").write_text(str(args.limit))
         control = directory / "control.txt"
         control.touch()
@@ -994,8 +996,7 @@ def game_session(args, *, reuse=False, trace=False):
             env["RUST_LOG"] = "error,presentation_clock=trace"
         for key, enabled in [("GENERALS_MEADOW_PROBE", args.meadow),
                              ("GENERALS_SHORE_PROBE", args.shore_strike),
-                             ("GENERALS_TOWN_PROBE", args.town_strike),
-                             ("GENERALS_DISABLE_MEADOW_BLADES", args.no_blades)]:
+                             ("GENERALS_TOWN_PROBE", args.town_strike)]:
             env.pop(key, None)
             if enabled:
                 env[key] = "1"
@@ -1285,7 +1286,7 @@ def parse_args(argv=None):
     parser.add_argument("--meadow", action="store_true",
                         help="Drive a single Crusader across clear ground (try --heartland-shield --seconds 7)")
     parser.add_argument("--no-blades", action="store_true",
-                        help="Skip only the raised grass draw for debug A/B measurements")
+                        help="Turn off 3D grass through the private display profile")
     parser.add_argument("--crowd-4k", action="store_true",
                         help="Require a fixed 3840x2160 render target with --meadow, --crowd or --nuclear-crowd")
     parser.add_argument("--crowd", action="store_true",

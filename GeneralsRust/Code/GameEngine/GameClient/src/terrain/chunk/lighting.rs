@@ -30,7 +30,7 @@ impl ChunkLightBounds {
         let lo = render(self.min);
         let hi = render(self.max);
         let center = *vp * ((lo + hi) * 0.5).extend(1.);
-        let half = (hi - lo) * 0.5 + Vec3::splat(8.);
+        let half = (hi - lo) * 0.5 + Vec3::splat(11.);
         let radius = vp.x_axis.abs() * half.x
             + vp.y_axis.abs() * half.y
             + vp.z_axis.abs() * half.z;
@@ -41,7 +41,8 @@ impl ChunkLightBounds {
         }
         // The nearest corner bounds all triangle centers, including those
         // straddling the near plane. Use the shader's clip.w floor.
-        Some(vp.y_axis.y.abs() / (center.w - radius.w).max(0.001))
+        // Match grow_meadow's entire screen-Y row, including camera pitch.
+        Some(vp.row(1).truncate().length() / (center.w - radius.w).max(0.001))
     }
 
     pub(in crate::terrain) fn new(vertices: &[TerrainVertex]) -> Option<Self> {

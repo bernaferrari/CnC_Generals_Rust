@@ -1,6 +1,7 @@
 // Turf triangles never change while their chunk is resident. Every frame the
 // GPU grows blades from the ones in view into one buffer that all chunks
 // share, and draws it with a single indirect call.
+const MEADOW_MIN_SCALE: f32 = 0.0013;
 const BLADE_BYTES: u64 = 48;
 /// About twice what a screen full of grass needs at the usual height.
 const MAX_BLADES: u64 = 300_000;
@@ -46,7 +47,11 @@ impl Meadow {
         });
         let compute = |entry| device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some(entry), layout: Some(&compute_layout), module: shader, entry_point: Some(entry),
-            compilation_options: Default::default(), cache: None,
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: &[("meadow_min_scale", f64::from(MEADOW_MIN_SCALE))],
+                ..Default::default()
+            },
+            cache: None,
         });
         let shroud = TerrainVisualImpl::shroud_layout(device);
         let draw_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -125,6 +130,12 @@ pub struct PreparedGround {
 }
 
 impl TerrainVisualImpl {
+    /// Keep the resident triangle data for instant toggling. Disabled frames
+    /// skip the entire growth pass, indirect reset and blade draw.
+    pub fn set_grass_enabled(&mut self, enabled: bool) {
+        self.grass_enabled = enabled;
+    }
+
     fn visible_ground(&self) -> PreparedGround {
         let mut visible = self.chunk_ids_for_gpu_draw();
         let camera = self.terrain_uniforms_uploaded.as_ref().map(|u| Mat4::from_cols_array_2d(&u.view_proj));
@@ -138,8 +149,9 @@ impl TerrainVisualImpl {
                 }
                 _ => f32::INFINITY,
             };
-            // `grow_meadow` stops at 0.0011. Leave a margin for rounding.
-            if mesh.meadow.is_some() && scale >= 0.00109 { meadow.push(*id); }
+            if self.grass_enabled && mesh.meadow.is_some() && scale >= MEADOW_MIN_SCALE {
+                meadow.push(*id);
+            }
             true
         });
         PreparedGround { visible, meadow, grown: false }

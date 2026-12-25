@@ -1276,7 +1276,7 @@ impl TerrainVisualImpl {
         self.record_tank_track_draws(pass);
         // C++ HeightMap.cpp:2138-2144 replays terrain after roads and tracks
         // with W3DShroud's projected destination texture.
-        self.record_shroud_ground_pass(pass);
+        self.record_shroud_ground_pass(pass, &ground.visible);
         if ground.grown { self.record_meadow(pass); }
         if inline_trees {
             self.record_tree_draws(pass);

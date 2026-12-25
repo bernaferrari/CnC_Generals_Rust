@@ -25,6 +25,12 @@ var shroud_sampler: sampler;
 var<uniform> shroud: ShroudParams;
 
 @vertex
+fn vs_ground(@location(0) position: vec3f) -> VertexOutput {
+    let p = ground_vertex(position);
+    return VertexOutput(camera.view_proj * vec4f(p, 1.), p);
+}
+
+@vertex
 fn vs_main(@location(0) position: vec3<f32>) -> VertexOutput {
     var out: VertexOutput;
     out.world_position = position;

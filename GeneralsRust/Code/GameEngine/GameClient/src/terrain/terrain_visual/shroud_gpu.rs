@@ -1,6 +1,13 @@
 // C++ ST_SHROUD_TEXTURE / setShroudTex projected dest texture.
 // Wakes sample the shroud inline. Water planes, trees and bridges use separate passes.
 
+const SHROUD_SHADER: &str = concat!(
+    include_str!("../../shaders/ground_memory.wgsl"),
+    include_str!("../../shaders/ground_relief.wgsl"),
+    include_str!("../shaders/projected_shroud_sample.wgsl"),
+    include_str!("../shaders/shroud_overlay.wgsl"),
+);
+
 impl TerrainVisualImpl {
     fn shroud_layout(device: &wgpu::Device) -> BindGroupLayout {
         device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -8,7 +15,7 @@ impl TerrainVisualImpl {
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
                         view_dimension: wgpu::TextureViewDimension::D2,
@@ -18,13 +25,13 @@ impl TerrainVisualImpl {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -37,6 +44,7 @@ impl TerrainVisualImpl {
     }
 
     fn create_shroud_overlay_pipelines(&mut self, device: &wgpu::Device) -> TerrainResult<()> {
+        let memory = self.ground_memory_layout(device);
         let Some(camera_layout) = self.terrain_camera_bind_group_layout.as_ref() else {
             return Err(TerrainError::GPUError(
                 "camera layout required for shroud overlay".into(),
@@ -48,15 +56,14 @@ impl TerrainVisualImpl {
             bind_group_layouts: &[Some(camera_layout.as_ref()), Some(bind_layout.as_ref())],
             immediate_size: 0,
         });
+        let ground_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("ST_SHROUD displaced terrain"),
+            bind_group_layouts: &[Some(camera_layout), Some(&bind_layout), Some(&memory)],
+            immediate_size: 0,
+        });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("ST_SHROUD overlay"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(
-                    include_str!("../shaders/projected_shroud_sample.wgsl"),
-                    include_str!("../shaders/shroud_overlay.wgsl"),
-                )
-                .into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(SHROUD_SHADER.into()),
         });
         let multiply = Some(wgpu::BlendState {
             color: wgpu::BlendComponent {
@@ -71,12 +78,13 @@ impl TerrainVisualImpl {
             },
         });
         let make = |label: &str, stride: u64, z_compare: wgpu::CompareFunction, fragment: &str| {
+            let ground = fragment == "fs_ground";
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
-                layout: Some(&pipeline_layout),
+                layout: Some(if ground { &ground_layout } else { &pipeline_layout }),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some("vs_main"),
+                    entry_point: Some(if ground { "vs_ground" } else { "vs_main" }),
                     buffers: &[Some(wgpu::VertexBufferLayout {
                         array_stride: stride,
                         step_mode: wgpu::VertexStepMode::Vertex,
@@ -489,7 +497,7 @@ impl TerrainVisualImpl {
         }
     }
 
-    fn record_shroud_ground_pass(&self, pass: &mut RenderPass<'_>) {
+    fn record_shroud_ground_pass(&self, pass: &mut RenderPass<'_>, visible: &[ChunkId]) {
         if self.overlay.shroud_cells.is_empty() {
             return;
         }
@@ -505,10 +513,11 @@ impl TerrainVisualImpl {
         pass.set_pipeline(terrain_pipeline);
         pass.set_bind_group(0, camera, &[]);
         pass.set_bind_group(1, shroud, &[]);
-        for chunk_id in self.chunk_ids_for_gpu_draw() {
-            let Some(mesh) = self.chunk_meshes.get(&chunk_id) else {
-                continue;
-            };
+        let Some(memory) = self.ground_memory_binding() else { return };
+        pass.set_bind_group(2, memory, &[]);
+        // Replay precisely the chunks selected for the base draw.
+        for chunk_id in visible {
+            let mesh = &self.chunk_meshes[chunk_id];
             pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
             pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..mesh.index_count, 0, 0..1);

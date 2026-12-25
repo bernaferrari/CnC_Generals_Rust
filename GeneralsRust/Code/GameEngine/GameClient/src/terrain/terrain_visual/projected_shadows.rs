@@ -63,6 +63,7 @@ struct ProjectedShadowVertex {
     position: [f32; 3],
     uv: [f32; 2],
     relative_height: f32,
+    relief_scale: f32,
     pose: u32,
     opacity: f32,
 }
@@ -152,6 +153,10 @@ struct ProjectedDecalGrid {
 impl ProjectedDecalGrid {
     // Measure separation in footprint widths so small units lose contact
     // faster than large aircraft. Use the actual receiver, including bridges.
+    fn relief_scale(&self) -> f32 {
+        if self.layer_height.is_some() { 0. } else { self.size.min_element().max(0.01).recip() }
+    }
+
     fn relative_height(&self, receiver_y: f32) -> f32 {
         (self.caster_y - receiver_y) / self.size.min_element().max(0.01)
     }
@@ -241,6 +246,7 @@ impl DecalMeshCache {
                 // Inside the same cells, reuse the receiver even during flight.
                 for vertex in &mut vertices[vertex_start..] {
                     vertex.relative_height = grid.relative_height(vertex.position[1]);
+                    vertex.relief_scale = grid.relief_scale();
                     vertex.uv = grid.uv_at(Vec2::new(vertex.position[0], vertex.position[2]));
                 }
             }
@@ -375,7 +381,7 @@ struct ProjectedShadowGpu {
 }
 
 impl ProjectedShadowGpu {
-    fn new(device: &wgpu::Device, camera_layout: &wgpu::BindGroupLayout) -> Self {
+    fn new(device: &wgpu::Device, camera_layout: &wgpu::BindGroupLayout, memory: &wgpu::BindGroupLayout) -> Self {
         let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Projected shadow texture layout"),
             entries: &[
@@ -424,6 +430,7 @@ impl ProjectedShadowGpu {
             bind_group_layouts: &[
                 Some(camera_layout),
                 Some(&texture_layout),
+                Some(memory),
                 Some(&pose_layout),
             ],
             immediate_size: 0,
@@ -431,7 +438,11 @@ impl ProjectedShadowGpu {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Projected shadow shader"),
             source: wgpu::ShaderSource::Wgsl(
-                include_str!("../../shaders/projected_shadow.wgsl").into(),
+                concat!(
+                    include_str!("../../shaders/ground_memory.wgsl"),
+                    include_str!("../../shaders/ground_relief.wgsl"),
+                    include_str!("../../shaders/projected_shadow.wgsl"),
+                ).into(),
             ),
         });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -443,7 +454,7 @@ impl ProjectedShadowGpu {
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<ProjectedShadowVertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32, 3 => Uint32, 4 => Float32],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x2, 3 => Uint32, 4 => Float32],
                 })],
                 compilation_options: Default::default(),
             },
@@ -637,7 +648,8 @@ impl TerrainVisualImpl {
         }
         let gpu = self
             .projected_shadow_gpu
-            .get_or_insert_with(|| ProjectedShadowGpu::new(device, camera_layout));
+            .get_or_insert_with(|| ProjectedShadowGpu::new(device, camera_layout,
+                self.ground_memory_gpu.layout.as_deref().expect("terrain pipeline initializes ground layout")));
         inputs.retain_mut(|shadow| {
             if shadow.texture_name.is_empty() {
                 return false;
@@ -683,7 +695,8 @@ impl TerrainVisualImpl {
         };
         let gpu = self
             .projected_shadow_gpu
-            .get_or_insert_with(|| ProjectedShadowGpu::new(device, camera_layout));
+            .get_or_insert_with(|| ProjectedShadowGpu::new(device, camera_layout,
+                self.ground_memory_gpu.layout.as_deref().expect("terrain pipeline initializes ground layout")));
         gpu.admit_texture(device, queue, TREE_DECAL_TEXTURE, &mut read);
         gpu.tree_decals.ready = true;
     }
@@ -1045,7 +1058,9 @@ impl TerrainVisualImpl {
             return;
         }
         let Some(poses) = &tree.poses.binding else { return };
-        pass.set_bind_group(2, poses, &[]);
+        let Some(memory) = self.ground_memory_binding() else { return };
+        pass.set_bind_group(2, memory, &[]);
+        pass.set_bind_group(3, poses, &[]);
         pass.set_pipeline(&gpu.pipeline);
         pass.set_bind_group(0, camera, &[]);
         pass.set_bind_group(1, texture, &[]);
@@ -1071,7 +1086,9 @@ impl TerrainVisualImpl {
             return;
         }
         let Some(poses) = &gpu.poses.binding else { return };
-        pass.set_bind_group(2, poses, &[]);
+        let Some(memory) = self.ground_memory_binding() else { return };
+        pass.set_bind_group(2, memory, &[]);
+        pass.set_bind_group(3, poses, &[]);
         pass.set_pipeline(&gpu.pipeline);
         pass.set_bind_group(0, camera, &[]);
         pass.set_vertex_buffer(0, vertices.slice(..));
@@ -1235,7 +1252,7 @@ fn append_decal_grid(
         for x in x0..=x1 {
             let planar =
                 Vec2::new((x - map.border_size) as f32, (z - map.border_size) as f32) * map.scale;
-            let height = map.world_height_at_index(x as u32, z as u32);
+            let height = ground.clip_height_world(x, z);
             let y = grid.layer_height.map_or_else(
                 || height + 0.01 * map.scale,
                 |layer| height.max(layer + 1.5),
@@ -1244,6 +1261,7 @@ fn append_decal_grid(
                 position: [planar.x, y, planar.y],
                 uv: grid.uv_at(planar),
                 relative_height: grid.relative_height(y),
+                relief_scale: grid.relief_scale(),
                 pose: 0,
                 opacity: 1.0,
             });
@@ -1289,6 +1307,7 @@ mod projected_unit_shadow_tests {
             position: [0.; 3],
             uv: [0.; 2],
             relative_height: 0.,
+            relief_scale: 0.,
             pose: 0,
             opacity: 1.,
         }; 12];
@@ -1304,7 +1323,9 @@ mod projected_unit_shadow_tests {
         poses.assign(&mut vertices, [[0.; 4]; 4], 1.);
         assert_eq!(poses.rows.len(), 1);
         assert!(vertices.iter().all(|v| v.pose == 0 && v.opacity == 1.));
-        assert_eq!(std::mem::size_of::<ProjectedShadowVertex>(), 32);
+        assert_eq!(std::mem::offset_of!(ProjectedShadowVertex, relief_scale), 24);
+        assert_eq!(std::mem::offset_of!(ProjectedShadowVertex, pose), 28);
+        assert_eq!(std::mem::size_of::<ProjectedShadowVertex>(), 36);
     }
 
     #[test]
@@ -1488,6 +1509,7 @@ mod projected_unit_shadow_tests {
         assert_eq!(vertices.len(), 9);
         assert_eq!(&indices[..6], &[0, 4, 3, 0, 1, 4]);
         assert_eq!(&indices[6..12], &[2, 4, 1, 2, 5, 4]);
+        assert!(vertices.iter().all(|v| v.relief_scale == 0.1));
         assert!((vertices[2].position[1] - 80.1).abs() < 0.0001);
         assert_eq!(
             (vertices[2].position[0], vertices[2].position[2]),
@@ -1506,5 +1528,6 @@ mod projected_unit_shadow_tests {
         append_projected_shadow(&ground, [0, 0], [7, 7], decal.projection(), &mut vertices, &mut indices);
         assert!((vertices[2].position[1] - 80.0).abs() < 0.0001);
         assert_eq!(vertices[1].position[1], 34.5);
+        assert!(vertices.iter().all(|v| v.relief_scale == 0.));
     }
 }

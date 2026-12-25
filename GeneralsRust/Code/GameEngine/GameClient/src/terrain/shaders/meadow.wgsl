@@ -4,6 +4,7 @@
 //
 // Nothing here is animated on its own. Every blade reads the same wind, wash,
 // ruts, burns, poison and firelight as the ground it stands on.
+override meadow_min_scale: f32;
 const BLADES_PER_PATCH: u32 = 64u;
 
 struct Blade {
@@ -86,7 +87,7 @@ fn grow_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index
     if clip.w <= 0. || any(abs(clip.xy) > vec2f(clip.w) + slack) { return; }
     // Fewer, broader blades as they shrink, and none once they are a blur.
     let scale = length(vec3f(camera.view_proj[0].y, camera.view_proj[1].y, camera.view_proj[2].y)) / max(clip.w, 0.001);
-    let near = smoothstep(0.0013, 0.0050, scale);
+    let near = smoothstep(meadow_min_scale, 0.0050, scale);
     if near <= 0. { return; }
     let keep = 0.22 + 0.78 * near;
     if f32(n) >= keep * f32(BLADES_PER_PATCH) { return; }
@@ -230,7 +231,6 @@ fn count_meadow() {
 struct MeadowOut {
     @builtin(position) clip: vec4f,
     @location(0) color: vec3f,
-    @location(1) @interpolate(flat) ground: vec2f,
 }
 
 // Two segments of a curved, tapering leaf as a five corner strip.
@@ -243,7 +243,13 @@ fn vs_meadow(@builtin(vertex_index) corner: u32, @location(0) root: vec4f, @loca
     // Rises first, then hangs over.
     let p = root.xyz + vec3f(over.x, root.w * t * (1.25 - 0.25 * t), over.y);
     let color = mix(low.rgb, high.rgb, t) + glow.rgb * t * t;
-    return MeadowOut(camera.view_proj * vec4f(p, 1.), color, root.xz);
+    // Fog is constant across a blade. Sample at the root before rasterization.
+    var seen = sample_projected_shroud(meadow_shroud, meadow_shroud_sampler, meadow_sight, root.xz);
+    if meadow_sight.enabled > 0.5 && all(meadow_sight.tint.rgb == vec3f(1.)) {
+        // Same night floor as `fs_ground`.
+        seen = max(seen, mix(vec3f(0.043, 0.060, 0.082), vec3f(0.145, 0.175, 0.215), meadow_sight.tint.w));
+    }
+    return MeadowOut(camera.view_proj * vec4f(p, 1.), color * seen);
 }
 
 @group(1) @binding(0) var meadow_shroud: texture_2d<f32>;
@@ -252,10 +258,5 @@ fn vs_meadow(@builtin(vertex_index) corner: u32, @location(0) root: vec4f, @loca
 
 @fragment
 fn fs_meadow(in: MeadowOut) -> @location(0) vec4f {
-    var seen = sample_projected_shroud(meadow_shroud, meadow_shroud_sampler, meadow_sight, in.ground);
-    if meadow_sight.enabled > 0.5 && all(meadow_sight.tint.rgb == vec3f(1.)) {
-        // Same night floor as `fs_ground`.
-        seen = max(seen, mix(vec3f(0.043, 0.060, 0.082), vec3f(0.145, 0.175, 0.215), meadow_sight.tint.w));
-    }
-    return vec4f(in.color * seen, 1.);
+    return vec4f(in.color, 1.);
 }

@@ -868,11 +868,21 @@ fn projected_unit_shadow_uses_source_v_axis_and_offsets_in_native_pixels() {
         [-1.0, -2.0, 0.5, 1.0],
     ]);
     let pixels = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
-    let gray = |column: usize, row: usize| pixels[row * 256 + column * 4];
-    assert!((49..=51).contains(&gray(13, 5)), "Z=13 samples V=0.25");
-    assert!((124..=126).contains(&gray(13, 2)), "Z=19 samples V=0.75");
-    assert!((49..=51).contains(&gray(22, 5)), "the X offset shifts the footprint right");
-    assert_eq!(gray(7, 5), 200, "terrain outside the shifted footprint");
+    visual.admit_projected_unit_shadows(Vec::new(), |_| None);
+    visual.update_projected_unit_shadow_meshes();
+    let bare = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
+    // The authored shadow multiplies a textured, lit receiver. Isolate its
+    // attenuation from ground color and the narrow filter at the band edges.
+    let transmission = |column: usize, row: usize| {
+        let i = row * 256 + column * 4;
+        assert!(bare[i] > 0);
+        f32::from(pixels[i]) / f32::from(bare[i])
+    };
+    for (x, y, expected) in [(13, 5, 64.), (13, 2, 160.), (22, 5, 64.)] {
+        let t = transmission(x, y);
+        assert!((t - expected / 255.).abs() < 0.08, "({x},{y}) transmission {t}");
+    }
+    assert_eq!(transmission(7, 5), 1., "terrain outside the shifted footprint");
 }
 
 #[cfg(not(target_arch = "wasm32"))]
