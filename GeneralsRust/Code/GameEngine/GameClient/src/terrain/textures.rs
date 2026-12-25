@@ -857,7 +857,7 @@ impl TextureManager {
     }
 
     /// The decoded picture of a material, loading it on first use.
-    pub(crate) fn source_picture(&mut self, id: TextureId) -> Option<image::RgbaImage> {
+    pub(crate) fn source_picture(&mut self, id: TextureId) -> Option<Arc<image::DynamicImage>> {
         let meta = self.textures.get(&id)?.clone();
         let mut image = meta.cached_diffuse_image.clone();
         if image.is_none() {
@@ -868,7 +868,7 @@ impl TextureManager {
                 texture.cached_diffuse_image.clone_from(&image);
             }
         }
-        image.map(|image| image.to_rgba8())
+        image
     }
 
     fn create_gpu_texture(

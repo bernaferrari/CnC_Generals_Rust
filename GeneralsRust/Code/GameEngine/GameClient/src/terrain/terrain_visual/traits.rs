@@ -56,6 +56,10 @@ impl SubsystemInterface for TerrainVisualImpl {
         self.terrain_tracks.reset();
         self.chunk_meshes.clear();
         self.texture_rules.clear();
+        self.ground_materials = None;
+        if let Some(quilt) = &mut self.quilt {
+            quilt.bind_group = None;
+        }
         self.quilt_stale = true;
         self.terrain_sampler = None;
         self.terrain_sampler_mode = None;

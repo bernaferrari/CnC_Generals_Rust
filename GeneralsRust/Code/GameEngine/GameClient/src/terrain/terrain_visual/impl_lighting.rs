@@ -931,8 +931,9 @@ impl TerrainVisualImpl {
         }
     }
 
-    /// Weave the map's ground once. Streaming and lighting never touch it.
-    fn refresh_quilt(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+    /// Rebuild the map binding when stale. Returns true when a rebuild
+    /// reused the immutable GPU texture array.
+    fn refresh_quilt(&mut self, device: &Arc<wgpu::Device>, queue: &wgpu::Queue) -> bool {
         let mode = TerrainSamplerMode::current();
         if self.terrain_sampler_mode != Some(mode) || self.terrain_sampler.is_none() {
             self.terrain_sampler = Some(device.create_sampler(&mode.to_descriptor()));
@@ -940,22 +941,41 @@ impl TerrainVisualImpl {
             self.quilt_stale = true;
         }
         self.refresh_source_class_texture_ids();
-        if !self.quilt_stale && self.quilt.as_ref().is_some_and(|q| q.bind_group.is_some()) { return; }
-        let Some(map) = self.height_map.as_ref() else { return };
+        let (Some(map), Some(quilt), Some(sampler)) = (
+            self.height_map.as_ref(),
+            self.quilt.as_mut(),
+            self.terrain_sampler.as_ref(),
+        ) else {
+            return false;
+        };
+        if !self.quilt_stale && quilt.bind_group.is_some() {
+            return false;
+        }
         let words = weave_quilt(map, &self.source_tile_classes, &self.source_surfaces);
         let fallback = self.texture_system.first_texture_id();
-        let ids: Vec<Option<TextureId>> = if self.source_class_texture_ids.is_empty() { vec![fallback] }
-            else { self.source_class_texture_ids.iter().take(QUILT_MATERIALS).map(|id| id.or(fallback)).collect() };
-        let pictures: Vec<image::RgbaImage> = ids.iter().enumerate().map(|(i, id)| {
-            id.and_then(|id| self.texture_system.source_picture(id)).unwrap_or_else(|| {
-                image::RgbaImage::from_pixel(1, 1, image::Rgba(DEFAULT_TERRAIN_COLORS[i % DEFAULT_TERRAIN_COLORS.len()]))
+        let layers = self
+            .source_class_texture_ids
+            .len()
+            .clamp(1, QUILT_MATERIALS);
+        let pictures = (0..layers)
+            .map(|i| {
+                self.source_class_texture_ids
+                    .get(i)
+                    .copied()
+                    .flatten()
+                    .or(fallback)
+                    .and_then(|id| self.texture_system.source_picture(id))
             })
-        }).collect();
-        let texels = self.scene_quality.quilt_texels();
-        let materials = pictures.into_par_iter().map(|p| quilt_material(&p, texels)).collect();
-        let (Some(quilt), Some(sampler)) = (self.quilt.as_mut(), self.terrain_sampler.as_ref()) else { return };
-        quilt.bind(device, queue, sampler, materials, &words, texels);
+            .collect();
+        let sources = GroundMaterialSources {
+            texels: self.scene_quality.quilt_texels(),
+            pictures,
+        };
+        let (materials, reused) = sources.prepare(device, queue, self.ground_materials.take());
+        quilt.bind(device, sampler, &materials.view, &words);
+        self.ground_materials = Some(materials);
         self.quilt_stale = false;
+        reused
     }
 }
 

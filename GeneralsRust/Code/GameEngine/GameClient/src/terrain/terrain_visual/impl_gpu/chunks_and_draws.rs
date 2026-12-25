@@ -435,6 +435,9 @@ impl TerrainVisualImpl {
             self.snow_mesh = SnowMesh::default();
         }
         if device_changed && self.device.is_some() {
+            self.terrain_sampler = None;
+            self.terrain_sampler_mode = None;
+            self.ground_materials = None;
             self.water_sampler = None;
             self.water_texture = None;
             self.water_texture_bind_group = None;
@@ -573,7 +576,9 @@ impl TerrainVisualImpl {
         };
 
         let visible_chunk_ids = self.chunk_ids_for_gpu_draw();
-        self.refresh_quilt(&device, &queue);
+        let quilt_started = self.terrain_metrics_enabled.then(crate::ClientInstant::now);
+        let material_reused = self.refresh_quilt(&device, &queue);
+        let quilt_elapsed = quilt_started.map(|t| t.elapsed()).unwrap_or_default();
         let scene_lights = Arc::clone(&self.dynamic_lights);
         let dynamic_light_revision = self.dynamic_light_revision;
         let lights_active = scene_lights.iter().any(|light| light.enabled);
@@ -753,7 +758,7 @@ impl TerrainVisualImpl {
                     as f32
                     * self.map_scale();
                 info!(
-                    "terrain_metrics frame={} origin=({}, {}) draw_samples={}x{} lod_chunks={:?} draw_calls={} visible_vertices={} visible_triangles={} uploaded_vertices={} uploaded_indices={} mesh_uploads={} shroud_grid={}x{} shroud_zero_cells={} shroud_seen_bounds={:?} shrouded_chunk_centers={} shroud_center_alpha={:.3} update_ms={:.3} upload_ms={:.3}",
+                    "terrain_metrics frame={} origin=({}, {}) draw_samples={}x{} lod_chunks={:?} draw_calls={} visible_vertices={} visible_triangles={} uploaded_vertices={} uploaded_indices={} mesh_uploads={} shroud_grid={}x{} shroud_zero_cells={} shroud_seen_bounds={:?} shrouded_chunk_centers={} shroud_center_alpha={:.3} update_ms={:.3} upload_ms={:.3} quilt_ms={:.3} material_reused={}",
                     self.terrain_metrics_frame,
                     self.draw_origin_x,
                     self.draw_origin_y,
@@ -773,7 +778,9 @@ impl TerrainVisualImpl {
                     shrouded_chunk_centers,
                     self.shroud_alpha_at_world(shroud_center_x, shroud_center_z),
                     elapsed.as_secs_f64() * 1000.0,
-                    mesh_upload_elapsed.as_secs_f64() * 1000.0
+                    mesh_upload_elapsed.as_secs_f64() * 1000.0,
+                    quilt_elapsed.as_secs_f64() * 1000.0,
+                    material_reused,
                 );
             }
         }
@@ -833,6 +840,8 @@ impl TerrainVisualImpl {
             self.source_class_texture_ids = ids;
             self.chunk_meshes.clear();
         }
+        // Replacing decoded pixels or the fallback can leave every ID intact.
+        self.quilt_stale = true;
         self.source_class_texture_revision = Some(Arc::clone(revision));
     }
 
