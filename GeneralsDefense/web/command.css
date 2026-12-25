@@ -1,0 +1,96 @@
+:root {
+  --navy: #141c1d;
+  --gold: #ffcf61;
+  --ice: #78f9d4;
+  --muted: #bbc7c0;
+  --panel: linear-gradient(135deg, #354240 0%, #22302f 46%, #182322);
+  --edge: inset 0 1px #ffffff35, 0 3px 0 #111916, 0 6px 16px #26170f38;
+}
+#engine {
+  pointer-events: none;
+}
+#boot[hidden] {
+  display: none;
+}
+#boot {
+  background:
+    repeating-linear-gradient(0deg, #020d0b15 0 1px, transparent 1px 4px),
+    radial-gradient(ellipse at 50% 100%, #384a40, #141d1c 72%);
+  padding: 24px;
+  z-index: 10;
+}
+#boot section {
+  max-width: 680px;
+  border-left: 4px solid var(--gold);
+  padding: 0 20px;
+}
+#boot h1 {
+  font: 800 clamp(32px, 6vw, 68px)/1 var(--display);
+  text-transform: uppercase;
+}
+#boot p {
+  font-size: 15px;
+  margin: 14px 0 2px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+#boot button {
+  padding: 8px 14px;
+  margin-top: 18px;
+}
+#boot small {
+  color: var(--gold);
+  letter-spacing: 0.24em;
+  margin-bottom: 8px;
+}
+#hud {
+  background: linear-gradient(#221b104d, transparent 15%, transparent 76%, #161d167d);
+}
+.plate,
+.panel,
+#toolbox:not(:empty) {
+  border-color: #101918;
+  border-radius: 8px;
+}
+.rack button {
+  background: linear-gradient(#52605a, #2c3937);
+  border-radius: 4px;
+}
+.rack button img {
+  top: 3px;
+  width: calc(100% - 6px);
+  object-fit: cover;
+  object-position: 50% 45%;
+  border-radius: 3px;
+  border: 1px solid #ffffff2e;
+  filter: drop-shadow(0 2px 1px #111b1885);
+}
+.rack button.poor img {
+  filter: grayscale(0.75);
+}
+.rack button kbd {
+  z-index: 1;
+  background: #111d1de0;
+}
+.rack .on {
+  background: #20524c;
+}
+.rack button:hover img {
+  transform: scale(1.03);
+}
+.listing img,
+.convoy img {
+  object-fit: cover;
+  border-radius: 4px;
+}
+@media (min-width: 970px) and (min-height: 671px) {
+  .rack button img {
+    height: calc(100% - 52px);
+  }
+}
+@media (max-width: 700px), (max-height: 570px) {
+  .rack button img {
+    top: 1px;
+    width: calc(100% - 3px);
+  }
+}

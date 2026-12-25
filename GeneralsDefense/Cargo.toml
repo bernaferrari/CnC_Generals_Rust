@@ -1,0 +1,42 @@
+[package]
+name = "generals-defense"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+switchback = { path = "../Switchback" }
+generals_main = { path = "../GeneralsRust/Code/Main" }
+generals-sim = { path = "../GeneralsRust/Code/GameEngine/Sim" }
+game_engine = { path = "../GeneralsRust/Code/GameEngine/Common" }
+game_client = { path = "../GeneralsRust/Code/GameEngine/GameClient", package = "game-client-rust" }
+ww3d_renderer_3d = { package = "ww3d-renderer-3d", path = "../GeneralsRust/Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d" }
+ww3d_core = { package = "ww3d-core", path = "../GeneralsRust/Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-core" }
+anyhow = "1"
+base64 = "0.22"
+bytemuck = "1.25"
+glam = {version="0.33.7",features=["libm"]}
+image = { version = "0.25", features = ["png", "tga", "jpeg", "bmp", "dds"] }
+log = "0.4"
+serde = {version="1",features=["derive","rc"]}
+serde_json = "1"
+tokio = {version="1",features=["full"]}
+parking_lot = "0.12"
+hyper = {version="1", features=["http1","server"]}
+hyper-util = { version = "0.1",features=["tokio","http1","server"]}
+http-body-util = "0.1"
+
+[profile.dev]
+opt-level = 2
+debug = false
+incremental = true
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.dev.build-override]
+opt-level = 3
+debug = false
