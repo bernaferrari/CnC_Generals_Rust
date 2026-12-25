@@ -178,7 +178,7 @@ pub(crate) fn default_asset_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Ok(cwd) = std::env::current_dir() {
         roots.push(cwd.clone());
-        for rel in super::mesh_asset_resolve::W3D_SEARCH_ROOT {
+        for rel in super::mesh_asset_resolve::W3D_SEARCH_ROOT_RESIDUALS {
             roots.push(cwd.join(rel));
         }
         roots.push(cwd.join("../../../windows_game/extracted_big_files/W3DZH/Art/W3D"));
@@ -192,7 +192,7 @@ pub(crate) fn default_asset_roots() -> Vec<PathBuf> {
     roots.push(manifest.join("../../windows_game/extracted_big_files/W3DZH/Art/W3D"));
     roots.push(manifest.join("../../../windows_game/extracted_big_files/W3DZH/Art/W3D"));
     roots.push(manifest.join("../../../windows_game/extracted_big_files/W3DEnglishZH/Art/W3D"));
-    for rel in super::mesh_asset_resolve::W3D_SEARCH_ROOT {
+    for rel in super::mesh_asset_resolve::W3D_SEARCH_ROOT_RESIDUALS {
         roots.push(manifest.join("../../../").join(rel));
     }
     roots

@@ -494,7 +494,7 @@ pub fn run_golden_campaign_ex(
     let mesh_asset_ok =
         crate::assets::mesh_asset_resolve::honesty_mesh_asset_residual_ok();
     let mesh_scale_presentation_ok =
-        crate::assets::mesh_asset_resolve::mesh_scale_ok();
+        crate::assets::mesh_asset_resolve::honesty_mesh_scale_residual_ok();
 
     #[cfg(feature = "game_client")]
     let playthrough = logic.with_own_services(|| -> generals_sim::GameLogicResult<_> {
