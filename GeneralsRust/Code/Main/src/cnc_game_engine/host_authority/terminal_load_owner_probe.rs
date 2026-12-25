@@ -89,6 +89,28 @@ pub(crate) fn run() -> anyhow::Result<()> {
     // Calibrate the ACTUAL UI staging path: a nonexistent save must preserve
     // each still-playable prior state and the actual receiving world clock.
     let missing = "terminal_owner_probe_intentionally_missing_slot";
+    // Hold the actual match outside the host, as on a lost worker channel.
+    // Status must still use the displayed camera and radar. Lifecycle calls
+    // must reject the missing owner before touching the match or its files.
+    let epoch = engine.host_direct_visual_world_epoch;
+    let before = engine.runtime_host_status_snapshot();
+    let status = engine.capture_runtime_world_status();
+    let mut away = engine.game_logic.start_tick(epoch, None, Some(status));
+    let eye = away.session_view.camera.camera_position;
+    away.session_view.camera.camera_position.x += 100.0;
+    let during = engine.runtime_host_status_snapshot();
+    assert_eq!(during.camera_pos, before.camera_pos);
+    assert_eq!(during.camera_local_base, before.camera_local_base);
+    assert_eq!(during.radar_pixels, before.radar_pixels);
+    assert_eq!(during.radar_capture_reference, before.radar_capture_reference);
+    assert_eq!(during.construction, before.construction);
+    assert!(engine.host_save_game_from_ui(missing, "unavailable").is_err());
+    assert!(engine.host_load_game_from_ui(missing).is_err());
+    assert!(engine.host_reset_game_logic().is_err());
+    assert_eq!(engine.host_direct_visual_world_epoch, epoch);
+    assert!(engine.game_logic.is_simulating());
+    away.session_view.camera.camera_position = eye;
+    engine.game_logic.finish_tick(epoch, away).unwrap();
     for prior in [GameState::InGame, GameState::Paused] {
         engine.game_logic.frame = 31;
         engine.current_state = prior;
@@ -173,7 +195,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
     assert_ne!(generation, 0);
     assert!(!world.get_objects().lookup(&failed_id).is_some());
     assert!(world.object_retirement_error().is_some());
-    engine.game_logic = world;
+    drop(engine.game_logic.replace(world));
     let epoch = engine.host_direct_visual_world_epoch;
     engine.current_state = GameState::Loading;
     // Before the guard this invokes the ACTUAL Engine/client reset then panics
@@ -249,7 +271,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
     // Reuse the actual failed owner (not a fabricated failure reason) as a
     // detached retained pair. The native half is an empty epoch candidate:
     // this calibrates the real collection barrier, not BasicDrawable binding.
-    let failed_world = std::mem::replace(&mut engine.game_logic, GameLogic::new());
+    let failed_world = engine.game_logic.replace(GameLogic::new());
     let detached_epoch = engine.next_native_world_epoch();
     engine.rejected_native_worlds.retain(
         Some(Box::new(failed_world)),

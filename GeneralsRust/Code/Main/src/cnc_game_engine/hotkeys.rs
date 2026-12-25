@@ -1426,10 +1426,11 @@ impl CnCGameEngine {
         &mut self,
         action: game_engine::common::message_stream::GraphicsMetaAction,
     ) {
+        let logic = self.game_logic.host_mut();
         let Some(key) = game_client::message_stream::meta_event::apply_receiving_graphics_meta(
             action,
-            self.game_logic.world_services.common(),
-            &mut self.game_logic.show_behind_building_markers,
+            logic.world_services.common(),
+            &mut logic.show_behind_building_markers,
         ) else {
             return;
         };

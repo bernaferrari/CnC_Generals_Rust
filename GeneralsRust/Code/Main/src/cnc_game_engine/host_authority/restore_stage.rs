@@ -59,7 +59,9 @@ impl CnCGameEngine {
         mut logic: crate::game_logic::GameLogic,
         mut native_map: super::super::map_native_admission::NativeMapCandidate,
     ) -> Result<(), String> {
-        if let Err(reason) = self.rejected_native_worlds.validate_admission() {
+        if let Err(reason) = self.acquire_host_world("install startup world")
+            .and_then(|()| self.rejected_native_worlds.validate_admission())
+        {
             self.rejected_native_worlds
                 .retain(Some(Box::new(logic)), native_map, reason.clone());
             return Err(reason);
@@ -144,7 +146,7 @@ impl CnCGameEngine {
         self.control_bar.discard_pending_command_clicks();
         #[cfg(feature = "game_client")]
         self.game_client.clear_pending_client_messages();
-        self.game_logic = logic;
+        *self.game_logic.host_mut() = logic;
         if let Some(local) = self.game_logic.local_player_id() {
             self.current_player_id = local;
             self.host_match_local_player_id = Some(local);
@@ -196,7 +198,9 @@ impl CnCGameEngine {
     ) -> Result<(), String> {
         // Reject unexplained Core callbacks before invalidating the old UI,
         // replacing its world, or admitting the candidate camera continuation.
-        if let Err(reason) = self.rejected_native_worlds.validate_admission() {
+        if let Err(reason) = self.acquire_host_world("install restored world")
+            .and_then(|()| self.rejected_native_worlds.validate_admission())
+        {
             self.rejected_native_worlds.retain(
                 Some(Box::new(staged.logic)),
                 staged.native_map,
@@ -383,7 +387,7 @@ impl CnCGameEngine {
                 })
             })?;
         }
-        let old_logic = std::mem::replace(&mut self.game_logic, logic);
+        let old_logic = self.game_logic.replace(logic);
         if let Some(assets) = self.game_logic.application_assets() {
             self.game_logic.bind_application_assets(assets);
         }
@@ -612,14 +616,8 @@ impl CnCGameEngine {
                 if let Some(terrain) =
                     self.native_camera_terrain_height_around(self.game_logic.session_view.target)
                 {
-                    self.game_logic
-                        .session_view
-                        .camera
-                        .native_camera
-                        .admit_restored_pose_height(
-                            self.game_logic.session_view.camera.camera_zoom,
-                            terrain,
-                        );
+                    let camera = &mut self.game_logic.host_mut().session_view.camera;
+                    camera.native_camera.admit_restored_pose_height(camera.camera_zoom, terrain);
                 }
             } else if let Some(camera) = client_persist.tactical_view_camera {
                 self.game_logic.session_view.target =

@@ -565,7 +565,7 @@ impl GeneralsGpuiHostView {
             "hud epoch={} tick={} worker={} grid={} shortcuts={}",
             engine.host_direct_visual_world_epoch,
             engine.last_presentation_frame.as_ref().map_or(0, |frame| frame.frame.0),
-            engine.sim_worker_owns_scene, commands.len() - shortcuts, shortcuts);
+            engine.game_logic.is_simulating(), commands.len() - shortcuts, shortcuts);
         if let Some(side) = side
             && commands.len() > shortcuts
         {

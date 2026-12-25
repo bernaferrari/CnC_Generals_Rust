@@ -241,8 +241,10 @@ impl CnCGameEngine {
     pub(super) fn host_effective_input_enabled(&self) -> bool {
         #[cfg(feature = "game_client")]
         {
-            self.game_logic.script_input_enabled()
-                && self
+            self.game_logic.displayed().map_or_else(
+                || self.game_logic.script_input_enabled(),
+                |display| display.input_enabled,
+            ) && self
                     .game_client
                     .in_game_ui_subsystem()
                     .map(|ui| ui.get_input_enabled())

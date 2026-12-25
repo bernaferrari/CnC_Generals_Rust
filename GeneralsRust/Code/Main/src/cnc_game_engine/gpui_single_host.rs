@@ -3,6 +3,7 @@
 //! the engine's offscreen target and GPUI's own native swapchain.
 
 mod alert_history;
+mod battlefield_input;
 pub(super) mod build_plans;
 mod crowd_probe;
 mod factory_tools;
@@ -20,6 +21,7 @@ mod native_radar;
 mod native_side;
 mod portable;
 pub(super) mod transport;
+use battlefield_input::{BattlefieldInput, Input};
 use super::gpui_menu_host::{GpuiMenuHost, MenuProjection};
 use super::host_window::{GpuiNativeHostWindow, HostWindow};
 use super::input::MouseInputOrigin;
@@ -83,7 +85,7 @@ struct GeneralsGpuiHostView {
     last_frame_start: Option<Instant>,
     last_modifiers: gpui::Modifiers,
     held_buttons: Vec<winit::event::MouseButton>,
-    pending_pan: Option<gpui::Point<gpui::Pixels>>,
+    input: BattlefieldInput,
     radar: super::gpui_menu_host::radar::Radar,
     housing: native_side::Housing,
     dock: native_dock::DockHousing,
@@ -204,6 +206,11 @@ impl GeneralsGpuiHostView {
         forward_activation(&mut engine, window.is_window_active());
         let activation_sub = cx.observe_window_activation(window, |view, window, _cx| {
             let active = window.is_window_active();
+            // Focus loss resets the native keyboard and pointer latches. No
+            // queued press may re-establish them after that reset.
+            if !view.acquire_command_world() {
+                return;
+            }
             view.last_modifiers = gpui::Modifiers::default();
             if let Some(engine) = view.engine.as_mut() {
                 forward_activation(engine, active);
@@ -247,7 +254,7 @@ impl GeneralsGpuiHostView {
             last_frame_start: None,
             last_modifiers: gpui::Modifiers::default(),
             held_buttons: Vec::new(),
-            pending_pan: None,
+            input: BattlefieldInput::default(),
             radar: Default::default(),
             housing: Default::default(),
             dock: Default::default(),
@@ -372,7 +379,7 @@ pub fn run_cnc_game_in_gpui(
                                     last_frame_start: None,
                                     last_modifiers: gpui::Modifiers::default(),
                                     held_buttons: Vec::new(),
-                                    pending_pan: None,
+                                    input: BattlefieldInput::default(),
                                     radar: Default::default(),
                                     housing: Default::default(),
                                     dock: Default::default(),

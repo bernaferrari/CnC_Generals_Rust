@@ -405,17 +405,17 @@ impl CnCGameEngine {
         &self,
         world_pos: Vec3,
     ) -> f32 {
-        if let Some(pres) = self
-            .render_pipeline
+        self.render_pipeline
             .presentation_frame()
             .or(self.last_presentation_frame.as_deref())
-        {
-            pres.world_env
-                .sample_height(world_pos.x, world_pos.z)
-                .unwrap_or(self.game_logic.session_view.target.y)
-        } else {
-            self.game_logic.session_view.target.y
-        }
+            .and_then(|pres| pres.world_env.sample_height(world_pos.x, world_pos.z))
+            .unwrap_or_else(|| {
+                #[cfg(feature = "game_client")]
+                if let Some(display) = self.game_logic.displayed() {
+                    return display.view.target.y;
+                }
+                self.game_logic.session_view.target.y
+            })
     }
 
     fn host_center_camera_on_impl(&mut self, world_pos: Vec3) {

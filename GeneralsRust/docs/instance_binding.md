@@ -8,6 +8,34 @@ cells. Each instance owns its mutable state. Existing free-function bridges
 resolve scoped services while callers migrate to explicit owner borrows;
 scoped publication alone does not establish instance isolation.
 
+## Native match ownership
+
+Each engine has a [MatchOwner](../Code/Main/src/cnc_game_engine/match_owner.rs).
+The 30 Hz simulation and the host take turns with one boxed `GameLogic`.
+The box keeps its address through handoffs. An epoch identifies the admitted
+match within an engine. The identity of its `WorldServices` distinguishes two
+engines that happen to have the same epoch, frame number and object IDs.
+
+| Operation | Source of data | When the worker is busy |
+| --- | --- | --- |
+| Draw, pick a view, show a tooltip, poll status | Completed presentation and its matching metadata, plus the displayed camera and HUD | Keep drawing the published frame |
+| Native GPUI battlefield input | Per-window [input queue](../Code/Main/src/cnc_game_engine/gpui_single_host/battlefield_input.rs) | Reserve the next handoff and return from the callback |
+| HUD command, pause, resize or focus change | Host with earlier input drained | Wait for the handoff before changing interaction state |
+| Save, restore, reset or replace the match | Host with the requested epoch | Acquire the match and reject stale requests |
+| Shutdown | Returned world and exclusive scene tokens | Join the worker without resuming commands or replaying effects |
+
+During a tick the host has a `DisplayedMatch`. Code that can run in both
+phases uses `displayed()` or `try_host()`. Direct gameplay access through
+`host()`, `host_mut()` or the synchronous dereference adapter requires a
+host phase. Calling those accessors from a paint callback can panic.
+
+A late draw may skip visual frames. The [worker](../Code/Main/src/cnc_game_engine/sim_worker.rs)
+retains ordered effects until collection. It checks reservations before
+starting a catch-up tick. GPUI drains waiting gestures before the next
+submission and discards old gestures on an epoch change. Ctrl+Shift+P shows
+queue delay from receipt to dispatch alongside simulation and frame costs.
+That interval ends before any subsequent tick or display refresh.
+
 ## The three scoped stacks
 
 | Stack | Crate | Type | Publish API |

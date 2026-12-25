@@ -46,6 +46,14 @@ impl<T> SceneOwner<T> {
     pub fn available(&self) -> bool {
         self.host.is_some()
     }
+
+    /// A failed worker can drop its callback token instead of returning it.
+    /// Only the installed owner may remain when reclaiming access for teardown.
+    pub(crate) fn reclaim_abandoned_tick(&mut self) {
+        if self.host.is_none() && Arc::get_mut(&mut self.installed).is_some() {
+            self.host = Some(self.installed.lock_arc());
+        }
+    }
 }
 
 impl<T> TickAccess<T> {
@@ -86,6 +94,20 @@ impl<T> DerefMut for SceneOwner<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shutdown_can_only_reclaim_a_dropped_callback_token() {
+        let mut owner = SceneOwner::new(vec![1]);
+        let mut access = owner.begin_tick();
+        owner.reclaim_abandoned_tick();
+        assert!(!owner.available());
+        access.borrow().push(2);
+        drop(access);
+        owner.reclaim_abandoned_tick();
+        assert_eq!(*owner, [1, 2]);
+        owner.reclaim_abandoned_tick();
+        assert_eq!(*owner, [1, 2]);
+    }
 
     #[test]
     #[should_panic(expected = "published a different scene")]

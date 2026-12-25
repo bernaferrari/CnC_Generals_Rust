@@ -4,6 +4,9 @@ impl CnCGameEngine {
     pub(super) fn receiving_power_observation(
         &self,
     ) -> Option<game_client::gui::window_draw_context::ReceivingPowerObservation> {
+        if let Some(display) = self.game_logic.displayed() {
+            return display.power;
+        }
         let id = self.receiving_observer_look_at_player()
             .and_then(|index| u32::try_from(index).ok())
             .or_else(|| self.game_logic.local_player_id())?;
@@ -79,28 +82,46 @@ impl CnCGameEngine {
                 }
             }
 
-            if let Err(error) = self
-                .game_logic
-                .session_view
-                .camera
-                .resize_display(logical_w, logical_h)
-            {
-                warn!("Tactical view resize rejected: {error}");
+            // Resize the displayed view now. The returning camera needs only
+            // the latest logical extent, never the backing texture dimensions.
+            #[cfg(feature = "game_client")]
+            if self.game_logic.is_simulating() {
+                self.sim_worker.as_mut().expect("worker owns the match")
+                    .pending_viewport_size = Some((logical_w, logical_h));
             }
-            #[cfg(gpui_menu_native)]
-            if self.control_bar.native_hud()
-                && matches!(self.current_state, GameState::InGame | GameState::Paused)
-            {
-                self.control_bar.sync_native_viewport(&mut self.game_logic.session_view.camera);
-            }
-            self.render_pipeline
-                .set_tactical_3d_viewport(self.game_logic.session_view.camera.viewport);
+            self.resize_tactical_camera(logical_w, logical_h);
             self.ui_manager.resize(logical_w, logical_h);
             #[cfg(feature = "game_client")]
             if let Some(mouse) = self.game_client.input_mouse_mut() {
                 mouse.set_mouse_limits(logical_w, logical_h);
             }
         }
+    }
+
+    #[cfg(feature = "game_client")]
+    pub(super) fn apply_deferred_camera_resize(&mut self) {
+        if let Some((width, height)) = self.sim_worker.as_mut()
+            .and_then(|worker| worker.pending_viewport_size.take())
+        {
+            self.resize_tactical_camera(width, height);
+        }
+    }
+
+    fn resize_tactical_camera(&mut self, width: u32, height: u32) {
+        #[cfg(feature = "game_client")]
+        let camera = self.game_logic.displayed_camera_mut();
+        #[cfg(not(feature = "game_client"))]
+        let camera = &mut self.game_logic.session_view.camera;
+        if let Err(error) = camera.resize_display(width, height) {
+            warn!("Tactical view resize rejected: {error}");
+        }
+        #[cfg(gpui_menu_native)]
+        if self.control_bar.native_hud()
+            && matches!(self.current_state, GameState::InGame | GameState::Paused)
+        {
+            self.control_bar.sync_native_viewport(camera);
+        }
+        self.render_pipeline.set_tactical_3d_viewport(camera.viewport);
     }
 
     /// Process platform-specific window events through message handler
@@ -123,6 +144,10 @@ impl CnCGameEngine {
         } = event
         {
             if *window_id == self.window.id() {
+                // Focus transitions notify the match's audio service.
+                if self.game_logic.is_simulating() {
+                    self.sync_sim_worker().map_err(anyhow::Error::msg)?;
+                }
                 self.notify_window_focus(*active);
             }
         }
@@ -289,7 +314,7 @@ impl CnCGameEngine {
         &mut self,
         delta: &winit::event::MouseScrollDelta,
     ) -> Result<(), String> {
-        if self.sim_worker_owns_scene {
+        if self.game_logic.is_simulating() {
             self.sync_sim_worker()?;
         }
         let x = self.mouse_position.0 as i32;
@@ -312,7 +337,7 @@ impl CnCGameEngine {
         pressed: bool,
         os_repeat: bool,
     ) -> Result<(), String> {
-        if self.sim_worker_owns_scene {
+        if self.game_logic.is_simulating() {
             self.sync_sim_worker()?;
         }
         if pressed && matches!(key, Key::Named(NamedKey::Escape))
@@ -568,11 +593,9 @@ impl CnCGameEngine {
     }
 
     pub(super) fn apply_cursor_position(&mut self, x: f32, y: f32) -> Result<(), String> {
-        // A captured gesture can change the view or issue a placement. The
-        // passive hover path must never wait for a logic tick.
-        if self.sim_worker_owns_scene && (self.is_rmb_scrolling || self.is_mmb_rotating
-            || self.is_dragging || self.pending_structure_placement.is_some())
-        {
+        // GPUI delivers queued motion after handoff. Direct winit and injected
+        // motion also need the live window callbacks, even for passive hover.
+        if self.game_logic.is_simulating() {
             self.sync_sim_worker()?;
         }
         let scale = self.window.scale_factor().max(0.0001) as f32;
@@ -623,7 +646,7 @@ impl CnCGameEngine {
         pressed: bool,
         origin: MouseInputOrigin,
     ) -> Result<(), String> {
-        if self.sim_worker_owns_scene {
+        if self.game_logic.is_simulating() {
             self.sync_sim_worker()?;
         }
         let x = self.mouse_position.0 as i32;

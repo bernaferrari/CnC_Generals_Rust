@@ -98,17 +98,21 @@ impl super::CnCGameEngine {
     }
 }
 
-/// Owned bundle transferred exclusively to `SimWorker` for one publication job.
-pub(in crate::cnc_game_engine) struct SimPublishPayload {
-    pub game_logic: GameLogic,
-    #[cfg(feature = "game_client")]
-    pub collapse_dust: super::collapse_dust::CollapseDustTracker,
-    #[cfg(feature = "game_client")]
-    pub crash_breakup: super::crash_breakup::CrashBreakupTracker,
-    #[cfg(feature = "game_client")]
-    pub gunfire: super::gunfire::GunfireTracker,
-    #[cfg(feature = "game_client")]
-    pub surfaces: crate::presentation_frame::SurfaceDrawInputs,
+/// One match allocation throughout ordinary ticks, catch-up, and handback.
+/// Only the renderer histories are double-buffered.
+#[cfg(feature = "game_client")]
+struct SimPublishPayload {
+    game_logic: Box<GameLogic>,
+    visuals: TickVisuals,
+}
+
+#[cfg(feature = "game_client")]
+#[derive(Default)]
+struct TickVisuals {
+    collapse_dust: super::collapse_dust::CollapseDustTracker,
+    crash_breakup: super::crash_breakup::CrashBreakupTracker,
+    gunfire: super::gunfire::GunfireTracker,
+    surfaces: crate::presentation_frame::SurfaceDrawInputs,
 }
 
 /// Immutable snapshot published by `SimWorker` for consumption on the
@@ -150,7 +154,7 @@ pub(in crate::cnc_game_engine) struct SimTickAndPublishJob {
     observe_frame: Option<u32>,
     advanced: u32,
     deferred: TickBacklog,
-    pub payload: SimPublishPayload,
+    payload: SimPublishPayload,
     scene: SceneTick,
     animation: super::display_clock::AnimationClock,
     pub application_assets: Arc<Mutex<crate::assets::manager::AssetManager>>,
@@ -285,11 +289,10 @@ pub(in crate::cnc_game_engine) struct SimWorker {
     tx: Sender<WorkerMsg>,
     rx: Receiver<()>,
     ready: Arc<parking_lot::Mutex<Handoff<Box<SimWorkerOutcome>>>>,
-    /// Inert placeholder swapped into `CnCGameEngine` while the live payload
-    /// is owned by the worker thread (allocated once, zero per-tick churn).
-    placeholder: Option<SimPublishPayload>,
     #[cfg(feature = "game_client")]
-    pub(super) borrowed_view: Option<super::native_frame_receiver::DrawViewSnapshot>,
+    spare_visuals: TickVisuals,
+    #[cfg(feature = "game_client")]
+    pub(super) pending_viewport_size: Option<(u32, u32)>,
     #[cfg(feature = "game_client")]
     catch_up_storage: SnapshotStorage,
     in_flight: bool,
@@ -416,7 +419,7 @@ fn execute_tick_and_publish_job(
             // Check the next deadline after each completed step. A costly
             // step can itself make another tick due. Share publication in
             // that case, retaining each command phase, fixed dt and RNG.
-            let logic = &mut payload.game_logic;
+            let logic = payload.game_logic.as_mut();
             let can_batch = budget.is_none()
                 && !game_paused
                 && dt == generals_sim::time::LOGIC_FRAME_TIMESTEP;
@@ -577,14 +580,14 @@ fn execute_tick_and_publish_job(
                             modern_contrast,
                             modern_motion,
                         );
-                        payload.collapse_dust.observe(&frame, &payload.game_logic);
-                        payload.crash_breakup.observe(&frame, &payload.game_logic);
-                        payload.gunfire.observe(&frame, &payload.game_logic);
-                        payload.surfaces.capture(&frame, &payload.game_logic);
+                        payload.visuals.collapse_dust.observe(&frame, &payload.game_logic);
+                        payload.visuals.crash_breakup.observe(&frame, &payload.game_logic);
+                        payload.visuals.gunfire.observe(&frame, &payload.game_logic);
+                        payload.visuals.surfaces.capture(&frame, &payload.game_logic);
                         crate::cnc_game_engine::slide_spray::capture(
                             &frame,
                             &payload.game_logic,
-                            &mut payload.surfaces.spray,
+                            &mut payload.visuals.surfaces.spray,
                         );
                         let audio = frame
                             .resolve_audio_events_from_logic(&payload.game_logic, audio_observer);
@@ -911,9 +914,10 @@ impl SimWorker {
             tx,
             rx,
             ready,
-            placeholder: None,
             #[cfg(feature = "game_client")]
-            borrowed_view: None,
+            spare_visuals: TickVisuals::default(),
+            #[cfg(feature = "game_client")]
+            pending_viewport_size: None,
             #[cfg(feature = "game_client")]
             catch_up_storage: SnapshotStorage::default(),
             in_flight: false,
@@ -944,41 +948,25 @@ impl SimWorker {
         })
     }
 
-    pub(in crate::cnc_game_engine) fn take_placeholder(&mut self) -> SimPublishPayload {
-        self.placeholder
-            .take()
-            .unwrap_or_else(|| SimPublishPayload {
-                game_logic: GameLogic::new(),
-                #[cfg(feature = "game_client")]
-                collapse_dust: Default::default(),
-                #[cfg(feature = "game_client")]
-                crash_breakup: Default::default(),
-                #[cfg(feature = "game_client")]
-                gunfire: Default::default(),
-                #[cfg(feature = "game_client")]
-                surfaces: Default::default(),
-            })
-    }
-
-    pub(in crate::cnc_game_engine) fn store_placeholder(&mut self, payload: SimPublishPayload) {
-        self.placeholder = Some(payload);
-    }
-
     pub(in crate::cnc_game_engine) fn is_in_flight(&self) -> bool {
         self.in_flight
     }
 
     /// Submit one full 30 Hz tick + publication job without blocking the main thread.
     #[cfg(feature = "game_client")]
-    pub(in crate::cnc_game_engine) fn submit_tick_and_publish(
+    fn submit_tick_and_publish(
         &mut self,
         job: SimTickAndPublishJob,
-    ) -> Result<(), String> {
-        debug_assert!(!self.in_flight, "SimWorker supports one in-flight job");
+    ) -> Result<(), Box<SimTickAndPublishJob>> {
+        assert!(!self.in_flight, "only one job can own the match");
         self.steps.lock().reset();
-        self.tx
-            .send(WorkerMsg::TickAndPublish(job))
-            .map_err(|_| "SimWorker channel disconnected".to_string())?;
+        if let Err(mpsc::SendError(WorkerMsg::TickAndPublish(job))) =
+            self.tx.send(WorkerMsg::TickAndPublish(job))
+        {
+            // A disconnected receiver never took ownership. Return all rights
+            // to the caller, including drawable access and pending feedback.
+            return Err(Box::new(job));
+        }
         self.in_flight = true;
         Ok(())
     }
@@ -1075,7 +1063,9 @@ impl SimWorker {
         // The producer releases the step lock before publishing a result.
         let mut ready = self.ready.lock();
         #[cfg(feature = "game_client")]
-        if ready.completed.is_some() && self.steps.lock().draw_before_handoff(Instant::now()) {
+        if !ready.requested && ready.completed.is_some()
+            && self.steps.lock().draw_before_handoff(Instant::now())
+        {
             return Ok(None);
         }
         loop {
@@ -1095,13 +1085,6 @@ impl SimWorker {
         }
     }
 
-    /// A coalesced drag only needs the latest absolute cursor position.
-    /// Reserve the next world without blocking the event loop on a busy tick.
-    #[cfg(gpui_menu_native)]
-    pub(super) fn reserve_pan_world(&self) -> bool {
-        !self.in_flight || self.ready.lock().reserve_for_host()
-    }
-
     /// Explicit lifecycle barriers can wait. Presentation uses try_collect.
     pub(in crate::cnc_game_engine) fn wait_collect_outcome(
         &mut self,
@@ -1110,9 +1093,10 @@ impl SimWorker {
             self.ready.lock().reserve_for_host();
         }
         while self.in_flight {
-            self.rx
-                .recv()
-                .map_err(|_| "SimWorker exited before returning GameLogic".to_string())?;
+            if self.rx.recv().is_err() {
+                self.in_flight = false;
+                return Err("SimWorker exited before returning GameLogic".into());
+            }
             if let Some(done) = self.ready.lock().take_for_host() {
                 self.in_flight = false;
                 return Ok(Some(*done));
@@ -1122,56 +1106,95 @@ impl SimWorker {
     }
 }
 
+#[cfg(feature = "game_client")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TickReturn {
+    Publish,
+    Rejected,
+    Shutdown,
+}
+
 impl super::CnCGameEngine {
+    /// Reserve the next completed match for input without parking the UI thread.
+    /// The worker and the host take the same lock before starting another tick.
+    pub(super) fn request_input_turn(&self) {
+        if let Some(worker) = self.sim_worker.as_ref().filter(|w| w.is_in_flight()) {
+            worker.ready.lock().reserve_for_host();
+        }
+    }
+
+    /// Restore exclusive access before any event can run. A rejected submit
+    /// still owns its unsent messages and has produced no new presentation.
+    #[cfg(feature = "game_client")]
+    fn reclaim_tick(
+        &mut self,
+        job: SimTickAndPublishJob,
+        action: TickReturn,
+    ) -> Result<TickBacklog, String> {
+        let SimPublishPayload { game_logic, mut visuals } = job.payload;
+        if self.host_direct_visual_world_epoch != job.host_epoch {
+            return Err("world replaced before the simulation handoff".into());
+        }
+        self.game_logic.finish_tick(job.host_epoch, game_logic)?;
+        if let Some(access) = job.scene.trees {
+            self.render_pipeline.native_terrain_mut()
+                .expect("terrain replaced during tick").tree_buffer_mut().stand.finish_tick(access);
+        }
+        self.game_client.finish_drawable_tick(job.scene.drawables);
+        self.render_pipeline.finish_draw_tick(job.scene.native_draw_world);
+        self.pending_physical_gather_attempts = job.pending_gather_attempts;
+        if action == TickReturn::Publish {
+            if job.next_tick.is_some() {
+                self.next_sim_tick_at = job.next_tick;
+            }
+            std::mem::swap(&mut self.collapse_dust, &mut visuals.collapse_dust);
+            std::mem::swap(&mut self.crash_breakup, &mut visuals.crash_breakup);
+            std::mem::swap(&mut self.gunfire, &mut visuals.gunfire);
+            std::mem::swap(&mut self.world_environment.surfaces, &mut visuals.surfaces);
+            self.graphics_system.publish_models(job.scene.graphics_system);
+            self.render_pipeline.publish_model_misses(job.scene.failed_model_resolutions);
+            self.game_client.set_client_frame_number(job.client_frame);
+            self.physical_gather_carrier_ids = job.tracked_carriers;
+            self.interactive_playability = job.playability;
+            self.needs_scene_recollect = true;
+            self.apply_deferred_camera_resize();
+            self.game_logic.worker_pose_changes = None;
+        } else if action == TickReturn::Rejected {
+            for event in job.pending_feedback.into_iter().rev() {
+                self.sim_feedback.push_front(event);
+            }
+        }
+        if let Some(worker) = self.sim_worker.as_mut() {
+            let [unused, _] = job.storage;
+            worker.catch_up_storage = unused;
+            worker.spare_visuals = visuals;
+            worker.completed_ticks += u64::from(job.advanced);
+        }
+        Ok(job.deferred)
+    }
+
+    /// Join even on disconnect. Destruction must not resume a command, play
+    /// audio or publish another frame as a side effect of returning the world.
+    pub(super) fn recover_sim_worker_for_shutdown(&mut self) -> Result<(), String> {
+        let result = self.sim_worker.as_mut().map(SimWorker::wait_collect_outcome);
+        drop(self.sim_worker.take());
+        #[cfg(feature = "game_client")]
+        if let Some(SimWorkerOutcome::TickAndPublish(tick)) = result.transpose()?.flatten() {
+            self.reclaim_tick(tick.job, TickReturn::Shutdown)?;
+        }
+        Ok(())
+    }
+
     fn apply_worker_outcome(&mut self, outcome: SimWorkerOutcome) -> Result<(), String> {
         match outcome {
             #[cfg(feature = "game_client")]
             SimWorkerOutcome::TickAndPublish(outcome) => {
                 let job = outcome.job;
-                if job.next_tick.is_some() {
-                    self.next_sim_tick_at = job.next_tick;
-                }
-                let placeholder = SimPublishPayload {
-                    game_logic: std::mem::replace(&mut self.game_logic, job.payload.game_logic),
-                    collapse_dust: std::mem::replace(
-                        &mut self.collapse_dust,
-                        job.payload.collapse_dust,
-                    ),
-                    crash_breakup: std::mem::replace(
-                        &mut self.crash_breakup,
-                        job.payload.crash_breakup,
-                    ),
-                    gunfire: std::mem::replace(&mut self.gunfire, job.payload.gunfire),
-                    surfaces: std::mem::replace(
-                        &mut self.world_environment.surfaces,
-                        job.payload.surfaces,
-                    ),
-                };
-                if let Some(access) = job.scene.trees {
-                    self.render_pipeline.native_terrain_mut()
-                        .expect("terrain replaced during tick").tree_buffer_mut().stand.finish_tick(access);
-                }
-                self.game_client.finish_drawable_tick(job.scene.drawables);
-                self.render_pipeline.finish_draw_tick(job.scene.native_draw_world);
-                self.graphics_system.publish_models(job.scene.graphics_system);
-                self.render_pipeline.publish_model_misses(job.scene.failed_model_resolutions);
-                if let Some(worker) = self.sim_worker.as_mut() {
-                    let [unused, _] = job.storage;
-                    worker.catch_up_storage = unused;
-                    worker.store_placeholder(placeholder);
-                    worker.borrowed_view = None;
-                    worker.completed_ticks += u64::from(job.advanced);
-                }
-                self.game_logic.worker_pose_changes = None;
-                self.sim_worker_owns_scene = false;
-                self.needs_scene_recollect = true;
-                self.game_client.set_client_frame_number(job.client_frame);
-                self.pending_physical_gather_attempts = job.pending_gather_attempts;
-                self.physical_gather_carrier_ids = job.tracked_carriers;
-                self.interactive_playability = job.playability;
+                let epoch = job.host_epoch;
+                let deferred = self.reclaim_tick(job, TickReturn::Publish)?;
                 // Complete tick N, including its presentation audio, before
                 // replaying any effects of N+1 or crossing a host command.
-                for (batch, audio) in job.deferred.effects {
+                for (batch, audio) in deferred.effects {
                     if audio.epoch == self.host_direct_visual_world_epoch {
                         self.replay_recorded_effects(batch);
                         self.dispatch_tick_audio(audio);
@@ -1183,16 +1206,15 @@ impl super::CnCGameEngine {
                     SimTickStatus::CommandBoundary(cursor) => self
                         .handle_sim_worker_command_boundary(
                             cursor,
-                            job.deferred.presentation,
-                            job.host_epoch,
+                            deferred.presentation,
+                            epoch,
                         ),
                     SimTickStatus::Completed {
                         snapshot,
                         mut published,
                     } => {
                         if published.predecessor.is_some() {
-                            job.deferred
-                                .presentation
+                            deferred.presentation
                                 .attach(Arc::make_mut(&mut published.presentation));
                         }
                         if !self.game_paused {
@@ -1406,8 +1428,10 @@ impl super::CnCGameEngine {
     /// input cannot speed up the simulation by resetting its clock.
     pub(in crate::cnc_game_engine) fn sync_sim_worker(&mut self) -> Result<bool, String> {
         #[cfg(feature = "game_client")]
-        if self.sim_worker_owns_scene {
-            self.recover_sim_worker_logic()?;
+        if self.game_logic.is_simulating() {
+            if !self.recover_sim_worker_logic()? {
+                return Err("simulation worker lost the active match".into());
+            }
             self.finish_worker_frame(generals_sim::time::LOGIC_FRAME_TIMESTEP)?;
             return Ok(true);
         }
@@ -1477,30 +1501,20 @@ impl super::CnCGameEngine {
             menu_audio_receipts,
         );
 
-        let worker = self
-            .sim_worker
-            .as_mut()
-            .expect("SimWorker initialized above");
-        // Input can move the camera after publication, even between two
-        // displays of the same tick. Freeze it only when ownership leaves
-        // the host, and resume using the live view on return.
-        worker.borrowed_view = Some(
-            super::native_frame_receiver::DrawViewSnapshot::from_session_view(
-                &self.game_logic.session_view,
-            ),
-        );
+        let power = self.receiving_power_observation();
+        let status = self.runtime_host_active.then(|| self.capture_runtime_world_status());
+        let worker = self.sim_worker.as_mut().expect("SimWorker initialized above");
         let storage = [storage, std::mem::take(&mut worker.catch_up_storage)];
-        let mut payload = worker.take_placeholder();
-        std::mem::swap(&mut self.game_logic, &mut payload.game_logic);
-        // Keep the displayed tick's shelter hulls, wakes and debris intact
-        // through every intervening draw. Only these short histories carry
-        // over. Capture rebuilds the rest in the spare tick's allocations.
-        payload.collapse_dust.clone_from(&self.collapse_dust);
-        payload.crash_breakup.clone_from(&self.crash_breakup);
-        payload
-            .surfaces
-            .replaced_clouds
+        let mut visuals = std::mem::take(&mut worker.spare_visuals);
+        // The displayed frame keeps its histories until the publication lands.
+        visuals.collapse_dust.clone_from(&self.collapse_dust);
+        visuals.crash_breakup.clone_from(&self.crash_breakup);
+        visuals.surfaces.replaced_clouds
             .clone_from(&self.world_environment.surfaces.replaced_clouds);
+        let payload = SimPublishPayload {
+            game_logic: self.game_logic.start_tick(epoch, power, status),
+            visuals,
+        };
         let scene = SceneTick {
             trees: self.render_pipeline.native_terrain_mut()
                 .map(|terrain| terrain.tree_buffer_mut().stand.begin_tick()),
@@ -1553,11 +1567,11 @@ impl super::CnCGameEngine {
             previous_frame,
             pending_feedback,
         };
-        self.sim_worker
-            .as_mut()
-            .expect("worker initialized")
-            .submit_tick_and_publish(job)?;
-        self.sim_worker_owns_scene = true;
+        if let Err(job) = worker.submit_tick_and_publish(job) {
+            self.reclaim_tick(*job, TickReturn::Rejected)?;
+            drop(self.sim_worker.take());
+            return Err("SimWorker disconnected before taking the match".into());
+        }
         Ok(())
     }
 }
@@ -1646,8 +1660,12 @@ mod tests {
             )
             .unwrap()
         };
-        let mut worker = SimWorker::spawn().unwrap();
-        let mut payload = worker.take_placeholder();
+        let mut owner = super::super::match_owner::MatchOwner::new(GameLogic::new());
+        let original = std::ptr::from_ref(owner.host());
+        let mut payload = SimPublishPayload {
+            game_logic: owner.start_tick(17, None, None),
+            visuals: TickVisuals::default(),
+        };
         if strike {
             use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
             use crate::game_logic::{GameMode, Team};
@@ -1731,8 +1749,17 @@ mod tests {
             previous_frame: None,
             pending_feedback: Vec::new(),
         };
+        // A receiver that already shut down cannot consume the match, its
+        // scene tokens, or any queued events. Retry exactly that job.
+        let mut closed = SimWorker::spawn().unwrap();
+        closed.tx.send(WorkerMsg::Stop).unwrap();
+        closed.handle.take().unwrap().join().unwrap();
+        let job = closed.submit_tick_and_publish(job).expect_err("receiver has exited");
+        assert_eq!(original, std::ptr::from_ref(job.payload.game_logic.as_ref()));
+        assert!(!closed.is_in_flight());
+        let mut worker = SimWorker::spawn().unwrap();
         let started = Instant::now();
-        worker.submit_tick_and_publish(job).unwrap();
+        assert!(worker.submit_tick_and_publish(*job).is_ok());
         // No host polls, draws or submissions for twelve logic periods.
         let timeout = started + Duration::from_secs(5);
         while Instant::now() < timeout {
@@ -1757,6 +1784,9 @@ mod tests {
             SimTickStatus::Failed(error) => panic!("{error}"),
             SimTickStatus::CommandBoundary(_) => panic!("unexpected command"),
         };
+        owner.finish_tick(tick.job.host_epoch, tick.job.payload.game_logic).unwrap();
+        assert_eq!(std::ptr::from_ref(owner.host()), original);
+        assert_eq!(owner.host().get_frame(), target);
         assert_eq!(published.meta.frame, target);
         assert_eq!(published.predecessor.unwrap().frame.0, target - 1);
         let backlog = tick.job.deferred;
@@ -1789,7 +1819,7 @@ mod tests {
         assert!(requests[0].unit_response);
         assert!(requests[1].stop && requests[1].object_loop_stop_only);
         assert_eq!(requests[1].object_id, Some(ObjectId(701)));
-        assert!(tick.job.payload.game_logic.queued_audio_events.is_empty());
+        assert!(owner.host().queued_audio_events.is_empty());
         assert_eq!(tick.job.animation.millis(), 366);
         backlog
             .presentation

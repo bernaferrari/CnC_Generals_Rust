@@ -261,6 +261,11 @@ impl CnCGameEngine {
     /// Project the current offline/pause menu directly for the in-process GPUI
     /// host without spawning a child process or capturing static screenshots.
     pub(super) fn project_in_process_gpui_menu(&mut self) -> MenuProjection {
+        // The host projects menus at completed simulation boundaries. Keep
+        // the existing overlay while the next tick is using world services.
+        if self.game_logic.is_simulating() {
+            return MenuProjection::Transitioning;
+        }
         // Before the synchronous map load the old lobby can still appear
         // first in the root list. Project the newly initialized layout directly.
         let deployment = self.gpui_menu.as_ref().and_then(|host| host.native_loading.clone()).or_else(|| {

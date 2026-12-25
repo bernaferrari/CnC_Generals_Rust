@@ -254,20 +254,21 @@ impl CnCGameEngine {
             let menu_audio_locality = self.game_logic.receiving_audio_locality_for_player(-1);
             let menu_audio_view =
                 super::super::audio_view::CompletedAudioView::capture(&self.game_logic);
+            let world = self.game_logic.host_mut();
             let mut menu_audio = self.menu_audio.lend(
-                &mut self.game_logic.session_view.audio_random,
-                self.game_logic.queued_audio_events.policy(),
+                &mut world.session_view.audio_random,
+                world.queued_audio_events.policy(),
                 menu_audio_locality,
                 menu_audio_view,
             );
-            let pending = &mut self.game_logic.replay_pending;
+            let pending = &mut world.replay_pending;
             let mut replay_version = |filename: &str| {
                 pending
                     .replay_version_differs_owned(filename.to_owned())
                     .unwrap_or(false)
             };
             let mut terrain_lod = super::super::options_bridge::receiving_terrain_lod(
-                &mut self.game_logic.lighting_definitions,
+                &mut world.lighting_definitions,
                 &mut self.render_pipeline,
             );
             let mut emitted_messages = Vec::new();
@@ -303,7 +304,7 @@ impl CnCGameEngine {
                     .with_terrain_lod(&mut terrain_lod),
                 ),
                 control_bar: &mut self.control_bar,
-                viewport: &mut self.game_logic.session_view.camera,
+                viewport: &mut world.session_view.camera,
                 replay,
                 game_ending,
                 tooltips_disabled,
@@ -461,9 +462,13 @@ impl CnCGameEngine {
         if self.quit_menu_host_active || self.popup_host_pause_owned {
             return true;
         }
+        let frame = self.game_logic.try_host().map_or_else(
+            || self.presentation_or_boot_logic_frame(),
+            |world| world.frame,
+        );
         self.game_client
             .in_game_ui_subsystem()
-            .map(|ui| ui.tooltips_disabled_at(self.game_logic.frame))
+            .map(|ui| ui.tooltips_disabled_at(frame))
             .unwrap_or(true)
     }
 
@@ -658,20 +663,21 @@ impl CnCGameEngine {
         let menu_audio_locality = self.game_logic.receiving_audio_locality_for_player(-1);
         let menu_audio_view =
             super::super::audio_view::CompletedAudioView::capture(&self.game_logic);
+        let world = self.game_logic.host_mut();
         let mut menu_audio = self.menu_audio.lend(
-            &mut self.game_logic.session_view.audio_random,
-            self.game_logic.queued_audio_events.policy(),
+            &mut world.session_view.audio_random,
+            world.queued_audio_events.policy(),
             menu_audio_locality,
             menu_audio_view,
         );
-        let pending = &mut self.game_logic.replay_pending;
+        let pending = &mut world.replay_pending;
         let mut replay_version = |filename: &str| {
             pending
                 .replay_version_differs_owned(filename.to_owned())
                 .unwrap_or(false)
         };
         let mut terrain_lod = super::super::options_bridge::receiving_terrain_lod(
-            &mut self.game_logic.lighting_definitions,
+            &mut world.lighting_definitions,
             &mut self.render_pipeline,
         );
         let mut emitted_messages = Vec::new();
@@ -707,7 +713,7 @@ impl CnCGameEngine {
                 .with_terrain_lod(&mut terrain_lod),
             ),
             control_bar: &mut self.control_bar,
-            viewport: &mut self.game_logic.session_view.camera,
+            viewport: &mut world.session_view.camera,
             replay,
             game_ending,
             tooltips_disabled,

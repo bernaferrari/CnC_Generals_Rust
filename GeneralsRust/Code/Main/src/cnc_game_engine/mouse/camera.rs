@@ -482,6 +482,10 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn present_wheel_zoom(&mut self, now: std::time::Instant) {
+        // Leave the unspent delta and its cursor anchor for the live camera.
+        if self.game_logic.is_simulating() {
+            return;
+        }
         if let Some((steps, anchor)) = self.render_limit.take_wheel(now) {
             if self.modern_navigation_available() {
                 self.apply_zoom_step(steps, anchor);
@@ -920,12 +924,13 @@ impl CnCGameEngine {
                     0
                 }
             };
-            self.game_logic.replay_pending.record_camera_owned(
+            let world = self.game_logic.host_mut();
+            world.replay_pending.record_camera_owned(
                 crate::command_system::ReplayCameraPose {
-                    pos: self.game_logic.session_view.target,
-                    yaw: self.game_logic.session_view.camera.camera_yaw_radians,
-                    pitch: self.game_logic.session_view.camera.camera_pitch_radians,
-                    zoom: self.game_logic.session_view.camera.camera_zoom,
+                    pos: world.session_view.target,
+                    yaw: world.session_view.camera.camera_yaw_radians,
+                    pitch: world.session_view.camera.camera_pitch_radians,
+                    zoom: world.session_view.camera.camera_zoom,
                     cursor,
                     pixel: (self.mouse_position.0 as i32, self.mouse_position.1 as i32),
                     player_index: self.current_player_id as i32,
@@ -988,11 +993,8 @@ impl CnCGameEngine {
             replay_camera: self.presentation_or_boot_in_replay_game() && use_camera_in_replay,
             rules,
         };
-        self.game_logic
-            .session_view
-            .camera
-            .native_camera
-            .advance(&mut self.game_logic.session_view.camera.camera_zoom, step)
+        let camera = &mut self.game_logic.session_view.camera;
+        camera.native_camera.advance(&mut camera.camera_zoom, step)
     }
 
     /// C++ InGameUI context cursor residual mapped onto winit CursorIcon.
@@ -1604,9 +1606,10 @@ impl CnCGameEngine {
         // InGameUI.cpp4139–4143: current raw position, one millisecond.
         // resetCamera admits the existing waypoint/zoom/FX-pitch motion; only
         // the original instant path substep runs here, never a View/HAG build.
-        self.game_logic.admit_camera_reset_motion(
+        let world = self.game_logic.host_mut();
+        world.admit_camera_reset_motion(
             crate::game_logic::mission_scripts::CameraResetRequest {
-                position: self.game_logic.session_view.target,
+                position: world.session_view.target,
                 duration_seconds: 0.001,
                 ease_in_seconds: 0.,
                 ease_out_seconds: 0.,

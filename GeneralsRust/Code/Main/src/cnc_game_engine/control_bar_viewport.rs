@@ -143,9 +143,10 @@ impl CnCGameEngine {
         }
         let menu_audio_locality = self.game_logic.receiving_audio_locality_for_player(-1);
         let menu_audio_view = super::audio_view::CompletedAudioView::capture(&self.game_logic);
+        let world = self.game_logic.host_mut();
         let mut menu_audio = self.menu_audio.lend(
-            &mut self.game_logic.session_view.audio_random,
-            self.game_logic.queued_audio_events.policy(),
+            &mut world.session_view.audio_random,
+            world.queued_audio_events.policy(),
             menu_audio_locality,
             menu_audio_view,
         );
@@ -177,7 +178,7 @@ impl CnCGameEngine {
             observer_roster: None,
             camera_options: None,
             control_bar: &mut self.control_bar,
-            viewport: &mut self.game_logic.session_view.camera,
+            viewport: &mut world.session_view.camera,
             replay,
             game_ending,
             tooltips_disabled,

@@ -943,7 +943,7 @@ impl CnCGameEngine {
             #[cfg(feature = "game_client")]
             control_bar: game_client::gui::control_bar::ControlBar::new(),
 
-            game_logic,
+            game_logic: super::super::match_owner::MatchOwner::new(game_logic),
             live_multiplayer: None,
             campaign_manager,
             map_victory_rules,
@@ -957,7 +957,6 @@ impl CnCGameEngine {
             pending_material_observations: None,
             pending_published_tick: None,
             pending_recorded_effects: None,
-            sim_worker_owns_scene: false,
             needs_scene_recollect: false,
             next_sim_tick_at: None,
             observe_sim_frame: None,
@@ -1058,6 +1057,8 @@ impl CnCGameEngine {
             is_dragging: false,
             selection_start: None,
             selection_start_screen: None,
+            host_input_at: None,
+            host_input_view: None,
             last_click_time: None,
             last_click_position: None,
             last_right_click_time: None,

@@ -9,6 +9,10 @@ impl CnCGameEngine {
         map_name: &str,
         preloaded_chunky: Option<crate::game_logic::script_loader::OwnedChunkyMapPreload>,
     ) -> Option<String> {
+        if let Err(reason) = self.acquire_host_world("load map") {
+            warn!("Cannot admit map: {reason}");
+            return None;
+        }
         if let Err(reason) = self.rejected_native_worlds.validate_admission() {
             warn!("Cannot admit map after native failure: {reason}");
             return None;

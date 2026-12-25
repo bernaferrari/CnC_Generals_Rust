@@ -457,7 +457,7 @@ pub(super) fn render_control_groups(
     }
     log::trace!(target: "presentation_clock",
         "groups tick={} worker={} slots={} actions={}",
-        frame.frame.0, engine.sim_worker_owns_scene, occupied, extra_count);
+        frame.frame.0, engine.game_logic.is_simulating(), occupied, extra_count);
     if extra_count > 0 && !bottom {
         groups = groups.child(extras);
         strip = strip.child(groups);

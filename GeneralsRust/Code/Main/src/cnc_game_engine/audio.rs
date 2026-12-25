@@ -318,10 +318,11 @@ impl CnCGameEngine {
                 player,
                 facts.as_ref(),
             );
-            let random = &mut self.game_logic.session_view.client_random;
+            let logic = self.game_logic.host_mut();
+            let random = &mut logic.session_view.client_random;
             let mut selection = crate::game_logic::SessionAudioSelection {
-                logic: &self.game_logic.logic_random,
-                audio: &mut self.game_logic.session_view.audio_random,
+                logic: &logic.logic_random,
+                audio: &mut logic.session_view.audio_random,
             };
             let mut playback = super::native_audio_effects::NativeEvaPlayback {
                 service: super::native_audio_effects::NativeAudioService::receiving(

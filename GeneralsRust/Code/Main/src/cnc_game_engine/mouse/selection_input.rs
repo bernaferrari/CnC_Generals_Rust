@@ -211,7 +211,7 @@ impl CnCGameEngine {
 
     /// C++ `SelectionXlat.cpp:953-961` RMB-down click-vs-scroll samples.
     pub(in crate::cnc_game_engine) fn note_rmb_deselect_anchor(&mut self) {
-        self.rmb_deselect_down_at = Some(Instant::now());
+        self.rmb_deselect_down_at = Some(self.host_input_at.unwrap_or_else(Instant::now));
         self.rmb_deselect_down_screen = Some(self.mouse_position);
         self.rmb_deselect_down_camera = Some(self.game_logic.session_view.camera.camera_position);
     }
@@ -220,7 +220,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn rmb_release_is_deselect_click(&self) -> bool {
         let elapsed_ms = self
             .rmb_deselect_down_at
-            .map(|started| started.elapsed().as_millis())
+            .map(|started| self.host_input_at.unwrap_or_else(Instant::now).saturating_duration_since(started).as_millis())
             .unwrap_or(u128::MAX);
         let camera_delta = self
             .rmb_deselect_down_camera
@@ -559,7 +559,7 @@ impl CnCGameEngine {
         }
 
         // C++ Mouse.cpp:209-214 — OS double-click (GetDoubleClickTime + SM_CXDOUBLECLK).
-        let now = Instant::now();
+        let now = self.host_input_at.unwrap_or_else(Instant::now);
         let is_double_click = if let (Some(last_time), Some(last_screen)) =
             (self.last_click_time, self.last_click_position)
         {
@@ -770,7 +770,7 @@ impl CnCGameEngine {
         // C++ Mouse.cpp promotes right MBS_DoubleClick from the OS, so the
         // gate is the OS double-click time plus the SM_CXDOUBLECLK screen
         // slop — not a 10-world-unit pad (matches the LMB residual path).
-        let now = Instant::now();
+        let now = self.host_input_at.unwrap_or_else(Instant::now);
         let is_double = if let (Some(last_time), Some(last_screen)) =
             (self.last_right_click_time, self.last_right_click_screen)
         {

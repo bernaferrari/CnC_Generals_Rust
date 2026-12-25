@@ -4,6 +4,19 @@ use super::*;
 #[cfg(feature = "game_client")]
 use crate::lock_or_recover;
 
+/// The optional runtime bridge queries these facts between ticks. Capture
+/// them before lending the world so diagnostics never wait for a new tick.
+#[derive(Clone, Debug, Default)]
+pub(super) struct RuntimeWorldStatus {
+    epoch: u64,
+    damage: f32,
+    kills: u32,
+    construction: Option<crate::executable_smoke::ConstructionStatus>,
+    radar_pixels: u32,
+    radar_reference: String,
+    local_base: Option<glam::Vec3>,
+}
+
 /// Last campaign/Challenge NewGame identity so Restart Mission can re-post
 /// PlayerTemplate + difficulty + rank (QuitMenu.cpp:197-216).
 #[derive(Clone, Debug)]
@@ -1191,6 +1204,41 @@ impl CnCGameEngine {
         pending
     }
 
+    pub(super) fn capture_runtime_world_status(&self) -> RuntimeWorldStatus {
+        let logic = self.game_logic.host();
+        let (damage, kills) = logic.health_events.cumulative_totals();
+        let radar_pixels = logic.radar().get_terrain_texture().chunks_exact(4)
+            .filter(|px| px[0] | px[1] | px[2] != 0)
+            .count() as u32;
+        RuntimeWorldStatus {
+            epoch: self.host_direct_visual_world_epoch,
+            damage,
+            kills,
+            construction: self.runtime_host_construction_status(),
+            radar_pixels,
+            radar_reference: self.runtime_radar_capture_reference(),
+            local_base: logic.player_command_center_position(self.current_player_id),
+        }
+    }
+
+    fn runtime_world_status(&self) -> RuntimeWorldStatus {
+        if self.game_logic.try_host().is_some() {
+            return self.capture_runtime_world_status();
+        }
+        #[cfg(feature = "game_client")]
+        if let Some(status) = self.game_logic.displayed()
+            .and_then(|display| display.status.as_ref())
+            .filter(|status| status.epoch == self.host_direct_visual_world_epoch)
+        {
+            return status.clone();
+        }
+        // No runtime bridge was active on submission, or its world retired.
+        RuntimeWorldStatus {
+            radar_reference: "world_unavailable".into(),
+            ..Default::default()
+        }
+    }
+
     pub(super) fn runtime_host_status_snapshot(&mut self) -> RuntimeHostSnapshot {
         // Prefer presentation victory residual when installed (no live
         // re-evaluate dual-read). Boot residual only without freeze.
@@ -1290,11 +1338,9 @@ impl CnCGameEngine {
             })
             .unwrap_or_else(|| "-".to_string());
 
-        if !self.sim_worker_owns_scene {
-            let (d, k) = self.host_game_logic().health_events.cumulative_totals();
-            self.match_damage_applied = d;
-            self.match_kills = k;
-        }
+        let world = self.runtime_world_status();
+        self.match_damage_applied = world.damage;
+        self.match_kills = world.kills;
 
         let (render_size, render_frame_stats) = {
             let renderer = self.ww3d.lock();
@@ -1303,15 +1349,15 @@ impl CnCGameEngine {
         let (window_outer_x, window_outer_y, window_outer_w, window_outer_h) =
             self.runtime_host_window_outer_rect();
         let gadget_hits = self.runtime_host_hittable_gadget_hits();
-        // Between ticks GameLogic is an inert spare. Report the same world
-        // and camera the renderer actually received.
-        let view = &self.game_logic.session_view;
-        let (camera, target) = (&view.camera, view.target);
+        // Use the same camera as the displayed world. Avoid evaluating a
+        // live fallback at all when callback access is on the worker.
+        let view = self.game_logic.try_host()
+            .map(|logic| (&logic.session_view.camera, logic.session_view.target));
         #[cfg(feature = "game_client")]
-        let (camera, target) = self.sim_worker.as_ref()
-            .and_then(|worker| worker.borrowed_view.as_ref())
-            .map_or((camera, target), |draw| (&draw.camera, draw.target));
-        let eye = camera.camera_position;
+        let view = view.or_else(|| self.game_logic.displayed()
+            .map(|display| (&display.view.camera, display.view.target)));
+        let (eye, target) = view.map(|(camera, target)| (camera.camera_position, target))
+            .unwrap_or_default();
         let worker_sample = self
             .sim_worker
             .as_ref()
@@ -1333,7 +1379,7 @@ impl CnCGameEngine {
             construction_sample,
             build_preview,
             build_position,
-            construction: self.runtime_host_construction_status(),
+            construction: world.construction,
             match_damage_applied: self.match_damage_applied,
             match_kills: self.match_kills,
             selected_count,
@@ -1441,17 +1487,8 @@ impl CnCGameEngine {
                     )
                 },
             ),
-            radar_pixels: {
-                let tex = self.game_logic.radar().get_terrain_texture();
-                let mut n = 0u32;
-                for px in tex.chunks_exact(4) {
-                    if px[0] | px[1] | px[2] != 0 {
-                        n += 1;
-                    }
-                }
-                n
-            },
-            radar_capture_reference: self.runtime_radar_capture_reference(),
+            radar_pixels: world.radar_pixels,
+            radar_capture_reference: world.radar_reference,
             host_update_ms: 0.0,
             worker_tick_ms: self.sim_worker.as_ref().map_or_else(Vec::new, |worker| worker.tick_histogram()),
             worker_ticks: self.sim_worker.as_ref().map_or(0, |worker| worker.completed_ticks),
@@ -1480,10 +1517,10 @@ impl CnCGameEngine {
             displayed_camera_pos: self.render_limit.last_draw_eye(eye).to_array(),
             camera_pos: format!("{:.1},{:.1},{:.1}", eye.x, eye.y, eye.z),
             camera_target: format!("{:.1},{:.1},{:.1}", target.x, target.y, target.z),
-            camera_constraints: camera.constraint_bounds()
+            camera_constraints: view.and_then(|(camera, _)| camera.constraint_bounds())
                 .map(|bounds| format!("{:.1},{:.1},{:.1},{:.1}", bounds.x_min, bounds.x_max, bounds.z_min, bounds.z_max))
                 .unwrap_or_else(|| "none".to_owned()),
-            camera_local_base: self.game_logic.player_command_center_position(self.current_player_id)
+            camera_local_base: world.local_base
                 .map(|pos| format!("{:.1},{:.1},{:.1}", pos.x, pos.y, pos.z))
                 .unwrap_or_else(|| "none".to_owned()),
             sample_unit_pos,

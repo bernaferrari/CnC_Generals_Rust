@@ -11,19 +11,20 @@ impl super::CnCGameEngine {
         use crate::game_logic::NativeAudioEffects;
 
         let player = player.map_or(-1, |id| id as i32);
-        let locality = self.game_logic.receiving_audio_locality_for_player(player);
+        let world = self.game_logic.host_mut();
+        let locality = world.receiving_audio_locality_for_player(player);
         if let Some(mut audio) = NativeAudioService::receiving(&mut self.subsystem_manager) {
             let mut event = AudioEventRts::with_event_name(name);
             event.set_player_index(player);
             let mut selection = crate::game_logic::SessionAudioSelection {
-                logic: &self.game_logic.logic_random,
-                audio: &mut self.game_logic.session_view.audio_random,
+                logic: &world.logic_random,
+                audio: &mut world.session_view.audio_random,
             };
             if let Err(error) = audio.submit_selected_audio(
                 &event,
                 &locality,
                 &mut selection,
-                self.game_logic.queued_audio_events.policy(),
+                world.queued_audio_events.policy(),
             ) {
                 log::debug!("Could not submit receiving UI cue {name:?}: {error}");
             }

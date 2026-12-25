@@ -95,9 +95,10 @@ impl CnCGameEngine {
         self.menu_audio.require_bound()?;
         let locality = self.game_logic.receiving_audio_locality_for_player(-1);
         let audio_view = super::audio_view::CompletedAudioView::capture(&self.game_logic);
+        let logic = self.game_logic.host_mut();
         let mut menu_audio = self.menu_audio.lend(
-            &mut self.game_logic.session_view.audio_random,
-            self.game_logic.queued_audio_events.policy(),
+            &mut logic.session_view.audio_random,
+            logic.queued_audio_events.policy(),
             locality,
             audio_view,
         );
@@ -128,14 +129,15 @@ impl CnCGameEngine {
         self.menu_audio.require_bound()?;
         let locality = self.game_logic.receiving_audio_locality_for_player(-1);
         let audio_view = super::audio_view::CompletedAudioView::capture(&self.game_logic);
+        let logic = self.game_logic.host_mut();
         let mut menu_audio = self.menu_audio.lend(
-            &mut self.game_logic.session_view.audio_random,
-            self.game_logic.queued_audio_events.policy(),
+            &mut logic.session_view.audio_random,
+            logic.queued_audio_events.policy(),
             locality,
             audio_view,
         );
         let mut terrain_lod = super::options_bridge::receiving_terrain_lod(
-            &mut self.game_logic.lighting_definitions,
+            &mut logic.lighting_definitions,
             &mut self.render_pipeline,
         );
         let result = self.game_client.with_window_event_effects_and_menu_audio(
@@ -166,9 +168,10 @@ impl CnCGameEngine {
         self.menu_audio.require_bound()?;
         let locality = self.game_logic.receiving_audio_locality_for_player(-1);
         let audio_view = super::audio_view::CompletedAudioView::capture(&self.game_logic);
+        let logic = self.game_logic.host_mut();
         let mut menu_audio = self.menu_audio.lend(
-            &mut self.game_logic.session_view.audio_random,
-            self.game_logic.queued_audio_events.policy(),
+            &mut logic.session_view.audio_random,
+            logic.queued_audio_events.policy(),
             locality,
             audio_view,
         );

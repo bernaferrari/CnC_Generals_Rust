@@ -40,12 +40,11 @@ impl CnCGameEngine {
         self.host_seed_presentation_after_match_start()
     }
 
-    /// The simulation worker swaps in an inert world. Its camera has no
-    /// relation to the viewport currently shown by the renderer.
+    /// While the worker advances the match, the host displays its saved view.
     pub(super) fn displayed_camera(&self) -> &crate::presentation_frame::camera::SessionCamera {
         #[cfg(feature = "game_client")]
-        if let Some(view) = self.sim_worker.as_ref().and_then(|worker| worker.borrowed_view.as_ref()) {
-            return &view.camera;
+        if let Some(display) = self.game_logic.displayed() {
+            return &display.view.camera;
         }
         &self.game_logic.session_view.camera
     }
@@ -53,6 +52,9 @@ impl CnCGameEngine {
     /// Keep selection and terrain rays in the same view as the displayed scene.
     /// Commands and saves still read the unmodified simulation camera.
     pub(super) fn displayed_view_matrix(&self) -> glam::Mat4 {
+        if let Some(view) = self.host_input_view {
+            return view;
+        }
         let camera = self.displayed_camera();
         let offset = camera.camera_position - self.render_limit.displayed_eye(camera.camera_position);
         if offset == glam::Vec3::ZERO {
@@ -82,7 +84,7 @@ impl CnCGameEngine {
         // acquisition. Waiting only on retained draws alternated a long
         // interval with a near-zero one at the full-scene handoff.
         #[cfg(all(target_os = "macos", feature = "game_client"))]
-        let drawable_wait = (self.sim_worker_owns_scene || self.async_full_tick_eligible())
+        let drawable_wait = (self.game_logic.is_simulating() || self.async_full_tick_eligible())
             .then(|| self.ww3d.lock().reserve_window_drawable());
         let result = self.render_frozen_frame();
         #[cfg(all(target_os = "macos", feature = "game_client"))]
@@ -120,7 +122,7 @@ impl CnCGameEngine {
                 self.apply_pending_display_mode();
             }
         }
-        if !self.sim_worker_owns_scene {
+        if !self.game_logic.is_simulating() {
             self.apply_live_draw_dynamic_lod();
         }
         let render_call = self.render_call_count;
@@ -132,11 +134,9 @@ impl CnCGameEngine {
             );
         }
 
-        // During a worker tick GameLogic is an inert placeholder. Rebinding
-        // the control bar here would replace its action catalogue with None
-        // and drop the shortcut tray on every intervening draw. Keep the
-        // completed HUD and leave queued UI events for the real owner.
-        if !self.sim_worker_owns_scene
+        // Keep the completed HUD and leave queued UI events for the match
+        // owner. Rebinding the control bar requires the live action catalogue.
+        if !self.game_logic.is_simulating()
             && !matches!(self.current_state, GameState::Loading | GameState::Menu)
         {
             // Production presentation consumer: when a post-logic snapshot exists,
@@ -186,20 +186,28 @@ impl CnCGameEngine {
         if let Some(path) = &capture_shell_backdrop {
             self.ww3d.lock().make_screenshot(path);
         }
-        self.host_ensure_presentation_frame_for_render()
-            .map_err(anyhow::Error::msg)?;
+        if !self.game_logic.is_simulating() {
+            self.host_ensure_presentation_frame_for_render()
+                .map_err(anyhow::Error::msg)?;
+        }
         let (use_shadow_decals, occluded_luminance) = self.last_presentation_frame.as_deref()
             .filter(|_| !skip_world_scene)
             .map_or((false, None), |frame| (frame.use_shadow_decals, frame.occluded_luminance));
-        let decoupled_meta = self
-            .last_tick_meta
-            .clone()
-            .filter(|meta| meta.epoch == self.host_direct_visual_world_epoch && meta.has_render_snapshot());
         #[cfg(feature = "game_client")]
-        let mut decoupled_view = self.sim_worker.as_ref()
-            .and_then(|worker| worker.borrowed_view.clone());
+        let decoupled_meta = self.published_render_meta().cloned();
+        #[cfg(not(feature = "game_client"))]
+        let decoupled_meta: Option<Arc<super::tick_meta::PublishedTickMeta>> = None;
         #[cfg(feature = "game_client")]
-        if !self.sim_worker_owns_scene {
+        let mut decoupled_view = self.game_logic.displayed().map(|display| display.view.clone());
+        #[cfg(feature = "game_client")]
+        if self.game_logic.is_simulating() {
+            anyhow::ensure!(
+                decoupled_meta.is_some(),
+                "Retained draw requires a published frame and matching terrain"
+            );
+        }
+        #[cfg(feature = "game_client")]
+        if !self.game_logic.is_simulating() {
             let waypoints = self.game_client.in_game_ui_subsystem()
                 .filter(|_| !skip_world_scene)
                 .map(|ui| {
@@ -273,7 +281,7 @@ impl CnCGameEngine {
             self.render_pipeline.hear_falls(&self.gunfire.falls, &self.gunfire.charges, &self.gunfire.knocks, frame.frame.0);
         }
         #[cfg(feature = "game_client")]
-        if self.sim_worker_owns_scene && let Some(worker) = self.sim_worker.as_ref()
+        if self.game_logic.is_simulating() && let Some(worker) = self.sim_worker.as_ref()
             && let Some(step) = worker.next_world_step()
         {
             self.render_pipeline.advance_world_step(&step);
@@ -328,8 +336,14 @@ impl CnCGameEngine {
         self.render_pipeline
             .set_interpolation_alpha(interpolation_alpha);
         self.render_pipeline.prepare_interpolation();
+        let following = if self.game_logic.is_simulating() {
+            self.last_presentation_frame.as_deref()
+                .is_some_and(|frame| frame.camera_follow_object_id.is_some())
+        } else {
+            self.presentation_or_boot_camera_follow_active()
+        };
         let continuous = self.camera_tracking_selection
-            || self.presentation_or_boot_camera_follow_active()
+            || following
             || self.look_at_modes.look_at_host_is_scrolling();
         #[cfg(feature = "game_client")]
         let (camera_base_pos, camera_zoom, raw_view_matrix, projection_matrix, camera_viewport, camera_target_y) =
@@ -415,7 +429,7 @@ impl CnCGameEngine {
             self.render_pipeline.set_native_radar_frame(radar_frame);
         }
         #[cfg(feature = "game_client")]
-        if !self.sim_worker_owns_scene
+        if !self.game_logic.is_simulating()
             && let Some(frame) = self.last_presentation_frame.as_ref()
         {
             self.render_pipeline.ensure_specialized_draw_inputs(
@@ -441,7 +455,7 @@ impl CnCGameEngine {
         // including the shell map, before the gameplay selection overlay.
         #[cfg(feature = "game_client")]
         let native_shadows = {
-            self.render_pipeline.set_reuse_collected_items(self.sim_worker_owns_scene);
+            self.render_pipeline.set_reuse_collected_items(self.game_logic.is_simulating());
             let assets = &self.application_assets;
             self.render_pipeline.admit_native_projected_shadows(
                 use_shadow_decals,
@@ -531,14 +545,12 @@ impl CnCGameEngine {
             .as_ref()
             .map_or(0, |presentation| presentation.frame.0);
         #[cfg(feature = "game_client")]
-        {
-            let scroll = self.native_filter_render_scroll();
-            if let Some(view) = decoupled_view.as_mut() {
-                view.camera.native_filter_scroll = scroll;
-            } else {
-                self.game_logic.session_view.camera.native_filter_scroll = scroll;
-            }
-        }
+        let filter_scroll = if let Some(view) = decoupled_view.as_mut() {
+            super::camera_filter::update_filter_scroll(&mut view.camera, view.target)
+        } else {
+            let view = &mut self.game_logic.session_view;
+            super::camera_filter::update_filter_scroll(&mut view.camera, view.target)
+        };
         #[cfg(feature = "game_client")]
         let native_radius_items = {
             let live_terrain_decals = self
@@ -595,7 +607,7 @@ impl CnCGameEngine {
                     let flow = &frame.surface_motion;
                     terrain.present_surface_wakes(view, wakes, interpolation_alpha, &flow.deposits);
                     let wings = flow.wings.iter().copied();
-                    if self.sim_worker_owns_scene {
+                    if self.game_logic.is_simulating() {
                         terrain.project_surface_cover(view, wings);
                     } else {
                         terrain.set_surface_cover(view, wings, self.world_environment.surfaces.shelters.obstacles());
@@ -607,7 +619,7 @@ impl CnCGameEngine {
                     }
                 } else {
                     terrain.clear_surface_motion();
-                    if !self.sim_worker_owns_scene
+                    if !self.game_logic.is_simulating()
                         && let Some(frame) = scene
                     {
                         terrain.set_foundations(frame.world_env.terrain_motion.frame,
@@ -620,7 +632,7 @@ impl CnCGameEngine {
             }
         };
         #[cfg(feature = "game_client")]
-        let mut prepared_particles = if self.sim_worker_owns_scene {
+        let mut prepared_particles = if self.game_logic.is_simulating() {
             let min_height = self
                 .last_presentation_frame
                 .as_ref()
@@ -693,7 +705,7 @@ impl CnCGameEngine {
         let grid_ref = decoupled_meta
             .as_deref()
             .and_then(|meta| meta.particle_grid.as_deref())
-            .unwrap_or(&self.game_logic.pathfinding_system.grid);
+            .unwrap_or_else(|| &self.game_logic.pathfinding_system.grid);
         #[cfg(feature = "game_client")]
         if let Some(map) = self.render_pipeline.native_terrain_mut() {
             let bursts = self.last_presentation_frame.as_deref()
@@ -877,7 +889,7 @@ impl CnCGameEngine {
                 .and_then(|frame| frame.camera_attachment.as_ref())
                 .map(|source| source.as_ref().map_err(|reason| anyhow::Error::msg(*reason)))
                 .transpose()?;
-            let slave_binding_key = slave_source.filter(|_| !self.sim_worker_owns_scene).and_then(|source| {
+            let slave_binding_key = slave_source.filter(|_| !self.game_logic.is_simulating()).and_then(|source| {
                 self.game_client
                     .presentation_direct_drawable_state(
                         self.host_direct_visual_world_epoch,
@@ -885,11 +897,6 @@ impl CnCGameEngine {
                     )
                     .map(|state| state.binding_key)
             });
-            let filter_scroll = decoupled_view
-                .as_ref()
-                .map_or(self.game_logic.session_view.camera.native_filter_scroll, |view| {
-                    view.camera.native_filter_scroll
-                });
             let snow = self.game_client.snow_render_state();
             let receiving_power = self.receiving_power_observation();
             #[cfg(not(target_arch = "wasm32"))]
@@ -1060,17 +1067,17 @@ impl CnCGameEngine {
             self.push_sim_feedback(super::tick_meta::SimFeedback::AdmitHostGhostDraws(
                 ghost_draws,
             ));
-            if !self.sim_worker_owns_scene {
+            if !self.game_logic.is_simulating() {
                 self.drain_sim_feedback();
             }
         }
-        if !self.sim_worker_owns_scene {
+        if !self.game_logic.is_simulating() {
             self.needs_scene_recollect = false;
         }
         log::trace!(target: "presentation_clock",
             "scene draw={} epoch={} tick={} worker={} scheduled={:.5} blend={:.5} eye={:.4},{:.4},{:.4} items={} terrain={} {}",
             render_call, self.host_direct_visual_world_epoch,
-            draw_tick, self.sim_worker_owns_scene, self.render_limit.alpha().unwrap_or(1.),
+            draw_tick, self.game_logic.is_simulating(), self.render_limit.alpha().unwrap_or(1.),
             interpolation_alpha.unwrap_or(1.), camera_position.x, camera_position.y, camera_position.z,
             self.render_pipeline.debug_render_item_count(),
             self.render_pipeline.debug_last_terrain_visible_chunks(),

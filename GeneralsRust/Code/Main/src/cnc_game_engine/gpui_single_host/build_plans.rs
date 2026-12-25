@@ -712,7 +712,7 @@ impl GeneralsGpuiHostView {
         plans.observe(epoch, frame.local_player_id, frame.frame.0);
         plans.ensure_library(engine);
         let mut decode = true;
-        if !engine.sim_worker_owns_scene {
+        if !engine.game_logic.is_simulating() {
             plans.refresh_display(engine);
         }
         let icons = if plans.staged.is_empty() && engine.pending_structure_placement.is_none() {

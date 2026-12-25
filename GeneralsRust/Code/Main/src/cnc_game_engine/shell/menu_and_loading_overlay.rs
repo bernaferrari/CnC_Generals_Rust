@@ -334,11 +334,12 @@ impl CnCGameEngine {
         &mut self,
         operation: impl FnOnce(&mut game_client::gui::load_screen::LoadScreenOperation<'_>) -> R,
     ) -> R {
-        let locality = self.game_logic.receiving_audio_locality_for_player(-1);
-        let view = super::audio_view::CompletedAudioView::capture(&self.game_logic);
+        let world = self.game_logic.host_mut();
+        let locality = world.receiving_audio_locality_for_player(-1);
+        let view = super::audio_view::CompletedAudioView::capture(world);
         let mut audio = self.menu_audio.lend(
-            &mut self.game_logic.session_view.audio_random,
-            self.game_logic.queued_audio_events.policy(),
+            &mut world.session_view.audio_random,
+            world.queued_audio_events.policy(),
             locality,
             view,
         );
@@ -355,11 +356,12 @@ impl CnCGameEngine {
         ) -> Result<R, String>,
     ) -> Result<R, String> {
         self.menu_audio.require_bound()?;
-        let locality = self.game_logic.receiving_audio_locality_for_player(-1);
-        let view = super::audio_view::CompletedAudioView::capture(&self.game_logic);
+        let world = self.game_logic.host_mut();
+        let locality = world.receiving_audio_locality_for_player(-1);
+        let view = super::audio_view::CompletedAudioView::capture(world);
         let mut audio = self.menu_audio.lend(
-            &mut self.game_logic.session_view.audio_random,
-            self.game_logic.queued_audio_events.policy(),
+            &mut world.session_view.audio_random,
+            world.queued_audio_events.policy(),
             locality,
             view,
         );

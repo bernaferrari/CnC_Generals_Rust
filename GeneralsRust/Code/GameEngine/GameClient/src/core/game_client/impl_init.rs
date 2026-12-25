@@ -450,6 +450,9 @@ impl GameClient {
     /// shut down. Each ambient stop enters the bound AudioManager's request
     /// queue in the same module-destruction order as ordinary removal.
     pub fn retire_native_drawables_for_application_shutdown(&mut self) -> GameClientResult<()> {
+        // The engine has joined its worker. A panic may have dropped the
+        // callback token before finish_drawable_tick could receive it.
+        self.drawables.reclaim_abandoned_tick();
         self.drawables
             .finish_native_retirement_with_device(self.native_audio_device.as_ref())?;
         self.drawables.drawable_map.clear();

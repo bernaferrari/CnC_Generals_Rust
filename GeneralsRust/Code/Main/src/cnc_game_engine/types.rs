@@ -969,7 +969,7 @@ pub struct CnCGameEngine {
     pub(crate) control_bar: game_client::gui::control_bar::ControlBar,
 
     // Game state
-    pub(crate) game_logic: GameLogic,
+    pub(crate) game_logic: super::match_owner::MatchOwner,
     /// Instance-owned live UDP lockstep multiplayer session (LAN / multiplayer).
     pub(crate) live_multiplayer: Option<crate::live_multiplayer::LiveMultiplayerSession>,
     /// Main campaign metadata/progression owner admitted from this engine's
@@ -1008,8 +1008,6 @@ pub struct CnCGameEngine {
     /// Ordered terrain/audio/UI side effects recorded during an async `SimWorker` tick.
     pub(in crate::cnc_game_engine) pending_recorded_effects:
         Option<super::recorded_effects::RecordedEffectBatch>,
-    /// True while `SimWorker` exclusively owns `(NativeDrawableWorld, NativeDrawWorld, GraphicsSystem)`.
-    pub(in crate::cnc_game_engine) sim_worker_owns_scene: bool,
     /// True right after a `SimWorker` tick lands, ensuring Main refreshes `render_items`
     /// and `last_prepared_particles` once before launching the next tick.
     pub(in crate::cnc_game_engine) needs_scene_recollect: bool,
@@ -1166,6 +1164,9 @@ pub struct CnCGameEngine {
     pub(crate) selection_start: Option<Vec3>,
     /// Screen-space drag origin for selection box overlay.
     pub(crate) selection_start_screen: Option<(f32, f32)>,
+    /// Physical event time and displayed view for deferred battlefield input.
+    pub(super) host_input_at: Option<Instant>,
+    pub(super) host_input_view: Option<glam::Mat4>,
     pub(crate) last_click_time: Option<Instant>,
     pub(crate) last_click_position: Option<(f32, f32)>,
     pub(crate) last_right_click_time: Option<Instant>,
@@ -1351,6 +1352,11 @@ pub struct CnCGameEngine {
 #[cfg(feature = "game_client")]
 impl Drop for CnCGameEngine {
     fn drop(&mut self) {
+        // Join before the client (which drops before the worker field) needs
+        // exclusive access to its installed drawables. Do not resume commands.
+        if let Err(error) = self.recover_sim_worker_for_shutdown() {
+            log::error!("Simulation worker shutdown failed: {error}");
+        }
         // ApplicationServices retires the shared AudioManager after the engine
         // is dropped. Destroy native Drawables now so their queued ambient
         // stops precede AudioManagerSubsystem receipt retirement.

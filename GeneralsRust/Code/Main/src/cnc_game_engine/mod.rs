@@ -138,6 +138,7 @@ mod options_bridge;
 mod presentation_materials;
 mod presentation_terrain_cache;
 mod recorded_effects;
+mod match_owner;
 mod sim_worker;
 mod tick_meta;
 mod popup_pause;

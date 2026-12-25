@@ -17,6 +17,7 @@ pub(in crate::cnc_game_engine) struct RecentAlert {
     pub(in crate::cnc_game_engine) facing: f32,
     pub(in crate::cnc_game_engine) lost: bool,
     pub(in crate::cnc_game_engine) building: bool,
+    pub(in crate::cnc_game_engine) footprint: Option<(f32, f32)>,
 }
 
 #[derive(Default)]
@@ -42,6 +43,7 @@ impl AlertHistory {
         epoch: u64,
         frame: &PresentationFrame,
         previous: Option<&PresentationFrame>,
+        world: &crate::game_logic::GameLogic,
     ) {
         // Fatal hits can remove the victim before this tick's snapshot. Only
         // consult the last frame if it belongs to this exact viewing player.
@@ -98,6 +100,8 @@ impl AlertHistory {
                 position: victim.position,
                 facing: victim.orientation,
                 building: victim.is_structure,
+                footprint: (lost && victim.is_structure)
+                    .then(|| world.placement_preview_facts(&victim.template_name).1),
                 lost,
             });
             self.entries.truncate(HISTORY_LIMIT);
@@ -147,7 +151,7 @@ impl CnCGameEngine {
         {
             return None;
         }
-        let camera = &self.game_logic.session_view.camera;
+        let camera = self.displayed_camera();
         let marker = alert.marker(self.host_direct_visual_world_epoch, frame.frame.0, camera)?;
         let (x, y) = marker.anchor(camera.viewport.pixel_rect(), width, height)?;
         Some((
@@ -177,7 +181,7 @@ impl CnCGameEngine {
         let epoch = self.host_direct_visual_world_epoch;
         let tick = frame.frame.0;
         host.alert_history
-            .observe(epoch, frame, self.last_presentation_frame.as_deref());
+            .observe(epoch, frame, self.last_presentation_frame.as_deref(), self.game_logic.host());
         if self.pending_structure_placement.is_none() {
             host.alert_history.rebuilding = None;
         }
@@ -365,12 +369,13 @@ mod tests {
             },
         ];
         let mut history = AlertHistory::default();
-        history.observe(1, &before, None);
-        history.observe(1, &after, Some(&before));
+        history.observe(1, &before, None, &world);
+        history.observe(1, &after, Some(&before), &world);
         assert_eq!(history.entries.len(), 1);
         assert!(history.entries[0].building && history.entries[0].lost);
+        assert_eq!(history.entries[0].footprint, Some(world.placement_preview_facts("TestPlant").1));
         history.open = true;
-        history.observe(2, &after, Some(&before));
+        history.observe(2, &after, Some(&before), &world);
         assert!(history.entries.is_empty() && !history.open);
         before
             .objects
@@ -378,8 +383,8 @@ mod tests {
             .find(|o| o.id == id)
             .unwrap()
             .owner_player_id = Some(1);
-        history.observe(2, &before, None);
-        history.observe(2, &after, Some(&before));
+        history.observe(2, &before, None, &world);
+        history.observe(2, &after, Some(&before), &world);
         assert!(history.entries.is_empty());
     }
 

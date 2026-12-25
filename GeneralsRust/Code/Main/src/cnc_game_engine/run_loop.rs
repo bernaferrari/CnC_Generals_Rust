@@ -1075,18 +1075,16 @@ impl CnCGameEngine {
     pub(super) fn async_full_tick_eligible(&self) -> bool {
         #[cfg(feature = "game_client")]
         {
-            self.full_tick_requested()
+            !self.game_logic.is_simulating()
+                && self.full_tick_requested()
                 && !self.planning_frozen()
                 && !self.presentation_or_boot_in_replay_game()
                 && self.presentation_or_boot_visual_speed() == 1.
                 && self.modern_setting("ModernSpeed", 100) == 100
                 && self.current_state == GameState::InGame
                 && !self.game_paused
-                && self
-                    .last_tick_meta
-                    .as_ref()
-                    .is_some_and(|m| m.epoch == self.host_direct_visual_world_epoch && m.has_render_snapshot())
-                && !self.last_presentation_frame.as_ref().is_none_or(|p| p.fow_shell_bypass)
+                && self.published_render_meta().is_some()
+                && self.last_presentation_frame.as_ref().is_some_and(|p| !p.fow_shell_bypass)
                 && self.replay_seek_target.is_none()
                 && self.golden_capture.is_none()
                 && self.live_multiplayer.is_none()
@@ -1109,11 +1107,10 @@ impl CnCGameEngine {
         // Full decoupled 30 Hz mode: poll `SimWorker` without blocking so Main
         // keeps rendering interpolated 60–120 Hz frames while the tick executes.
         #[cfg(feature = "game_client")]
-        if self.sim_worker_owns_scene {
+        if self.game_logic.is_simulating() {
             let _ = self.poll_sim_worker_tick()?;
-            if self.sim_worker_owns_scene {
-                // Worker is still running the 30 Hz tick — do not touch placeholder
-                // `self.game_logic`; let Main render the next interpolated frame immediately.
+            if self.game_logic.is_simulating() {
+                // The worker still owns the match. Only the previous frame is available.
                 return Ok(HostFrameUpdate {
                     frame_started,
                     ww3d_elapsed: Duration::ZERO,
@@ -1138,10 +1135,7 @@ impl CnCGameEngine {
         // Prevent fast `<33ms` ticks from falling back to a synchronous
         // `GameLogic` tick on Main while full decoupled mode is eligible.
         #[cfg(feature = "game_client")]
-        if self.async_full_tick_eligible()
-            && !self.sim_worker_owns_scene
-            && !self.sim_worker.as_ref().is_some_and(|w| w.is_in_flight())
-        {
+        if self.async_full_tick_eligible() {
             if self.needs_scene_recollect
                 || (self.fixed_logic_step.is_none() && !self.sim_tick_due(frame_started))
             {
@@ -1324,14 +1318,12 @@ impl CnCGameEngine {
         {
             let colors_gen = self.render_pipeline.radar_terrain_colors_generation();
             if colors_gen != self.render_pipeline.radar_terrain_colors_admitted_generation {
+                let logic = self.game_logic.host_mut();
                 let colors = self
                     .render_pipeline
-                    .frozen_radar_terrain_colors(self.game_logic.radar());
+                    .frozen_radar_terrain_colors(logic.radar());
                 if colors.iter().any(Option::is_some)
-                    && self.game_logic.admit_radar_terrain_colors(
-                        colors,
-                        self.game_logic.radar_water_color(),
-                    )
+                    && logic.admit_radar_terrain_colors(colors, logic.radar_water_color())
                 {
                     self.render_pipeline.radar_terrain_colors_admitted_generation = colors_gen;
                 }
@@ -1397,7 +1389,7 @@ impl CnCGameEngine {
         let tick = self.render_limit.begin(now, cadence);
         // Async tracking captures its eye in finish_worker_frame, when the
         // new pose arrives. A scheduling wake alone has no new camera pose.
-        if tick && !self.sim_worker_owns_scene && !self.async_full_tick_eligible() {
+        if tick && !self.game_logic.is_simulating() && !self.async_full_tick_eligible() {
             self.render_limit.begin_camera_tick(self.game_logic.session_view.camera.camera_position);
         }
         tick

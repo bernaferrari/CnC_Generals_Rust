@@ -92,10 +92,16 @@ impl GeneralsGpuiHostView {
         } else {
             (phys_w, phys_h)
         };
+        let scale_changed = self.gpui_host.as_ref().is_some_and(|host| host.scale_factor() != scale);
+        let window_changed = scale_changed || (phys_w, phys_h) != self.last_physical_size;
+        // Finish gestures against the old viewport before changing the
+        // scale, projection, or native window layout.
+        if (window_changed || surface != self.last_surface_size) && !self.acquire_command_world() {
+            return self.init_error.is_none();
+        }
         let Some(gpui_host) = self.gpui_host.as_ref() else {
             return false;
         };
-        let scale_changed = gpui_host.scale_factor() != scale;
         let fullscreen = window.is_fullscreen();
         // GPUI and AppKit size the content view in logical points. The
         // existing resize notification below remains the sole place that
@@ -149,7 +155,9 @@ impl GeneralsGpuiHostView {
             engine.message_processor.set_fullscreen(fullscreen);
         }
         gpui_host.update_metrics(phys_w, phys_h, scale, fullscreen);
-        if let Some(engine) = self.engine.as_mut() {
+        if let Some(engine) = self.engine.as_mut()
+            && !engine.game_logic.is_simulating()
+        {
             engine.sync_hud_position();
         }
 
@@ -164,7 +172,6 @@ impl GeneralsGpuiHostView {
             window.toggle_fullscreen();
         }
 
-        let window_changed = scale_changed || (phys_w, phys_h) != self.last_physical_size;
         if window_changed || surface != self.last_surface_size {
             self.last_physical_size = (phys_w, phys_h);
             let surface_changed = surface != self.last_surface_size;
@@ -277,22 +284,30 @@ impl GeneralsGpuiHostView {
         }
 
         let started = Instant::now();
-        // Drag events replace one another while the next world is busy.
-        // Release and commands still acquire synchronously, preserving order.
-        if self.pending_pan.is_some()
-            && self.engine.as_ref().is_none_or(|e| !e.sim_worker_owns_scene
-                || e.sim_worker.as_ref().is_none_or(|worker| worker.reserve_pan_world()))
-            && let Some(position) = self.pending_pan.take()
+        // drive_frame_update can submit as well as collect. Run all earlier
+        // input before either a submission or an explicit host command.
+        self.drain_input();
+        let commands = self.runtime_bridge.as_mut().map(|bridge| bridge.drain_commands())
+            .unwrap_or_default();
+        // All explicit commands share one barrier, including crowd probes.
+        // Synthetic pointer events enter the regular input queue instead.
+        if commands.iter().any(|command| {
+            !cfg!(debug_assertions) || !command.starts_with("gpui_pointer|")
+        }) && !self.acquire_command_world()
         {
-            self.forward_motion(position);
+            cx.notify();
+            return self.init_error.is_none();
         }
         let mut update_ms = 0.;
         let projection = if let Some(engine) = self.engine.as_mut() {
-            engine.with_build_plans(|plans, engine| plans.run_schedule(engine));
+            let collecting = engine.game_logic.is_simulating();
+            if !collecting {
+                engine.with_build_plans(|plans, engine| plans.run_schedule(engine));
+            }
             // The same opt-in, per-process test channel as the Winit host.
             // A normal GPUI session neither polls files nor builds snapshots.
             if let Some(bridge) = self.runtime_bridge.as_mut() {
-                for command in bridge.drain_commands() {
+                for command in commands {
                     // Opt-in crowd benchmarks and deterministic state digests
                     // are active in both debug and release builds only when
                     // GENERALS_CROWD_PROBE is set for a local skirmish.
@@ -319,7 +334,6 @@ impl GeneralsGpuiHostView {
                             command.as_str(),
                             "probe_skirmish_crowd" | "probe_nuclear_crowd" | "probe_extreme_crowd"
                         ) {
-                            let _ = engine.sync_sim_worker();
                             engine.runtime_host_last_gameplay_cmd = crowd_probe::crowd_probe(engine, &command, probe);
                             if engine.runtime_host_last_gameplay_cmd.starts_with("crowd_ready:") {
                                 let digest = crowd_probe::crowd_battle_digest_from_engine(engine);
@@ -332,7 +346,6 @@ impl GeneralsGpuiHostView {
                             continue;
                         }
                         if command == "probe_crowd_digest" {
-                            let _ = engine.sync_sim_worker();
                             if crowd_probe::crowd_probe_allowed(engine) {
                                 let digest = crowd_probe::crowd_battle_digest_from_engine(engine);
                                 probe.record_digest(digest, false);
@@ -397,12 +410,6 @@ impl GeneralsGpuiHostView {
                         }
                         continue;
                     }
-                    if let Err(error) = engine.sync_sim_worker() {
-                        error!("SimWorker sync failed: {error}");
-                        self.init_error = Some(error);
-                        cx.notify();
-                        return false;
-                    }
                     if let Err(error) = engine.apply_runtime_host_command(&command) {
                         warn!("GPUI runtime command failed: {error}");
                     }
@@ -424,7 +431,9 @@ impl GeneralsGpuiHostView {
                 host.fork_prompt = false;
                 host.transport_error = None;
             }
-            engine.update_replay_timeline();
+            if !collecting {
+                engine.update_replay_timeline();
+            }
             let hud_world = (engine.current_state == super::super::GameState::InGame
                 && engine.gpui_menu.as_ref().is_some_and(|host| host.hud_enabled))
                 .then_some(engine.host_direct_visual_world_epoch);
@@ -433,13 +442,22 @@ impl GeneralsGpuiHostView {
             }
             let mut before_logic =
                 |_: &mut CnCGameEngine, _: &super::super::FrameTiming| -> Result<(), String> { Ok(()) };
-            if (engine.begin_window_frame(started, true) || engine.sim_worker_owns_scene)
+            if (engine.begin_window_frame(started, true) || engine.game_logic.is_simulating())
                 && let Err(err) = engine.drive_frame_update(&mut self.last_frame_start, &mut before_logic)
             {
                 error!("Engine update failed: {err}");
                 self.init_error = Some(err);
                 cx.notify();
                 return false;
+            }
+            // A completed tick has already replayed receipts and published
+            // its frame. Dispatch queued input before another tick can start.
+            self.drain_input();
+            let Some(engine) = self.engine.as_mut() else { return false };
+            if collecting && !engine.game_logic.is_simulating() {
+                engine.sync_hud_position();
+                engine.with_build_plans(|plans, engine| plans.run_schedule(engine));
+                engine.update_replay_timeline();
             }
             if engine.gpui_menu.as_ref().and_then(|host| host.restore.as_ref())
                 .is_some_and(|r| r.waiting())
@@ -452,8 +470,12 @@ impl GeneralsGpuiHostView {
                 update_ms = elapsed.as_secs_f32() * 1000.;
                 bridge.note_update_cpu(elapsed);
             }
-            engine.offer_context_tip();
-            let projection = engine.project_in_process_gpui_menu();
+            let projection = if engine.game_logic.is_simulating() {
+                MenuProjection::Transitioning
+            } else {
+                engine.offer_context_tip();
+                engine.project_in_process_gpui_menu()
+            };
             if let Some(host) = engine.gpui_menu.as_mut()
                 && host.loading_video.finish(window, &projection)
             {
@@ -539,7 +561,7 @@ impl GeneralsGpuiHostView {
                         self.menu_visible = false;
                         self.menu_view = None;
                         self.game_focus.focus(window, cx);
-                        self.forward_modifiers(window.modifiers());
+                        self.accept_input(Input::Modifiers(window.modifiers()));
                         cx.notify();
                     }
                 }
@@ -593,7 +615,7 @@ impl GeneralsGpuiHostView {
                             .record(crowd_probe::frame_timings_from_present_ms(present_ms));
                     }
                     // Retain the last complete radar while its owner advances.
-                    if !engine.sim_worker_owns_scene
+                    if !engine.game_logic.is_simulating()
                         && self.radar.update_native(engine, !self.menu_visible, window)
                     {
                         cx.notify();
@@ -618,11 +640,14 @@ impl GeneralsGpuiHostView {
                             .last_presentation_frame
                             .as_ref()
                             .is_some_and(|p| p.frame.0 >= *trigger_frame)
+                        && let Err(error) = engine.sync_sim_worker()
                     {
-                        let _ = engine.sync_sim_worker();
+                        self.init_error = Some(error);
+                        cx.notify();
+                        return false;
                     }
                     if !probe.active
-                        && !engine.sim_worker_owns_scene
+                        && !engine.game_logic.is_simulating()
                         && let Some((trigger_frame, _)) = probe.auto_trigger.as_ref()
                         && crowd_probe::crowd_probe_allowed(engine)
                         && engine.host_game_logic().get_frame() >= *trigger_frame
@@ -636,7 +661,7 @@ impl GeneralsGpuiHostView {
                             self.crowd_probe_4k = std::env::var_os("GENERALS_CROWD_4K").is_some();
                         }
                     }
-                    if probe.active && !engine.sim_worker_owns_scene {
+                    if probe.active && !engine.game_logic.is_simulating() {
                         let frame = engine.host_game_logic().get_frame();
                         if frame >= probe.next_checkpoint_frame {
                             let digest = crowd_probe::crowd_battle_digest_from_engine(engine);
@@ -662,9 +687,9 @@ impl GeneralsGpuiHostView {
             // `last_prepared_particles`, and crowd_probe checkpoints, so it overlaps
             // GPU work and the next interpolated 60–120 Hz frames.
             #[cfg(feature = "game_client")]
-            if engine.async_full_tick_eligible()
-                && self.pending_pan.is_none()
-                && !engine.sim_worker_owns_scene
+            if !engine.game_logic.is_simulating()
+                && self.input.is_empty()
+                && engine.async_full_tick_eligible()
                 && !engine.needs_scene_recollect
                 && !engine.sim_worker.as_ref().is_some_and(|w| w.is_in_flight())
             {
@@ -686,7 +711,7 @@ impl GeneralsGpuiHostView {
                         return false;
                     }
                 }
-            } else if !engine.sim_worker_owns_scene {
+            } else if !engine.game_logic.is_simulating() {
                 if let Err(error) = engine.recover_sim_worker_logic() {
                     error!("SimWorker recover failed: {error}");
                     self.init_error = Some(error);
@@ -738,6 +763,10 @@ impl GeneralsGpuiHostView {
         {
             let current = if self.hand.anchor.is_some() {
                 gpui::CursorStyle::ClosedHand
+            } else if self.hand.active() && self.engine.as_ref().is_some_and(|e| e.game_logic.is_simulating()) {
+                // The last complete frame owns the hand's eligibility while
+                // communicator focus and window capture are being updated.
+                self.last_cursor
             } else if self.hand.active() && self.can_navigate(true) {
                 gpui::CursorStyle::OpenHand
             } else {

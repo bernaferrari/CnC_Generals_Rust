@@ -30,6 +30,7 @@ pub(super) struct HudArt {
     world_epoch: u64,
     page: Option<(String, image::DynamicImage)>,
     images: HashMap<String, Option<Artwork>>,
+    pending_image: Option<String>,
 }
 
 pub(super) fn gpui_image(image: image::DynamicImage) -> Artwork {
@@ -49,11 +50,21 @@ pub(super) fn image_opacity(alpha: f32, grayscale: bool) -> f32 {
 }
 
 impl HudArt {
+    /// A retained paint can request one atlas for the next host-owned update.
+    /// An exhausted host budget simply leaves the next control for another draw.
+    fn take_decode(&mut self, name: &str, budget: Option<&mut bool>) -> bool {
+        if let Some(available) = budget {
+            return std::mem::take(available);
+        }
+        self.pending_image.get_or_insert_with(|| name.to_owned());
+        false
+    }
+
     fn resolve(
         &mut self,
         name: &str,
         client: &game_client::core::GameClient,
-        can_decode: &mut bool,
+        can_decode: Option<&mut bool>,
         decode: impl FnOnce(&str) -> Option<image::DynamicImage>,
     ) -> Option<Artwork> {
         if let Some(hit) = self.images.get(name) {
@@ -65,11 +76,9 @@ impl HudArt {
         } else {
             let filename = source.get_filename();
             if self.page.as_ref().is_none_or(|(file, _)| file != filename) {
-                // Leave unfamiliar controls with WND while warming one atlas per frame.
-                if !*can_decode {
+                if !self.take_decode(name, can_decode) {
                     return None;
                 }
-                *can_decode = false;
                 let Some(page) = decode(filename) else {
                     self.images.insert(name.to_owned(), None);
                     return None;
@@ -91,6 +100,7 @@ impl HudArt {
 #[derive(Default, PartialEq)]
 pub(crate) struct Hud {
     native_frame: Option<(u32, bool)>,
+    native_briefing: Option<native_briefing::NativeBriefing>,
     pub(crate) delegated: Vec<i32>,
     size: (i32, i32),
     panels: Vec<panels::Panel>,
@@ -699,8 +709,12 @@ struct Tip {
 
 impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn promotion_artwork(&mut self, name: &str, can_decode: &mut bool) -> Option<Artwork> {
+        // The native controls can repaint independently of update_gpui_hud.
+        // Serve resident art and retry a new atlas once its file owner returns.
+        let world = self.game_logic.try_host();
+        let can_decode = world.map(|_| can_decode);
         self.gpui_menu.as_mut()?.hud_art.resolve(name, &self.game_client, can_decode, |filename| {
-            gamelogic::system::engine_stores::with_world_services(&self.game_logic.world_services, || {
+            gamelogic::system::engine_stores::with_world_services(&world?.world_services, || {
                 game_client::display::image::load_image_from_engine_filesystem(filename).ok()
             }).or_else(|| super::decode_menu_page(filename, &self.application_assets))
         })
@@ -716,9 +730,9 @@ impl CnCGameEngine {
         let active = visible
             && matches!(self.current_state, GameState::InGame | GameState::Victory | GameState::Defeat)
             && self.gpui_menu.as_ref().is_some_and(|host| host.hud_enabled);
-        if active && self.sim_worker_owns_scene {
+        if active && self.game_logic.is_simulating() {
             // Repaint the current overlay. Camera, power, and artwork
-            // bindings cannot be re-sampled from the worker placeholder.
+            // keep the published bindings until the next completed tick.
             return false;
         }
         let modern_production = active && self.modern_production_enabled();
@@ -732,6 +746,11 @@ impl CnCGameEngine {
             _ => 0.,
         };
         let power_sample = if active { self.receiving_power_observation() } else { None };
+        let diplomacy = if active && self.control_bar.native_hud() && self.game_client.diplomacy().is_active() {
+            self.receiving_diplomacy_world_facts().ok()
+        } else {
+            None
+        };
         let Some(host) = self.gpui_menu.as_mut() else {
             return false;
         };
@@ -749,6 +768,7 @@ impl CnCGameEngine {
         if host.hud_art.world_epoch != self.host_direct_visual_world_epoch {
             host.hud_art.world_epoch = self.host_direct_visual_world_epoch;
             host.hud_art.page = None;
+            host.hud_art.pending_image = None;
             host.surface.radar.hero_reticle = None;
             for art in host.hud_art.images.drain().filter_map(|(_, art)| art) {
                 let _ = window.drop_image(art);
@@ -758,6 +778,7 @@ impl CnCGameEngine {
         let mut hud = std::mem::take(&mut host.hud_scratch);
         let mut roster_layout = host.roster_layout.take();
         let mut resize = None;
+        let mut art_ready = false;
         if active {
             if self.control_bar.native_hud() {
                 // The native grid and queue read the latest simulation snapshot
@@ -772,6 +793,22 @@ impl CnCGameEngine {
             client
                 .window_manager_owner_ref()
                 .with_manager_ref(|manager| {
+                    let pending_image = host.hud_art.pending_image.take();
+                    let mut resolve = |name: &str| {
+                        host.hud_art.resolve(name, client, Some(&mut can_decode), |filename| {
+                            gamelogic::system::engine_stores::with_world_services(&self.game_logic.world_services, || {
+                                game_client::display::image::load_image_from_engine_filesystem(filename).ok()
+                            }).or_else(||super::decode_menu_page(filename,&self.application_assets))
+                        })
+                    };
+                    if let Some(name) = pending_image {
+                        art_ready = resolve(&name).is_some();
+                    }
+                    if let Some(facts) = diplomacy {
+                        hud.native_briefing = Some(native_briefing::capture(
+                            self.game_logic.host(), client, manager, facts, window, &mut resolve,
+                        ));
+                    }
                     if manager.modal_window().is_some() {
                         return;
                     }
@@ -790,13 +827,6 @@ impl CnCGameEngine {
                     hud.rank_progress = self.last_presentation_frame.as_ref().map(|frame| {
                         if frame.local_is_alive { frame.local_rank_progress_percent() } else { 0 }
                     });
-                    let mut resolve = |name: &str| {
-                        host.hud_art.resolve(name,client,&mut can_decode,|filename| {
-                            gamelogic::system::engine_stores::with_world_services(&self.game_logic.world_services, || {
-                                game_client::display::image::load_image_from_engine_filesystem(filename).ok()
-                            }).or_else(||super::decode_menu_page(filename,&self.application_assets))
-                        })
-                    };
                     hud.outcome = panels::Banner::read(manager, &mut resolve);
                     if host.surface.radar.hero_reticle.is_none() {
                         host.surface.radar.hero_reticle = resolve("HeroReticle");
@@ -1046,7 +1076,7 @@ impl CnCGameEngine {
                 }
             }
         }
-        changed
+        changed || art_ready
     }
 }
 
@@ -1635,6 +1665,21 @@ impl Tip {
 mod tests {
     use super::*;
     use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn retained_artwork_defers_one_miss_until_the_next_decode_budget() {
+        let mut art = HudArt::default();
+        assert!(!art.take_decode("Dozer", None));
+        assert!(!art.take_decode("Promotion", None));
+        let request = art.pending_image.take().unwrap();
+        assert_eq!(request, "Dozer");
+        let mut available = true;
+        assert!(art.take_decode(&request, Some(&mut available)));
+        assert!(!art.take_decode("Promotion", Some(&mut available)));
+        assert!(art.pending_image.is_none());
+        assert!(!art.take_decode("Promotion", None));
+        assert_eq!(art.pending_image.as_deref(), Some("Promotion"));
+    }
 
     fn queue_slot() -> GameWindow {
         let mut win = GameWindow::new();

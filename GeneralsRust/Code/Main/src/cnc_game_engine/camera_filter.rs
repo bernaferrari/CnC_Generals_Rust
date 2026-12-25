@@ -96,26 +96,23 @@ impl NativeFilterCameraContext<'_> {
     }
 }
 
-impl CnCGameEngine {
-    #[cfg(feature = "game_client")]
-    pub(super) fn native_filter_render_scroll(&self) -> glam::Vec2 {
-        projected_filter_scroll(
-            self.game_logic.session_view.camera.view_matrix,
-            self.game_logic.session_view.camera.projection_matrix,
-            self.game_logic
-                .session_view
-                .camera
-                .native_filter_previous_target,
-            self.game_logic.session_view.target,
-            self.game_logic
-                .session_view
-                .camera
-                .native_camera
-                .basis()
-                .ground_level(),
-        )
-    }
+/// Use both logical targets and the projection belonging to this draw.
+#[cfg(feature = "game_client")]
+pub(super) fn update_filter_scroll(
+    camera: &mut crate::presentation_frame::camera::SessionCamera,
+    target: Vec3,
+) -> glam::Vec2 {
+    camera.native_filter_scroll = projected_filter_scroll(
+        camera.view_matrix,
+        camera.projection_matrix,
+        camera.native_filter_previous_target,
+        target,
+        camera.native_camera.basis().ground_level(),
+    );
+    camera.native_filter_scroll
+}
 
+impl CnCGameEngine {
     #[cfg(feature = "game_client")]
     pub(super) fn reset_native_filter_selection(&mut self) {
         reset_filter_selection(&mut self.game_logic.session_view.filter);
@@ -503,6 +500,30 @@ mod tests {
         assert_eq!(peer.filter.filter(), FilterType::BlackAndWhite);
         assert_eq!(peer.target, target);
         assert_eq!(height.desired(), desired);
+    }
+
+    #[test]
+    fn retained_filter_scroll_uses_only_the_draw_snapshot() {
+        let mut session = crate::presentation_frame::SessionView::default();
+        let ground = session.camera.native_camera.basis().ground_level();
+        let origin = Vec3::new(0., ground, 0.);
+        session.camera.view_matrix =
+            Mat4::look_at_rh(origin + Vec3::new(0., 10., 10.), origin, Vec3::Y);
+        session.camera.projection_matrix =
+            perspective_rh_from_horizontal_fov(DEFAULT_VIEW_FOV_RADIANS, 1., 1., 100.);
+        session.camera.native_filter_previous_target = origin;
+        session.camera.native_filter_scroll = glam::Vec2::ZERO;
+        session.target = origin + Vec3::X;
+        let mut draw = super::super::native_frame_receiver::DrawViewSnapshot::from_session_view(
+            &session,
+        );
+        session.target = origin - Vec3::X;
+        let delta = update_filter_scroll(&mut draw.camera, draw.target);
+        assert!(delta.x > 0. && delta.y.abs() < 1e-6);
+        assert_eq!(draw.camera.native_filter_scroll, delta);
+        assert_eq!(session.camera.native_filter_scroll, glam::Vec2::ZERO);
+        assert!(update_filter_scroll(&mut session.camera, session.target).x < 0.);
+        assert_eq!(draw.camera.native_filter_scroll, delta);
     }
 
     #[test]

@@ -18,10 +18,32 @@ impl std::fmt::Display for NativeBoundaryFailure {
 impl std::error::Error for NativeBoundaryFailure {}
 
 impl CnCGameEngine {
+    /// Only an outstanding worker tick needs a barrier. Its completion can
+    /// itself run a reset or a NewGame command after returning the world.
+    pub(super) fn acquire_host_world(&mut self, operation: &str) -> Result<(), String> {
+        if self.game_logic.try_host().is_some() {
+            return Ok(());
+        }
+        let epoch = self.host_direct_visual_world_epoch;
+        if !self.sim_worker.as_ref().is_some_and(|worker| worker.is_in_flight()) {
+            return Err(format!("{operation}: simulation worker lost the active match"));
+        }
+        self.sync_sim_worker()?;
+        if self.game_logic.try_host().is_none() {
+            return Err(format!("{operation}: simulation worker did not return the match"));
+        }
+        if self.host_direct_visual_world_epoch != epoch {
+            return Err(format!("{operation}: the requested match has already ended"));
+        }
+        Ok(())
+    }
+
     pub(super) fn require_native_world_boundary(
         &mut self,
         operation: &str,
     ) -> std::result::Result<(), NativeBoundaryFailure> {
+        self.acquire_host_world(operation)
+            .map_err(NativeBoundaryFailure::InstalledWorld)?;
         let failure = if let Some(reason) = self.game_logic.object_retirement_error() {
             Some(NativeBoundaryFailure::InstalledWorld(reason.to_string()))
         } else if let Some(reason) = self.game_logic.team_creation_error() {

@@ -127,9 +127,7 @@ impl GeneralsGpuiHostView {
                         && o.template_name == entry.template
                         && o.position.distance_squared(entry.position) < 25.
                 });
-            if rebuild {
-                let (_, (major, minor)) =
-                    engine.game_logic.placement_preview_facts(&entry.template);
+            if rebuild && let Some((major, minor)) = entry.footprint {
                 let camera = engine.displayed_camera();
                 let transform = camera.projection_matrix * engine.displayed_view_matrix();
                 let (dw, dh) = camera.viewport.display_size();

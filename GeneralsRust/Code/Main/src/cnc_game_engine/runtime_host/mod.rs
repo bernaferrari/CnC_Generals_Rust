@@ -30,6 +30,11 @@ impl CnCGameEngine {
             return Ok(());
         }
 
+        // Both windowed and multi-instance drivers drain commands before
+        // polling the frame. Only commands need ownership; status uses the
+        // displayed match while its next tick is running.
+        self.acquire_host_world("runtime command")?;
+
         let mut args = HashMap::<String, String>::new();
         for part in parts {
             if let Some((key, value)) = part.split_once('=') {

@@ -32,7 +32,7 @@ impl super::super::CnCGameEngine {
             }
         };
         self.control_bar.set_native_position(position);
-        self.control_bar.sync_native_viewport(&mut self.game_logic.session_view.camera);
+        self.control_bar.sync_native_viewport(self.game_logic.displayed_camera_mut());
     }
 
     pub(in crate::cnc_game_engine) fn side_hud(&self) -> bool {

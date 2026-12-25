@@ -159,21 +159,22 @@ impl CnCGameEngine {
         let mut steps = Vec::new();
         let rank_action = std::cell::Cell::new(None);
         let result = {
-            let pending = &mut self.game_logic.replay_pending;
+            let logic = self.game_logic.host_mut();
+            let pending = &mut logic.replay_pending;
             let mut replay_version = |filename: &str| {
                 pending
                     .replay_version_differs_owned(filename.to_owned())
                     .unwrap_or(false)
             };
             let mut terrain_lod = super::super::options_bridge::receiving_terrain_lod(
-                &mut self.game_logic.lighting_definitions,
+                &mut logic.lighting_definitions,
                 &mut self.render_pipeline,
             );
             let preferences = self.ui_manager.options_preferences_mut();
             let control_bar = &mut self.control_bar;
-            let viewport = &mut self.game_logic.session_view.camera;
-            let common = self.game_logic.world_services.common();
-            let show_markers = &mut self.game_logic.show_behind_building_markers;
+            let viewport = &mut logic.session_view.camera;
+            let common = logic.world_services.common();
+            let show_markers = &mut logic.show_behind_building_markers;
             let mut driver = |menu_audio: &mut dyn game_client::gui::menu_audio::MenuAudioEffects, owner: &game_client::gui::window_manager::WindowManagerOwner,
                               campaign: &mut game_client::gui::campaign_manager::CampaignManager,
                               main_menu: &mut game_client::gui::shell::main_menu::MainMenu,
@@ -227,8 +228,8 @@ impl CnCGameEngine {
                 result
             };
             let audio = self.menu_audio.lend(
-                &mut self.game_logic.session_view.audio_random,
-                self.game_logic.queued_audio_events.policy(),
+                &mut logic.session_view.audio_random,
+                logic.queued_audio_events.policy(),
                 menu_audio_locality,
                 menu_audio_view,
             );
@@ -363,9 +364,10 @@ impl CnCGameEngine {
             }
             let locality = self.game_logic.receiving_audio_locality_for_player(-1);
             let audio_view = super::super::audio_view::CompletedAudioView::capture(&self.game_logic);
+            let logic = self.game_logic.host_mut();
             let mut menu_audio = self.menu_audio.lend(
-                &mut self.game_logic.session_view.audio_random,
-                self.game_logic.queued_audio_events.policy(),
+                &mut logic.session_view.audio_random,
+                logic.queued_audio_events.policy(),
                 locality,
                 audio_view,
             );

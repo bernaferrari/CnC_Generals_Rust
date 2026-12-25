@@ -68,35 +68,109 @@ fn roster_row(
     }
 }
 
+/// The same completed HUD owns both the panel contents and its close target.
+#[derive(PartialEq)]
+pub(super) enum NativeBriefing {
+    Roster(MatchRoster),
+    Mission(MissionBriefing),
+}
+
+pub(super) fn capture(
+    world: &crate::game_logic::GameLogic,
+    client: &game_client::core::GameClient,
+    manager: &game_client::gui::window_manager::WindowManager,
+    facts: game_client::gui::callbacks::diplomacy::DiplomacyWorldFacts,
+    window: &Window,
+    resolve: &mut impl FnMut(&str) -> Option<Artwork>,
+) -> NativeBriefing {
+    let roster = facts.multiplayer
+        || world.isInNetworkGame()
+        || world.game_mode() == crate::game_logic::GameMode::Skirmish;
+    let width = f32::from(window.viewport_size().width);
+    let height = f32::from(window.viewport_size().height);
+    let translate = |key: &str, fallback: &str| {
+        let text = manager.fetch_game_text(key);
+        if text.starts_with("MISSING:") || text == key || text.is_empty() {
+            fallback.to_owned()
+        } else {
+            text
+        }
+    };
+    if roster && !facts.players.is_empty() {
+        let mut slots: Vec<_> = facts.players.into_iter().collect();
+        slots.sort_unstable_by_key(|(slot, _)| *slot);
+        let rows: Vec<_> = slots
+            .into_iter()
+            .map(|(slot, player)| {
+                // Random and observer slots cannot disclose the actual faction.
+                let art = match player.side.as_str() {
+                    "GUI:Random" => resolve("GameinfoRANDOM"),
+                    "GUI:Observer" => None,
+                    _ => {
+                        let name = format!("player{slot}");
+                        world
+                            .get_players()
+                            .values()
+                            .find(|p| p.map_side.map_player_name == name)
+                            .and_then(|p| emblem(p.team))
+                            .and_then(&mut *resolve)
+                    }
+                };
+                roster_row(&player, translate, art)
+            })
+            .collect();
+        let (bounds, close) =
+            roster_geometry((0, 0), width, height, rows.len(), 1., 1.);
+        NativeBriefing::Roster(MatchRoster {
+            id: 0,
+            bounds,
+            close,
+            close_state: WindowState::empty(),
+            headings: ["Player", "Army", "Team", "Status"].map(str::to_owned),
+            rows,
+        })
+    } else {
+        let entries = client
+            .diplomacy()
+            .briefing_text_list()
+            .iter()
+            .map(|key| translate(key, key).trim().to_owned())
+            .filter(|text| !text.is_empty())
+            .collect();
+        let (bounds, close) = briefing_geometry(width, height);
+        NativeBriefing::Mission(MissionBriefing {
+            id: 0,
+            bounds,
+            close,
+            close_state: WindowState::empty(),
+            entries,
+            title: crate::gpui_menu::save_map_label_with_text(
+                world.get_current_map_name(),
+                |key| manager.fetch_game_text(key),
+            ),
+            emblem: world
+                .local_player_id()
+                .and_then(|id| world.get_player(id))
+                .and_then(|p| emblem(p.team))
+                .and_then(&mut *resolve),
+        })
+    }
+}
+
 impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn briefing_card(
-        &mut self,
+        &self,
         window: &Window,
     ) -> Option<(Div, [i32; 4])> {
         if !self.control_bar.native_hud() || !self.game_client.diplomacy().is_active() {
             return None;
         }
-        let facts = self.receiving_diplomacy_world_facts().ok()?;
-        let roster = facts.multiplayer
-            || self.game_logic.isInNetworkGame()
-            || self.game_logic.game_mode() == crate::game_logic::GameMode::Skirmish;
+        let host = self.gpui_menu.as_ref()?;
+        if host.hud_art.world_epoch != self.host_direct_visual_world_epoch {
+            return None;
+        }
         let width = f32::from(window.viewport_size().width);
         let height = f32::from(window.viewport_size().height);
-        let host = self.gpui_menu.as_mut()?;
-        let client = &self.game_client;
-        let mut decode = true;
-        let mut resolve = |name: &str| {
-            host.hud_art.resolve(name, client, &mut decode, |filename| {
-                gamelogic::system::engine_stores::with_world_services(
-                    &self.game_logic.world_services,
-                    || {
-                        game_client::display::image::load_image_from_engine_filesystem(filename)
-                            .ok()
-                    },
-                )
-                .or_else(|| super::super::decode_menu_page(filename, &self.application_assets))
-            })
-        };
         let layer = |bounds: &Rect| {
             div()
                 .absolute()
@@ -105,80 +179,10 @@ impl CnCGameEngine {
                 .w(px(bounds.2 as f32))
                 .h(px(bounds.3 as f32))
         };
-        let (panel, close) = client
-            .window_manager_owner_ref()
-            .with_manager_ref(|manager| {
-                let translate = |key: &str, fallback: &str| {
-                    let text = manager.fetch_game_text(key);
-                    if text.starts_with("MISSING:") || text == key || text.is_empty() {
-                        fallback.to_owned()
-                    } else {
-                        text
-                    }
-                };
-                if roster && !facts.players.is_empty() {
-                    let mut slots: Vec<_> = facts.players.into_iter().collect();
-                    slots.sort_unstable_by_key(|(slot, _)| *slot);
-                    let rows: Vec<_> = slots
-                        .into_iter()
-                        .map(|(slot, player)| {
-                            // Random and observer slots cannot disclose the actual faction.
-                            let art = match player.side.as_str() {
-                                "GUI:Random" => resolve("GameinfoRANDOM"),
-                                "GUI:Observer" => None,
-                                _ => {
-                                    let name = format!("player{slot}");
-                                    self.game_logic
-                                        .get_players()
-                                        .values()
-                                        .find(|p| p.map_side.map_player_name == name)
-                                        .and_then(|p| emblem(p.team))
-                                        .and_then(&mut resolve)
-                                }
-                            };
-                            roster_row(&player, translate, art)
-                        })
-                        .collect();
-                    let (bounds, close) =
-                        roster_geometry((0, 0), width, height, rows.len(), 1., 1.);
-                    let card = MatchRoster {
-                        id: 0,
-                        bounds,
-                        close,
-                        close_state: WindowState::empty(),
-                        headings: ["Player", "Army", "Team", "Status"].map(str::to_owned),
-                        rows,
-                    };
-                    (card.paint(layer(&card.bounds), 1., 1.), card.close)
-                } else {
-                    let entries = client
-                        .diplomacy()
-                        .briefing_text_list()
-                        .iter()
-                        .map(|key| translate(key, key).trim().to_owned())
-                        .filter(|text| !text.is_empty())
-                        .collect();
-                    let (bounds, close) = briefing_geometry(width, height);
-                    let card = MissionBriefing {
-                        id: 0,
-                        bounds,
-                        close,
-                        close_state: WindowState::empty(),
-                        entries,
-                        title: crate::gpui_menu::save_map_label_with_text(
-                            self.game_logic.get_current_map_name(),
-                            |key| manager.fetch_game_text(key),
-                        ),
-                        emblem: self
-                            .game_logic
-                            .local_player_id()
-                            .and_then(|id| self.game_logic.get_player(id))
-                            .and_then(|p| emblem(p.team))
-                            .and_then(&mut resolve),
-                    };
-                    (card.paint(layer(&card.bounds), 1., 1.), card.close)
-                }
-            });
+        let (panel, close) = match host.hud.native_briefing.as_ref()? {
+            NativeBriefing::Roster(card) => (card.paint(layer(&card.bounds), 1., 1.), &card.close),
+            NativeBriefing::Mission(card) => (card.paint(layer(&card.bounds), 1., 1.), &card.close),
+        };
         Some((panel, [close.0, close.1, close.2, close.3]))
     }
 }

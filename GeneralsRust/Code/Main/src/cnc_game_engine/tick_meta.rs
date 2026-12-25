@@ -228,6 +228,19 @@ pub(in crate::cnc_game_engine) fn apply_sim_feedback_item(
 }
 
 impl CnCGameEngine {
+    /// Both simulation admission and retained draws require the same publication.
+    /// A replacement map can reuse frame numbers, and a freshly seeded frame
+    /// can precede the first capture of terrain and particle data.
+    #[cfg(feature = "game_client")]
+    pub(super) fn published_render_meta(&self) -> Option<&Arc<PublishedTickMeta>> {
+        let frame = self.last_presentation_frame.as_ref()?;
+        self.last_tick_meta.as_ref().filter(|meta| {
+            meta.epoch == self.host_direct_visual_world_epoch
+                && meta.frame == frame.frame.0
+                && meta.has_render_snapshot()
+        })
+    }
+
     pub(in crate::cnc_game_engine) fn capture_published_tick_meta(
         &mut self,
         pres: &crate::presentation_frame::PresentationFrame,

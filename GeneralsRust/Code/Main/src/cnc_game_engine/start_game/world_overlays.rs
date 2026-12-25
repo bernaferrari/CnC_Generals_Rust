@@ -115,7 +115,11 @@ impl CnCGameEngine {
 
         // C++ InGameUI::placeBuildAvailable / handleBuildPlacements: translucent
         // building Drawable at placementOpacity 0.45 + faction bibs.
-        self.submit_structure_placement_model_ghost();
+        // A retained draw already has the collected model and terrain grid.
+        // Refresh placement legality only when the host owns the map again.
+        if !self.game_logic.is_simulating() {
+            self.submit_structure_placement_model_ghost();
+        }
 
         // Special-power / AttackMove / Guard radius cursor.
         if let Some(ov) = self.game_hud().construction_panel.radius_overlay()

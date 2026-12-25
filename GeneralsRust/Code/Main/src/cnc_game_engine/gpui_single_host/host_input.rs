@@ -207,9 +207,6 @@ impl GeneralsGpuiHostView {
     }
 
     pub(super) fn navigate(&mut self, navigation: Navigation) {
-        if !self.acquire_command_world() {
-            return;
-        }
         let Some(engine) = self.engine.as_mut() else { return };
         match navigation {
             Navigation::Pan(x, y) if x.is_finite() && y.is_finite() && (x != 0. || y != 0.) => {
@@ -230,7 +227,6 @@ impl GeneralsGpuiHostView {
     }
 
     pub(super) fn forward_motion(&mut self, position: gpui::Point<gpui::Pixels>) {
-        self.pending_pan = None;
         if self.hand.anchor.is_none() {
             self.forward_cursor(position);
             return;
@@ -260,14 +256,6 @@ impl GeneralsGpuiHostView {
         }
         let captured = self.hand.anchor.is_some() || !self.held_buttons.is_empty();
         match battlefield_motion(hovered, captured, event.pressed_button.is_some()) {
-            // Keep the first excursion past click tolerance synchronous, even
-            // if the pointer returns to the press pixel before the next frame.
-            BattlefieldMotion::Drag if self.hand.anchor.is_some()
-                || (self.held_buttons.as_slice() == [NativeButton::Right]
-                    && self.engine.as_ref().is_some_and(|engine| engine.can_batch_pan())) =>
-            {
-                self.pending_pan = Some(event.position);
-            }
             BattlefieldMotion::Hover | BattlefieldMotion::Drag => self.forward_motion(event.position),
             BattlefieldMotion::Recover => {
                 // A release outside the application can be missing on reentry.
@@ -370,7 +358,6 @@ impl GeneralsGpuiHostView {
     // an order at the last in-bounds cursor position (LookAt/SelectionXlat).
     pub(super) fn cancel_mouse_capture(&mut self) {
         self.hovered_order = None;
-        self.pending_pan = None;
         self.hand = HandTool::default();
         self.radar.pan_button = None;
         // Reset the translator before draining individual latches. Otherwise
@@ -407,7 +394,6 @@ impl GeneralsGpuiHostView {
             }
             return;
         }
-        self.pending_pan = None; // The button carries a newer absolute position.
         let modern = self.engine.as_ref().is_some_and(|engine| engine.modern_camera_enabled());
         if pressed && modern && (button == NativeButton::Middle || self.hand.active()) {
             self.hand.used = true;
@@ -447,6 +433,17 @@ impl GeneralsGpuiHostView {
             // battlefield accepted MiddleDown. Don't leave rotation latched.
             if modern && !pressed && button == NativeButton::Middle && engine.is_mmb_rotating {
                 engine.end_mmb_lookat_rotate();
+            }
+        }
+    }
+
+    pub(super) fn forward_pinch(&mut self, event: &gpui::PinchEvent) {
+        if self.hand.anchor.is_none() && self.can_navigate(false) {
+            self.forward_cursor(event.position);
+            if self.can_navigate(true) {
+                let factor = self.engine.as_ref().and_then(|e| e.gpui_menu.as_ref())
+                    .map_or(1., |host| host.play_value("ModernTouch") as f32 / 100.);
+                self.navigate(Navigation::Zoom(-event.delta * 10. * factor));
             }
         }
     }
@@ -635,7 +632,7 @@ impl GeneralsGpuiHostView {
                 && engine.modern_setting("ModernPlanning", 0) == 1
                 && !engine.presentation_or_boot_in_replay_game()
                 && engine.live_multiplayer.is_none()
-                && !engine.game_logic.cinematic_letterbox()
+                && !engine.game_logic.host().cinematic_letterbox()
                 && let Some(host) = engine.gpui_menu.as_mut().filter(|h| h.hud_enabled)
             {
                 host.freeze = !host.freeze;

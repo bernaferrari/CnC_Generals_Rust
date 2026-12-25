@@ -20,6 +20,7 @@ impl CnCGameEngine {
         slot: &str,
         save_info: &SaveGameInfo,
     ) -> Result<(), String> {
+        self.acquire_host_world("save game")?;
         #[cfg(not(target_arch = "wasm32"))]
         self.finish_pending_checkpoint();
         let save_path = self.save_file_manager.get_save_path(slot);
@@ -45,6 +46,7 @@ impl CnCGameEngine {
         slot: &str,
         save_info: &SaveGameInfo,
     ) -> Result<crate::save_load::CapturedSave, String> {
+        self.acquire_host_world("capture save")?;
         // DrawEvents marks chirps once before saving. Rendering sends immutable
         // receipts; admit them to this session before serializing soundPlayed.
         #[cfg(feature = "game_client")]
@@ -100,6 +102,10 @@ impl CnCGameEngine {
         &mut self,
         checkpoint: game_client::gui::campaign_launch_host_bridge::CampaignCheckpoint,
     ) -> bool {
+        if let Err(error) = self.acquire_host_world("save campaign checkpoint") {
+            warn!("Mission checkpoint rejected: {error}");
+            return false;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         self.finish_pending_checkpoint();
         let (path, result) = self.save_file_manager.save_campaign_checkpoint(
@@ -159,6 +165,8 @@ impl CnCGameEngine {
         &mut self,
         slot: &str,
     ) -> Result<SaveGameInfo, HostLoadFailure> {
+        self.acquire_host_world("restore save")
+            .map_err(HostLoadFailure::Staging)?;
         self.host_try_load_game_authority(slot, SaveLoadEntry::Authority)
     }
 
@@ -503,7 +511,11 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn host_quick_save_from_hotkey(&mut self, source: &str) {
-        // Host residual helper.
+        // Metadata and archive must describe the same completed match.
+        if let Err(error) = self.acquire_host_world("quick save") {
+            warn!("{source} rejected: {error}");
+            return;
+        }
         // Prefer presentation game_mode residual when installed.
         let mode = self.presentation_or_live_game_mode();
         if !matches!(mode, GameMode::SinglePlayer | GameMode::Skirmish) {
@@ -583,6 +595,7 @@ impl CnCGameEngine {
         if slot.is_empty() {
             return Err("save slot is empty".into());
         }
+        self.acquire_host_world("prepare save metadata")?;
 
         // C++ GameState::missionSave uses GUI:MissionSave. PopupSaveLoad
         // setEditDescription never invents "Save {slot}".
@@ -693,6 +706,7 @@ impl CnCGameEngine {
         if slot.is_empty() {
             return Err("empty save slot".into());
         }
+        self.acquire_host_world("restore save")?;
 
         // Detached archive/map validation leaves the live UI and mixer in
         // place. The accepted swap chooses the loading screen from the save.

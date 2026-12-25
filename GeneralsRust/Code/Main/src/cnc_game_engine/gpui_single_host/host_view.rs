@@ -9,7 +9,10 @@ fn visible_error(error: &str) -> &str {
 
 #[derive(Default)]
 pub(super) struct Inspector {
-    enabled: bool,
+    pub(super) enabled: bool,
+    input_events: u32,
+    input_peak: Duration,
+    merged_moves: u32,
     since: Option<(Instant, u64)>,
     surfaces: u32,
     lines: Vec<SharedString>,
@@ -18,6 +21,19 @@ pub(super) struct Inspector {
 }
 
 impl Inspector {
+    pub(super) fn reset_match(&mut self) {
+        *self = Self { enabled: self.enabled, ..Default::default() };
+    }
+
+    pub(super) fn delivered(&mut self, wait: Duration) {
+        self.input_events += 1;
+        self.input_peak = self.input_peak.max(wait);
+    }
+
+    pub(super) fn merged_motion(&mut self) {
+        self.merged_moves += 1;
+    }
+
     pub(super) fn observe(&mut self, engine: &CnCGameEngine) {
         if !self.enabled { return; }
         let Some(worker) = engine.sim_worker.as_ref() else { return };
@@ -46,6 +62,8 @@ impl Inspector {
         self.lines.extend([
             format!("{:.1} FPS    {:.1} fresh Hz    {} repeated", self.surfaces as f32 / elapsed,
                 fresh as f32 / elapsed, (self.surfaces as u64).saturating_sub(fresh)),
+            format!("Input queue    {} events    {:.2} ms peak    {} moves merged",
+                self.input_events, self.input_peak.as_secs_f32() * 1000., self.merged_moves),
             format!("Logic {:.2} ms    Poses {:.2} ms    {} changes", step.logic_ms, step.pose_ms, step.changes),
             format!("Move {:.2}   Combat {:.2}   Impacts {:.2}   Contacts {:.2}   Vision {:.2} ms",
                 work.movement_us as f32 / 1000., work.combat_us as f32 / 1000., work.impacts_us as f32 / 1000.,
@@ -76,33 +94,41 @@ impl Inspector {
             );
         }
         self.surfaces = 0;
+        self.input_events = 0;
+        self.input_peak = Duration::ZERO;
+        self.merged_moves = 0;
         self.since = Some((now, worker.surface_steps));
     }
 }
 
 impl GeneralsGpuiHostView {
-    fn begin_pointer_command(&mut self) -> bool {
+    fn begin_pointer_command(&mut self, over_viewport: bool) -> bool {
         let press = self.inspector.enabled.then(Instant::now);
-        let acquired = self.acquire_command_world();
-        if acquired && let (Some(start), Some(engine)) = (press, self.engine.as_ref()) {
-            self.inspector.press = Some((engine.host_direct_visual_world_epoch, start,
-                start.elapsed().as_secs_f32() * 1000.));
+        if !over_viewport && !self.acquire_command_world() {
+            return false;
         }
-        acquired
+        if let (Some(start), Some(engine)) = (press, self.engine.as_ref()) {
+            // World wait measures time blocked in the event callback. The
+            // separate queue row tracks delivery of deferred battlefield input.
+            let wait = if over_viewport { 0. } else { start.elapsed().as_secs_f32() * 1000. };
+            self.inspector.press = Some((engine.host_direct_visual_world_epoch, start, wait));
+        }
+        true
     }
 
-    // HUD children can consume a press before it reaches the battlefield.
-    // Acquire the real world in capture phase for production, orders, saves
-    // and pause. Hover alone never fences a simulation step.
+    // Explicit HUD and lifecycle actions still require the live world. They
+    // must never overtake a battlefield gesture waiting for its input turn.
     pub(super) fn acquire_command_world(&mut self) -> bool {
+        let epoch = self.engine.as_ref().map(|engine| engine.host_direct_visual_world_epoch);
         if let Some(engine) = self.engine.as_mut()
-            && engine.sim_worker_owns_scene
+            && engine.game_logic.is_simulating()
             && let Err(error) = engine.sync_sim_worker()
         {
             self.init_error = Some(error);
             return false;
         }
-        true
+        self.drain_input();
+        epoch == self.engine.as_ref().map(|engine| engine.host_direct_visual_world_epoch)
     }
 }
 
@@ -267,27 +293,60 @@ impl GeneralsGpuiHostView {
         let pointer = gpui::canvas(
             |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
             move |_, hitbox, window, _| {
+                // The sibling HUD occludes the viewport over its controls.
+                // Only those controls need synchronous capture. Battlefield
+                // events are admitted by their actual target below.
+                let down_box = hitbox.clone();
                 let press = owner.clone();
-                window.on_mouse_event(move |_: &gpui::MouseDownEvent, phase, _, cx| {
+                window.on_mouse_event(move |event: &gpui::MouseDownEvent, phase, window, cx| {
                     if !phase.bubble() && let Some(view) = press.upgrade()
-                        && !view.update(cx, |view, _| view.begin_pointer_command())
+                        && !view.update(cx, |view, _| {
+                            view.begin_pointer_command(down_box.is_hovered_at(event.position, window))
+                        })
                     {
                         cx.stop_propagation();
                     }
                 });
+                let up_box = hitbox.clone();
                 let release = owner.clone();
-                window.on_mouse_event(move |_: &gpui::MouseUpEvent, phase, _, cx| {
-                    if !phase.bubble() && let Some(view) = release.upgrade()
-                        && !view.update(cx, |view, _| view.acquire_command_world())
-                    {
-                        cx.stop_propagation();
-                    }
+                window.on_mouse_event(move |event: &gpui::MouseUpEvent, phase, window, cx| {
+                    if phase.bubble() { return; }
+                    let Some(view) = release.upgrade() else { return };
+                    // A key pressed mid-drag suppresses GPUI hover styling,
+                    // but must not move the release off the battlefield.
+                    let over_viewport = up_box.is_hovered_at(event.position, window);
+                    let consumed = view.update(cx, |view, _| {
+                        let native = match event.button {
+                            MouseButton::Left => Some(NativeButton::Left),
+                            MouseButton::Right => Some(NativeButton::Right),
+                            MouseButton::Middle => Some(NativeButton::Middle),
+                            _ => None,
+                        };
+                        if let Some(button) = native.filter(|&button| view.owns_pointer(button)) {
+                            if over_viewport {
+                                view.accept_input(Input::Up(event.position, button));
+                            } else {
+                                view.finish_outside(event.position, button, window);
+                            }
+                            true
+                        } else {
+                            !over_viewport && !view.acquire_command_world()
+                        }
+                    });
+                    if consumed { cx.stop_propagation(); }
                 });
                 window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, window, cx| {
                     if phase.bubble() { return; }
                     let Some(view) = owner.upgrade() else { return };
                     let hovered = hitbox.is_hovered(window);
-                    view.update(cx, |view, _| view.battlefield_motion(event, hovered));
+                    view.update(cx, |view, cx| {
+                        // A minimap drag continues in its own HUD handler.
+                        if view.radar.pan_button.is_some() && !view.acquire_command_world() {
+                            cx.stop_propagation();
+                            return;
+                        }
+                        view.accept_input(Input::Motion(event.clone(), hovered));
+                    });
                 });
             },
         ).absolute().inset_0().size_full();
@@ -303,9 +362,7 @@ impl GeneralsGpuiHostView {
             .child(pointer)
             .on_mouse_exit(cx.listener(|view, _: &gpui::MouseExitEvent, _, _| {
                 view.hovered_order = None;
-                if let Some(engine) = view.engine.as_mut() {
-                    engine.mouse_cursor_seen = false;
-                }
+                view.accept_input(Input::Exit);
             }));
         for (button, native) in [
             (MouseButton::Left, winit::event::MouseButton::Left),
@@ -324,54 +381,27 @@ impl GeneralsGpuiHostView {
                             return;
                         }
                         view.game_focus.focus(window, cx);
-                        view.forward_modifiers(ev.modifiers);
                         if view.economy.open {
                             view.economy.open = false;
                             cx.notify();
                         }
-                        view.forward_mouse_button(ev.position, native, true);
-                    }),
-                )
-                .on_mouse_up(
-                    button,
-                    cx.listener(move |view, ev: &gpui::MouseUpEvent, _, _| {
-                        view.forward_mouse_button(ev.position, native, false);
-                    }),
-                )
-                .on_mouse_up_out(
-                    button,
-                    cx.listener(move |view, ev: &gpui::MouseUpEvent, window, cx| {
-                        if view.held_buttons.contains(&native) || view.hand.owns(native) {
-                            if host_input::inside_game_window(ev.position, window.viewport_size()) {
-                                view.release_over_hud(ev.position, native);
-                            } else {
-                                view.cancel_mouse_capture();
-                            }
-                            cx.stop_propagation();
-                        }
+                        view.accept_input(Input::Down(ev.position, native, ev.modifiers));
                     }),
                 );
         }
         let viewport = viewport
             .on_pinch(cx.listener(|view, ev: &gpui::PinchEvent, _, _| {
-                if view.hand.anchor.is_none() && view.can_navigate(false) {
-                    view.forward_cursor(ev.position);
-                    if view.can_navigate(true) {
-                        let factor = view
-                            .engine
-                            .as_ref()
-                            .and_then(|e| e.gpui_menu.as_ref())
-                            .map_or(1., |host| host.play_value("ModernTouch") as f32 / 100.);
-                        view.navigate(host_input::Navigation::Zoom(-ev.delta * 10. * factor));
-                    }
-                }
+                view.accept_input(Input::Pinch(ev.clone()));
             }))
             .on_scroll_wheel(cx.listener(|view, ev: &gpui::ScrollEvent, _, _| {
-                view.forward_scroll(ev);
+                view.accept_input(Input::Wheel(ev.clone()));
             }))
             // GPUI normally uses Tab for focus traversal. In an offline match
             // it belongs to the communicator unless a field or remap owns it.
             .capture_key_down(cx.listener(|view, ev: &gpui::KeyDownEvent, window, cx| {
+                if !matches!(ev.keystroke.key.as_str(), "escape" | "tab") {
+                    return;
+                }
                 if !view.acquire_command_world() {
                     cx.stop_propagation();
                     return;
@@ -421,7 +451,14 @@ impl GeneralsGpuiHostView {
             }))
             .on_key_down(cx.listener(|view, ev: &gpui::KeyDownEvent, window, cx| {
                 let mods = ev.keystroke.modifiers;
-                if !view.menu_visible && mods.control && mods.shift && ev.keystroke.key.eq_ignore_ascii_case("p") {
+                let inspector = mods.control && mods.shift && ev.keystroke.key.eq_ignore_ascii_case("p");
+                let clipboard = (mods.control || mods.platform) && !mods.alt && !mods.shift
+                    && matches!(ev.keystroke.key.as_str(), "c" | "v");
+                if (inspector || clipboard) && !view.acquire_command_world() {
+                    cx.stop_propagation();
+                    return;
+                }
+                if !view.menu_visible && inspector {
                     if !ev.is_held {
                         view.inspector = Inspector { enabled: !view.inspector.enabled, ..Default::default() };
                     }
@@ -431,7 +468,7 @@ impl GeneralsGpuiHostView {
                     cx.notify();
                     return;
                 }
-                if !ev.is_held
+                if clipboard && !ev.is_held
                     && !view.menu_visible
                     && view.held_buttons.is_empty()
                     && let Some(engine) = view.engine.as_mut()
@@ -443,13 +480,13 @@ impl GeneralsGpuiHostView {
                     cx.notify();
                     return;
                 }
-                view.forward_key(&ev.keystroke, true, ev.is_held);
+                view.accept_input(Input::Key(ev.keystroke.clone(), true, ev.is_held));
             }))
             .on_key_up(cx.listener(|view, ev: &gpui::KeyUpEvent, _, _| {
-                view.forward_key(&ev.keystroke, false, false);
+                view.accept_input(Input::Key(ev.keystroke.clone(), false, false));
             }))
             .on_modifiers_changed(cx.listener(|view, ev: &gpui::ModifiersChangedEvent, _, cx| {
-                view.forward_modifiers(ev.modifiers);
+                view.accept_input(Input::Modifiers(ev.modifiers));
                 cx.notify();
             }));
         div()
@@ -482,6 +519,21 @@ impl GeneralsGpuiHostView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn input_delay_counts_deliveries_and_resets_on_match_change() {
+        let mut inspector = Inspector { enabled: true, ..Default::default() };
+        inspector.delivered(Duration::from_millis(13));
+        inspector.merged_motion();
+        inspector.delivered(Duration::from_millis(3));
+        assert_eq!(inspector.input_events, 2);
+        assert_eq!(inspector.input_peak, Duration::from_millis(13));
+        assert_eq!(inspector.merged_moves, 1);
+        inspector.reset_match();
+        assert!(inspector.enabled);
+        assert_eq!((inspector.input_events, inspector.input_peak, inspector.merged_moves),
+            (0, Duration::ZERO, 0));
+    }
 
     #[test]
     fn session_error_preserves_causes_without_debug_frames() {
