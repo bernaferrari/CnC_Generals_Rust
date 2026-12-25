@@ -254,16 +254,14 @@ impl RenderLimit {
         self.draw_delta
     }
 
-    pub(super) fn draw_due(&self, now: Instant) -> bool {
-        self.next.is_none_or(|deadline| now + Duration::from_micros(20) >= deadline)
-    }
-
     pub(super) fn due(&mut self, now: Instant) -> bool {
-        if !self.draw_due(now) { return false; }
         let period = self.period();
         let mut sample = now;
         if let Some(period) = period {
             let deadline = self.next.unwrap_or(now);
+            if now + Duration::from_micros(20) < deadline {
+                return false;
+            }
             // A late wake followed by an on-time wake should still sample
             // two evenly spaced poses. After a missed frame advance() rebases
             // the schedule to now. Input and elapsed clocks keep real time.
