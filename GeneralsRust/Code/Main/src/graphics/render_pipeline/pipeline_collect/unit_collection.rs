@@ -477,24 +477,24 @@ impl RenderPipeline {
             // ConditionState. Apply C++ current/next TransitionState at the
             // draw collection boundary using this RenderPipeline's explicit
             // state owner; never reconstruct a model from mesh-name suffixes.
-            // Wave 501: deployed + radar dish bits included in stamp helper.
-            // Wave 503: construction scaffold bits included in stamp helper.
-            // Wave 504: GARRISONED bit included in stamp helper.
-            // Wave 505: parachuting/jetexhaust/using-weapon bits included in stamp helper.
-            // Wave 506: weaponset veterancy bits included in stamp helper.
-            // Wave 507: OVER_WATER + transport RIDER bits included in stamp helper.
-            // Wave 508: body-damage / DISGUISED / STUNNED bits included in stamp helper.
-            // Wave 509: TOPPLED / FREEFALL / NIGHT / SNOW bits included in stamp helper.
-            // Wave 510: CAPTURED / LOADED / POWER_PLANT_UPGRADED bits included in stamp helper.
-            // Wave 511: BURNED / AFLAME / SPECIAL_CHEERING / CARRYING bits included in stamp helper.
-            // Wave 513: JAMMED / DYING / RELOADING / PACKING / UNPACKING bits included in stamp helper.
-            // Wave 515: RAISING_FLAG (surrendered) bit included in stamp helper.
+            // Deployed + radar dish bits included in stamp helper.
+            // Construction scaffold bits included in stamp helper.
+            // GARRISONED bit included in stamp helper.
+            // parachuting/jetexhaust/using-weapon bits included in stamp helper.
+            // Weaponset veterancy bits included in stamp helper.
+            // OVER_WATER + transport RIDER bits included in stamp helper.
+            // Body-damage / DISGUISED / STUNNED bits included in stamp helper.
+            // TOPPLED / FREEFALL / NIGHT / SNOW bits included in stamp helper.
+            // CAPTURED / LOADED / POWER_PLANT_UPGRADED bits included in stamp helper.
+            // BURNED / AFLAME / SPECIAL_CHEERING / CARRYING bits included in stamp helper.
+            // JAMMED / DYING / RELOADING / PACKING / UNPACKING bits included in stamp helper.
+            // RAISING_FLAG (surrendered) bit included in stamp helper.
             let u = &*u;
             let template_name = u.template_name.as_str();
             let selection_radius = u.selection_radius;
             let snapshot_fow = Some(u.fow_visibility);
             let selection_flash_intensity = u.selection_flash_intensity();
-            // Wave 499: defector_flash folded into selection_flash_intensity(); poison via apply_poison_tint.
+            // defector_flash folded into selection_flash_intensity(); poison via apply_poison_tint.
             let team_color = u.team_color;
             let selection_flash_color = u.selection_flash_color_rgba();
 
@@ -530,7 +530,7 @@ impl RenderPipeline {
             }
 
             // FOW never-explored skip: presentation path uses snapshot only.
-            // Wave 213: unit inputs always carry presentation FOW snapshot.
+            // Unit inputs always carry presentation FOW snapshot.
             // Resolve an unseen map landmark once for the frozen scene.
             // Never submit the live mesh or its effects to the main pass.
             let chart_only = native_ghost_scales.is_some_and(|scales| scales.chart_only);

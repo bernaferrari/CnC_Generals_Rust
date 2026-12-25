@@ -1310,7 +1310,7 @@ fn burton_charges_use_retail_c4_special_objects() {
 
     // Owner dies → remote charges cleaned; timed persists.
     if let Some(o) = logic.objects.get_mut(&hero) {
-        // Wave 752: under damage authority, do not zero host HP mid-frame
+        // Under damage authority, do not zero host HP mid-frame
         // (dual with GW HP writeback). Project lethal via damage log + flags.
         {
             o.health.current = 0.0;

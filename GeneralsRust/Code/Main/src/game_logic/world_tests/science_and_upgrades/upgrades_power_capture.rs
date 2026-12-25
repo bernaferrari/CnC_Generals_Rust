@@ -1779,7 +1779,7 @@ fn capture_kicks_transport_passengers_but_not_tunnel_pool() {
 
 #[test]
 fn capture_team_flips_overlord_helix_portable_addon() {
-    // hq-96958: C++ OverlordContain.cpp:227-235 / HelixContain.cpp:217-222.
+    // C++ OverlordContain.cpp:227-235 / HelixContain.cpp:217-222.
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::China, "China", true));
     logic.add_player(Player::new(1, Team::USA, "USA", true));

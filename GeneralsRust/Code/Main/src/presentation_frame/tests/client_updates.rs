@@ -1264,7 +1264,7 @@ fn presentation_feeds_control_bar_selection_panel_health() {
     }
 }
 
-/// Residual (hq-gq7n): after combat kill, PresentationFrame exposes particle
+/// Residual: after combat kill, PresentationFrame exposes particle
 /// systems from the host registry (observe path for client / HUD).
 #[test]
 fn presentation_frame_observes_combat_kill_particle_systems() {
@@ -1294,7 +1294,7 @@ fn presentation_frame_observes_combat_kill_particle_systems() {
         let (a, attack_events) = logic
             .host_object_and_attack_events_mut(attacker)
             .expect("attacker");
-        // Wave 562: weapon must be bound before attack_target — can_attack()
+        // Weapon must be bound before attack_target — can_attack()
         // requires weapon.is_some(); ordering weapon-after-order was a no-op.
         crate::fixture_content::arm_with_stats(
             a,
@@ -1322,7 +1322,7 @@ fn presentation_frame_observes_combat_kill_particle_systems() {
         v.health.maximum = 5.0;
     }
 
-    // Wave 562: weapon before attack_target; instant-hit; vehicle SlowDeath
+    // Weapon before attack_target; instant-hit; vehicle SlowDeath
     // defers remove (~1s / 30 frames). Advance until destroy list purges.
     {
         let a = logic.host_object(attacker).expect("attacker pre");

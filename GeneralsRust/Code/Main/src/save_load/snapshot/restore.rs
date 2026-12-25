@@ -808,7 +808,7 @@ impl SnapshotBuilder {
         object.status.script_status_underpowered = status.script_status_underpowered;
         object.core.script_unsellable = status.script_unsellable;
         object.core.script_unstealthed = status.script_unstealthed;
-        // Wave 79 Drawable residual: restore StealthLook ordinal.
+        // Drawable residual: restore StealthLook ordinal.
         object.camo_stealth_look = status.camo_stealth_look;
         // C++ StealthUpdate::xfer (`StealthUpdate.cpp:1127-1130`) persists
         // m_stealthAllowedFrame + m_detectionExpiresFrame. Without the expiry

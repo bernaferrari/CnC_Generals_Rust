@@ -79,7 +79,7 @@ impl PresentationVeterancy {
         }
     }
 
-    /// Wave 490: GameWorld entity veterancy_ordinal residual.
+    /// GameWorld entity veterancy_ordinal residual.
     #[inline]
     pub fn from_ordinal(ord: u8) -> Self {
         match ord {
@@ -166,7 +166,7 @@ impl PresentationBuildingType {
         }
     }
 
-    /// Wave 490: GameWorld entity building_type_ordinal residual (255 = none).
+    /// GameWorld entity building_type_ordinal residual (255 = none).
     #[inline]
     pub fn from_ordinal(ord: u8) -> Option<Self> {
         match ord {
@@ -385,7 +385,7 @@ pub struct RenderableObjectData {
     pub using_ability: bool,
     /// Host ObjectStatus::airborne_target residual.
     pub airborne_target: bool,
-    /// Wave 982: producer/slaver residual for IgnoredInGui mouseover remap.
+    /// producer/slaver residual for IgnoredInGui mouseover remap.
     #[serde(default)]
     pub producer_id: Option<ObjectId>,
     /// Live RemoteDemoCharge planter bond (mine_data) for SPECIAL_REMOTE_CHARGES.
@@ -396,9 +396,9 @@ pub struct RenderableObjectData {
     pub show_healing: bool,
     #[serde(default)]
     pub healing_icon_type: u8,
-    /// Wave 505: C++ OBJECT_STATUS_PARACHUTING residual.
+    /// C++ OBJECT_STATUS_PARACHUTING residual.
     pub parachuting: bool,
-    /// Wave 509: C++ parachute open residual (false + parachuting => FREEFALL).
+    /// C++ parachute open residual (false + parachuting => FREEFALL).
     pub parachute_open: bool,
     /// C++ `TheKey_objectWeather` (0 follow map, 1 force normal, 2 force snow).
     #[serde(default)]
@@ -407,29 +407,29 @@ pub struct RenderableObjectData {
     #[serde(default)]
     pub object_time: i32,
 
-    /// Wave 510: C++ CAPTURED model-condition residual.
+    /// C++ CAPTURED model-condition residual.
     pub captured: bool,
-    /// Wave 512: C++ prone residual (Infantry goProne timer).
+    /// C++ prone residual (Infantry goProne timer).
     pub prone: bool,
-    /// Wave 514: C++ Drawable emoticon residual name.
+    /// C++ Drawable emoticon residual name.
     pub emoticon_name: String,
-    /// Wave 514: remaining logic frames for emoticon.
+    /// Remaining logic frames for emoticon.
     pub emoticon_frames_left: i32,
-    /// Wave 515: C++ AIUpdateInterface::setSurrendered residual.
+    /// C++ AIUpdateInterface::setSurrendered residual.
     pub is_surrendered: bool,
-    /// Wave 515: C++ Object::m_formationID residual (0 = none).
+    /// C++ Object::m_formationID residual (0 = none).
     pub formation_id: u32,
-    /// Wave 515: C++ Object::m_formationOffset residual.
+    /// C++ Object::m_formationOffset residual.
     pub formation_offset: glam::Vec2,
-    /// Wave 507: C++ OVER_WATER model condition residual (hover craft / water).
+    /// C++ OVER_WATER model condition residual (hover craft / water).
     pub over_water: bool,
-    /// Wave 526: MOVING/ATTACKING via name-table helpers.
-    /// Wave 525: FRONTCRUSHED/BACKCRUSHED/PREORDER/USER_1/USER_2 residual.
-    /// Wave 524: multi-door DOOR_2..4 banks + SMOLDERING residual.
-    /// Wave 523: stamp STUNNED_FLAILING / SECOND_LIFE / POST_COLLAPSE / SPECIAL_DAMAGED.
-    /// Wave 522: C++ terrain cell cliff residual.
+    /// MOVING/ATTACKING via name-table helpers.
+    /// FRONTCRUSHED/BACKCRUSHED/PREORDER/USER_1/USER_2 residual.
+    /// Multi-door DOOR_2..4 banks + SMOLDERING residual.
+    /// Stamp STUNNED_FLAILING / SECOND_LIFE / POST_COLLAPSE / SPECIAL_DAMAGED.
+    /// C++ terrain cell cliff residual.
     pub cell_is_cliff: bool,
-    /// Wave 522: C++ terrain cell underwater residual.
+    /// C++ terrain cell underwater residual.
     pub cell_is_underwater: bool,
     /// Host movement max speed residual.
     pub move_max_speed: f32,
@@ -459,7 +459,7 @@ pub struct RenderableObjectData {
     pub rappeller_count: u16,
     /// Structure production queue residual (empty for non-buildings).
     pub production_queue: Vec<PresentationProductionItem>,
-    /// Wave 986: host BuildingData production pause residual.
+    /// Host BuildingData production pause residual.
     #[serde(default)]
     pub production_paused: bool,
     /// Structure rally point residual.
@@ -595,7 +595,7 @@ pub struct RenderableObjectData {
     pub dozer_build_target: Option<ObjectId>,
     /// Construction progress 0..1 residual (structures / dozer builds).
     pub construction_percent: f32,
-    /// Wave 1031: OCL timer residual seconds (ControlBar OclTimer dual path).
+    /// OCL timer residual seconds (ControlBar OclTimer dual path).
     pub ocl_timer_seconds: u32,
     /// C++ OBJECT_STATUS_SOLD residual frozen for presentation/UI.
     pub sold: bool,
@@ -612,19 +612,19 @@ pub struct RenderableObjectData {
     pub selectable: bool,
     /// C++ RebuildHole residual frozen for presentation/UI.
     pub is_rebuild_hole: bool,
-    /// Wave 993: C++ RebuildHoleBehavior m_rebuildTemplate residual.
+    /// C++ RebuildHoleBehavior m_rebuildTemplate residual.
     #[serde(default)]
     pub rebuild_template_name: String,
-    /// Wave 993: host rebuild_ready_frame residual.
+    /// Host rebuild_ready_frame residual.
     #[serde(default)]
     pub rebuild_ready_frame: u32,
-    /// Wave 993: RebuildHoleBehavior m_spawnerID residual.
+    /// RebuildHoleBehavior m_spawnerID residual.
     #[serde(default)]
     pub rebuild_spawner_id: Option<ObjectId>,
-    /// Wave 993: RebuildHoleBehavior m_workerID residual.
+    /// RebuildHoleBehavior m_workerID residual.
     #[serde(default)]
     pub rebuild_worker_id: Option<ObjectId>,
-    /// Wave 993: RebuildHoleBehavior m_reconstructingID residual.
+    /// RebuildHoleBehavior m_reconstructingID residual.
     #[serde(default)]
     pub rebuild_reconstructing_id: Option<ObjectId>,
     /// C++ OBJECT_STATUS_RECONSTRUCTING residual frozen for presentation.
@@ -769,23 +769,23 @@ pub struct RenderableObjectData {
     pub armed_riders_upgrade_weapon_set: bool,
     /// Host weapon_set_player_upgrade residual.
     pub weapon_set_player_upgrade: bool,
-    /// Wave 523: C++ ARMORSET_SECOND_LIFE / battle bus second life residual.
+    /// C++ ARMORSET_SECOND_LIFE / battle bus second life residual.
     pub second_life: bool,
-    /// Wave 525: C++ front crushed residual.
+    /// C++ front crushed residual.
     pub front_crushed: bool,
-    /// Wave 525: C++ back crushed residual.
+    /// C++ back crushed residual.
     pub back_crushed: bool,
-    /// Wave 525: host model-condition USER_1 residual.
+    /// Host model-condition USER_1 residual.
     pub user_1: bool,
-    /// Wave 525: host model-condition USER_2 residual.
+    /// Host model-condition USER_2 residual.
     pub user_2: bool,
-    /// Wave 518: C++ weapon_crate_upgrade residual (0/1/2).
+    /// C++ weapon_crate_upgrade residual (0/1/2).
     pub weapon_crate_upgrade: u8,
-    /// Wave 518: C++ armor_crate_upgrade residual (0/1/2).
+    /// C++ armor_crate_upgrade residual (0/1/2).
     pub armor_crate_upgrade: u8,
-    /// Wave 518: C++ EnemyNearUpdate model_enemy_near residual.
+    /// C++ EnemyNearUpdate model_enemy_near residual.
     pub enemy_near: bool,
-    /// Wave 518: C++ armed riders / ARMED model residual.
+    /// C++ armed riders / ARMED model residual.
     pub armed: bool,
     /// CamoNetting StealthLook ordinal residual (0..5).
     pub camo_stealth_look: u8,
@@ -888,16 +888,16 @@ pub struct RenderableObjectData {
     pub camo_friendly_opacity: f32,
     /// Host vision_spied_mask residual.
     pub vision_spied_mask: u32,
-    /// Wave 994: host Object::vision_range residual.
+    /// Host Object::vision_range residual.
     #[serde(default)]
     pub vision_range: f32,
-    /// Wave 994: host Object::shroud_clearing_range residual.
+    /// Host Object::shroud_clearing_range residual.
     #[serde(default)]
     pub shroud_clearing_range: f32,
-    /// Wave 994: host Object::crusher_level residual.
+    /// Host Object::crusher_level residual.
     #[serde(default)]
     pub crusher_level: u8,
-    /// Wave 994: host Object::crushable_level residual.
+    /// Host Object::crushable_level residual.
     #[serde(default)]
     pub crushable_level: u8,
     /// Host cheer_timer residual.
@@ -964,11 +964,11 @@ pub struct RenderableObjectData {
     pub is_detector: bool,
     /// Host Object::active_weapon_slot residual.
     pub active_weapon_slot: u8,
-    /// Wave 517: C++ WeaponFireStatus ordinal residual (Ready/OutOfAmmo/Between/Reload/PreAttack).
+    /// C++ WeaponFireStatus ordinal residual (Ready/OutOfAmmo/Between/Reload/PreAttack).
     pub weapon_fire_status: u8,
-    /// Wave 517: C++ loco/AI panicking residual.
+    /// C++ loco/AI panicking residual.
     pub is_panicking: bool,
-    /// Wave 517: C++ moving_backwards residual.
+    /// C++ moving_backwards residual.
     pub moving_backwards: bool,
     /// Host Object::overcharge_enabled residual.
     pub overcharge_enabled: bool,
@@ -977,21 +977,21 @@ pub struct RenderableObjectData {
     /// metadata validation on the live ThingTemplate.
     #[serde(default)]
     pub can_toggle_overcharge: bool,
-    /// Wave 519: C++ shockwave airborne residual.
+    /// C++ shockwave airborne residual.
     pub shock_was_airborne: bool,
-    /// Wave 519: C++ shock allow bounce residual.
+    /// C++ shock allow bounce residual.
     pub shock_allow_bounce: bool,
-    /// Wave 519: C++ shock grounded-once residual.
+    /// C++ shock grounded-once residual.
     pub shock_grounded_once: bool,
-    /// Wave 519: remaining shock stun frames.
+    /// Remaining shock stun frames.
     pub shock_stun_frames: u32,
-    /// Wave 519: C++ PowerPlantUpdate m_extended residual.
+    /// C++ PowerPlantUpdate m_extended residual.
     pub power_plant_rods_extended: bool,
-    /// Wave 519: frame when rods finish upgrading (0 idle).
+    /// Frame when rods finish upgrading (0 idle).
     pub power_plant_rods_done_frame: u32,
-    /// Wave 519: jet slow-death residual active.
+    /// Jet slow-death residual active.
     pub jet_slow_death_active: bool,
-    /// Wave 520: C++ AnimationSteeringUpdate turn anim ordinal residual
+    /// C++ AnimationSteeringUpdate turn anim ordinal residual
     /// (0 invalid, 1 CTR, 2 CTL, 3 LTC, 4 RTC).
     pub anim_steer_turn: u8,
     /// Host Object::show_health_bar residual.

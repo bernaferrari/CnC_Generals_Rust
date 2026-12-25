@@ -735,7 +735,7 @@ fn worker_modifier_save_restore_and_foreign_reset_keep_exact_identity() {
     );
 }
 
-// hq-0tat5: queue duration is derived from the restored owning player rather
+// Queue duration is derived from the restored owning player rather
 // than adding another duration field to the historical queue record.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
@@ -1057,7 +1057,7 @@ fn queued_duration_restore_rejects_missing_unit_definition_and_stale_or_ambiguou
     );
 }
 
-// hq-p6s42 / hq-7chz9: saved names resolve in the receiving world's catalog.
+// Saved names resolve in the receiving world's catalog.
 // The real owned INI parser supplies authored seconds; these bounded restore
 // witnesses do not claim that the command/automatic-AI admission fallbacks
 // already preserve every zero/fractional rule (that remains hq-ax77l).

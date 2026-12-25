@@ -2,15 +2,15 @@ use super::*;
 
 impl CnCGameEngine {
     /// Prefer presentation-frozen game mode when a frame is installed.
-    /// Wave 609: via `host_presentation_or_live_game_mode`.
+    /// Via `host_presentation_or_live_game_mode`.
     pub(in crate::cnc_game_engine) fn presentation_or_live_game_mode(&self) -> GameMode {
-        // Wave 609: thin wrapper — UI/presentation residual via host helper.
+        // Thin wrapper — UI/presentation residual via host helper.
         self.host_presentation_or_live_game_mode()
     }
 
     /// Prefer presentation-frozen game mode when a frame is installed.
     pub(in crate::cnc_game_engine) fn host_presentation_or_live_game_mode(&self) -> GameMode {
-        // Wave 609/842: host UI/presentation residual helper.
+        // Host UI/presentation residual helper.
         // Prefer freeze, then host-owned match mode residual, then boot GameLogic.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             return pres.game_mode;
@@ -18,7 +18,7 @@ impl CnCGameEngine {
         if let Some(mode) = self.host_match_game_mode {
             return mode;
         }
-        // Wave 898: fail-closed boot default (menu/shell).
+        // Fail-closed boot default (menu/shell).
         GameMode::Shell
     }
 
@@ -74,7 +74,7 @@ impl CnCGameEngine {
                 }
             }
         } else {
-            // Wave 853/857/902: cold residual fail-closed (no get_objects dual-read).
+            // Cold residual fail-closed (no get_objects dual-read).
             // InGame stamps via presentation freeze path above.
             let _ = team;
         }
@@ -88,7 +88,7 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn host_refresh_match_sim_from_logic(&mut self) {
-        // Wave 893: prefer presentation freeze for sim timing + replay/team when live.
+        // Prefer presentation freeze for sim timing + replay/team when live.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             self.host_match_visual_speed = Some(pres.visual_speed_multiplier);
             self.host_match_time_frozen = Some(pres.time_frozen_for_simulation);
@@ -103,10 +103,10 @@ impl CnCGameEngine {
             self.host_match_local_player_id = Some(self.current_player_id);
             self.host_match_in_shell = Some(false);
             self.host_match_local_team = Some(pres.local_team);
-            // Wave 894: AI difficulty residual from freeze (no get_difficulty dual-read).
+            // AI difficulty residual from freeze (no get_difficulty dual-read).
             self.host_match_ai_difficulty = Some(pres.ai_difficulty);
         } else {
-            // Wave 902/908/909: cold residual after match-start — keep prior tick stamp or
+            // Cold residual after match-start — keep prior tick stamp or
             // fail-closed zeros until presentation seed / next update snapshot. No live probe.
             self.host_match_visual_speed = self.host_match_visual_speed.or(Some(1.0));
             self.host_match_time_frozen = Some(self.game_paused);
@@ -118,13 +118,13 @@ impl CnCGameEngine {
             self.host_match_in_shell = Some(false);
             self.host_match_local_team = Some(crate::game_logic::Team::USA);
         }
-        // Wave 846: diplomacy / template / sciences host residuals.
+        // Diplomacy / template / sciences host residuals.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             self.host_match_diplomacy_players
                 .get_or_insert_with(Vec::new)
                 .clone_from(&pres.players);
             self.host_match_known_template_names = Some(std::sync::Arc::clone(&pres.known_template_names));
-            // Wave 901: sciences residual from freeze only (no player_unlocked dual-read).
+            // Sciences residual from freeze only (no player_unlocked dual-read).
             let sciences = self
                 .host_match_unlocked_sciences
                 .get_or_insert_with(|| std::collections::HashMap::with_capacity(pres.players.len().max(1)));
@@ -134,7 +134,7 @@ impl CnCGameEngine {
                 sciences.entry(p.id).or_insert_with(Vec::new);
             }
         } else {
-            // Wave 901: cold residual fail-closed (boot_player_info already residual-only).
+            // Cold residual fail-closed (boot_player_info already residual-only).
             self.host_match_diplomacy_players = Some(Vec::new());
             self.host_match_known_template_names = Some(Default::default());
             self.host_match_unlocked_sciences = Some(std::collections::HashMap::new());
@@ -145,18 +145,18 @@ impl CnCGameEngine {
         self.host_match_local_producer_ids = None;
         self.host_match_local_unfinished_producer_ids = None;
         self.host_match_local_team_sample_pos = None;
-        // Wave 861/901: skirmish host is never multiplayer (no dual-read).
+        // Skirmish host is never multiplayer (no dual-read).
         self.host_match_in_multiplayer = Some(false);
-        // Wave 862: stamp world bounds residual (freeze first).
+        // Stamp world bounds residual (freeze first).
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             self.host_match_world_bounds = Some(pres.world_env.world_bounds_vec3());
         } else if let Some(b) = self.host_match_world_bounds {
             let _ = b; // keep prior stamp
         } else {
-            // Wave 901: cold residual fail-closed.
+            // Cold residual fail-closed.
             self.host_match_world_bounds = Some((glam::Vec3::ZERO, glam::Vec3::ZERO));
         }
-        // Wave 863/901: stamp first-opponent residual from diplomacy residual only.
+        // Stamp first-opponent residual from diplomacy residual only.
         let local = self
             .host_match_local_player_id
             .unwrap_or(self.current_player_id);
@@ -167,11 +167,11 @@ impl CnCGameEngine {
             self.host_match_first_opponent_id =
                 Some(pres.players.iter().find(|p| p.id != local).map(|p| p.id));
         } else {
-            // Wave 901: cold residual fail-closed.
+            // Cold residual fail-closed.
             self.host_match_first_opponent_id = Some(None);
         }
-        // Wave 901: removed Wave 855 clear that wiped camera/mp/bounds/opponent stamps.
-        // Wave 849: stamp match outcome residuals from freeze (or clear when none).
+        // Removed Wave 855 clear that wiped camera/mp/bounds/opponent stamps.
+        // Stamp match outcome residuals from freeze (or clear when none).
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             self.host_match_over = Some(pres.match_over);
             self.host_match_victory_label.clone_from(&pres.victory_label);
@@ -202,7 +202,7 @@ impl CnCGameEngine {
                 .get_or_insert_with(Vec::new)
                 .clone_from(&self.selected_objects);
         }
-        // Wave 852/901: purchasable science residual fail-closed (no can_purchase dual-read).
+        // Purchasable science residual fail-closed (no can_purchase dual-read).
         {
             let mut map = std::collections::HashMap::new();
             if let Some(players) = self.host_match_diplomacy_players.as_ref() {
@@ -212,14 +212,14 @@ impl CnCGameEngine {
             }
             self.host_match_purchasable_sciences = Some(map);
         }
-        // Wave 868/901: local science purchase points from freeze only.
+        // Local science purchase points from freeze only.
         self.host_match_local_science_purchase_points =
             Some(if let Some(frame) = self.last_presentation_frame.as_ref() {
                 frame.local_science_purchase_points()
             } else {
                 0
             });
-        // Wave 921: local supplies residual from freeze only.
+        // Local supplies residual from freeze only.
         self.host_match_local_supplies =
             Some(if let Some(frame) = self.last_presentation_frame.as_ref() {
                 frame.local_supplies as u32
@@ -232,27 +232,27 @@ impl CnCGameEngine {
         self.game_logic.visual_speed_multiplier()
     }
 
-    /// Wave 551: presentation freeze owns time-frozen residual when installed.
+    /// Presentation freeze owns time-frozen residual when installed.
     /// Boot residual without freeze uses host GameLogic probe.
     #[inline]
     pub(in crate::cnc_game_engine) fn presentation_or_boot_time_frozen(&self) -> bool {
-        // Wave 551/844: presentation freeze owns time-frozen residual when installed.
+        // Presentation freeze owns time-frozen residual when installed.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             return pres.time_frozen_for_simulation;
         }
         if let Some(v) = self.host_match_time_frozen {
             return v;
         }
-        // Wave 895: fail-closed boot default (no dual-read).
+        // Fail-closed boot default (no dual-read).
         false
     }
 
-    /// Wave 553: presentation freeze owns total play-time residual when installed
+    /// Presentation freeze owns total play-time residual when installed
     /// (pipeline freeze preferred, then last frame). Boot residual without freeze
     /// uses host `get_total_play_time`.
     #[inline]
     pub(in crate::cnc_game_engine) fn presentation_or_boot_total_play_time(&self) -> f32 {
-        // Wave 553/844: presentation freeze owns total play-time residual when installed.
+        // Presentation freeze owns total play-time residual when installed.
         if let Some(pres) = self
             .render_pipeline
             .presentation_frame()
@@ -263,30 +263,30 @@ impl CnCGameEngine {
         if let Some(v) = self.host_match_total_play_time {
             return v;
         }
-        // Wave 895: fail-closed boot default (no dual-read).
+        // Fail-closed boot default (no dual-read).
         0.0
     }
 
-    /// Wave 553: presentation freeze owns local player id residual when installed.
+    /// Presentation freeze owns local player id residual when installed.
     /// Boot residual without freeze uses host `local_player_id` probe.
     #[inline]
 
-    /// Wave 570: script message residual — prefer pipeline/last presentation freeze
+    /// Script message residual — prefer pipeline/last presentation freeze
     /// `new_script_messages`, drain live queue when freeze installed; boot residual takes live.
-    /// Wave 607: via `host_take_presentation_or_boot_new_script_messages`.
+    /// Via `host_take_presentation_or_boot_new_script_messages`.
     pub(in crate::cnc_game_engine) fn take_presentation_or_boot_new_script_messages(
         &mut self,
     ) -> Vec<String> {
-        // Wave 607: thin wrapper — presentation/boot drain via host helper.
+        // Thin wrapper — presentation/boot drain via host helper.
         self.host_take_presentation_or_boot_new_script_messages()
     }
 
-    /// Wave 570: script message residual — prefer pipeline/last presentation freeze
+    /// Script message residual — prefer pipeline/last presentation freeze
     /// `new_script_messages`, drain live queue when freeze installed; boot residual takes live.
     pub(in crate::cnc_game_engine) fn host_take_presentation_or_boot_new_script_messages(
         &mut self,
     ) -> Vec<String> {
-        // Wave 607/900: presentation freeze owns script message residual when installed.
+        // Presentation freeze owns script message residual when installed.
         // No live take drain dual-read; boot fail-closed empty.
         if let Some(pres) = self
             .render_pipeline
@@ -295,28 +295,28 @@ impl CnCGameEngine {
         {
             return pres.new_script_messages.clone();
         }
-        // Wave 900: fail-closed boot default.
+        // Fail-closed boot default.
         Vec::new()
     }
 
     pub(in crate::cnc_game_engine) fn presentation_or_boot_local_player_id(&self) -> Option<u32> {
-        // Wave 553/843: presentation freeze owns local player id residual when installed.
+        // Presentation freeze owns local player id residual when installed.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             return Some(pres.local_player_id);
         }
         if let Some(id) = self.host_match_local_player_id {
             return Some(id);
         }
-        // Wave 895: host current_player_id residual (no GameLogic dual-read).
+        // Host current_player_id residual (no GameLogic dual-read).
         Some(self.current_player_id)
     }
 
-    /// Wave 554: presentation freeze owns map-name residual when installed
+    /// Presentation freeze owns map-name residual when installed
     /// (even if empty). Boot residual without freeze uses host map probe.
     #[inline]
     pub(in crate::cnc_game_engine) fn presentation_or_boot_map_name(&self) -> String {
-        // Wave 554/860: presentation freeze owns map-name residual when installed.
-        // Wave 840/843/860: if freeze still holds shell residual after match load, prefer
+        // Presentation freeze owns map-name residual when installed.
+        // If freeze still holds shell residual after match load, prefer
         // host_match_map_name (no live GameLogic dual-read). Live probe only when residual cold.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             let freeze = pres.world_env.map_name.as_str();
@@ -326,10 +326,10 @@ impl CnCGameEngine {
             ) && Self::map_name_is_shell(freeze)
             {
                 if let Some(host) = self.host_match_map_name.as_ref() {
-                    // Wave 860: warm residual wins (even if shell) with no live dual-read.
+                    // Warm residual wins (even if shell) with no live dual-read.
                     return host.clone();
                 }
-                // Wave 896: residual cold under InGame shell freeze — fail-closed to freeze
+                // Residual cold under InGame shell freeze — fail-closed to freeze
                 // (no get_current_map_name dual-read). Match-start stamps host_match_map_name.
             }
             return freeze.to_owned();
@@ -337,91 +337,91 @@ impl CnCGameEngine {
         if let Some(host) = self.host_match_map_name.as_ref() {
             return host.clone();
         }
-        // Wave 896: fail-closed boot default (no dual-read).
+        // Fail-closed boot default (no dual-read).
         String::new()
     }
 
-    /// Wave 554: presentation freeze owns AI difficulty residual when installed.
+    /// Presentation freeze owns AI difficulty residual when installed.
     /// Boot residual without freeze uses host difficulty probe.
     #[inline]
     pub(in crate::cnc_game_engine) fn presentation_or_boot_ai_difficulty(
         &self,
     ) -> crate::ai::AIDifficulty {
-        // Wave 554/843: presentation freeze owns AI difficulty residual when installed.
+        // Presentation freeze owns AI difficulty residual when installed.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             return pres.ai_difficulty;
         }
         if let Some(d) = self.host_match_ai_difficulty {
             return d;
         }
-        // Wave 895: fail-closed boot default (no dual-read).
+        // Fail-closed boot default (no dual-read).
         crate::ai::AIDifficulty::Medium
     }
 
-    /// Wave 557: presentation freeze owns replay-mode residual when installed.
+    /// Presentation freeze owns replay-mode residual when installed.
     /// Boot residual without freeze uses host `isInReplayGame`.
     #[inline]
     pub(in crate::cnc_game_engine) fn presentation_or_boot_in_replay_game(&self) -> bool {
-        // Wave 557/844: presentation freeze owns replay-mode residual when installed.
+        // Presentation freeze owns replay-mode residual when installed.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             return pres.in_replay_game;
         }
         if let Some(v) = self.host_match_in_replay {
             return v;
         }
-        // Wave 895: fail-closed boot default (no dual-read).
+        // Fail-closed boot default (no dual-read).
         false
     }
 
-    /// Wave 558: presentation freeze owns diplomacy roster residual when installed.
+    /// Presentation freeze owns diplomacy roster residual when installed.
     /// Boot residual without freeze uses host player_* probes (no get_players dual-read).
-    /// Wave 573: boot roster build via `boot_player_info_from_host`.
+    /// Boot roster build via `boot_player_info_from_host`.
     #[inline]
     pub(in crate::cnc_game_engine) fn presentation_or_boot_diplomacy_players(
         &self,
     ) -> Vec<crate::presentation_frame::PresentationPlayerInfo> {
-        // Wave 558/846: presentation freeze owns diplomacy roster residual when installed.
+        // Presentation freeze owns diplomacy roster residual when installed.
         if let Some(frame) = self.last_presentation_frame.as_ref() {
             return frame.players.clone();
         }
         if let Some(players) = self.host_match_diplomacy_players.as_ref() {
             return players.clone();
         }
-        // Wave 895: fail-closed boot default (no dual-read). Diplomacy residual is
+        // Fail-closed boot default (no dual-read). Diplomacy residual is
         // stamped into host_match_diplomacy_players on match sim refresh.
         Vec::new()
     }
 
-    /// Wave 560: presentation freeze owns logic-frame residual when installed.
+    /// Presentation freeze owns logic-frame residual when installed.
     /// Boot residual without freeze uses host `get_frame`.
     #[inline]
     pub(in crate::cnc_game_engine) fn presentation_or_boot_logic_frame(&self) -> u32 {
-        // Wave 560/844: presentation freeze owns logic-frame residual when installed.
+        // Presentation freeze owns logic-frame residual when installed.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             return pres.frame.0;
         }
         if let Some(v) = self.host_match_logic_frame {
             return v;
         }
-        // Wave 895: fail-closed boot default (no dual-read).
+        // Fail-closed boot default (no dual-read).
         0
     }
 
-    /// Wave 561: presentation freeze owns fixed-step catch-up residual when installed.
+    /// Presentation freeze owns fixed-step catch-up residual when installed.
     /// Boot residual without freeze uses host `fixed_step_diagnostics().steps_run`.
     #[inline]
     pub(in crate::cnc_game_engine) fn presentation_or_boot_logic_steps(&self) -> u32 {
         self.presentation_or_boot_fixed_step_diagnostics().0
     }
 
-    /// Wave 564: presentation freeze owns full fixed-step diagnostics residual when
+    /// Presentation freeze owns full fixed-step diagnostics residual when
     /// installed (`steps_run`, `budget_hit`, `accumulated_time_seconds`). Boot residual
     /// without freeze uses host `fixed_step_diagnostics`.
     #[inline]
     pub(in crate::cnc_game_engine) fn presentation_or_boot_fixed_step_diagnostics(
         &self,
     ) -> (u32, bool, f32) {
-        // Wave 564/844: presentation freeze owns fixed-step diagnostics residual when installed.
+        // Presentation freeze owns fixed-step diagnostics residual when installed.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             return (
                 pres.logic_steps_run,
@@ -432,31 +432,31 @@ impl CnCGameEngine {
         if let Some(v) = self.host_match_logic_steps {
             return v;
         }
-        // Wave 895: fail-closed boot default (no dual-read).
+        // Fail-closed boot default (no dual-read).
         (0, false, 0.0)
     }
 
-    /// Wave 563/565: presentation freeze owns template-name residual when installed
+    /// Presentation freeze owns template-name residual when installed
     /// (train + construct). Boot residual without freeze uses host `templates.contains_key`.
     #[inline]
     pub(in crate::cnc_game_engine) fn presentation_or_boot_has_template(&self, name: &str) -> bool {
-        // Wave 563/846/859: presentation freeze owns template-name residual when installed.
-        // Wave 565: construct residual shares this helper with train.
+        // Presentation freeze owns template-name residual when installed.
+        // Construct residual shares this helper with train.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             return pres.has_template_name(name);
         }
-        // Wave 859: warm host residual is fail-closed (no live dual-read on miss).
+        // Warm host residual is fail-closed (no live dual-read on miss).
         if let Some(names) = self.host_match_known_template_names.as_ref() {
             return names.binary_search_by(|s| s.as_str().cmp(name)).is_ok()
                 || names.iter().any(|n| n.eq_ignore_ascii_case(name));
         }
-        // Wave 895: fail-closed boot default (no dual-read).
+        // Fail-closed boot default (no dual-read).
         false
     }
 
-    /// Wave 581: ensure GoldenRanger host template residual for train honesty path.
+    /// Ensure GoldenRanger host template residual for train honesty path.
     pub(in crate::cnc_game_engine) fn host_ensure_golden_ranger_template(&mut self) {
-        // Wave 581/722/872/915/934: mid-command host insert residual (callers must opt in).
+        // Mid-command host insert residual (callers must opt in).
         // Prefer residual template table when warm (no live dual-read on hit).
         if let Some(names) = self.host_match_known_template_names.as_ref() {
             if names
@@ -467,11 +467,11 @@ impl CnCGameEngine {
                 return;
             }
         } else if self.last_presentation_frame.is_some() {
-            // Wave 915: presentation freeze without residual table — fail-closed skip
+            // Presentation freeze without residual table — fail-closed skip
             // mid-match template dual-write (boot residual still inserts below).
             return;
         }
-        // Wave 900: residual miss / boot → insert host template (or_insert via insert).
+        // Residual miss / boot → insert host template (or_insert via insert).
         // No contains_key dual-read probe before write.
         let mut tpl = crate::game_logic::ThingTemplate::new("GoldenRanger");
         tpl.set_health(120.0);
@@ -489,7 +489,7 @@ impl CnCGameEngine {
         self.host_stamp_known_template_name("GoldenRanger");
     }
 
-    /// Wave 872: keep host_match_known_template_names residual warm after inserts.
+    /// Keep host_match_known_template_names residual warm after inserts.
     #[inline]
     pub(in crate::cnc_game_engine) fn host_stamp_known_template_name(&mut self, name: &str) {
         let entry = std::sync::Arc::make_mut(
@@ -503,17 +503,17 @@ impl CnCGameEngine {
         }
     }
 
-    /// Wave 581: template residual for train/construct mid-command host inserts.
+    /// Template residual for train/construct mid-command host inserts.
     /// Prefer freeze known names; if freeze misses, allow live host `templates`
     /// (inserts after last PresentationFrame). Boot without freeze uses host only.
     #[inline]
-    /// Wave 610: via `host_presentation_or_live_has_template`.
+    /// Via `host_presentation_or_live_has_template`.
     pub(in crate::cnc_game_engine) fn presentation_or_live_has_template(&self, name: &str) -> bool {
-        // Wave 610: thin wrapper — residual via host helper.
+        // Thin wrapper — residual via host helper.
         self.host_presentation_or_live_has_template(name)
     }
 
-    /// Wave 581: template residual for train/construct mid-command host inserts.
+    /// Template residual for train/construct mid-command host inserts.
     /// Prefer freeze known names; if freeze misses, allow live host `templates`
     /// (inserts after last PresentationFrame). Boot without freeze uses host only.
     #[inline]
@@ -521,13 +521,13 @@ impl CnCGameEngine {
         &self,
         name: &str,
     ) -> bool {
-        // Wave 610/846/859: host residual helper.
-        // Wave 581: freeze known names OR host residual OR live host insert residual.
+        // Host residual helper.
+        // Freeze known names OR host residual OR live host insert residual.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             if pres.has_template_name(name) {
                 return true;
             }
-            // Wave 898: freeze lag miss uses host residual only (no dual-read).
+            // Freeze lag miss uses host residual only (no dual-read).
             if let Some(names) = self.host_match_known_template_names.as_ref() {
                 return names.binary_search_by(|s| s.as_str().cmp(name)).is_ok()
                     || names.iter().any(|n| n.eq_ignore_ascii_case(name));
@@ -538,7 +538,7 @@ impl CnCGameEngine {
             return names.binary_search_by(|s| s.as_str().cmp(name)).is_ok()
                 || names.iter().any(|n| n.eq_ignore_ascii_case(name));
         }
-        // Wave 898: fail-closed boot default (no dual-read).
+        // Fail-closed boot default (no dual-read).
         false
     }
 }

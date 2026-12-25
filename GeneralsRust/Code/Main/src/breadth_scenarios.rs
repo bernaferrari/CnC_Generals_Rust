@@ -1,6 +1,6 @@
 //! Phase-3 content breadth: production-linked checks per category.
 
-//! Wave 957: host_object/host_objects authority dual-read seal.
+//! host_object/host_objects authority dual-read seal.
 mod retail_factions;
 pub use retail_factions::breadth_retail_factions;
 

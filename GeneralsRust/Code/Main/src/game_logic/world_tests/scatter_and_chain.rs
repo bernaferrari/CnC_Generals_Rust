@@ -362,7 +362,7 @@ fn anthrax_scud_structure_uses_poison_armor() {
         SCUD_TOX_PRIMARY_DAMAGE
     );
 }
-/// hq-2qedt.87.5: C++ Weapon.cpp FireFX plays at fire time only; impact uses
+/// C++ Weapon.cpp FireFX plays at fire time only; impact uses
 /// ProjectileDetonateFX. Neutron shell blast and infantry SCUD area impact
 /// residuals must not spawn any WeaponMuzzleFlash (shooter or impact point).
 #[test]
@@ -409,7 +409,7 @@ fn neutron_scud_impact_spawns_no_muzzle_hq_2qedt_87_5() {
     );
 }
 
-/// hq-2qedt.125: base-defense residual fire captures a pending visual
+/// Base-defense residual fire captures a pending visual
 /// dispatch and records the accepted discharge (shared FireFX owner,
 /// Weapon.cpp:923-939). C++ plays FireFX exactly once per accepted shot, so
 /// the residual must not add a second muzzle on top of the shared owner.
@@ -470,7 +470,7 @@ fn base_defense_fire_time_exactly_one_muzzle_per_shot_hq_2qedt_125() {
     assert!(fired, "base defense must fire");
 }
 
-/// hq-2qedt.126: inferno fire zone (impact-time, from shell detonation / MIG
+/// Inferno fire zone (impact-time, from shell detonation / MIG
 /// napalm) and Aurora bomb queue (called inside the accepted-shot path where
 /// shared dispatch already plays FireFX) must not add a WeaponMuzzleFlash
 /// owned by the shooter. C++ Weapon.cpp:923-939 plays FireFX once per shot at

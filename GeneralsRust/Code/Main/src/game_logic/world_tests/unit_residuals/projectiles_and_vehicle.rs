@@ -311,7 +311,7 @@ fn lazr_patriot_laser_dual_slot() {
     );
 }
 
-/// hq-2qedt.270: Laser Patriot family keys on the authored Lazr WeaponSet, not
+/// Laser Patriot family keys on the authored Lazr WeaponSet, not
 /// the `Lazr_` template name.
 #[test]
 fn laser_patriot_keys_on_authored_weapon_not_template_name() {
@@ -375,7 +375,7 @@ fn laser_patriot_keys_on_authored_weapon_not_template_name() {
     );
 }
 
-/// hq-2qedt.161: object_hit Avenger designator paint / air laser route on the
+/// object_hit Avenger designator paint / air laser route on the
 /// authored fired weapon (C++ Weapon::fireWeapon -> DamageInfo from the
 /// WeaponTemplate), not on an `is_avenger_template` chassis-name gate.
 #[test]
@@ -572,7 +572,7 @@ fn humvee_tow_object_hit_and_unit_map_key_on_authored_weapon_not_chassis_name_hq
     );
 }
 
-/// hq-2qedt.275: Combat Cycle rider switch / stealth / Kell transfer gates key
+/// Combat Cycle rider switch / stealth / Kell transfer gates key
 /// on the container state (installed transport or authored RiderChangeContain),
 /// never on the template basename.  A "CombatBike"-named vehicle without that
 /// state must not accept a rider weapon swap.

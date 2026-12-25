@@ -217,7 +217,7 @@ impl PresentationFrame {
     }
 
     pub fn alive_object_count(&self) -> usize {
-        // Wave 1104: alive count residual excludes sold.
+        // Alive count residual excludes sold.
         self.objects
             .iter()
             .filter(|o| !o.destroyed && !o.sold)
@@ -453,7 +453,7 @@ impl PresentationFrame {
         cancelled: impl Fn() -> bool,
         mut visit: impl FnMut(&'a RenderableObject, Option<&'a PresentationDirectHostDrawable>),
     ) -> Option<()> {
-        // Wave 502: stealth mesh residual from frozen presentation only.
+        // Stealth mesh residual from frozen presentation only.
         // Skip passengers enclosed by their containers.
         // C++ StealthUpdate computes a viewer-relative look. Invisible
         // stealthed units are omitted; a visible-friendly/inactive-viewer look
@@ -463,7 +463,7 @@ impl PresentationFrame {
             (allow_destroyed || !object.destroyed)
                 && !object.drawable_hidden
                 && !object.engine_bridged
-                // Wave 504: contained units are not drawn as free world meshes
+                // Contained units are not drawn as free world meshes
                 // unless they are the C++ OverlordContain friend_getRider()
                 // (W3DOverlordTankDraw.cpp:45-78 draws the rider after the hull)
                 // or the container leaves its riders visible.
@@ -735,7 +735,7 @@ impl PresentationFrame {
 
     /// Structures with a non-empty production queue (ControlBar residual feed).
     pub fn structures_with_production(&self) -> Vec<&RenderableObject> {
-        // Wave 1101: fail-closed on sold/disabled production-queue residual feed.
+        // Fail-closed on sold/disabled production-queue residual feed.
         self.objects
             .iter()
             .filter(|o| {
@@ -750,7 +750,7 @@ impl PresentationFrame {
 
     /// Structures currently holding garrisoned units (contain residual feed).
     pub fn garrisoned_structures(&self) -> Vec<&RenderableObject> {
-        // Wave 1101: fail-closed on sold garrison residual feed.
+        // Fail-closed on sold garrison residual feed.
         self.objects
             .iter()
             .filter(|o| o.is_structure && !o.destroyed && !o.sold && !o.garrisoned_units.is_empty())
@@ -760,7 +760,7 @@ impl PresentationFrame {
     /// Net power from non-destroyed objects (presentation economy residual).
     /// Count presentation objects with host turret idle-scan residual.
     pub fn turret_idle_scan_count(&self) -> usize {
-        // Wave 1107: residual counts exclude sold.
+        // Residual counts exclude sold.
         self.objects
             .iter()
             .filter(|o| o.turret_idle_scanning && !o.destroyed && !o.sold)
@@ -772,7 +772,7 @@ impl PresentationFrame {
     /// CommandSet name residual for the primary selected object.
     /// Prefers `command_set_override`; empty when unset (template default left to boot path).
     pub fn selected_command_set_name(&self) -> Option<&str> {
-        // Wave 1105: primary selection residual fail-closed on sold/unselectable/
+        // Primary selection residual fail-closed on sold/unselectable/
         // masked/disabled (not only destroyed) so ControlBar does not show a
         // command set for unusable selected objects.
         let usable = |o: &&RenderableObject| {
@@ -823,7 +823,7 @@ impl PresentationFrame {
     }
 
     pub fn detector_object_count(&self) -> usize {
-        // Wave 1107: residual counts exclude sold.
+        // Residual counts exclude sold.
         self.objects
             .iter()
             .filter(|o| o.is_detector && !o.destroyed && !o.sold)
@@ -832,7 +832,7 @@ impl PresentationFrame {
 
     /// Count presentation objects with non-empty command_set_override residual.
     pub fn command_set_override_object_count(&self) -> usize {
-        // Wave 1107: residual counts exclude sold.
+        // Residual counts exclude sold.
         self.objects
             .iter()
             .filter(|o| !o.command_set_override.is_empty() && !o.destroyed && !o.sold)
@@ -844,7 +844,7 @@ impl PresentationFrame {
     /// Count presentation objects with host humvee transport residual.
     /// Count presentation objects with host innate_stealth residual.
     pub fn innate_stealth_object_count(&self) -> usize {
-        // Wave 1107: residual counts exclude sold.
+        // Residual counts exclude sold.
         self.objects
             .iter()
             .filter(|o| o.innate_stealth && !o.destroyed && !o.sold)
@@ -853,7 +853,7 @@ impl PresentationFrame {
 
     /// Count presentation objects with non-zero detection_rate_frames residual.
     pub fn timed_detector_object_count(&self) -> usize {
-        // Wave 1107: residual counts exclude sold.
+        // Residual counts exclude sold.
         self.objects
             .iter()
             .filter(|o| o.detection_rate_frames > 0 && !o.destroyed && !o.sold)
@@ -861,7 +861,7 @@ impl PresentationFrame {
     }
 
     pub fn humvee_transport_object_count(&self) -> usize {
-        // Wave 1107: residual counts exclude sold.
+        // Residual counts exclude sold.
         self.objects
             .iter()
             .filter(|o| o.is_humvee_transport && !o.destroyed && !o.sold)
@@ -870,7 +870,7 @@ impl PresentationFrame {
 
     /// Count presentation objects with continuous-fire residual > 0.
     pub fn continuous_fire_object_count(&self) -> usize {
-        // Wave 1107: residual counts exclude sold.
+        // Residual counts exclude sold.
         self.objects
             .iter()
             .filter(|o| o.continuous_fire_level > 0 && !o.destroyed && !o.sold)
@@ -878,7 +878,7 @@ impl PresentationFrame {
     }
 
     pub fn battle_plan_bonus_object_count(&self) -> usize {
-        // Wave 1107: residual counts exclude sold.
+        // Residual counts exclude sold.
         self.objects
             .iter()
             .filter(|o| {
@@ -892,7 +892,7 @@ impl PresentationFrame {
     }
 
     pub fn horde_bonus_object_count(&self) -> usize {
-        // Wave 1107: residual counts exclude sold.
+        // Residual counts exclude sold.
         self.objects
             .iter()
             .filter(|o| o.weapon_bonus_horde && !o.destroyed && !o.sold)
@@ -900,7 +900,7 @@ impl PresentationFrame {
     }
 
     pub fn net_power_from_objects(&self) -> i32 {
-        // Wave 1108: power residual excludes sold structures (sell removes
+        // Power residual excludes sold structures (sell removes
         // power contribution from the residual power bar feed).
         self.objects
             .iter()
@@ -911,7 +911,7 @@ impl PresentationFrame {
 
     /// Objects still under construction (dozer / structure residual).
     pub fn under_construction_objects(&self) -> Vec<&RenderableObject> {
-        // Wave 1108: UC residual excludes sold.
+        // UC residual excludes sold.
         self.objects
             .iter()
             .filter(|o| !o.destroyed && !o.sold && o.under_construction)
@@ -920,7 +920,7 @@ impl PresentationFrame {
 
     /// Units at Veteran or higher (chevron residual feed).
     pub fn veteran_or_higher_units(&self) -> Vec<&RenderableObject> {
-        // Wave 1108: veterancy residual excludes sold.
+        // Veterancy residual excludes sold.
         self.objects
             .iter()
             .filter(|o| {
@@ -934,7 +934,7 @@ impl PresentationFrame {
 
     /// Units currently attacking (status residual).
     pub fn attacking_units(&self) -> Vec<&RenderableObject> {
-        // Wave 1106: attacking residual excludes sold.
+        // Attacking residual excludes sold.
         self.objects
             .iter()
             .filter(|o| !o.destroyed && !o.sold && o.attacking)
@@ -943,7 +943,7 @@ impl PresentationFrame {
 
     /// Effectively stealthed units (hidden from non-allied targeting residual).
     pub fn effectively_stealthed_units(&self) -> Vec<&RenderableObject> {
-        // Wave 1106: stealth residual excludes sold.
+        // Stealth residual excludes sold.
         self.objects
             .iter()
             .filter(|o| !o.destroyed && !o.sold && o.effectively_stealthed)
@@ -952,7 +952,7 @@ impl PresentationFrame {
 
     /// Contained (garrisoned/transported) units residual.
     pub fn contained_units(&self) -> Vec<&RenderableObject> {
-        // Wave 1106: contained residual excludes sold containers/occupants.
+        // Contained residual excludes sold containers/occupants.
         self.objects
             .iter()
             .filter(|o| !o.destroyed && !o.sold && o.contained_by.is_some())
@@ -1001,7 +1001,7 @@ impl PresentationFrame {
 
     /// Objects with a ready special power residual (UI / command button feed).
     pub fn special_power_ready_objects(&self) -> Vec<&RenderableObject> {
-        // Wave 1102: fail-closed on sold/disabled SP-ready residual feed.
+        // Fail-closed on sold/disabled SP-ready residual feed.
         self.objects
             .iter()
             .filter(|o| !o.destroyed && !o.sold && !o.disabled && o.special_power_ready)
@@ -1018,7 +1018,7 @@ impl PresentationFrame {
 
     /// Objects that have applied at least one upgrade residual.
     pub fn upgraded_objects(&self) -> Vec<&RenderableObject> {
-        // Wave 1109: upgrade residual feed excludes sold.
+        // Upgrade residual feed excludes sold.
         self.objects
             .iter()
             .filter(|o| !o.destroyed && !o.sold && !o.applied_upgrades.is_empty())
@@ -1032,7 +1032,7 @@ impl PresentationFrame {
 
     /// Live mine / demo-trap presentation residuals.
     pub fn mine_objects(&self) -> Vec<&RenderableObject> {
-        // Wave 1109: mine residual feed excludes sold.
+        // Mine residual feed excludes sold.
         self.objects
             .iter()
             .filter(|o| !o.destroyed && !o.sold && o.has_mine)
@@ -1213,7 +1213,7 @@ impl PresentationFrame {
     ) -> bool {
         use crate::unit_control::UnitControlSystem;
         let _ = player_team;
-        // Wave 1103: fail-closed on non-local FOW unless Clear (pick parity).
+        // Fail-closed on non-local FOW unless Clear (pick parity).
         self.objects.by_id(target_id)
             .map(|o| {
                 self.is_enemy_of_local(o)
@@ -1252,7 +1252,7 @@ impl PresentationFrame {
         player_team: crate::game_logic::Team,
     ) -> Option<ObjectId> {
         // Prefer barracks/warfactory/airfield; fall back to any can_produce structure.
-        // Wave 1100: fail-closed on sold/UC/disabled producers (train UI residual).
+        // Fail-closed on sold/UC/disabled producers (train UI residual).
         let usable = |o: &&RenderableObject| {
             o.team == player_team
                 && !o.destroyed
@@ -1275,7 +1275,7 @@ impl PresentationFrame {
 
     /// Structures that can produce units (ControlBar factory residual feed).
     pub fn unit_producer_structures(&self) -> Vec<&RenderableObject> {
-        // Wave 1100: fail-closed on sold/UC/disabled factory residual feed.
+        // Fail-closed on sold/UC/disabled factory residual feed.
         self.objects
             .iter()
             .filter(|o| {
@@ -1321,7 +1321,7 @@ impl PresentationFrame {
 
     /// Structures holding supply crates residual (ControlBar / gather UI).
     pub fn supply_storage_structures(&self) -> Vec<&RenderableObject> {
-        // Wave 1101: fail-closed on sold supply-storage residual feed.
+        // Fail-closed on sold supply-storage residual feed.
         self.objects
             .iter()
             .filter(|o| {
@@ -1340,7 +1340,7 @@ impl PresentationFrame {
     pub fn friendly_workers(&self, player_team: crate::game_logic::Team) -> Vec<&RenderableObject> {
         use crate::game_logic::KindOf;
         let _ = player_team;
-        // Wave 1101: fail-closed on sold/disabled worker residual feed.
+        // Fail-closed on sold/disabled worker residual feed.
         self.objects
             .iter()
             .filter(|o| {
@@ -1360,7 +1360,7 @@ impl PresentationFrame {
     ) -> Option<ObjectId> {
         use crate::unit_control::UnitControlSystem;
         let _ = player_team;
-        // Wave 1104: fail-closed on non-local FOW unless Clear (is_enemy_attackable parity).
+        // Fail-closed on non-local FOW unless Clear (is_enemy_attackable parity).
         self.objects
             .iter()
             .find(|o| {
@@ -1376,7 +1376,7 @@ impl PresentationFrame {
         &self,
         player_team: crate::game_logic::Team,
     ) -> Option<ObjectId> {
-        // Wave 1115: prefer is_enemy_attackable parity, then force-attack fallback.
+        // Prefer is_enemy_attackable parity, then force-attack fallback.
         self.first_enemy_attackable_id(player_team)
             .or_else(|| self.first_enemy_force_attack_id(player_team))
     }
@@ -1389,7 +1389,7 @@ impl PresentationFrame {
         use crate::game_logic::KindOf;
         use crate::unit_control::UnitControlSystem;
         let _ = player_team;
-        // Wave 1105: fail-closed on non-local FOW unless Clear (is_enemy_attackable /
+        // Fail-closed on non-local FOW unless Clear (is_enemy_attackable /
         // first_enemy_attackable_id parity). Force-attack object residual must not
         // pick fogged/black enemies the local player cannot see.
         let visible_enemy = |o: &&RenderableObject| {

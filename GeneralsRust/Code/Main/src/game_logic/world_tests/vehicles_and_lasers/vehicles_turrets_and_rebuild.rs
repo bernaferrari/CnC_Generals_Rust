@@ -1798,7 +1798,7 @@ fn choose_best_weapon_prefers_ready_slot() {
 
 #[test]
 fn update_combat_temp_lock_waits_instead_of_firing_primary() {
-    // hq-8t90d: LOCKED_TEMPORARILY mid-reload must wait on that slot.
+    // LOCKED_TEMPORARILY mid-reload must wait on that slot.
     // PreferMostDamage must not fall through to ready PRIMARY.
     use crate::game_logic::{KindOf, Team, ThingTemplate, Weapon, WeaponLockType};
     let mut logic = GameLogic::new();
@@ -1886,7 +1886,7 @@ fn update_combat_temp_lock_waits_instead_of_firing_primary() {
 
 #[test]
 fn choose_best_and_attack_ground_reset_primary_unless_locked() {
-    // hq-xpdwb: unlocked chooseBest/attack-ground leftover-resets PRIMARY.
+    // Unlocked chooseBest/attack-ground leftover-resets PRIMARY.
     // A leftover PreferMostDamage SECONDARY (Humvee TOW) must not stick.
     use crate::game_logic::{
         KindOf, Object, ObjectId, Team, ThingTemplate, Weapon, WeaponLockType,
@@ -2030,7 +2030,7 @@ fn hijack_hides_in_eject_capable_vehicle() {
     // Kill vehicle → rider restored
     {
         let v = logic.objects.get_mut(&vid).unwrap();
-        // Wave 753: under damage authority, do not zero host HP mid-frame
+        // Under damage authority, do not zero host HP mid-frame
         // (dual with GW HP writeback). Project lethal via damage log + flags.
         {
             v.health.current = 0.0;
@@ -2103,7 +2103,7 @@ fn hijack_airborne_eject_puts_in_america_parachute() {
     // Kill airborne vehicle → PutInContainer AmericaParachute.
     {
         let v = logic.objects.get_mut(&vid).unwrap();
-        // Wave 753: under damage authority, do not zero host HP mid-frame
+        // Under damage authority, do not zero host HP mid-frame
         // (dual with GW HP writeback). Project lethal via damage log + flags.
         {
             v.health.current = 0.0;

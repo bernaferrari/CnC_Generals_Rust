@@ -2463,7 +2463,7 @@ fn patriot_aa_secondary_auto_fires() {
         assert!(is_patriot_battery_structure(&p.template_name));
         let prim = p.weapon.as_ref().expect("ground");
         assert!((prim.damage - PATRIOT_GROUND_DAMAGE).abs() < 0.01);
-        // hq-2qedt.32.2: retail AA lives in TERTIARY (SECONDARY = assist weapon).
+        // Retail AA lives in TERTIARY (SECONDARY = assist weapon).
         let sec = p.tertiary_weapon.as_ref().expect("AA");
         assert!((sec.damage - PATRIOT_AIR_DAMAGE).abs() < 0.01);
         assert!((sec.range - PATRIOT_AIR_RANGE).abs() < 1.0);
@@ -2579,7 +2579,7 @@ fn patriot_assisted_targeting_request_assist_range() {
         game_logic.patriot_assist_accepts() >= 1,
         "near assistant must accept assist residual"
     );
-    // hq-2qedt.32.5: assist fires count at fire commit, so the same-frame
+    // Assist fires count at fire commit, so the same-frame
     // evidence is the AssistedTargetingUpdate TEMP lock on the assist slot.
     assert_eq!(
         game_logic.host_object(assistant_id).map(|a| (a.weapon_lock_type, a.weapon_lock_slot)),
@@ -2930,7 +2930,7 @@ fn patriot_assist_clip_counts_exactly_four_fire_commits_via_update() {
     );
 }
 
-/// hq-2qedt.113: C++ makeAssistanceRequest (Weapon.cpp:2865-2893) gates helpers
+/// C++ makeAssistanceRequest (Weapon.cpp:2865-2893) gates helpers
 /// only on self / isEquivalentTo / RequestAssistRange from the requester /
 /// AssistedTargetingUpdate present / isFreeToAssist (AssistedTargetingUpdate.cpp:61-70:
 /// isAbleToAttack + READY_TO_FIRE). No helper-to-victim weapon-range gate and no
@@ -3174,7 +3174,7 @@ fn assist_scan_does_not_recheck_victim_aliveness() {
     );
 }
 
-/// hq-2qedt.114: C++ assistAttack on an already-assisting helper calls
+/// C++ assistAttack on an already-assisting helper calls
 /// aiAttackObject(victim, m_clipSize) again (AssistedTargetingUpdate.cpp:74-75),
 /// which re-targets and resets setMaxShotCount to the full clip
 /// (AIUpdate.cpp:3417). The helper has one attack state, so a re-ask must
@@ -3256,7 +3256,7 @@ fn patriot_re_ask_replaces_pending_assist_and_resets_clip() {
     assert_eq!(mine[0].shots_remaining, assist.clip_size, "clip reset to full");
 }
 
-/// hq-2qedt.270: an accepted assist clip records the assistant's laser family
+/// An accepted assist clip records the assistant's laser family
 /// from its authored PRIMARY (Lazr WeaponSet), never from a `Lazr_` prefix.
 #[test]
 fn patriot_assist_laser_family_keys_on_authored_weapon_not_template_name() {
@@ -3333,7 +3333,7 @@ fn patriot_assist_laser_family_keys_on_authored_weapon_not_template_name() {
     }
 }
 
-/// hq-2qedt.259: the Stinger hive identity is the authored
+/// The Stinger hive identity is the authored
 /// KINDOF_SPAWNS_ARE_THE_WEAPONS bit, never a `StingerSite` basename. A hive
 /// without live spawns cannot fire and owns the AP Rockets refresh; a
 /// Stinger-named structure without the bit is an ordinary base defense.

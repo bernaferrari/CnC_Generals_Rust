@@ -321,7 +321,7 @@ impl CnCGameEngine {
     }
 
     fn issue_minimap_move(&mut self, world_pos: Vec3) {
-        // Wave 219: selection via presentation-first ui_selected_ids.
+        // Selection via presentation-first ui_selected_ids.
         let selected = self.ui_selected_ids(self.current_player_id);
         if selected.is_empty() {
             return;

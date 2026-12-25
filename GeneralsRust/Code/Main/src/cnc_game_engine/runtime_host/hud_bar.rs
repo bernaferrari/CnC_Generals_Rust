@@ -100,7 +100,7 @@ impl CnCGameEngine {
                         simulate_control_bar_options_button_gadget_selected(effects)
                     })?
                 }
-                // Wave 165: ControlBar.wnd headless materialise residual.
+                // ControlBar.wnd headless materialise residual.
                 "resolve" | "validate" => {
                     crate::gameplay_layout::control_bar_layout_report(false).shell_layout_ok()
                 }

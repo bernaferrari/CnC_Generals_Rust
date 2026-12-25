@@ -165,7 +165,7 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         location: Vec3,
     ) -> CommandResult {
-        // Wave 233: special-power destination override via GameLogic authority API.
+        // Special-power destination override via GameLogic authority API.
         if !location.x.is_finite() || !location.z.is_finite() {
             return CommandResult::InvalidLocation;
         }
@@ -1222,7 +1222,7 @@ impl<'a> CommandExecutor<'a> {
             }
         }
         let target_pos = target.get_position();
-        // Wave 233: stop-moving + order-target via GameLogic authority API.
+        // Stop-moving + order-target via GameLogic authority API.
         self.game_logic
             .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
         let _ = self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)?;
@@ -1261,7 +1261,7 @@ impl<'a> CommandExecutor<'a> {
             return Ok(false);
         }
         let target_pos = target.get_position();
-        // Wave 233: stop-moving + order-target via GameLogic authority API.
+        // Stop-moving + order-target via GameLogic authority API.
         self.game_logic
             .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
         let _ = self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)?;
@@ -1303,7 +1303,7 @@ impl<'a> CommandExecutor<'a> {
         }
         let target_pos = target.get_position();
         // Always queue walk-to; plant resolves on reach (StartAbilityRange 5 residual).
-        // Wave 233: stop-moving + order-target via GameLogic authority API.
+        // Stop-moving + order-target via GameLogic authority API.
         self.game_logic
             .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
         if !self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {

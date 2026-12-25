@@ -257,7 +257,7 @@ fn ensured_faction_catalog_does_not_reclassify_existing_authored_definition() {
 
 #[test]
 fn synthesized_builders_author_dozer_kindof_not_name() {
-    // hq-v16h8: C++ ActionManager requires KindOf::Dozer, never a name peel.
+    // C++ ActionManager requires KindOf::Dozer, never a name peel.
     for (team, name) in [
         (Team::USA, "USA_Dozer"),
         (Team::USA, "AmericaVehicleDozer"),

@@ -329,7 +329,7 @@ pub(super) fn seed_known_host_weapons() -> usize {
         // Weapon.ini PatriotMissileAssistWeapon (+Lazr/SupW): PrimaryDamage
         // 25/35/25, AttackRange 450, DelayBetweenShots 250ms -> 8f, ClipSize 4,
         // ClipReloadTime 1000ms, AntiAirborne + AntiGround. Authored SECONDARY
-        // slot of the retail Patriot WeaponSet (hq-2qedt.136).
+        // slot of the retail Patriot WeaponSet.
         SeedWeapon {
             name: crate::game_logic::host_base_defense::PATRIOT_ASSIST_WEAPON,
             primary_damage: 25.0,
@@ -1216,7 +1216,7 @@ pub(super) fn seed_known_host_weapons() -> usize {
             };
         }
         // Retail ChinaInfantryTankHunterMissileLauncher MinimumAttackRange 5 /
-        // PrimaryDamageRadius 5 / AntiAirborneVehicle+Infantry (hq-2qedt.132).
+        // PrimaryDamageRadius 5 / AntiAirborneVehicle+Infantry.
         if seed.name == crate::game_logic::host_tank_hunter::TANK_HUNTER_MISSILE_WEAPON {
             t.primary_damage_radius = crate::game_logic::host_tank_hunter::TANK_HUNTER_SPLASH_RADIUS;
             t.minimum_attack_range = crate::game_logic::host_tank_hunter::TANK_HUNTER_MIN_RANGE;
@@ -1261,7 +1261,7 @@ pub(super) fn seed_known_host_weapons() -> usize {
             t.anti_mask.insert(WeaponAntiMask::MINE);
         }
         // Weapon.ini MissileDefenderMissileWeapon: AntiAirborneVehicle /
-        // AntiAirborneInfantry Yes alongside AntiGround (hq-2qedt.146: the
+        // AntiAirborneInfantry Yes alongside AntiGround (the
         // create-time name peel that carried these flags is gone).
         if seed.name == crate::game_logic::host_missile_defender::MISSILE_DEFENDER_MISSILE_WEAPON {
             t.anti_mask.insert(WeaponAntiMask::AIRBORNE_VEHICLE);

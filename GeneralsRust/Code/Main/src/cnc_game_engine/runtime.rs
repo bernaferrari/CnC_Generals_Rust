@@ -383,7 +383,7 @@ impl RuntimeHostBridge {
     }
 
     pub(super) fn drain_commands(&mut self) -> Vec<String> {
-        // Wave 833: read via fs::read_to_string + atomic clear. OpenOptions
+        // Read via fs::read_to_string + atomic clear. OpenOptions
         // read/write without an explicit seek(0) can miss peer writes on some
         // platforms; empty drains left smoke stuck at MainMenu forever.
         let payload = match fs::read_to_string(&self.control_path) {

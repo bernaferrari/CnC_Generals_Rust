@@ -1,5 +1,5 @@
-//! Wave 956: host_object/host_objects authority dual-read seal.
-//! Wave 958: host_object dual-read seal (tests + residual).
+//! host_object/host_objects authority dual-read seal.
+//! host_object dual-read seal (tests + residual).
 use crate::game_logic::host_rng_residual::HostRandomState;
 use crate::game_logic::*;
 use glam::Vec3;

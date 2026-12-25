@@ -1025,7 +1025,7 @@ fn fire_base_shell_scale_speed_lob_and_blast() {
         "authored shell blast should damage (before={hp_before} after={hp_after} dmg={FIRE_BASE_DAMAGE})"
     );
 }
-/// hq-2qedt.285: Combat Chinook PDL carrier keyed on authored
+/// Combat Chinook PDL carrier keyed on authored
 /// `PointDefenseLaserUpdate` module, not the `AirF_AmericaVehicleChinook` name.
 fn combat_chinook_pdl_world(author_pdl: bool) -> GameLogic {
     let mut game_logic = GameLogic::new();
@@ -1108,7 +1108,7 @@ fn combat_chinook_pdl_carrier_requires_authored_point_defense_module() {
     );
 }
 
-/// hq-2qedt.278: AP Rockets (WeaponBonusUpgrade) keys on the authored
+/// AP Rockets (WeaponBonusUpgrade) keys on the authored
 /// TunnelDefenderRocketWeapon, not the template name.
 #[test]
 fn rpg_trooper_ap_rockets_keys_on_authored_weapon_not_template_name() {

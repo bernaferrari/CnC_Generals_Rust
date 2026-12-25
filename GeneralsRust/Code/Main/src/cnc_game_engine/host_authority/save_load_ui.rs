@@ -33,7 +33,7 @@ impl CnCGameEngine {
         // save runs. Finish the receiving queue even before the first draw.
         #[cfg(feature = "game_client")]
         self.admit_pending_native_terrain_trees();
-        // Wave 928: single save authority boundary.
+        // Single save authority boundary.
         // Capture the renderer-owned Drawable companion at the same host
         // authority boundary as the logical snapshot.  The pipeline method
         // is renderer-local and immutable here; an empty/unresolved cache is
@@ -153,7 +153,7 @@ impl CnCGameEngine {
         let _ = (save_path, result);
     }
 
-    /// Wave 928: single load authority boundary.
+    /// Single load authority boundary.
     pub(in crate::cnc_game_engine) fn host_load_game_authority(
         &mut self,
         slot: &str,
@@ -475,13 +475,13 @@ impl CnCGameEngine {
         Ok(save_info)
     }
 
-    /// Wave 928: single skirmish-config authority boundary.
+    /// Single skirmish-config authority boundary.
     #[inline]
     pub(in crate::cnc_game_engine) fn host_apply_skirmish_config_authority(
         &mut self,
         config: &crate::skirmish_config::SkirmishMatchConfig,
     ) -> Result<(), String> {
-        // Wave 928: single skirmish-config authority boundary.
+        // Single skirmish-config authority boundary.
 
         self.with_native_camera_effects(|world, effects| {
             crate::skirmish_config::apply_skirmish_config_for_mode_with_effects(
@@ -500,7 +500,7 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn host_quick_save_from_hotkey(&mut self, source: &str) {
-        // Wave 611: host residual helper.
+        // Host residual helper.
         // Prefer presentation game_mode residual when installed.
         let mode = self.presentation_or_live_game_mode();
         if !matches!(mode, GameMode::SinglePlayer | GameMode::Skirmish) {
@@ -568,14 +568,14 @@ impl CnCGameEngine {
         let _ = self.load_game_from_ui("quicksave");
     }
 
-    /// Wave 611: via `host_save_game_from_ui`.
+    /// Via `host_save_game_from_ui`.
     pub(in crate::cnc_game_engine) fn save_game_from_ui(&mut self, slot: &str, display_name: &str) -> Result<(), String> {
-        // Wave 611: thin wrapper — residual via host helper.
+        // Thin wrapper — residual via host helper.
         self.host_save_game_from_ui(slot, display_name)
     }
 
     pub(in crate::cnc_game_engine) fn host_save_game_from_ui(&mut self, slot: &str, display_name: &str) -> Result<(), String> {
-        // Wave 611: host residual helper.
+        // Host residual helper.
         let slot = slot.trim();
         if slot.is_empty() {
             return Err("save slot is empty".into());
@@ -621,7 +621,7 @@ impl CnCGameEngine {
         crate::save_load::default_save_edit_description(map_name, campaign_state.as_ref())
     }
 
-    /// Wave 611: via `host_load_game_from_ui`.
+    /// Via `host_load_game_from_ui`.
     pub(in crate::cnc_game_engine) fn load_game_from_ui(&mut self, slot: &str) -> Result<(), String> {
         self.host_load_game_from_ui(slot)
     }
@@ -685,7 +685,7 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn host_load_game_from_ui(&mut self, slot: &str) -> Result<(), String> {
-        // Wave 611: host residual helper.
+        // Host residual helper.
         let slot = slot.trim();
         if slot.is_empty() {
             return Err("empty save slot".into());
@@ -756,8 +756,8 @@ impl CnCGameEngine {
                 self.selected_objects.clear();
 
                 if !headless_host {
-                    // Wave 455: seed presentation env then apply presentation-only heightmap/skybox hints.
-                    // Wave 455: seed presentation env then apply presentation-only hints.
+                    // Seed presentation env then apply presentation-only heightmap/skybox hints.
+                    // Seed presentation env then apply presentation-only hints.
                     self.ensure_presentation_env_seeded()?;
                     Self::apply_heightmap_hint(&mut self.render_pipeline);
                     Self::apply_skybox_hint(&mut self.render_pipeline);

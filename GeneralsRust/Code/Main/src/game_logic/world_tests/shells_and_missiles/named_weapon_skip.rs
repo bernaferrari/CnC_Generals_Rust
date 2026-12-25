@@ -43,7 +43,7 @@ fn fire_named_template_with_humvee_gun(template: &str, team: Team) -> GameLogic 
     game_logic
 }
 
-/// hq-2qedt.189: Helix-named template authoring a non-minigun PRIMARY
+/// Helix-named template authoring a non-minigun PRIMARY
 /// must not route through the Helix minigun residual on object hit.
 #[test]
 fn helix_named_non_minigun_weapon_skips_helix_object_hit() {
@@ -55,7 +55,7 @@ fn helix_named_non_minigun_weapon_skips_helix_object_hit() {
     );
 }
 
-/// hq-2qedt.191: Troop Crawler-named transport authoring a non-assault PRIMARY
+/// Troop Crawler-named transport authoring a non-assault PRIMARY
 /// must not route through the TroopCrawlerAssault DEPLOY residual on object hit.
 #[test]
 fn troop_crawler_named_non_assault_weapon_skips_assault_deploy_object_hit() {

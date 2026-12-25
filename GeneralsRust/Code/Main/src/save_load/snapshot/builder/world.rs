@@ -762,7 +762,7 @@ impl SnapshotBuilder {
         )?;
         // C++ Object admission notifications stamp the restored frame as the
         // last objects-changed-trigger-areas time; the lazy guard-area scan
-        // window must not expire against a pre-save stamp (hq-df6h5).
+        // window must not expire against a pre-save stamp.
         game_logic
             .frame_objects_changed_trigger_areas
             .set(game_logic.frame);

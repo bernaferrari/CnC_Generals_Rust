@@ -334,7 +334,7 @@ fn begin_guard_retaliate_sets_state_and_anchor() {
 
 #[test]
 fn begin_guard_retaliate_without_limit_resets_stale_burst_to_no_max() {
-    // hq-k5dc3: AIUpdate.cpp:3450-3454 privateGuardRetaliate installs
+    // AIUpdate.cpp:3450-3454 privateGuardRetaliate installs
     // maxShotsToFire after setState; ActiveBody.cpp:696 passes
     // NO_MAX_SHOTS_LIMIT, so a stale limited burst must not survive.
     let mut attack_output = crate::game_logic::host_attack_log::AttackEvents::default();

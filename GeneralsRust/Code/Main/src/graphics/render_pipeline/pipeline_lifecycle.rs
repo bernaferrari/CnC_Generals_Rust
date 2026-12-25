@@ -488,19 +488,19 @@ impl RenderPipeline {
     pub fn collect_unit_render_inputs_from_presentation(
         frame: &crate::presentation_frame::PresentationFrame,
     ) -> Vec<crate::presentation_frame::UnitRenderInput> {
-        // Wave 502: stealth filter/alpha applied inside unit_render_inputs (presentation-only).
-        // Wave 503: disguise mesh swap + construction bits via stamp helper.
-        // Wave 504: contained units filtered; garrisoned bits in stamp helper.
-        // Wave 505: parachuting/jetexhaust/using-weapon stamp via unit_render_inputs.
-        // Wave 506: weaponset veterancy stamp via unit_render_inputs.
-        // Wave 507: over-water + transport RIDER stamp via unit_render_inputs.
-        // Wave 508: body-damage / disguise / stun stamp via unit_render_inputs.
-        // Wave 509: topple/freefall/night/snow stamp via unit_render_inputs.
-        // Wave 510: captured/loaded/overcharge stamp via unit_render_inputs.
-        // Wave 511: burned/aflame/cheer/carry stamp via unit_render_inputs.
-        // Wave 512: continuous-fire/prone/preattack/turret stamp via unit_render_inputs.
-        // Wave 513: jammed/dying/reload/packing stamp via unit_render_inputs.
-        // Wave 515: surrender/raising-flag stamp via unit_render_inputs.
+        // Stealth filter/alpha applied inside unit_render_inputs (presentation-only).
+        // Disguise mesh swap + construction bits via stamp helper.
+        // Contained units filtered; garrisoned bits in stamp helper.
+        // parachuting/jetexhaust/using-weapon stamp via unit_render_inputs.
+        // Weaponset veterancy stamp via unit_render_inputs.
+        // Over-water + transport RIDER stamp via unit_render_inputs.
+        // Body-damage / disguise / stun stamp via unit_render_inputs.
+        // topple/freefall/night/snow stamp via unit_render_inputs.
+        // captured/loaded/overcharge stamp via unit_render_inputs.
+        // burned/aflame/cheer/carry stamp via unit_render_inputs.
+        // Continuous-fire/prone/preattack/turret stamp via unit_render_inputs.
+        // jammed/dying/reload/packing stamp via unit_render_inputs.
+        // surrender/raising-flag stamp via unit_render_inputs.
         frame.unit_render_inputs()
     }
 

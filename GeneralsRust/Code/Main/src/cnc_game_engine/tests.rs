@@ -43,7 +43,7 @@ fn create_temp_test_dir(prefix: &str) -> std::path::PathBuf {
 fn startup_deferred_budget_is_disabled() {
     // Re-pinned 2026-09-07: only non-Menu play disables the deferred budget.
     // C++ AssetManager is async; a Menu budget of 0 flips allow_sync_model_loads
-    // and 271 missing W3Ds beachball the render thread (hq-fq1h), so Menu
+    // and 271 missing W3Ds beachball the render thread, so Menu
     // (even with no startup frame yet) always budgets >= 4.
     let budget = CnCGameEngine::startup_deferred_model_load_budget(GameState::InGame, None, 0);
     assert_eq!(budget, 0);
@@ -112,7 +112,7 @@ fn configured_startup_shell_map_disables_missing_shell_map() {
 fn windowed_menu_attempts_shellmapmd_when_named() {
     // C++ Shell::showShellMap(TRUE) (Shell.cpp:448-466) starts GAME_SHELL
     // with m_shellMapName on the main menu. Pre-fix windowed boot skipped
-    // that decode whenever start_in_menu was true (hq-4yc1).
+    // that decode whenever start_in_menu was true.
     assert!(
         CnCGameEngine::windowed_shell_map_load_decision(
             true,
@@ -134,7 +134,7 @@ fn windowed_menu_attempts_shellmapmd_when_named() {
 fn configured_startup_shell_map_uses_disk_shellmapmd_when_cache_empty() {
     // C++ GameEngine.cpp:633-642 only disables ShellMapOn when MapCache
     // lacks m_shellMapName. An empty boot cache must still accept a
-    // disk-resident ShellMapMD extract (hq-4yc1).
+    // disk-resident ShellMapMD extract.
     with_global_data_snapshot_restored(|| {
         {
             let mut global = game_engine::common::global_data::write();

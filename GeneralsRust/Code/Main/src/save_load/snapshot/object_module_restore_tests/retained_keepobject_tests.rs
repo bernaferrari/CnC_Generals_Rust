@@ -1,4 +1,4 @@
-//! hq-btakc: real kept-object dispatch and disk save/load, with separate controls.
+//! Real kept-object dispatch and disk save/load, with separate controls.
 use super::*;
 use crate::game_logic::combat::DamageType;
 use crate::game_logic::{Player, Team};

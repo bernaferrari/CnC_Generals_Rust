@@ -646,7 +646,7 @@ impl BuildingData {
         }
     }
 
-    /// Wave 985: pause/resume production queue residual.
+    /// pause/resume production queue residual.
     pub fn set_production_paused(&mut self, paused: bool) {
         self.production_paused = paused;
     }

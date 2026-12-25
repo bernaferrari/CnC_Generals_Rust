@@ -2591,7 +2591,7 @@ fn hijack_rmb_follows_frozen_module_fact_not_template_name() {
 
 #[test]
 fn tank_rmb_attacks_neutral_tech_oil() {
-    // hq-5fhuz: C++ getCanAttackObject is weapon-legal; neutrals/tech are attacked.
+    // C++ getCanAttackObject is weapon-legal; neutrals/tech are attacked.
     let tank = ObjectId(1);
     let oil = ObjectId(2);
     let mut selected = hint_selected(tank, "AmericaTankCrusader");
@@ -2613,7 +2613,7 @@ fn tank_rmb_attacks_neutral_tech_oil() {
 
 #[test]
 fn dozer_rmb_does_not_attack_enemy_tank() {
-    // hq-5fhuz: dozer DISARM vs non-mine is NOT_POSSIBLE.
+    // Dozer DISARM vs non-mine is NOT_POSSIBLE.
     let dozer = ObjectId(1);
     let tank = ObjectId(2);
     let mut selected = hint_selected(dozer, "AmericaVehicleDozer");
@@ -2639,7 +2639,7 @@ fn dozer_rmb_does_not_attack_enemy_tank() {
 
 #[test]
 fn infantry_rmb_enters_unmanned_husk() {
-    // hq-7rr63: C++ canEnterObject unmanned before capacity.
+    // C++ canEnterObject unmanned before capacity.
     let ranger = ObjectId(1);
     let husk = ObjectId(2);
     let mut selected = hint_selected(ranger, "AmericaInfantryRanger");
@@ -2692,7 +2692,7 @@ fn pilot_rmb_uses_frozen_controller_for_manned_veterancy_transfer() {
 
 #[test]
 fn mixed_dozer_group_repairs_before_enter() {
-    // hq-wzk8m: C++ Repair is before Enter; mixed dozer+ranger must Repair.
+    // C++ Repair is before Enter; mixed dozer+ranger must Repair.
     let dozer = ObjectId(1);
     let ranger = ObjectId(2);
     let building = ObjectId(3);
@@ -2730,7 +2730,7 @@ fn mixed_dozer_group_repairs_before_enter() {
 
 #[test]
 fn mixed_dozer_colonel_repairs_damaged_civilian_before_capture() {
-    // hq-wzk8m: dozer + colonel on damaged civilian/tech → Repair, not Capture.
+    // Dozer + colonel on damaged civilian/tech → Repair, not Capture.
     let dozer = ObjectId(1);
     let colonel = ObjectId(2);
     let civic = ObjectId(3);

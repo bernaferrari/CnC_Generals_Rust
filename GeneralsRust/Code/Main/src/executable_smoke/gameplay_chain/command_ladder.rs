@@ -197,7 +197,7 @@ pub(super) fn smoke_drive_gameplay_chain(
             if !train_mobile_ready && !train_wait_expired {
                 // keep polling; do not advance yet
             } else if !st.saw_early_combat_cmd {
-                // Wave 864: issue combat early while InGame so match_damage
+                // Issue combat early while InGame so match_damage
                 // counters have time to accumulate before late options steps.
                 let _ = write_control(
                     &control_path,
@@ -209,9 +209,9 @@ pub(super) fn smoke_drive_gameplay_chain(
                 .map(|t| t.elapsed() < Duration::from_secs(12))
                 .unwrap_or(false)
             {
-                // Wave 1112/1115: longer window for attack residual + damage
+                // Longer window for attack residual + damage
                 // counters (2s/6s were flaky under load; still fail-closed).
-                // Wave 1115: re-issue attack mid-window so FOW/retarget lag
+                // Re-issue attack mid-window so FOW/retarget lag
                 // still has a chance to apply host_damage_log totals.
                 if snap.last_gameplay_cmd.starts_with("attack_ok") {
                     st.saw_attack_ok = true;
@@ -1485,7 +1485,7 @@ pub(super) fn smoke_drive_gameplay_chain(
         }
         // Primary: select+move+attack. Residual: production+attack proves
         // host command path when early select timing is noisy.
-        // Wave 833: honest host control residual.
+        // Honest host control residual.
         result.gameplay_cmd_ok = (st.saw_select_ok && st.saw_move_ok && st.saw_attack_ok)
             || (st.saw_select_ok && st.saw_move_ok && st.saw_construct_ok && st.saw_train_ok)
             || (st.saw_construct_ok && st.saw_train_ok && st.saw_attack_ok)

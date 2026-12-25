@@ -1140,7 +1140,7 @@ pub fn reveal_entire_map_for_player(shroud: &mut ShroudManager, player_id: u32) 
     }
 }
 
-// --- Wave 77: FOW residual honesty pack ---
+// --- FOW residual honesty pack ---
 
 /// Retail / SAGE shroud partition cell size residual (world units).
 ///

@@ -189,7 +189,7 @@ impl CnCGameEngine {
             || lower.contains("/shellmapmd/")
     }
 
-    /// Wave 840: skirmish start must not keep boot ShellMapMD when a real control/
+    /// Skirmish start must not keep boot ShellMapMD when a real control/
     /// setup map is available (or when empty -> DEFAULT_SKIRMISH_MAP).
     pub(super) fn resolve_skirmish_start_map_name(&self, mode: GameMode, map: String) -> String {
         let map_name = if map.trim().is_empty() {
@@ -229,7 +229,7 @@ impl CnCGameEngine {
         &mut self,
         loaded_map_name: &str,
     ) -> Option<(Duration, Duration)> {
-        // Wave 455: seed presentation env then apply presentation-only heightmap/skybox hints.
+        // Seed presentation env then apply presentation-only heightmap/skybox hints.
         if let Err(error) = self.ensure_presentation_env_seeded() {
             error!("Match start presentation environment unavailable: {error}");
             return None;
@@ -277,7 +277,7 @@ impl CnCGameEngine {
         graphics_system: &mut GraphicsSystem,
         render_pipeline: &mut RenderPipeline,
     ) {
-        // Wave 456 / hq-0za: presentation-only map lighting (no live
+        // Wave 456 / presentation-only map lighting (no live
         // GameLogic dual-read). GameData index-zero object and terrain values
         // were frozen into this frame at map activation.
         let env = render_pipeline.presentation_frame().map(|p| &p.world_env);
@@ -313,7 +313,7 @@ impl CnCGameEngine {
         }
     }
 
-    /// Wave 467: seed pipeline presentation (host+GW) and mirror into `last_presentation_frame`.
+    /// Seed pipeline presentation (host+GW) and mirror into `last_presentation_frame`.
     pub(in crate::cnc_game_engine) fn ensure_presentation_env_seeded(
         &mut self,
     ) -> Result<(), String> {
@@ -325,7 +325,7 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn apply_heightmap_hint(render_pipeline: &mut RenderPipeline) {
-        // Wave 455: presentation-only env boundary — no live GameLogic dual-read.
+        // Presentation-only env boundary — no live GameLogic dual-read.
         let Some(pres) = render_pipeline.presentation_frame() else {
             return;
         };
@@ -349,7 +349,7 @@ impl CnCGameEngine {
         application_assets: &Arc<Mutex<AssetManager>>,
         map_name: &str,
     ) {
-        // Wave 459: presentation-only terrain visual sync (no live GameLogic dual-read).
+        // Presentation-only terrain visual sync (no live GameLogic dual-read).
         // Call sites must seed presentation via ensure_presentation_env_for_hints first.
         let Some(bounds) = render_pipeline
             .presentation_frame()
@@ -469,7 +469,7 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn apply_skybox_hint(render_pipeline: &mut RenderPipeline) {
-        // Wave 455: presentation-only env boundary — no live GameLogic dual-read.
+        // Presentation-only env boundary — no live GameLogic dual-read.
         let Some(pres) = render_pipeline.presentation_frame() else {
             return;
         };
@@ -484,7 +484,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn reinitialize_minimap_renderer(
         &mut self,
     ) -> anyhow::Result<()> {
-        // Wave 468/594: presentation-first bounds; heightmap repair stamps
+        // Presentation-first bounds; heightmap repair stamps
         // freeze then mirrors host world size for pathfinding.
         self.ensure_presentation_env_seeded()
             .map_err(anyhow::Error::msg)?;
@@ -504,7 +504,7 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    /// Wave 594: when presentation world bounds are degenerate, stamp
+    /// When presentation world bounds are degenerate, stamp
     /// heightmap-derived extents into the pipeline freeze, mirror host world
     /// size for pathfinding, and keep `last_presentation_frame` aligned.
     fn repair_minimap_presentation_bounds(&mut self, world_bounds: (Vec3, Vec3)) -> (Vec3, Vec3) {
@@ -542,7 +542,7 @@ impl CnCGameEngine {
         repaired
     }
 
-    /// Wave 461: single presentation-first world bounds probe for camera/HUD/minimap.
+    /// Single presentation-first world bounds probe for camera/HUD/minimap.
     /// Prefers pipeline freeze, then `last_presentation_frame`, then host GameLogic.
     pub(in crate::cnc_game_engine) fn presentation_world_bounds(&self) -> (Vec3, Vec3) {
         if let Some(frame) = self

@@ -2094,7 +2094,7 @@ End
     // Primary art offsets are untouched by Alt* fields.
     assert_eq!(turret.yaw_art_angle_radians(), 0.0);
     assert_eq!(turret.pitch_art_angle_radians(), 0.0);
-    // hq-2qedt.2.6: TURRET_ALT is drawn, not gated off.
+    // TURRET_ALT is drawn, not gated off.
     assert!(turret.has_alternate_turret());
     assert!(turret.turret_fields_valid());
 

@@ -414,11 +414,11 @@ pub struct PresentationFrame {
     pub script_camera_time_frozen: bool,
     /// Combined simulation freeze residual.
     pub time_frozen_for_simulation: bool,
-    /// Wave 251: host visual speed residual (render/update timing).
+    /// Host visual speed residual (render/update timing).
     pub visual_speed_multiplier: f32,
-    /// Wave 252: script default camera max height residual.
+    /// Script default camera max height residual.
     pub script_default_camera_max_height: f32,
-    /// Wave 252: script default camera pitch residual.
+    /// Script default camera pitch residual.
     pub script_default_camera_pitch: f32,
     /// Pending script FPS limit residual.
     pub script_fps_limit: Option<i32>,
@@ -507,17 +507,17 @@ pub struct PresentationFrame {
     pub eva_base_under_attack_count: u32,
     pub eva_ally_under_attack_count: u32,
     pub fow_shell_bypass: bool,
-    /// Wave 557: host replay-mode residual (`GameLogic::isInReplayGame`) frozen at
+    /// Host replay-mode residual (`GameLogic::isInReplayGame`) frozen at
     /// snapshot time for FPS-limit / TiVO residual without live dual-read.
     pub in_replay_game: bool,
-    /// Wave 561: host fixed-step catch-up residual (`steps_run`) frozen at snapshot
+    /// Host fixed-step catch-up residual (`steps_run`) frozen at snapshot
     /// for runtime status without live dual-read mid-frame.
     pub logic_steps_run: u32,
-    /// Wave 564: host fixed-step budget residual frozen at snapshot.
+    /// Host fixed-step budget residual frozen at snapshot.
     pub logic_steps_budget_hit: bool,
-    /// Wave 564: host fixed-step accumulator residual (seconds) frozen at snapshot.
+    /// Host fixed-step accumulator residual (seconds) frozen at snapshot.
     pub logic_steps_accumulated_seconds: f32,
-    /// Wave 563: host ThingTemplate name keys frozen for train/UI residual
+    /// Host ThingTemplate name keys frozen for train/UI residual
     /// contains checks without dual-reading live `GameLogic::templates` mid-frame.
     /// Sorted; capped. Fail-closed: not full template body freeze / playable_claim.
     pub known_template_names: std::sync::Arc<Vec<String>>,

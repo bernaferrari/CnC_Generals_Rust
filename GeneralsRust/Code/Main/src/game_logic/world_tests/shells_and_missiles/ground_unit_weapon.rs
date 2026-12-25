@@ -2,7 +2,7 @@
 #![allow(unused_imports, non_snake_case, unused_variables)]
 use super::*;
 
-/// hq-2qedt.138: C++ binds PRIMARY/SECONDARY from the template WeaponSet at
+/// C++ binds PRIMARY/SECONDARY from the template WeaponSet at
 /// create (WeaponSet::updateWeaponSet), not a template-name host table. An
 /// Avenger-named template authoring different weapons must keep them.
 #[test]
@@ -38,7 +38,7 @@ fn avenger_create_weapons_come_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.139: Helix PRIMARY binds from the authored WeaponSet at create
+/// Helix PRIMARY binds from the authored WeaponSet at create
 /// (C++ WeaponSet::updateWeaponSet), not the helix_minigun_weapon() name peel.
 #[test]
 fn helix_create_primary_comes_from_authored_weapon_set() {
@@ -68,7 +68,7 @@ fn helix_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.140: Humvee PRIMARY binds from the authored WeaponSet at create
+/// Humvee PRIMARY binds from the authored WeaponSet at create
 /// (C++ WeaponSet::updateWeaponSet); create path only installs transport.
 #[test]
 fn humvee_create_primary_comes_from_authored_weapon_set() {
@@ -102,7 +102,7 @@ fn humvee_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.141: Troop Crawler PRIMARY binds from the authored WeaponSet at
+/// Troop Crawler PRIMARY binds from the authored WeaponSet at
 /// create (C++ WeaponSet::updateWeaponSet), not the
 /// troop_crawler_assault_weapon() name peel.
 #[test]
@@ -139,7 +139,7 @@ fn troop_crawler_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.158: C++ binds PRIMARY from the template WeaponSet at create
+/// C++ binds PRIMARY from the template WeaponSet at create
 /// (WeaponSet::updateWeaponSet), not a template-name host table. A
 /// Dragon-Tank-named template authoring a different PRIMARY must keep it.
 #[test]
@@ -170,7 +170,7 @@ fn dragon_tank_create_primary_comes_from_authored_weapon_set_hq_2qedt_158() {
     );
 }
 
-/// hq-2qedt.159: C++ binds PRIMARY/SECONDARY from the template WeaponSet at
+/// C++ binds PRIMARY/SECONDARY from the template WeaponSet at
 /// create (WeaponSet::updateWeaponSet), not a template-name host table. A
 /// Gattling-Tank-named template authoring different weapons must keep them.
 #[test]
@@ -213,7 +213,7 @@ fn gattling_tank_create_weapons_come_from_authored_weapon_set_hq_2qedt_159() {
     );
 }
 
-/// hq-2qedt.160: C++ binds structure PRIMARY/SECONDARY from the template
+/// C++ binds structure PRIMARY/SECONDARY from the template
 /// WeaponSet at create (WeaponSet::updateWeaponSet), not a template-name host
 /// table. A Gattling-Cannon-named structure authoring other weapons keeps them.
 #[test]

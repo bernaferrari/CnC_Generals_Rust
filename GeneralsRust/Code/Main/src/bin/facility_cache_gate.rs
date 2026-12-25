@@ -1,4 +1,4 @@
-//! hq-wq7g6y: build-facility template name census is cached per world.
+//! Build-facility template name census is cached per world.
 use generals_main::game_logic::{GameLogic, KindOf, ThingTemplate};
 
 fn main() {

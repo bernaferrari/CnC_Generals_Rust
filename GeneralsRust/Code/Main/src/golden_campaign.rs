@@ -92,10 +92,10 @@ pub struct GoldenCampaignResult {
     pub campaign_sit_through_ok: bool,
     /// Host named units visible to script query after map load.
     pub named_units_visible: bool,
-    /// Wave 75 mesh asset residual honesty (common unit keys / scale / W3D search).
+    /// Mesh asset residual honesty (common unit keys / scale / W3D search).
     /// Host-testable; does **not** claim campaign GPU mesh draw.
     pub mesh_asset_ok: bool,
-    /// Wave 75 presentation mesh-scale residual honesty (defaults + CINE peels).
+    /// Presentation mesh-scale residual honesty (defaults + CINE peels).
     pub mesh_scale_presentation_ok: bool,
     /// GameClient CampaignManager INI playthrough (USA/GLA/China + all Challenge generals).
     pub client_campaign_playthrough_ok: bool,
@@ -490,7 +490,7 @@ pub fn run_golden_campaign_ex(
 
     let objective_count = logic.mission_objectives().len();
     let objectives_loaded = objective_count > 0;
-    // Wave 75 residual honesty (mesh keys / scale) — does not gate campaign_playable_claim.
+    // Residual honesty (mesh keys / scale) — does not gate campaign_playable_claim.
     let mesh_asset_ok =
         crate::assets::mesh_asset_resolve::honesty_mesh_asset_residual_ok();
     let mesh_scale_presentation_ok =
@@ -720,7 +720,7 @@ mod tests {
         assert_eq!(result.objectives_from_campaign, result.objective_count > 0);
         assert!(result.scripts_installed);
         assert!(!result.mission_id.is_empty());
-        // Wave 75 mesh residual honesty (does not gate campaign_playable_claim).
+        // Mesh residual honesty (does not gate campaign_playable_claim).
         assert!(
             result.mesh_asset_ok,
             "mesh asset residual: {}",

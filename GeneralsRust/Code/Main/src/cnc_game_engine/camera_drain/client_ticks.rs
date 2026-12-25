@@ -1,22 +1,22 @@
 use super::*;
 
 impl CnCGameEngine {
-    /// Wave 602: via `host_route_shell_owned_screen_change`.
+    /// Via `host_route_shell_owned_screen_change`.
     pub(in crate::cnc_game_engine) fn route_shell_owned_screen_change(
         &mut self,
         screen: Screen,
     ) -> Result<(), String> {
-        // Wave 602: thin wrapper — shell screen route via host helper.
+        // Thin wrapper — shell screen route via host helper.
         self.host_route_shell_owned_screen_change(screen)
     }
 
-    /// Wave 602: host shell-owned screen route residual (MainMenu/Options/Credits/
+    /// Host shell-owned screen route residual (MainMenu/Options/Credits/
     /// LoadGame/Skirmish WND push path).
     pub(in crate::cnc_game_engine) fn host_route_shell_owned_screen_change(
         &mut self,
         screen: Screen,
     ) -> Result<(), String> {
-        // Wave 602: host shell screen route residual.
+        // Host shell screen route residual.
         match screen {
             Screen::MainMenu => self.enter_shell_menu_from_runtime_host(None)?,
             Screen::Options => self.enter_shell_options_from_runtime_host()?,
@@ -46,7 +46,7 @@ impl CnCGameEngine {
 
     /// Play presentation-frozen script/radar movies (C++ script display residual).
     /// Drains live pending movie queues after apply. Fail-closed: not full BINK parity.
-    /// Wave 567: pairs with `apply_boot_movie` for freeze/boot split.
+    /// Pairs with `apply_boot_movie` for freeze/boot split.
     pub(in crate::cnc_game_engine) fn apply_presentation_movie(
         &mut self,
         pres: &crate::presentation_frame::PresentationFrame,
@@ -100,17 +100,17 @@ impl CnCGameEngine {
         }
     }
 
-    /// Wave 567: boot residual movies when no presentation freeze is installed.
+    /// Boot residual movies when no presentation freeze is installed.
     /// Presentation path uses `apply_presentation_movie` (peek freeze + drain).
     /// Fail-closed: not full BINK parity / playable_claim.
 
-    /// Wave 571: presentation popup/music residual — apply freeze fields then drain live queues.
+    /// Presentation popup/music residual — apply freeze fields then drain live queues.
     /// Callers should follow with `apply_presentation_movie`.
     pub(in crate::cnc_game_engine) fn apply_presentation_popup_music(
         &mut self,
         pres: &crate::presentation_frame::PresentationFrame,
     ) {
-        // Wave 571: C++ InGameUI has one active popup layout. Only its final frozen
+        // C++ InGameUI has one active popup layout. Only its final frozen
         // record may own Main's pause; older historical requests must not
         // repeatedly re-pause an acknowledged dialog.
         if let Some(popup) = pres.pending_popup_messages.last() {
@@ -128,18 +128,18 @@ impl CnCGameEngine {
                 sink.stop();
             }
         }
-        // Wave 900: no live popup/music drain dual-read after presentation apply.
+        // No live popup/music drain dual-read after presentation apply.
     }
 
-    /// Wave 571: boot residual popup/music — live take only (no presentation freeze).
+    /// Boot residual popup/music — live take only (no presentation freeze).
     /// Callers should follow with `apply_boot_movie`.
     pub(in crate::cnc_game_engine) fn apply_boot_popup_music(&mut self) {
-        // Wave 571/899: fail-closed no-op (no popup/music take dual-read).
+        // Fail-closed no-op (no popup/music take dual-read).
         // InGame uses apply_presentation_popup_music when freeze is installed.
     }
 
     pub(in crate::cnc_game_engine) fn apply_boot_movie(&mut self) {
-        // Wave 567/899: fail-closed no-op (no take_pending_* dual-read).
+        // Fail-closed no-op (no take_pending_* dual-read).
         // InGame uses apply_presentation_movie when freeze is installed.
     }
 
@@ -195,13 +195,13 @@ impl CnCGameEngine {
         }
     }
 
-    /// Wave 601: via `host_restart_mission_from_ui`.
+    /// Via `host_restart_mission_from_ui`.
     pub(in crate::cnc_game_engine) fn restart_mission_from_ui(&mut self) -> Result<(), String> {
-        // Wave 601: thin wrapper — restart via host helper.
+        // Thin wrapper — restart via host helper.
         self.host_restart_mission_from_ui()
     }
 
-    /// Wave 605: Menu-state client residual.
+    /// Menu-state client residual.
     ///
     /// Shell map tick + script FPS, menu commands, script camera, camera, slow-tick
     /// diagnostics, shell prewarm logs, MainMenu UI projection, and GameClient menu
@@ -219,11 +219,11 @@ impl CnCGameEngine {
                 return Ok(false);
             }
         }
-        // Wave 605: Menu client residual.
+        // Menu client residual.
         self.cleanup_sound_effects();
         let menu_tick_started = Instant::now();
         let shell_update_started = Instant::now();
-        // Wave 552: menu residual via presentation_affirms_shell_or_boot
+        // Menu residual via presentation_affirms_shell_or_boot
         // (stale InGame freeze does not suppress shell ticks).
         let in_shell = self.presentation_affirms_shell_or_boot();
         if in_shell && !self.game_paused {
@@ -235,7 +235,7 @@ impl CnCGameEngine {
         // C++ shell/menu parity: menu-frame script camera requests must still drive
         // the shell-map viewport even when not in InGame state.
         let process_commands_started = Instant::now();
-        // Wave 582: shell/menu command residual via helper.
+        // shell/menu command residual via helper.
         self.host_process_shell_menu_commands();
         let process_commands_elapsed = process_commands_started.elapsed();
         let script_camera_started = Instant::now();
@@ -252,7 +252,7 @@ impl CnCGameEngine {
                 .map(|last| last.elapsed() >= Duration::from_secs(2))
                 .unwrap_or(true)
         {
-            // Wave 564: fixed-step residual prefers presentation freeze.
+            // Fixed-step residual prefers presentation freeze.
             let (fixed_steps, budget_hit, acc_s) =
                 self.presentation_or_boot_fixed_step_diagnostics();
             warn!(
@@ -299,7 +299,7 @@ impl CnCGameEngine {
 
         #[cfg(feature = "game_client")]
         {
-            // Wave 588: Menu GameClient shell + NewGame drain residual via helper.
+            // Menu GameClient shell + NewGame drain residual via helper.
             if self.host_tick_game_client_menu_shell()? {
                 return Ok(true);
             }
@@ -323,12 +323,12 @@ impl CnCGameEngine {
         Ok(false)
     }
 
-    /// Wave 604: Loading-state client residual.
+    /// Loading-state client residual.
     ///
     /// Runs startup loading progress, then projects Loading UI when still in
     /// Loading after the tick (load may transition away mid-call).
     pub(in crate::cnc_game_engine) fn host_tick_loading_client(&mut self) -> Result<()> {
-        // Wave 604: loading client residual.
+        // Loading client residual.
         // In loading: minimal updates, mainly for loading screen animations
         // C++ GameClient.cpp:560-565 — snow + Anim2D in every client state.
         self.host_update_cpp_snow_and_anim2d();
@@ -376,7 +376,7 @@ impl CnCGameEngine {
             if matches!(request.mode, GameMode::Shell) {
                 // C++ MSG_NEW_GAME GAME_SHELL is the shell map. Do not start a
                 // match and do not return — fall through so the worker can
-                // release Loading → Menu (hq-akj0).
+                // release Loading → Menu.
                 info!("Loading NewGame drain: ignore GAME_SHELL (shell map, not a match)");
                 Self::take_shell_new_game_messages_from_common_stream(
                     self.host_message_stream_mut(),
@@ -397,7 +397,7 @@ impl CnCGameEngine {
 
         // Boot worker (INI + ShellMapMD) must not pin Loading forever, but
         // C++ showShellMap still finishes GAME_SHELL. Do not abandon: keep
-        // the receiver so Menu can apply a late Complete (hq-akj0).
+        // the receiver so Menu can apply a late Complete.
         if self.startup_load_should_release_to_menu() {
             info!(
                 "Startup load still in progress; releasing Loading → Menu, keeping worker for shell map"
@@ -416,13 +416,13 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    /// Wave 603: paused-state client residual (camera/audio/UI; no logic tick).
+    /// Paused-state client residual (camera/audio/UI; no logic tick).
     pub(in crate::cnc_game_engine) fn host_tick_paused_client(
         &mut self,
         visual_dt: f32,
         dt: f32,
     ) {
-        // Wave 603: paused client residual.
+        // Paused client residual.
         // In paused: update UI and camera, but not game logic
         // (matches C++ where TheGameLogic->isGamePaused() prevents update)
         // C++ GameClient.cpp:560-565 — snow + Anim2D still run while paused.
@@ -435,13 +435,13 @@ impl CnCGameEngine {
         }
     }
 
-    /// Wave 603: endgame client residual (Victory/Defeat score screen).
+    /// Endgame client residual (Victory/Defeat score screen).
     pub(in crate::cnc_game_engine) fn host_tick_endgame_client(
         &mut self,
         visual_dt: f32,
         dt: f32,
     ) {
-        // Wave 603: endgame client residual.
+        // Endgame client residual.
         // End-of-match screen: keep UI alive, game logic frozen.
         // C++ shows the score screen then transitions to Menu on user input.
         self.host_update_cpp_snow_and_anim2d();
@@ -452,7 +452,7 @@ impl CnCGameEngine {
         }
     }
 
-    /// Wave 602: InGame logic frame residual (host tick + shadow →
+    /// InGame logic frame residual (host tick + shadow →
     /// presentation finalize → client presentation shell).
     ///
     /// Couples GameWorld shadow when live, advances host logic (with retail FF /
@@ -462,7 +462,7 @@ impl CnCGameEngine {
         &mut self,
         dt: f32,
     ) -> Result<(), String> {
-        // Wave 602: InGame logic+presentation residual.
+        // InGame logic+presentation residual.
         // Retail m_TiVOFastMode residual: extra logic steps while armed.
         // Seeking always runs whole 30 Hz simulation steps. Bound the batch
         // so input, rendering and cancellation are serviced on long jumps.
@@ -505,7 +505,7 @@ impl CnCGameEngine {
         // Script FPS applied from presentation residual after snapshot build (below).
         // Live take remains for boot path when no frame is produced this tick.
 
-        // Wave 916: AuthorityOnly is the only policy — no dual crate tick runs here.
+        // AuthorityOnly is the only policy — no dual crate tick runs here.
         // C++ parity: when script time-freeze is active, gameplay simulation should not
         // advance outside script evaluation.
         // Host side systems (projectiles) run *before* shadow session + PresentationFrame
@@ -514,7 +514,7 @@ impl CnCGameEngine {
         // Projectiles + path following are owned by GameLogic::update_simulation
         // (update_combat drain/step + update_movement). Engine must not run a
         // second mid-frame CombatSystem/PathfindingSystem mover.
-        // Wave 250: prefer presentation freeze residual when a frame is installed.
+        // Prefer presentation freeze residual when a frame is installed.
         let time_frozen = self.presentation_or_boot_time_frozen();
         if !time_frozen {
             // Hit SFX residual: prefer presentation audio events; legacy direct
@@ -534,7 +534,7 @@ impl CnCGameEngine {
             return Ok(());
         }
 
-        // Wave 589: presentation finalize residual via helper (build + audio + FX).
+        // Presentation finalize residual via helper (build + audio + FX).
         let publish_started = timed.then(Instant::now);
         self.host_finalize_presentation_after_logic()?;
         if let Some((timings, started)) =
@@ -546,7 +546,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         {
             let shell_started = timed.then(Instant::now);
-            // Wave 586: GameClient presentation shell residual via helper.
+            // GameClient presentation shell residual via helper.
             self.host_tick_game_client_presentation_shell();
             if let Some((timings, started)) =
                 self.runtime_host_update_timings.as_mut().zip(shell_started)
@@ -557,11 +557,11 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    /// Wave 601: host restart-mission residual.
+    /// Host restart-mission residual.
     ///
     /// Presentation freeze owns map/faction when installed; boot residual uses
     /// host probes. Starts a new match through `start_game_from_ui`.
-    /// Wave 601: host restart-mission residual.
+    /// Host restart-mission residual.
     ///
     /// C++ `restartMissionMenu` (QuitMenu.cpp:211-216) re-posts MSG_NEW_GAME
     /// with gameMode / difficulty / rankPoints. Keep the last Challenge

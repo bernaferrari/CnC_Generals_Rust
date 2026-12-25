@@ -12,9 +12,9 @@
 
 /// Honesty: nav steps + runtime-host cmd residual pack.
 
-/// Wave 217 composite residual honesty pack.
+/// Composite residual honesty pack.
 
-/// Wave 217: sell identity from presentation freeze only (no live get_object).
+/// Sell identity from presentation freeze only (no live get_object).
 pub fn presentation_selected_sellable_structure_ids(
     frame: Option<&crate::presentation_frame::PresentationFrame>,
     selected: &[crate::game_logic::ObjectId],
@@ -23,7 +23,7 @@ pub fn presentation_selected_sellable_structure_ids(
     use crate::game_logic::KindOf;
     use crate::presentation_frame::{PresentationBuildingType, PresentationObjectType};
     let Some(frame) = frame else {
-        // Wave 217: presentation required for sell identity.
+        // Presentation required for sell identity.
         return Vec::new();
     };
     selected
@@ -50,7 +50,7 @@ pub fn presentation_selected_sellable_structure_ids(
 
 /// Source residual: sell/upgrade/formation/construct filters presentation-required.
 
-/// Source residual: env hints presentation-only (Wave 455: no live GameLogic dual-read).
+/// Source residual: env hints presentation-only (no live GameLogic dual-read).
 
 /// Live residual: source honesty pack latches.
 

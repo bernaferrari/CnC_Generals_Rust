@@ -529,7 +529,7 @@ fn should_emit_host_replay_camera(
 
 impl CnCGameEngine {
     fn receiving_replay_camera_for_player(&self, player_index: i32) -> bool {
-        // Recorder lifecycle remains a distinct capability (hq-e2zpa), not
+        // Recorder lifecycle remains a distinct capability, not
         // equivalent to the receiving GameMode enum at start/stop boundaries.
         self.game_logic
             .replay_pending

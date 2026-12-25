@@ -801,17 +801,17 @@ impl CnCGameEngine {
     /// Cycle unfinished friendly construction residual (Ctrl+Alt+Home/End).
 
     /// Resume unfinished construction with selected dozers residual (Alt+E).
-    /// Wave 612: via `host_resume_selected_construction`.
+    /// Via `host_resume_selected_construction`.
     pub(super) fn resume_selected_construction(&mut self) {
-        // Wave 612: thin wrapper — residual via host helper.
+        // Thin wrapper — residual via host helper.
         self.host_resume_selected_construction()
     }
 
     /// Resume unfinished construction with selected dozers residual (Alt+E).
     pub(super) fn host_resume_selected_construction(&mut self) {
-        // Wave 612: host residual helper.
+        // Host residual helper.
         let player_id = self.current_player_id;
-        // Wave 226: selection/team via presentation-first helpers.
+        // selection/team via presentation-first helpers.
         let selected = self.ui_selected_ids(player_id);
         let team = self.local_team_for_ui();
         let unfinished: Vec<_> = selected
@@ -1009,7 +1009,7 @@ impl CnCGameEngine {
         if ids.is_empty() {
             return;
         }
-        // Wave 583: selection residual via host_set_selection.
+        // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, ids);
         self.play_sound_effect(SoundType::Select);
     }
@@ -1026,7 +1026,7 @@ impl CnCGameEngine {
         if ids.is_empty() {
             return;
         }
-        // Wave 583: selection residual via host_set_selection.
+        // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, ids);
     }
 
@@ -1043,7 +1043,7 @@ impl CnCGameEngine {
         if ids.is_empty() {
             return;
         }
-        // Wave 583: selection residual via host_set_selection.
+        // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, ids);
         self.play_sound_effect(SoundType::Select);
     }
@@ -1060,7 +1060,7 @@ impl CnCGameEngine {
         if ids.is_empty() {
             return;
         }
-        // Wave 583: selection residual via host_set_selection.
+        // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, ids);
         self.play_sound_effect(SoundType::Select);
     }
@@ -1108,7 +1108,7 @@ impl CnCGameEngine {
         if ids.is_empty() {
             return;
         }
-        // Wave 583: selection residual via host_set_selection.
+        // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, ids);
         self.play_sound_effect(SoundType::Select);
     }
@@ -1117,7 +1117,7 @@ impl CnCGameEngine {
 
     /// Clear movement path / waypoints on selection residual (Alt+Z).
     pub(super) fn clear_selected_path_waypoints(&mut self) {
-        // Wave 225: selection via presentation-first ui_selected_ids; mutation via GameLogic API.
+        // Selection via presentation-first ui_selected_ids; mutation via GameLogic API.
         let selected = self.ui_selected_ids(self.current_player_id);
         if selected.is_empty() {
             if self.sticky_waypoint_mode {
@@ -1194,7 +1194,7 @@ impl CnCGameEngine {
     }
 
     pub(super) fn adjust_selected_guard_radius(&mut self, delta: f32) {
-        // Wave 225: selection via presentation-first ui_selected_ids; mutation via GameLogic API.
+        // Selection via presentation-first ui_selected_ids; mutation via GameLogic API.
         let selected = self.ui_selected_ids(self.current_player_id);
         if selected.is_empty() {
             return;
@@ -1220,7 +1220,7 @@ impl CnCGameEngine {
         if ids.is_empty() {
             return;
         }
-        // Wave 583: selection residual via host_set_selection.
+        // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, ids);
         self.play_sound_effect(SoundType::Select);
     }
@@ -1233,7 +1233,7 @@ impl CnCGameEngine {
         if !self.selected_objects.is_empty() {
             return;
         }
-        // Wave 726: auto-pick first friendly mobile is opt-in only (default fail-closed).
+        // Auto-pick first friendly mobile is opt-in only (default fail-closed).
         // Retail commands require a real selection. Vertical-slice smoke already
         // issues select_local_unit / box_select before movement commands.
         // Opt in: GENERALS_RUNTIME_HOST_AUTO_SELECT_MOBILE=1.
@@ -1262,14 +1262,14 @@ impl CnCGameEngine {
         }
     }
 
-    /// Wave 611: via `host_stop_all_friendly_units`.
+    /// Via `host_stop_all_friendly_units`.
     pub(super) fn stop_all_friendly_units(&mut self) {
-        // Wave 611: thin wrapper — residual via host helper.
+        // Thin wrapper — residual via host helper.
         self.host_stop_all_friendly_units()
     }
 
     pub(super) fn host_stop_all_friendly_units(&mut self) {
-        // Wave 611: host residual helper.
+        // Host residual helper.
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
@@ -1304,7 +1304,7 @@ impl CnCGameEngine {
         if ids.is_empty() {
             return;
         }
-        // Wave 583: selection residual via host_set_selection.
+        // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, ids);
         self.play_sound_effect(SoundType::Select);
     }
@@ -1321,7 +1321,7 @@ impl CnCGameEngine {
         if ids.is_empty() {
             return;
         }
-        // Wave 583: selection residual via host_set_selection.
+        // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, ids);
         self.play_sound_effect(SoundType::Select);
     }
@@ -1345,7 +1345,7 @@ impl CnCGameEngine {
         if ids.is_empty() {
             return;
         }
-        // Wave 583: selection residual via host_set_selection.
+        // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, ids);
         self.play_sound_effect(SoundType::Select);
     }
@@ -1395,7 +1395,7 @@ impl CnCGameEngine {
         if selection.is_empty() {
             return;
         }
-        // Wave 583: selection residual via host_set_selection.
+        // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, selection);
         self.last_control_group_select = Some((group_num, self.game_logic.get_frame()));
         self.play_sound_effect(SoundType::Select);
@@ -1413,7 +1413,7 @@ impl CnCGameEngine {
         if ids.is_empty() {
             return;
         }
-        // Wave 583: selection residual via host_set_selection.
+        // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, ids);
         self.play_sound_effect(SoundType::Select);
     }
@@ -1430,7 +1430,7 @@ impl CnCGameEngine {
         if ids.is_empty() {
             return;
         }
-        // Wave 583: selection residual via host_set_selection.
+        // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, ids);
         self.play_sound_effect(SoundType::Select);
     }
@@ -1447,7 +1447,7 @@ impl CnCGameEngine {
         if ids.is_empty() {
             return;
         }
-        // Wave 583: selection residual via host_set_selection.
+        // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, ids);
         self.play_sound_effect(SoundType::Select);
     }
@@ -1506,7 +1506,7 @@ impl CnCGameEngine {
         if ids.is_empty() {
             return;
         }
-        // Wave 583: selection residual via host_set_selection.
+        // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, ids);
         self.play_sound_effect(SoundType::Select);
     }
@@ -1523,7 +1523,7 @@ impl CnCGameEngine {
         if ids.is_empty() {
             return;
         }
-        // Wave 583: selection residual via host_set_selection.
+        // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, ids);
         self.play_sound_effect(SoundType::Select);
     }
@@ -1579,7 +1579,7 @@ impl CnCGameEngine {
         if ids.is_empty() {
             return;
         }
-        // Wave 583: selection residual via host_set_selection.
+        // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, ids);
         self.play_sound_effect(SoundType::Select);
     }
@@ -1599,7 +1599,7 @@ impl CnCGameEngine {
         if ids.is_empty() {
             return;
         }
-        // Wave 583: selection residual via host_set_selection.
+        // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, ids);
         self.play_sound_effect(SoundType::Select);
     }
@@ -1618,7 +1618,7 @@ impl CnCGameEngine {
         if selection.is_empty() {
             return;
         }
-        // Wave 583: selection residual via host_set_selection.
+        // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, selection);
         self.play_sound_effect(SoundType::Select);
     }
@@ -1635,16 +1635,16 @@ impl CnCGameEngine {
         if ids.is_empty() {
             return;
         }
-        // Wave 583: selection residual via host_set_selection.
+        // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, ids);
         self.play_sound_effect(SoundType::Select);
     }
 
     pub(super) fn toggle_camera_follow_selection(&mut self) {
-        // Wave 548: presentation freeze owns follow-active residual when installed
+        // Presentation freeze owns follow-active residual when installed
         // (`camera_follow_position`; no live `camera_follow_object_id` dual-read).
         // Command authority still writes `set_camera_follow_object` for host follow state.
-        // Wave 583: follow-active via presentation_or_boot helper.
+        // Follow-active via presentation_or_boot helper.
         let follow_active = self.presentation_or_boot_camera_follow_active();
         if follow_active {
             self.host_set_camera_follow_object(None);

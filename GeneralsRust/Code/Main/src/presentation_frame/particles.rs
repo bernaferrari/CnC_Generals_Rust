@@ -1,7 +1,7 @@
 use super::*;
 
 /// Snapshot-owned combat particle system for presentation/client observe path.
-/// Fail-closed: not full W3D GPU particle parity (hq-gq7n residual).
+/// Fail-closed: not full W3D GPU particle parity.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PresentationParticleSystem {
     pub id: u32,

@@ -1,4 +1,4 @@
-//! P0 hq-x1j4u.9.7: retail Lone Eagle save/load round-trip + post-load orders.
+//! Retail Lone Eagle save/load round-trip + post-load orders.
 //!
 //! Test form of `src/bin/retail_save_load_gate.rs`. Fails when retail data,
 //! Lone Eagle or the `generals` binary is missing unless

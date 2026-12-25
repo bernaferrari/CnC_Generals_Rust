@@ -240,7 +240,7 @@ fn live_executor_named_team_conditions_use_host_snapshot() {
 
 #[test]
 fn unit_health_injects_initial_health_not_current_max() {
-    // hq-um3v2: C++ evaluateUnitHealth divides by BodyModule::getInitialHealth,
+    // C++ evaluateUnitHealth divides by BodyModule::getInitialHealth,
     // not current max. Live inject used to send max, so INI InitialHealth 80 /
     // MaxHealth 100 at authored start fired at ~80% instead of 100%.
     use generals_sim::scripting::program::{Condition, ConditionType, Parameter, ParameterType};

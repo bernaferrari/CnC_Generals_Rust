@@ -3049,7 +3049,7 @@ fn tensile_formation_avalanche_damage_slide_and_rubble() {
     );
 }
 
-/// hq-2qedt.37: CPP TensileFormationUpdate.cpp:~243 life>300 →
+/// CPP TensileFormationUpdate.cpp:~243 life>300 →
 /// `body->setDamageState(BODY_RUBBLE)` (ActiveBody.cpp:216-239 → internalChangeHealth
 /// → effectivelyDead) with NO onDie / destroyObject. Drives the host tensile
 /// update, not a bare internal_change_health call.

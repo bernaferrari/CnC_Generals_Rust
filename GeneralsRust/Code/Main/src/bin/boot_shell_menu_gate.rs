@@ -1,4 +1,4 @@
-//! Gate: production `generals` boots to live MainMenu.wnd (hq-x1j4u.9.1).
+//! Gate: production `generals` boots to live MainMenu.wnd.
 //!
 //! Point GENERALS_ASSETS_DIR or GENERALS_RETAIL_DIR at the retail installation.
 

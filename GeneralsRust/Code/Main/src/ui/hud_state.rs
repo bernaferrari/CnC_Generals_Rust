@@ -400,7 +400,7 @@ pub struct UnitDisplayInfo {
     pub command_set_override: String,
     /// Structure can enqueue production residual.
     pub can_produce: bool,
-    /// Wave 986: production pause residual.
+    /// Production pause residual.
     pub production_paused: bool,
 }
 
@@ -428,9 +428,9 @@ pub struct ControlBarSelectionPanelState {
     pub production_queue: Vec<(String, f32, bool)>,
     /// Max garrison slots residual (0 = not a container).
     pub max_garrison: usize,
-    /// Wave 1031: OCL timer residual seconds for ControlBar OclTimer.
+    /// OCL timer residual seconds for ControlBar OclTimer.
     pub ocl_timer_seconds: u32,
-    /// Wave 1033: sold residual for ControlBar clear.
+    /// Sold residual for ControlBar clear.
     pub sold: bool,
     /// Contained unit count residual.
     pub garrisoned_count: usize,
@@ -453,7 +453,7 @@ pub struct ControlBarSelectionPanelState {
     pub special_power_cooldown: f32,
     /// Head queue entry is PRODUCTION_UPGRADE residual.
     pub production_is_upgrade: bool,
-    /// Wave 986: production pause residual.
+    /// Production pause residual.
     pub production_paused: bool,
 }
 

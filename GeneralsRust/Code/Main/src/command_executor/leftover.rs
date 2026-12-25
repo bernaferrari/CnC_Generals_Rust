@@ -25,7 +25,7 @@ impl<'a> CommandExecutor<'a> {
     ) -> CommandResult {
         let mut any = false;
         for &unit_id in units {
-            // Wave 233: surrender via GameLogic authority API.
+            // Surrender via GameLogic authority API.
             if self
                 .game_logic
                 .unit_command_set_surrendered(unit_id, surrendered)
@@ -59,7 +59,7 @@ impl<'a> CommandExecutor<'a> {
         state: AIState,
         ignore_obstacle: Option<ObjectId>,
     ) -> generals_sim::GameLogicResult<bool> {
-        // Wave 233: path+state last-writes via GameLogic
+        // Path+state last-writes via GameLogic
         // unit_command_path_with_state_ignoring.
         self.game_logic
             .unit_command_path_with_state_ignoring(unit_id, goal, state, ignore_obstacle)
@@ -201,7 +201,7 @@ impl<'a> CommandExecutor<'a> {
                         .game_logic
                         .host_object(building_id)
                         .map(|b| b.get_position());
-                    // Wave 233: deploy-to-garrison via GameLogic authority API.
+                    // Deploy-to-garrison via GameLogic authority API.
                     if self
                         .game_logic
                         .unit_command_order_enter(unit_id, building_id)
@@ -413,7 +413,7 @@ impl<'a> CommandExecutor<'a> {
                 .host_object(sc_id)
                 .map(|o| o.get_position())
                 .unwrap_or(pos);
-            // Wave 233: return-supplies via GameLogic authority API.
+            // Return-supplies via GameLogic authority API.
             let _ = self.game_logic.unit_command_return_supplies_with_bones(unit_id, sc_id, self.ui.pristine_bones);
             if self.path_to_goal_with_state(unit_id, sc_pos, AIState::ReturningResources)? {
                 any = true;
@@ -434,7 +434,7 @@ impl<'a> CommandExecutor<'a> {
     ) -> CommandResult {
         let mut any = false;
         for &unit_id in units {
-            // Wave 233: mine-clearing detail via GameLogic authority API.
+            // Mine-clearing detail via GameLogic authority API.
             if self
                 .game_logic
                 .host_object(unit_id)
@@ -460,7 +460,7 @@ impl<'a> CommandExecutor<'a> {
         name: &str,
         duration_frames: i32,
     ) -> CommandResult {
-        // Wave 233: emoticon via GameLogic unit_command_set_emoticon.
+        // Emoticon via GameLogic unit_command_set_emoticon.
         let mut any = false;
         for &unit_id in units {
             if self
@@ -479,7 +479,7 @@ impl<'a> CommandExecutor<'a> {
 
     /// C++ AIGroup::groupGoProne residual.
     pub(crate) fn execute_go_prone(&mut self, units: &[ObjectId]) -> CommandResult {
-        // Wave 233: go-prone via GameLogic unit_command_go_prone.
+        // Go-prone via GameLogic unit_command_go_prone.
         // Retail infantry prone window residual (~2s).
         const PRONE_SECS: f32 = 2.0;
         let mut any = false;
@@ -521,7 +521,7 @@ impl<'a> CommandExecutor<'a> {
             let pos = unit.get_position();
             // C++ DozerAIUpdate: setWeaponSetFlag(MINE_CLEARING_DETAIL) while clearing.
             let scan = DOZER_MINE_CLEAR_SCAN_RANGE.max(80.0);
-            // Wave 233: mine-clear detail via GameLogic authority API.
+            // Mine-clear detail via GameLogic authority API.
             let _ = self
                 .game_logic
                 .unit_command_set_mine_clearing_detail(unit_id, true);
@@ -567,7 +567,7 @@ impl<'a> CommandExecutor<'a> {
                 .host_object(mine_id)
                 .map(|o| o.get_position())
                 .unwrap_or(pos);
-            // Wave 233: mine order-target via GameLogic authority API.
+            // Mine order-target via GameLogic authority API.
             let _ = self
                 .game_logic
                 .unit_command_set_order_target(unit_id, Some(mine_id));
@@ -867,7 +867,7 @@ impl<'a> CommandExecutor<'a> {
     ) -> CommandResult {
         let mut applied = false;
         for &unit_id in units {
-            // Wave 233: rally point via GameLogic authority API.
+            // Rally point via GameLogic authority API.
             if self.game_logic.unit_command_set_rally_point_with_effects(
                 unit_id,
                 location,
@@ -884,7 +884,7 @@ impl<'a> CommandExecutor<'a> {
     }
 
     pub(crate) fn execute_cheer(&mut self, units: &[ObjectId]) -> CommandResult {
-        // Wave 232: cheer last-writes via GameLogic unit_command_cheer.
+        // Cheer last-writes via GameLogic unit_command_cheer.
         // C++ AIGroup::groupCheer:
         // setSpecialModelConditionState(SPECIAL_CHEERING, LOGICFRAMES_PER_SECOND * 3)
         use crate::game_logic::host_enum_table_residual::model_condition_bit_name_index;

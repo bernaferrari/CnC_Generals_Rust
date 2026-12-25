@@ -4,7 +4,7 @@ use glam::Vec3;
 
 #[test]
 fn core_line_uses_clear_deck_shortcut_after_first_cell() {
-    // hq-9tdj6w: PathfindingSystem::new installs then clears WorldServices; bind one
+    // PathfindingSystem::new installs then clears WorldServices; bind one
     // for the clear-deck line callback residual.
     let services = std::sync::Arc::new(gamelogic::system::engine_stores::WorldServices::new_for_world());
     gamelogic::system::engine_stores::with_world_services(&services, || {

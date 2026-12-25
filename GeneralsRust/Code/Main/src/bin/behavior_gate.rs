@@ -212,7 +212,7 @@ fn main() -> generals_sim::GameLogicResult<()> {
                         exec.status, exec.executable_host_ok, exec.reached_ingame, exec.detail
                     ));
                 }
-                // Wave 836: when the host fully succeeds, require the strengthened
+                // When the host fully succeeds, require the strengthened
                 // vertical slice (WND latch peels + construct/train + presentation).
                 if exec.executable_host_ok && exec.reached_ingame && !exec.host_vertical_slice_ok {
                     failed.push(format!(

@@ -2251,7 +2251,7 @@ mod selection_shader_tests {
         );
     }
 
-    /// hq-6gq7: world-space unit circles are the allowed wgpu representation
+    /// World-space unit circles are the allowed wgpu representation
     /// change. C++ `W3DInGameUI::drawSelectionRegion` color `0x9933FF33` and
     /// 2px width stay on the 2D drag marquee; do not rewrite the overlay.
     #[test]

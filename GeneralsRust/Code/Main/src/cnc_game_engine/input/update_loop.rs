@@ -138,9 +138,9 @@ impl CnCGameEngine {
 
     /// Execute state transition with proper setup/cleanup
     /// Matches C++ GameEngine reset() and initialization patterns
-    /// Wave 612: via `host_transition_to_state`.
+    /// Via `host_transition_to_state`.
     pub(super) fn transition_to_state(&mut self, new_state: GameState) -> Result<(), String> {
-        // Wave 612: thin wrapper — residual via host helper.
+        // Thin wrapper — residual via host helper.
         self.host_transition_to_state(new_state)?;
         Ok(())
     }
@@ -172,7 +172,7 @@ impl CnCGameEngine {
         if new_state == GameState::Exiting {
             self.abandon_startup_load_worker();
         }
-        // Wave 612: host residual helper.
+        // Host residual helper.
         let old_state = self.current_state;
 
         info!("State transition: {:?} -> {:?}", old_state, new_state);
@@ -183,7 +183,7 @@ impl CnCGameEngine {
                 debug!("Exiting Menu state");
                 // C++ GameLogic::startNewGame GAME_SHELL (GameLogic.cpp:2195-2203)
                 // never hideShell / MainMenuShutdown. Menu→Menu after shell-map
-                // apply must keep MainMenu.wnd (hq-3vo4).
+                // apply must keep MainMenu.wnd.
                 if new_state != GameState::Menu {
                     #[cfg(feature = "game_client")]
                     {
@@ -602,7 +602,7 @@ impl CnCGameEngine {
                         game_client::gui::reveal_main_menu_first_input_like_cpp(effects)
                     });
                 }
-                // Wave 605: Menu client residual via host helper.
+                // Menu client residual via host helper.
                 match self.host_tick_menu_client(visual_dt, dt) {
                     Ok(true) => return Ok(None),
                     Ok(false) => {}
@@ -624,7 +624,7 @@ impl CnCGameEngine {
                         Err(error) => self.leave_lan_game(error),
                     }.map(|()| None);
                 }
-                // Wave 604: loading client residual via host helper.
+                // Loading client residual via host helper.
                 if let Err(err) = self.host_tick_loading_client() {
                     error!("Startup loading failed: {}", err);
                     return Err(err.to_string());
@@ -632,7 +632,7 @@ impl CnCGameEngine {
                 return Ok(None);
             }
             GameState::Paused => {
-                // Wave 603: paused client residual via host helper.
+                // Paused client residual via host helper.
                 self.host_tick_paused_client(visual_dt, dt);
                 return Ok(None);
             }
@@ -644,7 +644,7 @@ impl CnCGameEngine {
                 return Ok(None);
             }
             GameState::Victory | GameState::Defeat => {
-                // Wave 603: endgame client residual via host helper.
+                // Endgame client residual via host helper.
                 self.host_tick_endgame_client(visual_dt, dt);
                 return Ok(None);
             }
@@ -814,7 +814,7 @@ impl CnCGameEngine {
                     self.game_logic.is_paused(),
                     network_frame_data_ready,
                     dt,
-                    // Wave 560 fail-closed: boot residual frame, no live dual-read.
+                    // Fail-closed: boot residual frame, no live dual-read.
                     self.presentation_or_boot_logic_frame(),
                     self.last_presentation_frame
                         .as_ref()
@@ -826,7 +826,7 @@ impl CnCGameEngine {
             if !self.planning_frozen() && Self::should_update_game_logic_frame(self.game_paused, network_frame_data_ready) {
                 self.issue_ready_orders();
                 self.issue_repeat_training();
-                // Wave 602: host InGame logic+shadow+presentation residual via helper.
+                // Host InGame logic+shadow+presentation residual via helper.
                 if let Err(error) = self.host_run_ingame_logic_presentation_frame(dt) {
                     error!("Native simulation/presentation could not be published: {error}");
                     return Err(error);
@@ -845,11 +845,11 @@ impl CnCGameEngine {
             return Ok(());
         }
         let hud_started = self.runtime_host_update_timings.is_some().then(Instant::now);
-        // Wave 598: InGame HUD presentation residual via host helper.
+        // InGame HUD presentation residual via host helper.
         self.host_apply_ingame_hud_from_presentation(dt);
-        // Wave 600: post-HUD camera/audio/UI/popup-music residual via host helper.
+        // Post-HUD camera/audio/UI/popup-music residual via host helper.
         self.host_tick_post_presentation_client(visual_dt, dt);
-        // Wave 599: defeat/alliance/victory broadcast residual via host helper.
+        // defeat/alliance/victory broadcast residual via host helper.
         self.host_broadcast_match_outcome();
         self.tick_autosave();
         if let Some((timings, started)) = self.runtime_host_update_timings.as_mut().zip(hud_started) {

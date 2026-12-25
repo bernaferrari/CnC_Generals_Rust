@@ -911,7 +911,7 @@ impl RenderItem {
     }
 
     /// Update world matrix - equivalent to C++ RenderItem::SetWorldMatrix()
-    /// Wave 499: C++ TINT_STATUS_POISONED residual — greenish diffuse bias.
+    /// C++ TINT_STATUS_POISONED residual — greenish diffuse bias.
     pub fn apply_poison_tint(&mut self) {
         self.poison_tinted = true;
         const POISON: [f32; 3] = [0.15, 0.85, 0.20];
@@ -926,7 +926,7 @@ impl RenderItem {
         e.z = (e.z + POISON[2] * 0.10).min(2.0);
     }
 
-    /// Wave 13: C++ DISABLED / SUBDUAL / FRENZY signed additive envelope sample.
+    /// C++ DISABLED / SUBDUAL / FRENZY signed additive envelope sample.
     pub fn apply_status_tint(&mut self, rgb: [f32; 3]) {
         self.status_tint = rgb;
         if rgb.iter().all(|c| c.abs() < 1e-5) {

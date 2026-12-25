@@ -5,7 +5,7 @@ impl DrawConditionFacts {
             attacking_model_bit, deployed_model_bit, moving_model_bit, radar_extending_model_bit,
             radar_upgraded_model_bit,
         };
-        // Wave 526: MOVING/ATTACKING via name-table helpers (parity with MC_BIT_*).
+        // MOVING/ATTACKING via name-table helpers (parity with MC_BIT_*).
         let move_b = moving_model_bit();
         let atk_b = attacking_model_bit();
         bits &= !(1u128 << move_b);
@@ -16,7 +16,7 @@ impl DrawConditionFacts {
         if self.attacking {
             bits |= 1u128 << atk_b;
         }
-        // Wave 517: slot-aware FIRING / BETWEEN / PREATTACK / RELOADING + PANICKING.
+        // Slot-aware FIRING / BETWEEN / PREATTACK / RELOADING + PANICKING.
         // Combat popping fix: the twelve weapon condition bits are derived by
         // the host every logic frame (`sync_weapon_model_conditions_from_status`,
         // mirroring C++ Object::adjustModelConditionForWeaponStatus,
@@ -33,8 +33,8 @@ impl DrawConditionFacts {
             }
             let _ = self.moving_backwards; // freeze residual; no dedicated ZH model bit
         }
-        // Wave 524: clear door 1..4 banks then set active phase bit on each door bank
-        // hq-tjodx: only the reserved hangar is driven by production_door_phase;
+        // Clear door 1..4 banks then set active phase bit on each door bank
+        // Only the reserved hangar is driven by production_door_phase;
         // other hangars keep pose-authored DOOR_N bits (ProductionUpdate m_doors[]).
         {
             use crate::game_logic::host_enum_table_residual::{
@@ -88,7 +88,7 @@ impl DrawConditionFacts {
             }
             let _ = banks;
         }
-        // Wave 501: deployed / radar dish residual bits for mesh subobject selection.
+        // Deployed / radar dish residual bits for mesh subobject selection.
         let dep_b = deployed_model_bit();
         if self.is_deployed {
             bits |= 1u128 << dep_b;
@@ -111,7 +111,7 @@ impl DrawConditionFacts {
         }
         // DozerAIUpdate and BuildAssistant own the construction phase bits.
         // They can change before the percent moves, and also during selling.
-        // Wave 504/507: garrisoned residual for structures.
+        // Garrisoned residual for structures.
         // C++ DockUpdate.cpp:306-337 owns DOCKING / DOCKING_BEGINNING /
         // DOCKING_ACTIVE / DOCKING_ENDING on the host model_condition_bits;
         // do not overwrite them from coarse AIState.
@@ -147,7 +147,7 @@ impl DrawConditionFacts {
             self.is_unit,
         );
 
-        // Wave 505: parachuting / jet exhaust / using-weapon pose residual bits.
+        // Parachuting / jet exhaust / using-weapon pose residual bits.
         {
             use crate::game_logic::host_enum_table_residual::{
                 jetexhaust_model_bit, parachuting_model_bit,

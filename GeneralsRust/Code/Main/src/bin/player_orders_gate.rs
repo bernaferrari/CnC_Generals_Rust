@@ -1,4 +1,4 @@
-//! Gate: retail skirmish select → move → attack (hq-x1j4u.9.3).
+//! Gate: retail skirmish select → move → attack.
 use generals_main::executable_smoke::{
     SmokeOptions, format_executable_smoke_report, run_issue_player_orders,
 };

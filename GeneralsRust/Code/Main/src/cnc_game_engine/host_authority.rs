@@ -342,14 +342,14 @@ impl CnCGameEngine {
         self.commit_native_world_epoch(self.next_native_world_epoch());
     }
 
-    /// Wave 935/936: intentional immutable GameLogic borrow boundary.
-    /// Wave 936: sole-authority surface honesty lock (apply_* + split-borrow adapters only).
+    /// Intentional immutable GameLogic borrow boundary.
+    /// Sole-authority surface honesty lock (apply_* + split-borrow adapters only).
     #[inline]
     pub(super) fn host_game_logic(&self) -> &crate::game_logic::GameLogic {
         &self.game_logic
     }
 
-    /// Wave 935: intentional mutable GameLogic borrow boundary.
+    /// Intentional mutable GameLogic borrow boundary.
     #[inline]
     pub(super) fn host_game_logic_mut(&mut self) -> &mut crate::game_logic::GameLogic {
         &mut self.game_logic

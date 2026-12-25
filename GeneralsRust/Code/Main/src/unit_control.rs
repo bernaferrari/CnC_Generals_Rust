@@ -9,7 +9,7 @@
 //! - Unit highlighting and mouseover effects
 //! - Integration with the existing input system and game logic
 
-//! Wave 958: host_object dual-read seal (tests + residual).
+//! host_object dual-read seal (tests + residual).
 use crate::command_system::{CommandType, GameCommand, ModifierKeys};
 use crate::game_logic::{GameLogic, KindOf, ObjectId, Team};
 use crate::input_system::RtsInputSystem;
@@ -317,7 +317,7 @@ impl UnitControlSystem {
         if o.drawable_hidden {
             return false;
         }
-        // Wave 1092: presentation selectable residual fail-closed on sold /
+        // Presentation selectable residual fail-closed on sold /
         // unselectable/masked (catalog + pick peels match C++ status).
         // C++ CanSelectDrawable (SelectionXlat.cpp:113-116) keeps
         // KINDOF_ALWAYS_SELECTABLE even when effectively dead. Object.cpp:3011
@@ -386,7 +386,7 @@ impl UnitControlSystem {
                 if o.drawable_hidden || Self::presentation_pick_skips_dead(o) {
                     return None;
                 }
-                // Wave 1094: non-local FOW residual fail-closed (Clear only),
+                // Non-local FOW residual fail-closed (Clear only),
                 // matching dual collect_selectable shroud_status>=2 peel.
                 // C++ CanSelectDrawable / SelectionInfo: also drop undetected
                 // stealth neutrals+enemies. is_local units stay pickable;
@@ -464,7 +464,7 @@ impl UnitControlSystem {
             if !Self::presentation_is_selectable(o) {
                 continue;
             }
-            // Wave 1094: non-local FOW residual fail-closed (Clear only).
+            // Non-local FOW residual fail-closed (Clear only).
             // C++ CanSelectDrawable / SelectionInfo: also drop undetected
             // stealth neutrals+enemies. is_local units stay pickable;
             // visibility_alpha < 0.95 and stealthed-undetected non-local
@@ -550,7 +550,7 @@ impl UnitControlSystem {
                     .map(|o| frame.is_owned_by_local(o))
                     .unwrap_or(false)
             } else {
-                // Wave 951: fail-closed without presentation freeze.
+                // Fail-closed without presentation freeze.
                 false
             };
 
@@ -609,7 +609,7 @@ impl UnitControlSystem {
                     .map(|o| frame.is_enemy_of_local(o) && Self::presentation_is_attackable(o))
                     .unwrap_or(false)
             } else {
-                // Wave 951: fail-closed without presentation freeze.
+                // Fail-closed without presentation freeze.
                 false
             };
             if attackable_enemy && logic.host_object(result.object_id).is_some() {
@@ -662,7 +662,7 @@ impl UnitControlSystem {
 
             let mut selected_in_box = Vec::new();
 
-            // Wave 949: box selection is presentation-only (no live GameLogic dual-read).
+            // Box selection is presentation-only (no live GameLogic dual-read).
             // C++ SelectionXlat.cpp:628-693 — lone building / enemy / FireBase container.
             if let Some(frame) = self.presentation_frame.as_ref() {
                 selected_in_box =
@@ -711,7 +711,7 @@ impl UnitControlSystem {
 
     /// Select a single object
     fn select_single_object(&mut self, object_id: ObjectId, game_logic: &mut GameLogic) {
-        // Wave 1095: when a presentation freeze is installed, refuse unusable ids
+        // When a presentation freeze is installed, refuse unusable ids
         // (pick already peels FOW/status; belt-and-suspenders for hotkey/stale paths).
         if let Some(frame) = self.presentation_frame.as_ref() {
             let ok = frame.objects.iter().any(|o| {
@@ -735,7 +735,7 @@ impl UnitControlSystem {
         if self.selected_objects.contains(&object_id) {
             return;
         }
-        // Wave 1095: presentation freeze fail-closed on unusable add-to-selection.
+        // Presentation freeze fail-closed on unusable add-to-selection.
         if let Some(frame) = self.presentation_frame.as_ref() {
             let ok = frame.objects.iter().any(|o| {
                 o.id == object_id
@@ -779,7 +779,7 @@ impl UnitControlSystem {
 
     /// Select all units of the same type as the clicked unit
     fn select_similar_units(&mut self, object_id: ObjectId, _game_logic: &GameLogic) {
-        // Wave 949: presentation-only select-similar (no live GameLogic dual-read).
+        // Presentation-only select-similar (no live GameLogic dual-read).
         let Some(frame) = self.presentation_frame.as_ref() else {
             return;
         };
@@ -823,7 +823,7 @@ impl UnitControlSystem {
             // Prefer presentation pose when dual-tick snapshot is installed.
             if let Some(frame) = self.presentation_frame.as_ref() {
                 if let Some(o) = frame.objects.iter().find(|o| o.id == object_id) {
-                    // Wave 1095: assign residual fail-closed on full selectable
+                    // Assign residual fail-closed on full selectable
                     // legality (sold/unselectable/masked/disabled), not only destroyed.
                     // C++ CREATE_TEAM also requires isLocallyControlled().
                     if !Self::presentation_is_selectable(o) || !frame.is_owned_by_local(o) {
@@ -833,7 +833,7 @@ impl UnitControlSystem {
                     continue;
                 }
             }
-            // Wave 951: control-group assign is presentation-only (fail-closed live).
+            // Control-group assign is presentation-only (fail-closed live).
         }
         let assigned: Vec<ObjectId> = control_group.objects.clone();
         for (&other_num, other) in self.control_groups.iter_mut() {
@@ -868,7 +868,7 @@ impl UnitControlSystem {
             {
                 frame.filter_live_squad_ids(&control_group.objects, true)
             } else {
-                // Wave 951: fail-closed without presentation freeze.
+                // Fail-closed without presentation freeze.
                 Vec::new()
             };
 
@@ -884,7 +884,7 @@ impl UnitControlSystem {
                         continue;
                     }
                 }
-                // Wave 951: positions from presentation only (fail-closed live).
+                // Positions from presentation only (fail-closed live).
             }
             control_group.recalculate_center();
 
@@ -916,7 +916,7 @@ impl UnitControlSystem {
 
     /// Select all player units (Ctrl+A)
     pub fn select_all_units(&mut self, game_logic: &mut GameLogic) {
-        // Wave 949: presentation-only select-all (no live GameLogic dual-read).
+        // Presentation-only select-all (no live GameLogic dual-read).
         self.selected_objects.clear();
         if let Some(frame) = self.presentation_frame.as_ref() {
             for o in &frame.objects {

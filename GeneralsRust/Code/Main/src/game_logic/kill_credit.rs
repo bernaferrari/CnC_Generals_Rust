@@ -60,7 +60,7 @@ impl GameLogic {
                 if let Some(player) = self.players.get_mut(&owner) {
                     player.statistics.record_lost(&template, &score_kind, false);
                 }
-                // hq-irfja2: receiving Player.statistics is canonical; do not
+                // Receiving Player.statistics is canonical; do not
                 // publish into leftover Core PlayerList ScoreKeeper.
             }
         }
@@ -79,7 +79,7 @@ impl GameLogic {
                         .record_destroyed(&template, &score_kind, victim_owner, false);
                 }
             }
-            // hq-irfja2: destroyed history already on receiving statistics above.
+            // Destroyed history already on receiving statistics above.
         }
         if under_construction {
             return;

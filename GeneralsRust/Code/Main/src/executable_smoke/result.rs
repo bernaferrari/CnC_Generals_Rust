@@ -258,7 +258,7 @@ impl ExecutableSmokeResult {
         missing.join(",")
     }
 
-    /// Wave 176: latch `host_vertical_slice_ok` from presentation boundary + WND/cmd residuals.
+    /// Latch `host_vertical_slice_ok` from presentation boundary + WND/cmd residuals.
     ///
     /// InGame requires a presentation-owned frame with zero live GameLogic dual-reads.
     /// Soft when the display never reached InGame (assets/GPU unavailable).

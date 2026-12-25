@@ -445,7 +445,7 @@ fn smoke_wall_budget_exceeded(
         } else if result.reached_ingame {
             let stalled = ingame_frame_stalled(st, Duration::from_secs(30));
             result.shell_wnd_ok = st.saw_shell_wnd_ok;
-            // Wave 833: honest host control residual.
+            // Honest host control residual.
             result.gameplay_cmd_ok = (st.saw_select_ok && st.saw_move_ok && st.saw_attack_ok)
                 || (st.saw_select_ok && st.saw_move_ok && st.saw_construct_ok && st.saw_train_ok)
                 || (st.saw_construct_ok && st.saw_train_ok && st.saw_attack_ok)
@@ -720,7 +720,7 @@ fn latch_status(
     if snap.match_damage_applied > 0.0 || snap.match_kills > 0 {
         st.saw_combat_damage = true;
     }
-    // Wave 864: keep latched if counters ever rose (status may reset on path change).
+    // Keep latched if counters ever rose (status may reset on path change).
     // (saw_combat_damage is sticky once true)
     if snap.last_gameplay_cmd.starts_with("construct_ok") {
         st.saw_construct_ok = true;

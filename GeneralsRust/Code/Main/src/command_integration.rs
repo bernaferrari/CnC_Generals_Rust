@@ -40,7 +40,7 @@ pub struct InputCommandProcessor {
     /// Current player ID
     current_player_id: u32,
 
-    /// Wave 531: optional presentation freeze for mouse classification / pick / box-select.
+    /// Optional presentation freeze for mouse classification / pick / box-select.
     /// When installed, process_mouse_input is presentation-only (no GameLogic dual-read).
     presentation_frame: Option<PresentationFrame>,
 }
@@ -72,13 +72,13 @@ impl InputCommandProcessor {
         }
     }
 
-    /// Wave 531: presentation freeze currently installed (if any).
+    /// Presentation freeze currently installed (if any).
     pub fn presentation_frame(&self) -> Option<&PresentationFrame> {
         self.presentation_frame.as_ref()
     }
 
     fn select_matching_selected_unit(&mut self, game_logic: &GameLogic) -> bool {
-        // Wave 245: selection seed via player_selected_objects probe.
+        // Selection seed via player_selected_objects probe.
         if !game_logic.player_exists(self.current_player_id) {
             return false;
         }
@@ -90,7 +90,7 @@ impl InputCommandProcessor {
             None => return false,
         };
 
-        // Wave 245: similar selection via unit probes (no get_object dual-read).
+        // Similar selection via unit probes (no get_object dual-read).
         let Some(team) = game_logic.unit_team(target_id) else {
             return false;
         };
@@ -104,7 +104,7 @@ impl InputCommandProcessor {
     }
 
     fn select_hero_unit(&mut self, game_logic: &GameLogic) -> bool {
-        // Wave 245: hero selection via unit_is_hero probe.
+        // Hero selection via unit_is_hero probe.
         self.select_units_matching(game_logic, self.selection_modifier_state(), |id| {
             game_logic.unit_is_hero(id)
         })
@@ -247,7 +247,7 @@ impl InputCommandProcessor {
             _ => return None,
         };
 
-        // Wave 531: prefer presentation freeze for pick / selection / classification.
+        // Prefer presentation freeze for pick / selection / classification.
         let selected_units = self.get_selected_units(game_logic);
         let target_object = self.find_object_at_position(game_logic);
         let (target_presentation, selected_presentation, box_units, similar_units, world_bounds) =
@@ -328,7 +328,7 @@ impl InputCommandProcessor {
             },
         };
 
-        // Wave 531: presentation-only mouse path when frame installed (mirrors engine Wave 236).
+        // Presentation-only mouse path when frame installed (mirrors engine Wave 236).
         let gl_for_classify = if self.presentation_frame.is_some() {
             None
         } else {
@@ -567,7 +567,7 @@ impl InputCommandProcessor {
     where
         F: FnMut(crate::game_logic::ObjectId) -> bool,
     {
-        // Wave 245: ObjectId predicates (no &Object dual-read).
+        // ObjectId predicates (no &Object dual-read).
         self.command_system.select_units_by_predicate(
             self.current_player_id,
             modifiers,
@@ -580,7 +580,7 @@ impl InputCommandProcessor {
     fn find_object_at_position(&self, game_logic: &GameLogic) -> Option<ObjectId> {
         const BASE_SELECTION_RADIUS: f32 = 50.0;
 
-        // Wave 531: presentation-only pick when freeze installed.
+        // Presentation-only pick when freeze installed.
         if let Some(frame) = self.presentation_frame.as_ref() {
             let player_team = Some(frame.local_team());
             let has_selected_units = !self.get_selected_units(game_logic).is_empty();
@@ -593,7 +593,7 @@ impl InputCommandProcessor {
             );
         }
 
-        // Wave 246: world pick via GameLogic probe (no caller-side objects dual-walk).
+        // World pick via GameLogic probe (no caller-side objects dual-walk).
         let player_team = game_logic.player_team(self.current_player_id);
         let has_selected_units = !game_logic
             .player_selected_objects(self.current_player_id)
@@ -608,13 +608,13 @@ impl InputCommandProcessor {
 
     /// Get currently selected units for the current player
     fn get_selected_units(&self, game_logic: &GameLogic) -> Vec<ObjectId> {
-        // Wave 245: selection via player_selected_objects probe.
-        // Wave 531: when presentation freeze is installed and host selection is empty,
+        // Selection via player_selected_objects probe.
+        // When presentation freeze is installed and host selection is empty,
         // fall through to host probe only (selection still lives on GameLogic).
         game_logic.player_selected_objects(self.current_player_id)
     }
 
-    /// Wave 531: build target classification freeze from presentation.
+    /// Build target classification freeze from presentation.
     fn presentation_target_hint(
         &self,
         frame: &PresentationFrame,
@@ -730,7 +730,7 @@ impl InputCommandProcessor {
         })
     }
 
-    /// Wave 531: build selected-unit capability freeze from presentation.
+    /// Build selected-unit capability freeze from presentation.
     fn presentation_selected_unit_hints(
         &self,
         frame: &PresentationFrame,

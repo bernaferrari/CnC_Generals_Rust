@@ -103,7 +103,7 @@ fn lazr_patriot_assist_equivalent_family() {
         assert!((clip.damage() - LAZR_PATRIOT_ASSIST_DAMAGE).abs() < 0.01);
     } else {
         // Clip may have completed first shot same frame; still require assist path.
-        // hq-2qedt.32.5: fires count at fire commit; accepted assistant
+        // Fires count at fire commit; accepted assistant
         // holds the AssistedTargetingUpdate TEMP lock this frame.
         assert_eq!(
             game_logic.host_object(lazr_b).map(|o| o.weapon_lock_type),
@@ -1433,7 +1433,7 @@ fn microwave_emitter_damages_nearby_enemy_infantry() {
     assert!(logic.microwave_registry().emitter_ticks >= 1);
     assert!(logic.microwave_registry().emitter_damage_applications >= 1);
 }
-/// hq-2qedt.286: Quad Cannon barrel tiers apply to the authored QuadCannonGun
+/// Quad Cannon barrel tiers apply to the authored QuadCannonGun
 /// WeaponSet, not to templates whose name merely says QuadCannon.
 #[test]
 fn quad_cannon_barrel_tier_follows_authored_weapon_not_template_name() {
@@ -1508,7 +1508,7 @@ fn quad_salvage_uses_the_receiving_worlds_weapon_definitions() {
     }
 }
 
-/// hq-2qedt.288: Chain Guns act on the authored MiniGunner WeaponSet, not the
+/// Chain Guns act on the authored MiniGunner WeaponSet, not the
 /// template name (WeaponBonus upgrade applies to the object's weapons).
 #[test]
 fn minigunner_chain_guns_follow_authored_weapon_not_template_name() {

@@ -161,9 +161,9 @@ impl CnCGameEngine {
     /// (no live GameLogic dual-read residual). InGame always seeds
     /// `last_presentation_frame` before input.
 
-    /// Wave 228: build presentation target hint for RMB classification.
+    /// Build presentation target hint for RMB classification.
 
-    /// Wave 229: presentation-frozen selected-unit capabilities for RMB classification.
+    /// Presentation-frozen selected-unit capabilities for RMB classification.
     pub(in crate::cnc_game_engine) fn presentation_selected_unit_hints(
         &self,
         ids: &[crate::game_logic::ObjectId],
@@ -176,7 +176,7 @@ impl CnCGameEngine {
             let Some(o) = frame.objects.iter().find(|x| x.id == id) else {
                 continue;
             };
-            // Wave 1097: selected-hint residual fail-closed on unusable sources.
+            // Selected-hint residual fail-closed on unusable sources.
             if o.destroyed
                 || o.health_current <= 0.0
                 || o.sold
@@ -270,7 +270,7 @@ impl CnCGameEngine {
         id: crate::game_logic::ObjectId,
     ) -> Option<crate::command_system::PresentationTargetHint> {
         let frame = self.last_presentation_frame.as_ref()?;
-        // Wave 1097: target-hint residual fail-closed on sold/masked and non-local
+        // Target-hint residual fail-closed on sold/masked and non-local
         // FOW unless Clear (matches pick peels 1093–1096).
         let o = frame.objects.iter().find(|x| {
             x.id == id && !x.destroyed && !x.sold && !x.masked && !frame.box_pick_hides_non_local(x)
@@ -339,7 +339,7 @@ impl CnCGameEngine {
             });
         Some(crate::command_system::PresentationTargetHint {
             id,
-            // Wave 1098: is_alive residual excludes sold/masked.
+            // is_alive residual excludes sold/masked.
             is_alive: !o.destroyed && o.health_current > 0.0 && !o.sold && !o.masked,
             is_structure,
             is_resource,

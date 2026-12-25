@@ -55,8 +55,8 @@
 //! - Full retail Upgrade.ini BuildTime / ProductionUpdate research timers
 //! - Full C++ per-module WeaponSet / SpecialPowerModule / Upgrade Xfer tables
 
-// Wave 956: host_object/host_objects authority dual-read seal.
-//! Wave 957: host_object/host_objects authority dual-read seal.
+// host_object/host_objects authority dual-read seal.
+//! host_object/host_objects authority dual-read seal.
 
 mod a10_flight_persist;
 mod ai;

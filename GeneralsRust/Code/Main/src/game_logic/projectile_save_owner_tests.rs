@@ -1,5 +1,5 @@
 //! Actual receiving launch -> flight -> encoded save -> Body continuation.
-//! This does not certify equal-priority C++ scheduling (hq-om90a).
+//! This does not certify equal-priority C++ scheduling.
 use super::tests::world;
 use crate::game_logic::GameLogic;
 use crate::game_logic::host_health_log::HostHealthEvent;

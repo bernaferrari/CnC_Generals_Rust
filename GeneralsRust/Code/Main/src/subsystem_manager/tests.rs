@@ -664,7 +664,7 @@ fn test_initialize_shell_ui_schemes_is_idempotent() {
     initialize_shell_ui_schemes();
 
     assert!(get_control_bar_scheme_manager().is_some());
-    // Wave 2: the parallel Common ShellMenuScheme store was deleted;
+    // The parallel Common ShellMenuScheme store was deleted;
     // GameClient's own ShellMenuSchemeManager (gui/shell/base/scheme.rs)
     // is the live retail INI discovery path.
 }
@@ -692,7 +692,7 @@ fn drain_stop_clears_tracked_loop() {
     );
 }
 
-/// hq-8ppa0c: MilesAudioManager removePlayingAudio(name) by-name stop may
+/// MilesAudioManager removePlayingAudio(name) by-name stop may
 /// only touch this session's receipts, never a same-name peer on the shared device.
 #[test]
 fn untracked_stop_by_name_leaves_same_name_peer_playing() {

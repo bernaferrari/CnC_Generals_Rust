@@ -723,7 +723,7 @@ impl CnCGameEngine {
         let mut wnd_ok = false;
         #[cfg(feature = "game_client")]
         {
-            // Wave 2 rewiring: drive the LIVE INI ControlBarSchemeManager
+            // rewiring: drive the LIVE INI ControlBarSchemeManager
             // (Common ini_control_bar_scheme.rs). The fabricated GameClient
             // DefaultControlBarSchemeManager was deleted; these peels now
             // exercise the same manager the in-game control bar reads.

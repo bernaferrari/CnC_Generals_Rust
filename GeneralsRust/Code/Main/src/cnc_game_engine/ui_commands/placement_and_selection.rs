@@ -307,7 +307,7 @@ impl CnCGameEngine {
         player_id: u32,
         location: glam::Vec3,
     ) -> Option<crate::game_logic::ObjectId> {
-        // Wave 219: team prefers presentation freeze, then host player boot residual.
+        // Team prefers presentation freeze, then host player boot residual.
         let team = self
             .last_presentation_frame
             .as_ref()

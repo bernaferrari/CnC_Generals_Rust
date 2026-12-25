@@ -2876,7 +2876,7 @@ fn ambush_dies_on_bad_land_drowns() {
         .unwrap();
     if let Some(o) = logic.objects.get_mut(&rebel) {
         o.cell_is_underwater = true;
-        // Wave 752: under damage authority, do not zero host HP mid-frame
+        // Under damage authority, do not zero host HP mid-frame
         // (dual with GW HP writeback). Project lethal via damage log + flags.
         {
             o.health.current = 0.0;

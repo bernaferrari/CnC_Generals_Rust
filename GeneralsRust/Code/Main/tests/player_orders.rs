@@ -1,4 +1,4 @@
-//! P0 hq-x1j4u.9.3: select/move/attack on a loaded retail skirmish map.
+//! select/move/attack on a loaded retail skirmish map.
 //!
 //! Fails when retail data, Lone Eagle or the `generals` binary is missing unless
 //! `GENERALS_GATES_ALLOW_SKIP=1` (see `common/retail_gate.rs`).

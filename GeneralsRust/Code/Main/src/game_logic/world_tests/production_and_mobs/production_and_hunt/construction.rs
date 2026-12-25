@@ -267,7 +267,7 @@ fn exact_player_template_production_maps_keep_cpp_name_semantics() {
 
 #[test]
 fn dozer_construction_rate_applies_handicap_buildtime() {
-    // hq-mzfv5: C++ calcTimeToBuild multiplies Handicap::BUILDTIME before power.
+    // C++ calcTimeToBuild multiplies Handicap::BUILDTIME before power.
     use super::super::super::helpers::{
         advance_logic_frames, ensure_admitted_dozer_content,
     };

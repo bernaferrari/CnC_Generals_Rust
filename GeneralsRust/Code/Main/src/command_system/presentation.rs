@@ -51,15 +51,15 @@ pub struct PresentationTargetHint {
     /// into input and is revalidated by authority.
     #[serde(default)]
     pub rider_change_allowed_templates: Vec<String>,
-    /// Wave 235: damaged structure/unit residual for repair/service classification.
+    /// Damaged structure/unit residual for repair/service classification.
     pub is_damaged: bool,
-    /// Wave 235: ally of local player (same team).
+    /// Ally of local player (same team).
     pub is_friendly_of_local: bool,
-    /// Wave 235: structure provides vehicle/aircraft repair pad residual.
+    /// Structure provides vehicle/aircraft repair pad residual.
     pub provides_vehicle_repair: bool,
-    /// Wave 235: structure provides aircraft repair residual.
+    /// Structure provides aircraft repair residual.
     pub provides_aircraft_repair: bool,
-    /// Wave 235: heal pad / medical residual.
+    /// Heal pad / medical residual.
     pub provides_heal: bool,
     /// C++ ActionManager rejects a service destination contained by another
     /// object. Freeze that fact with the same source tags; an older context
@@ -132,7 +132,7 @@ pub struct PresentationTargetHint {
     pub is_mine: bool,
 }
 
-/// Wave 229: presentation-frozen selected-unit capability for RMB classification.
+/// Presentation-frozen selected-unit capability for RMB classification.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PresentationSelectedUnitHint {
     /// Controlling player when this pilot can transfer veterancy.
@@ -159,9 +159,9 @@ pub struct PresentationSelectedUnitHint {
     pub can_request_service: bool,
     pub can_capture: bool,
     pub template_name: String,
-    /// Wave 235: dozer/worker repair residual.
+    /// dozer/worker repair residual.
     pub can_repair: bool,
-    /// Wave 235: damaged unit residual (seek repair/heal).
+    /// Damaged unit residual (seek repair/heal).
     pub is_damaged: bool,
     pub is_vehicle: bool,
     pub is_aircraft: bool,
@@ -210,12 +210,12 @@ pub struct MouseCommandContext {
     pub target_object: Option<ObjectId>,
     /// Presentation freeze for target classification (InGame).
     pub target_presentation: Option<PresentationTargetHint>,
-    /// Wave 229: presentation freeze for selected-unit capabilities (InGame).
+    /// Presentation freeze for selected-unit capabilities (InGame).
     pub selected_presentation: Vec<PresentationSelectedUnitHint>,
-    /// Wave 236: presentation-frozen box-select unit ids (drag LMB).
+    /// Presentation-frozen box-select unit ids (drag LMB).
     #[serde(default)]
     pub presentation_box_select_units: Vec<ObjectId>,
-    /// Wave 236: presentation-frozen select-similar unit ids (double-click LMB).
+    /// Presentation-frozen select-similar unit ids (double-click LMB).
     #[serde(default)]
     pub presentation_select_similar_units: Vec<ObjectId>,
     pub screen_position: Vec2,

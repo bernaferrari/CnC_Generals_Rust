@@ -551,7 +551,7 @@ pub struct PresentationWorldEnv {
     #[serde(default)]
     pub authored_scorches: Vec<PresentationTerrainScorch>,
     pub map_name: String,
-    /// Wave 509: snow weather residual for mesh model-condition SNOW bank.
+    /// Snow weather residual for mesh model-condition SNOW bank.
     #[serde(default)]
     pub is_snow: bool,
     /// Raw TIME_OF_DAY_NIGHT observation (indicator colors, ambient sound),

@@ -443,7 +443,7 @@ fn inherit_uses_named_team_proto_not_faction() {
 
 #[test]
 fn create_inherits_authored_team_attack_priority_profile() {
-    // hq-uwty0: C++ Object.cpp:442-448 reads AttackPriorityName from the
+    // C++ Object.cpp:442-448 reads AttackPriorityName from the
     // named Team prototype before onObjectCreated callbacks — never invents
     // a faction-default priority set.
     use crate::game_logic::{
@@ -2904,7 +2904,7 @@ fn private_attack_object_sets_target_and_shots() {
 
 #[test]
 fn private_attack_object_installs_max_shots_after_attack_enter() {
-    // hq-k5dc3: AIUpdate.cpp:3412-3416 installs maxShotsToFire *after*
+    // AIUpdate.cpp:3412-3416 installs maxShotsToFire *after*
     // setState(AI_ATTACK_OBJECT) because AttackState::onEnter resets it.
     // An explicit 0 must survive entry instead of becoming unlimited.
     use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate, Weapon};
@@ -3595,7 +3595,7 @@ fn tick_physics_motion_step_clamps_ground() {
 
 #[test]
 fn compute_ground_bounce_force_rights_tilted_unflipped_body() {
-    // hq-9r1qm: leftover handle_bounce + update_simple zero pitch/roll on
+    // Leftover handle_bounce + update_simple zero pitch/roll on
     // every vz<0 bounce, not only when the body is already flipped.
     use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate};
     use glam::{Mat4, Vec3};

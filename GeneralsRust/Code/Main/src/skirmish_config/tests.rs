@@ -862,7 +862,7 @@ fn install_multiplayer_scripts_preloads_scb_when_flagged() {
 
 #[test]
 fn lone_eagle_skirmish_load_map_returns_without_blocking() {
-    // hq-ibnf: start_game_from_ui used to block forever inside load_map.
+    // start_game_from_ui used to block forever inside load_map.
     // After ThingFactory try-lock + fail-open terrain write, load_map
     // must return with map_loaded so the parked Loading tick can reach InGame.
     // C++ TerrainLogic::loadMap (TerrainLogic.cpp:1248-1262) opens once.

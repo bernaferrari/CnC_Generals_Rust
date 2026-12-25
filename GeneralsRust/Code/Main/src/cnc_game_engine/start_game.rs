@@ -70,7 +70,7 @@ impl CnCGameEngine {
     }
 
     /// Restart the simulation with UI-selected parameters and refresh view/minimap.
-    /// Wave 611: via `host_start_game_from_ui`.
+    /// Via `host_start_game_from_ui`.
     pub(super) fn start_game_from_ui(&mut self, request: HostStartRequest) -> Result<(), String> {
         self.host_start_game_from_ui(request)
     }

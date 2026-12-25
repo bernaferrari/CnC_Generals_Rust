@@ -139,7 +139,7 @@ pub const HUMAN_CLIFF_LOCOMOTOR: &str = "HumanCliffLocomotor";
 /// Retail AmericaVehicleSpyDrone SET_NORMAL residual.
 pub const SPY_DRONE_LOCOMOTOR: &str = "SpyDroneLocomotor";
 
-/// Wave 81/92/103 residual seed table: (name, Speed, Acceleration, TurnRate deg).
+/// Residual seed table: (name, Speed, Acceleration, TurnRate deg).
 /// Values match retail Locomotor.ini for common host units.
 pub const HOST_LOCOMOTOR_SEED_TABLE: &[(&str, f32, f32, f32)] = &[
     (BASIC_HUMAN_LOCOMOTOR, 20.0, 100.0, 500.0),
@@ -149,13 +149,11 @@ pub const HOST_LOCOMOTOR_SEED_TABLE: &[(&str, f32, f32, f32)] = &[
     (SCORPION_LOCOMOTOR, 40.0, 1000.0, 180.0),
     (BATTLE_MASTER_LOCOMOTOR, 25.0, 1000.0, 180.0),
     (TECHNICAL_LOCOMOTOR, 90.0, 100.0, 180.0),
-    // Wave 81 deepen:
     (COLONEL_BURTON_GROUND_LOCOMOTOR, 30.0, 100.0, 500.0),
     (TOMAHAWK_LOCOMOTOR, 30.0, 1000.0, 180.0),
     (SCUD_LAUNCHER_LOCOMOTOR, 20.0, 160.0, 50.0),
     (QUAD_CANNON_LOCOMOTOR, 40.0, 1000.0, 180.0),
     (RAPTOR_JET_LOCOMOTOR, 175.0, 120.0, 120.0),
-    // Wave 92 expand:
     (OVERLORD_LOCOMOTOR, 20.0, 15.0, 60.0),
     (MARAUDER_LOCOMOTOR, 40.0, 1000.0, 180.0),
     (DRAGON_LOCOMOTOR, 30.0, 1000.0, 180.0),
@@ -169,7 +167,6 @@ pub const HOST_LOCOMOTOR_SEED_TABLE: &[(&str, f32, f32, f32)] = &[
     (INFERNO_LOCOMOTOR, 30.0, 1000.0, 120.0),
     (AMERICA_DOZER_LOCOMOTOR, 30.0, 30.0, 90.0),
     (HELIX_LOCOMOTOR, 75.0, 60.0, 180.0),
-    // Wave 103 expand:
     (BOMB_TRUCK_LOCOMOTOR, 50.0, 1000.0, 90.0),
     (TROOP_CRAWLER_LOCOMOTOR, 40.0, 1000.0, 120.0),
     (RADAR_VAN_LOCOMOTOR, 40.0, 50.0, 180.0),
@@ -379,7 +376,7 @@ pub fn locomotor_name_for_unit(template_name: &str) -> Option<&'static str> {
     match template_name {
         // USA infantry (AmericaInfantryRanger → BasicHumanLocomotor)
         "USA_Ranger" | "GoldenRanger" | "AmericaInfantryRanger" => Some(BASIC_HUMAN_LOCOMOTOR),
-        // Pathfinder / Colonel Burton share ground locomotor residual (Wave 81).
+        // Pathfinder / Colonel Burton share ground locomotor residual.
         "USA_Pathfinder"
         | "AmericaInfantryPathfinder"
         | "AirF_AmericaInfantryPathfinder"
@@ -423,7 +420,7 @@ pub fn locomotor_name_for_unit(template_name: &str) -> Option<&'static str> {
         "AmericaVehicleSupplyTruck" | "ChinaVehicleSupplyTruck" | "GLAVehicleSupplyTruck" => {
             Some(SUPPLY_TRUCK_LOCOMOTOR)
         }
-        // Wave 103 expand unit → SET_NORMAL residual
+        // Expand unit → SET_NORMAL residual
         "GLA_BombTruck" | "GLAVehicleBombTruck" => Some(BOMB_TRUCK_LOCOMOTOR),
         "China_TroopCrawler" | "ChinaVehicleTroopCrawler" => Some(TROOP_CRAWLER_LOCOMOTOR),
         "GLA_RadarVan" | "GLAVehicleRadarVan" => Some(RADAR_VAN_LOCOMOTOR),
@@ -845,7 +842,7 @@ fn try_load_locomotor_ini_from_disk(store: &mut LocomotorStore) -> usize {
 /// Seed minimal retail-ish stats for host golden units when INI is unavailable.
 ///
 /// Values match retail Locomotor.ini Speed / Acceleration / TurnRate (dist/sec).
-/// Wave 81: uses [`HOST_LOCOMOTOR_SEED_TABLE`] (golden + common deepen).
+/// Uses [`HOST_LOCOMOTOR_SEED_TABLE`] (golden + common deepen).
 fn seed_known_host_locomotors(store: &mut LocomotorStore) -> usize {
     let mut added = 0usize;
     for &(name, speed, accel, turn_deg) in HOST_LOCOMOTOR_SEED_TABLE {
@@ -2247,7 +2244,7 @@ mod mixed_source_rate_admission_tests {
 mod aircraft_taxi_seed_retail_tests {
     use super::*;
 
-    /// hq-z0oio: seed uses retail BasicJetTaxiLocomotor (TREADS/50/100/180),
+    /// Seed uses retail BasicJetTaxiLocomotor (TREADS/50/100/180),
     /// never invented AirplaneTaxiingLocomotor / WHEELS.
     #[test]
     fn basic_jet_taxi_seed_matches_retail_locomotor_ini() {

@@ -121,7 +121,7 @@ impl<'a> CommandExecutor<'a> {
             }
         }
 
-        // Wave 233: stop-moving + order-target via GameLogic authority API.
+        // Stop-moving + order-target via GameLogic authority API.
         self.game_logic
             .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
         // C++ AIEnterState enters immediately when the unit is already

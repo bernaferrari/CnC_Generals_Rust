@@ -641,10 +641,10 @@ impl CnCGameEngine {
         }
         // C++ SelectionXlat.cpp:734-739 always posts MSG_CREATE_SELECTED_GROUP.
         // host_set_selection skips another admitted selection when residuals
-        // already match, so re-click must still pickAndPlay VoiceSelect (hq-bb8in).
+        // already match, so re-click must still pickAndPlay VoiceSelect.
         let replay_voice = self.selected_objects.as_slice() == [object_id]
             && self.host_match_selected_ids.as_deref() == Some(&[object_id][..]);
-        // Wave 583: selection residual via host_set_selection.
+        // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, vec![object_id]);
         if replay_voice {
             self.host_game_logic_mut()
@@ -660,7 +660,7 @@ impl CnCGameEngine {
     /// normal LMB selection and for classic Shift+LMB's prefer-selection
     /// override.
     fn is_locally_selectable_click_target(&self, object_id: ObjectId) -> bool {
-        // Wave 1104: belt-and-suspenders local selectable check (pick peels FOW first).
+        // Belt-and-suspenders local selectable check (pick peels FOW first).
         self.last_presentation_frame.as_ref().is_some_and(|frame| {
             frame.objects.iter().any(|o| {
                 o.id == object_id
@@ -707,7 +707,7 @@ impl CnCGameEngine {
         let mut selection = self.selected_objects.clone();
         if let Some(idx) = selection.iter().position(|id| *id == object_id) {
             selection.remove(idx);
-            // C++ MSG_REMOVE_FROM_SELECTED_GROUP — no pickAndPlay (hq-xbyf3).
+            // C++ MSG_REMOVE_FROM_SELECTED_GROUP — no pickAndPlay.
             self.host_set_selection_no_sound(self.current_player_id, selection);
         } else {
             selection.push(object_id);
@@ -720,13 +720,13 @@ impl CnCGameEngine {
     }
 
     /// Ctrl+LMB ForceAttack residual (object or ground).
-    /// Wave 612: via `host_issue_force_attack_from_left_click`.
+    /// Via `host_issue_force_attack_from_left_click`.
     pub(in crate::cnc_game_engine) fn issue_force_attack_from_left_click(
         &mut self,
         location: Vec3,
         target_object: Option<ObjectId>,
     ) {
-        // Wave 612: thin wrapper — residual via host helper.
+        // Thin wrapper — residual via host helper.
         self.host_issue_force_attack_from_left_click(location, target_object)
     }
 
@@ -736,8 +736,8 @@ impl CnCGameEngine {
         location: Vec3,
         target_object: Option<ObjectId>,
     ) {
-        // Wave 612: host residual helper.
-        // Wave 234: selection prefers engine/presentation freeze.
+        // Host residual helper.
+        // Selection prefers engine/presentation freeze.
         let mut selected = self.ui_selected_ids(self.current_player_id);
         if selected.is_empty() {
             return;
@@ -1410,7 +1410,7 @@ impl CnCGameEngine {
         if self.meta_force_move_held && !alt && !ctrl {
             cmd_sys.set_mode(crate::command_system::CommandMode::ForceMove);
         }
-        // Wave 236: presentation-only mouse path when frame installed.
+        // Presentation-only mouse path when frame installed.
         let command = cmd_sys.process_mouse_input(
             &context,
             &selected,

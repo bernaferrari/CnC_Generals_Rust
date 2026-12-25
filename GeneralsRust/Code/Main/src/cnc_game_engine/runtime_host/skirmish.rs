@@ -65,7 +65,7 @@ impl CnCGameEngine {
         // shell/WND push is enabled. Headless smoke can observe the menu latch.
         // Fallback: soft UI override and/or direct SkirmishGameOptionsMenu push.
         //
-        // Wave 833: full simulate_main_menu_skirmish_button_gadget_selected() runs
+        // Full simulate_main_menu_skirmish_button_gadget_selected() runs
         // execute_pending_actions → parse Menus/SkirmishGameOptionsMenu.wnd (~900KB)
         // and stalls the runtime-host frame forever. Use latch_only + soft override
         // on headless; interactive keeps the full GBM_SELECTED path.
@@ -189,7 +189,7 @@ impl CnCGameEngine {
             self.ui_manager
                 .skirmish_menu_mut()
                 .set_map_name(map.clone());
-            // Wave 837: also stamp GameClient skirmish_setup / options state so
+            // Also stamp GameClient skirmish_setup / options state so
             // ButtonStart residual cannot keep ShellMapMD over the control map.
             #[cfg(feature = "game_client")]
             {
@@ -225,7 +225,7 @@ impl CnCGameEngine {
         let mut wnd_start_ok = false;
         #[cfg(feature = "game_client")]
         {
-            // Wave 833/835: headless default avoids SkirmishGameOptionsMenu.wnd
+            // Headless default avoids SkirmishGameOptionsMenu.wnd
             // *layout parse* (stalls the frame). Wave 835 still runs map-select /
             // slot / rules / ButtonStart *state latch* residuals without create_layout.
             // Opt into heavy layout push with GENERALS_RUNTIME_HOST_SKIRMISH_WND=1.
@@ -263,7 +263,7 @@ impl CnCGameEngine {
                                 map.clone(),
                             );
                     }
-                    // Wave 837: always force-commit control map into setup after
+                    // Always force-commit control map into setup after
                     // latch attempt (shell residual must not win).
                     {
                         let setup_handle = self.game_client.skirmish_setup();
@@ -355,7 +355,7 @@ impl CnCGameEngine {
                     } else {
                         "click_skirmish_start_ok_wnd"
                     };
-                    // Wave 840: control-file map wins over boot ShellMap pending residual.
+                    // Control-file map wins over boot ShellMap pending residual.
                     let control_map = args.get("map").cloned().filter(|m| !m.trim().is_empty());
                     if self
                         .game_client
@@ -418,7 +418,7 @@ impl CnCGameEngine {
                     map,
                     skirmish,
                 }) => {
-                    // Wave 840: prefer control map over soft menu residual shell map.
+                    // Prefer control map over soft menu residual shell map.
                     let map = args
                         .get("map")
                         .cloned()

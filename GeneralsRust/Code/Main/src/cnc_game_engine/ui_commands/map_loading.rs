@@ -14,7 +14,7 @@ impl CnCGameEngine {
             return None;
         }
 
-        // Wave 579/871/918/922: load_map_or_fallback residual (single authority boundary).
+        // load_map_or_fallback residual (single authority boundary).
         // A warm residual alone is not proof that a world exists: a previous
         // failed map attempt may have been interrupted between Loading and its
         // cleanup. Skip only when the authoritative map is also playable and
@@ -402,7 +402,7 @@ impl CnCGameEngine {
         is_campaign: bool,
         is_challenge: bool,
     ) -> Result<(), String> {
-        // Wave 577/871/921/933: start_new_game via session-control authority.
+        // start_new_game via session-control authority.
         // Clear prior match residuals; stamp mode/team immediately for peels.
         self.host_clear_match();
         let player_id = self.current_player_id;

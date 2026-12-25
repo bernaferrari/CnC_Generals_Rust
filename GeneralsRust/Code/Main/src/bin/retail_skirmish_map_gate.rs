@@ -1,4 +1,4 @@
-//! Gate: shell → skirmish start → retail non-shell map InGame (hq-x1j4u.9.2).
+//! Gate: shell → skirmish start → retail non-shell map InGame.
 
 use generals_main::executable_smoke::{
     ExecutableSmokeResult, SmokeOptions, format_executable_smoke_report,

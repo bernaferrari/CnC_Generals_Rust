@@ -10,13 +10,13 @@
 //!    animation / GPU retail parity is still incomplete; scale uses the
 //!    residual table (combat default 1.0).
 //!
-//! Wave 53 residual peels:
+//! Residual peels:
 //! - Expanded common unit model_key table (top ZH host units)
 //! - Placeholder last-keys ring buffer residual (capacity 32)
 //! - W3DZH/Art/W3D path search residual honesty constants
 //! - Mesh scale residual default 1.0 (ThingTemplate Scale not yet ported)
 //!
-//! Wave 75 residual peels:
+//! Residual peels:
 //! - Expanded common unit model_key table (air / hero / defense / ZH host units)
 //! - Retail archive basename residual map (airanger_s → AIRanger_S, etc.)
 //! - W3D search residual: W3DEnglishZH root + mixed-case archive filename variants
@@ -45,7 +45,7 @@ pub const PLACEHOLDER_KEY_RING_CAPACITY: usize = 32;
 /// Retail / extract W3D search root residual path fragments (honesty constants).
 ///
 /// Production `filesystem_w3d_candidates` joins these under CWD / manifest roots.
-/// Wave 75: W3DEnglishZH + EnglishZH extract roots residual.
+/// W3DEnglishZH + EnglishZH extract roots residual.
 pub const W3D_SEARCH_ROOT: &[&str] = &[
     "windows_game/extracted_big_files/W3DZH/Art/W3D",
     "windows_game/extracted_big_files_v2/W3DZH/Art/W3D",
@@ -607,7 +607,7 @@ pub fn model_key_with_body_damage(base_key: &str, body_damage_state: u8, dying: 
     pick_body_damage_model_key(&base, want)
 }
 
-/// Wave 491: presentation mesh key from body damage + sold/death model-condition residual.
+/// Presentation mesh key from body damage + sold/death model-condition residual.
 ///
 /// Sold structures use the rubble/dying mesh branch (C++ sold draw residual).
 pub fn model_key_with_presentation_state(
@@ -619,7 +619,7 @@ pub fn model_key_with_presentation_state(
     model_key_with_body_damage(base_key, body_damage_state, dying || sold)
 }
 
-/// Wave 497: mesh key from body damage + full stamped model-condition bits.
+/// Mesh key from body damage + full stamped model-condition bits.
 ///
 /// Treats SOLD and RUBBLE model-condition bits as dying/rubble mesh branch
 /// (same path as explicit sold/dying flags).
@@ -885,8 +885,8 @@ pub fn model_key_from_presentation(asset_manager: Option<&std::sync::Mutex<crate
 
 /// Known common unit template → model key pairs used by host setup / prewarm.
 ///
-/// Wave 53 residual: top ZH host units from `units.rs` create templates.
-/// Wave 75 residual: air / hero / defense / ZH host units from `game_logic` setup.
+/// Top ZH host units from `units.rs` create templates.
+/// Air / hero / defense / ZH host units from `game_logic` setup.
 pub fn common_unit_model_keys() -> &'static [(&'static str, &'static str)] {
     &[
         // USA infantry / hero
@@ -1046,7 +1046,7 @@ pub fn w3d_filename_variants(model_key: &str) -> Vec<String> {
 ///
 /// Roots include residual honesty constants from `W3D_SEARCH_ROOT`
 /// (W3DZH/Art/W3D, W3DEnglishZH, Art/W3D, tools samples) plus manifest-relative
-/// fallbacks. Wave 75: retail archive basename variants (AIRanger_S etc.).
+/// fallbacks. retail archive basename variants (AIRanger_S etc.).
 pub fn filesystem_w3d_candidates(model_key: &str) -> Vec<PathBuf> {
     let key = remap_model_key_alias(model_key);
     if key.is_empty() || key == PLACEHOLDER_MODEL_KEY {
@@ -1721,8 +1721,8 @@ mod tests {
 
     #[test]
     fn expanded_common_unit_table_covers_top_zh_host_units() {
-        // Wave 53 residual: top ZH host units from units.rs must map.
-        // Wave 75 residual: air / hero / defense / ZH host units.
+        // Top ZH host units from units.rs must map.
+        // Air / hero / defense / ZH host units.
         let required = [
             "USA_Ranger",
             "USA_Humvee",
@@ -1791,7 +1791,7 @@ mod tests {
             }),
             "filesystem candidates must include residual W3D search roots"
         );
-        // Wave 75: retail basename residual must appear in candidate filenames.
+        // Retail basename residual must appear in candidate filenames.
         assert!(
             candidates.iter().any(|p| {
                 let s = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -1871,7 +1871,7 @@ mod tests {
         t.set_model("airanger_s");
         assert!((mesh_scale_from_template(&t) - 1.0).abs() < 0.001);
         assert!((mesh_scale_for_unit("China_BattleTank") - DEFAULT_MESH_SCALE).abs() < 0.001);
-        // Wave 75: common ZH combat units scale residual 1.0.
+        // Common ZH combat units scale residual 1.0.
         for name in [
             "USA_Humvee",
             "USA_Raptor",

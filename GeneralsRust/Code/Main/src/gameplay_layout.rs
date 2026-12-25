@@ -165,7 +165,7 @@ pub fn validate_control_bar_file(path: &Path) -> Result<(), String> {
     if !head.contains("FILE_VERSION") && !text.contains("FILE_VERSION") {
         return Err("missing FILE_VERSION header".into());
     }
-    // Wave 76 residual: key named-child tokens must appear in retail ControlBar.wnd.
+    // Key named-child tokens must appear in retail ControlBar.wnd.
     for key in [
         "ControlBarParent",
         "CommandWindow",
@@ -177,7 +177,7 @@ pub fn validate_control_bar_file(path: &Path) -> Result<(), String> {
             return Err(format!("missing key named window token: {key}"));
         }
     }
-    // Wave 76 residual: font table tokens.
+    // Font table tokens.
     if !text.contains("Times New Roman") {
         return Err("missing Times New Roman font residual".into());
     }
@@ -266,7 +266,7 @@ pub fn control_bar_layout_report_with_owner(
     ControlBarLayoutReport::from_status_with_count(status, window_count)
 }
 
-/// Residual: ControlBar.wnd materialisation honesty (Wave 165).
+/// Residual: ControlBar.wnd materialisation honesty.
 ///
 /// When retail assets resolve, require a throwaway WindowManager parse with
 /// `window_count == CONTROL_BAR_RETAIL_WINDOW_COUNT` (98). Soft-ok only if
@@ -529,7 +529,7 @@ pub fn format_control_bar_report(h: &ControlBarLayoutReport) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Wave 160 residual: MainMenu.wnd resolve/validate (shell boot path)
+// MainMenu.wnd resolve/validate (shell boot path)
 // ---------------------------------------------------------------------------
 
 /// Candidate locations for MainMenu.wnd (extracted BIG / WindowZH trees).

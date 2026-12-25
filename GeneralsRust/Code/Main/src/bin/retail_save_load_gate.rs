@@ -1,4 +1,4 @@
-//! Gate: retail Lone Eagle save/load round-trip + post-load orders (hq-x1j4u.9.7).
+//! Gate: retail Lone Eagle save/load round-trip + post-load orders.
 use generals_main::executable_smoke::{
     SmokeOptions, format_executable_smoke_report, run_retail_skirmish_save_load,
 };

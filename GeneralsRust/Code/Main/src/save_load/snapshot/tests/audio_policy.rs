@@ -59,7 +59,7 @@ fn malformed_audio_policy_rejects_before_receiver_state_changes() {
 }
 
 /// GameLogic::reset discards the previous world's pending semantic audio while a
-/// peer match keeps its own queue (hq-oqbxl).
+/// peer match keeps its own queue.
 #[test]
 fn reset_discards_pending_main_audio_without_touching_a_peer() {
     let mut a = GameLogic::new();

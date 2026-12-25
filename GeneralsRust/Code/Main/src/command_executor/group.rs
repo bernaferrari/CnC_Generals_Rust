@@ -640,7 +640,7 @@ impl<'a> CommandExecutor<'a> {
     // === Formation Commands ===
 
     pub(crate) fn execute_create_formation(&mut self, units: &[ObjectId]) -> CommandResult {
-        // Wave 232: formation stamp via GameLogic unit_command_set_formation.
+        // Formation stamp via GameLogic unit_command_set_formation.
         // C++ AIGroup::groupCreateFormation — stamp formation id + offset from
         // centroid. Does NOT path units or enter GuardingArea.
         if units.is_empty() {

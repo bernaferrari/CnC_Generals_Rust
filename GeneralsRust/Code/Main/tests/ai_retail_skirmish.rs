@@ -1,4 +1,4 @@
-//! P0 hq-x1j4u.9.5: AI activity on retail Lone Eagle while human issues move orders.
+//! AI activity on retail Lone Eagle while human issues move orders.
 //!
 //! Fails when retail data, Lone Eagle or the `generals` binary is missing unless
 //! `GENERALS_GATES_ALLOW_SKIP=1` (see `common/retail_gate.rs`).

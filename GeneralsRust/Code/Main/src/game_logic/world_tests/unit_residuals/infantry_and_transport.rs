@@ -2645,7 +2645,7 @@ fn ranger_factory_init_keys_on_authored_rifle_not_chassis_name_hq_2qedt_244() {
     assert!(o.has_upgrade_tag(UPGRADE_AMERICA_FLASHBANG));
 }
 
-/// hq-2qedt.11: template-only (non-receiving-definition) SlowDeath fallback
+/// Template-only (non-receiving-definition) SlowDeath fallback
 /// must follow C++ SlowDeathBehavior::onDie (SlowDeathBehavior.cpp:456-502):
 /// filter every module by DieMux, then GameLogicRandomValue(1,total) over
 /// ProbabilityModifier — never first-row pick.

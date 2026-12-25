@@ -536,7 +536,7 @@ impl CnCGameEngine {
             self.runtime_host_last_gameplay_cmd = "train_fail_not_ingame".into();
         } else {
             self.runtime_host_last_gameplay_cmd = "train_begin".into();
-            // Wave 727: missing template is fail-closed (no free default unit).
+            // Missing template is fail-closed (no free default unit).
             // Smoke always passes template=...; harness may set default_template=1
             // / GENERALS_RUNTIME_HOST_DEFAULT_TEMPLATE=1 for legacy bare commands.
             let allow_default_template = args
@@ -562,7 +562,7 @@ impl CnCGameEngine {
                 }
             };
             // Prefer presentation local team residual (no live player roster).
-            // Wave 220: team via presentation-first local_team_for_ui.
+            // Team via presentation-first local_team_for_ui.
             let team = Some(self.local_team_for_ui());
             let Some(team) = team else {
                 self.runtime_host_last_gameplay_cmd = "train_fail_no_player".into();
@@ -579,7 +579,7 @@ impl CnCGameEngine {
             } else {
                 None
             };
-            // Wave 718: force-complete unfinished barracks is opt-in only.
+            // Force-complete unfinished barracks is opt-in only.
             // Default fail-closed: train against already-constructed producers
             // (honest retail timing). Enable with force_complete=1 arg or
             // GENERALS_RUNTIME_HOST_TRAIN_FORCE_COMPLETE=1 for vertical-slice smoke.
@@ -633,13 +633,13 @@ impl CnCGameEngine {
                 };
                 unfinished.sort_by_key(|id| id.0);
                 for id in unfinished.into_iter().take(2) {
-                    // Wave 224: authority mutation via GameLogic API (no engine get_object_mut).
+                    // Authority mutation via GameLogic API (no engine get_object_mut).
                     if self.host_force_complete_construction(id) {
                         force_completed.push(id);
                     }
                 }
             }
-            // Wave 729: auto-pick first constructed producer is opt-in only.
+            // Auto-pick first constructed producer is opt-in only.
             // Default fail-closed: train needs an explicit producer selection path.
             // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
             let allow_auto_target = args
@@ -677,7 +677,7 @@ impl CnCGameEngine {
                         any.push(id);
                     }
                 };
-                // Wave 214: force-completed IDs classified from presentation freeze only
+                // Force-completed IDs classified from presentation freeze only
                 // (no live GameLogic dual-read residual).
                 for id in force_completed.iter().copied() {
                     let classified = if let Some(frame) = self.last_presentation_frame.as_ref() {
@@ -770,7 +770,7 @@ impl CnCGameEngine {
                 } else {
                     // Presentation required (no live get_objects dual-read).
                 }
-                // Wave 834/848: when auto_target + force_complete are opt-in and the
+                // When auto_target + force_complete are opt-in and the
                 // presentation freeze still lacks the just-built barracks (construct
                 // → train same control drain), fall back to host-stamped producer
                 // residuals (refreshed if cold). Default path stays presentation-only.
@@ -810,7 +810,7 @@ impl CnCGameEngine {
                             any.push(id);
                         }
                     }
-                    // Wave 834/848: if still no local barracks, spawn + complete one at a
+                    // If still no local barracks, spawn + complete one at a
                     // team sample position so auto_target train can enqueue honestly.
                     if barracks.is_empty() && allow_force_complete {
                         let spawn_at = self
@@ -856,7 +856,7 @@ impl CnCGameEngine {
                         .or_else(|| any.into_iter().next())
                 };
                 if let Some(id) = pick {
-                    // Wave 723: stamping Barracks building_data is opt-in only.
+                    // Stamping Barracks building_data is opt-in only.
                     // Default fail-closed: retail producers already carry building_data
                     // after honest construction complete. Force-complete / smoke may set
                     // ensure_barracks=1 or reuse force_complete=1 /
@@ -881,9 +881,9 @@ impl CnCGameEngine {
                             },
                         );
                     if allow_ensure_barracks {
-                        // Wave 224: authority mutation via GameLogic API (no engine get_object_mut).
+                        // Authority mutation via GameLogic API (no engine get_object_mut).
                         let stamped = self.host_ensure_barracks_building_data(id);
-                        // Wave 834: auto_target residual force-stamps when name/kind
+                        // auto_target residual force-stamps when name/kind
                         // gate misses host-spawned producers.
                         if !stamped && allow_auto_target {
                             let _ = self.host_force_ensure_barracks_building_data(id);
@@ -929,7 +929,7 @@ impl CnCGameEngine {
                     pick
                 }
             };
-            // Wave 725: soft template alias fallbacks are opt-in only (default fail-closed).
+            // Soft template alias fallbacks are opt-in only (default fail-closed).
             // Retail commands use the exact requested template name.
             // Smoke/harness may set alias_fallback=1 / GENERALS_RUNTIME_HOST_ALIAS_FALLBACK=1.
             let allow_alias_fallback = args
@@ -947,7 +947,7 @@ impl CnCGameEngine {
                         || s.eq_ignore_ascii_case("false")
                         || s.eq_ignore_ascii_case("no"))
                 });
-            // Wave 722: synthetic GoldenRanger template insert is opt-in only.
+            // Synthetic GoldenRanger template insert is opt-in only.
             // Default fail-closed: train only against real retail/map templates.
             // Smoke/harness may set golden_template=1 /
             // GENERALS_RUNTIME_HOST_ENSURE_GOLDEN_RANGER=1.
@@ -975,7 +975,7 @@ impl CnCGameEngine {
             if allow_golden_template {
                 unit_candidates.push("GoldenRanger");
             }
-            // Wave 563: template residual prefers presentation freeze names.
+            // Template residual prefers presentation freeze names.
             let template = unit_candidates
                 .iter()
                 .find(|n| self.presentation_or_boot_has_template(**n))
@@ -992,11 +992,11 @@ impl CnCGameEngine {
                     self.runtime_host_last_gameplay_cmd = "train_fail_no_ready_barracks".into();
                     return;
                 }
-                // Wave 722: only insert GoldenRanger host template when opted in.
+                // Only insert GoldenRanger host template when opted in.
                 if allow_golden_template {
                     self.host_ensure_golden_ranger_template();
                 }
-                // Wave 721: free supplies floor is opt-in only (default fail-closed).
+                // Free supplies floor is opt-in only (default fail-closed).
                 // Retail cash comes from skirmish/map starting resources.
                 // Smoke may set grant_supplies=1 / GENERALS_RUNTIME_HOST_GRANT_MIN_SUPPLIES=1.
                 let allow_grant_supplies =
@@ -1033,7 +1033,7 @@ impl CnCGameEngine {
                         .unwrap_or(25_000);
                     self.host_ensure_player_min_supplies(floor);
                 }
-                // Wave 724/725: alias + GoldenRanger enqueue fallbacks are opt-in only.
+                // Alias + GoldenRanger enqueue fallbacks are opt-in only.
                 let mut try_names = vec![template.clone()];
                 if allow_alias_fallback {
                     for n in ["AmericaInfantryRanger", "USA_Ranger", "USARanger"] {
@@ -1163,12 +1163,12 @@ impl CnCGameEngine {
             let x: f32 = args.get("x").and_then(|s| s.parse().ok()).unwrap_or(0.0);
             let y: f32 = args.get("y").and_then(|s| s.parse().ok()).unwrap_or(0.0);
             let z: f32 = args.get("z").and_then(|s| s.parse().ok()).unwrap_or(0.0);
-            // Wave 218: selection count via presentation-first ui_selected_ids.
+            // Selection count via presentation-first ui_selected_ids.
             let selected = self.ui_selected_ids(self.current_player_id).len();
             if selected == 0 {
                 self.runtime_host_last_gameplay_cmd = "move_fail_no_selection".into();
             } else {
-                // Wave 221: push presentation-first selection into host before move.
+                // Push presentation-first selection into host before move.
                 let ids = self.ui_selected_ids(self.current_player_id);
                 let destination = glam::Vec3::new(x, y, z);
                 if self.modern_camera_enabled() && ids.len() > 1 {
@@ -1205,7 +1205,7 @@ impl CnCGameEngine {
             self.runtime_host_last_gameplay_cmd = "attack_fail_not_ingame".into();
         } else {
             self.runtime_host_last_gameplay_cmd = "attack_begin".into();
-            // Wave 220: team via presentation-first local_team_for_ui.
+            // Team via presentation-first local_team_for_ui.
             let team = Some(self.local_team_for_ui());
             // Prefer combat-capable mobiles (select_all often arms structures/dozers).
             if let Some(team) = team {
@@ -1235,12 +1235,12 @@ impl CnCGameEngine {
                     self.host_set_selection(self.current_player_id, attackers.clone());
                 }
             }
-            // Wave 221: selection count via presentation-first ui_selected_ids.
+            // Selection count via presentation-first ui_selected_ids.
             let selected = self.ui_selected_ids(self.current_player_id).len();
             if selected == 0 {
                 self.runtime_host_last_gameplay_cmd = "attack_fail_no_selection".into();
             } else if let Some(team) = team {
-                // Wave 1115: prefer FOW-clear attackable enemy (parity
+                // Prefer FOW-clear attackable enemy (parity
                 // is_enemy_attackable), then force-attack residual fallback.
                 let enemy = if let Some(frame) = self.last_presentation_frame.as_ref() {
                     frame.first_enemy_attack_command_id(team)
@@ -1303,7 +1303,7 @@ impl CnCGameEngine {
         );
     }
 
-    /// Compact retail-world residual for the P0 save/load gate (hq-x1j4u.9.7).
+    /// Compact retail-world residual for the P0 save/load gate.
     /// Samples map leaf, frame, player-0 supplies, unit count, and one owned
     /// unit (id/pos/hp/owner) so a post-load snap can prove restore fidelity.
     pub(super) fn runtime_host_cmd_report_world_snapshot(
@@ -1383,20 +1383,20 @@ impl CnCGameEngine {
         if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
             self.runtime_host_last_gameplay_cmd = "sell_fail_not_ingame".into();
         } else {
-            // Wave 220: team via presentation-first local_team_for_ui.
+            // Team via presentation-first local_team_for_ui.
             let team = Some(self.local_team_for_ui());
             let Some(team) = team else {
                 self.runtime_host_last_gameplay_cmd = "sell_fail_no_player".into();
                 return;
             };
-            // Wave 217: presentation required for sell identity (no live get_object).
+            // Presentation required for sell identity (no live get_object).
             let mut targets: Vec<crate::game_logic::ObjectId> =
                 crate::game_logic::presentation_selected_sellable_structure_ids(
                     self.last_presentation_frame.as_deref(),
                     &self.selected_objects,
                     team,
                 );
-            // Wave 728: auto-pick newest sellable structure is opt-in only.
+            // Auto-pick newest sellable structure is opt-in only.
             // Default fail-closed: sell requires a selected structure.
             // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_SELL_AUTO_TARGET=1.
             if targets.is_empty() {
@@ -1429,7 +1429,7 @@ impl CnCGameEngine {
                     } else {
                         Vec::new()
                     };
-                    // Wave 856: when freeze has no sellable structure (kind/selectability
+                    // When freeze has no sellable structure (kind/selectability
                     // residual lag after construct), fall back to host-stamped local
                     // barracks/producer residuals (no live get_objects dual-read).
                     if targets.is_empty() {
@@ -1454,7 +1454,7 @@ impl CnCGameEngine {
             if targets.is_empty() {
                 self.runtime_host_last_gameplay_cmd = "sell_fail_no_structure".into();
             } else {
-                // Wave 583: selection residual via host_set_selection.
+                // Selection residual via host_set_selection.
                 self.host_set_selection(self.current_player_id, targets.clone());
                 self.issue_named_command_from_ui("Command_Sell");
                 self.runtime_host_last_gameplay_cmd = format!("sell_ok:{}", targets[0].0);

@@ -20,7 +20,7 @@ pub enum PresentationFloatingTextKind {
     MoneyCrate,
     /// Combat HP damage residual (from DamageApplied events).
     CombatDamage,
-    /// Wave 514: Drawable emoticon residual (status bubble above unit).
+    /// Drawable emoticon residual (status bubble above unit).
     Emoticon,
 }
 

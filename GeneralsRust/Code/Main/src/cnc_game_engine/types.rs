@@ -1045,11 +1045,11 @@ pub struct CnCGameEngine {
     #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
     pub(super) save_capture: super::save_preview::SaveCapture,
     pub(super) rejected_native_worlds: super::map_native_admission::RejectedNativeWorlds,
-    /// Wave 842: host-owned match mode residual set after a successful match
+    /// Host-owned match mode residual set after a successful match
     /// world start or restore.
     /// Prefer over live GameLogic::game_mode when presentation freeze is missing.
     pub(crate) host_match_game_mode: Option<GameMode>,
-    /// Wave 843: host-owned match map / local player / AI difficulty residuals.
+    /// Host-owned match map / local player / AI difficulty residuals.
     pub(crate) host_match_map_name: Option<String>,
     /// Receiving application's last explicitly selected/requested map. C++
     /// stores this in process WritableGlobalData::map_name; Main keeps the
@@ -1057,7 +1057,7 @@ pub struct CnCGameEngine {
     pub(crate) application_map_fallback: Option<String>,
     pub(crate) host_match_local_player_id: Option<u32>,
     pub(crate) host_match_ai_difficulty: Option<crate::ai::AIDifficulty>,
-    /// Wave 844: host-owned sim timing residuals (prefer over live GameLogic probes).
+    /// Host-owned sim timing residuals (prefer over live GameLogic probes).
     pub(crate) host_match_visual_speed: Option<f32>,
     pub(crate) host_match_time_frozen: Option<bool>,
     pub(crate) host_match_total_play_time: Option<f32>,
@@ -1071,47 +1071,47 @@ pub struct CnCGameEngine {
     /// and has no snapshot representation (C++ SnowManager::reset keeps time).
     pub(super) host_snow_client_only_last_tick: Option<Instant>,
     pub(crate) host_match_in_replay: Option<bool>,
-    /// Wave 845: host-owned shell/team residuals for presentation_or_boot peels.
+    /// Host-owned shell/team residuals for presentation_or_boot peels.
     pub(crate) host_match_in_shell: Option<bool>,
     pub(crate) host_match_local_team: Option<crate::game_logic::Team>,
-    /// Wave 846: host-owned diplomacy / template / sciences residuals.
+    /// Host-owned diplomacy / template / sciences residuals.
     pub(crate) host_match_diplomacy_players:
         Option<Vec<crate::presentation_frame::PresentationPlayerInfo>>,
     pub(crate) host_match_known_template_names: Option<std::sync::Arc<Vec<String>>>,
     pub(crate) host_match_unlocked_sciences: Option<std::collections::HashMap<u32, Vec<String>>>,
-    /// Wave 848: host-owned local train producers residual (barracks / other).
+    /// Host-owned local train producers residual (barracks / other).
     pub(crate) host_match_local_barracks_ids: Option<Vec<crate::game_logic::ObjectId>>,
     pub(crate) host_match_local_producer_ids: Option<Vec<crate::game_logic::ObjectId>>,
     pub(crate) host_match_local_unfinished_producer_ids: Option<Vec<crate::game_logic::ObjectId>>,
     pub(crate) host_match_local_team_sample_pos: Option<[f32; 3]>,
-    /// Wave 849: host-owned match outcome residuals (victory peels).
+    /// Host-owned match outcome residuals (victory peels).
     pub(crate) host_match_over: Option<bool>,
     pub(crate) host_match_victory_label: Option<String>,
     /// Meaningful when `host_match_over == Some(true)`: None=draw, Some(id)=winner.
     pub(crate) host_match_victory_winner: Option<Option<u32>>,
     pub(crate) host_match_victory_summary: Option<crate::game_logic::VictorySummary>,
-    /// Wave 850: host-owned selection residual (peels player_selected_objects boot dual-read).
+    /// Host-owned selection residual (peels player_selected_objects boot dual-read).
     pub(crate) host_match_selected_ids: Option<Vec<crate::game_logic::ObjectId>>,
-    /// Wave 852: host-owned purchasable science residual per player.
+    /// Host-owned purchasable science residual per player.
     pub(crate) host_match_purchasable_sciences:
         Option<std::collections::HashMap<u32, std::collections::HashSet<String>>>,
-    /// Wave 868: host-owned local science purchase points residual.
+    /// Host-owned local science purchase points residual.
     pub(crate) host_match_local_science_purchase_points: Option<i32>,
-    /// Wave 921: local supplies residual (presentation stamp; supplies floor peel).
+    /// Local supplies residual (presentation stamp; supplies floor peel).
     pub(crate) host_match_local_supplies: Option<u32>,
-    /// Wave 855: boot victory condition residual (single evaluate stamp).
+    /// Boot victory condition residual (single evaluate stamp).
     /// None = not stamped; Some(None) = no winner yet; Some(Some(cond)) = outcome.
     pub(crate) host_match_boot_victory_condition:
         Option<Option<crate::game_logic::VictoryCondition>>,
-    /// Wave 911: per-frame legal-build residual cache (construct pad scan peel).
+    /// Per-frame legal-build residual cache (construct pad scan peel).
     pub(crate) host_legal_build_cache_frame: Option<u32>,
     pub(crate) host_legal_build_cache:
         std::collections::HashMap<(crate::game_logic::Team, i32, i32, u64, u32), u32>,
-    /// Wave 861: host-owned multiplayer residual (presentation dual-read peel).
+    /// Host-owned multiplayer residual (presentation dual-read peel).
     pub(crate) host_match_in_multiplayer: Option<bool>,
-    /// Wave 862: host-owned world bounds residual (min, max).
+    /// Host-owned world bounds residual (min, max).
     pub(crate) host_match_world_bounds: Option<(glam::Vec3, glam::Vec3)>,
-    /// Wave 863: host-owned first-opponent residual (debug victory hotkey peel).
+    /// Host-owned first-opponent residual (debug victory hotkey peel).
     pub(crate) host_match_first_opponent_id: Option<Option<u32>>,
     /// Last presentation-overlaid UI state (selection health/minimap identity retained
     /// after render build so consumers are not dropped each frame).

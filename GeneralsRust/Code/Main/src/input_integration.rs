@@ -238,7 +238,7 @@ impl InputProcessor {
     ) {
         let mut logic = &mut *game_logic;
 
-        // Wave 954: pick + friendly classify presentation-only.
+        // Pick + friendly classify presentation-only.
         let clicked_object = self.find_object_at_position(world_pos, &logic);
 
         if let Some(object_id) = clicked_object {
@@ -303,7 +303,7 @@ impl InputProcessor {
             return;
         }
 
-        // Wave 954: attack target classify presentation-only.
+        // Attack target classify presentation-only.
         let target_object = self.find_object_at_position(world_pos, &logic);
         if let Some(target_id) = target_object {
             let attackable_enemy =
@@ -351,7 +351,7 @@ impl InputProcessor {
         let min_z = start_world.z.min(end_world.z);
         let max_z = start_world.z.max(end_world.z);
 
-        // Wave 949: presentation-only box selection (no live GameLogic dual-read).
+        // Presentation-only box selection (no live GameLogic dual-read).
         let mut selected_objects = Vec::new();
         if let Some(frame) = self.presentation_frame.as_ref() {
             for o in &frame.objects {
@@ -392,7 +392,7 @@ impl InputProcessor {
     fn select_similar_units(&mut self, world_pos: Vec3, game_logic: &mut GameLogic) {
         let mut logic = &mut *game_logic;
 
-        // Wave 949: presentation-only select-similar (no live GameLogic dual-read).
+        // Presentation-only select-similar (no live GameLogic dual-read).
         let Some(frame) = self.presentation_frame.as_ref() else {
             return;
         };
@@ -427,7 +427,7 @@ impl InputProcessor {
     fn select_all_units(&self, game_logic: &mut GameLogic) {
         let mut logic = &mut *game_logic;
 
-        // Wave 949: presentation-only select-all (no live GameLogic dual-read).
+        // Presentation-only select-all (no live GameLogic dual-read).
         let mut all_units = Vec::new();
         if let Some(frame) = self.presentation_frame.as_ref() {
             for o in &frame.objects {
@@ -469,7 +469,7 @@ impl InputProcessor {
     fn cycle_units(&self, game_logic: &mut GameLogic) {
         let mut logic = &mut *game_logic;
 
-        // Wave 949: presentation-only unit cycle (no live GameLogic dual-read).
+        // Presentation-only unit cycle (no live GameLogic dual-read).
         let mut all_units: Vec<ObjectId> = if let Some(frame) = self.presentation_frame.as_ref() {
             frame
                 .objects
@@ -555,7 +555,7 @@ impl InputProcessor {
             return;
         };
 
-        // Wave 954: control-group filter presentation-only (fail-closed without freeze).
+        // Control-group filter presentation-only (fail-closed without freeze).
         // C++ SELECT_TEAM: getLiveObjects / isSelectable — not CanSelectDrawable.
         let mut selection = Vec::new();
         if let Some(frame) = self.presentation_frame.as_ref() {
@@ -607,7 +607,7 @@ impl InputProcessor {
         const SELECTION_RADIUS: f32 = 5.0; // Units within this radius can be selected
 
         // Presentation-only: no live GameLogic dual-read residual.
-        // Wave 1096: sold/masked + non-local FOW Clear-only (matches UnitControl pick).
+        // sold/masked + non-local FOW Clear-only (matches UnitControl pick).
         let frame = self.presentation_frame.as_ref()?;
         let mut closest_object = None;
         let mut closest_distance = SELECTION_RADIUS;

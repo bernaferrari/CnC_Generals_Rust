@@ -3,12 +3,12 @@ use super::*;
 impl CnCGameEngine {
     #[inline]
     pub(in crate::cnc_game_engine) fn host_update_ui_state(&mut self, player_id: u32) -> crate::ui::GameUIState {
-        // Wave 585/862/872/880: prefer last presentation UI residual when freeze installed.
+        // Prefer last presentation UI residual when freeze installed.
         if let Some(ui) = self.last_ui_state.clone() {
             let _ = player_id;
             return ui;
         }
-        // Wave 880: rebuild UI residual from presentation freeze without live dual-read.
+        // Rebuild UI residual from presentation freeze without live dual-read.
         if let Some(pres) = self.last_presentation_frame.clone() {
             let mut ui = crate::ui::GameUIState::default();
             pres.apply_to_ui_state(&mut ui);
@@ -16,28 +16,28 @@ impl CnCGameEngine {
             let _ = player_id;
             return ui;
         }
-        // Wave 899: fail-closed boot default (no dual-read). Stamp empty residual.
+        // Fail-closed boot default (no dual-read). Stamp empty residual.
         let _ = player_id;
         let ui = crate::ui::GameUIState::default();
         self.last_ui_state = Some(ui.clone());
         ui
     }
 
-    /// Wave 585: host shell-map probe residual (`isInShellGame`).
+    /// Host shell-map probe residual (`isInShellGame`).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_is_in_shell_game(&self) -> bool {
-        // Wave 585/845/896: prefer host_match_in_shell residual after match stamp.
+        // Prefer host_match_in_shell residual after match stamp.
         if let Some(v) = self.host_match_in_shell {
             return v;
         }
-        // Wave 896: fail-closed boot default true (menu/shell before match stamp).
+        // Fail-closed boot default true (menu/shell before match stamp).
         true
     }
 
-    /// Wave 585: host world-size override residual (minimap/heightmap repair path).
+    /// Host world-size override residual (minimap/heightmap repair path).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_override_world_size(&mut self, width: f32, height: f32) {
-        // Wave 585/865/891/915/933: world size via session-control authority.
+        // World size via session-control authority.
         // Skip authority write when residual bounds already match requested size.
         let half_w = width * 0.5;
         let half_h = height * 0.5;
@@ -54,24 +54,24 @@ impl CnCGameEngine {
         }
     }
 
-    /// Wave 585: host world-bounds residual (boot path without presentation freeze).
+    /// Host world-bounds residual (boot path without presentation freeze).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_world_bounds(&self) -> (glam::Vec3, glam::Vec3) {
-        // Wave 585/862: prefer freeze / host residual before live dual-read.
+        // Prefer freeze / host residual before live dual-read.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             return pres.world_env.world_bounds_vec3();
         }
         if let Some(b) = self.host_match_world_bounds {
             return b;
         }
-        // Wave 898: fail-closed boot default (no dual-read).
+        // Fail-closed boot default (no dual-read).
         (glam::Vec3::ZERO, glam::Vec3::ZERO)
     }
 
-    /// Wave 585: host first-opponent residual (debug victory hotkey).
+    /// Host first-opponent residual (debug victory hotkey).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_first_opponent_id(&self, player_id: u32) -> Option<u32> {
-        // Wave 585/863: prefer host residual when stamped for local player.
+        // Prefer host residual when stamped for local player.
         if player_id
             == self
                 .host_match_local_player_id
@@ -90,7 +90,7 @@ impl CnCGameEngine {
                 .find(|p| p.id != player_id)
                 .map(|p| p.id);
         }
-        // Wave 898: fail-closed boot default (no dual-read).
+        // Fail-closed boot default (no dual-read).
         let _ = player_id;
         None
     }
@@ -103,14 +103,14 @@ impl CnCGameEngine {
         self.ui_object_alive(id)
     }
 
-    /// Wave 584: host shell-map tick residual (menu frame budgeted update).
+    /// Host shell-map tick residual (menu frame budgeted update).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_update_shell_with_budget(
         &mut self,
         dt: f32,
         budget: usize,
     ) -> std::result::Result<(), String> {
-        // Wave 584/872/908/920/934: shell update via host-support authority.
+        // Shell update via host-support authority.
         // Skip empty-dt authority shell tick dual-write.
         if dt <= 0.0 {
             let _ = budget;
@@ -138,7 +138,7 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    /// Wave 584: host logic-frame tick residual (timing/dt + optional headless budget).
+    /// Host logic-frame tick residual (timing/dt + optional headless budget).
     ///
     /// Each simulation update scopes its driving authority; the ordered
     /// residual callback runs after that scope restores the previous snapshot.
@@ -187,7 +187,7 @@ impl CnCGameEngine {
         logic.tick_logic_frame_with_script_effects(dt, timing, budget, ui, before_step, after_step)
     }
 
-    /// Wave 908: stamp sim timing residuals from a post-tick snapshot payload.
+    /// Stamp sim timing residuals from a post-tick snapshot payload.
     #[inline]
     pub(in crate::cnc_game_engine) fn host_stamp_sim_timing_from_snapshot(
         &mut self,
@@ -217,11 +217,11 @@ impl CnCGameEngine {
         ));
     }
 
-    /// Wave 909: runtime-host supplies floor residual.
+    /// Runtime-host supplies floor residual.
     /// Skip authority write when presentation residual already meets floor.
     #[inline]
     pub(in crate::cnc_game_engine) fn host_ensure_player_min_supplies(&mut self, floor: u32) {
-        // Wave 909/921/934: supplies residual via host-support authority.
+        // Supplies residual via host-support authority.
         let pid = self.current_player_id;
         if let Some(frame) = self.last_presentation_frame.as_ref() {
             if frame.local_player_id == pid && (frame.local_supplies as u32) >= floor {
@@ -238,7 +238,7 @@ impl CnCGameEngine {
         );
     }
 
-    /// Wave 871: clear all host_match_* residuals (reset/load/start boundaries).
+    /// Clear all host_match_* residuals (reset/load/start boundaries).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_clear_match(&mut self) {
         // A completed/reset/replaced world must not leave a modal legacy popup
@@ -287,17 +287,17 @@ impl CnCGameEngine {
         self.host_match_boot_victory_condition = None;
         self.host_legal_build_cache_frame = None;
         self.host_legal_build_cache.clear();
-        // Wave 871: also clear residuals added after Wave 844.
+        // Also clear residuals added after Wave 844.
         self.host_match_first_opponent_id = None;
         self.host_match_game_mode = None;
         self.host_match_in_multiplayer = None;
         self.host_match_world_bounds = None;
     }
 
-    /// Wave 870: keep host_match_* sim timing residuals warm after host ticks.
+    /// Keep host_match_* sim timing residuals warm after host ticks.
     #[inline]
     pub(in crate::cnc_game_engine) fn host_stamp_sim_timing(&mut self) {
-        // Wave 893/908/909: prefer presentation freeze; cold path keeps prior residual
+        // Prefer presentation freeze; cold path keeps prior residual
         // or fail-closed zeros (ticks stamp via SimTimingSnapshot return — no live probe).
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             self.host_match_visual_speed = Some(pres.visual_speed_multiplier);
@@ -311,7 +311,7 @@ impl CnCGameEngine {
             ));
             return;
         }
-        // Wave 909: no sim_timing_snapshot dual-read on cold residual path.
+        // No sim_timing_snapshot dual-read on cold residual path.
         self.host_match_visual_speed = self.host_match_visual_speed.or(Some(1.0));
         self.host_match_time_frozen = Some(self.game_paused);
         self.host_match_total_play_time = self.host_match_total_play_time.or(Some(0.0));
@@ -319,14 +319,14 @@ impl CnCGameEngine {
         self.host_match_logic_steps = self.host_match_logic_steps.or(Some((0, false, 0.0)));
     }
 
-    /// Wave 584: host multiplayer gate residual (network frame-data readiness).
+    /// Host multiplayer gate residual (network frame-data readiness).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_is_in_multiplayer_game(&self) -> bool {
-        // Wave 584/861: prefer host_match_in_multiplayer residual after stamp.
+        // Prefer host_match_in_multiplayer residual after stamp.
         if let Some(v) = self.host_match_in_multiplayer {
             return v;
         }
-        // Wave 898: fail-closed boot default (single-player host).
+        // Fail-closed boot default (single-player host).
         false
     }
 
@@ -341,7 +341,7 @@ impl CnCGameEngine {
         })
     }
 
-    /// Wave 584: presentation freeze owns victory summary residual when installed.
+    /// Presentation freeze owns victory summary residual when installed.
     /// Boot residual without freeze uses host build_victory_summary.
     #[inline]
     pub(in crate::cnc_game_engine) fn presentation_or_boot_victory_summary(
@@ -349,7 +349,7 @@ impl CnCGameEngine {
         winner: Option<u32>,
     ) -> crate::game_logic::VictorySummary {
         // Prefer presentation-frozen summary when available (no live re-aggregate).
-        // Wave 584/849/859: presentation freeze owns victory summary residual when installed.
+        // Presentation freeze owns victory summary residual when installed.
         if let Some(summary) = self
             .last_presentation_frame
             .as_ref()
@@ -357,20 +357,20 @@ impl CnCGameEngine {
         {
             return summary;
         }
-        // Wave 859: warm host residual is fail-closed (even empty summary).
+        // Warm host residual is fail-closed (even empty summary).
         if let Some(summary) = self.host_match_victory_summary.clone() {
             return summary;
         }
         // Boot residual only — no presentation summary yet. Boot default when
         // match outcome residual was never stamped.
         // Prefer host_match_over stamp path: if match not over and residual cold, empty.
-        // Wave 895: fail-closed boot default (no dual-read). Match-over residual
+        // Fail-closed boot default (no dual-read). Match-over residual
         // and freeze already covered above; cold residual yields empty summary.
         let _ = winner;
         crate::game_logic::VictorySummary::default()
     }
 
-    /// Wave 584: host match reset residual (GameLogic::reset boundary).
+    /// Host match reset residual (GameLogic::reset boundary).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_reset_game_logic(
         &mut self,
@@ -406,10 +406,10 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    /// Wave 584: host destroy-object residual (debug Shift+Delete path).
+    /// Host destroy-object residual (debug Shift+Delete path).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_destroy_object(&mut self, id: crate::game_logic::ObjectId) {
-        // Wave 584/867/916/920/931: host destroy residual via object-lifecycle authority.
+        // Host destroy residual via object-lifecycle authority.
         // Skip authority destroy when presentation residual already marks destroyed.
         let already_destroyed = self.last_presentation_frame.as_ref().is_some_and(|pres| {
             pres.objects
@@ -434,13 +434,13 @@ impl CnCGameEngine {
         self.selected_objects.retain(|x| *x != id);
     }
 
-    /// Wave 584: host clear unit path residual (waypoint clear path).
+    /// Host clear unit path residual (waypoint clear path).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_clear_unit_movement_path(
         &mut self,
         id: crate::game_logic::ObjectId,
     ) -> bool {
-        // Wave 584/869/918/920/931: clear path via object-lifecycle authority.
+        // Clear path via object-lifecycle authority.
         // Skip authority clear when presentation residual already has no move destination.
         if self.last_presentation_frame.as_ref().is_some_and(|pres| {
             pres.objects
@@ -463,14 +463,14 @@ impl CnCGameEngine {
         ok
     }
 
-    /// Wave 584: host guard-radius adjust residual.
+    /// Host guard-radius adjust residual.
     #[inline]
     pub(in crate::cnc_game_engine) fn host_adjust_unit_guard_radius(
         &mut self,
         id: crate::game_logic::ObjectId,
         delta: f32,
     ) -> Option<f32> {
-        // Wave 584/869/919/920/931: guard radius via object-lifecycle authority.
+        // Guard radius via object-lifecycle authority.
         // Skip authority adjust when delta is a no-op; return presentation residual.
         if delta.abs() <= f32::EPSILON {
             return self.last_presentation_frame.as_ref().and_then(|pres| {
@@ -495,13 +495,13 @@ impl CnCGameEngine {
         r
     }
 
-    /// Wave 583: host force-complete construction residual (runtime train honesty).
+    /// Host force-complete construction residual (runtime train honesty).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_force_complete_construction(
         &mut self,
         id: crate::game_logic::ObjectId,
     ) -> bool {
-        // Wave 583/867/917/920/931: force-complete via object-lifecycle authority.
+        // Force-complete via object-lifecycle authority.
         // Skip authority force-complete when presentation residual is already complete.
         if self.last_presentation_frame.as_ref().is_some_and(|pres| {
             pres.objects
@@ -524,13 +524,13 @@ impl CnCGameEngine {
         ok
     }
 
-    /// Wave 583/723: host barracks building-data residual (opt-in producer pick path).
+    /// Host barracks building-data residual (opt-in producer pick path).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_ensure_barracks_building_data(
         &mut self,
         id: crate::game_logic::ObjectId,
     ) -> bool {
-        // Wave 583/723/872/917/920/934: barracks ensure via host-support authority.
+        // Barracks ensure via host-support authority.
         self.ensure_train_producer();
         if self
             .host_match_local_barracks_ids
@@ -556,7 +556,7 @@ impl CnCGameEngine {
         &mut self,
         id: crate::game_logic::ObjectId,
     ) -> bool {
-        // Wave 834/872/917/920/934: force barracks ensure via host-support authority.
+        // Force barracks ensure via host-support authority.
         self.ensure_train_producer();
         if self
             .host_match_local_barracks_ids
@@ -588,7 +588,7 @@ impl CnCGameEngine {
         &mut self,
         order: crate::game_logic::DirectPlayerOrder,
     ) {
-        // Wave 929/930: single GameLogic direct-order authority boundary + stamp.
+        // Single GameLogic direct-order authority boundary + stamp.
         self.with_native_camera_input_effects(|world, effects, _| {
             world.apply_direct_player_order_with_effects(order, effects)
         });
@@ -596,7 +596,7 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn host_stamp_after_authority_command(&mut self) {
-        // Wave 917/927: skip mid-command stamp when presentation freeze owns clocks.
+        // Skip mid-command stamp when presentation freeze owns clocks.
         if self.last_presentation_frame.is_none() {
             self.host_stamp_sim_timing();
         }
@@ -607,33 +607,33 @@ impl CnCGameEngine {
         player_id: u32,
         target: crate::game_logic::ObjectId,
     ) {
-        // Wave 583/871/917/927/929: host attack residual via direct-order boundary.
+        // Host attack residual via direct-order boundary.
         self.host_issue_direct_player_order(crate::game_logic::DirectPlayerOrder::Attack {
             player_id,
             target,
         });
     }
 
-    /// Wave 583: host stop-selected residual (runtime honesty path).
+    /// Host stop-selected residual (runtime honesty path).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_command_stop(&mut self, player_id: u32) {
-        // Wave 583/871/917/927/929: host stop residual via direct-order boundary.
+        // Host stop residual via direct-order boundary.
         self.host_issue_direct_player_order(crate::game_logic::DirectPlayerOrder::Stop {
             player_id,
         });
     }
 
-    /// Wave 583: host move residual (minimap/right-click fallback).
+    /// Host move residual (minimap/right-click fallback).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_command_move(&mut self, player_id: u32, dest: glam::Vec3) {
-        // Wave 583/871/917/927/929: host move residual via direct-order boundary.
+        // Host move residual via direct-order boundary.
         self.host_issue_direct_player_order(crate::game_logic::DirectPlayerOrder::Move {
             player_id,
             dest,
         });
     }
 
-    /// Wave 583: host legal-build probe residual (construct honesty path).
+    /// Host legal-build probe residual (construct honesty path).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_legal_build_code_at_for_builder(
         &mut self,
@@ -642,7 +642,7 @@ impl CnCGameEngine {
         template: &str,
         builder: Option<crate::game_logic::ObjectId>,
     ) -> u32 {
-        // Wave 583/911/924/929: host legal build-code residual with per-frame cache.
+        // Host legal build-code residual with per-frame cache.
         // Placement cursor/UI + pad scans share this residual (no live dual-read on hit).
         let frame = self
             .host_match_logic_frame
@@ -739,7 +739,7 @@ impl CnCGameEngine {
         code
     }
 
-    /// Wave 583: host camera-follow write residual.
+    /// Host camera-follow write residual.
     #[inline]
     pub(in crate::cnc_game_engine) fn host_set_camera_follow_object(
         &mut self,
@@ -759,14 +759,14 @@ impl CnCGameEngine {
         self.game_logic.camera_follow_object_id().is_some()
     }
 
-    /// Wave 582: host production enqueue residual (train honesty path boundary).
+    /// Host production enqueue residual (train honesty path boundary).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_enqueue_production(
         &mut self,
         producer: crate::game_logic::ObjectId,
         template_name: String,
     ) -> bool {
-        // Wave 582/868/919/931: enqueue residual via object-lifecycle authority.
+        // Enqueue residual via object-lifecycle authority.
         // Skip producer residual refresh under presentation freeze (freeze owns scan).
         let ok = matches!(
             self.with_native_camera_input_effects(|world, effects, _| world
@@ -785,11 +785,11 @@ impl CnCGameEngine {
         ok
     }
 
-    /// Wave 582: shell/menu frame process_commands residual (no Command SFX).
+    /// shell/menu frame process_commands residual (no Command SFX).
     /// Distinct from InGame `host_process_commands_with_command_sound`.
     #[inline]
     pub(in crate::cnc_game_engine) fn host_process_shell_menu_commands(&mut self) {
-        // Wave 582/871/914/918/932: shell/menu command drain via command-pipeline authority.
+        // shell/menu command drain via command-pipeline authority.
         // Empty queue skips process dual-write; stamp only when work ran without freeze.
         let processed = self
             .host_apply_command_pipeline_op(crate::game_logic::CommandPipelineOp::ProcessIfNeeded);
@@ -798,7 +798,7 @@ impl CnCGameEngine {
         }
     }
 
-    /// Wave 581: host create_object residual (thin authority spawn boundary).
+    /// Host create_object residual (thin authority spawn boundary).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_create_object(
         &mut self,
@@ -806,7 +806,7 @@ impl CnCGameEngine {
         team: crate::game_logic::Team,
         spawn_at: glam::Vec3,
     ) -> Option<crate::game_logic::ObjectId> {
-        // Wave 581/867/919/931: host spawn residual via object-lifecycle authority.
+        // Host spawn residual via object-lifecycle authority.
         // Under presentation freeze, next finalize refreshes alive residuals.
         let res = self.with_native_camera_input_effects(|world, effects, _| {
             world.apply_object_lifecycle_op_with_effects(
@@ -828,27 +828,27 @@ impl CnCGameEngine {
         id
     }
 
-    /// Wave 555: presentation freeze owns local team residual when installed.
+    /// Presentation freeze owns local team residual when installed.
     /// Boot residual without freeze uses host player_team probe.
     #[inline]
     pub(in crate::cnc_game_engine) fn presentation_or_boot_local_team(&self) -> crate::game_logic::Team {
-        // Wave 555/845: presentation freeze owns local team residual when installed.
+        // Presentation freeze owns local team residual when installed.
         if let Some(frame) = self.last_presentation_frame.as_ref() {
             return frame.local_team();
         }
         if let Some(team) = self.host_match_local_team {
             return team;
         }
-        // Wave 898: fail-closed boot default.
+        // Fail-closed boot default.
         crate::game_logic::Team::USA
     }
 
-    /// Wave 556: presentation freeze owns match-over / victory-label residual when
+    /// Presentation freeze owns match-over / victory-label residual when
     /// installed (no live re-evaluate dual-read). Boot residual without freeze uses
     /// host `evaluate_victory_condition`.
     #[inline]
 
-    /// Wave 855: single boot evaluate of victory condition for residual peels.
+    /// Single boot evaluate of victory condition for residual peels.
     /// Presentation freeze / host_match_over already own InGame outcomes; this only
     /// covers freeze-miss boot probes so match_over and winner share one evaluate.
     #[inline]
@@ -858,7 +858,7 @@ impl CnCGameEngine {
         if let Some(cached) = self.host_match_boot_victory_condition.as_ref() {
             return *cached;
         }
-        // Wave 907/910: presentation freeze owns victory residual when installed.
+        // Presentation freeze owns victory residual when installed.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             let v = if !pres.match_over {
                 None
@@ -870,7 +870,7 @@ impl CnCGameEngine {
             self.host_match_boot_victory_condition = Some(v);
             return v;
         }
-        // Wave 910: cold boot residual fail-closed (no evaluate_victory dual-read).
+        // Cold boot residual fail-closed (no evaluate_victory dual-read).
         // Match-over/winner stamp only from presentation freeze or prior cache.
         self.host_match_boot_victory_condition = Some(None);
         None
@@ -879,7 +879,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn presentation_or_boot_match_over_label(&mut self) -> (bool, String) {
         // Prefer presentation victory residual when frame installed (no live
         // re-evaluate dual-read).
-        // Wave 556/849: presentation freeze owns match-over / victory-label residual.
+        // Presentation freeze owns match-over / victory-label residual.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             return (
                 pres.match_over,
@@ -893,7 +893,7 @@ impl CnCGameEngine {
             );
         }
         // Boot residual only — no presentation frame yet (single stamped evaluate).
-        // Wave 855: boot residual via single stamped evaluate.
+        // Boot residual via single stamped evaluate.
         if let Some(v) = self.host_boot_victory_condition() {
             (true, format!("{v:?}"))
         } else {
@@ -901,26 +901,26 @@ impl CnCGameEngine {
         }
     }
 
-    /// Wave 552: Menu residual — only trust freeze when it *affirms* shell-map
+    /// Menu residual — only trust freeze when it *affirms* shell-map
     /// mode. Stale InGame frames (`fow_shell_bypass=false`) fall through to live
     /// `isInShellGame` so shell ticks are not suppressed after a match.
     #[inline]
     pub(in crate::cnc_game_engine) fn presentation_affirms_shell_or_boot(&self) -> bool {
-        // Wave 552: menu residual — freeze must affirm shell, else boot probe.
+        // Menu residual — freeze must affirm shell, else boot probe.
         match self.last_presentation_frame.as_ref() {
             Some(pres) if pres.fow_shell_bypass => true,
             _ => self.host_is_in_shell_game(),
         }
     }
 
-    /// Wave 552: shell-bypass from an optional presentation frame (pipeline or
+    /// Shell-bypass from an optional presentation frame (pipeline or
     /// last). Missing frame → boot `isInShellGame`.
     #[inline]
     pub(in crate::cnc_game_engine) fn shell_bypass_from_presentation(
         &self,
         frame: Option<&crate::presentation_frame::PresentationFrame>,
     ) -> bool {
-        // Wave 552: optional freeze owns shell-bypass; boot residual otherwise.
+        // Optional freeze owns shell-bypass; boot residual otherwise.
         match frame {
             Some(pres) => pres.fow_shell_bypass,
             None => self.host_is_in_shell_game(),
@@ -942,7 +942,7 @@ impl CnCGameEngine {
         description: &str,
         save_type: SaveFileType,
     ) -> SaveGameInfo {
-        // Wave 545/554: presentation freeze owns save metadata residual when installed
+        // Presentation freeze owns save metadata residual when installed
         // (even if map_name empty — no host dual-read mid-frame). Boot residual only
         // without a freeze (via presentation_or_boot_* helpers).
         let map_name = self.presentation_or_boot_map_name();
@@ -976,9 +976,9 @@ impl CnCGameEngine {
         }
     }
 
-    /// Wave 611: via `host_quick_save_from_hotkey`.
+    /// Via `host_quick_save_from_hotkey`.
     pub(in crate::cnc_game_engine) fn quick_save_from_hotkey(&mut self, source: &str) {
-        // Wave 611: thin wrapper — residual via host helper.
+        // Thin wrapper — residual via host helper.
         self.host_quick_save_from_hotkey(source)
     }
 }

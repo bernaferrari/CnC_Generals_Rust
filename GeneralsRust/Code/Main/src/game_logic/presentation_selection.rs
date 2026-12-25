@@ -12,11 +12,11 @@
 
 /// Honesty: nav steps + runtime-host cmd residual pack.
 
-/// Wave 215 composite residual honesty pack.
+/// Composite residual honesty pack.
 
 /// Source residual: can_produce / under_construction / special_power_ready are presentation-only.
 
-/// Wave 215: when a presentation freeze is installed, it owns selection residual
+/// When a presentation freeze is installed, it owns selection residual
 /// (even if empty). Engine `selected_objects` / host-match ids are boot fallbacks
 /// only. Never dual-reads GameLogic `get_player` / `player_selected_objects`.
 pub fn host_ui_selected_ids_from_state(

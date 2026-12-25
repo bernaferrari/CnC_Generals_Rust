@@ -97,7 +97,7 @@ impl<'a> CommandExecutor<'a> {
             return cost as u32;
         }
 
-        // Wave 79: apply HostUpgradeKind retail Upgrade.ini BuildCost residual.
+        // Apply HostUpgradeKind retail Upgrade.ini BuildCost residual.
         use crate::game_logic::host_upgrades::HostUpgradeKind;
         let kind = HostUpgradeKind::from_name(upgrade_name);
         let retail = kind.retail_build_cost();
@@ -291,7 +291,7 @@ impl<'a> CommandExecutor<'a> {
             // C++ ProductionUpdate::queueUpgrade — research advances on the producer.
             let research_secs = self.resolve_upgrade_build_time_secs(upgrade_name);
             let research_frames = (research_secs * 30.0).round().max(1.0) as u32;
-            // Wave 233: producer upgrade queue via GameLogic authority API.
+            // Producer upgrade queue via GameLogic authority API.
             let building_queued = self.game_logic.unit_command_building_add_upgrade_to_queue(
                 unit_id,
                 upgrade_name,
@@ -313,7 +313,7 @@ impl<'a> CommandExecutor<'a> {
                 upgrade_name,
                 Some(unit_id),
             );
-            // Wave 79: stamp residual build cost paid (retail application honesty).
+            // Stamp residual build cost paid (retail application honesty).
             self.game_logic.host_upgrades_mut().set_build_cost_paid(
                 upgrade_name,
                 player_id,
@@ -412,7 +412,7 @@ impl<'a> CommandExecutor<'a> {
         // C++ cancelUpgrade also removes the PRODUCTION_UPGRADE entry from the producer queue.
         let mut removed_from_building = false;
         for &unit_id in units {
-            // Wave 233: remove producer upgrade queue entry via GameLogic authority API.
+            // Remove producer upgrade queue entry via GameLogic authority API.
             if self
                 .game_logic
                 .unit_command_building_remove_upgrade_from_queue(unit_id, &upgrade_name)

@@ -2622,7 +2622,7 @@ fn supply_center_accepts_deposit_same_player_only() {
     assert!(!logic.supply_center_accepts_deposit_for_test(cid, Team::USA, Some(1)));
 }
 
-/// hq-2qedt.49: C++ pitch is only checked against an Object victim
+/// C++ pitch is only checked against an Object victim
 /// (Weapon::isWithinTargetPitch(source, victim) via WeaponSet.cpp:414
 /// isAnyWithinTargetPitch and :842 chooseBestWeaponForTarget). The
 /// attack-position / force-fire-at-ground path never calls it, so a

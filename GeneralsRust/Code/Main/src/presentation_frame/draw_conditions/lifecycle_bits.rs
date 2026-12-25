@@ -1,7 +1,7 @@
 use super::*;
 impl DrawConditionFacts {
     pub(super) fn lifecycle_bits(&self, mut bits: u128) -> u128 {
-        // Wave 509: toppled / freefall / night / snow model-condition residual.
+        // Toppled / freefall / night / snow model-condition residual.
         {
             use crate::game_logic::host_enum_table_residual::{
                 freefall_model_bit, night_model_bit, snow_model_bit, toppled_model_bit,
@@ -39,7 +39,7 @@ impl DrawConditionFacts {
                 bits &= !(1u128 << snow_b);
             }
         }
-        // Wave 510: captured / loaded transport residual bits.
+        // Captured / loaded transport residual bits.
         {
             use crate::game_logic::host_enum_table_residual::{
                 captured_model_bit, loaded_model_bit,
@@ -62,7 +62,7 @@ impl DrawConditionFacts {
             // `model_condition_bits`; do not infer them merely from an active
             // OverchargeBehavior (which C++ permits without that interface).
         }
-        // Wave 511: burned/aflame death pose + special cheering + carrying residual.
+        // burned/aflame death pose + special cheering + carrying residual.
         {
             use crate::game_logic::host_enum_table_residual::{
                 aflame_model_bit, burned_model_bit, carrying_model_bit, special_cheering_model_bit,
@@ -77,10 +77,10 @@ impl DrawConditionFacts {
                 use crate::game_logic::host_enum_table_residual::smoldering_model_bit;
                 smoldering_model_bit()
             };
-            // Wave 524: SMOLDERING when burned residual without active flame.
+            // SMOLDERING when burned residual without active flame.
             // Host bits stay as-is; death.contains("smolder") is not a stamp.
             let _ = (_burn_b, _flame_b, _smolder_b);
-            // Wave 525: FRONTCRUSHED / BACKCRUSHED / PREORDER / USER_1 / USER_2 residual bits.
+            // FRONTCRUSHED / BACKCRUSHED / PREORDER / USER_1 / USER_2 residual bits.
             {
                 use crate::game_logic::host_enum_table_residual::{
                     backcrushed_model_bit, frontcrushed_model_bit, user_1_model_bit, user_2_model_bit,
@@ -126,7 +126,7 @@ impl DrawConditionFacts {
                 }
             }
         }
-        // Wave 512: continuous-fire / prone / preattack / turret-rotate residual bits.
+        // Continuous-fire / prone / preattack / turret-rotate residual bits.
         {
             use crate::game_logic::host_enum_table_residual::{
                 continuous_fire_fast_model_bit, continuous_fire_mean_model_bit,
@@ -153,7 +153,7 @@ impl DrawConditionFacts {
             } else {
                 bits &= !(1u128 << prone_b);
             }
-            // Wave 517: slot-aware PREATTACK_A/B/C.
+            // Slot-aware PREATTACK_A/B/C.
             {
                 use crate::game_logic::host_enum_table_residual::{
                     preattack_a_model_bit, preattack_b_model_bit, preattack_c_model_bit,
@@ -209,7 +209,7 @@ impl DrawConditionFacts {
             // apply_turret_rotate_fx; preserve it rather than re-deriving
             // rotation from the persistent parked angle.
         }
-        // Wave 513: jammed / dying / reloading / packing-unpack deploy residual bits.
+        // Jammed / dying / reloading / packing-unpack deploy residual bits.
         {
             use crate::game_logic::host_enum_table_residual::{
                 dying_model_bit, jammed_model_bit, packing_model_bit, reloading_a_model_bit,
@@ -227,7 +227,7 @@ impl DrawConditionFacts {
             } else {
                 bits &= !(1u128 << die_b);
             }
-            // Wave 517: slot-aware RELOADING_A/B/C (coast residual or WeaponFireStatus::ReloadingClip).
+            // Slot-aware RELOADING_A/B/C (coast residual or WeaponFireStatus::ReloadingClip).
             {
                 use crate::game_logic::host_enum_table_residual::{
                     reloading_a_model_bit, reloading_b_model_bit, reloading_c_model_bit,

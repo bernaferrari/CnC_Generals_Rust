@@ -222,7 +222,7 @@ fn primary_weapon_name_covers_china_gla_usa_gaps() {
         primary_weapon_name_for_unit("GLA_RPGTrooper"),
         Some(TUNNEL_DEFENDER_ROCKET_WEAPON)
     );
-    // hq-2qedt.242: Dragon flame comes from the authored WeaponSet only.
+    // Dragon flame comes from the authored WeaponSet only.
     assert_eq!(primary_weapon_name_for_unit("China_DragonTank"), None);
     assert_eq!(primary_weapon_name_for_unit("ChinaTankDragon"), None);
     assert_eq!(
@@ -1591,7 +1591,7 @@ fn aurora_seed_damage_type_is_aurora_bomb_not_explosion() {
     }
 }
 
-/// hq-2qedt.150: Humvee / Avenger / Helix PRIMARY comes from the authored
+/// Humvee / Avenger / Helix PRIMARY comes from the authored
 /// WeaponSet (create peels removed in .138-.140); the unit_map name fallback
 /// must not invent a primary for them.
 #[test]
@@ -1617,7 +1617,7 @@ fn unit_map_has_no_humvee_avenger_helix_primary_name_peel() {
 #[path = "bootstrap_owner_tests.rs"]
 mod bootstrap_owner_tests;
 
-/// hq-2qedt.157: C++ ThingTemplate WeaponSet (ChinaVehicleTroopCrawler PRIMARY
+/// C++ ThingTemplate WeaponSet (ChinaVehicleTroopCrawler PRIMARY
 /// TroopCrawlerAssault) is the sole primary authority; the bootstrap name map
 /// must not hard-code a Troop Crawler primary.
 #[test]

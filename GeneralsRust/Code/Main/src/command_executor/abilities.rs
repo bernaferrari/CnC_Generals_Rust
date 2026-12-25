@@ -77,7 +77,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
+            // Stop-moving + order-target via GameLogic authority API.
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
@@ -139,7 +139,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
+            // Stop-moving + order-target via GameLogic authority API.
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
@@ -206,7 +206,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
+            // Stop-moving + order-target via GameLogic authority API.
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
@@ -366,7 +366,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
+            // Stop-moving + order-target via GameLogic authority API.
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             // C++ CommandXlat.cpp:548-556 VoiceSnipePilot + ActionManager.cpp:1944-1950
@@ -462,7 +462,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
+            // Stop-moving + order-target via GameLogic authority API.
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
@@ -537,7 +537,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
+            // Stop-moving + order-target via GameLogic authority API.
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
@@ -614,7 +614,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
+            // Stop-moving + order-target via GameLogic authority API.
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
@@ -758,7 +758,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
+            // Stop-moving + order-target via GameLogic authority API.
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
@@ -848,7 +848,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
+            // Stop-moving + order-target via GameLogic authority API.
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
@@ -976,7 +976,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
+            // Stop-moving + order-target via GameLogic authority API.
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             // C++ SpecialAbilityDisguiseAsVehicle StartAbilityRange = 1e6

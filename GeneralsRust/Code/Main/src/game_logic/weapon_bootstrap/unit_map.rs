@@ -111,7 +111,7 @@ pub fn primary_weapon_name_for_unit(template_name: &str) -> Option<&'static str>
         | "AirF_AmericaFireBase"
         | "SupW_AmericaFireBase"
         | "Lazr_AmericaFireBase" => Some(FIRE_BASE_HOWITZER_WEAPON),
-        // Humvee / Avenger / Helix: PRIMARY from authored WeaponSet (hq-2qedt.150).
+        // Humvee / Avenger / Helix: PRIMARY from authored WeaponSet.
         // Hellfire drone residual primary.
         "AmericaVehicleHellfireDrone"
         | "USA_HellfireDrone"
@@ -262,7 +262,7 @@ pub fn primary_weapon_name_for_unit(template_name: &str) -> Option<&'static str>
             }
             // Rocket Buggy: explicit retail rows above only; no fuzzy name peel
             // (C++ PRIMARY comes from the authored WeaponSet, hq-2qedt.289).
-            // SCUD: explicit retail rows above only (hq-2qedt.250).
+            // SCUD: explicit retail rows above only.
             // Toxin Tractor: explicit retail rows above only; no fuzzy name
             // peel (C++ PRIMARY comes from the authored WeaponSet, hq-2qedt.251).
             if crate::game_logic::host_technical::is_technical_template(template_name) {
@@ -510,7 +510,7 @@ mod name_peel_tests {
 mod tomahawk_unit_map_peel_tests {
     use super::*;
 
-    /// hq-2qedt.119: C++ resolves PRIMARY from the authored WeaponSet; an
+    /// C++ resolves PRIMARY from the authored WeaponSet; an
     /// unlisted template whose name merely contains "Tomahawk" must not pick
     /// up TomahawkMissileWeapon from a fuzzy name peel.
     #[test]
@@ -528,7 +528,7 @@ mod tomahawk_unit_map_peel_tests {
 mod comanche_unit_map_peel_tests {
     use super::*;
 
-    /// hq-2qedt.123: C++ resolves PRIMARY/SECONDARY from the authored
+    /// C++ resolves PRIMARY/SECONDARY from the authored
     /// WeaponSet; an unlisted template whose name merely contains "Comanche"
     /// must not pick up Comanche weapons from a fuzzy name peel.
     #[test]
@@ -551,7 +551,7 @@ mod comanche_unit_map_peel_tests {
 mod terrorist_unit_map_peel_tests {
     use super::*;
 
-    /// hq-2qedt.217: C++ resolves PRIMARY from the authored WeaponSet; an
+    /// C++ resolves PRIMARY from the authored WeaponSet; an
     /// unlisted template whose name merely contains "InfantryTerrorist" must
     /// not pick up TerroristSuicideWeapon from a fuzzy name peel.
     #[test]
@@ -569,7 +569,7 @@ mod terrorist_unit_map_peel_tests {
 mod quad_cannon_unit_map_peel_tests {
     use super::*;
 
-    /// hq-2qedt.218: C++ resolves PRIMARY/SECONDARY from the authored
+    /// C++ resolves PRIMARY/SECONDARY from the authored
     /// WeaponSet; an unlisted template whose name merely contains "QuadCannon"
     /// must not pick up QuadCannonGun/QuadCannonGunAir from a fuzzy name peel.
     #[test]
@@ -592,7 +592,7 @@ mod quad_cannon_unit_map_peel_tests {
 mod rocket_buggy_unit_map_peel_tests {
     use super::*;
 
-    /// hq-2qedt.289: C++ resolves PRIMARY from the authored WeaponSet; an
+    /// C++ resolves PRIMARY from the authored WeaponSet; an
     /// unlisted template whose name merely contains "RocketBuggy" must not
     /// pick up BuggyRocketWeapon from a fuzzy name peel.
     #[test]
@@ -609,7 +609,7 @@ mod rocket_buggy_unit_map_peel_tests {
 mod pathfinder_unit_map_peel_tests {
     use super::*;
 
-    /// hq-2qedt.219: C++ resolves PRIMARY from the authored WeaponSet; an
+    /// C++ resolves PRIMARY from the authored WeaponSet; an
     /// unlisted template whose name merely contains "Pathfinder" must not
     /// pick up the Pathfinder sniper rifle from a fuzzy name peel.
     #[test]
@@ -632,7 +632,7 @@ mod pathfinder_unit_map_peel_tests {
 mod raptor_unit_map_peel_tests {
     use super::*;
 
-    /// hq-2qedt.220: C++ resolves PRIMARY from the authored WeaponSet; an
+    /// C++ resolves PRIMARY from the authored WeaponSet; an
     /// unlisted template whose name merely contains "Raptor" must not pick up
     /// RaptorJetMissileWeapon / AirF_RaptorJetMissileWeapon from a name peel.
     #[test]
@@ -655,7 +655,7 @@ mod raptor_unit_map_peel_tests {
 mod inferno_unit_map_peel_tests {
     use super::*;
 
-    /// hq-2qedt.221: an unlisted template whose name merely contains
+    /// An unlisted template whose name merely contains
     /// "InfernoCannon" must not pick up InfernoCannonGun from a name peel.
     #[test]
     fn unlisted_inferno_named_template_gets_no_name_peel_primary() {

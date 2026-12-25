@@ -1189,7 +1189,7 @@ mod music_completion_tests {
         assert!(played.stops.is_empty());
     }
 
-    /// hq-kw72bi: MilesAudioManager.cpp:1370-1385 sweeps the playing list; a
+    /// MilesAudioManager.cpp:1370-1385 sweeps the playing list; a
     /// receiving session may only observe music it was issued a receipt for.
     #[test]
     fn music_completion_only_observes_the_receiving_sessions_receipts() {

@@ -1043,13 +1043,13 @@ impl PresentationFrame {
                             }),
                     )
                 });
-            // Wave 75: freeze mesh scale residual (common combat = 1.0; CINE/weapon peels).
+            // Freeze mesh scale residual (common combat = 1.0; CINE/weapon peels).
             let mesh_scale = obj.drawable_instance_scale;
 
             // C++ Object::getControllingPlayer resolves through the Team.
             // Use the receiving team's player when the roster lacks an explicit owner.
             let resolved_owner = obj.owner_player_id.or_else(|| team_player_id(obj.team));
-            // Wave 77: freeze ground-height residual at object XY (sample or default-0).
+            // Freeze ground-height residual at object XY (sample or default-0).
             let pos = obj.get_position();
             // Freeze the exact source module identity used by the selected
             // special-power command.  The UI must not rediscover this from a
@@ -3122,7 +3122,7 @@ impl PresentationFrame {
 
         // InGameUI floating text + MoneyPickUp Anim2D residual: freeze host registries.
         let mut floating_texts = collect_presentation_floating_texts(logic);
-        // Wave 514: active host emoticons → floating-text residual (presentation-only).
+        // Active host emoticons → floating-text residual (presentation-only).
         for (_, obj_id) in emoticon_candidates {
             let Some(obj) = logic.host_object(obj_id) else {
                 continue;
@@ -3221,7 +3221,7 @@ impl PresentationFrame {
                 visual_plan: ev.visual_plan,
             });
         }
-        // Wave 532: FireSound loop drain is a sibling of attack_log (not nested).
+        // FireSound loop drain is a sibling of attack_log (not nested).
         // Nested drain only ran when attack_log was non-empty and could drop loops.
         for ev in logic.combat_system.fire_sound_loop_events.take_completed() {
             if ev.start {
@@ -3505,9 +3505,9 @@ impl PresentationFrame {
             script_time_frozen: logic.is_script_time_frozen(),
             script_camera_time_frozen: logic.is_script_camera_time_frozen(),
             time_frozen_for_simulation: logic.is_time_frozen_for_simulation(),
-            // Wave 251: freeze visual speed into presentation snapshot.
+            // Freeze visual speed into presentation snapshot.
             visual_speed_multiplier: logic.visual_speed_multiplier(),
-            // Wave 252: freeze script default camera residuals.
+            // Freeze script default camera residuals.
             script_default_camera_max_height: logic.script_default_camera_max_height(),
             script_default_camera_pitch: logic.script_default_camera_pitch(),
             script_fps_limit: logic.peek_pending_script_fps_limit(),
@@ -3634,16 +3634,15 @@ impl PresentationFrame {
             eva_base_under_attack_count: logic.eva_base_under_attack_count(),
             eva_ally_under_attack_count: logic.eva_ally_under_attack_count(),
             fow_shell_bypass,
-            // Wave 557: freeze replay mode into presentation snapshot.
+            // Freeze replay mode into presentation snapshot.
             in_replay_game: logic.isInReplayGame(),
-            // Wave 561/564: freeze fixed-step diagnostics residual.
+            // Freeze fixed-step diagnostics residual.
             logic_steps_run: logic.fixed_step_diagnostics().steps_run as u32,
-            // Wave 564
             logic_steps_budget_hit: logic.fixed_step_diagnostics().budget_hit,
             logic_steps_accumulated_seconds: logic
                 .fixed_step_diagnostics()
                 .accumulated_time_seconds,
-            // Wave 563: freeze template name keys for presentation-owned contains residual.
+            // Freeze template name keys for presentation-owned contains residual.
             known_template_names: logic.presentation_known_template_names(),
             #[cfg(feature = "game_client")]
             airborne: super::environment::visible_air(logic, &fow_grid),
@@ -3675,7 +3674,7 @@ impl PresentationFrame {
             frame.surface_motion = frame.freeze_surface_motion(previous);
         }
         frame.stamp_restrict_a(logic);
-        // Wave 500: named damage/death/bone FX residual → particle observe list.
+        // Named damage/death/bone FX residual → particle observe list.
         let _ = frame.append_object_fx_particles();
         frame
     }

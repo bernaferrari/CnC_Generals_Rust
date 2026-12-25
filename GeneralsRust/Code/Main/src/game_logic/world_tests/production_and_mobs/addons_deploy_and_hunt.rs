@@ -668,7 +668,7 @@ fn ignored_structure_keeps_its_stored_position() {
 }
 #[test]
 fn construction_complete_end_dock_uses_stored_action() {
-    // hq-pogoh: complete END is ACTION + 5 cells (DozerAIUpdate.cpp:1992-1998
+    // Complete END is ACTION + 5 cells (DozerAIUpdate.cpp:1992-1998
     // stores it at newTask), not the dozer's pose when the build completes
     // (DozerAIUpdate.cpp:628-637 reads getDockPoint(END)).
     use super::super::helpers::{
@@ -933,7 +933,7 @@ fn overlord_portable_addon_mirrors_host_body_damage() {
 fn emperor_innate_propaganda_and_helix_transport() {
     use crate::game_logic::host_overlord_addons::HELIX_TRANSPORT_SLOTS;
 
-    // hq-2qedt.256: Emperor innate tower is the authored PropagandaTowerBehavior
+    // Emperor innate tower is the authored PropagandaTowerBehavior
     // on an OverlordContain host (TankGeneral.ini), not a name peel.
     let mut game_logic = GameLogic::new();
     game_logic

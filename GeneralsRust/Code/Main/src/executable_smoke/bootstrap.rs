@@ -75,7 +75,7 @@ fn bootstrap_smoke_child(
     result.map_seen = map.clone();
     // Prefer -flag=value so option parsing cannot steal the next token
     // (matches GPUI bridge / verified boot path).
-    // Wave 833: run from GeneralsRust workspace root so Data/INI + maps resolve.
+    // Run from GeneralsRust workspace root so Data/INI + maps resolve.
     let workspace_cwd = {
         let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR")); // Code/Main
         manifest

@@ -332,7 +332,7 @@ fn usa_ranger_presentation_model_key_non_empty_for_mesh_resolve() {
     let inputs = snap.unit_render_inputs();
     let unit = inputs.iter().find(|u| u.id == id).expect("unit input");
     assert_eq!(unit.model_key.to_ascii_lowercase(), "airngr_skn");
-    // Wave 75: combat unit mesh scale residual freezes at 1.0.
+    // Combat unit mesh scale residual freezes at 1.0.
     assert!(
         (ro.mesh_scale - 1.0).abs() < 0.001,
         "USA_Ranger mesh_scale residual must be 1.0, got {}",

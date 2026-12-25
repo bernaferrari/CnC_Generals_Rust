@@ -6,9 +6,9 @@
 //! - Team-colored indicators (friendly/enemy)
 //! - Health bars and status indicators
 //! - Drag selection box rendering
-//! - Wave 516: formation links from presentation formation_id
+//! - formation links from presentation formation_id
 //!
-//! Wave 79 residual honesty: selection/HUD color + health-bar + pulse defaults
+//! Residual honesty: selection/HUD color + health-bar + pulse defaults
 //! (host-testable; not full W3D Drawable health-bar GPU path).
 
 use crate::game_logic::{ObjectId, Team};
@@ -213,7 +213,7 @@ impl SelectionRenderer {
             }
         }
 
-        // Wave 516: formation links among selected units sharing formation_id
+        // Formation links among selected units sharing formation_id
         // (presentation-owned; no live GameLogic dual-read).
         {
             use std::collections::HashMap;
@@ -743,7 +743,7 @@ impl SelectionRenderer {
         }
     }
 
-    /// Wave 516: thin screen-space link between formation mates (presentation residual).
+    /// Thin screen-space link between formation mates (presentation residual).
     fn create_formation_link(&self, a: Vec2, b: Vec2, color: [f32; 4]) -> UIRenderCommand {
         let delta = b - a;
         let len = delta.length().max(1.0);

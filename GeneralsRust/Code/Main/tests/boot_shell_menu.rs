@@ -1,4 +1,4 @@
-//! P0 hq-x1j4u.9.1: production host boots to live MainMenu.wnd with retail assets.
+//! Production host boots to live MainMenu.wnd with retail assets.
 //!
 //! Fails when retail data or the `generals` binary is missing unless
 //! `GENERALS_GATES_ALLOW_SKIP=1` (see `common/retail_gate.rs`).

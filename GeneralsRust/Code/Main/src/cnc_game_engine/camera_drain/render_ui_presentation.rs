@@ -1,7 +1,7 @@
 use super::*;
 
 impl CnCGameEngine {
-    /// Wave 593: render-path UI finalize residual (minimap/radar/victory/last_ui).
+    /// Render-path UI finalize residual (minimap/radar/victory/last_ui).
     ///
     /// After overlays + `process_ui_events`, stamps minimap texture/coords/viewport,
     /// radar pings/messages from presentation world bounds, match-over/victory
@@ -10,7 +10,7 @@ impl CnCGameEngine {
         &mut self,
         mut ui_state: crate::ui::GameUIState,
     ) {
-        // Wave 593: render UI finalize residual.
+        // Render UI finalize residual.
         ui_state.minimap_texture_id = self.render_pipeline.get_minimap_texture_id();
         ui_state.minimap_coordinates = self.render_pipeline.get_minimap_coordinates().cloned();
         self.update_minimap_viewport(&mut ui_state);
@@ -45,13 +45,13 @@ impl CnCGameEngine {
         &mut self,
         ui_state: &mut crate::ui::GameUIState,
     ) {
-        // Wave 570: presentation-or-boot script message residual via helper.
+        // Presentation-or-boot script message residual via helper.
         let new_script_messages: Vec<String> = self.take_presentation_or_boot_new_script_messages();
         for msg in &new_script_messages {
             self.game_hud_mut().push_script_message(msg);
         }
-        // Wave 462: prefer pipeline/last presentation sim clock residual.
-        // Wave 553: via presentation_or_boot_total_play_time helper.
+        // Prefer pipeline/last presentation sim clock residual.
+        // Via presentation_or_boot_total_play_time helper.
         ui_state.current_game_time = self.presentation_or_boot_total_play_time();
         ui_state.fps = self.fps;
         ui_state.frame_time_ms = if self.fps > 0.0 {
@@ -79,8 +79,8 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn host_build_render_ui_state_from_presentation(
         &mut self,
     ) -> crate::ui::GameUIState {
-        // Wave 591: render UI presentation consumer residual.
-        // Wave 462: prefer pipeline freeze, then last_presentation_frame.
+        // Render UI presentation consumer residual.
+        // Prefer pipeline freeze, then last_presentation_frame.
         // Boot residual: update_ui_state only when no frame is installed yet.
         // ControlBar selection panel health is presentation-owned.
         // GameUIState is built from PresentationFrame only (no live object walks).
@@ -286,7 +286,7 @@ impl CnCGameEngine {
         self.game_logic.script_interpreter().ok_or(
             "Cannot freeze native camera fade: receiving interpreter is unavailable or lent",
         )?;
-        // Wave 590: match-start presentation seed residual.
+        // Match-start presentation seed residual.
         self.match_damage_applied = 0.0;
         self.match_kills = 0;
         self.game_logic.health_events.reset_cumulative();
@@ -340,7 +340,7 @@ impl CnCGameEngine {
                 Err(error) => log::trace!("Initial Drawable association failed: {error}"),
             }
         }
-        // Wave 844: stamp host sim residuals after match-start seed.
+        // Stamp host sim residuals after match-start seed.
         self.host_refresh_match_sim_from_logic();
         Ok(())
     }
@@ -515,7 +515,7 @@ impl CnCGameEngine {
                     destroyed: o.destroyed,
                     model_condition_bits: o.model_condition_bits,
                     body_damage_state: o.body_damage_state,
-                    // Wave 970: overlay residual (vet/construct) on Wave 965 kind/stealth/color/health.
+                    // Overlay residual (vet/construct) on Wave 965 kind/stealth/color/health.
                     kind_names: Self::presentation_kind_names(&self.kind_name_cache, &o.kind_of),
                     team_color: o.team_color,
                     effectively_stealthed: o.effectively_stealthed,
@@ -540,9 +540,9 @@ impl CnCGameEngine {
                     } else {
                         o.construction_percent.clamp(0.0, 1.0)
                     },
-                    // Wave 1115: sold residual for construct-percent fail-closed.
+                    // Sold residual for construct-percent fail-closed.
                     sold: o.sold,
-                    // Wave 972: icon-pip residual.
+                    // Icon-pip residual.
                     ammo_pip_total: o.ammo_pip_total.min(255) as u8,
                     ammo_pip_full: o.ammo_pip_full.min(255) as u8,
                     occupant_count: (o.occupant_count as u32).min(255) as u8,
@@ -560,15 +560,15 @@ impl CnCGameEngine {
                     bomb_type: o.bomb_type,
                     bomb_timer_seconds: o.bomb_timer_seconds,
                     weapon_bonus_enthusiastic: o.weapon_bonus_enthusiastic,
-                    // Wave 983: healing icon residual.
+                    // Healing icon residual.
                     show_healing: o.show_healing,
                     healing_icon_type: o.healing_icon_type,
-                    // Wave 984: garrisoned unit ids for contained-flash residual.
+                    // Garrisoned unit ids for contained-flash residual.
                     garrisoned_ids: o.garrisoned_units.iter().map(|id| id.0).collect(),
-                    // Wave 1057: emoticon residual for dual icon UI.
+                    // Emoticon residual for dual icon UI.
                     emoticon_name: o.emoticon_name.clone(),
                     emoticon_frames_left: o.emoticon_frames_left,
-                    // Wave 1058: formation residual for dual formation letter.
+                    // Formation residual for dual formation letter.
                     formation_id: o.formation_id,
                     // C++ Drawable captions are explicit beacon text; authored
                     // Object names are not captions.

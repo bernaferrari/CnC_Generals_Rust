@@ -12,9 +12,9 @@
 
 /// Honesty: nav steps + runtime-host cmd residual pack.
 
-/// Wave 236 composite residual honesty pack.
+/// Composite residual honesty pack.
 
-/// Wave 236: InGame with a presentation freeze → None (no GameLogic dual-read).
+/// InGame with a presentation freeze → None (no GameLogic dual-read).
 /// Boot/no-frame → Some(game_logic) so classify still has a live residual.
 pub fn mouse_game_logic_for_process_mouse_input<'a>(
     presentation_installed: bool,

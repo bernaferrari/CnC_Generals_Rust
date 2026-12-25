@@ -111,7 +111,7 @@ struct VerticalSliceOutcome {
     retail_gather_ok: bool,
     /// Fought without set_position combat range pull.
     combat_no_teleport_ok: bool,
-    /// Wave 451: mop-up destroy not used (default honest path).
+    /// Mop-up destroy not used (default honest path).
     combat_no_mopup_ok: bool,
     /// Ranger locomotor speeds in (0, retail BasicHumanLocomotor], as bound.
     combat_realistic_speed_ok: bool,
@@ -380,7 +380,7 @@ fn find_legal_build_site_near(
 
 fn clamp_build_site(logic: &GameLogic, desired: Vec3) -> Vec3 {
     let (min, max) = logic.world_bounds();
-    // Wave 829: margin must meet C++ MinDistFromEdgeOfMapForBuild (30 wu residual)
+    // Margin must meet C++ MinDistFromEdgeOfMapForBuild (30 wu residual)
     // plus a small pad — prior 20 wu left LBC_RESTRICTED_TERRAIN after clamp.
     let margin = crate::game_logic::MIN_DIST_FROM_EDGE_OF_MAP_FOR_BUILD + 5.0;
     let min_x = min.x + margin;
@@ -533,7 +533,7 @@ fn existing_or_dozer_built(
     let Some(name) = first_present_template(logic, candidates) else {
         return Ok(None);
     };
-    // Wave 829: FOW + LBC_OK pad per template (edge/shroud residual).
+    // FOW + LBC_OK pad per template (edge/shroud residual).
     for _ in 0..3 {
         logic.update();
         logic.headless_camera_view_offer(33)?;
@@ -972,7 +972,7 @@ fn materialize_host_damage_log(logic: &mut GameLogic, tally: &mut CombatTally) {
         let Some(obj) = logic.host_object_mut(e.target) else {
             continue;
         };
-        // hq-9nnkc: take_damage already committed this delta synchronously
+        // take_damage already committed this delta synchronously
         // (C++ ActiveBody::internalChangeHealth). Never subtract it again; only
         // route a body-reported kill to destruction.
         if e.destroyed && !obj.status.destroyed {
@@ -1697,7 +1697,7 @@ fn run_map_world_skirmish(
         let id_dead = primary_enemy
             .map(|id| !logic.host_object(id).map(|o| o.is_alive()).unwrap_or(false))
             .unwrap_or(false);
-        // Wave 830: also true if no living enemy command-center-class remains
+        // Also true if no living enemy command-center-class remains
         // (rebuild may allocate a new id; primary id alone is insufficient).
         let no_enemy_cc = !logic.host_objects().registered_values().any(|o| {
             is_hostile_map_object(logic, o) && o.is_kind_of(KindOf::CommandCenter)
@@ -1893,7 +1893,7 @@ fn run_with_continuation(
         .iter()
         .all(|name| logic.templates.contains_key(*name));
 
-    // synthetic_combat=false when main combat ran on map objects (Wave 451: no mop-up wipe required).
+    // synthetic_combat=false when main combat ran on map objects (no mop-up wipe required).
     // Fail-closed: missing map combat keeps synthetic_combat=true so playable_claim stays false.
     // The Medium skirmish AI now builds Stinger Sites, tunnels and infantry
     // and can outlast the scripted squad. An exchange of fire between map
@@ -1910,7 +1910,7 @@ fn run_with_continuation(
         && outcome.fought);
 
     // Limited map-host slice claim (not retail WND/GPU playthrough).
-    // Wave 451: do not require mop-up-assisted VictoryCondition wipe.
+    // Do not require mop-up-assisted VictoryCondition wipe.
     // Proven map AttackObject combat + production chain is enough for host slice.
     let map_host_playable_ok = map_loaded
         && outcome.fought
@@ -2121,7 +2121,7 @@ mod tests {
         );
     }
 
-    /// hq-9nnkc: take_damage already committed the delta (C++
+    /// take_damage already committed the delta (C++
     /// ActiveBody::internalChangeHealth); draining the log must not subtract it again.
     #[test]
     fn materialize_host_damage_log_does_not_replay_committed_damage() {
@@ -2169,7 +2169,7 @@ mod tests {
         logic.headless_camera_view_offer(33).unwrap();
         let bname = first_present_template(&logic, &["AmericaBarracks", "USA_Barracks"])
             .expect("retail barracks template admitted");
-        // Wave 829: reveal FOW then pick an LBC_OK pad (edge margin + shroud).
+        // Reveal FOW then pick an LBC_OK pad (edge margin + shroud).
         for _ in 0..5 {
             logic.update();
             logic.headless_camera_view_offer(33).unwrap();

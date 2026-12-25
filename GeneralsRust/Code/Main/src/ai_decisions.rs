@@ -1,4 +1,4 @@
-//! Wave 956: host_object/host_objects authority dual-read seal.
+//! host_object/host_objects authority dual-read seal.
 use crate::game_logic::*;
 use glam::Vec3;
 

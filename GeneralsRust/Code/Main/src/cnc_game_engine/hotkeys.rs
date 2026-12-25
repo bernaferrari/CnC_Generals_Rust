@@ -256,7 +256,7 @@ impl CnCGameEngine {
         } else {
             Vec::new()
         };
-        // C++ MSG_ADD_TEAM0..9 — m_teamExists only, no pickAndPlay (hq-xbyf3).
+        // C++ MSG_ADD_TEAM0..9 — m_teamExists only, no pickAndPlay.
         self.host_mirror_owned_selection(self.current_player_id, selection);
         if !live_ui.is_empty() {
             self.play_sound_effect(SoundType::Select);
@@ -526,7 +526,7 @@ impl CnCGameEngine {
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
                 // C++ classic T-key ForceAttackGround residual at cursor.
-                // Wave 221: selection via presentation-first ui_selected_ids.
+                // Selection via presentation-first ui_selected_ids.
                 let selected = self.ui_selected_ids(self.current_player_id);
                 if selected.is_empty() {
                     // no-op
@@ -1790,7 +1790,7 @@ impl CnCGameEngine {
         if !self.camera_tracking_selection {
             return;
         }
-        // Wave 226: selection via presentation-first ui_selected_ids.
+        // Selection via presentation-first ui_selected_ids.
         // C++ `getFirstSelectedDrawable()` is the first list entry, not centroid.
         let ids = self.ui_selected_ids(self.current_player_id);
         let Some(first) = ids.first().copied() else {
@@ -1885,7 +1885,7 @@ impl CnCGameEngine {
         let local_id = self.current_player_id as i32;
         self.diplomacy_panel.set_local_player_id(local_id);
         let mut rows = Vec::new();
-        // Wave 558: presentation freeze owns diplomacy roster residual when installed.
+        // Presentation freeze owns diplomacy roster residual when installed.
         let players = self.presentation_or_boot_diplomacy_players();
         let local_team = players
             .iter()
