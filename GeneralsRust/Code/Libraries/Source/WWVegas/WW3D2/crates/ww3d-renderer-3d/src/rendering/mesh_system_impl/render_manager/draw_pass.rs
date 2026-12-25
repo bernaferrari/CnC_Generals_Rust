@@ -290,38 +290,19 @@ impl MeshRenderManager {
         result
     }
 
-    /// Enhanced first half of [`Self::render_pass_with_shadow_volumes`]:
-    /// opaque meshes and the volume stencil counts, without the hard fill.
-    /// Returns whether volumes were drawn; the caller then closes the pass,
-    /// calls [`Self::resolve_soft_shadow_mask`], reopens the scene pass,
-    /// calls [`Self::composite_soft_shadow`] and [`Self::render_blended_meshes`].
-    pub fn render_opaque_and_shadow_stencil(
+    /// Opaque geometry before the enhanced shadow stencil.
+    pub(crate) fn render_opaque_meshes(
         &mut self,
         render_pass: &mut wgpu::RenderPass<'_>,
         opaque_meshes: &[Arc<MeshClass>],
-        shadow_casters: &[Arc<MeshClass>],
         render_info: &RenderInfoClass,
         arena: &mut FrameUniformArena,
-    ) -> W3dResult<bool> {
-        let mut pass_resources = RenderPassResources::default();
+    ) -> W3dResult<()> {
         self.last_shadow_volume_quads = 0;
-        let result = (|| {
-            self.render_skin_runs(
-                opaque_meshes,
-                false,
-                render_info,
-                render_pass,
-                arena,
-                &mut pass_resources,
-            )?;
-            let mut drawn = false;
-            if !shadow_casters.is_empty() && self.stencil_available() {
-                drawn = self
-                    .record_shadow_volume_stencil(render_pass, shadow_casters, render_info, true)
-                    .is_some();
-            }
-            Ok(drawn)
-        })();
+        let result = self.render_skin_runs(
+            opaque_meshes, false, render_info, render_pass, arena,
+            &mut RenderPassResources::default(),
+        );
         arena.flush(self.gpu_device.as_ref());
         result
     }
@@ -427,7 +408,7 @@ impl MeshRenderManager {
     }
 
     /// Record the volumes; `stencil_only` skips the hard fill.
-    fn record_shadow_volume_stencil(
+    pub(crate) fn record_shadow_volume_stencil(
         &mut self,
         render_pass: &mut wgpu::RenderPass<'_>,
         casters: &[Arc<MeshClass>],

@@ -1,6 +1,10 @@
 name: Visible world delivery
 
 on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
   workflow_dispatch:
   schedule:
     - cron: '24 5 * * *'
@@ -9,13 +13,23 @@ permissions:
   contents: read
 
 concurrency:
-  group: world-delivery-mac
-  cancel-in-progress: false
+  group: world-delivery-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check presentation, clock, digest and performance gates
+        working-directory: GeneralsRust/scripts
+        run: python3 -m unittest test_sample_world_presentation
   delivery:
+    needs: checks
     # Only a trusted main build can run on the signed-in desktop with retail content.
-    if: github.ref == 'refs/heads/main' && vars.WORLD_DELIVERY_MAC == 'enabled'
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group' && github.ref == 'refs/heads/main' && vars.WORLD_DELIVERY_MAC == 'enabled'
     runs-on: [self-hosted, macOS, ARM64, world-delivery]
     timeout-minutes: 90
     defaults:
@@ -29,12 +43,12 @@ jobs:
         id: build
         run: cargo build --locked --profile play -p generals_main --bin generals --features gpui-menu,network
       - name: Check every visible tick at normal cadence
-        run: python3 scripts/benchmark_world.py --require-all-ticks --gpu-timings > normal.jsonl
+        run: python3 scripts/benchmark_world.py --check-budgets > normal.jsonl
       - name: Measure 30 Hz capacity and compare gameplay
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python3 scripts/benchmark_world.py --headroom --fresh-30 --gpu-timings --verify-against normal.jsonl > capacity.jsonl
       - name: Exercise twenty minutes of mixed play with repeats in one process
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name != 'push' }}
         run: |
           python3 scripts/benchmark_world.py --soak-minutes 2 --repeats 2 --require-all-ticks \
             --scene idle --scene march --scene battle --scene chain --scene shore-strike \

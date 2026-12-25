@@ -17,6 +17,25 @@ struct Settings {
     repeat: Option<String>,
 }
 
+#[cfg(feature = "game_client")]
+fn surface_warning(c: generals_sim::environment::landscape::Cell) -> Option<(&'static str, u32)> {
+    if c.concentration() > 0.08 && c.water > 0. {
+        Some(("Contaminated water", 0xb6eb84ff))
+    } else if c.fallout > 0.1 {
+        Some(("Fallout", 0xf6ed83ff))
+    } else if c.gas > 0.08 {
+        Some(("Toxic gas", 0xb6eb84ff))
+    } else if c.blaze > 0. {
+        Some(("Fire", 0xffaa68ff))
+    } else if c.blocks_road() {
+        Some(("Road blocked", 0xffba83ff))
+    } else if c.crossing_cost(false) > 0 && c.ice > 0.04 {
+        Some(("Ice", 0xaee8ffff))
+    } else {
+        None
+    }
+}
+
 fn local_building(frame: &PresentationFrame, o: &RenderableObject) -> bool {
     o.is_structure
         && !o.under_construction
@@ -265,8 +284,77 @@ impl FactoryTools {
         }
         let sx = f32::from(window.viewport_size().width) / dw as f32;
         let sy = f32::from(window.viewport_size().height) / dh as f32;
-        let mut overlay = div().absolute().inset_0();
+        let mut badges = Vec::new();
         let mut occupied: Vec<(f32, f32, f32)> = Vec::new();
+        let mut badge = |cx: f32, cy: f32, label: String, color: u32, suffix: String,
+                         repeat: bool, amount: Option<f32>| {
+            let half = 8.
+                + label.chars().count().min(16) as f32 * 3.6
+                + if suffix.is_empty() {
+                    0.
+                } else {
+                    3. + suffix.len() as f32 * 3.6
+                }
+                + if repeat { 8. } else { 0. };
+
+            if cx - half < x * sx
+                || cx + half > (x + w) * sx
+                || cy - 10. < y * sy
+                || cy + 10. > (y + h) * sy
+                || occupied
+                    .iter()
+                    .any(|&(a, b, r)| (cy - b).abs() < 22. && (cx - a).abs() < half + r + 2.)
+            {
+                return;
+            }
+            occupied.push((cx, cy, half));
+            badges.push(
+                div()
+                    .absolute()
+                    .left(px((cx - half).round()))
+                    .top(px((cy - 10.).round()))
+                    .w(px(half * 2.))
+                    .h(px(20.))
+                    .rounded(px(3.))
+                    .overflow_hidden()
+                    .px(px(5.))
+                    .gap(px(4.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(rgba(0x07121eef))
+                    .text_color(rgba(color))
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_size(px(11.))
+                    .whitespace_nowrap()
+                    .when(repeat, |d| d.child(div().flex_none().child("↻")))
+                    .child(div().min_w_0().truncate().child(label))
+                    .when(!suffix.is_empty(), |d| {
+                        d.child(div().flex_none().text_color(rgba(0xe2edfcff)).child(suffix))
+                    })
+                    .when_some(amount, |d, amount| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .bottom_0()
+                                .left_0()
+                                .w_full()
+                                .h(px(2.))
+                                .bg(rgba(0x324858ff))
+                                .child(div().h_full().w(gpui::relative(amount)).bg(rgba(color))),
+                        )
+                    }),
+            );
+        };
+        let project = |point: Vec3| {
+            let q = transform * point.extend(1.);
+            if !q.is_finite() || q.w <= 0. || q.z < 0. || q.z > q.w
+                || q.x.abs() > q.w || q.y.abs() > q.w {
+                return None;
+            }
+            Some(((x + w * 0.5 * (1. + q.x / q.w)) * sx,
+                  (y + h * 0.5 * (1. - q.y / q.w)) * sy))
+        };
         let mut visible = Vec::new();
         for o in &frame.objects {
             if !local_building(frame, o) {
@@ -275,13 +363,7 @@ impl FactoryTools {
             let Some(status) = inspection(o) else {
                 continue;
             };
-            let q = transform * (o.position + Vec3::Y * o.max_height_above_position).extend(1.);
-            if !q.is_finite() || q.w <= 0. || q.z < 0. || q.z > q.w {
-                continue;
-            }
-            let cx = (x + w * 0.5 * (1. + q.x / q.w)) * sx;
-            let cy = (y + h * 0.5 * (1. - q.y / q.w)) * sy;
-            if q.x.abs() <= q.w && q.y.abs() <= q.w {
+            if let Some((cx, cy)) = project(o.position + Vec3::Y * o.max_height_above_position) {
                 visible.push((status, o, cx, cy));
             }
         }
@@ -319,65 +401,48 @@ impl FactoryTools {
                         .production_loops
                         .enabled(session, o.id, &item.template_name)
             });
-            let half = 8.
-                + label.chars().count().min(16) as f32 * 3.6
-                + if suffix.is_empty() {
-                    0.
-                } else {
-                    3. + suffix.len() as f32 * 3.6
-                }
-                + if repeat { 8. } else { 0. };
-
-            if cx - half < x * sx
-                || cx + half > (x + w) * sx
-                || cy - 10. < y * sy
-                || cy + 10. > (y + h) * sy
-                || occupied
-                    .iter()
-                    .any(|&(a, b, r)| (cy - b).abs() < 22. && (cx - a).abs() < half + r + 2.)
-            {
-                continue;
-            }
-            occupied.push((cx, cy, half));
-            overlay = overlay.child(
-                div()
-                    .absolute()
-                    .left(px((cx - half).round()))
-                    .top(px((cy - 10.).round()))
-                    .w(px(half * 2.))
-                    .h(px(20.))
-                    .rounded(px(3.))
-                    .overflow_hidden()
-                    .px(px(5.))
-                    .gap(px(4.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(rgba(0x07121eef))
-                    .text_color(rgba(color))
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .text_size(px(11.))
-                    .whitespace_nowrap()
-                    .when(repeat, |d| d.child(div().flex_none().child("↻")))
-                    .child(div().min_w_0().truncate().child(label))
-                    .when(!suffix.is_empty(), |d| {
-                        d.child(div().flex_none().text_color(rgba(0xe2edfcff)).child(suffix))
-                    })
-                    .when_some(progress(o), |d, amount| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .bottom_0()
-                                .left_0()
-                                .w_full()
-                                .h(px(2.))
-                                .bg(rgba(0x324858ff))
-                                .child(div().h_full().w(gpui::relative(amount)).bg(rgba(color))),
-                        )
-                    }),
-            );
+            badge(cx, cy, label, color, suffix, repeat, progress(o));
         }
-        (!occupied.is_empty()).then(|| overlay.into_any_element())
+        // Inspect only published effects. No live unit lookup, extra physics
+        // tick, or probe through fog when Option is held on the Mac.
+        #[cfg(feature = "game_client")]
+        if let Some(air) = &frame.airborne {
+            use crate::fow_rendering::PresentationFowGrid;
+            let env = &engine.world_environment;
+            let mut labels = Vec::<(f32, f32, &'static str)>::new();
+            let mut mark = |at: Vec3, label: &'static str, color| {
+                if labels.len() >= 16 || frame.fow_grid.state_at_world_xy(at.x, at.z)
+                    != PresentationFowGrid::CELL_VISIBLE { return; }
+                let Some((cx, cy)) = project(at) else { return };
+                if labels.iter().any(|&(a, b, kind)| kind == label
+                    && (a - cx).abs() < 190. && (b - cy).abs() < 95.) { return; }
+                labels.push((cx, cy, label));
+                badge(cx, cy, label.into(), color, String::new(), false, None);
+            };
+            if !air.fronts().is_empty() {
+                for o in frame.objects.iter().filter(|o| o.selected && frame.is_owned_by_local(o)
+                    && !o.destroyed && !o.drawable_hidden && o.contained_by.is_none()) {
+                    let at = o.position + Vec3::Y * (o.max_height_above_position * 0.5).clamp(0.5, 3.);
+                    if air.fronts().iter().any(|f| at.distance_squared(f.origin) <= f.reach().powi(2)
+                        && env.surfaces.shelters.pressure_barriers(f.origin + Vec3::Y, at) > 0) {
+                        mark(at + Vec3::Y * o.max_height_above_position, "Blast cover", 0x83ddffff);
+                    }
+                }
+            }
+            for &(p, c) in &env.surface_fx.ground_effects {
+                if let Some((text, color)) = surface_warning(c) {
+                    mark(Vec3::new(p.x, c.height + c.water, p.y), text, color);
+                }
+            }
+            for p in air.parcels().iter().filter(|p| p.visible_cloud() && p.opacity() > 0.25) {
+                if p.vapor > p.smoke {
+                    mark(p.center, "Steam", 0xaee8ffff);
+                } else {
+                    mark(p.center, "Smoke", 0xd6e1e9ff);
+                }
+            }
+        }
+        (!badges.is_empty()).then(|| div().absolute().inset_0().children(badges).into_any_element())
     }
 }
 
@@ -386,6 +451,21 @@ mod tests {
     use super::*;
     use crate::game_logic::{GameLogic, Object, ObjectId, Player, Team, ThingTemplate};
     use crate::presentation_frame::PresentationProductionItem;
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn inspection_follows_dilution_and_road_clearance() {
+        let mut c = generals_sim::environment::landscape::Cell::default();
+        c.dissolved = 0.2;
+        c.water = 1.;
+        assert_eq!(surface_warning(c).unwrap().0, "Contaminated water");
+        c.water = 6.;
+        assert_eq!(surface_warning(c), None);
+        c.rubble = 6.;
+        assert_eq!(surface_warning(c).unwrap().0, "Road blocked");
+        c.rubble -= 1.;
+        assert_eq!(surface_warning(c), None);
+    }
 
     #[test]
     fn factory_tools_require_owned_completed_factories_and_paid_matching_units() {

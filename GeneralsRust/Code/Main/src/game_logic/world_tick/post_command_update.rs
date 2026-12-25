@@ -226,6 +226,11 @@ impl GameLogic {
                 || o.status.effectively_dead
                 || o.status.sold
                 || o.loose.is_some()
+                // The surface pass reads only awake bodies. Even an otherwise
+                // idle hull can radiate heat or leave a cooling skid.
+                || o.crash_skid.is_some()
+                || o.structure_collapse_data.is_some()
+                || o.emits_surface_heat()
                 || o.debris_draw.is_some()
                 || o.topple_data.is_some()
                 || o.structure_topple_data.is_some()
@@ -465,6 +470,7 @@ impl GameLogic {
         Ok(())
     }
 
+    pub(in crate::game_logic) const GUN_CONTACT: u64 = 1 << 49;
     pub(in crate::game_logic) const AIR_OBSTACLE: u64 = 1 << 47;
     pub(in crate::game_logic) const AIRCRAFT_WAKE: u64 = 1 << 48;
     pub(in crate::game_logic) const STATE_PARTICLES: u64 = 1 << 46;
@@ -481,6 +487,9 @@ impl GameLogic {
         }
         if obj.is_kind_of(crate::game_logic::KindOf::Aircraft) {
             mask |= Self::AIRCRAFT_WAKE;
+        }
+        if super::super::contact_geometry::TrafficShape::has_gun(obj) {
+            mask |= Self::GUN_CONTACT;
         }
         if tmpl.receiving_object_definition.is_none()
             || (tmpl.has_particle_sys_bones

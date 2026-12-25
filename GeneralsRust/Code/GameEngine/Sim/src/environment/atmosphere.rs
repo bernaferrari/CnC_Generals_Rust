@@ -175,6 +175,12 @@ impl SurfaceLoss {
 /// Each bit names one contributor in original summation order. Wrapping
 /// distant bins may add candidates but never excludes a reachable point.
 pub struct AirFootprints {
+    first: FootprintPage,
+    extra: Vec<FootprintPage>,
+}
+
+#[derive(Clone)]
+struct FootprintPage {
     x: [u64; 64],
     z: [u64; 64],
 }
@@ -185,50 +191,66 @@ impl AirFootprints {
     }
 
     pub fn index<T>(items: &[T], samples: usize, bounds: impl Fn(&T) -> (Vec2, f32)) -> Option<Self> {
-        if !(4..=64).contains(&items.len()) || samples < 16 {
+        if items.len() < 4 || samples < 16 {
             return None;
         }
-        let mut result = Self { x: [0; 64], z: [0; 64] };
+        // Keep the common case allocation-free. A 65th aircraft must
+        // not send every parcel back to scanning the entire air force.
+        let empty = FootprintPage { x: [0; 64], z: [0; 64] };
+        let mut result = Self {
+            first: empty.clone(),
+            extra: vec![empty; (items.len() - 1) / 64],
+        };
         for (i, item) in items.iter().enumerate() {
             let (center, radius) = bounds(item);
             // Allow a little slack for roundoff at bin boundaries.
             let radius = radius + 0.01;
-            for (axis, c) in [(&mut result.x, center.x), (&mut result.z, center.y)] {
+            let page = if i < 64 { &mut result.first } else { &mut result.extra[i / 64 - 1] };
+            for (axis, c) in [(&mut page.x, center.x), (&mut page.z, center.y)] {
                 let lo = Self::bin(c - radius);
                 let hi = Self::bin(c + radius);
                 // One turn of the wrapping index covers every possible bin.
                 for j in lo..=hi.min(lo.saturating_add(63)) {
-                    axis[j as usize & 63] |= 1 << i;
+                    axis[j as usize & 63] |= 1 << (i % 64);
                 }
             }
         }
         Some(result)
     }
 
-    pub fn nearby<'a, T>(index: Option<&Self>, items: &'a [T], point: Vec3) -> impl Iterator<Item = &'a T> {
-        let mut bits = index.map_or(0, |mask| {
-            mask.x[Self::bin(point.x) as usize & 63] & mask.z[Self::bin(point.z) as usize & 63]
-        });
-        let mut rest = if index.is_some() { [].iter() } else { items.iter() };
+    pub fn nearby<'a, T>(index: Option<&'a Self>, items: &'a [T], point: Vec3) -> impl Iterator<Item = &'a T> {
+        let x = Self::bin(point.x) as usize & 63;
+        let z = Self::bin(point.z) as usize & 63;
+        let mut bits = 0u64;
+        let mut base = 0;
+        let mut rest = items.iter();
         std::iter::from_fn(move || {
-            if bits == 0 { return rest.next(); }
+            let Some(index) = index else { return rest.next() };
+            while bits == 0 {
+                let page = if base == 0 { &index.first } else { index.extra.get(base / 64 - 1)? };
+                bits = page.x[x] & page.z[z];
+                base += 64;
+            }
             let i = bits.trailing_zeros() as usize;
             bits &= bits - 1;
-            items.get(i)
+            items.get(base - 64 + i)
         })
     }
 }
 
 #[test]
 fn air_footprints_preserve_order_and_boundaries() {
-    let rows: Vec<_> = (0..64).map(|i| (Vec2::new((i-32) as f32 * 73., -64.), 72.)).collect();
+    let rows: Vec<_> = (0..193).map(|i| (Vec2::new((i-64) as f32 * 73., -64.), 72.)).collect();
     let index = AirFootprints::index(&rows, 32, |&r| r).unwrap();
     for point in [Vec3::ZERO, Vec3::new(-64., 1., -64.), Vec3::new(72., 0., -64.)] {
         let hit = |r: &&(Vec2, f32)| r.0.distance(point.xz()) <= r.1;
         let candidates = AirFootprints::nearby(Some(&index), &rows, point);
         assert!(candidates.filter(hit).eq(rows.iter().filter(hit)));
     }
-    assert!(AirFootprints::index(&[(); 65], 32, |_| unreachable!()).is_none());
+    let all = vec![(Vec2::ZERO, 1.); 193];
+    let index = AirFootprints::index(&all, 32, |&r| r).unwrap();
+    assert_eq!(AirFootprints::nearby(Some(&index), &all, Vec3::ZERO).count(), all.len());
+    assert!(AirFootprints::index(&all, 1, |_| unreachable!()).is_none());
 }
 
 /// A passing pressure disturbance, independent of the weapon's damage filter.
@@ -460,8 +482,9 @@ impl Atmosphere {
             if kick != Vec3::ZERO {
                 let kick = kick * cover(f).clamp(0., 1.);
                 sum += kick;
-                total += kick.length();
-                peak = peak.max(kick.length());
+                let magnitude = kick.length();
+                total += magnitude;
+                peak = peak.max(magnitude);
             }
         }
         // Shocks do not just add. Where fronts meet they fuse into a taller,
@@ -480,7 +503,7 @@ impl Atmosphere {
     /// field after superposition, even in dry air with no visible mist.
     pub fn advance_pressure(&mut self, cover: impl Fn(&PressureFront, Vec3) -> f32) {
         self.fronts.retain_mut(PressureFront::advance);
-        if self.fronts.is_empty() {
+        if self.fronts.is_empty() || self.parcels.is_empty() {
             return;
         }
         let index = AirFootprints::index(&self.fronts, self.parcels.len(), |f| {

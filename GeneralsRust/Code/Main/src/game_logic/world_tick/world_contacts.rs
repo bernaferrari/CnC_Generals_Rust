@@ -264,7 +264,7 @@ impl WorldContacts {
         let movable = |o: &Object| matches!(Body::of(o, world.frame, surface), Some(Body::Chassis));
         let mut max_reach = 0.0_f32;
         let mut active = Vec::new();
-        for (_, a) in world.objects.registered() {
+        for (_, a) in world.objects.candidates(GameLogic::GUN_CONTACT) {
             if !TrafficShape::has_gun(a) || GroundRole::of(a) != Some(GroundRole::Vehicle) {
                 continue;
             }

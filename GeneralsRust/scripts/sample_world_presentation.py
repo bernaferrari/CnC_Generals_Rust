@@ -26,6 +26,9 @@ pre-submit timer. It measures CPU wall time, not GPU execution.
 --gpu-timings samples native GPU timestamps every 17th frame. The same pass
 can contain terrain and opaque meshes. Intervals overlap on tile GPUs. The
 span covers the first through last measured pass, excluding presentation.
+--gpu-phases additionally splits sampled frames at terrain, vegetation,
+opaque meshes and shadow stencil. This incurs extra GPU attachment traffic.
+Use these intervals for diagnosis only. Measure budgets with --gpu-timings.
 The end advance measures how much later the pass finished than all earlier
 measured passes in the frame. It is not the saving from removing a pass.
 """
@@ -551,6 +554,8 @@ def check_presentation(lines, start_tick, follow=False):
     previous = None
     draws = repeats = wraps = busy = 0
     dock_keys, actions, shortcuts = set(), set(), set()
+    history = []
+    checked = 0
     for line in lines:
         _, marker, record = line.partition("presentation_clock] ")
         if not marker:
@@ -578,6 +583,25 @@ def check_presentation(lines, start_tick, follow=False):
                 repeats += tick == old_tick
                 wraps += deadline < old_deadline
             previous = row["epoch"], tick, pose, deadline
+            # Look for an isolated gap at a fixed camera. Requiring eligibility
+            # on all three draws excludes deaths, garrisons and fog transitions.
+            if "owners" in row and "eligible" in row:
+                ids = lambda name: {int(i) for i in row[name].split(",") if i}
+                view = row["epoch"], row.get("eye")
+                if history and history[-1][0] != view:
+                    history.clear()
+                history.append((view, ids("eligible"), ids("owners"), int(row["terrain"]), row["draw"]))
+                if len(history) == 3:
+                    a, b, c = history
+                    stable = a[1] & b[1] & c[1] & a[2] & c[2]
+                    checked += len(stable)
+                    if missing := stable - b[2]:
+                        raise RuntimeError(f"Unit meshes disappeared on draw {b[4]}: {sorted(missing)}")
+                    if a[3] and not b[3] and c[3]:
+                        raise RuntimeError(f"Terrain disappeared on draw {b[4]}")
+                    history.pop(0)
+            else:
+                history.clear()
     if draws < 2:
         raise RuntimeError("Missing consecutive presentation_clock scene records")
     # The Lone Eagle follow fixture keeps a single friendly unit selected,
@@ -587,7 +611,7 @@ def check_presentation(lines, start_tick, follow=False):
                            "or use --check-scene-clock for an unattended scene-only run.")
     if follow and (len(dock_keys) != 1 or not actions or 0 in actions or not shortcuts or 0 in shortcuts):
         raise RuntimeError(f"Unstable follow HUD: keys={dock_keys}, actions={actions}, shortcuts={shortcuts}")
-    return dict(draws=draws, worker_draws=busy, repeated_ticks=repeats, deadline_rewinds=wraps,
+    return dict(draws=draws, stable_unit_checks=checked, worker_draws=busy, repeated_ticks=repeats, deadline_rewinds=wraps,
                 dock_keys=sorted(dock_keys), group_actions=sorted(actions), shortcuts=sorted(shortcuts))
 
 
@@ -984,6 +1008,9 @@ def game_session(args, *, reuse=False, trace=False):
                 crowd_cmd = "probe_skirmish_crowd"
             env["GENERALS_CROWD_AUTO_TRIGGER"] = f"{crowd_cmd}@{args.warmup}"
         timing_log = directory / "gpu.log"
+        env.pop("GENERALS_GPU_PHASES", None)
+        if args.gpu_phases:
+            env["GENERALS_GPU_PHASES"] = "1"
         if args.gpu_timings:
             env["GENERALS_GPU_TIMINGS"] = "1"
         capture_log = trace or args.gpu_timings or args.require_worker or args.check_presentation
@@ -1070,6 +1097,7 @@ def measure_match(args, process, directory, timing_log, log, sequence):
                 lines, args.warmup + args.settle_ticks, require_hud)
             report["presentation"]["follow_hud_checked"] = require_hud
         if args.gpu_timings:
+            report["split_gpu_phases"] = args.gpu_phases
             report["gpu_pass_intervals"] = gpu_pass_summary(lines)
         if args.gpu_timings and not report["gpu_pass_intervals"]:
             report["gpu_warning"] = "No GPU timestamps received during sample"
@@ -1214,6 +1242,8 @@ def parse_args(argv=None):
                       help="With --baseline, require a fully occluded window and compare GPU output only.")
     parser.add_argument("--headroom", action="store_true",
                         help="Offer 32 fixed simulation ticks/s in the private worker probe")
+    parser.add_argument("--gpu-phases", action="store_true",
+                        help="Profile scene components separately on sampled frames (diagnostic overhead)")
     parser.add_argument("--gpu-timings", action="store_true",
                         help="Sample overlapping GPU pass intervals. Span excludes unmeasured work. Requires timestamp queries.")
     parser.add_argument("--baseline", type=Path,
@@ -1274,6 +1304,8 @@ def parse_args(argv=None):
     parser.add_argument("--verify-digest", action="store_true",
                         help="fail loudly if repeated runs diverge in crowd_digest at any matched logic tick")
     args = parser.parse_args(argv)
+    if args.gpu_phases:
+        args.gpu_timings = True
     if args.workload:
         if args.extreme_crowd or args.shore_strike or args.town_strike:
             parser.error("choose one crowd fixture")

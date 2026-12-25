@@ -519,6 +519,28 @@ fn colliding_admission_preserves_pending_old_lifetime_until_one_native_retiremen
 }
 
 #[test]
+fn already_marked_body_without_a_pending_event_is_retired_exactly_once() {
+    let (mut owner, id) = world();
+    let (peer, peer_id) = world();
+    owner.require_native_drawable_owner();
+    owner.objects.get_mut(&id).unwrap().status.destroyed = true;
+    assert!(!owner.has_pending_object_removals());
+    let mut probe = Observe::new(&owner, id, false);
+    let mut effects = ScriptPresentationEffects {
+        view: Some(&mut probe),
+        ..Default::default()
+    };
+    owner.destroy_object_with_effects(id, &mut effects).unwrap();
+    owner.destroy_object_with_effects(id, &mut effects).unwrap();
+    assert_eq!(owner.pending_object_removal_snapshot().len(), 1);
+    owner.clear_all_objects_with_effects_checked(&mut effects).unwrap();
+    assert_eq!(probe.calls, 1);
+    assert!(owner.objects.registered_is_empty());
+    assert!(!owner.has_pending_object_removals());
+    assert!(!peer.objects[&peer_id].status.destroyed);
+}
+
+#[test]
 fn bulk_clear_requires_receiving_owner_before_mutation_and_retires_once() {
     let (mut owner, id) = world();
     let (peer, peer_id) = world();

@@ -29,6 +29,7 @@ pub(super) fn record(
             let ground = terrain_visual.prepare_native_ground(frame.encoder());
             // The frame's first scene work: clears colour and depth and opens
             // the shared scene pass the later phases draw into.
+            frame.profile_scene_phase("terrain");
             let render_pass = frame.clear_scene_pass(ww3d_gpu::scene_pass::SceneClear {
                 color: clear_color,
                 depth: 1.0,
@@ -50,6 +51,7 @@ pub(super) fn record(
             // Native WGPU resolves stencil volumes inside the opaque mesh
             // flush. Depth-writing cutouts must already be present to receive
             // those shadows.
+            frame.profile_scene_phase("vegetation");
             let render_pass = frame.scene_pass();
             apply_viewport(render_pass);
             terrain_visual.record_native_tree_scene(render_pass);
@@ -65,6 +67,7 @@ pub(super) fn record(
         }
         ScopedNativePass::TerrainTrees => Ok(()),
         ScopedNativePass::ProjectedDecalShadows => {
+            frame.profile_scene_phase("projected_shadows");
             let render_pass = frame.scene_pass();
             apply_viewport(render_pass);
             terrain_visual.record_projected_unit_shadows(render_pass);
@@ -74,6 +77,7 @@ pub(super) fn record(
             if frame.depth_view().is_none() {
                 return Ok(());
             }
+            frame.profile_scene_phase("water");
             let render_pass = frame.scene_pass();
             apply_viewport(render_pass);
             terrain_visual.record_water_scene_draws(render_pass);

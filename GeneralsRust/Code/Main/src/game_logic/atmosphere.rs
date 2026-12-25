@@ -206,21 +206,22 @@ impl GameLogic {
         }
         let wind = self.prevailing_wind(frame);
         let mut air = std::mem::take(&mut self.atmosphere);
+        // Small wisps use the existing local lookup. Large clouds and the
+        // surface solver share one registration-ordered set of aircraft.
+        let use_wakes = air.parcels().len() > 8;
+        let scene = surface_scene.unwrap_or_else(|| self.sample_air_scene(use_wakes));
+        let air_cache = &scene.obstacles;
         air.advance_pressure(|wave, at| {
-            self.blast_exposure_at(
+            self.blast_exposure_at_with_cache(
                 wave.origin,
                 wave.reach(),
                 at,
                 0.,
                 None,
                 ObjectId(wave.owner),
+                Some(air_cache),
             )
         });
-        // Small wisps use the existing local lookup. Large clouds and the
-        // surface solver share one registration-ordered set of aircraft.
-        let use_wakes = air.parcels().len() > 8;
-        let scene = surface_scene.unwrap_or_else(|| self.sample_air_scene(use_wakes));
-        let air_cache = &scene.obstacles;
         let wakes = use_wakes.then_some(scene.wakes.as_slice());
         let wake_index = AirFootprints::index(wakes.unwrap_or_default(), air.parcels().len(), |wake| {
             match wake {

@@ -67,6 +67,39 @@ impl RenderPipeline {
         self.render_items.len()
     }
 
+    /// Trace the mesh owners submitted by the renderer independently of
+    /// eligibility. Keep large army samples bounded and skip all work unless
+    /// the presentation trace is enabled by the caller.
+    pub(crate) fn trace_unit_draws(&self, frame: Option<&crate::presentation_frame::PresentationFrame>) -> String {
+        use crate::game_logic::KindOf;
+        use std::fmt::Write;
+        let Some(frame) = frame else { return String::new() };
+        let mut eligible = std::collections::BTreeSet::new();
+        for o in frame.objects.iter().filter(|o| {
+            !o.destroyed && !o.masked && !o.drawable_hidden && !o.effectively_stealthed
+                && !o.sold && o.health_current > 0. && o.contained_by.is_none()
+                && frame.is_owned_by_local(o) && !o.fow_visibility.fully_obscures_drawable()
+                && (o.kind_of.contains(&KindOf::Infantry) || o.kind_of.contains(&KindOf::Vehicle))
+        }).take(128) {
+            eligible.insert(o.id.0);
+        }
+        let mut owners = std::collections::BTreeSet::new();
+        for item in &self.render_items {
+            if let RenderItemOwner::Object(id) = item.owner
+                && item.presentation_opacity > 0.
+                && matches!(item.render_pass, RenderPass::ForwardOpaque | RenderPass::ForwardTransparent)
+                && eligible.contains(&id.0)
+            {
+                owners.insert(id.0);
+            }
+        }
+        let mut trace = String::from("eligible=");
+        for id in eligible { let _ = write!(trace, "{id},"); }
+        trace.push_str(" owners=");
+        for id in owners { let _ = write!(trace, "{id},"); }
+        trace
+    }
+
     pub fn debug_last_alive_objects(&self) -> usize {
         self.debug_last_alive_objects
     }

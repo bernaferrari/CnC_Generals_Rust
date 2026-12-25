@@ -15,7 +15,7 @@ impl GameLogic {
         &mut self,
         id: ObjectId,
     ) -> generals_sim::GameLogicResult<()> {
-        self.destroy_live_object_with_effects(id, &mut Default::default())
+        self.destroy_object_with_effects(id, &mut Default::default())
     }
 
     pub(in super::super) fn destroy_live_object_with_effects(
@@ -26,15 +26,15 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return Ok(());
         };
-        if object.status.destroyed {
-            return Ok(());
-        }
+        // request_object_destruction_with_effects has already excluded a
+        // queued ID. A physics kernel may have marked the body destroyed
+        // before reporting it. That alone does not retire the installed row.
         object.status.destroyed = true;
         object.set_locomotor_goal_none();
         object.movement.clear_path();
         let wall_piece = object.is_kind_of(KindOf::WalkOnTopOfWall);
         // Queue before OpenContain child deletion. Reentrant deletion sees
-        // the DESTROYED latch and appends distinct children to this same list.
+        // the pending event and appends distinct children to this same list.
         self.objects_to_destroy
             .push_back(DestructionEvent::direct(id));
         self.apply_object_delete_callbacks_with_effects(id, effects)?;

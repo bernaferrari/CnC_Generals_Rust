@@ -56,6 +56,15 @@ impl ScenePass {
         Self { timing: timing::Timing::sample(device, frame), ..Self::default() }
     }
 
+    /// Opt-in diagnostic. Metal has no in-pass counters on some devices.
+    /// Only the sampled diagnostic frame pays for tile stores and reloads.
+    pub fn profile_phase(&mut self, label: &'static str) {
+        if self.timing.is_some() && std::env::var_os("GENERALS_GPU_PHASES").is_some() {
+            self.end();
+            self.set_phase(label);
+        }
+    }
+
     pub fn set_phase(&mut self, phase: &'static str) {
         self.phase = Some(phase);
     }

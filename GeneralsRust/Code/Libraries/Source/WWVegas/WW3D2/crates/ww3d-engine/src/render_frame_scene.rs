@@ -14,6 +14,11 @@ impl RenderFrame {
         }
     }
 
+    /// Call before borrowing a pass and restoring its tactical viewport.
+    pub fn profile_scene_phase(&mut self, label: &'static str) {
+        self.scene_pass.profile_phase(label);
+    }
+
     pub fn set_scene_phase(&mut self, label: &'static str) {
         self.scene_pass.set_phase(label);
     }

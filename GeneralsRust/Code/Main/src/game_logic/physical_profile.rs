@@ -14,6 +14,11 @@ use generals_sim::pathfinding::PathfindLayerEnum;
 use generals_sim::surface_motion::Coupling;
 
 impl Object {
+    pub(crate) fn emits_surface_heat(&self) -> bool {
+        use super::host_enum_table_residual::{aflame_model_bit, smoldering_model_bit};
+        self.model_condition_bits & ((1u128 << aflame_model_bit()) | (1u128 << smoldering_model_bit())) != 0
+    }
+
     /// Surface locomotors may carry the model origin above the waterline.
     pub(crate) fn surface_ride_height(&self) -> f32 {
         if self.is_kind_of(KindOf::Aircraft) || self.is_kind_of(KindOf::Structure) {

@@ -159,8 +159,7 @@ impl GameLogic {
             surface_impacts: Vec::new(),
             max_gun_reach: 0.,
             physics_ground_heights_scratch: Vec::new(),
-            partition_contacts_scratch: Vec::new(),
-            partition_seen_scratch: Default::default(),
+            partition_contacts_scratch: Default::default(),
             movement_filtered_ids_scratch: Vec::new(),
             #[cfg(test)]
             observed_flight_steps: None,
@@ -962,7 +961,6 @@ impl GameLogic {
         self.max_gun_reach = 0.;
         self.physics_ground_heights_scratch.clear();
         self.partition_contacts_scratch.clear();
-        self.partition_seen_scratch.clear();
         self.movement_filtered_ids_scratch.clear();
         self.movement_mobile_ids_scratch.clear();
         self.combat_armed_ids_scratch.clear();

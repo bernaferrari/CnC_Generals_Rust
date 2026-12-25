@@ -32,7 +32,7 @@ class BenchmarkSuiteTest(unittest.TestCase):
             with self.subTest(name=name):
                 args = scene_args(name, options)
                 self.assertFalse(args.gpu_timings)
-                self.assertEqual(args.surface, 3)
+                self.assertTrue(args.no_vsync)
                 self.assertTrue(args.require_worker and args.direct)
                 self.assertEqual(args.hud_backend, "gpui")
                 if name in CROWDS:
@@ -43,8 +43,6 @@ class BenchmarkSuiteTest(unittest.TestCase):
                     self.assertEqual(args.check_presentation, "full")
                     self.assertEqual(args.drive, name == "camera")
                     self.assertIsNone(args.baseline)
-        options.surface = 2
-        self.assertEqual(scene_args("march", options).surface, 2)
         options.headroom = True
         self.assertTrue(scene_args("battle", options).headroom)
         options.gpu_timings = True
@@ -53,6 +51,11 @@ class BenchmarkSuiteTest(unittest.TestCase):
         camera = scene_args("camera", options)
         self.assertTrue(camera.drive and camera.gpu_timings)
         self.assertEqual(camera.check_presentation, "scene")
+        options.check_budgets = True
+        self.assertFalse(scene_args("chain", options).check_presentation)
+        options.baseline = None
+        options.offscreen_comparison = False
+        self.assertEqual(scene_args("chain", options).check_presentation, "scene")
 
     def test_one_launch_per_build_even_with_camera_first_and_repeats(self):
         from benchmark_world import scene_args
@@ -175,6 +178,23 @@ class PresentationClockTest(unittest.TestCase):
             check_presentation(rows + [rows[0]], 8)
         check_presentation(rows + [rows[0].replace("epoch=3", "epoch=4")], 8)
 
+    def test_visible_owner_and_terrain_holes_in_stationary_views(self):
+        from sample_world_presentation import check_presentation
+
+        def scene(i, owners="7,12", terrain=42, eligible="7,12", epoch=1):
+            return (f"[TRACE presentation_clock] scene draw={i} epoch={epoch} tick={i} "
+                    f"worker=false scheduled=0 blend=0 eye=1,2,3 owners={owners} "
+                    f"eligible={eligible} terrain={terrain}")
+
+        for missing in [scene(2, owners="12"), scene(2, terrain=0)]:
+            with self.assertRaisesRegex(RuntimeError, "disappeared"):
+                check_presentation([scene(1), missing, scene(3)], 1)
+        # A legitimate visibility change, camera move or reset breaks continuity.
+        for changed in [scene(2, owners="12", eligible="12"),
+                        scene(2, owners="12").replace("eye=1", "eye=9"),
+                        scene(2, terrain=0, epoch=2)]:
+            check_presentation([scene(1), changed, scene(3)], 1)
+
     def test_follow_detects_group_button_or_radar_column_flashing(self):
         from sample_world_presentation import check_presentation
         rows = ["scene draw=0 epoch=3 tick=9 worker=false scheduled=0 blend=0",
@@ -208,6 +228,16 @@ class GpuTimingTest(unittest.TestCase):
         self.assertEqual([row["metric"] for row in budget], ["gpu.span (median)"])
         self.assertEqual(budget[0]["value"], 12)
         self.assertIn("smoke", format_summary(2, summary, budget, {}))
+
+    def test_split_timing_is_opt_in_and_excluded_from_production_budgets(self):
+        from benchmark_world import main
+        from sample_world_presentation import parse_args
+        self.assertFalse(parse_args(["--gpu-timings"]).gpu_phases)
+        self.assertTrue(parse_args(["--gpu-phases"]).gpu_timings)
+        with patch("sys.argv", ["benchmark", "--gpu-phases", "--fresh-30"]), patch("sys.stderr"):
+            with self.assertRaises(SystemExit) as error:
+                main()
+            self.assertEqual(error.exception.code, 2)
 
     def test_missing_gpu_timestamps_do_not_create_fake_zeroes(self):
         summary = summarize_runs([{"fps": 60}])
@@ -245,7 +275,7 @@ class BattleWindowTest(unittest.TestCase):
         self.assertEqual(list(surface_failures(report)), [])
         self.assertTrue(list(surface_failures(dict(report, surface_ticks=[29, 31]))))
         self.assertTrue(list(surface_failures(dict(report, surface_occlusions=1))))
-        self.assertTrue(list(surface_failures(dict(report, surface=3))))
+        self.assertTrue(list(surface_failures(dict(report, render_size="1920x1080"))))
 
     def test_memory_growth_ignores_warmup_and_isolated_spikes(self):
         from benchmark_world import memory_summary
@@ -297,6 +327,18 @@ class BattleWindowTest(unittest.TestCase):
         self.assertTrue(list(realtime_failures(dict(sample, surface_gaps={"surface_gap_over_50ms": 1}))))
         self.assertTrue(list(realtime_failures(dict(sample, fps=59))))
         self.assertTrue(list(realtime_failures(dict(sample, render_size="1920x1080"))))
+
+    def test_timing_budget_catches_stalls_hidden_by_a_fast_median(self):
+        from benchmark_world import budget_failures
+        row = dict(worker_step_p99_ms_upper=24, ticks=[30, 180], worker_timed_steps=150,
+                   surface_gaps={"surface_gap_over_50ms": 0},
+                   gpu_pass_intervals={"span": {"median_ms": 20.0, "samples": 8}})
+        self.assertFalse(list(budget_failures(row)))
+        for change in (dict(worker_step_p99_ms_upper=34), dict(worker_timed_steps=50),
+                       dict(surface_gaps={}), dict(surface_gaps={"surface_gap_over_50ms": 1}),
+                       dict(gpu_pass_intervals={}),
+                       dict(gpu_pass_intervals={"span": {"median_ms": 35., "samples": 10}})):
+            self.assertTrue(list(budget_failures({"runs": [row, {**row, **change}]})))
 
     def test_fresh_gate_requires_every_visible_run_and_ignores_paired_baseline(self):
         from benchmark_world import fresh_failures

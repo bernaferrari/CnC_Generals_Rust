@@ -372,6 +372,13 @@ mod common_target_parity {
         world.objects.schedule_mood_scan(id, 31);
         world.settle_ground_units();
         assert!(world.objects.is_resting(&id));
+        let ember = 1u128 << crate::game_logic::host_enum_table_residual::smoldering_model_bit();
+        world.objects.get_mut(&id).unwrap().model_condition_bits |= ember;
+        world.settle_ground_units();
+        assert!(!world.objects.is_resting(&id), "embers still heat the ground");
+        world.objects.get_mut(&id).unwrap().model_condition_bits &= !ember;
+        world.settle_ground_units();
+        assert!(world.objects.is_resting(&id));
         world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
         world.integrate_owned_physics_motion_with_effects(&mut Default::default()).unwrap();
         assert!(world.objects.is_resting(&id), "checking for loose debris woke a sentry");

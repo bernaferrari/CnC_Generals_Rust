@@ -392,9 +392,6 @@ impl GameLogic {
             return Ok(0);
         }
         let mut contacts = std::mem::take(&mut self.partition_contacts_scratch);
-        contacts.clear();
-        let mut seen = std::mem::take(&mut self.partition_seen_scratch);
-        seen.clear();
         while let Some(dirty) = self.partition_manager.take_next_receiving_dirty() {
             let id = ObjectId(dirty.object_id);
             let object = self.objects.get(&id).expect(
@@ -436,14 +433,7 @@ impl GameLogic {
                     &mut contacts,
                     |other| {
                         let other_object = objects.get(&ObjectId(other))?;
-                        if !bounds.may_touch(other_object) {
-                            return None;
-                        }
-                        let pair = (id.0.min(other), id.0.max(other));
-                        if !seen.insert(pair) {
-                            return None;
-                        }
-                        partition.receiving_contact_object(other_object)
+                        bounds.may_touch(other_object).then_some(other_object)
                     },
                 );
                 let added = contacts.len() - previous;
@@ -453,24 +443,21 @@ impl GameLogic {
             }
         }
         self.tick_work.contacts += contacts.len();
-        seen.clear();
-        self.partition_seen_scratch = seen;
         // PartitionContactList::addToContactList prepends each first pair.
-        contacts.reverse();
         let mut handled = 0u32;
         let mut result = Ok(());
-        for contact in contacts.drain(..) {
-            let a_id = ObjectId(contact.first.id);
-            let b_id = ObjectId(contact.second.id);
+        for (first, second) in contacts.reversed() {
+            let a_id = ObjectId(first.id);
+            let b_id = ObjectId(second.id);
             let (Some(a), Some(b)) = (self.objects.get(&a_id), self.objects.get(&b_id)) else {
                 continue;
             };
             if !self
                 .partition_manager
-                .contact_object_is_current(&contact.first, a)
+                .contact_object_is_current(first, a)
                 || !self
                     .partition_manager
-                    .contact_object_is_current(&contact.second, b)
+                    .contact_object_is_current(second, b)
             {
                 continue;
             }

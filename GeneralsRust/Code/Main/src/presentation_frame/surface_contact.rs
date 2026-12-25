@@ -139,7 +139,7 @@ impl TravelHistory {
         self.sources.clear();
         self.shelters.clear();
         {
-            use crate::game_logic::host_enum_table_residual::{aflame_model_bit, smoldering_model_bit};
+            use crate::game_logic::host_enum_table_residual::aflame_model_bit;
             let team = super::live_draw_source::receiving_local_team(world, player);
             let shroud = world.world_services.shroud().lock().ok();
             let visibility = ObjectShroudFrame::new(shroud.as_deref(), player).keeping_fallen(world.motion_rules.enhanced());
@@ -154,8 +154,7 @@ impl TravelHistory {
                         ObjectShroudStatus::Fogged | ObjectShroudStatus::Shrouded
                     ))
             };
-            let bit = |obj: &crate::game_logic::Object, b: u32| obj.model_condition_bits & (1u128 << b) != 0;
-            for obj in world.host_objects().registered_values() {
+            for (_, obj) in world.host_objects().awake() {
                 if obj.status.destroyed
                     || obj.drawable_hidden
                     || obj.contained_by.is_some()
@@ -163,10 +162,10 @@ impl TravelHistory {
                 {
                     continue;
                 }
-                let burning = bit(obj, aflame_model_bit());
+                let burning = obj.model_condition_bits & (1u128 << aflame_model_bit()) != 0;
                 let air = obj.aircraft_coupling();
                 let structure = obj.is_kind_of(KindOf::Structure);
-                let smoldering = burning || bit(obj, smoldering_model_bit());
+                let smoldering = obj.emits_surface_heat();
                 let warmth = if smoldering { 1. } else { wreck_warmth(obj, world.get_current_frame() as u32) };
                 let heat = warmth > 0.;
                 let kind = obj.moving_contact();

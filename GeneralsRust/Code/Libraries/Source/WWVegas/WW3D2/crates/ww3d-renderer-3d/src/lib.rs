@@ -499,6 +499,7 @@ impl Renderer {
                 )
         });
         let size = frame.size();
+        frame.profile_scene_phase("opaque");
         let render_pass = match clear_color {
             Some(color) => frame.clear_scene_pass(ww3d_gpu::scene_pass::SceneClear {
                 color,
@@ -518,13 +519,14 @@ impl Renderer {
         // start at zero.
         let viewport = Self::apply_camera_viewport(self.camera.as_ref(), render_pass, size);
         if let Some(depth) = soft_depth {
-            let drawn = mesh_manager.render_opaque_and_shadow_stencil(
-                render_pass,
-                &prepared.opaque,
-                &prepared.shadow_casters,
-                info,
-                arena,
-            )?;
+            mesh_manager.render_opaque_meshes(render_pass, &prepared.opaque, info, arena)?;
+            frame.profile_scene_phase("shadow_stencil");
+            let pass = frame.scene_pass();
+            Self::apply_camera_viewport(self.camera.as_ref(), pass, size);
+            let drawn = mesh_manager.stencil_available()
+                && mesh_manager.record_shadow_volume_stencil(
+                    pass, &prepared.shadow_casters, info, true,
+                ).is_some();
             if drawn {
                 let (encoder, timing) = frame.encoder_with_timings();
                 mesh_manager.resolve_soft_shadow_mask(encoder, &depth, viewport, timing);

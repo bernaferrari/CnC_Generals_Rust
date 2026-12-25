@@ -20,6 +20,17 @@ const CELL: f32 = 40.;
 /// Directions tried, to either side of the wanted one.
 const FAN: [f32; 8] = [0., 0.18, 0.38, 0.62, 0.92, 1.25, 1.65, 2.1];
 
+const LANES: usize = 2 * FAN.len() - 1;
+
+/// Portable trig is identical for every mover, regardless of heading. Build
+/// the fan once per survey, then rotate it just once per traveller.
+fn steering_fan() -> [(f32, f32, f32); LANES] {
+    std::array::from_fn(|i| {
+        let turn = FAN[i.div_ceil(2)] * if i % 2 == 1 { 1. } else { -1. };
+        (turn.p_cos(), turn.p_sin(), turn)
+    })
+}
+
 /// A unit as its neighbours see it: two discs along the hull, one for a man.
 #[derive(Clone, Copy)]
 struct Body {
@@ -39,6 +50,7 @@ struct Body {
 
 #[derive(Default)]
 pub(super) struct Crowd {
+    fan: [(f32, f32, f32); LANES],
     bodies: Vec<Body>,
     cells: FxHashMap<(i32, i32), Vec<u32>>,
     places: FxHashMap<ObjectId, u32>,
@@ -70,7 +82,7 @@ fn touch(p: Vec2, v: Vec2, reach: f32) -> f32 {
 
 impl Crowd {
     pub(super) fn survey(world: &GameLogic) -> Self {
-        let mut crowd = Self::default();
+        let mut crowd = Self { fan: steering_fan(), ..Self::default() };
         for (_, o) in world.objects.registered() {
             let wreck = o.is_kind_of(KindOf::Hulk);
             let Some(role) = GroundRole::of(o).or(wreck.then_some(GroundRole::Vehicle)) else { continue };
@@ -160,11 +172,9 @@ impl GameLogic {
         let look = if me.man { (pace * 1.6).clamp(14., 45.) } else { (pace * 2.2).clamp(45., 120.) };
         let look = look.min(left.max(me.half + me.radius));
         let right = want.perp();
-        let mut free = [look; 2 * FAN.len() - 1];
-        let heading = |i: usize| {
-            let turn = FAN[i.div_ceil(2)] * if i % 2 == 1 { 1. } else { -1. };
-            (want * turn.p_cos() + right * turn.p_sin(), turn)
-        };
+        let mut free = [look; LANES];
+        let directions = crowd.fan.map(|(cos, sin, _)| want * cos + right * sin);
+        let velocities = directions.map(|dir| dir * pace);
         // Friends in the way who would move if asked.
         let mut asked: Vec<(f32, ObjectId, bool)> = Vec::new();
         for peer in crowd.near(at, look + me.half + me.radius + crowd.widest + 20.) {
@@ -198,9 +208,9 @@ impl GameLogic {
             }) {
                 continue;
             }
-            for i in 0..free.len() {
-                let (dir, _) = heading(i);
-                let v = dir * pace - peer.going;
+            for i in 0..LANES {
+                let dir = directions[i];
+                let v = velocities[i] - peer.going;
                 let mut t = f32::INFINITY;
                 for mine in [me.half, -me.half].into_iter().take(if me.man { 1 } else { 2 }) {
                     for theirs in [peer.half, -peer.half].into_iter().take(if peer.man { 1 } else { 2 }) {
@@ -215,31 +225,33 @@ impl GameLogic {
                 }
             }
         }
+        let velocity = o.movement.velocity.xz();
+        let forward = if velocity.length_squared() > 9. { velocity.normalize_or_zero() } else { me.axis };
         let far = |i: usize| {
-            let (_, turn) = heading(i);
+            let (cos, _, turn) = crowd.fan[i];
             let f = free[i];
             // What is left to go from the end of the free stretch. A change of
             // mind costs a little, and all agree to pass on the same side.
-            let (dir, _) = heading(i);
-            let swing = 1. - dir.dot(if o.movement.velocity.xz().length_squared() > 9. { o.movement.velocity.xz().normalize_or_zero() } else { me.axis });
-            (look * look + f * f - 2. * look * f * turn.p_cos()).max(0.).sqrt()
+            let swing = 1. - directions[i].dot(forward);
+            (look * look + f * f - 2. * look * f * cos).max(0.).sqrt()
                 + look * (0.07 * swing + if turn < 0. { 0.02 } else { 0. })
         };
-        let mut ranked = [0usize; 2 * FAN.len() - 1];
+        let mut ranked = [0usize; LANES];
         for (i, slot) in ranked.iter_mut().enumerate() { *slot = i; }
-        let costs: [f32; 2 * FAN.len() - 1] = std::array::from_fn(far);
+        let costs: [f32; LANES] = std::array::from_fn(far);
         ranked.sort_unstable_by(|&a, &b| costs[a].total_cmp(&costs[b]).then(a.cmp(&b)));
         let grid = &self.pathfinding_system.grid;
         let from = o.get_position();
         let best = ranked.into_iter().take(6).find(|&i| {
             if i == 0 { return true; }
-            let (dir, _) = heading(i);
+            let dir = directions[i];
             let run = free[i].min(look * 0.6).max(me.half + me.radius);
             let to = from + Vec3::new(dir.x, 0., dir.y) * run;
             if me.man { grid.solid_contact(from, to, false).is_none() }
             else { grid.steering_contact(from, to, dir, Vec2::new(me.half + me.radius, me.radius), o.crusher_level > 0).is_none() }
         }).unwrap_or(0);
-        let (dir, turn) = heading(best);
+        let dir = directions[best];
+        let turn = crowd.fan[best].2;
         // Hulls are asked only when there is no decent way around them.
         let boxed = turn.abs() > 0.7 || free[best] < 0.45 * look;
         // Only those with somewhere to go may ask. Stepping aside and going

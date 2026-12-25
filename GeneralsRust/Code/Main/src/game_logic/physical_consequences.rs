@@ -146,7 +146,7 @@ impl GameLogic {
         self.blast_exposure_at_with_cache(blast, radius, root, height, victim_id, shooter, None)
     }
 
-    fn blast_exposure_at_with_cache(
+    pub(in crate::game_logic) fn blast_exposure_at_with_cache(
         &self,
         blast: Vec3,
         radius: f32,

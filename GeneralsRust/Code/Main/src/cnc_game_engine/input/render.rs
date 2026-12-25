@@ -1052,11 +1052,13 @@ impl CnCGameEngine {
             self.needs_scene_recollect = false;
         }
         log::trace!(target: "presentation_clock",
-            "scene draw={} epoch={} tick={} worker={} scheduled={:.5} blend={:.5} eye={:.4},{:.4},{:.4} items={}",
+            "scene draw={} epoch={} tick={} worker={} scheduled={:.5} blend={:.5} eye={:.4},{:.4},{:.4} items={} terrain={} {}",
             render_call, self.host_direct_visual_world_epoch,
             draw_tick, self.sim_worker_owns_scene, self.render_limit.alpha().unwrap_or(1.),
             interpolation_alpha.unwrap_or(1.), camera_position.x, camera_position.y, camera_position.z,
-            self.render_pipeline.debug_render_item_count());
+            self.render_pipeline.debug_render_item_count(),
+            self.render_pipeline.debug_last_terrain_visible_chunks(),
+            self.render_pipeline.trace_unit_draws(self.last_presentation_frame.as_deref()));
         let render_pipeline_elapsed = render_pipeline_started.elapsed();
 
         let attachments_started = Instant::now();

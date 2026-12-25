@@ -12,7 +12,7 @@ mod partition_continuation;
 mod partition_dirty;
 mod partition_ghosts;
 mod partition_scalars;
-pub(in crate::game_logic) use partition_contacts::PartitionContact;
+pub(in crate::game_logic) use partition_contacts::ContactBatch;
 pub(crate) use partition_continuation::PartitionContinuation;
 use partition_dirty::{PartitionObject, PartitionWork, PendingCells};
 
