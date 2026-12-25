@@ -39,7 +39,7 @@ Open [the captured match](http://localhost:5173/?pack=/.local/packs/lone-eagle-e
 
 The default WebGL 2 renderer runs layered terrain, projected shroud, reflections, contact shading, volumetric smoke and FXAA. `?backend=webgpu` keeps the same WebGL scene and runs the final antialiasing and detail pass in WebGPU. The badge shows **WebGL 2 + WebGPU** when available. A failed adapter request or lost device leaves the WebGL path active.
 
-Use `?backend=webgpu-native` to test Three.js WebGPURenderer separately. It uses baked terrain textures, animated water normals and depth-sorted smoke sprites. The planar reflection and volumetric shader passes require WebGL. The mirror captures one visible water height at a time. For a second live bridge, run `BRIDGE_PORT=4181 ./dev.sh` and open the URL Vite prints.
+Use `?backend=webgpu-native` for Three.js WebGPURenderer. On a WebGPU device, [Twilight River](http://localhost:5173/?backend=webgpu-native&demo=1) shows flowing water, shoreline foam, caustics, rotor wash and planar reflections. The mirror captures one visible water height at a time. [Nuclear smoke](http://localhost:5173/?backend=webgpu-native&effects=nuke&tick=125) and [toxin clouds](http://localhost:5173/?backend=webgpu-native&effects=toxin&tick=117) use a depth-clipped WGSL volume pass with shared firelight and projected shadows. Disabling post processing selects smoke sprites. Native terrain still uses baked textures. If Three falls back to its WebGL backend, the badge reads WebGL 2 and this mode uses simpler water and smoke. The default WebGL 2 path retains the full GLSL effects. For a second live bridge, run `BRIDGE_PORT=4181 ./dev.sh` and open the URL Vite prints.
 
 ### 4. Preview a strike
 

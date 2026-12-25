@@ -17,11 +17,13 @@ export function mirrorCamera(camera: THREE.PerspectiveCamera, level: number, mir
   // Oblique frustum clipping (Lengyel). Keep the opposite far corner fixed.
   const far = new THREE.Vector4(Math.sign(clip.x), Math.sign(clip.y), 1, 1)
     .applyMatrix4(camera.projectionMatrixInverse);
-  clip.multiplyScalar(2 / clip.dot(far));
+  // WebGPU clips against z = 0. WebGL clips against z = -w.
+  const native = camera.coordinateSystem === THREE.WebGPUCoordinateSystem;
+  clip.multiplyScalar((native ? 1 : 2) / clip.dot(far));
   const p = mirror.projectionMatrix.elements;
   p[2] = clip.x;
   p[6] = clip.y;
-  p[10] = clip.z + 1;
+  p[10] = clip.z + (native ? 0 : 1);
   p[14] = clip.w;
   mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert();
 }
@@ -43,10 +45,18 @@ export class WaterReflection {
     uMirrorLevel: { value: -1e6 },
   };
 
+  // Bind a stable texture before compiling the node material, even when
+  // the first frame has all water outside the frustum.
+  bindTexture(): THREE.WebGLRenderTarget {
+    this.target ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    this.uniforms.uMirror.value = this.target.texture;
+    return this.target;
+  }
+
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, group: THREE.Group): void {
     const u = this.uniforms;
     this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    this.frustum.setFromProjectionMatrix(this.matrix);
+    this.frustum.setFromProjectionMatrix(this.matrix, camera.coordinateSystem);
     let best = 0.002, level = -1e6;
     for (const mesh of group.children) {
       if (!(mesh instanceof THREE.Mesh) || !mesh.visible) continue;
@@ -73,11 +83,10 @@ export class WaterReflection {
     renderer.getDrawingBufferSize(this.size);
     const scale = Math.min(0.45, 640 / this.size.x, 400 / this.size.y);
     const w = Math.max(1, Math.round(this.size.x * scale)), h = Math.max(1, Math.round(this.size.y * scale));
-    this.target ??= new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType });
-    this.target.setSize(w, h);
+    const target = this.bindTexture();
+    target.setSize(w, h);
     mirrorCamera(camera, level, this.camera);
     u.uMirrorVP.value.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
-    u.uMirror.value = this.target.texture;
     u.uMirrorLevel.value = level;
     const old = renderer.getRenderTarget();
     const shadow = renderer.shadowMap.autoUpdate;
@@ -85,7 +94,7 @@ export class WaterReflection {
     try {
       group.visible = false;
       renderer.shadowMap.autoUpdate = false;
-      renderer.setRenderTarget(this.target);
+      renderer.setRenderTarget(target);
       if (!renderer.autoClear) renderer.clear();
       renderer.render(scene, this.camera);
     } finally {

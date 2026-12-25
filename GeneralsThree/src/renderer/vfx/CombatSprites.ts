@@ -109,7 +109,7 @@ export class CombatSprites {
     }
 
     if (!spriteFallback) return;
-    // Cheaper path for WebGPU and direct-to-screen mode. Sample the same
+    // Fallback when post processing or native WGSL is unavailable. Sample the same
     // shapes at their simulation time, including the hollow rings and wakes.
     const bodies = fitGasBodies(scene.plumes.bodies).slice();
     const depth = (v: THREE.Vector3) => v.x * view[2] + v.y * view[6] + v.z * view[10];

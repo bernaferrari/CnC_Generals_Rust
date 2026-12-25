@@ -27,7 +27,10 @@ interface HeightTexture {
 
 export class WaterRenderer {
   readonly group = new THREE.Group();
-  private material: THREE.ShaderMaterial | THREE.MeshStandardMaterial | null = null;
+  private material: THREE.Material | null = null;
+  private uniforms?: THREE.ShaderMaterial['uniforms'];
+  native?: (u: THREE.ShaderMaterial['uniforms']) => { material: THREE.Material; update(): void };
+  private sync?: () => void;
   private readonly reflection = new WaterReflection();
   private waves: THREE.DataTexture | null = null;
   useStandardMaterials = false;
@@ -62,7 +65,7 @@ export class WaterRenderer {
     }
   }
 
-  private createMaterial(world: WireWorld, bed: HeightTexture): THREE.ShaderMaterial | THREE.MeshStandardMaterial {
+  private createMaterial(world: WireWorld, bed: HeightTexture): THREE.Material {
     const rules = world.waterRules;
     const [r, g, b, a] = rules.surfaceColor;
     const color = (r + g + b < 0.02 ? new THREE.Color(0.12, 0.34, 0.46) : new THREE.Color(r, g, b))
@@ -85,39 +88,46 @@ export class WaterRenderer {
     const sunDir = new THREE.Vector3(...world.lighting.sunDirection).normalize();
     if (sunDir.y < 0) sunDir.negate();
     this.waves ??= makeWaveField();
+    const uniforms = this.uniforms = {
+      ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
+      ...this.fow.uniforms,
+      ...this.reflection.uniforms,
+      uTime: { value: 0 },
+      uHasBed: { value: bed.texture !== null },
+      uHeightTex: { value: bed.texture },
+      uHeightOrigin: { value: new THREE.Vector2(bed.minX, bed.minZ) },
+      uHeightSize: { value: new THREE.Vector2(bed.sizeX, bed.sizeZ) },
+      uWaves: { value: this.waves },
+      uWaterColor: { value: color },
+      uSunDir: { value: sunDir },
+      uSunColor: { value: new THREE.Color(...world.lighting.sunColor) },
+      uLightCount: { value: 0 },
+      uLightPos: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4()) },
+      uLightColor: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4()) },
+      uRotorCount: { value: 0 },
+      uRotors: { value: Array.from({ length: MAX_ROTORS }, () => new THREE.Vector4()) },
+      uDaylight: { value: world.isNight ? 0.32 : 1.0 },
+      uFogColor: { value: new THREE.Color(...world.fog.color) },
+      uFogStart: { value: world.fog.enabled ? world.fog.start : 0 },
+      uFogEnd: { value: world.fog.enabled ? world.fog.end : 0 },
+      uCaustics: { value: this.settings.caustics },
+      uFoam: { value: this.settings.foam },
+      uClarity: { value: this.settings.clarity },
+      uBaseOpacity: { value: opacity },
+      uClearDepth: { value: THREE.MathUtils.clamp(rules.transparentWaterDepth, 3, 7) },
+    };
+    if (this.native) {
+      this.reflection.bindTexture();
+      const binding = this.native(uniforms);
+      this.sync = binding.update;
+      return binding.material;
+    }
     return new THREE.ShaderMaterial({
       lights: true,
       defines: { MAX_WATER_LIGHTS: MAX_LIGHTS, MAX_ROTORS },
       transparent: true,
       depthWrite: false,
-      uniforms: {
-        ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
-        ...this.fow.uniforms,
-        ...this.reflection.uniforms,
-        uTime: { value: 0 },
-        uHasBed: { value: bed.texture !== null },
-        uHeightTex: { value: bed.texture },
-        uHeightOrigin: { value: new THREE.Vector2(bed.minX, bed.minZ) },
-        uHeightSize: { value: new THREE.Vector2(bed.sizeX, bed.sizeZ) },
-        uWaves: { value: this.waves },
-        uWaterColor: { value: color },
-        uSunDir: { value: sunDir },
-        uSunColor: { value: new THREE.Color(...world.lighting.sunColor) },
-        uLightCount: { value: 0 },
-        uLightPos: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4()) },
-        uLightColor: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4()) },
-        uRotorCount: { value: 0 },
-        uRotors: { value: Array.from({ length: MAX_ROTORS }, () => new THREE.Vector4()) },
-        uDaylight: { value: world.isNight ? 0.32 : 1.0 },
-        uFogColor: { value: new THREE.Color(...world.fog.color) },
-        uFogStart: { value: world.fog.enabled ? world.fog.start : 0 },
-        uFogEnd: { value: world.fog.enabled ? world.fog.end : 0 },
-        uCaustics: { value: this.settings.caustics },
-        uFoam: { value: this.settings.foam },
-        uClarity: { value: this.settings.clarity },
-        uBaseOpacity: { value: opacity },
-        uClearDepth: { value: THREE.MathUtils.clamp(rules.transparentWaterDepth, 3, 7) },
-      },
+      uniforms,
       vertexShader: waterVertex,
       fragmentShader: waterFragment,
     });
@@ -129,8 +139,8 @@ export class WaterRenderer {
       this.material.normalMap?.offset.set(time * this.settings.waveSpeed * 0.012, time * this.settings.waveSpeed * 0.006);
       return;
     }
-    if (!this.material) return;
-    const u = this.material.uniforms;
+    const u = this.uniforms;
+    if (!u) return;
     u.uTime.value = time * this.settings.waveSpeed;
     u.uSunDir.value.copy(sunDir).normalize();
     u.uSunColor.value.copy(sunColor).multiplyScalar(sunIntensity);
@@ -140,7 +150,7 @@ export class WaterRenderer {
 
     u.uLightCount.value = 0;
     u.uRotorCount.value = 0;
-    if (!frame) return;
+    if (!frame) return this.sync?.();
     for (const light of lights) {
       if (u.uLightCount.value >= MAX_LIGHTS) break;
       const i = u.uLightCount.value++;
@@ -155,17 +165,18 @@ export class WaterRenderer {
       const radius = THREE.MathUtils.clamp(obj.selectionRadius * 2.3, 22, 48);
       u.uRotors.value[u.uRotorCount.value++].set(...obj.position, radius);
     }
+    this.sync?.();
   }
 
   reflect(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
-    if (this.group.visible && this.material instanceof THREE.ShaderMaterial) {
+    if (this.group.visible && this.uniforms) {
       this.reflection.render(renderer, scene, camera, this.group);
     }
   }
 
   updateFog(enabled: boolean, color: THREE.Color, start: number, end: number): void {
-    if (!(this.material instanceof THREE.ShaderMaterial)) return;
-    const u = this.material.uniforms;
+    const u = this.uniforms;
+    if (!u) return;
     u.uFogColor.value.copy(color);
     u.uFogStart.value = enabled ? start : 0;
     u.uFogEnd.value = enabled ? end : 0;
@@ -180,6 +191,8 @@ export class WaterRenderer {
     if (this.material instanceof THREE.MeshStandardMaterial) this.material.normalMap?.dispose();
     this.material?.dispose();
     this.material = null;
+    this.sync = undefined;
+    this.uniforms = undefined;
   }
 
   dispose(): void {

@@ -132,9 +132,13 @@ export class GeneralsRenderer {
     this.isWebGPU = backend.isWebGPU;
     // A frame includes mirror, shadows, scene, gas, glow and image resolve.
     // Three's automatic reset counts only the most recent render pass.
-    if (!this.isWebGPU) this.webgl.info.autoReset = false;
+    this.webgl.info.autoReset = false;
 
     this.camera = new THREE.PerspectiveCamera(38, 16 / 9, 2, 4500);
+    if (backend.gpu) {
+      this.camera.coordinateSystem = backend.gpu.coordinateSystem;
+      this.camera.updateProjectionMatrix();
+    }
     this.cameraCtrl = new RtsCameraController(this.camera);
 
     this.textures = new TextureCache((name) => client.textureUrl(name), this.backend.capabilities.getMaxAnisotropy());
@@ -145,7 +149,8 @@ export class GeneralsRenderer {
     this.roads = new RoadAndBridgeRenderer(this.textures, this.modelCache, this.fow);
     this.props = new PropAndTreeRenderer(this.modelCache, this.textures, this.fow);
     this.water = new WaterRenderer(this.fow);
-    this.water.useStandardMaterials = this.isWebGPU;
+    this.water.useStandardMaterials = this.isWebGPU && !backend.water;
+    if (backend.water) this.water.native = u => backend.water!(u, this.sunLight);
     this.entities = new EntityRenderer(this.modelCache);
     this.vfx = new VfxRenderer(this.modelCache);
     this.vfx.useStandardMaterials = this.isWebGPU;
@@ -443,7 +448,7 @@ export class GeneralsRenderer {
     frameMs = dt * 1000,
     combatTick?: number,
   ): void {
-    if (!this.isWebGPU) this.webgl.info.reset();
+    this.webgl.info.reset();
     this.cameraCtrl.update(dt);
 
     if (this.mode === 'lab') {
@@ -505,12 +510,18 @@ export class GeneralsRenderer {
         );
         this.vfx.ingestEvents(newTick ? this.combat.residualEvents : [], this.combat.residualSystems, effectDt);
         this.vfx.update(effectDt, this.camera, frame.laserBeams, frame.sceneLines, frame.projectileStreams,
-          this.combat.projectiles, this.combat, this.isWebGPU || !this.post.settings.enabled, frame.objects);
+          this.combat.projectiles, this.combat, (this.isWebGPU && !this.backend.gas) || !this.post.settings.enabled, frame.objects);
         this.water.update(timeSeconds, this.sunDir, this.sunColor, this.lighting.sunIntensity, frame, this.combat.lights);
 
         if (this.backend.nativeBatches) {
           this.scene.background = this.fogColor.clone();
-          this.backend.nativeBatches.render(this.scene, () => this.webgl.render(this.scene, this.camera));
+          this.backend.nativeBatches.render(this.scene, () => {
+            if (this.backend.water) this.water.reflect(this.webgl, this.scene, this.camera);
+            if (this.backend.gas && this.post.settings.enabled) {
+              this.backend.gas.render(this.backend.gpu!,
+                this.scene, this.camera, this.combat, this.sunDir, this.entities.isNight);
+            } else this.webgl.render(this.scene, this.camera);
+          });
         } else {
           this.water.reflect(this.webgl, this.scene, this.camera);
           this.post.render(this.webgl, this.scene, this.camera, this.combat, this.sunDir, this.entities.isNight);
@@ -547,7 +558,7 @@ export class GeneralsRenderer {
       this.fpsFrames = 0;
     }
     this.stats.frameMs = frameMs;
-    this.stats.drawCalls = this.backend.info.render.calls + extraDraw;
+    this.stats.drawCalls = (this.backend.info.render.drawCalls ?? this.backend.info.render.calls) + extraDraw;
     this.stats.triangles = this.backend.info.render.triangles + extraDraw;
     this.stats.entityCount = this.entities.entityCount;
     this.stats.particleCount = this.vfx.particleCount + this.combat.plumes.bodies.length;

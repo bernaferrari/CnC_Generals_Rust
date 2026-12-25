@@ -146,8 +146,11 @@ describe('ground memory', () => {
 });
 
 describe('water reflection', () => {
-  it('preserves the reflection plane and clips away the submerged half space', () => {
+  it.each([THREE.WebGLCoordinateSystem, THREE.WebGPUCoordinateSystem] as const)(
+    'clips submerged geometry at the reflection plane in coordinate system %i', system => {
     const camera = new THREE.PerspectiveCamera(45, 1.55, 1, 1700);
+    camera.coordinateSystem = system;
+    camera.updateProjectionMatrix();
     camera.position.set(11, 140, 300);
     camera.lookAt(0, 17, 0);
     camera.updateMatrixWorld();
@@ -156,8 +159,9 @@ describe('water reflection', () => {
     expect(mirror.position.y).toBe(-106);
     const above = new THREE.Vector3(0, 24, 0).project(mirror);
     const below = new THREE.Vector3(0, 12, 0).project(mirror);
-    expect(above.z).toBeGreaterThan(-1);
-    expect(below.z).toBeLessThan(-1);
+    const near = system === THREE.WebGPUCoordinateSystem ? 0 : -1;
+    expect(above.z).toBeGreaterThan(near);
+    expect(below.z).toBeLessThan(near);
     expect(new THREE.Vector3(0, 17, 0).project(mirror).x).toBeCloseTo(0);
   });
 });

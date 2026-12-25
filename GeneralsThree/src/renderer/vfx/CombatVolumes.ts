@@ -373,13 +373,13 @@ export class CombatVolumes {
     return groups.length;
   }
 
-  /** Premultiplied linear HDR in a borrowed target, valid until the next render. */
-  render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, depth: THREE.DepthTexture,
-    bodies: readonly GasBody[], timeSeconds: number, sunDir: THREE.Vector3, night = false): THREE.Texture | null {
+  // Both graphics backends consume the same packed bodies, tile masks and fire lights.
+  prepare(camera: THREE.PerspectiveCamera, width: number, height: number,
+    bodies: readonly GasBody[], sunDir: THREE.Vector3, night: boolean, native = false) {
     this.visible.length = 0;
     if (bodies.length === 0) return null;
-    const { width, height } = depth.image;
-    const scale = Math.min(0.5, Math.sqrt(360000 / (width * height)));
+
+    const scale = Math.min(native ? 0.625 : 0.5, Math.sqrt((native ? 540000 : 360000) / (width * height)));
     const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
     this.sun.copy(sunDir).normalize();
     for (const body of bodies) this.project(body, camera, w, h);
@@ -392,10 +392,21 @@ export class CombatVolumes {
     this.upload();
 
     this.noise ??= billows();
+    return { w, h, columns: COLUMNS, rows: ROWS, counts: this.tileCounts,
+      noise: this.noise, fields: this.fields, candidates: this.candidates, sun: this.sun,
+      fireCount: this.firelight(night), fires: this.fires, colors: this.colors };
+  }
+
+  /** Premultiplied linear HDR in a borrowed target, valid until the next render. */
+  render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, depth: THREE.DepthTexture,
+    bodies: readonly GasBody[], timeSeconds: number, sunDir: THREE.Vector3, night = false): THREE.Texture | null {
+    const prepared = this.prepare(camera, depth.image.width, depth.image.height, bodies, sunDir, night);
+    if (!prepared) return null;
+    const { w, h, fireCount } = prepared;
     this.target.setSize(w, h);
     const u = this.shader.uniforms;
     u.uNight.value = night ? 1 : 0;
-    u.uFireCount.value = this.firelight(night);
+    u.uFireCount.value = fireCount;
     u.uSceneDepth.value = depth;
     u.uBillows.value = this.noise;
     u.uInvProjection.value = camera.projectionMatrixInverse;

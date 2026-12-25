@@ -82,6 +82,31 @@ describe('combat volume pass', () => {
     depth.dispose();
   });
 
+  it('feeds native rays the same ring, gas, fire and shadow candidates across resizes', () => {
+    const volumes = new CombatVolumes();
+    const c = camera();
+    const sun = new THREE.Vector3(1, 2, 0);
+    const bodies = [
+      { ...plume(0, 0, 0), ring: 20, roll: 0.8, emission: new THREE.Color(6, 1, 0) },
+      { ...plume(4, 1, 0), vapour: true },
+    ];
+    const first = volumes.prepare(c, 1280, 800, bodies, sun, false, true)!;
+    expect([first.w, first.h]).toEqual([800, 500]);
+    expect(first.fireCount).toBe(1);
+    expect((first.fields.image.data as Float32Array)[3]).toBe(20);
+    expect((first.fields.image.data as Float32Array)[31]).toBe(2);
+    const center = first.columns * first.rows / 2 + first.columns / 2;
+    expect(first.counts[center]).toBe(2);
+    expect((first.candidates.image.data as Uint8Array)[center * first.candidates.image.width * 2 + 1]).toBe(7);
+    const next = volumes.prepare(c, 3840, 2160, bodies.slice(1), sun, true, true)!;
+    expect(next.w * next.h).toBeLessThan(541000);
+    expect(next.noise).toBe(first.noise);
+    expect(next.counts[center]).toBe(1);
+    expect(next.fireCount).toBe(0);
+    expect(volumes.prepare(c, 3840, 2160, [], sun, false, true)).toBeNull();
+    volumes.dispose();
+  });
+
   it('simplifies long salvos without joining unrelated wakes or losing their endpoints', () => {
     const smoke = Array.from({ length: 150 }, (_, i) => plume(i * 20, 0, 0));
     const wakes = Array.from({ length: 120 }, (_, i) => ({

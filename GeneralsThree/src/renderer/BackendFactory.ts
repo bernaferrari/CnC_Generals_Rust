@@ -1,5 +1,6 @@
 // Full-quality WebGL scene with an optional WebGPU image resolve, or a
-// separate native Three.js WebGPURenderer for standard-material testing.
+// separate native Three.js WebGPURenderer for native WGSL water and combat volumes.
+import type { NativeGas } from './vfx/NativeGas.ts';
 import { NativeBatches } from './NativeBatches.ts';
 import type { WebGpuResolve } from './post/WebGpuResolve.ts';
 import * as THREE from 'three';
@@ -11,12 +12,15 @@ export interface RenderBackend {
   renderer: THREE.WebGLRenderer;
   resolve?: WebGpuResolve;
   nativeBatches?: NativeBatches;
+  gas?: NativeGas;
+  gpu?: import('three/webgpu').WebGPURenderer;
+  water?: typeof import('./water/NativeWater.ts').nativeWater;
   label: ResolvedGpuBackend;
   isWebGPU: boolean;
   setRenderTarget?: (target: THREE.WebGLRenderTarget | null) => void;
   capabilities: { getMaxAnisotropy: () => number };
-  shadowMap: { enabled: boolean; type: THREE.ShadowMapType };
-  info: { render: { calls: number; triangles: number }; memory: { geometries: number; textures: number } };
+  shadowMap: { enabled: boolean; type: THREE.ShadowMapType | null };
+  info: { render: { calls: number; drawCalls?: number; triangles: number }; memory: { geometries: number; textures: number } };
   dispose: () => void;
 }
 
@@ -27,32 +31,22 @@ export async function createRenderBackend(
   if (preference === 'webgpu-native') {
     try {
       // Dynamic import keeps `three/webgpu` out of the default WebGL 2 critical path.
-      const webgpuMod = (await import('three/webgpu' as string)) as {
-        WebGPURenderer: new (opts: { canvas: HTMLCanvasElement; antialias: boolean }) => {
-          init: () => Promise<void>;
-          backend?: { isWebGPUBackend?: boolean };
-          setPixelRatio: (dpr: number) => void;
-          setSize: (w: number, h: number, updateStyle?: boolean) => void;
-          render: (scene: THREE.Scene, camera: THREE.Camera) => void;
-          toneMapping: THREE.ToneMapping;
-          toneMappingExposure: number;
-          outputColorSpace: THREE.ColorSpace;
-          shadowMap: { enabled: boolean; type: THREE.ShadowMapType };
-          info: { render: { calls: number; triangles: number }; memory: { geometries: number; textures: number } };
-          dispose: () => void;
-        };
-      };
+      const { WebGPURenderer } = await import('three/webgpu');
       const { materialColor, attribute } = await import('three/tsl');
       const nativeBatches = new NativeBatches(materialColor.mul(attribute('color', 'vec4')));
-      const gpu = new webgpuMod.WebGPURenderer({ canvas, antialias: true });
+      const gpu = new WebGPURenderer({ canvas, antialias: true });
       await gpu.init();
       gpu.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
       gpu.toneMapping = THREE.ACESFilmicToneMapping;
       gpu.toneMappingExposure = 1.05;
       gpu.outputColorSpace = THREE.SRGBColorSpace;
       gpu.shadowMap.enabled = true;
-      const isNativeWebGpu = Boolean(gpu.backend && gpu.backend.isWebGPUBackend);
+      const isNativeWebGpu = 'isWebGPUBackend' in gpu.backend && !!gpu.backend.isWebGPUBackend;
+      const gas = isNativeWebGpu ? new (await import('./vfx/NativeGas.ts')).NativeGas() : undefined;
       return {
+        gpu,
+        gas,
+        water: isNativeWebGpu ? (await import('./water/NativeWater.ts')).nativeWater : undefined,
         renderer: gpu as unknown as THREE.WebGLRenderer,
         nativeBatches,
         label: isNativeWebGpu ? 'WebGPU' : 'WebGL 2',
@@ -60,7 +54,7 @@ export async function createRenderBackend(
         capabilities: { getMaxAnisotropy: () => 4 },
         shadowMap: gpu.shadowMap,
         info: gpu.info,
-        dispose: () => gpu.dispose(),
+        dispose: () => { gas?.dispose(); gpu.dispose(); },
       };
     } catch (err) {
       console.warn('[GeneralsThree] WebGPURenderer init failed; falling back to WebGL 2:', err);
